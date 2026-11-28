@@ -641,6 +641,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return JSONResponse(dict(state), status_code=202)
 
     perf = Perf()
+    perf.watch_lock("store lock", runtime._store._lock)
 
     def route(handler: Handler) -> Handler:
         async def inner(request: Request) -> Response:

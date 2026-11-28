@@ -3364,7 +3364,7 @@ READ_METHODS = frozenset({
     "turn_summary", "state_snapshot", "sessions", "session", "children", "session_usage", "prompt_history",
     "artifacts", "artifact", "audit", "compaction", "wait_lifecycle", "projects", "project", "turns_for_session",
     "requests_for_turn", "tools_for_turn", "log_head", "log_floor", "snapshot", "continuation_of", "running_turns",
-    "descendants", "tree_ids", "handles", "preference",
+    "descendants", "tree_ids", "handles", "preference", "mutation",
 })
 
 
@@ -3373,6 +3373,12 @@ def _serialize_methods(cls: type[Store]) -> None:
 
     The lock is re-entrant, so methods call each other freely. It guarantees that a synchronous call site
     on the loop thread and a job on the writer thread never interleave statements of one transaction.
+
+    A read method (`READ_METHODS`) called on the event loop while another thread holds the lock does not
+    wait for it: it reads the last commit on the loop's own read-only connection, in one snapshot. The
+    writer's open transaction is uncommitted, and the loop was not waiting for it, so that is the state the
+    read would have seen had it come first. Uncontended (or re-entered: inside a write or `with store.db:`
+    on this thread), it reads on the write connection as before.
     """
     import functools
     import inspect
@@ -3388,7 +3394,27 @@ def _serialize_methods(cls: type[Store]) -> None:
                 with self._lock:
                     return fn(self, *args, **kwargs)
             return locked
-        setattr(cls, name, make(fn))
+
+        def make_read(fn: Any, name: str) -> Any:
+            @functools.wraps(fn)
+            def read(self: Store, *args: Any, **kwargs: Any) -> Any:
+                if self._lock.acquire(blocking=False):
+                    try:
+                        return fn(self, *args, **kwargs)
+                    finally:
+                        self._lock.release()
+                reader = None if self._is_reader else self._threads.side_reader()
+                if reader is not None:
+                    try:
+                        with reader.read_transaction():
+                            return getattr(reader, name)(*args, **kwargs)
+                    except sqlite3.OperationalError as exc:
+                        if "readonly" not in str(exc):
+                            raise
+                with self._lock:
+                    return fn(self, *args, **kwargs)
+            return read
+        setattr(cls, name, make_read(fn, name) if name in READ_METHODS else make(fn))
 
 
 _serialize_methods(Store)

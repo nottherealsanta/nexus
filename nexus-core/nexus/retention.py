@@ -140,7 +140,9 @@ class Retention:
         """
         started = time.monotonic()
         extra = self._busy_sessions()
-        summary, deliveries = await self.runtime.store.w.run(lambda _store: self._pass(extra))
+        # `steps`: each store call of the pass is its own unit, so the loop's synchronous calls never wait for
+        # the whole pass.
+        summary, deliveries = await self.runtime.store.w.steps(lambda _store: self._pass(extra))
         return self._finish(summary, deliveries, started)
 
     def _busy_sessions(self) -> set[str]:

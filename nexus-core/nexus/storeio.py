@@ -14,7 +14,12 @@ read-only connection per reader thread (WAL lets readers run beside the writer).
   facade: `await store.w.name(...)` runs a store method on the writer thread;
   `await store.r.name(...)` runs a read method in a read-only snapshot on a
   reader thread; `.run(fn, *args)` runs `fn(store, *args)` the same way, which
-  is how several statements stay one transaction.
+  is how several statements stay one unit (on the writer, one lock hold).
+  `await store.w.steps(fn)` runs `fn` on the writer without holding the lock
+  across it, for long jobs whose store calls are independent units.
+* A read method called on a thread running an event loop, while another thread
+  holds the write lock, does not wait for it: it runs on that thread's own
+  read-only connection (`side_reader`), in one snapshot of the last commit.
 """
 from __future__ import annotations
 
@@ -151,6 +156,8 @@ class _Calls:
             raise AttributeError(f"{name} is not a read method of the store")
         if name == "run":
             return self._run
+        if name == "steps" and self._kind == "write":
+            return self._steps
 
         async def call(*args: Any, **kwargs: Any) -> Any:
             return await self._submit(lambda store: getattr(store, name)(*args, **kwargs))
@@ -161,10 +168,16 @@ class _Calls:
         """Run `fn(store, *args, **kwargs)` on this thread; one lock hold, so its statements are one unit."""
         return await self._submit(lambda store: fn(store, *args, **kwargs))
 
-    async def _submit(self, job: Callable[[Store], Any]) -> Any:
+    async def _steps(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """Run `fn(store, ...)` on the writer thread without one lock hold: each store call in it is its own unit,
+        so a long job (a retention pass, compressing an event before its commit) does not hold the loop's
+        synchronous calls for all of it."""
+        return await self._submit(lambda store: fn(store, *args, **kwargs), locked=False)
+
+    async def _submit(self, job: Callable[[Store], Any], *, locked: bool = True) -> Any:
         if self._kind == "write":
             # Shielded: a cancelled caller must not drop a queued write that its own earlier steps depend on.
-            future = self._threads.writer.submit(self._threads.write_job, job)
+            future = self._threads.writer.submit(self._threads.write_job, job, locked)
             return await asyncio.shield(asyncio.wrap_future(future))
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(self._threads.readers, self._threads.read_job, job)
@@ -218,11 +231,32 @@ class StoreThreads:
         self._local = threading.local()
         self._opened: list[Store] = []
         self._guard = threading.Lock()
+        self._closed = False
         self.w = _Calls(self, "write")
         self.r = _Calls(self, "read")
 
-    def write_job(self, job: Callable[[Store], Any]) -> Any:
-        return job(self.store)
+    def write_job(self, job: Callable[[Store], Any], locked: bool = True) -> Any:
+        if not locked:
+            return job(self.store)
+        with self.store._lock:
+            return job(self.store)
+
+    def side_reader(self) -> Store | None:
+        """This thread's read-only store, for a read that would otherwise wait for another thread's write lock.
+
+        Only on a thread running an event loop (a synchronous call site that has not moved off the loop yet):
+        other threads may wait. None once the store is closing."""
+        if self._closed or asyncio._get_running_loop() is None:
+            return None
+        reader = getattr(self._local, "side", None)
+        if reader is None:
+            with self._guard:
+                if self._closed:
+                    return None
+                reader = self.store._open_reader()
+                self._opened.append(reader)
+            self._local.side = reader
+        return reader
 
     def read_job(self, job: Callable[[Store], Any]) -> Any:
         reader = getattr(self._local, "store", None)
@@ -235,6 +269,8 @@ class StoreThreads:
             return job(reader)
 
     def shutdown(self) -> None:
+        with self._guard:
+            self._closed = True
         self.writer.shutdown(wait=True)
         self.readers.shutdown(wait=True)
         self.checkpointer.stop()
