@@ -600,7 +600,7 @@ The job is always a pipe process: stdin is `/dev/null`, stdout and stderr are
 combined, and there is no terminal, so no echo, CRLF or escape sequences (a program
 that needs a TTY can use `script` or `unbuffer`). It is not a terminal resource and
 never appears in the terminal dock; clients list running jobs under the
-location strip's `N shell` indicator, whose Shells modal lets the user stop a
+location strip's `N shell` indicator, whose Shells list (Enter opens a job's details) lets the user stop a
 running job (the same kill as `bash_kill`; the finish notice reports `killed`). The job JSON carries the `turn_id` and
 `tool_call_id` that started it when the call was recorded.
 
@@ -1046,12 +1046,13 @@ A skill is a folder `<name>/SKILL.md` in `<project>/.agents/skills/` or
 `shadowed` problem). `nexus/skills/`.
 
 Both clients keep up to 12 skills inline in the starting-context card; above that,
-only `Skills [N]` remains. The heading opens a scrollable two-column picker at any
-count, with description excerpts and separate switches. Card names and inline skill
-names open the same nested Markdown detail view: full description, complete `SKILL.md`
-and immediate supporting file/folder names (including resources outside the tool's
-readable paths). This is discovery, not permission to read arbitrary resources through
-the skill tool. Esc returns to the picker without losing its place, then closes it.
+only `Skills [N]` remains. The heading opens the Skills list at any count, the same
+list modal as Tools, MCP and Kernels and shells: a switch, the name and one cut-off
+description line per skill. Enter or a click opens a skill's Markdown details under its
+row (inline skill names open the list with that skill open): full description, complete
+`SKILL.md` and immediate supporting file/folder names (including resources outside the
+tool's readable paths). This is discovery, not permission to read arbitrary resources
+through the skill tool. Space toggles the selected skill; Esc closes the list.
 
 ```markdown
 ---

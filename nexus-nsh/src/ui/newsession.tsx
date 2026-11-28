@@ -4,7 +4,7 @@
 // prompt); an agent's description is never sent, so it is never shown here.
 import { Scroll, Text, View, effect, signal } from "nsh";
 import { Button, TextView } from "nsh/base";
-import { Btn, FOCUS, Icon, PROSE, T, TS } from "./kit";
+import { Btn, FOCUS, PROSE, T, TS } from "./kit";
 import { run, toggleDraftInventory, toggleDraftWorktree, toggleSessionInventory } from "../commands";
 import {
   type ContextEntry, contextDetail, agentCatalog, currentProject, draftLastAnswer, draftLastToolNames, draftWorktreeOffer, info, pendingFirstPrompt, phone, rememberedModel, draftPlanContext, loadComposerData, loadDraftContext, loadStartingInventory, m, model, modelCatalog, sessionDraft, userHome, viewed,
@@ -15,6 +15,7 @@ import { sessionInventoryRows } from "../skills-mcp";
 import type { InventoryKind, InventoryRow, McpEntry, SkillEntry } from "../skills-mcp";
 import { TimelineColumn, USER_BAND_INSET } from "./reading-column";
 import { contextGrid } from "./geometry";
+import { EntryList, entryId, type EntryItem, type EntrySection } from "./entry-list";
 import "../../fonts/MonaspaceArgon-Regular.otf";
 import "../../fonts/MonaspaceArgon-Medium.otf";
 import "../../fonts/MonaspaceArgon-Bold.otf";
@@ -277,92 +278,6 @@ function Section(p: { s: CtxSection; estimated: boolean; width: number; onOpen: 
   );
 }
 
-/** One entry of the context modal: name and description; opening it shows its schema or its full text. */
-function EntryRow(p: { entry: () => ContextEntry; focus: boolean }) {
-  const e = p.entry;
-  const open = signal(p.focus);
-  const loaded = signal<string | undefined>(e().full);
-  const load = () => {
-    const fn = e().load;
-    if (!fn || loaded() !== undefined) return;
-    fn().then((text) => loaded.set(text)).catch((error) => loaded.set(`Could not load this: ${error instanceof Error ? error.message : String(error)}`));
-  };
-  if (p.focus) load();
-  const id = e().key.replace(/[^A-Za-z0-9_-]/g, "-");
-  return (
-    <View testID={`context-entry-${id}`}>
-      <Button onPress={() => { const next = !open(); open.set(next); if (next) load(); }} accessibilityLabel={`${e().name}, ${open() ? "collapse" : "expand"}`} testID={`context-entry-${id}-toggle`}
-        class={`self-stretch flex-row items-start gap-2 rounded-(--radius) px-1 py-1 hover:bg-accent ${FOCUS}`}>
-        <View class="w-4 h-5 shrink-0 items-center justify-center"><Icon name={open() ? "chevron-down" : "chevron-right"} size={14} class="tint-muted-foreground" /></View>
-        <View class="flex-1 min-w-0">
-          <Text class={`${TS.base} text-foreground`}>{e().name}</Text>
-          <If when={!!e().description}><Text style={{ numberOfLines: 2 }} class={T.sec}>{e().description}</Text></If>
-        </View>
-      </Button>
-      <If when={open()}>
-        <View class="ml-6 mr-1 mb-2" testID={`context-entry-${id}-full`}>
-          <If when={loaded() !== undefined} else={<Text class={T.meta}>Loading…</Text>}>
-            {() => <If when={!!e().markdown} else={<Text style={{ userSelect: "text" }} class={`${TS.mono} text-foreground-secondary`}>{loaded()!}</Text>}>
-              <TextView selectable links="open" markdown={loaded()!} classes={PROSE} />
-            </If>}
-          </If>
-        </View>
-      </If>
-    </View>
-  );
-}
-
-function SkillPicker(p: { entries: ContextEntry[]; rows: InventoryRow[]; focus?: string; toggle?: (kind: InventoryKind, name: string, locked: boolean) => void }) {
-  const selected = signal<ContextEntry | null>(null);
-  const focused = signal(p.focus ?? p.entries[0]?.key);
-  const focusedAction = signal<"name" | "toggle">("name");
-  const names = new Map<string, { focus: () => void }>();
-  const text = signal("Loading…");
-  const close = () => {
-    const entry = selected();
-    if (!entry) return;
-    selected.set(null);
-    setTimeout(() => names.get(entry.key)?.focus(), 0);
-  };
-  const open = (entry: ContextEntry) => {
-    selected.set(entry);
-    text.set("Loading…");
-    (entry.load ? entry.load() : Promise.resolve(entry.full ?? "Nothing more recorded.")).then((value) => {
-      if (selected() === entry) text.set(value);
-    }).catch((error) => { if (selected() === entry) text.set(`Could not load this: ${String(error)}`); });
-  };
-  const initial = p.entries.find((entry) => entry.key === p.focus);
-  if (initial) setTimeout(() => open(initial), 0);
-  else setTimeout(() => names.get(p.entries[0]?.key)?.focus(), 0);
-  return <>
-    <View class="flex-row gap-3">
-      <Each of={inColumns(p.entries, 2)} key={(_, index) => String(index)}>{(column) => <View class="flex-1 min-w-0 gap-3">
-        <Each of={column()} key={(entry) => entry.key}>{(entry) => {
-          const row = () => p.rows.find((row) => row.name === entry().key);
-          return <View class={`p-3 gap-2 min-w-0 ${focused() === entry().key ? "bg-skill-card-focus" : "bg-skill-card"}`} testID={`skill-card-${entry().key}`}>
-            <View role="button" focusable ref={(node: any) => names.set(entry().key, node)} onFocus={() => { focused.set(entry().key); focusedAction.set("name"); }} onPress={() => open(entry())} accessibilityLabel={`${entry().name} details`} testID={`skill-name-${entry().key}`} class="self-stretch min-w-0 focus-visible:outline-none">
-              <Text class={`${TS.base} font-semibold text-foreground ${focused() === entry().key && focusedAction() === "name" ? "underline" : ""}`}>{entry().name}</Text>
-            </View>
-            <Text style={{ numberOfLines: 2 }} class={T.sec}>{entry().description}</Text>
-            <If when={!!p.toggle} else={<Text testID={`skill-state-${entry().key}`} class={`self-start px-2 py-1 ${T.sec}`}>{row()?.locked ? "Locked · new session" : row()?.on ? "● Enabled" : "○ Disabled"}</Text>}>
-              <View role="switch" focusable accessibilityState={{ selected: row()?.on ?? false }} onFocus={() => { focused.set(entry().key); focusedAction.set("toggle"); }} onPress={() => p.toggle?.("skill", entry().key, row()?.locked ?? true)} accessibilityLabel={`${entry().name} ${row()?.on ? "on" : "off"}`} testID={`skill-toggle-${entry().key}`} class="self-start px-2 py-1 hover:bg-accent focus-visible:outline-none">
-                <Text class={`${T.sec} ${focused() === entry().key && focusedAction() === "toggle" ? "underline" : ""}`}>{row()?.locked ? "Locked · new session" : row()?.on ? "● Enabled" : "○ Disabled"}</Text>
-              </View>
-            </If>
-          </View>;
-        }}</Each>
-      </View>}</Each>
-    </View>
-    <If when={selected()}>{() => <Modal size="large" label={`${selected()!.name} details`} testID="skill-detail" onCancel={close} onOpenChange={(open) => { if (!open) close(); }}>
-      <View class="gap-3">
-        <ModalTitle title={selected()!.name} />
-        <Scroll focusable ref={(node: any) => { setTimeout(() => node?.focus(), 0); }} style={{ height: Math.min(480, modalBodyHeight()) }} testID="skill-detail-scroll"><TextView selectable links="open" markdown={text()} classes={PROSE} /></Scroll>
-        <ModalFooter hints="esc back to skills" />
-      </View>
-    </Modal>}</If>
-  </>;
-}
-
 function toolNames(names: string[], disabled: string[]) {
   return [...new Set([...names, ...disabled.filter((name) => !name.includes(":"))])];
 }
@@ -404,30 +319,14 @@ function liveDetail(kind: "skills" | "mcp") {
   return { ...section, items, toggle };
 }
 
-/** A server row in `/mcp`: its switch, then its name and facts, which open the details. */
-function McpSwitchRow(p: { entry: () => ContextEntry; row: () => InventoryRow | undefined; toggle: (kind: InventoryKind, name: string, locked: boolean) => void }) {
-  const r = () => p.row();
-  const id = p.entry().key.replace(/[^A-Za-z0-9_-]/g, "-");
-  return <View class="flex-row items-start gap-1">
-    <Button role="switch" selected={r()?.on ?? false} onPress={() => p.toggle("mcp", p.entry().key, r()?.locked ?? true)} accessibilityLabel={`${p.entry().name} ${r()?.on ? "on" : "off"}${r()?.locked ? ", new session" : ""}`} testID={`mcp-toggle-${id}`} class={`shrink-0 w-6 h-6 items-center justify-center rounded-(--radius) hover:bg-accent ${FOCUS}`}>
-      <Text class="text-[10px] leading-5 text-muted-foreground">{r()?.locked ? " " : r()?.on ? "●" : "○"}</Text>
-    </Button>
-    <View class="flex-1 min-w-0"><EntryRow entry={p.entry} focus={false} /></View>
-  </View>;
-}
-
-function ToolSwitchRow(p: { entry: () => ContextEntry; on: () => boolean; toggle: (name: string) => void; switchable: () => boolean }) {
-  const label = () => `${p.entry().name} ${p.on() ? "on" : "off"}`;
-  const marker = () => <Text class="text-[10px] leading-5 text-muted-foreground">{p.on() ? "●" : "○"}</Text>;
-  const id = p.entry().key.replace(/[^A-Za-z0-9_-]/g, "-");
-  return <View class="flex-row items-start gap-1">
-    <If when={p.switchable()} else={<View accessibilityLabel={label()} class="shrink-0 w-6 h-6 items-center justify-center">{marker()}</View>}>
-      <Button role="switch" selected={p.on()} onPress={() => p.toggle(p.entry().key)} accessibilityLabel={label()} testID={`tool-toggle-${id}`} class={`shrink-0 w-6 h-6 items-center justify-center rounded-(--radius) hover:bg-accent ${FOCUS}`}>
-        {marker()}
-      </Button>
-    </If>
-    <View class="flex-1 min-w-0"><EntryRow entry={p.entry} focus={false} /></View>
-  </View>;
+/** A Tools, Skills or MCP entry as a row of the shared entry list. */
+function listItem(entry: ContextEntry, kind: "tool" | "skill" | "mcp", sw?: { on: boolean; locked: boolean; onToggle?: () => void }): EntryItem {
+  const id = entryId(entry.key);
+  return {
+    key: entry.key, name: entry.name, description: entry.description, full: entry.full, load: entry.load, markdown: entry.markdown,
+    testID: `context-entry-${id}`,
+    switch: sw ? { ...sw, testID: `${kind}-toggle-${id}`, stateTestID: `${kind}-state-${id}` } : undefined,
+  };
 }
 
 export function ContextDetailModal() {
@@ -439,12 +338,33 @@ export function ContextDetailModal() {
     if (d.title === "Tools") return { ...d, entries: tools()?.entries ?? d.entries, detail: "Nothing here." };
     const l = live();
     if (!l) return d;
-    return { ...d, entries: l.entries, detail: l.detail, skillRows: d.live === "skills" ? { rows: l.items, toggle: l.toggle } : undefined };
+    return { ...d, entries: l.entries, detail: l.detail, rows: { rows: l.items, toggle: l.toggle } };
+  };
+  // Tools, Skills and MCP are one entry list: switch, name, one description line, details under it.
+  const sections = (): EntrySection[] => {
+    const d = body();
+    const entries = d.entries ?? [];
+    if (d.title === "Tools") {
+      const off = tools()?.off ?? d.toolOff ?? [];
+      const toggle = tools()?.toggle;
+      return [{ items: entries.map((e) => listItem(e, "tool", { on: !off.includes(e.key), locked: false, onToggle: toggle ? () => toggle(e.key) : undefined })) }];
+    }
+    const kind = d.title === "Skills" ? "skill" : d.title === "MCP" ? "mcp" : null;
+    return [{ items: entries.map((e) => {
+      const row = d.rows?.rows.find((r) => r.name === e.key);
+      const toggle = d.rows?.toggle;
+      return listItem(e, kind ?? "tool", kind && row ? { on: row.on, locked: row.locked, onToggle: toggle ? () => toggle(kind, e.key, row.locked) : undefined } : undefined);
+    }) }];
   };
   const hints = () => {
     const d = body();
-    if (d.fixed && ["Tools", "Skills", "MCP"].includes(d.title)) return `esc close · /${d.title.toLowerCase()} switches`;
-    return d.skillRows || detail()?.live === "mcp" || tools()?.toggle ? "tab focus · enter activate · esc close" : "esc close";
+    if (!d.entries) return "esc close";
+    const items = sections().flatMap((s) => s.items);
+    const command = d.title === "Skills" ? "/skills" : d.title === "MCP" ? "/mcp" : "/tools";
+    const switches = items.some((item) => item.switch)
+      ? [items.some((item) => item.switch?.onToggle) ? "space toggle" : `${command} switches`]
+      : [];
+    return ["↑↓ move", "enter details", ...switches, "esc close"];
   };
   return <If when={detail()}>{() => <Modal size="large" label={`${detail()!.title} details`} testID="context-detail" onCancel={() => detail.set(null)} onOpenChange={(open) => { if (!open) detail.set(null); }}>
     <View class="gap-3">
@@ -455,16 +375,8 @@ export function ContextDetailModal() {
             <View testID="context-detail-markdown"><TextView selectable links="open" markdown={body().detail} classes={PROSE} /></View>
           </If>
         }>
-          <If when={body().skillRows} else={<View class="gap-0.5">
-            <If when={(body().entries ?? []).length === 0}><Text class={T.sec}>{body().detail}</Text></If>
-            <Each of={body().entries ?? []} key={(entry) => entry.key}>{(entry) => <If when={body().title === "Tools"} else={<If when={detail()?.live === "mcp"} else={<EntryRow entry={entry} focus={body().focus === entry().key} />}>
-              <McpSwitchRow entry={entry} row={() => live()?.items.find((item) => item.name === entry().key)} toggle={live()!.toggle} />
-            </If>}>
-              <ToolSwitchRow entry={entry} on={() => !(tools()?.off ?? body().toolOff ?? []).includes(entry().key)} toggle={(name) => tools()?.toggle?.(name)} switchable={() => !!tools()?.toggle} />
-            </If>}</Each>
-          </View>}>
-            <SkillPicker entries={body().entries ?? []} rows={body().skillRows!.rows} toggle={body().skillRows!.toggle} focus={body().focus} />
-          </If>
+          <EntryList sections={sections()} focus={body().focus} note={body().detail}
+            switches={sections().some((s) => s.items.some((item) => !!item.switch))} />
         </If>
       </Scroll>
       <ModalFooter hints={hints()} />
@@ -493,9 +405,10 @@ export function ContextSections(p: { sections: CtxSection[]; total: number; esti
   const cardWidth = signal(0);
   effect(() => {
     const active = detail();
-    const section = p.sections.find((section) => section.key === "skills");
-    if (active?.skillRows && section?.body.kind === "inventory" && JSON.stringify(active.skillRows.rows) !== JSON.stringify(section.body.items)) {
-      detail.set({ ...active, skillRows: { ...active.skillRows, rows: section.body.items } });
+    if (!active?.rows || active.live) return;
+    const section = p.sections.find((section) => section.key === (active.title === "Skills" ? "skills" : active.title === "MCP" ? "mcp" : ""));
+    if (section?.body.kind === "inventory" && JSON.stringify(active.rows.rows) !== JSON.stringify(section.body.items)) {
+      detail.set({ ...active, rows: { ...active.rows, rows: section.body.items } });
     }
   });
     return (
@@ -504,7 +417,7 @@ export function ContextSections(p: { sections: CtxSection[]; total: number; esti
       onLayout={(b: any) => cardWidth.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
       <If when={!!p.reconstructed}><Text class={`${TS.base} text-warning`}>reconstructed</Text></If>
       <Each of={p.sections} key={(s) => `${s.key}|${s.meta}|${s.count ?? ""}|${s.tokens ?? ""}|${JSON.stringify(s.body)}`}>{(s) => {
-        const open = (name?: string) => detail.set({ ...s(), focus: name, fixed: p.fixed, live: s().key === "tools" && !p.fixed ? "tools" : undefined, skillRows: s().key === "skills" && s().body.kind === "inventory" ? { rows: (s().body as { items: InventoryRow[] }).items, toggle: p.fixed ? undefined : p.onInventoryToggle } : undefined });
+        const open = (name?: string) => detail.set({ ...s(), focus: name, fixed: p.fixed, live: s().key === "tools" && !p.fixed ? "tools" : undefined, rows: (s().key === "skills" || s().key === "mcp") && s().body.kind === "inventory" ? { rows: (s().body as { items: InventoryRow[] }).items, toggle: p.fixed ? undefined : p.onInventoryToggle } : undefined });
         return <Section s={s()} estimated={p.estimated} width={cardWidth()} onOpen={() => open()} onItem={open} onInventoryToggle={p.fixed ? undefined : p.onInventoryToggle} />;
       }}</Each>
       <View class="flex-row items-center gap-2" testID="context-total">

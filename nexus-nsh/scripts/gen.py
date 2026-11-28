@@ -86,8 +86,6 @@ def css(mode: str) -> dict[str, str]:
         "scrollbar": g("interactive.scrollbar"),
         "highlight": g("text.highlight"),
         "active": g("interactive.active"),
-        "skill-card": g(theme["roles"]["skill_card"]["bg"]),
-        "skill-card-focus": g(theme["roles"]["skill_card_focus"]["bg"]),
         "hover": g("interactive.hover"),
         "on-accent": g("interactive.on_accent"),
         "multi": g("interactive.multi"),
