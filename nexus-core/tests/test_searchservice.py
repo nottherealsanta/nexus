@@ -12,6 +12,7 @@ from nexus import searchservice
 def home_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
     monkeypatch.setattr(searchservice, "_json_forbidden", lambda url: False)
+    monkeypatch.setattr(searchservice, "PROBE_TTL_S", 0.0)  # these tests change the probes between calls
     searchservice._clear_start()
     return tmp_path
 
@@ -99,6 +100,32 @@ def test_stopped_absent_and_no_runtime(home_dir, monkeypatch):
     assert searchservice.status()["state"] == "stopped"
     monkeypatch.setattr(searchservice, "_exists", lambda runtime: False)
     assert searchservice.status()["state"] == "absent"
+
+
+def test_polling_reuses_the_runtime_probes_until_a_start(home_dir, monkeypatch):
+    calls = {"runtime": 0, "exists": 0}
+
+    def runtime_status():
+        calls["runtime"] += 1
+        return {"kind": "container", "state": "ready", "detail": None}
+
+    def exists(runtime):
+        calls["exists"] += 1
+        return True
+
+    monkeypatch.setattr(searchservice, "PROBE_TTL_S", 60.0)
+    monkeypatch.setattr(searchservice, "_answers", lambda url: False)
+    monkeypatch.setattr(searchservice, "_runtime", lambda: "container")
+    monkeypatch.setattr(searchservice, "runtime_status", runtime_status)
+    monkeypatch.setattr(searchservice, "_exists", exists)
+    for _ in range(3):
+        assert searchservice.status()["state"] == "stopped"
+        assert searchservice.services()["services"][0]["state"] == "stopped"
+    assert calls == {"runtime": 1, "exists": 1}  # one probe each for six polls
+    searchservice._set_starting("starting")  # a start forgets them
+    searchservice._clear_start()
+    searchservice.status()
+    assert calls == {"runtime": 2, "exists": 2}
 
 
 def test_services_shape_and_runtime(home_dir, monkeypatch):
