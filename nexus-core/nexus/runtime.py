@@ -73,6 +73,9 @@ from . import skills as skill_files
 from . import snapshot as snapshots
 from . import workspace as workspace_control
 from .autoarchive import AutoArchive
+from .automations import files as automation_files
+from .automations import tool as automation_tool
+from .automations.service import AutomationService
 from .bash_jobs import NOTICE_CHARS, Job, Jobs, kill_process
 from .bus import Bus
 from .codec import message_to_json, to_json
@@ -198,7 +201,7 @@ FORK_MARKER = (
 )
 # Refused inside a fork, whatever the parent may do: the fork is read-only, and the definitions stay for the cache.
 FORK_REFUSED = frozenset({"edit", "write", "patch", "bash_kill", *workspace_control.CONTROL_NAMES,
-                          *browser_control.BROWSER_TOOLS})
+                          *browser_control.BROWSER_TOOLS, agent_files.AUTOMATION_TOOL})
 FORK_MIN_FREE = 0.10  # a fork needs this share of the model's context window left for its task
 TITLE_TIMEOUT_S = 20
 MAX_RESOLVED_QUESTIONS = 256  # tombstones so a late or duplicate reply gets 409, not a second event
@@ -402,6 +405,7 @@ class Runtime:
         self.retry_policy = RetryPolicy.from_env()
         self.retention = Retention(self)
         self.autoarchive = AutoArchive(self)
+        self.automations = AutomationService(self)
         self.mutation_lifetime = self.retention.settings.mutation_lifetime
         store.pressure_bytes = self.retention.settings.wire_bytes
         store.on_pressure = self.retention.note_pressure
@@ -439,6 +443,7 @@ class Runtime:
         self.retention.note_pressure()
         self.retention.start()
         self.autoarchive.start()
+        self.automations.start()
 
     # -- idempotent mutations --------------------------------------------------
 
@@ -709,6 +714,7 @@ class Runtime:
             "id": s.id, "project_id": s.project_id, "directory": s.directory, "title": s.title, "agent": s.agent,
             "kind": s.kind,
             "parent_id": s.parent_id, "parent_call_id": s.parent_call_id, "launched_by": s.launched_by,
+            "automation": self.automations.session_tag(s.id) if s.launched_by == "automation" else None,
             "fork": s.fork_info(),
             "worker": worker,
             "children": [c.id for c in self.store.children(s.id)],
@@ -948,7 +954,7 @@ class Runtime:
                 if name not in names and name not in disabled:
                     names.insert(at, name)
                     at += 1
-        for name in ("session", agent_files.FORK_TOOL):
+        for name in ("session", agent_files.FORK_TOOL, agent_files.AUTOMATION_TOOL):
             if not child and name in control and name not in disabled:
                 names.append(name)
         return names
@@ -1104,6 +1110,8 @@ class Runtime:
             return self._message_definition()
         if name == agent_files.ESCALATE_TOOL:
             return self._escalate_definition()
+        if name == agent_files.AUTOMATION_TOOL:
+            return automation_tool.definition()
         if name in workspace_control.CONTROL_NAMES:
             return workspace_control.definition(name)
         tool = registry[name]
@@ -2878,6 +2886,12 @@ class Runtime:
         async def run_escalate(args: dict[str, Any], ctx: ToolContext) -> str:
             return self._escalate(session, args)
 
+        async def run_automation(args: dict[str, Any], ctx: ToolContext) -> str:
+            try:
+                return await automation_tool.run(self.automations, args, project_id=session.project_id)
+            except (ValueError, KeyError, FileExistsError, RuntimeError, OSError) as exc:
+                raise ToolError(str(exc).strip("'\"")) from exc
+
         async def run_ask(args: dict[str, Any], ctx: ToolContext) -> str:
             try:
                 questions = question_contract.normalize_request(args)
@@ -2921,6 +2935,7 @@ class Runtime:
         bound: dict[str, Any] = {mcp_files.MCP_SEARCH: run_mcp_search, mcp_files.MCP_CALL: run_mcp_call,
                  skill_files.SKILL_TOOL: run_skill, "bash": run_bash, "bash_output": run_bash_output, "bash_kill": run_bash_kill,
                  "session": run_session, agent_files.FORK_TOOL: run_fork, agent_files.MESSAGE_TOOL: run_message, agent_files.ESCALATE_TOOL: run_escalate,
+                 agent_files.AUTOMATION_TOOL: run_automation,
                  "ask": run_ask,
                  workspace_control.EXPOSE: run_expose,
                  workspace_control.CHANGE_DIRECTORY: run_change_directory,
@@ -4197,6 +4212,17 @@ class Runtime:
             agent_rules = []
         return permissions.decide(tool, args, session.directory, permissions.config_rules(), agent_rules)
 
+    def _always_asks(self, session: Session, tool: str, args: dict[str, Any]) -> bool:
+        """Calls the user must approve every time, in `allow` sessions and over allow rules and grants (plan 56):
+        creating, changing, resuming or running an automation, and a file write into an automations folder."""
+        if tool == agent_files.AUTOMATION_TOOL:
+            return args.get("action") in automation_tool.ASKING_ACTIONS
+        if tool not in ("write", "edit", "patch"):
+            return False
+        keys = permissions.call_keys(tool, args, session.directory) or []
+        projects = [p.path for p in self.store.projects()]
+        return any(automation_files.in_automation_folder(Path(session.directory) / key, projects) for key in keys)
+
     async def _approve(self, session_id: str, call: ToolCall, args: dict[str, Any]) -> bool:
         try:
             session = self.session(session_id)
@@ -4242,6 +4268,16 @@ class Runtime:
             if session.fork and not quiet:
                 raise ToolError(f"refused: a fork is read-only, and {text or 'this MCP tool'} is not marked "
                                 "read-only. Report what you would call, and the session that forked you calls it.")
+        always_ask = self._always_asks(session, call.name, args)
+        if call.name == agent_files.AUTOMATION_TOOL and not always_ask:
+            quiet = True  # list, get, pause and delete need no approval
+        if call.name == agent_files.AUTOMATION_TOOL and args.get("action") in ("create", "update"):
+            scope = args.get("scope") or "project"
+            try:  # a file that cannot work is refused before the user is asked to approve it
+                self.automations.validate(scope, args.get("name"), args.get("content"),
+                                          session.project_id if scope == "project" else None)
+            except (ValueError, NotFound) as exc:
+                raise ToolError(f"automation not {args['action']}d: {exc}") from exc
         verdict = self.permission_verdict(session, name, args if name == call.name else {})
         if verdict is not None and verdict.action == "deny":
             raise ToolError(f"{name} was refused by {verdict.reason}; do not retry it, "
@@ -4253,10 +4289,11 @@ class Runtime:
             # session's own permission, an exact target grant, or an approval.
             verdict = None
         asked_by_rule = verdict is not None and verdict.action == "ask"
-        if not asked_by_rule and (verdict is not None or quiet or session.permission == "allow"):
+        if not always_ask and not asked_by_rule and (verdict is not None or quiet or session.permission == "allow"):
             return True
         grant = self.grant_key(name, call.name, args)
-        if grant in self.grants.get(session_id, ()):  # a deny rule already raised above, so a grant never beats one
+        # A deny rule already raised above, so a grant never beats one; an always-asking call ignores grants.
+        if not always_ask and grant in self.grants.get(session_id, ()):
             return True
         approval_id = new_id("per")
         request = {"id": approval_id, "session_id": session_id, "tool": call.name, "call_id": call.id, "args": args,
@@ -4518,6 +4555,7 @@ class Runtime:
             await self.interrupt(session_id, reason="the daemon is shutting down")
         self.close_questions(None, "the daemon is shutting down")
         await self.autoarchive.stop()
+        await self.automations.stop()
         await self.retention.stop()
         await self.jobs.shutdown()
         await self.kernels.shutdown()

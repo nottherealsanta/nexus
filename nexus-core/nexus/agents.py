@@ -62,12 +62,13 @@ _FIELDS = {"description", "mode", "color", "model", "effort", "tools", "control"
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}|[a-z][a-z-]{0,31}\Z")
 MODES = ("primary", "subagent", "all")
 FORK_TOOL = "fork"  # launches a fork of the calling session; granted by an agent file's `control`
-CONTROL_TOOLS = ("session", FORK_TOOL)  # the control tools an agent file may grant
+AUTOMATION_TOOL = "automation"  # manages automations (plan 56); its writes always ask the user
+CONTROL_TOOLS = ("session", FORK_TOOL, AUTOMATION_TOOL)  # the control tools an agent file may grant
 # Every control tool, whether granted by an agent or always available: none of these
 # is ever bound inside a `code` cell.
 MESSAGE_TOOL = "message_session"  # exposed to a session by its first `session` call, never granted by an agent file
 ESCALATE_TOOL = "escalate"  # every sub agent has it; a root session never does; never granted by an agent file
-NEXUS_CONTROL_TOOLS = ("session", FORK_TOOL, MESSAGE_TOOL, ESCALATE_TOOL, "expose_workspace_tools", "change_session_directory", "worktree",
+NEXUS_CONTROL_TOOLS = ("session", FORK_TOOL, MESSAGE_TOOL, ESCALATE_TOOL, AUTOMATION_TOOL, "expose_workspace_tools", "change_session_directory", "worktree",
                        # Grantable task tools, but bound to the session's browser process, so not inside `code` either.
                        "browser_exec", "browser_screenshot")
 

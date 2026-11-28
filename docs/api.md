@@ -1638,6 +1638,34 @@ curl -N "http://127.0.0.1:4747/api/event?token=$TOKEN"           # watch everyth
 curl -H "authorization: Bearer $TOKEN" -X POST -d '{"path":"."}' http://127.0.0.1:4747/api/project
 ```
 
+### Automations
+
+Scheduled, condition-gated agent runs ([automations.md](automations.md)). An automation id is `<project id>:<name>` or
+`global:<name>`.
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `GET /api/automation?project=<id>` | — | `{automations: [...]}`: every automation and broken file; with `project`, that project's plus the global ones whose `directory` is the project |
+| `GET /api/automation/{id}` | — | the summary plus `content` (the file) and `firings` (newest 50) |
+| `POST /api/automation` | `{scope: "project" \| "global", project?, name, content}` | `201` with the detail; `400` for a file that does not parse, `409` when it exists |
+| `PUT /api/automation/{id}` | `{content}` | the detail; the schedule starts again from now |
+| `DELETE /api/automation/{id}` | — | `{deleted}`; the file, its state, firings and seen keys go, its run sessions stay |
+| `POST /api/automation/{id}/pause`, `/resume` | — | the detail; `resume` refuses a broken file |
+| `POST /api/automation/{id}/run` | — | the finished firing (`409` while one is checking) |
+
+A summary is `{id, name, scope, project_id, path, directory, description, schedule, agent, model, run_in, enabled,
+condition: {kind, summary, mcp} | null, repeat, batch, limits, paused, active, next_due, running, error, last}`, where
+`last` is the newest firing's `{id, status, reason, started, finished, sessions, trigger}`. A broken file has `id`,
+`name`, `scope`, `project_id`, `path` and `error`. A firing is `{id, automation_id, scheduled, trigger: "schedule" |
+"manual", started, finished, status: "checking" | "started" | "skipped" | "error", reason, data, sessions}`; `data`
+holds the condition result, counts, keys and any plain-words `check` / `grouping` record (`{model, input, answer,
+usage}`).
+
+Events (no session): `automation.updated {ids}` when the files or a pause changed, `automation.fired {id, firing_id,
+status, reason, sessions}` when a firing ends, `automation.run_stopped {id, session, firing_id, reason}` when a run hit
+a limit. A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
+for other sessions); its first message has `origin: "automation"`.
+
 ## Not yet
 
 Automatic continuation after a crash is not performed: recovery closes the

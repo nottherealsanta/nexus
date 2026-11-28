@@ -31,6 +31,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "tools": {"disabled": [], "permission": {}, "shared_rust_builds": True},
     "context": {"handoff_percent": 80, "title_models": ["copilot/gpt-6-luna", "codex/gpt-6-luna"]},
     "sessions": {"auto_archive_idle_seconds": 3600},
+    "automations": {"enabled": True, "check_model": ""},
     "usage": {"refresh_minutes": 10},
     "ui": {"detail": "medium", "time_format": "24h", "reduced_motion": False, "favorite_models": [], "onboarded": False},
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
@@ -78,6 +79,10 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "sessions.auto_archive_idle_seconds": {"type": "integer", "minimum": 0, "maximum": 315360000,
                                            "description": "archive a whole root session tree after it has been idle this long; "
                                            "0 turns automatic archiving off"},
+    "automations.enabled": {"type": "boolean", "description": "run automations (docs/automations.md); off stops every "
+                            "scheduled check without changing the files"},
+    "automations.check_model": {"type": "string", "description": "provider/model for plain-words conditions and "
+                                "batch: auto when a file names none; empty uses context.title_models in turn"},
     "web.search_url": {"type": "string", "description": "SearXNG /search endpoint for web_search"},
     "web.fetch_timeout_s": {"type": "number", "minimum": 1, "maximum": 60},
     "browser.use_my_chrome": {"type": "boolean", "description": "off: browser_exec and browser_screenshot use browser-use's own "
@@ -161,6 +166,10 @@ def _valid(section: str, key: str, value: Any) -> bool:
     if section == "sessions":
         return (isinstance(value, int) and not isinstance(value, bool)
                 and 0 <= value <= 3650 * 86400)
+    if section == "automations":
+        if key == "enabled":
+            return isinstance(value, bool)
+        return isinstance(value, str) and len(value) <= 200 and (value == "" or "/" in value)
     if section == "web":
         if key == "search_url":
             return isinstance(value, str) and value.startswith(("http://", "https://")) and len(value) <= 2048

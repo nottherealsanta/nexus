@@ -89,6 +89,9 @@ still make any tool ask or deny it.
   cell. A denied call is an error result: `bash was refused by permission rule
   `bash(git push*)` (config); do not retry it…`. A rule that made a call ask adds
   `rule` to `permission.asked`.
+* **Always asked.** The `automation` tool's `create`, `update`, `resume` and `run`, and `write`, `edit` or `patch`
+  into an automations folder, ask every time: in `allow` sessions, over `allow` rules, and a session grant does not
+  cover the next call. A `deny` rule still refuses ([automations.md](automations.md#creating-and-changing-automations)).
 * **Live and frozen.** Config rules are re-read when the file changes, so an
   edit applies to running sessions at their next call. Agent rules are part of
   the session's frozen agent snapshot.
