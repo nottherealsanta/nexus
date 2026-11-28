@@ -469,7 +469,8 @@ _STORAGE_METRICS_DDL = """create table if not exists storage_metrics (
   search_cursor integer not null default 0,
   search_coverage_cursor integer not null default 0,
   search_dedupe_ready integer not null default 0,
-  search_ready integer not null default 0
+  search_ready integer not null default 0,
+  tool_output_cursor integer not null default 0
 );"""
 
 
@@ -804,6 +805,7 @@ class Store:
             "search_coverage_cursor": "integer not null default 0",
             "search_dedupe_ready": "integer not null default 0",
             "search_ready": "integer not null default 0",
+            "tool_output_cursor": "integer not null default 0",
         }
         with self.db:
             for name, definition in metric_additions.items():
@@ -2916,15 +2918,50 @@ class Store:
                 (time.time(), json.dumps(error), reasoning_seconds, request_id),
             )
 
-    @staticmethod
-    def _tool_row(row: sqlite3.Row) -> dict[str, Any]:
+    def _tool_row(self, row: sqlite3.Row) -> dict[str, Any]:
+        output = row["output"]
+        if output is None and row["state"] == "inserted":
+            output = self._result_output(row["session_id"], row["call_id"])
         return {
             "turn_id": row["turn_id"], "session_id": row["session_id"], "call_id": row["call_id"],
             "name": row["name"], "arguments": row["arguments"], "state": row["state"],
-            "started": row["started"], "finished": row["finished"], "output": row["output"],
+            "started": row["started"], "finished": row["finished"], "output": output,
             "is_error": bool(row["is_error"]), "observations": json.loads(row["observations"] or "[]"),
             "media": json.loads(row["media"] or "[]"),
         }
+
+    def _result_output(self, session_id: str, call_id: str) -> str | None:
+        """The output of `call_id`'s result in the session's tool messages (the newest, if a call was answered twice).
+
+        An `inserted` tool row keeps no output of its own: the tool message is its single copy.
+        """
+        rows = self.db.execute(
+            "select parts from message where session_id = ? and role = 'tool' and instr(parts, ?) > 0"
+            " order by seq desc", (session_id, json.dumps(call_id)))
+        for row in rows:
+            for part in json.loads(row["parts"]):
+                if part.get("type") == "tool_result" and part.get("call_id") == call_id:
+                    return part.get("output")
+        return None
+
+    def dedupe_tool_outputs(self, *, limit: int = EVENT_MIGRATION_BATCH) -> int:
+        """Drop the second copy of old tool outputs, resumably: an `inserted` row whose output equals its result
+        in the tool message keeps none (`_tool_row` reads it from there). Returns the rows cleared."""
+        metric = self.db.execute("select tool_output_cursor from storage_metrics where id = 1").fetchone()
+        cursor = metric["tool_output_cursor"] if metric else 0
+        rows = self.db.execute(
+            "select rowid, session_id, call_id, output from turn_tool where rowid > ? and state = 'inserted'"
+            " and output is not null order by rowid limit ?", (cursor, max(0, limit))).fetchall()
+        if not rows:
+            return 0
+        cleared = 0
+        with self.db:
+            for row in rows:
+                if self._result_output(row["session_id"], row["call_id"]) == row["output"]:
+                    self.db.execute("update turn_tool set output = null where rowid = ?", (row["rowid"],))
+                    cleared += 1
+            self.db.execute("update storage_metrics set tool_output_cursor = ? where id = 1", (rows[-1]["rowid"],))
+        return cleared
 
     def tools_for_turn(self, turn_id: str) -> list[dict[str, Any]]:
         rows = self.db.execute("select * from turn_tool where turn_id = ? order by started, call_id", (turn_id,))
@@ -3023,16 +3060,17 @@ class Store:
         for part in message.parts:
             if not isinstance(part, ToolResult):
                 continue
+            # The tool message now holds the output: the row drops its copy (`_tool_row` reads it from there).
             changed = self.db.execute(
-                "update turn_tool set state = 'inserted', output = ?, is_error = ?, finished = coalesce(finished, ?),"
+                "update turn_tool set state = 'inserted', output = null, is_error = ?, finished = coalesce(finished, ?),"
                 " media = ? where turn_id = ? and call_id = ?",
-                (part.output, 1 if part.is_error else 0, now, self._media_json(part), turn_id, part.call_id),
+                (1 if part.is_error else 0, now, self._media_json(part), turn_id, part.call_id),
             ).rowcount
             if not changed:  # a result whose call predates the lifecycle record still closes visibly
                 self.db.execute(
                     "insert into turn_tool (turn_id, session_id, call_id, name, arguments, state,"
-                    " finished, output, is_error, media) values (?, ?, ?, '', '', 'inserted', ?, ?, ?, ?)",
-                    (turn_id, session_id, part.call_id, now, part.output, 1 if part.is_error else 0,
+                    " finished, output, is_error, media) values (?, ?, ?, '', '', 'inserted', ?, null, ?, ?)",
+                    (turn_id, session_id, part.call_id, now, 1 if part.is_error else 0,
                      self._media_json(part)),
                 )
 

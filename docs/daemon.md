@@ -18,7 +18,9 @@ ordinary tool-output path and never create a terminal resource.
 Core also owns the start and status of the local SearXNG behind `web_search` (`nexus/searchservice.py`): on request it
 starts a container with Apple `container` when installed, else Docker, using a pinned image, packaged settings in
 `$NEXUS10_HOME/search/` and a loopback-only port. It never starts one on its own; Settings › Tools, `nexus search start`
-and the first-run tour ask it to.
+and the first-run tour ask it to. Status is polled, so its runtime probe (`container system status` or `docker info`)
+and container check are reused for 5 s and shared by concurrent pollers. Whether it answers is checked every time,
+and a start clears the probes.
 
 The daemon also keeps the latest provider-usage snapshot in its database, refreshing it every 10 minutes by default
 while running. `[usage] refresh_minutes` changes the interval (1–1440); clients can request an immediate refresh.
@@ -678,7 +680,7 @@ recovery. Within it, the durable records distinguish:
 | `turn_tool` `saved` | the call is in a saved assistant message and never started |
 | `turn_tool` `started` | the tool was about to run; its outcome is unknown unless a wait proves otherwise |
 | `turn_tool` `finished` | the result is durable but never entered conversation history |
-| `turn_tool` `inserted` | the result is in a saved tool message |
+| `turn_tool` `inserted` | the result is in a saved tool message; the row keeps no `output` copy (the message is the single copy, and reads of the row fill it from there; retention clears older rows' copies once they match, in batches of 100) |
 | unanswered `permission.asked` / `question.asked` | a wait the restart lost |
 
 Busy state itself is in memory (`Runtime.turns`) and is not the recovery

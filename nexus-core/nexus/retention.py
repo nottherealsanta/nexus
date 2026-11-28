@@ -44,6 +44,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 MIB = 1024 * 1024
+# Old tool rows whose output copy one pass clears; about 0.2 ms each (one lookup in the session's tool messages).
+TOOL_OUTPUT_BATCH = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -182,6 +184,7 @@ class Retention:
         migration = store.backfill_event_payloads(limit=min(500, settings.batch_size))
         deduplicated = store.deduplicate_requests(limit=min(50, settings.batch_size))
         turn_links = store.backfill_wire_turn_ids(limit=min(500, settings.batch_size))
+        tool_outputs = store.dedupe_tool_outputs(limit=min(TOOL_OUTPUT_BATCH, settings.batch_size))
         scheduled = store.schedule_wire_expiry(
             success_seconds=settings.wire_success_seconds,
             failure_seconds=settings.wire_failure_seconds,
@@ -236,12 +239,13 @@ class Retention:
                                       max_pages=settings.reclaim_pages)
         inventory = store.storage_inventory()
         worked = bool(compacted or deduplicated or reclaim["performed"] or indexes["built"] or migration["rows"] or turn_links
+                      or tool_outputs
                       or scheduled["scheduled"] or scheduled["unlinked"]
                       or wire["expired"] or events["removed"] or turns["turns_removed"] or mutations)
         summary = {
             "at": now, "elapsed_ms": 0.0,
             "events": events, "wire": wire, "indexes": indexes, "migration": migration,
-            "turn_links": turn_links, "deduplicated_requests": deduplicated,
+            "turn_links": turn_links, "deduplicated_requests": deduplicated, "tool_outputs": tool_outputs,
             "compacted": compacted, "reclaim": reclaim,
             "scheduled": scheduled, "turns": turns, "mutations": mutations,
             "storage": inventory,

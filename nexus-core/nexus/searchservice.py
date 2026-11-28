@@ -43,6 +43,26 @@ _lock = threading.Lock()  # the lifecycle fields below
 _starting = False
 _step: str | None = None
 _error: str | None = None
+# The runtime and container probes behind `status()` spawn `container`/`docker` (hundreds of ms each) and clients
+# poll status: answers are reused this long, and concurrent pollers share one probe. Starting clears them.
+PROBE_TTL_S = 5.0
+_probe_lock = threading.Lock()
+_probes: dict[str, tuple[float, Any]] = {}
+
+
+def _probed(key: str, probe: Any) -> Any:
+    with _probe_lock:
+        hit = _probes.get(key)
+        if hit is not None and time.monotonic() - hit[0] < PROBE_TTL_S:
+            return hit[1]
+        value = probe()
+        _probes[key] = (time.monotonic(), value)
+        return value
+
+
+def forget_probes() -> None:
+    with _probe_lock:
+        _probes.clear()
 
 
 def directory() -> Path:
@@ -142,16 +162,16 @@ def status(info: dict[str, Any] | None = None) -> dict[str, Any]:
     if kind is None:
         return {"state": "unavailable", "url": url, "runtime": None,
                 "detail": "neither Apple container nor Docker is installed"}
-    info = info or runtime_status()
+    info = info or _probed("runtime", runtime_status)
     if kind == "docker" and info["state"] != "ready":
         return {"state": "unavailable", "url": url, "runtime": kind, "detail": info["detail"]}
-    state = "stopped" if _exists(kind) else "absent"
+    state = "stopped" if _probed(f"exists:{kind}", lambda: _exists(kind)) else "absent"
     return _overlay({"state": state, "url": url, "runtime": kind, "detail": None})
 
 
 def services() -> dict[str, Any]:
     """The contract the clients read: the shared runtime and one row per managed service (search only)."""
-    info = runtime_status()
+    info = _probed("runtime", runtime_status)
     return {"runtime": info, "services": [service_row(status(info))]}
 
 
@@ -174,12 +194,14 @@ def _overlay(row: dict[str, Any]) -> dict[str, Any]:
 
 def _clear_start(error: str | None = None) -> None:
     global _starting, _step, _error
+    forget_probes()  # a start changed the runtime or the container
     with _lock:
         _starting, _step, _error = False, None, error
 
 
 def _set_starting(step: str) -> None:
     global _starting, _step, _error
+    forget_probes()
     with _lock:
         _starting, _step, _error = True, step, None
 
@@ -197,6 +219,7 @@ def start_async() -> dict[str, Any]:
     Raises RuntimeError when the service cannot be started here at all.
     """
     with _dispatch_lock:
+        forget_probes()  # decide on fresh probes, not a poll's
         current = status()
         if current["state"] in ("running", "starting"):
             return current
@@ -228,6 +251,7 @@ def start() -> dict[str, Any]:
     deadline = time.monotonic() + 2 * START_WAIT_S
     while time.monotonic() < deadline:
         with _start_lock:
+            forget_probes()
             current = status()
             if current["state"] == "running":
                 return current

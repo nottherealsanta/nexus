@@ -298,7 +298,11 @@ def inspect(store: Store, sid: str, *, view: str = "Timing", before: str | None 
         if q:
             clause = (f"(t.id like ? {ESC} or t.error like ? {ESC} or t.data like ? {ESC}"
                       f" or exists (select 1 from turn_tool x where x.turn_id = t.id and (x.name like ? {ESC}"
-                      f" or x.arguments like ? {ESC} or x.output like ? {ESC}))"
+                      f" or x.arguments like ? {ESC} or x.output like ? {ESC}"
+                      # An inserted call's output is only in its tool message (matched as stored JSON text).
+                      f" or (x.output is null and x.state = 'inserted' and exists (select 1 from message m"
+                      f" where m.session_id = x.session_id and m.role = 'tool' and instr(m.parts, x.call_id) > 0"
+                      f" and m.parts like ? {ESC}))))"
                       f" or exists (select 1 from turn_request r where r.turn_id = t.id and r.model like ? {ESC}))")
             cond.append(clause)
             params += [_like(q)] * clause.count("?")

@@ -121,7 +121,9 @@ Recommended fixes, by size of win:
    also shrinks the 200-message pages the TUI opens, R4).
 2. Keep assistant `raw` replay state (172 MB) out of message and turn pages and the open bundle; clients never use it.
 3. Store tool output once (reference `turn_tool.output` from the tool message, or drop one copy); same for
-   `turn_tool.arguments`.
+   `turn_tool.arguments`. **Output done 11-28:** an `inserted` row keeps no copy and reads it from the tool message;
+   retention clears old copies when they match (65 MB of 410 MB on the live DB; a read-only sample of 300 rows all
+   matched, 0.18 ms per lookup). Arguments (15 MB) not done.
 4. Share the `session_snapshot` between sessions with the same agent (48 KB x 904).
 5. Offline or idle compaction, or `auto_vacuum=incremental`, to recover 544 MiB (33%).
 6. Compress or archive the 493 MB of messages in archived sessions (zstd blob or a cold table).
