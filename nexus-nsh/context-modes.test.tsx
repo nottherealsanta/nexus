@@ -69,9 +69,9 @@ describe("context header modes (plan 48)", () => {
     const app = await open("./ContextModesFixture.tsx", opts);
     await app.press("id:live-skills");
     await app.waitFor("id:skill-toggle-review");
-    expect(app.texts().join("\n")).toContain("● Enabled");
+    expect(app.count("label:review on")).toBeGreaterThan(0);
     await app.press("id:skill-toggle-review");
-    expect(app.texts().join("\n")).toContain("○ Disabled");
+    await app.waitFor("label:review off");
     await app.keyboard.press("escape");
     await app.press("id:live-mcp");
     await app.waitFor("id:mcp-toggle-docs");

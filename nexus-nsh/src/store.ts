@@ -30,10 +30,11 @@ export const model = new Model();
 export type ContextEntry = { key: string; name: string; description: string; full?: string; load?: () => Promise<string>; markdown?: boolean };
 /** `live`: opened by `/skills` or `/mcp`, so its rows follow the session or draft and switch it (plan 48). */
 /** `fixed`: opened from a started session's header, so it shows state and names the command that switches it. */
-export const contextDetail = signal<{ title: string; detail: string; markdown?: boolean; entries?: ContextEntry[]; focus?: string; skillRows?: InventorySkillRows; live?: "tools" | "skills" | "mcp"; fixed?: boolean; toolOff?: string[] } | null>(null);
+export const contextDetail = signal<{ title: string; detail: string; markdown?: boolean; entries?: ContextEntry[]; focus?: string; rows?: InventoryRows; live?: "tools" | "skills" | "mcp"; fixed?: boolean; toolOff?: string[] } | null>(null);
 /** The `Subagent done` modal: the exact model text and the facts Core attached to it. */
 export const subagentDone = signal<{ text: string; notice: SubagentNotice } | null>(null);
-type InventorySkillRows = { rows: import("./skills-mcp").InventoryRow[]; toggle?: (kind: import("./skills-mcp").InventoryKind, name: string, locked: boolean) => void };
+/** The Skills or MCP rows a context modal shows switches for, and how to flip one. */
+type InventoryRows = { rows: import("./skills-mcp").InventoryRow[]; toggle?: (kind: import("./skills-mcp").InventoryKind, name: string, locked: boolean) => void };
 /** The attachment open in the full-size preview modal (composer or timeline). */
 export const imagePreview = signal<{ name: string; src: string } | null>(null);
 /** The composer image open in the drawing modal: its draft and id. */

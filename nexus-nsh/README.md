@@ -425,7 +425,7 @@ muted home-shortened path and branch on the left, centered gray indicators for a
 kernel, running background shells and terminal shells when present. The kernel and
 background-shell indicators (the agent's running bash jobs) open separate detail lists;
 terminal shells (the user's terminals) focus the last terminal tab.
-In the Shells modal, ↑/↓ select a shell and `s` (or its `[stop]` / **Stop** action) stops a running one (`DELETE /api/bash/{id}`). A linked
+In the Shells modal (the shared list modal, `src/ui/entry-list.tsx`), ↑/↓ select, Enter opens details and `s` (or its `[stop]` / **Stop** action) stops a running one (`DELETE /api/bash/{id}`). A linked
 worktree adds a bundled fork icon (muted, primary on hover) with the tooltip `Worktree session`; clicking it
 opens the small **Worktree** modal with the copyable worktree path, branch and main-checkout path, and a
 `Copied` toast. The context reading (`82k · 41%`) stays on the right. The location strip sits below the controls, followed by the activity line on the dock's bottom edge, matching the TUI. While a turn runs it is a
@@ -472,13 +472,10 @@ servers switch from the header, and a `Worktree` switch (`context-worktree`, Git
 only) follows `total`. From the first send the header is fixed (plan 48): `context-sections-fixed`
 has no `bg-card`, markers are state, header dialogs are read-only, and `/tools`, `/skills` and `/mcp` open live
 switches for the session (or the draft). Test: `context-modes.test.tsx`. Skills remain inline at 12 or fewer; above 12 only the clickable
-`Skills [N]` heading remains. At any count the heading opens a scrollable two-column
-card picker with description excerpts and separate enable/disable switches. A card name
-or an inline skill name opens a second Markdown modal. Cards are borderless dark gray,
-with a lighter focused card. The detail modal shows the full description,
-complete `SKILL.md`, and other file/folder names. Tab reaches names and switches independently;
-Enter activates the focused control. Esc returns to the picker with its scroll and focus
-preserved, then closes it. Entries not available at session start are dimmed and say
+`Skills [N]` heading remains. At any count the heading opens the Skills list. Tools, Skills, MCP and Kernels and shells share one list modal: each entry is a switch (where the list has switches), a fold chevron, its name and facts, and one description line cut off with an ellipsis. ↑/↓ move, Enter or a click opens the entry's details under it (schema, `SKILL.md`, server facts, or a kernel's variables / a shell's full command, session, directory, output and timeout) and closes them again, Space flips the switch, and Esc closes the list.
+The shared list is `src/ui/entry-list.tsx`. For a skill the details are the full description,
+complete `SKILL.md` and other file/folder names; an inline skill name opens the list with that
+skill open. Entries not available at session start are dimmed and say
 “new session”. Before a session exists, NSH loads the project skills and enabled
 MCP servers into the draft and sends its `disabled_tools` with session creation.
 `/learn` previews a source, installs an unambiguous requested skill directly,

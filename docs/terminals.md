@@ -19,7 +19,7 @@ while a terminal screen owns the keys; **`Ctrl+~`** and the Shift spellings (**`
 are the same physical key. It is never forwarded to the shell. Legacy terminals that collapse ``Ctrl+` `` and `Ctrl+~`
 into NUL look like Ctrl+Space, which Nexus deliberately leaves to the shell instead of hijacking.
 The agent's running background bash jobs have their own **N shell** indicator, which
-opens the Shells modal; the user can stop a running job there (↑/↓ select, `s` or **Stop**); see [tools.md](tools.md#background-bash-jobs). The distinct
+opens the Shells modal; the user can stop a running job there (↑/↓ select, Enter details, `s` or **Stop**); see [tools.md](tools.md#background-bash-jobs). The distinct
 **kernel** indicator has no number (there is exactly one kernel).
 Each terminal tab shows a running/exited status dot, its name and a close **×**. A new terminal opens from the group
 menu or the palette (**New terminal**); splitting a terminal tab creates a new terminal in the new group, not a second

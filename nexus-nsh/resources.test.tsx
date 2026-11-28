@@ -92,6 +92,26 @@ describe("kernels and shells", () => {
     await app.waitUntil(() => deleted.length === 2);
   });
 
+  test("kernels and shells open their details inline, as the TUI's list", async () => {
+    const app = await open("./App.tsx", { network, width: 1280, height: 900, platform: "web" });
+    await app.waitFor("id:session-ses_1");
+    await app.press("id:session-ses_1");
+    await app.waitFor("id:location-background-shell");
+    await app.press("id:location-background-shell");
+    await app.waitFor("id:resource-job-job_1");
+    const shown = app.texts().join("\n");
+    expect(shown).toContain("$ sleep 30");
+    expect(shown).toContain("enter details");
+    expect(shown.includes("Session: ")).toBe(false);
+    await app.press("id:resource-job-job_1-toggle");
+    await app.waitFor("id:resource-job-job_1-full");
+    expect(app.texts().join("\n")).toContain("Session: Resources");
+    expect(app.texts().join("\n")).toContain("Directory: /work/demo");
+    expect(app.texts().join("\n")).toContain("Output: 0 chars");
+    await app.press("id:resource-job-job_1-toggle");
+    await app.waitUntil(() => !app.shows("id:resource-job-job_1-full"));
+  });
+
   test("the count is absent when no kernel or running shell exists", async () => {
     const app = await open("./App.tsx", {
       network: { ...network, "GET */api/kernel*": { body: [] }, "GET */api/bash*": { body: [] } },
