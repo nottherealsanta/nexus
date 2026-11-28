@@ -474,8 +474,8 @@ nexus session export ses_… --format markdown            # stdout (or --output 
 
 ## Session trees: who launched whom
 
-Each session records `launched_by` (`user` or `agent`), `parent_id` and
-`parent_call_id` (the parent's tool call that started it).
+Each session records `launched_by` (`user`, `agent`, or `automation` for an automation's run,
+[automations.md](automations.md#runs)), `parent_id` and `parent_call_id` (the parent's tool call that started it).
 
 - **Agents.** An agent whose file lists `control: [session]` gets the `session`
   tool (`agent`, `prompt`, `wait`, `title`), but only in a root session. Among the

@@ -892,7 +892,9 @@ async def _session(args: argparse.Namespace) -> None:
                 kids.setdefault(s["parent_id"], []).append(s)
 
             def show(s: dict[str, Any], depth: int) -> None:
-                who = "" if s["launched_by"] == "user" else f" {DIM}(launched by agent, call {s['parent_call_id']}){RESET}"
+                who = ("" if s["launched_by"] == "user"
+                       else f" {DIM}(automation {(s.get('automation') or {}).get('name', '')}){RESET}" if s["launched_by"] == "automation"
+                       else f" {DIM}(launched by agent, call {s['parent_call_id']}){RESET}")
                 archived_mark = f" {YELLOW}[archived]{RESET}" if s["archived"] else ""
                 print(f"{'  ' * depth}{'└ ' if depth else ''}{s['id']}  {s['status']:<4}  {s['agent']:<8} {s['model']:<28} {s['title']}{who}{archived_mark}")
                 for child in sorted(kids.get(s["id"], []), key=lambda c: c["created"]):

@@ -153,6 +153,13 @@ background bash job. Archiving is the ordinary transition: nothing is stopped
 or deleted, and archived trees are shown by the clients' archived filter
 ([daemon.md](daemon.md#session-archiving)).
 
+## `[automations]` settings
+
+`enabled` (boolean, default true): run automations ([automations.md](automations.md)); `false` stops every scheduled
+check and keeps the files and their state. `check_model` (provider/model, default empty): the model for plain-words
+conditions and `batch: auto` when a file names none; empty tries each `[context] title_models` entry in turn. Both are
+read on every scheduler tick.
+
 ## `[mcp]` settings
 
 `full_definitions` (boolean, default false) and `max_listed_tools` (integer 1 to 1000, default

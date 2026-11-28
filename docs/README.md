@@ -28,6 +28,7 @@ doc and the code disagree, the code wins: fix the doc.
 | [manager-design.md](manager-design.md) | The Manager's design: voices, context, tools, attention, authority, the stage and cards, milestones (status in PLAN.md) |
 | [api.md](api.md) | The HTTP API every surface speaks, and its event stream |
 | [daemon.md](daemon.md) | The daemon, projects, sessions, turns, approvals, questions, crash recovery, session archiving, the CLI as a client |
+| [automations.md](automations.md) | Automations: scheduled, condition-gated agent runs; files, conditions, firings, runs, the `automation` tool and its approvals |
 
 ## Find it by task
 
@@ -57,6 +58,7 @@ doc and the code disagree, the code wins: fix the doc.
 | Session snapshots, frozen prompts, `AGENTS.md` | [agents.md](agents.md#session-snapshots), [agents.md](agents.md#the-instruction-file) |
 | Seeing what happened in a session, down to the wire | [inspector.md](inspector.md) |
 | Child sessions, who launched whom | [daemon.md](daemon.md#session-trees-who-launched-whom) |
+| Scheduled automations, their conditions, runs and the `automation` tool | [automations.md](automations.md) |
 | Archiving a session tree, list filters, notices while archived | [daemon.md](daemon.md#session-archiving), [api.md](api.md#archive-and-session-lists) |
 | Exporting a transcript or a structured session/tree document | [api.md](api.md#session-export), [daemon.md](daemon.md#session-export) |
 | Reconnecting a client, durable event ids, cursors, replay and overflow | [api.md](api.md#event-stream), [daemon.md](daemon.md#durable-event-log) |

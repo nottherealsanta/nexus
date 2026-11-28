@@ -22,7 +22,7 @@ from nexus.store import Store
 from nexus.tools import Tool, ToolError
 
 TOKEN = "t0ken"
-TASK_TOOLS = ["read", "grep", "glob", "ls", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork"]
+TASK_TOOLS = ["read", "grep", "glob", "ls", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork", "automation"]
 
 
 class Scripted:
@@ -132,7 +132,7 @@ def test_workspace_control_names_are_consistent_everywhere():
     from nexus import browser as browser_module
     from nexus import workspace as workspace_module
 
-    assert set(agents_module.NEXUS_CONTROL_TOOLS) == {"session", "fork", "message_session", "escalate", *workspace_module.CONTROL_NAMES,
+    assert set(agents_module.NEXUS_CONTROL_TOOLS) == {"session", "fork", "message_session", "escalate", "automation", *workspace_module.CONTROL_NAMES,
                                                     *browser_module.BROWSER_TOOLS}
     assert workspace_module.WORKSPACE_TOOLS == ("change_session_directory", "worktree")
     assert workspace_module.EXPOSE == "expose_workspace_tools"

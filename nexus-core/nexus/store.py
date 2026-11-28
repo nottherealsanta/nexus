@@ -679,7 +679,7 @@ class Session:
     agent: str = "build"
     parent_id: str | None = None  # the session this one was launched from
     parent_call_id: str | None = None  # the parent's tool call that launched it
-    launched_by: str = "user"  # "user" | "agent"
+    launched_by: str = "user"  # "user" | "agent" | "automation"
     disabled_tools: str = "[]"  # JSON list of tool names turned off for this session
     archived: int = 0  # 0/1; archive/unarchive applies to the whole tree
     revision: int = 1  # monotonic configuration revision (expected-revision preconditions)

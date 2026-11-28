@@ -1105,6 +1105,55 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         except mcp_module.McpUnavailable as exc:
             raise NotFound(str(exc)) from exc
 
+    def automation_call(call: Callable[[], Any]) -> Any:
+        try:
+            return call()
+        except KeyError as exc:
+            raise NotFound(str(exc).strip("'\"")) from exc
+        except FileExistsError as exc:
+            raise Conflict(str(exc)) from exc
+
+    async def automations(request: Request) -> Response:
+        service = runtime.automations
+        if request.method == "GET":
+            project_id = request.query_params.get("project")
+            if project_id:
+                runtime.project(project_id)
+            return JSONResponse({"automations": service.listing(project_id or None)})
+        body = await _body(request)
+        scope = body.get("scope") or "project"
+        detail = automation_call(lambda: service.write(scope, body.get("name"), body.get("content"),
+                                                       body.get("project") if scope == "project" else None, create=True))
+        return JSONResponse(detail, status_code=201)
+
+    async def automation_one(request: Request) -> Response:
+        service = runtime.automations
+        ident = p(request, "id")
+        if request.method == "GET":
+            return JSONResponse(automation_call(lambda: service.detail(ident)))
+        if request.method == "DELETE":
+            automation_call(lambda: service.delete(ident))
+            return JSONResponse({"deleted": ident})
+        body = await _body(request)
+        current = automation_call(lambda: service.detail(ident))
+        detail = automation_call(lambda: service.write(current["scope"], current["name"], body.get("content"),
+                                                       current["project_id"], create=False))
+        return JSONResponse(detail)
+
+    def automation_action(action: str) -> Handler:
+        async def handler(request: Request) -> Response:
+            service, ident = runtime.automations, p(request, "id")
+            if action == "run":
+                try:
+                    firing = await service.run_now(ident)
+                except KeyError as exc:
+                    raise NotFound(str(exc).strip("'\"")) from exc
+                except RuntimeError as exc:
+                    raise Conflict(str(exc)) from exc
+                return JSONResponse(firing)
+            return JSONResponse(automation_call(lambda: service.set_paused(ident, action == "pause")))
+        return handler
+
     async def mcp_extra(manager: Any, request: Request, name: str, what: str) -> Response:
         """Read-only MCP resources and prompts of one server. These connect it; nothing reaches a session."""
         try:
@@ -2314,6 +2363,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/mcp/{name}", route(mcp_one), methods=["GET"]),
         Route("/api/mcp/{name}", route(mcp_replace), methods=["PUT", "PATCH", "DELETE"]),
         Route("/api/mcp/{name}/restart", route(mcp_restart), methods=["POST"]),
+        Route("/api/automation", route(automations), methods=["GET", "POST"]),
+        Route("/api/automation/{id}", route(automation_one), methods=["GET", "PUT", "DELETE"]),
+        *(Route(f"/api/automation/{{id}}/{action}", route(automation_action(action)), methods=["POST"])
+          for action in ("pause", "resume", "run")),
         Route("/api/skill", route(skill_list)),
         Route("/api/skill/preview", route(skill_preview), methods=["POST"]),
         Route("/api/skill/install", route(skill_install), methods=["POST"]),

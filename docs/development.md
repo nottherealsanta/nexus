@@ -107,6 +107,7 @@ nexus/
   db_maintenance.py   backup-first offline compaction and verified atomic replacement
   retention.py       bounded event/lifecycle retention and the retention floor
   autoarchive.py     scheduled archive of whole session trees idle past the configured threshold
+  automations/       scheduled, condition-gated agent runs: files, schedule, condition, store, service, tool (docs/automations.md)
   retry.py           bounded, visible provider-request retry policy
   recovery.py        startup reconciliation of turns a crash left unfinished
   continuation.py    explicit manual continuation and provider-valid context reconciliation
