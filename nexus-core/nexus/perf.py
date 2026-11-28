@@ -7,7 +7,8 @@ a late wake means something ran on the loop without yielding (a synchronous
 SQLite query, JSON encoding, a big Python loop), and the stall records which
 requests were in flight. While the loop is stuck, a sampler thread also reads
 the loop thread's Python stack, so a stall with no request in flight still
-names the code that held the loop. Only timings, sizes, route names and code
+names the code that held the loop. When the loop is waiting for a watched lock (the store's write lock), the
+holder thread's stack is read too, so a stall names what the loop waited for. Only timings, sizes, route names and code
 locations are kept, never bodies, query strings, headers or variable values.
 """
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -79,7 +81,13 @@ class Perf:
         self._beat = time.monotonic()
         self._loop_thread: int | None = None
         self._samples: list[list[str]] = []
+        self._holders: list[dict[str, Any]] = []
+        self._locks: list[tuple[str, Any]] = []
         self._sample_lock = threading.Lock()
+
+    def watch_lock(self, name: str, lock: Any) -> None:
+        """Sample whoever holds `lock` (a `threading.RLock`) while the loop is stuck."""
+        self._locks.append((name, lock))
 
     # Requests ------------------------------------------------------------
 
@@ -129,13 +137,17 @@ class Perf:
         stall = {"at": round(time.time(), 3), "late_ms": round(late_ms, 1),
                  "inflight": [{"route": n, "open_ms": round((now - s) * 1000, 1), "trace": t}
                               for n, s, t in self.inflight.values()]}
-        stacks = self._take_samples()
+        stacks, holders = self._take_samples()
         if stacks:
             stall["stacks"] = stacks
+        if holders:
+            stall["holders"] = holders
         self.stalls.append(stall)
-        log.warning("event loop stalled %.0f ms; in flight: %s%s", late_ms,
+        log.warning("event loop stalled %.0f ms; in flight: %s%s%s", late_ms,
                     ", ".join(r["route"] for r in stall["inflight"]) or "no request (background work)",
-                    "".join("\n  stack: " + " <- ".join(reversed(s)) for s in stacks))
+                    "".join("\n  stack: " + " <- ".join(reversed(s)) for s in stacks),
+                    "".join(f"\n  {h['lock']} held by {h['thread']}: " + " <- ".join(reversed(h["stack"]))
+                            for h in holders))
 
     async def watch(self) -> None:
         loop = asyncio.get_running_loop()
@@ -159,11 +171,23 @@ class Perf:
         with self._sample_lock:
             self._beat = time.monotonic()
             self._samples = []
+            self._holders = []
 
-    def _take_samples(self) -> list[list[str]]:
+    def _take_samples(self) -> tuple[list[list[str]], list[dict[str, Any]]]:
         with self._sample_lock:
             samples, self._samples = self._samples, []
-        return samples
+            holders, self._holders = self._holders, []
+        return samples, holders
+
+    def _holder_samples(self, frames: dict[int, Any]) -> list[dict[str, Any]]:
+        out = []
+        for name, lock in self._locks:
+            owner = _owner(lock)
+            if owner is None or owner == self._loop_thread or owner not in frames:
+                continue
+            thread = next((t.name for t in threading.enumerate() if t.ident == owner), str(owner))
+            out.append({"lock": name, "thread": thread, "stack": _stack(frames[owner])})
+        return out
 
     def _sample_loop(self, stop: threading.Event) -> None:
         last = 0.0
@@ -174,13 +198,18 @@ class Perf:
             if not stuck or now - last < SAMPLE_EVERY or self._loop_thread is None:
                 continue
             last = now
-            frame = sys._current_frames().get(self._loop_thread)
+            frames = sys._current_frames()
+            frame = frames.get(self._loop_thread)
             if frame is None:
                 continue
             stack = _stack(frame)
+            holders = self._holder_samples(frames) if self._locks else []
             with self._sample_lock:
                 if now - self._beat >= SAMPLE_AFTER and len(self._samples) < SAMPLES:
                     self._samples.append(stack)
+                    for holder in holders:
+                        if holder not in self._holders:
+                            self._holders.append(holder)
 
     # Report --------------------------------------------------------------
 
@@ -209,6 +238,15 @@ def _stack(frame: Any, *, keep: int = 8) -> list[str]:
             path = "nexus/" + entry.filename[len(package):] if ours else os.path.basename(entry.filename)
             out.append(f"{path}:{entry.lineno} {entry.name}")
     return out[-keep:]
+
+
+_OWNER = re.compile(r"^<locked .*\bowner=(\d+)")
+
+
+def _owner(lock: Any) -> int | None:
+    """The thread holding a `threading.RLock`, read from its repr (CPython names the owner there)."""
+    match = _OWNER.match(repr(lock))
+    return int(match.group(1)) if match else None
 
 
 def _running() -> bool:
@@ -265,6 +303,9 @@ def render(core: dict[str, Any] | None, client: list[dict[str, Any]], *, top: in
                     if stack not in seen:
                         seen.append(stack)
                         out.append("      at " + " <- ".join(reversed(stack[-4:])))
+                for holder in s.get("holders") or []:
+                    out.append(f"      {holder['lock']} held by {holder['thread']} at "
+                               + " <- ".join(reversed(holder["stack"][-4:])))
         if core["slow"]:
             out.append("")
             out.append(f"Slow Core requests ≥{core['slow_ms']:.0f} ms (newest last):")

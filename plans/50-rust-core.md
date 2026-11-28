@@ -174,6 +174,15 @@ safe in one change. Instead the store becomes thread-correct first and call site
   Small offline streaming bench: no stalls, loop p95 0.5 ms / max 38.4 ms, `/api/bash` p95 0.4 ms and `/api/kernel`
   p95 0.1 ms. Focused regressions: 216 passed; full Core: 2,390 passed, 21 skipped; Ruff passed. Evidence and remaining scope:
   [loop hygiene report](../reports/core-loop-hygiene-2026-11-28.md).
+- [x] Loop-side reads no longer wait for the writer's lock (11-28, after the restart). Live `nexus perf` showed five
+  stalls of 129-2,164 ms, and every one with a stack was a small synchronous read on the loop waiting for the store
+  lock: `projects()` in the 2 s config watcher, `runtime.project()` in `project_prompts`, and `mutation()` in the
+  idempotency check. A contended read method now reads the last commit on the loop's own read-only connection
+  (`storeio.StoreThreads.side_reader`). `mutation` joined `READ_METHODS`. Also fixed: `store.w.run(fn)` did not hold
+  the lock across `fn`, as documented, so `deliver_inputs` and `begin_request` could interleave with loop writes. It
+  does now. The retention pass and `apublish` use the new `store.w.steps(fn)` (no whole-job hold; keeps the bus →
+  store lock order). Stalls now record the lock holder's thread and stack (`holders`), because what held the
+  lock for 2.1 s near startup is unknown. Not verified on the live daemon (needs a restart).
 - [ ] Remaining synchronous on the loop: a turn's start and close bookkeeping in `runtime.py` (status, summary, inputs),
   session create/update/delete, the Manager service, `inputs` writes, terminals and usage services, `runtime.session()`
   lookups on non-migrated routes. Convert with `apublish`/`store.w` route by route; then add the R2 check that

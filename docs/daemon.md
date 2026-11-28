@@ -220,9 +220,19 @@ SQLite work must not run on the event loop. The store has **one write connection
   `with store.db:` holds it for the transaction. So a synchronous call site on the loop and a job on the writer
   thread never interleave statements of one transaction. `log_generation` and `is_hidden` touch no SQLite and take
   no lock.
+- **Reads on the loop never wait for the writer.** A read method (`READ_METHODS`) called synchronously on the event
+  loop tries the lock without blocking. If another thread holds it (the writer inside a transaction), the read runs
+  on the loop thread's own read-only connection in one snapshot and returns the last commit. That is the state it
+  would have read had it won the lock, and the loop was not waiting for that write. Uncontended, or re-entered on
+  this thread (inside a store write or `with store.db:`), it reads on the write connection, so a transaction sees its
+  own uncommitted writes. Live stalls on 11-28 were all of this kind (`projects()` in the config watcher,
+  `project()`, the idempotency lookup `mutation()` waiting up to 2.1 s). Synchronous writes on the loop still wait.
 - **Async facade.** `await store.w.<method>(...)` runs any store method on the single writer thread (a FIFO
   queue, so writes keep call order); `await store.w.run(fn, *args)` runs `fn(store, *args)` there, one lock hold
-  for several statements. `await store.r.<method>(...)` (read methods only, `store.READ_METHODS`) and
+  for several statements. `await store.w.steps(fn, *args)` runs `fn` on the writer thread without one lock hold:
+  each store call in it is its own unit. The retention pass and `Bus.apublish` (encoding and compressing before
+  the commit) use it, so a long job does not make the loop's synchronous calls wait for all of it, and `apublish`
+  takes the bus lock before the store lock, as `publish` does. `await store.r.<method>(...)` (read methods only, `store.READ_METHODS`) and
   `await store.r.run(fn)` run on one of four reader threads, inside one read snapshot (`begin` ... `commit`), so a
   multi-query read is consistent. A write on a reader raises `OperationalError` (readonly).
 - **Durability and order.** A store method commits before it returns, so an awaited write is durable when the await
@@ -265,8 +275,8 @@ Moved off the loop: `GET /api/info`, `/api/snapshot`, `/api/session` (list and `
 `/api/session/{id}/message` (page and full), `/turn`, `/usage`, stored `/events`, artifact list,
 `/diagnostics`, `/api/project` list, prompt history, search (writer: it spends a slice of the index backfill),
 `/api/manager/audit`, the SSE replay pages, the retention pass, `/context`, and the turn loop's per-event writes and
-durable publishes. Still synchronous on the loop (each a short point query or write that waits on the lock only while
-the writer thread is inside a transaction): the rest of `runtime.py` (a turn's start and close, session
+durable publishes. Still synchronous on the loop (short point queries, which no longer wait for the lock, and writes,
+which wait only while the writer thread is inside one store call or `w.run` unit): the rest of `runtime.py` (a turn's start and close, session
 create/update/delete, approvals, inputs, notices), the remaining `runtime.session()` lookups, the Manager service and
 the terminal and usage services that hold `store.db`. Next: those, route by route, then a check that forbids
 `store.db` outside the store (R2).

@@ -168,7 +168,8 @@ class Bus:
                 loop.call_soon_threadsafe(self.flush)
             return event
 
-        event = await self._log.w.run(job)
+        # `steps`: encoding and compressing do not hold the store lock; the commit takes it itself.
+        event = await self._log.w.steps(job)
         self.flush()
         return event
 

@@ -479,3 +479,40 @@ async def test_child_creation_probes_connected_providers_off_the_loop(scripted, 
     await rt.create_session_ready(rt.project(root["project_id"]), parent=rt.session(root["id"]),
                                   title="child", model=None, permission="allow", agent="scout")
     assert threads and loop_thread not in threads
+
+
+async def test_reads_on_the_loop_do_not_wait_for_the_writer(env):
+    _rt, store, _client, session = env
+    entered = threading.Event()
+
+    def hold_the_write_lock(s):
+        with s.db:  # the writer thread is inside a transaction for a while
+            s.db.execute("insert into preference (name, value) values ('probe', '1')")
+            entered.set()
+            time.sleep(SLOW)
+
+    slow_write = asyncio.create_task(store.w.run(hold_the_write_lock))
+    while not entered.is_set():
+        await asyncio.sleep(0.01)
+    started = time.perf_counter()
+    assert store.preference("probe") is None  # the last commit: the writer's transaction is still open
+    assert store.session(session.id).id == session.id
+    assert [p.id for p in store.projects()]
+    assert time.perf_counter() - started < SLOW / 4
+    assert not slow_write.done()
+    await slow_write
+    assert store.preference("probe") == "1"
+
+
+async def test_a_read_inside_this_threads_transaction_sees_its_own_writes(env):
+    _rt, store, _client, _session = env
+    with store.db:
+        store.db.execute("insert into preference (name, value) values ('own', '1')")
+        assert store.preference("own") == "1"
+    assert store.preference("own") == "1"
+
+
+async def test_a_writer_unit_holds_the_lock_and_steps_do_not(env):
+    _rt, store, _client, _session = env
+    assert await store.w.run(lambda s: s._lock._is_owned())
+    assert not await store.w.steps(lambda s: s._lock._is_owned())

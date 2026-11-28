@@ -57,6 +57,42 @@ async def test_a_stall_names_the_code_that_held_the_loop():
     assert "_hold_the_loop_for_a_while" in render(perf.json(), [])
 
 
+def _hold_the_store_lock(lock, held, release):
+    with lock:
+        held.set()
+        release.wait(2)
+
+
+def _wait_for_the_lock(lock):
+    with lock:
+        pass
+
+
+@pytest.mark.blocks_loop("checks that a stall names the thread holding the lock the loop waits for")
+async def test_a_stall_waiting_for_a_lock_names_its_holder():
+    import threading
+
+    lock = threading.RLock()
+    perf = Perf()
+    perf.watch_lock("store lock", lock)
+    held, release = threading.Event(), threading.Event()
+    holder = threading.Thread(target=_hold_the_store_lock, args=(lock, held, release), name="store-writer_0")
+    holder.start()
+    held.wait(1)
+    watcher = asyncio.create_task(perf.watch())
+    await asyncio.sleep(0.25)
+    threading.Timer(0.6, release.set).start()
+    asyncio.get_running_loop().call_soon(_wait_for_the_lock, lock)
+    await asyncio.sleep(0.3)
+    watcher.cancel()
+    holder.join()
+    stall = max(perf.json()["stalls"], key=lambda s: s["late_ms"])
+    assert stall["late_ms"] >= 400
+    assert any(h["lock"] == "store lock" and h["thread"] == "store-writer_0" and h["stack"]
+               for h in stall["holders"])
+    assert "store lock held by store-writer_0" in render(perf.json(), [])
+
+
 def test_short_lateness_is_not_a_stall():
     perf = Perf()
     perf.tick(5)

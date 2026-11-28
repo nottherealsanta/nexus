@@ -1532,7 +1532,9 @@ stall lists the requests that were open. Stalls are logged as `event loop
 stalled …`. While the loop is stuck for 200 ms or more, a sampler thread reads the loop thread's Python stack
 every 100 ms (up to 5 per stall) and the stall keeps them as `stacks` (`nexus/<file>:<line> <function>`, Nexus
 frames plus the innermost one), so a stall with no request in flight still names the code that held the loop;
-the log line and `nexus perf` show them. The hot read routes run on reader threads ([Storage threading](daemon.md#storage-threading-nexusstoreiopy-plan-50-phase-1a)), so a slow query holds only its own request.
+the log line and `nexus perf` show them. If another thread holds the store's write lock at that moment (the loop
+is waiting for it), the stall also keeps `holders: [{lock, thread, stack}]`, the holder thread's name and stack,
+so a lock wait names what it waited for. The hot read routes run on reader threads ([Storage threading](daemon.md#storage-threading-nexusstoreiopy-plan-50-phase-1a)), so a slow query holds only its own request.
 
 `GET /api/debug/perf` returns, since the daemon started: `{since, pid, slow_ms,
 cpu_percent, loop: {ticks, max_late_ms, late: {100ms, 250ms, 1s}, tasks},
