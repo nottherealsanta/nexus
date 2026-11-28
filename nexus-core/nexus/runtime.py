@@ -54,6 +54,7 @@ import logging
 import math
 import secrets
 import sqlite3
+import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
@@ -95,6 +96,7 @@ from .llmhub.types import (
     Request,
     Text,
     TextDelta,
+    ToolArgsDelta,
     ToolCall,
     ToolCallStarted,
     ToolResult,
@@ -138,6 +140,7 @@ CHILD_RESULT_CHARS = 30_000
 MAX_ESCALATIONS = 5  # blocks one child can report before its parent reads them
 MAX_ESCALATION_FIELD = 600
 TITLE_CHARS = 60
+DATA_URL_CACHE_CHARS = 64_000_000  # encoded history images kept between request builds (`Runtime._data_url`)
 WORKTREE_NOTICE = "[Nexus notice: start in a worktree]"
 
 
@@ -387,6 +390,8 @@ class Runtime:
         self.handoffs: set[str] = set()  # sessions whose handoff summary is being written
         self.background: set[asyncio.Future[None]] = set()  # titles and automatic handoffs
         self.vision: dict[str, bool] = {}  # model id -> takes image input; set when a turn starts, absent means yes
+        self._data_urls: dict[tuple[str, str], str] = {}  # (blob sha, mime) -> data URL, least recently used first
+        self._data_url_lock = threading.Lock()
         self.window_for = self._catalog_window  # model ref -> context window; replaceable in tests
         self.cached_window_for = self._cached_catalog_window  # the same from the cache only, for sync callers
         self.pending_directories: dict[str, dict[str, Any]] = {}  # session id -> a validated, not-yet-applied move
@@ -1384,7 +1389,8 @@ class Runtime:
                        effort: str | None = None, agent: str | None = None, parent: Session | None = None,
                        parent_call_id: str | None = None, launched_by: str = "user",
                        disabled_tools: list[str] | None = None, directory: str | None = None,
-                       continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None) -> Session:
+                       continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
+                       connected_providers: set[str] | None = None) -> Session:
         """`start_in_worktree`: a `worktrees.start_offer` result; the session gets the worktree nudge (plan 48)."""
         if start_in_worktree is not None and not start_in_worktree.get("available"):
             raise ValueError("a worktree needs a Git repository with at least one commit")
@@ -1398,7 +1404,7 @@ class Runtime:
             settings = ConfigFile().read()["values"]["agents"]
             pool = settings["models"].get(agent, [])
             fallbacks = settings["fallbacks"].get(agent, [])
-            live = set(connected()) if pool or fallbacks else set()
+            live = (connected_providers if connected_providers is not None else set(connected())) if pool or fallbacks else set()
             if pool:
                 # Only refs whose provider is connected can be picked; the others are recorded, never silently dropped.
                 eligible = [ref for ref in pool if split_ref(ref)[0] in live]
@@ -1501,6 +1507,8 @@ class Runtime:
             if disabled is None:
                 disabled = ConfigFile().read()["values"]["tools"]["disabled"]
             await self.connect_mcp(project, set(disabled))
+        if fields.get("parent") is not None and fields.get("model") is None:
+            fields["connected_providers"] = set(await asyncio.to_thread(connected))
         return self.create_session(project, **fields)
 
     async def connect_mcp(self, project: Project, disabled: set[str] | frozenset[str]) -> None:
@@ -1707,6 +1715,12 @@ class Runtime:
         event = self.bus.publish("message.added", message_json(stored), session_id=session_id)
         if event.get("id") is not None:
             self.store.link_message_event(stored.id, event["id"])
+
+    async def _apublish_message(self, session_id: str, stored: StoredMessage) -> None:
+        """`_publish_message` with the commits on the store's writer thread."""
+        event = await self.bus.apublish("message.added", message_json(stored), session_id=session_id)
+        if event.get("id") is not None:
+            await self._store.w.link_message_event(stored.id, event["id"])
 
     def _notify(self, session_id: str, text: str, *,
                 notices: tuple[dict[str, Any], ...] = (), wake: bool = True) -> None:
@@ -2303,6 +2317,24 @@ class Runtime:
             return True
         return True if info is None else info.image_input
 
+    def _data_url(self, sha: str, mime: str) -> str:
+        """An artifact as a data URL. Every request repeats the history's images, so the encoded string is kept
+        (blobs are content-addressed, never rewritten) within `DATA_URL_CACHE_CHARS`; a removed blob still misses."""
+        key = (sha, mime)
+        with self._data_url_lock:  # request builds also run on reader threads (`Runtime.read`)
+            cached = self._data_urls.pop(key, None)
+            if cached is not None:
+                self._data_urls[key] = cached  # most recently used last
+        if cached is not None and artifacts.blob_path(sha).exists():
+            return cached
+        url = f"data:{mime};base64,{base64.b64encode(artifacts.read_blob(sha)).decode()}"
+        with self._data_url_lock:
+            self._data_urls[key] = url
+            total = sum(len(v) for v in self._data_urls.values())
+            while total > DATA_URL_CACHE_CHARS and len(self._data_urls) > 1:
+                total -= len(self._data_urls.pop(next(iter(self._data_urls))))
+        return url
+
     def render_media(self, message: Message, model: str) -> Message:
         """The message as a provider should see it: each tool image carries its bytes (`Media.data_url`).
 
@@ -2323,11 +2355,11 @@ class Runtime:
                     record = self.store.artifact(item.artifact)
                     if not sendable or record is None:
                         raise OSError
-                    raw = artifacts.read_blob(record["sha"])
+                    data_url = self._data_url(record["sha"], item.mime)
                 except (OSError, ValueError):
                     missed += 1
                     continue
-                media.append(replace(item, data_url=f"data:{item.mime};base64,{base64.b64encode(raw).decode()}"))
+                media.append(replace(item, data_url=data_url))
             note = ""
             if missed:
                 why = "this model takes no image input" if not sendable else "its bytes are no longer stored"
@@ -2372,13 +2404,31 @@ class Runtime:
                 "cached_tokens": cached, "input_tokens": row["input_tokens"] if row else None}
 
     async def context_usage(self, session_id: str) -> dict[str, Any]:
-        """`context()` plus `used`, `window` and `exact` (PLAN A3)."""
-        body = self.context(session_id)
+        """`context()` plus `used`, `window` and `exact` (PLAN A3).
+
+        The request body (the whole history, images prepared for the provider) is built on a reader thread: on the
+        loop it stalled every client for up to seconds. The Manager's agent is built on the loop, as for its turns.
+        """
+        def view() -> tuple[dict[str, Any], str, int | None]:
+            body = self.context(session_id)
+            model = self.session_json(self.session(session_id))["model"]
+            return body, model, self.measured_input(session_id, model)
+
+        def state() -> tuple[Session, bool]:
+            session = self.session(session_id)
+            return session, self.store.snapshot(session_id) is not None
+
+        session, has_snapshot = await self.read_session(session_id, state)
+        if session.kind == "manager":
+            body, model, measured = view()
+        else:
+            if not has_snapshot:
+                # Reconstruct just the legacy snapshot on the loop, not the expensive body via read's fallback.
+                self.snapshot_for(session)
+            body, model, measured = await self.read_session(session_id, view)
         if body.get("backend") == "external-cli":
             return body | {"used": None, "window": None, "exact": False, "context_complete": False}
-        model = self.session_json(self.session(session_id))["model"]
         window = await self.window_for(model)
-        measured = self.measured_input(session_id, model)
         return body | await asyncio.to_thread(budget, body, window, measured)  # pure CPU: token estimate of a big body
 
     async def draft_context(self, project: Project, *, model: str | None = None, effort: str | None = None,
@@ -2406,8 +2456,15 @@ class Runtime:
             model=model_id, instructions=snapshot["system_prompt"], messages=(),
             tools=tuple(ToolSpec(n, d["description"], d["parameters"]) for n, d in snapshot["tool_definitions"].items()),
             reasoning_effort=plan["effort"] or spec.effort)
-        body = provider.body(request)
         window = await self.window_for(ref)
+        # Pure CPU (the body and its token estimates), off the loop.
+        return await asyncio.to_thread(self._draft_view, provider, request, window, ref, plan, offer, worktree,
+                                       set(disabled))
+
+    def _draft_view(self, provider: Any, request: Request, window: int | None, ref: str, plan: dict[str, Any],
+                    offer: dict[str, Any], worktree: bool, disabled: set[str]) -> dict[str, Any]:
+        snapshot = plan["snapshot"]
+        body = provider.body(request)
         file = snapshot["instruction_file"]
         parts = {"instructions": estimate_tokens(request.instructions), "tools": estimate_tokens([[t.name, t.description, t.parameters] for t in request.tools]),
                  "instruction_file": estimate_tokens(file.get("content") or "")}
@@ -2420,7 +2477,7 @@ class Runtime:
             parts["worktree"] = estimate_tokens(worktree_notice(offer))
         info = {n: {"description": d["description"]}
                 for n, d in snapshot["tool_definitions"].items()}
-        skills, servers = self._switches(snapshot, set(disabled), started=False)
+        skills, servers = self._switches(snapshot, disabled, started=False)
         details = self._draft_details(snapshot)
         if ref.startswith("claude-direct/"):
             from .llmhub.anthropic import compatibility_prompt
@@ -3110,7 +3167,7 @@ class Runtime:
             if agent == agent_files.FORK_AGENT:
                 child = await self._fork(parent, prompt, title=args.get("title") or None, call_id=call_id)
             else:
-                child = self.create_session(
+                child = await self.create_session_ready(
                     self.project(parent.project_id), title=args.get("title") or None, model=None,
                     permission=parent.permission, agent=agent, parent=parent, parent_call_id=call_id,
                     launched_by="agent", disabled_tools=sorted(parent.disabled()),
@@ -3638,16 +3695,45 @@ class Runtime:
         completed = False
         interrupted = False
         crashed = False  # an unexpected exception; queued inputs are held, as for an interrupt
+        # Each event's writes and durable publishes run on the store's writer thread (plan 50 R1), in order. An
+        # event's bookkeeping is one shielded task (`current`): an interrupt lands between events, as when it all
+        # ran synchronously on the loop, and cleanup waits for it (`settle`) before its synchronous store calls.
+        w = self._store.w
+        current: asyncio.Future[None] | None = None
+        stream: AsyncIterator[Any] | None = None
+
+        async def settle() -> None:
+            if current is None:
+                return
+            while not current.done():
+                try:
+                    await asyncio.wait({current})
+                except asyncio.CancelledError:
+                    continue
+            if not current.cancelled() and current.exception() is not None:
+                logging.getLogger(__name__).warning("turn %s: an interrupted event's bookkeeping failed: %r",
+                                                    turn_id, current.exception())
+
+        def begin_request(store: Store, step: int, model: str | None, effort: str | None) -> str:
+            request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort)["id"]
+            attempt_id = f"{request_id}:1"
+            store.start_attempt(turn_id, session_id, request_id, attempt_id, 1)
+            store.mark_attempt_started(attempt_id)
+            return request_id
+
         try:
             agent = self._agent(self.session(session_id))
             agent.turn_id = turn_id
             self.vision[agent.model] = await self.image_input(self.session_json(self.session(session_id))["model"])
-            async for event in agent.turn(user_text, notices=notices):
+
+            async def handle(event: Any, *, checkpoint: bool = True) -> None:
+                nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
+                nonlocal last_partial_save, first_byte_recorded, step, input_id, via
                 if isinstance(event, MessageAdded):
                     if event.message.role == "assistant":
                         started.clear()
                         finished.clear()
-                        stored = self.store.save_assistant_message(
+                        stored = await w.save_assistant_message(
                             session_id, event.message, turn_id=turn_id, request_id=active_request)
                         self.live_partials.pop(session_id, None)
                         partial = None
@@ -3656,42 +3742,46 @@ class Runtime:
                         request_parts = []
                         clock = ReasoningClock()
                     elif event.message.role == "tool":
-                        stored = self.store.save_tool_message(session_id, event.message, turn_id=turn_id)
+                        stored = await w.save_tool_message(session_id, event.message, turn_id=turn_id)
                     elif event.input_ids or input_id:
                         iids = list(event.input_ids) or [input_id]
-                        items = [self.inputs.get(session_id, iid) for iid in iids]
-                        stored = self.inputs.deliver_many(session_id, iids, turn_id, event.message)
+
+                        def deliver_inputs(_store: Store) -> tuple[list[dict[str, Any]], StoredMessage]:
+                            items = [self.inputs.get(session_id, iid) for iid in iids]
+                            stored = self.inputs.deliver_many(session_id, iids, turn_id, event.message)
+                            return items, stored
+
+                        items, stored = await w.run(deliver_inputs)
                         agent.messages[-1] = stored.message
                         for iid, item in zip(iids, items):
-                            published = self.bus.publish("input.delivered", {**item, "state": "delivered", "message_id": stored.id, "turn_id": turn_id}, session_id=session_id)
-                            with self.store.db:
-                                self.store.db.execute("update pending_input set event_id = ? where id = ?", (published.get("id", -1), iid))
+                            published = await self.bus.apublish(
+                                "input.delivered", {**item, "state": "delivered", "message_id": stored.id,
+                                                    "turn_id": turn_id}, session_id=session_id)
+                            await w.run(lambda _store, iid, eid: self.inputs.link_event(iid, eid),
+                                        iid, published.get("id", -1))
                         input_id = None
                     else:
                         # The turn's own prompt is the first user message; later ones are notices.
-                        stored = self.store.append_message(session_id, event.message, origin=via,
-                                                           notices=event.notices)
+                        stored = await w.append_message(session_id, event.message, origin=via,
+                                                        notices=event.notices)
                         via = None
-                    self._publish_message(session_id, stored)
+                    await self._apublish_message(session_id, stored)
                 else:
                     if type(event).__name__ == "WorkerState":
                         self._save_worker(session_id, event.worker)
                         if event.worker.get("status") == "needs_attention":
                             self._escalate(self.session(session_id), {"needed": event.worker.get("error") or "CLI attention required",
                                                                     "why": _worker_attention_why(event.worker)})
-                        continue
+                        return
                     if isinstance(event, StepStart):
                         step = event.step
                         # `refresh` has re-bound the agent: record what this step runs with.
-                        active_request = self.store.start_request(
-                            turn_id, session_id, event.step, model=self._model_ref(session_id),
-                            effort=agent.reasoning_effort)["id"]
+                        active_request = await w.run(begin_request, event.step, self._model_ref(session_id),
+                                                     agent.reasoning_effort)
                         partial = LivePartial(active_request)
                         self.live_partials[session_id] = partial
                         last_partial_save = 0.0
                         active_attempt = f"{active_request}:1"
-                        self.store.start_attempt(turn_id, session_id, active_request, active_attempt, 1)
-                        self.store.mark_attempt_started(active_attempt)
                         request_parts = []
                         clock = ReasoningClock()
                     elif isinstance(event, ReasoningDelta):
@@ -3708,34 +3798,34 @@ class Runtime:
                         request_id = active_request or last_request
                         attempt_id = active_attempt if active_request is not None else last_attempt
                         if request_id is not None:
-                            self.store.record_usage(request_id, attempt_id, event)
+                            await w.record_usage(request_id, attempt_id, event)
                     elif isinstance(event, Done):
                         if active_request is not None:
                             last_request, last_attempt = active_request, active_attempt
                             if partial is not None:
-                                self.store.save_partial(active_request, partial.json())
-                            self.store.finish_request(
+                                await w.save_partial(active_request, partial.json())
+                            await w.finish_request(
                                 active_request, stop=event.stop, response_id=event.response_id,
-                                parts=request_parts, reasoning_seconds=clock.seconds())
+                                parts=list(request_parts), reasoning_seconds=clock.seconds())
                         if active_attempt is not None:
-                            self.store.finish_attempt(active_attempt, "completed")
+                            await w.finish_attempt(active_attempt, "completed")
                     elif isinstance(event, TurnEnd):
-                        self.store.mark_turn_ended(turn_id, event.stop, event.steps)
+                        await w.mark_turn_ended(turn_id, event.stop, event.steps)
                     elif isinstance(event, ToolStart):
                         started.add(event.call.id)
-                        self.store.mark_tool_started(turn_id, session_id, event.call)
+                        await w.mark_tool_started(turn_id, session_id, event.call)
                     elif isinstance(event, ToolEnd):
                         finished[event.call.id] = event.result
-                        self.store.mark_tool_finished(turn_id, session_id, event.call, event.result)
+                        await w.mark_tool_finished(turn_id, session_id, event.call, event.result)
                     elif isinstance(event, RetryScheduled):
                         if active_attempt is not None:
-                            self.store.finish_attempt(active_attempt, "failed", error=event.reason)
+                            await w.finish_attempt(active_attempt, "failed", error=event.reason)
                         active_attempt = event.attempt_id
-                        self.store.start_attempt(
+                        await w.start_attempt(
                             turn_id, session_id, active_request, event.attempt_id, event.next_attempt,
                             delay=event.delay, error=event.reason)
                     elif isinstance(event, RetryStarted):
-                        self.store.mark_attempt_started(event.attempt_id)
+                        await w.mark_attempt_started(event.attempt_id)
                     elif isinstance(event, RetryExhausted):
                         # The failed attempt is closed by the ProviderError handler;
                         # `event.attempt_id` is only an event correlation id.
@@ -3745,22 +3835,19 @@ class Runtime:
                             raise ValueError("model changed while the fallback was being selected")
                         if active_request is not None:
                             if partial is not None:
-                                self.store.save_partial(active_request, partial.json())
-                            self.store.fail_request(active_request, {"kind": "provider", "message": event.reason},
-                                                    reasoning_seconds=clock.seconds())
+                                await w.save_partial(active_request, partial.json())
+                            await w.fail_request(active_request, {"kind": "provider", "message": event.reason},
+                                                 reasoning_seconds=clock.seconds())
                         if active_attempt is not None:
-                            self.store.finish_attempt(active_attempt, "failed", error=event.reason)
+                            await w.finish_attempt(active_attempt, "failed", error=event.reason)
                         # The fallback lasts this turn only (plan 34, D6): the session row keeps its model.
                         self.vision[agent.model] = await self.image_input(event.model)
                         agent.render = lambda message: self.render_media(message, agent.model)
-                        active_request = self.store.start_request(turn_id, session_id, step, model=event.model,
-                                                                  effort=agent.reasoning_effort)["id"]
+                        active_request = await w.run(begin_request, step, event.model, agent.reasoning_effort)
                         partial = LivePartial(active_request)
                         self.live_partials[session_id] = partial
                         last_partial_save = 0.0
                         active_attempt = f"{active_request}:1"
-                        self.store.start_attempt(turn_id, session_id, active_request, active_attempt, 1)
-                        self.store.mark_attempt_started(active_attempt)
                         request_parts = []
                         clock = ReasoningClock()
                     data = to_json(event)
@@ -3768,22 +3855,51 @@ class Runtime:
                         first_byte_recorded = False
                     if active_request is not None and (data["type"] in ("wire_request", "wire_response")
                                                        or (data["type"] == "wire_event" and not first_byte_recorded)):
-                        self.store.note_wire(active_request, data)
+                        await w.note_wire(active_request, data)
                         if data["type"] == "wire_event":
                             first_byte_recorded = True
                     if partial is not None and data["type"] in PART_EVENTS:
                         partial.reasoning_seconds = clock.peek()
                         data = partial.apply(data)
-                        if time.monotonic() - last_partial_save >= 1.0 or data["type"] == "part_done":
-                            self.store.save_partial(partial.request_id, partial.json())
+                        if checkpoint and (time.monotonic() - last_partial_save >= 1.0 or data["type"] == "part_done"):
+                            await w.save_partial(partial.request_id, partial.json())
                             last_partial_save = time.monotonic()
-                    self.bus.publish(data["type"], data, session_id=session_id, turn_id=turn_id,
-                                     durable=data["type"] not in EPHEMERAL)
+                    if data["type"] in EPHEMERAL:
+                        self.bus.publish(data["type"], data, session_id=session_id, turn_id=turn_id, durable=False)
+                    else:
+                        # Encoding, hashing and compressing a payload (a request carries the whole history) ran on
+                        # the loop and stalled every session and client for up to seconds per step. The write is
+                        # shielded: an interrupt during it still records the event.
+                        await self.bus.apublish(data["type"], data, session_id=session_id, turn_id=turn_id)
+
+            stream = agent.turn(user_text, notices=notices)
+            async for event in stream:
+                if isinstance(event, MessageAdded) and event.input_ids:
+                    self.inputs.claim_many(session_id, list(event.input_ids), turn_id)
+                if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)) and (
+                        partial is None or time.monotonic() - last_partial_save < 1.0):
+                    # No checkpoint due: this path has no await and no storage. Do not schedule a task per token.
+                    await handle(event, checkpoint=False)
+                else:
+                    current = asyncio.ensure_future(handle(event))
+                    await asyncio.shield(current)
             self.store.finish_turn(turn_id, "completed", steps=step)
             completed = True
             closed = True
         except asyncio.CancelledError:
             interrupted = True
+            await settle()
+            if stream is not None:
+                # Cancelled between events: close the provider stream now, not when it is collected.
+                closing = asyncio.ensure_future(stream.aclose())  # type: ignore[attr-defined]
+                while not closing.done():
+                    try:
+                        await asyncio.wait({closing})
+                    except asyncio.CancelledError:
+                        continue
+                if not closing.cancelled() and closing.exception() is not None:
+                    logging.getLogger(__name__).warning("turn %s: closing the interrupted stream failed: %r",
+                                                        turn_id, closing.exception())
             if active_request is not None:
                 self.store.interrupt_request(active_request, reason="interrupted by the user",
                                              reasoning_seconds=clock.seconds())
@@ -3858,7 +3974,7 @@ class Runtime:
             # Steers that arrived at the terminal boundary did not reach the model.
             for item in self.inputs.list(session_id, "steer"):
                 with self.store.db:
-                    self.store.db.execute("update pending_input set mode = 'queue' where id = ?", (item["id"],))
+                    self.store.db.execute("update pending_input set mode = 'queue', turn_id = null where id = ?", (item["id"],))
                 self.bus.publish("input.updated", self.inputs.get(session_id, item["id"]), session_id=session_id)
             if (interrupted or crashed or not closed) and self.inputs.list(session_id):
                 self.inputs.hold(session_id, True)

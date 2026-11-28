@@ -21,7 +21,7 @@ def test_model_image_limits(model, limit):
 
 @pytest.mark.asyncio
 async def test_user_and_tool_images_share_limit_and_are_not_dropped():
-    image = Image("data:image/png;base64,AA==")
+    image = Image("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII=")
     media = Media("image", "image/png", data_url=image.data_url)
     messages = (Message("user", (image,) * 100), Message("tool", (ToolResult("call", "", media=(media,)),)))
     provider = AnthropicProvider(Auth())

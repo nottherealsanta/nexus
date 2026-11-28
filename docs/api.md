@@ -1529,16 +1529,19 @@ A watcher wakes every 100 ms and records how late it woke. Lateness of 100 ms or
 more is a stall: something ran on the event loop without yielding (SQLite work
 that has not moved to the store's threads yet runs synchronously in the handler), and the
 stall lists the requests that were open. Stalls are logged as `event loop
-stalled …`. The hot read routes run on reader threads ([Storage threading](daemon.md#storage-threading-nexusstoreiopy-plan-50-phase-1a)), so a slow query holds only its own request.
+stalled …`. While the loop is stuck for 200 ms or more, a sampler thread reads the loop thread's Python stack
+every 100 ms (up to 5 per stall) and the stall keeps them as `stacks` (`nexus/<file>:<line> <function>`, Nexus
+frames plus the innermost one), so a stall with no request in flight still names the code that held the loop;
+the log line and `nexus perf` show them. The hot read routes run on reader threads ([Storage threading](daemon.md#storage-threading-nexusstoreiopy-plan-50-phase-1a)), so a slow query holds only its own request.
 
 `GET /api/debug/perf` returns, since the daemon started: `{since, pid, slow_ms,
 cpu_percent, loop: {ticks, max_late_ms, late: {100ms, 250ms, 1s}, tasks},
 routes: [{route, count, errors, mean_ms, p50_ms, p95_ms, max_ms, mean_bytes}],
 slow: [{at, route, status, ms, cpu_ms, bytes, trace}], stalls: [{at, late_ms,
-inflight: [{route, open_ms, trace}]}], inflight}`. Routes are named
+inflight: [{route, open_ms, trace}], stacks?: [[frame]]}], inflight}`. Routes are named
 `<METHOD> <handler>` (`GET turns`); percentiles cover the last 512 requests of a
 route; `slow` and `stalls` keep the newest 200. Only route names, sizes and
-timings are kept, never bodies, query strings or headers.
+timings and code locations are kept, never bodies, query strings, headers or values.
 
 The TUI sends a trace id (`tui-<pid>-<n>`) with every request and appends JSON
 lines to `logs/tui-perf.jsonl` (restarted past 4 MB, one `.1` kept): each request

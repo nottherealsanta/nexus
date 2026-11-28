@@ -602,9 +602,16 @@ async def test_an_mcp_image_is_stored_and_reaches_the_model_in_the_tool_result(e
     assert sent.media[0].data_url == url  # bytes are filled in only for the provider
     row = next(t for t in rt.store.tools_for_turn(rt.store.turns_for_session(sid)[0]["id"]) if t["media"])
     assert row["media"][0]["artifact"] == stored[0].media[0].artifact  # restart recovery rebuilds the result from here
+    tool_message = next(m.message for m in rt.store.messages(sid) if m.message.role == "tool" and any(
+        isinstance(p, ToolResult) and p.media for p in m.message.parts))
+    first = rt.render_media(tool_message, "m2").parts[0].media[0].data_url
+    assert first == url and rt.render_media(tool_message, "m2").parts[0].media[0].data_url is first  # encoded once
+    from nexus import artifacts
+    artifacts.remove_blob(rt.store.artifact(stored[0].media[0].artifact)["sha"])
+    gone = rt.render_media(tool_message, "m2").parts[0]
+    assert gone.media == () and "its bytes are no longer stored" in gone.output  # the cache never outlives the blob
     rt.vision["m"] = False  # a model without image input
-    note = rt.render_media(next(m.message for m in rt.store.messages(sid) if m.message.role == "tool" and any(
-        isinstance(p, ToolResult) and p.media for p in m.message.parts)), "m").parts[0]
+    note = rt.render_media(tool_message, "m").parts[0]
     assert note.media == () and "1 image not sent: this model takes no image input" in note.output
     await rt.shutdown()
 

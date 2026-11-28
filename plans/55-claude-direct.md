@@ -4,6 +4,12 @@ Requested 2026-11-28. Separate from the existing Agent SDK mode; Nexus controls 
 
 ## Implemented and checked
 
+- [x] Automatically prepare oversized Direct user/tool/history images (user, 2026-11-28): current documented
+  10 MB base64 and 8000 px limits, 3000 px for >20 images; aspect-preserving downscaling, EXIF orientation,
+  PNG alpha, unchanged small images and original artifacts. Threaded preparation, byte-bounded transformed-image
+  LRU; invalid images fail before auth. Supersedes the earlier no-resizing policy. 259 provider/SDK/routing/counting
+  tests and full Core Ruff passed. The reported 13.47 MB PNG was prepared locally into 2567×1926, 9.40 MB base64;
+  no real-provider call or live-session retry was made, and daemon restart is still needed.
 - [x] Inspect OMP, cloned to `/tmp/nexus-omp-reference-20261128`, revision
   `499544713fc7ee7dcf9e7ffcc45863fa57d9adca` (`can1357/oh-my-pi`). Its bearer-token transport is separate from
   Claude Code identity spoofing (user-agent/runtime headers, official-CLI system instruction, tool prefix).

@@ -104,7 +104,18 @@ The strict native-tool Haiku roundtrip passed live on 2026-11-28; aggregate/comp
 
 Direct requests fail before credential resolution if their serialized UTF-8 body exceeds 128 MB or their user and
 tool-result images exceed the shared count limit (100 for pre-4.6/unknown models, 600 for recognized 4.6+ models).
-Nothing is resized or discarded. The direct-only `api_version` constructor option accepts `2023-06-01` (default)
+Before serialization, `anthropic_images.py` automatically prepares oversized user and tool-result images, including
+saved history. It enforces the direct API's 10,000,000-byte base64 ceiling and 8000-pixel maximum dimension (3000
+when the whole request contains more than 20 images), following the [vision limits](https://platform.claude.com/docs/en/build-with-claude/vision).
+Images within those limits retain their original bytes. Oversized images are re-encoded without metadata and,
+if needed, downscaled with Lanczos while preserving aspect ratio, EXIF orientation and PNG transparency; no cropping.
+JPEG stays JPEG at quality 95; other transformed formats become PNG (animations use their first frame).
+Malformed/unsupported images and decompression bombs fail locally before credentials are resolved. Original files,
+artifacts and canonical message parts stay unchanged; wire diagnostics contain the exact prepared image sent.
+Preparation runs on the existing request-building thread, with a 32 MiB byte-bounded LRU of transformed images
+to avoid repeated history resizing. Image-count and total-request overflow still fail without dropping context;
+other providers and the SDK transport are unchanged. Existing oversized history is prepared on the next request,
+so repairing stored messages is unnecessary. The direct-only `api_version` constructor option accepts `2023-06-01` (default)
 or `2026-10-21`; neither sends sampling fields. The newer version passed a live Haiku text probe. No subscription
 long-context-credit beta is added.
 Optional `AnthropicProvider(request_encoding="gzip")` compresses only transport bytes, retains the original

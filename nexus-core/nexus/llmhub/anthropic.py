@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from .anthropic_images import IMAGE_DIMENSION_LIMIT, MANY_IMAGE_DIMENSION_LIMIT, prepare_image
 from .anthropic_policy import image_limit, thinking_policy
 from .anthropic_schema import normalize_tool_schema, strict_schema_cost
 from .responses import HeaderSource, redact_headers, retry_after_seconds
@@ -103,11 +104,9 @@ class DirectRequest(Request):
     task_budget: TokenTaskBudget | None = None
 
 
-def image_block(url: str) -> dict[str, Any]:
-    header, separator, data = url.partition(",")
-    if not separator or not header.startswith("data:image/") or not header.endswith(";base64"):
-        raise ProviderError("claude-direct: images must be base64 data URLs")
-    return {"type": "image", "source": {"type": "base64", "media_type": header[5:-7], "data": data}}
+def image_block(url: str, *, dimension_limit: int = IMAGE_DIMENSION_LIMIT) -> dict[str, Any]:
+    mime, data = prepare_image(url, dimension_limit=dimension_limit)
+    return {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
 
 
 def output_limit(model: str) -> int:
@@ -166,6 +165,11 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
         raise ProviderError("claude-direct: max_tokens must be positive")
     cap = min(max_tokens, limit) if max_tokens is not None else limit
     messages: list[dict[str, Any]] = []
+    images = sum(isinstance(part, Image) + (len(tool_images(part)) if isinstance(part, ToolResult) else 0)
+                 for message in req.messages for part in message.parts)
+    if images > image_limit(req.model):
+        raise ProviderError(f"claude-direct: request exceeds {image_limit(req.model)} images; no context was removed")
+    dimension_limit = MANY_IMAGE_DIMENSION_LIMIT if images > 20 else IMAGE_DIMENSION_LIMIT
     for message in req.messages:
         content: list[dict[str, Any]] = []
         for part in message.parts:
@@ -173,7 +177,7 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
                 if part.text:
                     content.append({"type": "text", "text": part.text})
             elif isinstance(part, Image):
-                content.append(image_block(part.data_url))
+                content.append(image_block(part.data_url, dimension_limit=dimension_limit))
             elif isinstance(part, Reasoning):
                 if (part.origin == origin and part.raw and part.raw.get("type") in {"thinking", "redacted_thinking"}
                         and part.raw.get("_model", req.model) == req.model):
@@ -187,7 +191,8 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
             elif isinstance(part, ToolResult):
                 result: Any = part.output
                 if tool_images(part):
-                    result = [{"type": "text", "text": part.output}] + [image_block(m.data_url) for m in tool_images(part)]
+                    result = [{"type": "text", "text": part.output}] + [
+                        image_block(m.data_url, dimension_limit=dimension_limit) for m in tool_images(part)]
                 content.append({"type": "tool_result", "tool_use_id": part.call_id,
                                 "content": result, "is_error": part.is_error})
         if content:
@@ -448,10 +453,6 @@ class AnthropicProvider:
             strict_count += 1
             optional_count += cost[0]
             union_count += cost[1]
-        images = sum(isinstance(part, Image) + (len(tool_images(part)) if isinstance(part, ToolResult) else 0)
-                     for message in req.messages for part in message.parts)
-        if images > image_limit(req.model):
-            raise ProviderError(f"claude-direct: request exceeds {image_limit(req.model)} images; no context was removed")
         size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
         if size > REQUEST_BYTE_LIMIT:
             raise ProviderError("claude-direct: request exceeds 128 MB; no context was removed")

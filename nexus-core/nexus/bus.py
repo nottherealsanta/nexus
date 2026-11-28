@@ -36,11 +36,14 @@ with nothing delivered.
 from __future__ import annotations
 
 import asyncio
+import json
 import threading
 import time
 from collections import deque
 from collections.abc import AsyncIterator
 from typing import Any, Protocol
+
+from . import payloads
 
 QUEUE_MAX = 10_000
 
@@ -96,16 +99,17 @@ class Bus:
         return len(self._subscribers)
 
     def publish(self, type_: str, data: Any = None, *, session_id: str | None = None,
-                turn_id: str | None = None, durable: bool = True) -> dict[str, Any]:
+                turn_id: str | None = None, durable: bool = True, body: Any = None) -> dict[str, Any]:
+        """`body` is an optional `payloads.PreparedBody` of a wire event's `data`, built off the loop."""
         with self._lock:
-            event, stored = self._store_event(type_, data, session_id, turn_id, durable)
+            event, stored = self._store_event(type_, data, session_id, turn_id, durable, body)
             if stored:
                 self._drain()
                 self._deliver(event)
             return event
 
     def _store_event(self, type_: str, data: Any, session_id: str | None, turn_id: str | None,
-                     durable: bool) -> tuple[dict[str, Any], bool]:
+                     durable: bool, body: Any = None) -> tuple[dict[str, Any], bool]:
         """Number and (when durable) commit one event. Holds `_lock`.
 
         The flag is false when the subject session is gone: there is no durable identity to resume from,
@@ -125,27 +129,39 @@ class Bus:
             # retention, and it is removed before any subscriber sees it.
             if turn_id is not None:
                 event["_turn_id"] = turn_id
+            if body is not None:
+                event["_body"] = body
             event_id = self._log.append_event(event)
             event.pop("_turn_id", None)
+            event.pop("_body", None)
             if event_id is None:
                 return event, False
             event["id"] = event_id
         return event, True
 
     async def apublish(self, type_: str, data: Any = None, *, session_id: str | None = None,
-                       turn_id: str | None = None, durable: bool = True) -> dict[str, Any]:
+                       turn_id: str | None = None, durable: bool = True, body: Any = None) -> dict[str, Any]:
         """`publish` with the commit on the store's writer thread; the loop is free while it runs.
 
         Same contract: persisted before any subscriber sees it, and durable when this returns. Delivery
-        happens on the loop, in id order with every other publish (see `_pending`).
+        happens on the loop, in id order with every other publish (see `_pending`). The payload is encoded
+        (and a wire body split and compressed) on the writer thread before the bus lock is taken, so a large
+        event does not hold publishers on the loop while it is encoded.
         """
         if self._log is None or not durable or not hasattr(self._log, "w"):
-            return self.publish(type_, data, session_id=session_id, turn_id=turn_id, durable=durable)
+            return self.publish(type_, data, session_id=session_id, turn_id=turn_id, durable=durable, body=body)
         loop = asyncio.get_running_loop()
 
-        def job(_store: Any) -> dict[str, Any]:
+        def job(store: Any) -> dict[str, Any]:
+            prepared = body
+            if type_ in payloads.WIRE_TYPES:
+                if prepared is None:
+                    prepared = payloads.prepare_body(data, request=type_ == "wire_request")
+                prepared = payloads.compress_missing(store.db, prepared)
+            elif prepared is None:
+                prepared = json.dumps(data, separators=(",", ":"))
             with self._lock:
-                event, stored = self._store_event(type_, data, session_id, turn_id, durable)
+                event, stored = self._store_event(type_, data, session_id, turn_id, durable, prepared)
                 if stored:
                     self._pending.append(event)
             if stored:

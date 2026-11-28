@@ -5,8 +5,10 @@ loop thread spent while the handler was open, the response size, and the client'
 trace id (`x-nexus-trace`). A watcher task measures how late the event loop wakes;
 a late wake means something ran on the loop without yielding (a synchronous
 SQLite query, JSON encoding, a big Python loop), and the stall records which
-requests were in flight. Only timings, sizes and route names are kept, never
-bodies, query strings or headers.
+requests were in flight. While the loop is stuck, a sampler thread also reads
+the loop thread's Python stack, so a stall with no request in flight still
+names the code that held the loop. Only timings, sizes, route names and code
+locations are kept, never bodies, query strings, headers or variable values.
 """
 
 from __future__ import annotations
@@ -14,7 +16,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import sys
+import threading
 import time
+import traceback
 from collections import deque
 from dataclasses import dataclass, field
 from itertools import count
@@ -27,6 +32,10 @@ SLOW_MS = float(os.environ.get("NEXUS_PERF_SLOW_MS") or 250)
 #: The event-loop watcher's tick, and the lateness that counts as a stall.
 LAG_TICK = 0.1
 STALL_MS = 100.0
+#: How long the loop must be stuck before the sampler reads its stack, how often, and how many samples a stall keeps.
+SAMPLE_AFTER = 0.2
+SAMPLE_EVERY = 0.1
+SAMPLES = 5
 #: Recent durations kept per route for percentiles.
 WINDOW = 512
 
@@ -66,6 +75,11 @@ class Perf:
         self.lag_buckets = {"100ms": 0, "250ms": 0, "1s": 0}
         self._cpu = (time.monotonic(), time.process_time())
         self.cpu_percent = 0.0
+        # The stack sampler: the loop's last wake, and the stacks read since then while it was stuck.
+        self._beat = time.monotonic()
+        self._loop_thread: int | None = None
+        self._samples: list[list[str]] = []
+        self._sample_lock = threading.Lock()
 
     # Requests ------------------------------------------------------------
 
@@ -115,16 +129,58 @@ class Perf:
         stall = {"at": round(time.time(), 3), "late_ms": round(late_ms, 1),
                  "inflight": [{"route": n, "open_ms": round((now - s) * 1000, 1), "trace": t}
                               for n, s, t in self.inflight.values()]}
+        stacks = self._take_samples()
+        if stacks:
+            stall["stacks"] = stacks
         self.stalls.append(stall)
-        log.warning("event loop stalled %.0f ms; in flight: %s", late_ms,
-                    ", ".join(r["route"] for r in stall["inflight"]) or "no request (background work)")
+        log.warning("event loop stalled %.0f ms; in flight: %s%s", late_ms,
+                    ", ".join(r["route"] for r in stall["inflight"]) or "no request (background work)",
+                    "".join("\n  stack: " + " <- ".join(reversed(s)) for s in stacks))
 
     async def watch(self) -> None:
         loop = asyncio.get_running_loop()
-        while True:
-            before = loop.time()
-            await asyncio.sleep(LAG_TICK)
-            self.tick(max(0.0, (loop.time() - before - LAG_TICK) * 1000))
+        self._loop_thread = threading.get_ident()
+        stop = threading.Event()
+        sampler = threading.Thread(target=self._sample_loop, args=(stop,), name="perf-sampler", daemon=True)
+        sampler.start()
+        try:
+            while True:
+                before = loop.time()
+                self._wake()
+                await asyncio.sleep(LAG_TICK)
+                late = max(0.0, (loop.time() - before - LAG_TICK) * 1000)
+                self.tick(late)
+        finally:
+            stop.set()
+
+    # Stack sampling ------------------------------------------------------
+
+    def _wake(self) -> None:
+        with self._sample_lock:
+            self._beat = time.monotonic()
+            self._samples = []
+
+    def _take_samples(self) -> list[list[str]]:
+        with self._sample_lock:
+            samples, self._samples = self._samples, []
+        return samples
+
+    def _sample_loop(self, stop: threading.Event) -> None:
+        last = 0.0
+        while not stop.wait(SAMPLE_EVERY / 2):
+            now = time.monotonic()
+            with self._sample_lock:
+                stuck = now - self._beat >= SAMPLE_AFTER and len(self._samples) < SAMPLES
+            if not stuck or now - last < SAMPLE_EVERY or self._loop_thread is None:
+                continue
+            last = now
+            frame = sys._current_frames().get(self._loop_thread)
+            if frame is None:
+                continue
+            stack = _stack(frame)
+            with self._sample_lock:
+                if now - self._beat >= SAMPLE_AFTER and len(self._samples) < SAMPLES:
+                    self._samples.append(stack)
 
     # Report --------------------------------------------------------------
 
@@ -140,6 +196,19 @@ class Perf:
             "inflight": [{"route": n, "open_ms": round((time.perf_counter() - s) * 1000, 1), "trace": t}
                          for n, s, t in self.inflight.values()],
         }
+
+
+def _stack(frame: Any, *, keep: int = 8) -> list[str]:
+    """`path:line function` for the innermost frames, outermost first: Nexus code plus the innermost frame."""
+    frames = traceback.extract_stack(frame)
+    package = os.path.dirname(os.path.abspath(__file__)) + os.sep
+    out = []
+    for index, entry in enumerate(frames):
+        ours = entry.filename.startswith(package)
+        if ours or index == len(frames) - 1:
+            path = "nexus/" + entry.filename[len(package):] if ours else os.path.basename(entry.filename)
+            out.append(f"{path}:{entry.lineno} {entry.name}")
+    return out[-keep:]
 
 
 def _running() -> bool:
@@ -191,6 +260,11 @@ def render(core: dict[str, Any] | None, client: list[dict[str, Any]], *, top: in
             for s in core["stalls"][-top:]:
                 names = ", ".join(f"{i['route']} ({i['open_ms']} ms)" for i in s["inflight"]) or "background work"
                 out.append(f"  {_clock(s['at'])}  {s['late_ms']:>7} ms late · {names}")
+                seen: list[list[str]] = []
+                for stack in s.get("stacks") or []:
+                    if stack not in seen:
+                        seen.append(stack)
+                        out.append("      at " + " <- ".join(reversed(stack[-4:])))
         if core["slow"]:
             out.append("")
             out.append(f"Slow Core requests ≥{core['slow_ms']:.0f} ms (newest last):")

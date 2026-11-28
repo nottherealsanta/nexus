@@ -444,6 +444,8 @@ async def test_acp_process_record_has_transport_and_session_for_recovery(tmp_pat
     rt.prompt(child.id, "do it")
     await until(lambda: (workspace / "acp-marker.txt").exists())
     [turn] = [item for item in rt.store.running_turns() if item["session_id"] == child.id]
+    # The fixture process can reach its marker before the reader consumes and persists its session identity.
+    await until(lambda: (records.read(turn["id"]) or {}).get("cli_session") == "acp-1")
     record = records.read(turn["id"])
     assert record and record["provider"] == "agy" and record["transport"] == "acp-v1"
     assert record["cli_session"] == "acp-1" and isinstance(record["pid"], int) and record["started"]

@@ -1,6 +1,10 @@
+import asyncio
+import time
+
+import pytest
 from test_server import setup  # noqa: F401 - the shared server fixture
 
-from nexus.perf import Perf
+from nexus.perf import Perf, render
 
 
 async def test_requests_carry_server_timing_and_echo_the_trace(setup):  # noqa: F811
@@ -33,6 +37,24 @@ def test_slow_requests_and_stalls_name_what_was_in_flight():
     assert stall["late_ms"] == 300 and stall["inflight"][0]["route"] == "messages"
     assert report["loop"]["late"] == {"100ms": 1, "250ms": 1, "1s": 0}
     assert report["inflight"] == []
+
+
+def _hold_the_loop_for_a_while():
+    time.sleep(0.6)
+
+
+@pytest.mark.blocks_loop("checks that the stall sampler names the code holding the loop")
+async def test_a_stall_names_the_code_that_held_the_loop():
+    perf = Perf()
+    watcher = asyncio.create_task(perf.watch())
+    await asyncio.sleep(0.25)
+    asyncio.get_running_loop().call_soon(_hold_the_loop_for_a_while)
+    await asyncio.sleep(0.3)
+    watcher.cancel()
+    stall = max(perf.json()["stalls"], key=lambda s: s["late_ms"])
+    assert stall["late_ms"] >= 400 and stall["inflight"] == []
+    assert any("_hold_the_loop_for_a_while" in frame for stack in stall["stacks"] for frame in stack)
+    assert "_hold_the_loop_for_a_while" in render(perf.json(), [])
 
 
 def test_short_lateness_is_not_a_stall():

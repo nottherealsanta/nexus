@@ -303,14 +303,14 @@ class ExternalAgent:
                 elif event.kind == "launch":
                     self.worker.update(data)
                     if isinstance(data.get("pid"), int):
-                        self._record(data)
+                        await protected_cleanup(asyncio.to_thread(self._record, dict(data)))
                     yield WorkerState(dict(self.worker))
                 elif event.kind == "process":
                     # Save the session row (session id included) before updating the crash-recovery record.
                     self.worker.update(data)
                     yield WorkerState(dict(self.worker))
                     if isinstance(data.get("pid"), int):
-                        self._record(data)
+                        await protected_cleanup(asyncio.to_thread(self._record, dict(data)))
                 elif event.kind == "notice":
                     self.worker.setdefault("notes", []).append(data["text"])
                 elif event.kind == "subagent":
