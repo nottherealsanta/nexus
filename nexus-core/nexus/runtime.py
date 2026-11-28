@@ -87,6 +87,7 @@ from .llmhub.auth import AuthError, CredentialError
 from .llmhub.hub import connected, provider_for, split_ref
 from .llmhub.types import (
     Done,
+    Image,
     Media,
     Message,
     PartDone,
@@ -2339,8 +2340,11 @@ class Runtime:
         """The message as a provider should see it: each tool image carries its bytes (`Media.data_url`).
 
         A model without image input, or an artifact whose bytes are gone, gets the text with one line saying the
-        image was not sent. Nothing stored changes; this runs on every request build.
+        image was not sent. Nothing stored changes; this runs on every request build. A user's stored image
+        (`Image.artifact`) gets its bytes back the same way (`_render_user_images`).
         """
+        if message.role == "user":
+            return self._render_user_images(message)
         if message.role != "tool" or not any(isinstance(p, ToolResult) and p.media for p in message.parts):
             return message
         sendable = self.vision.get(model, True)
@@ -2365,6 +2369,24 @@ class Runtime:
                 why = "this model takes no image input" if not sendable else "its bytes are no longer stored"
                 note = f"\n[{missed} image{'s' if missed != 1 else ''} not sent: {why}]"
             parts.append(replace(part, output=part.output + note, media=tuple(media)))
+        return Message(message.role, tuple(parts))
+
+    def _render_user_images(self, message: Message) -> Message:
+        """A user message with each stored image's bytes filled in; an image whose bytes are gone becomes a line
+        saying so. Images the user just sent still carry their bytes and pass through."""
+        if not any(isinstance(p, Image) and p.data_url is None for p in message.parts):
+            return message
+        parts: list[Any] = []
+        for part in message.parts:
+            if isinstance(part, Image) and part.data_url is None:
+                try:
+                    record = self.store.artifact(part.artifact) if part.artifact else None
+                    if record is None:
+                        raise OSError
+                    part = replace(part, data_url=self._data_url(record["sha"], part.mime or record["mime"]))
+                except (OSError, ValueError):
+                    part = Text(f"[image {part.name} not sent: its bytes are no longer stored]")
+            parts.append(part)
         return Message(message.role, tuple(parts))
 
     def measured_input(self, session_id: str, model: str) -> int | None:

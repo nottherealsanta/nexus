@@ -156,6 +156,18 @@ export async function request<T = any>(method: string, path: string, o: ReqOpts 
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
+/** A Core resource as a data URL (a stored artifact), fetched with the same authentication as `request`. */
+export async function requestDataUrl(path: string): Promise<string> {
+  await ensureAuth();
+  const res = await fetch(apiUrl(path), { headers: authHeaders({}) });
+  if (!res.ok) throw parseError(res.status, await res.text());
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  const mime = (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0].trim();
+  return `data:${mime};base64,${btoa(binary)}`;
+}
+
 export interface SseFrame { event: string; id?: string; data: string }
 
 /** Incremental SSE parser (spec subset: event, id, data, comments). */

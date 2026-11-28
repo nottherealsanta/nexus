@@ -290,8 +290,10 @@ Each `ToolResult` becomes its own `tool` message.
 
 ## User images
 
-`Image(data_url, name)` is a user part holding a base64 data URL
-([stream-events.md](stream-events.md#conversation)).
+`Image(data_url, name, artifact, mime)` is a user part. As sent, it holds a base64 data URL; once stored, it is a
+reference to an artifact with no bytes (`artifact`, `mime`), like tool `Media`, and `Runtime.render_media` fills
+`data_url` again before each request, so a dialect still only reads `data_url`. An image whose bytes are gone is
+sent as a text line saying so ([stream-events.md](stream-events.md#conversation)).
 The daemon validates attachments before it creates the turn
 ([api.md](api.md#image-prompts)) and precedes each new image with a text
 part `[Image A]`, `[Image B]`, and so on in attachment order. Every dialect

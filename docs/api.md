@@ -6,6 +6,12 @@ the TUI (`nexus-tui/`) and NSH (`nexus-nsh/`). The shape follows OpenCode's
 `/api/*` (opencode.ai/v2/docs/api), cut down to what exists. Code:
 `nexus-core/nexus/server.py`.
 
+API 1.7 stores a user's image by reference: a stored message's `image` part is `{type: "image", name,
+artifact, mime}` with no bytes, and a client fetches `GET /api/artifact/{id}` when it shows it (once; both clients
+cache it). Message pages, `/open` bundles, `message.added` events and the snapshot no longer carry image bytes. A part
+with `data_url` (older history not yet moved, pending inputs, prompts) is still accepted and shown as before. See
+[Image prompts](#image-prompts).
+
 API 1.6 adds `GET /api/session/{id}/open` (one bounded bundle to open a session), `turns=1` on
 message pages and `summary=1` on `/context`; see [Open a session](#open-a-session). Updated clients use them, so
 an older Core answers 404.
@@ -1811,9 +1817,11 @@ says what was left. It publishes global `git.changed` and `files.changed` for th
 At least text or one image is required. Up to eight PNG, JPEG, GIF or WebP
 images are allowed, at most 8 MiB of decoded bytes combined. Data URLs must use
 base64; remote URLs and SVG are rejected. Validation runs before creating the
-turn. Images become ordered `image` parts alongside the user text, stored in
-SQLite with their bytes for reload, continuation, export and provider replay.
-They are not workspace files or ephemeral browser URLs.
+turn. Images become ordered `image` parts alongside the user text. When the message is stored, each image's
+bytes go to the artifact store ([Artifacts](#artifacts-k8), source `user`) and the part becomes a reference
+(`{type: "image", name, artifact, mime}`, API 1.7). Core puts the bytes back for provider replay and exports;
+clients fetch them by id. Retention moves older messages' inline images over a few messages per pass. They are not
+workspace files or ephemeral browser URLs; a queued (pending) input keeps its bytes until it is delivered.
 
 ### Collapsed text pastes
 
@@ -2016,8 +2024,8 @@ Changes are picked up at the next read; a new session uses them ([mcp.md](mcp.md
 ### Artifacts (K8)
 
 Media a session produced is stored once per content in `~/.nexus/artifacts/<sha256>` with a row per session in
-`artifact` (id, media type, name, size, source). Today the source is an MCP `image` or `audio` result: the tool
-result names the artifact. An image (PNG, JPEG, GIF, WebP) also reaches the model beside the text, in each dialect's
+`artifact` (id, media type, name, size, source). The source is an MCP `image` or `audio` result (the tool
+result names the artifact) or `user`, a user's image in a message (the `image` part names it). An image (PNG, JPEG, GIF, WebP) also reaches the model beside the text, in each dialect's
 tool-result item ([llm-providers.md](llm-providers.md#tool-result-media)); for a model without image input the result
 says `[N image not sent: …]`; audio stays text only. Media types are
 cleaned to `type/subtype`, anything else is `application/octet-stream`; up to 16 MiB each. `GET /api/artifact/{id}`

@@ -15,6 +15,7 @@ import { clockTime } from "../time";
 import type { CoreEvent, Message, Part, SubagentNotice, TurnSummary } from "../core/api";
 import { floorIndex, groupRequests, sumUsage, toolTimes, turnsIn } from "../core/turns";
 import { apiUrl } from "../core/transport";
+import { imageSrc } from "../artifacts";
 import type { IconName } from "../icons";
 import { motionDurations, roles, statusGlyphs } from "../gen/theme";
 import { pasteLabel } from "../pastes";
@@ -67,7 +68,7 @@ type Row = RowKind & { inherited?: boolean };
 type RowKind =
   | { key: string; kind: "footer"; segments: { text: string }[]; error?: string; interrupted: boolean }
   | {
-      key: string; kind: "user"; delivery?: string | null; origin?: string | null; images?: { name: string; data_url: string }[]; pastes?: { marker: string; text: string }[]; n: number; time: string; text: string; turnKey: string; folded: boolean;
+      key: string; kind: "user"; delivery?: string | null; origin?: string | null; images?: { name: string; data_url?: string; artifact?: string; mime?: string }[]; pastes?: { marker: string; text: string }[]; n: number; time: string; text: string; turnKey: string; folded: boolean;
       tools: number; duration: string; status: TurnStatus;
     }
   | {
@@ -1357,13 +1358,16 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
         <If when={!phone}><View class={`absolute left-0 top-0 bottom-0 w-0.5 ${focusedBand() === r().key ? "bg-primary" : "bg-border-strong"}`} /></If>
         <If when={!!r().images?.length}>
           <View class="flex-row flex-wrap gap-2 pb-2" testID="user-images">
-            <Each of={r().images ?? []} key={(i) => i.data_url}>
+            <Each of={r().images ?? []} key={(i) => i.data_url ?? i.artifact ?? i.name}>
               {(i, n) => <View class="gap-1 w-24 shrink-0">
                 <Text style={{ numberOfLines: 1 }} class={`${T.meta} px-0.5`}>{i().name}</Text>
-                <Button onPress={() => imagePreview.set({ name: i().name, src: i().data_url })}
+                {/* A stored image (API 1.7) is fetched by its artifact; the frame shows empty until it arrives. */}
+                <Button onPress={() => { const src = imageSrc(i()); if (src) imagePreview.set({ name: i().name, src }); }}
                   accessibilityLabel={`Open ${i().name}`} testID={`user-image-${r().n}-${n()}`}
                   class={`w-24 h-24 items-center justify-center border border-border-strong overflow-hidden ${FOCUS}`}>
-                  <Image class="w-24 h-24" src={i().data_url} style={{ width: 96, height: 96, objectFit: "cover" }} accessibilityLabel={i().name} />
+                  <If when={!!imageSrc(i())}>
+                    <Image class="w-24 h-24" src={imageSrc(i())!} style={{ width: 96, height: 96, objectFit: "cover" }} accessibilityLabel={i().name} />
+                  </If>
                 </Button>
               </View>}
             </Each>

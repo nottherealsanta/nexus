@@ -24,6 +24,10 @@ def to_json(value: Any) -> Any:
     """Dataclasses become dicts with a `type` tag; everything else passes through."""
     if isinstance(value, Media):  # the bytes (data_url) never leave the provider layer
         return {"artifact": value.artifact, "mime": value.mime, "name": value.name}
+    if isinstance(value, Image):
+        if value.artifact is not None:  # a stored image: the reference, never its bytes
+            return {"type": "image", "name": value.name, "artifact": value.artifact, "mime": value.mime}
+        return {"type": "image", "data_url": value.data_url, "name": value.name}
     if isinstance(value, Text):
         # Keep the existing shape for ordinary text; only a collapsed paste adds the flag.
         out = {"type": "text", "text": value.text, "origin": value.origin, "raw": value.raw}

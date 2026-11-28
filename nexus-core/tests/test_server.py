@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 from importlib.metadata import version
 
@@ -104,7 +105,7 @@ async def test_an_anonymous_server_answers_without_a_token(anonymous_app):
 async def test_info_reports_the_api_contract_clients_check(setup):
     _, client, _, _ = setup
     info = (await client.get("/api/info")).json()
-    assert info["name"] == "nexus" and info["api_version"] == {"major": 1, "minor": 6}
+    assert info["name"] == "nexus" and info["api_version"] == {"major": 1, "minor": 7}
     assert info["version"] == version("nexus10")
     assert set(info) >= {"version", "pid", "home", "url", "log", "retention", "retention_status",
                          "retry", "idempotency"}
@@ -757,8 +758,14 @@ async def test_image_only_prompt_is_durable_and_replayed(setup):
     await _wait_idle(rt, sid)
     messages = (await client.get(f'/api/session/{sid}/message')).json()
     assert messages[0]['parts'][1]['text'] == '[Image A]'
-    assert messages[0]['parts'][2] == {'type': 'image', 'name': 'shot.png', 'data_url': URL}
-    assert rt.store.messages(sid)[0].message.parts[2].data_url == URL
+    image = messages[0]['parts'][2]  # stored by reference (API 1.7): the bytes are served once, on request
+    assert image == {'type': 'image', 'name': 'shot.png', 'artifact': image['artifact'], 'mime': 'image/png'}
+    served = await client.get(f"/api/artifact/{image['artifact']}")
+    assert served.status_code == 200 and served.headers['content-type'] == 'image/png'
+    assert served.content == base64.b64decode(URL.partition(',')[2])
+    stored = rt.store.messages(sid)[0].message
+    assert stored.parts[2].data_url is None
+    assert rt.render_media(stored, 'm').parts[2].data_url == URL  # what the provider receives on replay
     assert (await client.get(f'/api/session/{sid}')).json()['title'] == 'Image'
 
 

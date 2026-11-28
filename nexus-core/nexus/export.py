@@ -30,6 +30,7 @@ is applied.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import sqlite3
@@ -41,7 +42,7 @@ from pathlib import Path
 from typing import Any, Self
 from urllib.parse import quote
 
-from . import payloads
+from . import artifacts, payloads
 from .llmhub.responses import redact_headers
 from .snapshot import RECONSTRUCTED_NOTE
 
@@ -296,8 +297,22 @@ class ExportView:
                 "seq": row["seq"],
                 "created": row["created"],
                 "role": row["role"],
-                "parts": json.loads(row["parts"]),
+                "parts": [self._with_bytes(part) for part in json.loads(row["parts"])],
             }
+
+    def _with_bytes(self, part: dict[str, Any]) -> dict[str, Any]:
+        """A stored image (a reference) with its bytes inlined again, so an export stays self-contained."""
+        if part.get("type") != "image" or part.get("data_url") or not part.get("artifact"):
+            return part
+        row = self.db.execute("select sha, mime from artifact where id = ?", (part["artifact"],)).fetchone()
+        try:
+            raw = artifacts.read_blob(row["sha"]) if row is not None else None
+        except (OSError, ValueError):
+            raw = None
+        if raw is None:
+            return part
+        mime = part.get("mime") or row["mime"]
+        return {**part, "data_url": f"data:{mime};base64,{base64.b64encode(raw).decode()}"}
 
     def events(self, session_id: str) -> Iterator[dict[str, Any]]:
         """Every stored event, paged by row id; never truncated at the API cap."""
