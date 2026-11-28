@@ -57,7 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import payloads
+from . import artifacts, payloads
 from .codec import message_from_json, message_to_json, part_from_json, to_json
 from .llmhub.types import Image, Message, Text, ToolCall, ToolResult, Usage
 from .paths import home
@@ -470,7 +470,8 @@ _STORAGE_METRICS_DDL = """create table if not exists storage_metrics (
   search_coverage_cursor integer not null default 0,
   search_dedupe_ready integer not null default 0,
   search_ready integer not null default 0,
-  tool_output_cursor integer not null default 0
+  tool_output_cursor integer not null default 0,
+  image_cursor integer not null default 0
 );"""
 
 
@@ -806,6 +807,7 @@ class Store:
             "search_dedupe_ready": "integer not null default 0",
             "search_ready": "integer not null default 0",
             "tool_output_cursor": "integer not null default 0",
+            "image_cursor": "integer not null default 0",
         }
         with self.db:
             for name, definition in metric_additions.items():
@@ -2067,6 +2069,7 @@ class Store:
     def _insert_message(self, session_id: str, message: Message, now: float,
                         origin: str | None = None, notices: tuple[dict[str, Any], ...] = ()) -> StoredMessage:
         seq = self.db.execute("select coalesce(max(seq), 0) + 1 from message where session_id = ?", (session_id,)).fetchone()[0]
+        message = self._store_images(session_id, message, now)
         stored = StoredMessage(new_id("msg"), session_id, seq, message, now, None, origin, notices)
         self.db.execute(
             "insert into message (id, session_id, seq, role, parts, created, event_id, origin, notices)"
@@ -2078,6 +2081,64 @@ class Store:
         if message.role == "user":
             self._index_message(session_id, stored.id, message)
         return stored
+
+    def _store_images(self, session_id: str, message: Message, now: float) -> Message:
+        """The message with each inline image moved to the artifact store, as a reference (`Image.artifact`).
+
+        Runs inside the caller's transaction (the artifact row commits with the message). An image whose bytes
+        cannot be stored stays inline rather than being lost.
+        """
+        if not any(isinstance(p, Image) and p.artifact is None and p.data_url for p in message.parts):
+            return message
+        parts: list[Any] = []
+        for part in message.parts:
+            if isinstance(part, Image) and part.artifact is None and part.data_url:
+                header = part.data_url.partition(",")[0]
+                mime = artifacts.clean_mime(header.removeprefix("data:").removesuffix(";base64"))
+                try:
+                    raw = artifacts.decode(part.data_url)
+                    sha = artifacts.write_blob(raw)
+                except (ValueError, OSError):
+                    parts.append(part)
+                    continue
+                artifact = new_id("art")
+                self.db.execute("insert into artifact (id, session_id, sha, mime, name, bytes, source, created)"
+                                " values (?, ?, ?, ?, ?, ?, 'user', ?)",
+                                (artifact, session_id, sha, mime, part.name[:120], len(raw), now))
+                part = Image(None, part.name, artifact=artifact, mime=mime)
+            parts.append(part)
+        return Message(message.role, tuple(parts))
+
+    def externalize_message_images(self, *, limit: int = 20) -> int:
+        """Move inline images of older stored user messages to the artifact store, a few messages per call.
+
+        Messages saved before images were stored by reference keep their bytes in `message.parts`; this rewrites
+        them in place (same id and seq). A message whose images cannot be stored is left as it is and not retried
+        (the cursor moves past it). Returns the messages rewritten.
+        """
+        metric = self.db.execute("select image_cursor from storage_metrics where id = 1").fetchone()
+        cursor = metric["image_cursor"] if metric else 0
+        rows = self.db.execute(
+            "select rowid, id, session_id, parts, created from message where rowid > ? and role = 'user'"
+            " and instr(parts, '\"data_url\": \"data:') > 0 order by rowid limit ?",
+            (cursor, max(0, limit))).fetchall()
+        if not rows:
+            # New messages are stored by reference, so later passes start from the newest message.
+            with self.db:
+                self.db.execute("update storage_metrics set image_cursor = (select coalesce(max(rowid), 0) from message)"
+                                " where id = 1")
+            return 0
+        rewritten = 0
+        with self.db:
+            for row in rows:
+                before = message_from_json({"role": "user", "parts": json.loads(row["parts"])})
+                after = self._store_images(row["session_id"], before, row["created"])
+                if after != before:
+                    self.db.execute("update message set parts = ? where rowid = ?",
+                                    (json.dumps(message_to_json(after)["parts"]), row["rowid"]))
+                    rewritten += 1
+            self.db.execute("update storage_metrics set image_cursor = ? where id = 1", (rows[-1]["rowid"],))
+        return rewritten
 
     NOTICE_PREFIXES = ("[Nexus notice", "[Notification", "→ Background Shell")
 

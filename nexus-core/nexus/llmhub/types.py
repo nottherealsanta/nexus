@@ -72,10 +72,14 @@ class ToolResult:
 
 @dataclass(frozen=True, slots=True)
 class Image:
-    """User image, stored with its bytes for durable replay and preview."""
+    """User image. As the user sent it, it carries its bytes (`data_url`). Once stored, it is a reference to an
+    artifact (`artifact`, `mime`) with no bytes, as `Media` is: `Agent.request()` fills `data_url` again just before
+    a provider sees the message, and clients fetch `GET /api/artifact/{id}` when they show it."""
 
-    data_url: str
+    data_url: str | None = None
     name: str = "image.png"
+    artifact: str | None = None
+    mime: str | None = None
 
 
 Part = Text | Reasoning | ToolCall | ToolResult | Image

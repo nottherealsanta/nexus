@@ -1,0 +1,36 @@
+  ◧  [Sessions] [Files] [Git]                                                                                Record   □
+     │                            · Screenshot with an image ×                                                     +  ⋯
+     │ + New session
+  I  │ ⌕ Search sessions ctrl+k   │
+   1 │ ▣ Show archived            │  clipboa…
+     │──────────────────────────  │  ┌──────┐
+     │   Screenshot with an im…   │  │▄▄▄▄▄▄│
+     │                      now   │  │▄▄▄▄▄▄│
+     │                            │  │      │
+     │                            │  └──────┘
+     │                            │  What is in [Image A]?                                                 #1 · 20:01
+     │                            │
+     │
+     │                               ◇ Thought · Check the loader module, then summarise.
+     │
+     │                               Here is what I found.
+     │
+     │                               • The loader reads  config.toml  once
+     │                               • Retries are bounded (3 attempts)
+     │
+     │                                 ╭─ python
+     │                                 │ def load(path):
+     │                                 │     return tomllib.loads(path.read_text())
+     │                                 ╰─
+     │
+     │                               Let me know if you want the same change in  cli.py .
+     │
+     │                                                              m · 0 tools · 80i · 60o · 0r · 0%c · 0.0s · 20:01
+     │
+     │
+     │                               Type a message…
+  +  │
+     │                               Build · m scripted · default                                                 80
+     │                             ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ⚙  │                              /private/tmp/img-ws.wbm65n
+     │                              ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

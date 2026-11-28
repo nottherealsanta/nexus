@@ -59,7 +59,7 @@ A conversation is a list of `Message`s made of ordered parts.
 
 | Type | Fields | Meaning |
 | --- | --- | --- |
-| `Image` | `data_url`, `name="image.png"` | User image bytes as a base64 data URL; durable and previewable |
+| `Image` | `data_url`, `name="image.png"`, `artifact`, `mime` | A user image. As sent, its bytes as a base64 data URL; stored, a reference to its artifact (`artifact`, `mime`, no `data_url`; JSON `{type, name, artifact, mime}`, API 1.7) whose bytes are filled in only for a provider request |
 | `Text` | `text`, `origin=None`, `raw=None` | Plain text |
 | `Reasoning` | `summary`, `origin=None`, `raw=None` | Visible reasoning summary; `raw` carries the opaque state to send back |
 | `ToolCall` | `id`, `name`, `arguments` (JSON text exactly as the model produced it), `origin=None`, `raw=None` | A tool call |

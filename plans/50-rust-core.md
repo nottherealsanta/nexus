@@ -118,7 +118,10 @@ archived and hold 493 MB of messages. `event_body` is 23 MB raw, 11 MB stored.
 
 Recommended fixes, by size of win:
 1. Move image bytes out of `message.parts` into the artifact store and serve them lazily by reference (about 141 MB;
-   also shrinks the 200-message pages the TUI opens, R4).
+   also shrinks the 200-message pages the TUI opens, R4). **Done 11-28 (API 1.7):** stored as artifacts (source
+   `user`), the part is a reference, Core fills bytes for providers and exports, and both clients fetch
+   `/api/artifact/{id}` once when a thumbnail is drawn. Retention moves older messages over, 4 per pass (26 MB in 33
+   messages on the live DB). Paired screenshots: `reports/user-images-by-reference-2026-11-28/`.
 2. Keep assistant `raw` replay state (172 MB) out of message and turn pages and the open bundle; clients never use it.
 3. Store tool output once (reference `turn_tool.output` from the tool message, or drop one copy); same for
    `turn_tool.arguments`. **Output done 11-28:** an `inserted` row keeps no copy and reads it from the tool message;
