@@ -291,6 +291,30 @@ def test_wire_payloads_are_compressed_deduped_and_lossless(tmp_path):
     store.close()
 
 
+def test_a_repeated_request_compresses_only_new_components(tmp_path, monkeypatch):
+    from nexus import payloads
+
+    store, bus = _store(tmp_path)
+    session = _session(store, tmp_path)
+    history = [{"role": "user", "content": "x" * 5000 + str(i)} for i in range(20)]
+    first = {"model": "m", "instructions": "be brief " * 200, "input": history}
+    bus.publish("wire_request", first, session_id=session.id)
+
+    compressed: list[int] = []
+    real = payloads.encode_body
+    monkeypatch.setattr(payloads, "encode_body", lambda raw: (compressed.append(len(raw)), real(raw))[1])
+    second = {**first, "input": [*history, {"role": "user", "content": "new"}]}
+    prepared = payloads.prepare_body(second, request=True)  # what the turn loop builds on a worker thread
+    event = bus.publish("wire_request", second, session_id=session.id, body=prepared)
+    # The new item, its manifest's parent and nothing from the 20 stored items or the instructions.
+    assert len(compressed) == 2
+    assert prepared.raw_bytes == payloads.payload_bytes(second)
+    row = store.db.execute("select payload_bytes, body_sha from event where id = ?", (event["id"],)).fetchone()
+    assert row["payload_bytes"] == prepared.raw_bytes and row["body_sha"] == prepared.sha
+    assert store.replay(event["id"] - 1, event["id"], 1)[0]["data"] == second
+    store.close()
+
+
 def test_wire_payload_expiry_follows_terminal_outcome_and_keeps_envelopes(tmp_path):
     store, bus = _store(tmp_path)
     session = _session(store, tmp_path)

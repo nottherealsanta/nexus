@@ -257,3 +257,225 @@ async def test_a_refused_write_on_a_reader_rolls_back_cleanly(env):
     with pytest.raises(sqlite3.OperationalError, match="readonly"):
         await store.r.run(bad)
     assert await store.r.run(lambda s: s.session(session.id).id) == session.id
+
+
+def test_commits_never_checkpoint_and_the_checkpointer_thread_does(tmp_path):
+    store = Store(tmp_path / "nexus.db")
+    assert store.db.execute("pragma wal_autocheckpoint").fetchone()[0] == 0
+    store.db.execute("create table filler (x blob)")
+    with store.db:
+        for _ in range(64):
+            store.db.execute("insert into filler values (randomblob(65536))")  # ~1000 pages: SQLite's own threshold
+    db = tmp_path / "nexus.db"
+    before = db.stat().st_size
+    deadline = time.monotonic() + 5
+    while db.stat().st_size <= before + 4_000_000 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert db.stat().st_size > before + 4_000_000  # the pages reached the main file without a commit checkpointing
+    store.close()
+    assert not store._threads.checkpointer._thread.is_alive()
+
+
+@pytest.fixture
+def scripted(tmp_path, monkeypatch):
+    from test_archive import Scripted
+
+    from nexus import runtime as runtime_module
+
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    workspace = tmp_path / "proj"
+    workspace.mkdir()
+    provider = Scripted()
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (provider, ref.partition("/")[2]))
+    store = Store(tmp_path / "nexus.db")
+    rt = make_runtime(remembering(store, "scripted/m"))
+    app = build_app(rt, token=TOKEN, url="http://test")
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test",
+                               headers={"authorization": f"Bearer {TOKEN}"})
+    yield rt, client, provider, workspace
+    store.close()
+
+
+async def test_a_turn_commits_its_events_and_messages_off_the_loop(scripted, monkeypatch):
+    """Plan 50 R1: a turn's per-event writes and durable publishes run on the writer thread."""
+    from test_archive import _create, _idle
+
+    from nexus.llmhub.types import ToolCall
+
+    rt, client, provider, workspace = scripted
+    (workspace / "a.txt").write_text("hello\n")
+    provider.replies = [[ToolCall("r1", "read", '{"path": "a.txt"}')], [Text("done")]]
+    session = await _create(client, workspace)
+    loop_thread = threading.get_ident()
+    threads: dict[str, set[int]] = {}
+    append_event, save_assistant = Store.append_event, Store.save_assistant_message
+
+    def recording_append(self, event):
+        threads.setdefault(event["type"], set()).add(threading.get_ident())
+        return append_event(self, event)
+
+    def recording_save(self, *args, **kwargs):
+        threads.setdefault("save_assistant_message", set()).add(threading.get_ident())
+        return save_assistant(self, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "append_event", recording_append)
+    monkeypatch.setattr(Store, "save_assistant_message", recording_save)
+    response = await client.post(f"/api/session/{session['id']}/prompt", json={"text": "read it"})
+    assert response.status_code == 202, response.text
+    await _idle(rt, session["id"])
+    for name in ("message.added", "save_assistant_message", "tool_start", "tool_end"):
+        assert threads.get(name), f"{name} was not recorded: {sorted(threads)}"
+        assert loop_thread not in threads[name], name
+    assert [p.text for m in rt.store.messages(session["id"]) for p in m.message.parts
+            if isinstance(p, Text)][-1] == "done"
+
+
+async def test_an_interrupt_during_an_events_bookkeeping_waits_for_it(scripted, monkeypatch):
+    """The interrupt lands between events: the assistant message saved on the writer is announced before the error."""
+    from test_archive import _create, _idle
+
+    rt, client, provider, workspace = scripted
+    provider.replies = [[Text("an answer")]]
+    session = await _create(client, workspace)
+    entered = threading.Event()
+    save_assistant = Store.save_assistant_message
+
+    def slow_save(self, *args, **kwargs):
+        entered.set()
+        time.sleep(0.4)  # the writer thread is still saving when the interrupt arrives
+        return save_assistant(self, *args, **kwargs)
+
+    monkeypatch.setattr(Store, "save_assistant_message", slow_save)
+    response = await client.post(f"/api/session/{session['id']}/prompt", json={"text": "go"})
+    assert response.status_code == 202, response.text
+    deadline = time.monotonic() + 5
+    while not entered.is_set() and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    assert entered.is_set()
+    assert await rt.interrupt(session["id"])
+    await _idle(rt, session["id"])
+    events = rt.store.events(session["id"], limit=5000)
+    added = [e for e in events if e["type"] == "message.added" and e["data"]["role"] == "assistant"]
+    errors = [e for e in events if e["type"] == "session.error"]
+    assert added and errors and added[-1]["id"] < errors[-1]["id"]
+    turn = rt.store.db.execute("select status from turn where session_id = ?", (session["id"],)).fetchone()
+    assert turn["status"] == "interrupted"
+    open_requests = rt.store.db.execute(
+        "select count(*) from turn_request where session_id = ? and finished is null", (session["id"],)).fetchone()[0]
+    assert open_requests == 0
+
+
+async def test_apublish_compresses_wire_bodies_once_and_outside_the_bus_lock(env, monkeypatch):
+    from nexus import payloads
+
+    rt, store, _client, session = env
+    request = {"model": "m", "input": [{"role": "user", "content": "x" * 50_000}, {"role": "user", "content": "y"}]}
+    compressed: list[bool] = []
+    threads = []
+    loop_thread = threading.get_ident()
+    encode_body = payloads.encode_body
+
+    def recording_encode(raw):
+        compressed.append(rt.bus._lock.locked())
+        threads.append(threading.get_ident())
+        return encode_body(raw)
+
+    monkeypatch.setattr(payloads, "encode_body", recording_encode)
+    first = await rt.bus.apublish("wire_request", request, session_id=session.id)
+    assert compressed and not any(compressed)  # every component was compressed before the bus lock was taken
+    assert loop_thread not in threads
+    compressed.clear()
+    second = await rt.bus.apublish("wire_request", request | {"model": "n"}, session_id=session.id)
+    assert len(compressed) == 1  # only the new manifest: the stored history items are not compressed again
+    stored = {e["id"]: e for e in store.events(session.id, types=["wire_request"])}
+    assert stored[first["id"]]["data"] == request
+    assert stored[second["id"]]["data"] == request | {"model": "n"}
+
+
+async def test_context_body_and_draft_estimates_run_off_the_loop(scripted, monkeypatch):
+    from test_archive import _create
+
+    rt, client, provider, workspace = scripted
+    session = await _create(client, workspace)
+    loop_thread = threading.get_ident()
+    threads = []
+    body = provider.body
+
+    def recording_body(request):
+        threads.append(threading.get_ident())
+        return body(request)
+
+    monkeypatch.setattr(provider, "body", recording_body)
+    response = await client.get(f"/api/session/{session['id']}/context?summary=1")
+    assert response.status_code == 200, response.text
+    project = rt.project(session["project_id"])
+    await rt.draft_context(project, model="scripted/m")
+    assert len(threads) == 2 and loop_thread not in threads
+    threads.clear()
+    rt.store.db.execute("delete from session_snapshot where session_id = ?", (session["id"],))
+    rt.store.db.commit()
+    response = await client.get(f"/api/session/{session['id']}/context?summary=1")
+    assert response.status_code == 200, response.text
+    assert threads and loop_thread not in threads
+
+
+async def test_large_wire_compression_does_not_block_loop_publishers(env, monkeypatch):
+    from nexus import payloads
+
+    rt, _store, client, session = env
+    entered = threading.Event()
+    released = threading.Event()
+    original = payloads.encode_body
+
+    def slow(raw):
+        entered.set()
+        assert released.wait(5)
+        return original(raw)
+
+    monkeypatch.setattr(payloads, "encode_body", slow)
+    publish = asyncio.create_task(rt.bus.apublish("wire_response", {"body": "large"}, session_id=session.id))
+    try:
+        deadline = time.monotonic() + 5
+        while not entered.is_set() and time.monotonic() < deadline:
+            await asyncio.sleep(0.01)
+        assert entered.is_set() and not publish.done()
+        rt.bus.publish("text_delta", {"text": "live"}, session_id=session.id, durable=False)
+        assert await timed(client, "/api/bash") < 0.5
+    finally:
+        released.set()
+        await publish
+
+
+async def test_selected_steers_are_reserved_until_delivery(env):
+    from nexus.inputs import InputBusy
+
+    rt, store, _client, session = env
+    item = rt.inputs.add(session.id, "steer", [{"type": "text", "text": "selected"}])
+    turn_id = store.start_turn(session.id)["id"]
+    rt.inputs.claim_many(session.id, [item["id"]], turn_id)
+    with pytest.raises(InputBusy):
+        rt.inputs.update(session.id, item["id"], parts=[{"type": "text", "text": "changed"}])
+    with pytest.raises(InputBusy):
+        rt.inputs.remove(session.id, item["id"])
+    stored = await store.w.run(lambda _store: rt.inputs.deliver_many(session.id, [item["id"]], turn_id))
+    assert stored.message.parts[0].text == "selected"
+
+
+async def test_child_creation_probes_connected_providers_off_the_loop(scripted, monkeypatch):
+    from test_archive import _create
+
+    from nexus import runtime as runtime_module
+
+    rt, client, _provider, workspace = scripted
+    root = await _create(client, workspace)
+    threads = []
+    loop_thread = threading.get_ident()
+
+    def connected():
+        threads.append(threading.get_ident())
+        return ["scripted"]
+
+    monkeypatch.setattr(runtime_module, "connected", connected)
+    await rt.create_session_ready(rt.project(root["project_id"]), parent=rt.session(root["id"]),
+                                  title="child", model=None, permission="allow", agent="scout")
+    assert threads and loop_thread not in threads

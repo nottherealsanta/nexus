@@ -242,7 +242,8 @@ fails before a message is committed. Steering while busy queues the input for th
 
 `$NEXUS10_HOME/workers/records/<session>.json` (directory `0700`, ids validated) records the pid, process start time,
 provider, transport, CLI session id and (Claude) transcript of a running turn; it is removed when the process stops
-normally. After a daemon crash:
+normally. Process-start probing and record writes run on a worker thread; cancellation waits for the record to finish
+before process cleanup. After a daemon crash:
 
 - The turn reconciles as usual, but the recovery text says the CLI ran the tool and **may still be running**; nothing
   is retried.

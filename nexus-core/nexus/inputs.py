@@ -138,6 +138,19 @@ class Inputs:
     def message(self, item: dict[str, Any]) -> Message:
         return message_from_json({"role": "user", "parts": item["parts"]})
 
+    def claim_many(self, sid: str, iids: list[str], turn_id: str) -> None:
+        """Reserve selected steers before the loop yields to their asynchronous delivery."""
+        with self.store.db:
+            for iid in iids:
+                self.get(sid, iid)
+                self.store.db.execute(
+                    "update pending_input set turn_id = ? where session_id = ? and id = ? and state = 'pending'",
+                    (turn_id, sid, iid))
+
+    def link_event(self, iid: str, event_id: int) -> None:
+        with self.store.db:
+            self.store.db.execute("update pending_input set event_id = ? where id = ?", (event_id, iid))
+
     def deliver(self, sid: str, iid: str, turn_id: str) -> Any:
         return self.deliver_many(sid, [iid], turn_id)
 

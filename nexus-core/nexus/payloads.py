@@ -23,6 +23,7 @@ import hashlib
 import json
 import sqlite3
 import zlib
+from dataclasses import dataclass, field
 from typing import Any
 
 WIRE_TYPES = frozenset({"wire_request", "wire_response", "wire_event"})
@@ -126,6 +127,107 @@ def unavailable_marker(type_: str, original_bytes: int, *, at: float, reason: st
     return marker
 
 
+@dataclass(frozen=True)
+class PreparedBody:
+    """A wire payload split into content-addressed components, ready to write.
+
+    Building it is pure CPU (JSON encoding and hashing) and touches no database, so a caller can do it on a
+    worker thread and hand it to `Store.append_event`; `write_body` then only inserts what is not stored yet.
+    """
+
+    sha: str
+    #: `(sha, raw, tree, children)` in write order: children before the manifests that reference them.
+    nodes: tuple[tuple[str, bytes, bool, tuple[str, ...]], ...]
+    #: `payload_bytes(data)`: the event's original payload size.
+    raw_bytes: int
+    #: sha -> `encode_body(raw)`, for components compressed ahead of the write (`compress_missing`).
+    encoded: dict[str, tuple[str, bytes]] = field(default_factory=dict)
+
+
+def prepare_body(data: Any, *, request: bool = False) -> PreparedBody:
+    """Split a payload into the components `store_body` stores. No database access."""
+    nodes: list[tuple[str, bytes, bool, tuple[str, ...]]] = []
+
+    def put(value: Any, *, tree: bool = False, children: set[str] | None = None) -> str:
+        raw = json.dumps(value, separators=(",", ":")).encode()
+        # Distinguish a manifest from an ordinary wire JSON value with equal bytes.
+        sha = body_sha((b"request-tree-v1\0" if tree else b"") + raw)
+        nodes.append((sha, raw, tree, tuple(sorted(children or ()))))
+        return sha
+
+    def tree(value: Any) -> str:
+        children: set[str] = set()
+
+        def reference(item: Any) -> list[Any]:
+            sha = put(item)
+            children.add(sha)
+            return ["ref", sha]
+
+        def walk(item: Any, key: str = "") -> list[Any]:
+            if isinstance(item, str) and item.startswith("data:"):
+                return reference(item)
+            if isinstance(item, dict):
+                return ["dict", [[k, walk(v, k)] for k, v in item.items()]]
+            if isinstance(item, list):
+                out = []
+                for element in item:
+                    if key in ("input", "messages", "tools", "contents"):
+                        # An item may itself contain inline media. Its own manifest
+                        # owns media refs; subsequent requests share the entire item.
+                        sha = tree(element)
+                        children.add(sha)
+                        out.append(["ref", sha])
+                    else:
+                        out.append(walk(element))
+                return ["list", out]
+            if key in ("instructions", "system"):
+                return reference(item)
+            return ["value", item]
+
+        return put(walk(value), tree=True, children=children)
+
+    sha = tree(data) if request else put(data)
+    return PreparedBody(sha, tuple(nodes), payload_bytes(data))
+
+
+def compress_missing(db: Any, prepared: PreparedBody) -> PreparedBody:
+    """Compress the components not stored yet, before the write that stores them.
+
+    Run outside the event-log transaction (and the bus lock), so compressing a new response or history item
+    does not hold other publishers. A component stored meanwhile is skipped by `write_body`; one removed
+    meanwhile is compressed there.
+    """
+    encoded = dict(prepared.encoded)
+    for sha, raw, _tree, _children in prepared.nodes:
+        if sha in encoded:
+            continue
+        if db.execute("select 1 from event_body where sha = ?", (sha,)).fetchone() is None:
+            encoded[sha] = encode_body(raw)
+    return PreparedBody(prepared.sha, prepared.nodes, prepared.raw_bytes, encoded)
+
+
+def write_body(db: sqlite3.Connection, prepared: PreparedBody) -> str:
+    """Insert a prepared payload's components, compressing only those not stored yet.
+
+    A component already in `event_body` was written with its child edges in the same transaction, so it is
+    skipped whole: a request repeats its history, and compressing that again every step is the cost avoided here.
+    """
+    import time
+
+    for sha, raw, tree, children in prepared.nodes:
+        if db.execute("select 1 from event_body where sha = ?", (sha,)).fetchone() is not None:
+            continue
+        encoding, body = prepared.encoded.get(sha) or encode_body(raw)
+        if tree:
+            encoding = "tree-v1:" + encoding
+        db.execute("insert or ignore into event_body"
+                   " (sha, encoding, body, raw_bytes, stored_bytes, refs, created) values (?, ?, ?, ?, ?, 0, ?)",
+                   (sha, encoding, body, len(raw), len(body), time.time()))
+        for child in children:
+            db.execute("insert or ignore into event_body_child values (?, ?)", (sha, child))
+    return prepared.sha
+
+
 def store_body(db: sqlite3.Connection, data: Any, *, request: bool = False) -> str:
     """Store lossless request components once, including exact data-URI strings.
 
@@ -135,54 +237,7 @@ def store_body(db: sqlite3.Connection, data: Any, *, request: bool = False) -> s
     the mutable artifact catalogue. Reference edges own children until the last
     envelope using the manifest expires.
     """
-    import time
-
-    def put(value: Any, *, tree: bool = False, children: set[str] | None = None) -> str:
-        raw = json.dumps(value, separators=(",", ":")).encode()
-        # Distinguish a manifest from an ordinary wire JSON value with equal bytes.
-        sha = body_sha((b"request-tree-v1\0" if tree else b"") + raw)
-        encoding, body = encode_body(raw)
-        if tree:
-            encoding = "tree-v1:" + encoding
-        db.execute("insert or ignore into event_body"
-                   " (sha, encoding, body, raw_bytes, stored_bytes, refs, created) values (?, ?, ?, ?, ?, 0, ?)",
-                   (sha, encoding, body, len(raw), len(body), time.time()))
-        for child in children or ():
-            db.execute("insert or ignore into event_body_child values (?, ?)", (sha, child))
-        return sha
-
-    if not request:
-        return put(data)
-    children: set[str] = set()
-
-    def reference(value: Any) -> list[Any]:
-        sha = put(value)
-        children.add(sha)
-        return ["ref", sha]
-
-    def walk(value: Any, key: str = "") -> list[Any]:
-        if isinstance(value, str) and value.startswith("data:"):
-            return reference(value)
-        if isinstance(value, dict):
-            return ["dict", [[k, walk(v, k)] for k, v in value.items()]]
-        if isinstance(value, list):
-            nodes = []
-            for item in value:
-                if key in ("input", "messages", "tools", "contents"):
-                    # An item may itself contain inline media. Its own manifest
-                    # owns media refs; subsequent requests share the entire item.
-                    sha = store_body(db, item, request=True)
-                    children.add(sha)
-                    nodes.append(["ref", sha])
-                else:
-                    nodes.append(walk(item))
-            return ["list", nodes]
-        if key in ("instructions", "system"):
-            return reference(value)
-        return ["value", value]
-
-    manifest = walk(data)
-    return put(manifest, tree=True, children=children)
+    return write_body(db, prepare_body(data, request=request))
 
 
 def read_body(db: sqlite3.Connection, sha: str) -> Any:

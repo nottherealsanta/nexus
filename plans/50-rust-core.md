@@ -158,7 +158,23 @@ safe in one change. Instead the store becomes thread-correct first and call site
   a slow read or write does not hold other requests; a 12 MB read does not stall the loop; read-your-writes;
   snapshot consistency; ordering.
 - [x] Hot reads and the retention pass off the loop (list in docs/daemon.md § Storage threading).
-- [ ] Remaining synchronous on the loop: the turn loop's `store.*` writes and `bus.publish` commits in `runtime.py`,
+- [x] The heaviest turn-loop commit off the loop (11-28): a `wire_request` is split into components on a thread and
+  only unstored components are compressed; WAL checkpoints run on their own thread; history images are encoded once
+  (cache); stalls carry the loop thread's sampled stack. Found live: 23 stalls over 1 s in an hour, up to 4.95 s,
+  mostly `zlib.compress` re-compressing every request's whole history.
+- [x] The turn loop's per-event writes and durable publishes, and `/context`, off the loop (11-28). Live stall stacks
+  after the item above named three causes: `GET /context` building the whole request body on the loop (up to 1.8 s,
+  Pillow resizing images for Claude Direct), `bus.publish` compressing a new `wire_response` under the bus lock (130-160
+  ms), and `note_wire` waiting on the store lock (170 ms). Now each event's bookkeeping runs with `store.w`/`apublish`
+  as one shielded task (an interrupt still lands between events; cleanup waits for it), `apublish` encodes and
+  compresses before taking the bus lock, `/context` builds on a reader thread and `/api/draft/context` its body on a
+  worker thread. Selected steers are reserved before asynchronous delivery; no-checkpoint deltas stay inline.
+  Child creation's connected-provider probe and external-worker process-start record writes run on threads.
+  Tests in `tests/test_store_threads.py`. Not verified on the live daemon (needs a restart).
+  Small offline streaming bench: no stalls, loop p95 0.5 ms / max 38.4 ms, `/api/bash` p95 0.4 ms and `/api/kernel`
+  p95 0.1 ms. Focused regressions: 216 passed; full Core: 2,390 passed, 21 skipped; Ruff passed. Evidence and remaining scope:
+  [loop hygiene report](../reports/core-loop-hygiene-2026-11-28.md).
+- [ ] Remaining synchronous on the loop: a turn's start and close bookkeeping in `runtime.py` (status, summary, inputs),
   session create/update/delete, the Manager service, `inputs` writes, terminals and usage services, `runtime.session()`
   lookups on non-migrated routes. Convert with `apublish`/`store.w` route by route; then add the R2 check that
   forbids `store.db` outside the store.

@@ -721,6 +721,7 @@ class Store:
         self.db.execute("pragma foreign_keys = on")
         self.db.execute("pragma recursive_triggers = on")
         self.db.execute("pragma synchronous = normal")  # WAL + normal: safe across crashes, fast per-event commits
+        self.db.execute("pragma wal_autocheckpoint = 0")  # storeio.WalCheckpointer checkpoints off the loop
         self._pins: dict[int, tuple[int, int]] = {}
         self._pin_seq = 0
         self.pressure_bytes: int | None = None
@@ -1563,21 +1564,30 @@ class Store:
         that was not stored.
 
         A wire event's body is stored once in `event_body`, keyed by its SHA-256,
-        and compressed when that is smaller. The event row itself keeps the
+        and compressed when that is smaller. A caller may pass the body already
+        split (`event["_body"]`, a `payloads.PreparedBody` built off the loop);
+        only components not stored yet are compressed. For any other event `_body`
+        may be its `data` already encoded as compact JSON text. The event row itself keeps the
         durable envelope; `turn_id` is internal metadata (the bus removes it
         before delivery) and lets retention schedule the payload lifetime.
         """
         turn_id = event.pop("_turn_id", None)
-        raw_text = json.dumps(event["data"], separators=(",", ":"))
-        raw = raw_text.encode("utf-8")
-        size = len(raw)
+        prepared = event.pop("_body", None)
+        wire = event["type"] in payloads.WIRE_TYPES
+        if wire and prepared is None:
+            prepared = payloads.prepare_body(event["data"], request=event["type"] == "wire_request")
+        if wire:
+            size = prepared.raw_bytes
+            data = ""
+        else:
+            data = prepared if isinstance(prepared, str) else json.dumps(event["data"], separators=(",", ":"))
+            size = len(data.encode("utf-8"))
         body_sha = None
         stored_bytes = size
-        data = raw_text
         try:
             with self.db:
-                if event["type"] in payloads.WIRE_TYPES:
-                    body_sha = payloads.store_body(self.db, event["data"], request=event["type"] == "wire_request")
+                if wire:
+                    body_sha = payloads.write_body(self.db, prepared)
                     data = payloads.stored_marker(body_sha)
                     stored_bytes = len(data.encode("utf-8"))
                 row = self.db.execute(
@@ -1591,9 +1601,9 @@ class Store:
                 self._record_lifecycle(event["session_id"], event["type"], event["data"], event["time"])
                 self.db.execute("update log set head_high = max(head_high, ?) where id = 1", (event_id,))
                 if body_sha is not None and self.pressure_bytes is not None:
-                    wire = self.db.execute(
+                    wire_bytes = self.db.execute(
                         "select wire_bytes from storage_metrics where id = 1").fetchone()[0]
-                    if wire > self.pressure_bytes:
+                    if wire_bytes > self.pressure_bytes:
                         if not self._pressure_notified and callable(self.on_pressure):
                             self.on_pressure()
                         self._pressure_notified = True

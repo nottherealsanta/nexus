@@ -67,7 +67,7 @@ async def test_expired_or_wrong_profile_does_not_fall_back(profile, monkeypatch)
 
 
 def test_native_history_images_tools_and_signed_reasoning():
-    image = "data:image/png;base64,AA=="
+    image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII="
     thinking = {"type": "thinking", "thinking": "thought", "signature": "signed"}
     req = Request("haiku", "exact system", (
         Message("user", (Text("look"), Image(image))),

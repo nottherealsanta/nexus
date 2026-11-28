@@ -236,23 +236,40 @@ SQLite work must not run on the event loop. The store has **one write connection
   publish, touch the loop or write; if it tries to write (a snapshot rebuilt for an old session) the call repeats on
   the loop. `Runtime.read_session(id, fn)` first checks the session in the same snapshot.
 - **Bus.** `Bus.publish` is unchanged and synchronous (commit, then deliver, under the bus lock).
-  `await Bus.apublish(...)` commits on the writer thread and delivers on the loop; events committed on the thread wait
+  `await Bus.apublish(...)` commits on the writer thread and delivers on the loop. It encodes the payload (a wire body
+  is split, and only its components not yet in `event_body` are compressed) on the writer thread before it takes the
+  bus lock, so the normal encoding/compression path does not hold a loop-side publish. If retention removed a component
+  between preparation and commit, it is recompressed at commit under the lock. Events committed on the thread wait
   in `_pending`, and every loop-side delivery, `open()` and `deliver_stored` drains that first, so delivery is in
   event-id order and a new subscriber never receives an event its replay already covers. Worker threads can use
   `Bus.publish_threadsafe(loop, ...)` to commit synchronously and schedule delivery on the owning loop; durable
   events remain replayable if that loop is already closed.
 - **Retention.** `Retention.run_once_async` runs the whole pass on the writer thread (`run_once` is the same pass on
   the calling thread, for tests); the announcements it committed are delivered on the loop afterwards.
+- **The turn loop.** `Runtime._run` handles each loop event (message saves, request/attempt/tool rows, partial
+  checkpoints, `note_wire`, and the durable publish) with `await store.w...` and `apublish`; live-only deltas stay
+  synchronous `publish` (no storage), and deltas with no checkpoint due are handled inline rather than scheduling
+  one task per token. Selected steers are reserved before yielding so edits/removals cannot race delivery.
+  One event's bookkeeping is a shielded task, so an interrupt lands between
+  events as it did when all of it was synchronous: the cancel handler first waits for that task (and closes the
+  provider stream), then runs its synchronous cleanup, so cleanup never overtakes a queued write and the timeline
+  order is unchanged. The turn's opening (`_agent`) and closing bookkeeping (status, summary, inputs) are still
+  synchronous.
+- **Request bodies.** `GET /api/session/{id}/context` builds the next request body (`Runtime.context`: the agent, the
+  history, images prepared for the provider) on a reader thread; Manager sessions build theirs on the loop.
+  `POST /api/draft/context` builds its body and estimates on a worker thread after planning on the loop.
+  Legacy snapshots are reconstructed separately before the threaded context build. Child creation through
+  `create_session_ready` probes connected providers on a worker thread rather than blocking the loop.
 
 Moved off the loop: `GET /api/info`, `/api/snapshot`, `/api/session` (list and `?parent=`) and `/children`,
 `/api/session/{id}/message` (page and full), `/turn`, `/usage`, stored `/events`, artifact list,
 `/diagnostics`, `/api/project` list, prompt history, search (writer: it spends a slice of the index backfill),
-`/api/manager/audit`, the SSE replay pages and the retention pass. Still synchronous on the loop (each a short
-point query or write that waits on the lock only while the writer thread is inside a transaction): the ~175
-`self.store.*` calls in `runtime.py` (turn execution, session create/update/delete, approvals, inputs, the
-`bus.publish` commit per event), the remaining `runtime.session()` lookups, the Manager service and the terminal and
-usage services that hold `store.db`. Next: `apublish` on the turn loop and the Manager, and read-model-backed routes
-(phase 2).
+`/api/manager/audit`, the SSE replay pages, the retention pass, `/context`, and the turn loop's per-event writes and
+durable publishes. Still synchronous on the loop (each a short point query or write that waits on the lock only while
+the writer thread is inside a transaction): the rest of `runtime.py` (a turn's start and close, session
+create/update/delete, approvals, inputs, notices), the remaining `runtime.session()` lookups, the Manager service and
+the terminal and usage services that hold `store.db`. Next: those, route by route, then a check that forbids
+`store.db` outside the store (R2).
 
 ## Durable event log
 
@@ -281,7 +298,9 @@ and exact inline data-URI strings across requests. Inline media uses independent
 SHA references in the same store, so reassembly does not depend on an artifact
 file surviving; exact URI spelling is preserved. Reference edges keep components
 alive until the last owning envelope expires. Whole-body raw/zlib encodings stay
-readable; maintenance upgrades retained requests in batches of 50. Body counters
+readable; maintenance upgrades retained requests in batches of 50. A component
+already in `event_body` is skipped before compression (it was written with its
+child edges in one transaction). Body counters
 measure actual compressed component bytes separately from envelope bytes.
 
 Wire expiry keeps each envelope/id/type and returns an explicit expired marker.

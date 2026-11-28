@@ -170,14 +170,51 @@ class _Calls:
         return await loop.run_in_executor(self._threads.readers, self._threads.read_job, job)
 
 
+class WalCheckpointer:
+    """Checkpoints the WAL from its own thread and connection.
+
+    SQLite's automatic checkpoint runs inside whichever commit crosses the threshold, and most commits still
+    happen on the event loop, so the loop paid for copying pages into the database and its `fsync`. The write
+    connection turns that off (`wal_autocheckpoint = 0`) and this thread runs a PASSIVE checkpoint every
+    `interval` seconds instead: it never waits for readers or blocks the writer, and SQLite releases the GIL
+    while it runs. Closing the last connection still checkpoints as before.
+    """
+
+    def __init__(self, path: Any, *, interval: float = 1.0) -> None:
+        self._path = path
+        self._interval = interval
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="store-checkpoint", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        try:
+            conn = sqlite3.connect(self._path)
+        except sqlite3.Error:
+            return
+        try:
+            while not self._stop.wait(self._interval):
+                try:
+                    conn.execute("pragma wal_checkpoint(passive)").fetchall()
+                except sqlite3.Error:
+                    continue
+        finally:
+            conn.close()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join()
+
+
 class StoreThreads:
-    """The writer thread, the reader pool and the async facade over a `Store`."""
+    """The writer thread, the reader pool, the WAL checkpointer and the async facade over a `Store`."""
 
     def __init__(self, store: Store, read_methods: frozenset[str]) -> None:
         self.store = store
         self.read_methods = read_methods
         self.writer = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="store-writer")
         self.readers = concurrent.futures.ThreadPoolExecutor(max_workers=READERS, thread_name_prefix="store-reader")
+        self.checkpointer = WalCheckpointer(store.path)
         self._local = threading.local()
         self._opened: list[Store] = []
         self._guard = threading.Lock()
@@ -200,6 +237,7 @@ class StoreThreads:
     def shutdown(self) -> None:
         self.writer.shutdown(wait=True)
         self.readers.shutdown(wait=True)
+        self.checkpointer.stop()
         with self._guard:
             opened, self._opened = self._opened, []
         for reader in opened:
