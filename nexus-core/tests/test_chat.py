@@ -65,3 +65,18 @@ def test_length_finish_is_max_tokens():
     state = _State()
     events_for_chunk({"choices": [{"index": 0, "delta": {"content": "a"}, "finish_reason": "length"}]}, state, origin="copilot")
     assert finish(state, origin="copilot")[-1].stop == "max_tokens"
+
+
+def test_root_combinators_fold_into_the_description():
+    """Copilot's Gemini models reject a root anyOf with `invalid_request_body` (2026-12-02)."""
+    schema = {"type": "object", "properties": {"path": {"type": "string"}, "edits": {"type": "array", "minItems": 1}},
+              "required": ["path"], "anyOf": [{"required": ["old_string"]}, {"required": ["edits"]}],
+              "additionalProperties": False}
+    req = Request(model="gemini-4-neon", instructions="", messages=(), tools=(ToolSpec("edit", "Edit", schema),))
+    sent = build_body(req, origin="copilot")["tools"][0]["function"]["parameters"]
+    assert "anyOf" not in sent and sent["properties"] == schema["properties"] and sent["required"] == ["path"]
+    assert '{"anyOf":[{"required":["old_string"]},{"required":["edits"]}]}' in sent["description"]
+    assert "anyOf" in schema  # local validation keeps the original
+    plain = {"type": "object", "properties": {"a": {"type": "string"}}}
+    assert build_body(Request(model="m", instructions="", messages=(), tools=(ToolSpec("t", "T", plain),)),
+                      origin="copilot")["tools"][0]["function"]["parameters"] is plain

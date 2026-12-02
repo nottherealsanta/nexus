@@ -92,6 +92,8 @@ still make any tool ask or deny it.
 * **Always asked.** The `automation` tool's `create`, `update`, `resume` and `run`, and `write`, `edit` or `patch`
   into an automations folder, ask every time: in `allow` sessions, over `allow` rules, and a session grant does not
   cover the next call. A `deny` rule still refuses ([automations.md](automations.md#creating-and-changing-automations)).
+  An automation's run never has the `automation` tool; it has `notify` instead, which never asks
+  ([automations.md](automations.md#notifications)).
 * **Live and frozen.** Config rules are re-read when the file changes, so an
   edit applies to running sessions at their next call. Agent rules are part of
   the session's frozen agent snapshot.
@@ -223,33 +225,52 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
 | `browser_exec` | `code` | Run Python that drives the browser (`new_tab`, `goto_url`, `page_info`, `click_at_xy`, `type_text`, `js`, `cdp`, …); the namespace persists |
 | `browser_screenshot` | `full?`, `max_dim?` | The current page as an image (saved as an artifact and sent to the model). No side exceeds 1800 px: `max_dim` defaults to 1800 and larger values are clamped, because Anthropic rejects images over 2000 px once a request has more than 20 |
 
-- **Which browser.** By default, browser-use's own Chromium on a temporary profile
-  (`browser-use --mcp`). It never attaches your Chrome, whatever Chrome's settings.
-  Only with **Settings > Browser > Use my Chrome profile** (`[browser] use_my_chrome =
-  true`) does Core start `browser-use --cli-mcp`, which drives your own Chrome, with
-  its tabs and sign-ins, once Chrome's remote debugging is on
-  (`chrome://inspect/#remote-debugging`). The setting is read at every browser call:
-  a change replaces the session's running process on its next call, so turning it
-  off takes effect at once. A `browser_exec` result names the browser in use.
+- **Which browser.** By default (**Settings > Browser**, `[browser] use_my_chrome = false`)
+  Core starts `browser-use --mcp`: its own Chromium on a temporary profile, never your
+  Chrome. With **Use my Chrome profile** on it starts `browser-use --cli-mcp`, which
+  drives your already open Chrome, with its tabs and sign-ins, once Chrome's remote
+  debugging is on (`chrome://inspect/#remote-debugging`), and falls back to its own
+  Chromium otherwise. Nexus's own Chromium (including that fallback) is **headless**, with
+  no window, unless **Show browser window** (`[browser] show_window = true`) is on. Both
+  settings are read at every browser call: a change replaces the running process on its
+  next call. A `browser_exec` result names the browser in use. Headless goes through
+  `nexus/browser_launch.py`, run as `uvx --from 'browser-use[cli]==1.0.2' python
+  browser_launch.py <flag>` with `NEXUS_BROWSER_HEADLESS=1|0`: browser-use 1.0.2 has no
+  flag or variable for headless (`BROWSER_USE_HEADLESS` is ignored), so the launcher
+  defaults `Browser(headless=...)` and then runs the stock CLI, which keeps the choice
+  independent of browser-use's internals beyond the `Browser` constructor. It also
+  disables browser-use's automatic Playwright Chromium download.
+- **Cleanup.** Core records the page targets (tabs) each session's `browser_exec` calls
+  create (the target list before and after each call, one call at a time, so concurrent
+  sessions are attributed exactly). A session's tabs close when it is deleted or archived,
+  or after `browser.IDLE_SECONDS` (10 minutes) with no browser call from it. A tab Core
+  did not see a session open (yours, or a blank tab browser-use reuses) is never closed,
+  and your Chrome is never quit. With no browser call from any session for 10 minutes,
+  Core closes remaining agent tabs and quits the browser-use process; quitting also ends
+  Nexus's own Chromium (checked: no processes remain). The next call starts it again and
+  its result begins `[Nexus notice: browser restarted]`.
 - **What it needs.** `uvx` (from uv, which the Nexus install sets up; Core also looks
   beside `uv` and in `~/.local/bin`, so a daemon started without uv on `PATH` still
   finds it) and a browser browser-use can launch: Google Chrome, Chromium, Microsoft
-  Edge or Chrome Canary, else the Chromium `uvx --from 'browser-use[cli]==1.0.2'
-  browser-use install` downloads. A Snap Chromium does not count. Nobody needs
+  Edge or Chrome Canary installed from your OS (`brew install --cask google-chrome` on
+  macOS, your distribution's package on Linux), or a Playwright Chromium already in its
+  cache. **Nexus never downloads or installs a browser**, never suggests it, and
+  scrubs `browser-use install` from browser-use's own errors before the model reads them.
+  A Snap Chromium does not count. Nobody needs
   Chrome's remote debugging for the default mode. `browser.requirements` checks this
   the way browser-use 1.0.2 looks, without starting anything; it feeds
   `GET /api/browser`, the `browser` row of `nexus doctor`, and the **Browser tools**
   status row in Settings > Browser (TUI and NSH: `ready` or `not ready`, the browser
   and profile, each gap with its fix). A browser call that would fail for one of
   these reasons fails at once with the same text instead of starting browser-use.
-- **One process per session**, started by the session's first browser call (never at
-  session start; the first start downloads the package, so allow up to 180 s) and
+- **One process for the daemon**, shared by every session and started by the first
+  browser call of any session (never at session start; the first start downloads the package, so allow up to 180 s) and
   stopped when the daemon stops. If it dies, the running call fails and says the next
   call restarts it. A call that has to start it again (it died, the setting changed,
   or the daemon restarted after this session used the browser) does so at once, with
   no MCP-style backoff, and its result begins `[Nexus notice: browser restarted]`: the
   `browser_exec` namespace and open tabs are gone. stderr goes to
-  `~/.nexus/logs/browser/<session>.log`.
+  `~/.nexus/logs/browser/shared.log`.
 - **Definitions** are Nexus's own, frozen in `nexus/browser.py`, so they never change
   within a session.
 - **Output** is untrusted page data, in the same fence as MCP output
@@ -491,7 +512,7 @@ at 2,000,000 bytes says so. A status of 400 or more is an error.
 
 The web tools (`web_search`, `web_fetch`, `firecrawl`) reach the network, so they are **not** auto-approved: a session
 with permission `ask` prompts for each call, unless a [permission rule](#permission-rules) says otherwise.
-The default agents without a `tools` list (`build`, `orchestrate`, `quick`, `plan`) and `scout`
+The default agents without a `tools` list (`build`, `orchestrate`, `quick`) and `scout`
 have them.
 
 ## firecrawl
@@ -865,8 +886,9 @@ See [agents.md](agents.md#choosing-code-mode) for rollout and evaluation.
 
 `code {code, kernel_id?, timeout_s?}` runs Python in a persistent Monty 1.1.0
 sandbox, not full CPython. Omit `kernel_id` for a session-private kernel (created on
-first use); pass a live `krn_…` to share deliberately with a named child. Forks
-cannot borrow another session's kernel. Variables persist between cells. Kernels survive session deletion,
+first use); pass a live `krn_…` to share with a sub agent you wait on (it is told the id and one variable name to
+use, e.g. `scout_results`; never share with a background child). Forks cannot borrow another session's kernel.
+The kernel id is in every result's first line (`kernel krn_… · In [N] …`), which is how a session learns its own. Variables persist between cells. Kernels survive session deletion,
 but archiving their owning session tree releases them, as does daemon shutdown.
 Variables are memory-only: cell history and outputs are durable, but no kernel
 checkpoint is saved to disk. Between cells, a trusted idle heap snapshot is kept
@@ -874,8 +896,20 @@ in memory and restored into a fresh worker checkout. This resets Monty's per-che
 suspension counter without replaying source or tool calls. Workers are recycled after
 each checkout. Unarchiving creates a fresh kernel on the next code call.
 An owned kernel busy in another tree makes archive refuse until it is idle;
-merely borrowing another tree's kernel does not transfer ownership. At most eight kernels are live, with one cell at a
-time per kernel. Waiting for a busy kernel counts toward the timeout.
+merely borrowing another tree's kernel does not transfer ownership. One cell runs at a time per kernel; waiting for a busy kernel counts toward the timeout.
+
+Limits (`kernels.py`): `MAX_KERNELS = 256` registered kernels (idle ones are heap snapshots and hold no
+process) and `MAX_WORKERS = 16` Monty worker processes held at once. A cell that needs a worker while all
+16 are in use waits for one (a semaphore around checkout and hold; nested tool calls never need a slot, so
+waiting cannot deadlock). Waiting for a slot and starting the worker are not counted in `timeout_s`: its clock
+stops while the worker is made ready (the wait is unbounded, but an interrupt still cancels it, and slot holders are
+bounded by their own timeouts). At the kernel cap a new kernel evicts
+the least recently used **idle** kernel (lock free; last use is tracked per kernel) whose creating session is not running a
+turn (the runtime passes `is_active`, true for a session in its running-turns map). A later call naming an evicted id fails with
+`kernel <id> was reclaimed (idle, limit reached); its variables are gone` (the last 1024 evicted ids are
+remembered). If a session's default kernel was evicted, its next call gets a fresh default kernel and the
+result begins once with a note that the previous one was reclaimed. If every kernel is busy or owned by a
+running session the call fails.
 
 In the desktop timelines, an expanded Code tool shows the cell source rather
 than its potentially large result. A notice marks the hidden result; raw view
@@ -1085,9 +1119,11 @@ Instructions…  (bundled files: scripts/…, references/…)
   session). An agent with a `tools:` list gets it by naming `skill`.
 - **Frozen index, live body.** The body is read when the tool is called, so an edit is
   loaded as it is now (the result says the file changed if it differs from the session's
-  record). A skill that is added or changed after the session started is **not** injected
-  and not loadable in it (`skill` says "no skill named"): only a new session has it, and
-  clients tell the user with `skills.changed`. The system prompt is never rewritten.
+  record). A skill added after the session started is not listed in its index or tool
+  description, but `skill` rescans the project's skill roots for a name it does not know and
+  loads it if found. `/learn` run from a session sends that session one notice naming the new
+  skills (plan 59.3); other sessions are not told, and clients refresh with `skills.changed`.
+  The system prompt and tool definitions are never rewritten.
 - **Switches.** `skill:<name>` entries in `disabled_tools`. Before the first message the draft's
   context header switches them; from the first send the header is fixed (read-only, plan 48), and
   `/skills` (servers: `/mcp`) is the only way to switch them in a started session (both clients). Only skills the session started with can be switched; one that was off at the start

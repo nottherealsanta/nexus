@@ -3,7 +3,7 @@ import { List, PanResponder, Scroll, computed, effect, signal, Text, untracked, 
 import { activityCountsText, phoneRow, phoneActivityStatus, type GroupCount } from "../mobile";
 import { Image } from "nsh";
 import { Button, TextView } from "nsh/base";
-import type { TextViewCodeBlock } from "nsh/base";
+import type { TextViewCodeBlock, TextViewInline, TextViewTable } from "nsh/base";
 import { Btn, CompactingWave, FOCUS, Icon, IconButton, PROSE as KitPROSE, Shimmer, Status, StatusRail, T as KitT, TS as KitTS } from "./kit";
 import { DiffView } from "./diff";
 import { disabledOf, startingSections, StartingContext, worktreeStatus, zmxSections, type WorktreeStatus } from "./newsession";
@@ -36,7 +36,7 @@ type Tone = "info" | "accent" | "warning" | "error";
 /** Desktop timeline text is 14 px; phone prose uses its own Google Sans scale below. */
 const size16 = (c: string) => c.replace(/text-\[\d+(?:\.\d+)?px\]/g, "text-[14px]").replace(/leading-[45]\b/g, "leading-6");
 const sized = <O extends Record<string, string>>(o: O) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, size16(v)])) as O;
-const T = sized(KitT), TS = sized(KitTS), PROSE = sized(KitPROSE);
+const T = sized(KitT), TS = sized(KitTS), PROSE = { ...sized(KitPROSE), table: "group/table" };
 /** Phone prose reads in the bundled Google Sans at its own scale; code and commands keep the mono face. */
 const PHONE_PROSE = {
   root: "font-(family-name:--font-ui) text-[16px] leading-[23px] text-foreground gap-1.5",
@@ -66,7 +66,7 @@ const hit = (base: string) => (isNarrow() ? "min-h-11" : base);
 /** `inherited`: a row of a fork's open inherited block, indented under its chevron like a group's contents. */
 type Row = RowKind & { inherited?: boolean };
 type RowKind =
-  | { key: string; kind: "footer"; segments: { text: string }[]; error?: string; interrupted: boolean }
+  | { key: string; kind: "footer"; segments: { text: string }[]; copy: string; copyAll: string; error?: string; interrupted: boolean }
   | {
       key: string; kind: "user"; delivery?: string | null; origin?: string | null; images?: { name: string; data_url?: string; artifact?: string; mime?: string }[]; pastes?: { marker: string; text: string }[]; n: number; time: string; text: string; turnKey: string; folded: boolean;
       tools: number; duration: string; status: TurnStatus;
@@ -426,6 +426,63 @@ type TurnMeta = {
 function isTurnStart(m: Message): boolean {
   return m.role === "user" && m.delivery !== "steer" && m.delivery !== "handoff" && !NOTICE.test(text(m));
 }
+
+/** The copy format is shared with the terminal client; tool outputs are matched by call id. */
+export function copyTurn(messages: Message[]): { copy: string; copyAll: string } {
+  const results = new Map<string, string>();
+  for (const msg of messages) for (const p of msg.parts) {
+    if (p.type === "tool_result" && p.call_id) results.set(p.call_id, p.output ?? "");
+  }
+  const sections: string[] = [];
+  let copy = "";
+  const fence = (body: string) => {
+    let count = 3;
+    for (const match of body.matchAll(/`+/g)) count = Math.max(count, match[0].length + 1);
+    const marks = "`".repeat(count);
+    return `${marks}\n${body}\n${marks}`;
+  };
+  for (const msg of messages) {
+    if (msg.role === "user") {
+      const body = msg.parts.filter((p) => p.type === "text").map((p) => p.text ?? "").join("\n");
+      if (body) sections.push(`## User\n\n${body}`);
+    } else if (msg.role === "assistant") {
+      const body = msg.parts.filter((p) => p.type === "text").map((p) => p.text ?? "").join("\n");
+      if (body) copy = body;
+      let pending: string[] = [];
+      const flush = () => { if (pending.length) sections.push(`## Assistant\n\n${pending.join("\n")}`); pending = []; };
+      for (const part of msg.parts) {
+        if (part.type === "text" && part.text) pending.push(part.text);
+        if (part.type === "tool_call") {
+          flush();
+          sections.push(`## Tool: ${part.name ?? "tool"}\n\n### Arguments\n\n${fence(part.arguments ?? "")}\n\n### Output\n\n${fence(results.get(part.id ?? "") ?? "")}`);
+        }
+      }
+      flush();
+    }
+  }
+  return { copy, copyAll: sections.join("\n\n") };
+}
+
+export function copyActionReveal(touchDevice: boolean, group: "table" | "footer"): string {
+  if (touchDevice) return "";
+  return group === "table"
+    ? "opacity-0 group-hover/table:opacity-100 group-focus-within/table:opacity-100 focus:opacity-100"
+    : "opacity-0 group-hover/footer:opacity-100 group-focus-within/footer:opacity-100";
+}
+
+export function tableTsv(table: TextViewTable): string {
+  const plain = (items: TextViewInline[]): string => items.map((item): string => {
+    if ("content" in item && item.content) return plain(item.content);
+    if ("text" in item) return item.text ?? "";
+    if (item.type === "code") return item.code;
+    if (item.type === "image") return item.alt ?? "";
+    if (item.type === "math") return item.tex;
+    if (item.type === "break") return " ";
+    if (item.type === "footnoteReference") return item.label;
+    return "";
+  }).join("");
+  return [table.head, ...(table.rows ?? [])].map((row) => row.map((cell) => plain(cell.content).replace(/[\t\r\n]/g, " ")).join("\t")).join("\n");
+}
 function turnMeta(msgs: Message[], turns: TurnSummary[], scratch: CoreEvent[], busy: boolean): TurnMeta[] {
   const starts: number[] = [];
   msgs.forEach((m, i) => { if (m.role === "user" && !NOTICE.test(text(m)) && !(m.delivery === "steer" && starts.length) && m.delivery !== "handoff") starts.push(i); });
@@ -616,6 +673,7 @@ function buildStableRows(): Row[] {
   }
 
   let turnAt = 0;
+  let turnStart = 0;
   let foldedTurn = false;
   // A fork's first `inherited` messages were copied from its parent: their rows fold under one block.
   const fork = model.sessions.get(sid)?.fork;
@@ -643,7 +701,7 @@ function buildStableRows(): Row[] {
         const steer = msg.delivery === "steer" && turnAt > 0;
         const n = steer ? turnAt - 1 : turnAt;
         const meta = metas[n] ?? metas[metas.length - 1];
-        if (!steer) turnAt += 1;
+        if (!steer) { turnStart = mi; turnAt += 1; }
         const key = `turn:${sid}:${n}`;
         const folded = closedTurns()[key] ?? false;
         foldedTurn = folded;
@@ -673,7 +731,7 @@ function buildStableRows(): Row[] {
             const res = results.get(id);
             const waits = child ? [...model.approvals.values(), ...model.questions.values()].some((w) => w.session_id === child.id) : false;
             const running = child ? model.running.has(child.id) || child.status === "busy" : false;
-            const background = follow || a.wait === false;
+            const background = follow || a.wait === false || res?.output?.startsWith("Started sub agent ") === true;
             // A background start returns at once with a start notice, not the outcome: the row follows the child until it stops.
             const done = res && !(background && running && !res.is_error) ? res : undefined;
             const failure = done?.is_error ? (firstLine(done.output ?? "").split("failed:").at(-1) ?? "").trim() : "";
@@ -768,9 +826,10 @@ function buildStableRows(): Row[] {
         }
         const status = statusOf(meta);
         const error = status === "error" ? (firstLine(meta.error?.message ?? "") || meta.error?.kind) : undefined;
+        const copied = copyTurn(sel.messages.slice(turnStart, mi + 1));
         rows.push({
           t: msg.created + 0.0001,
-          r: [{ key: `footer:${sid}:${meta.n}`, kind: "footer", segments, error, interrupted: status === "interrupted" }],
+          r: [{ key: `footer:${sid}:${meta.n}`, kind: "footer", segments, ...copied, error, interrupted: status === "interrupted" }],
         });
       }
     }
@@ -1020,15 +1079,19 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
           {() => {
             const f = r() as Extract<Row, { kind: "footer" }>;
             return (
-              <View class={`w-full items-end pt-1 pr-4 ${TEXT_INDENT}`} testID="turn-footer">
-                <View class="flex-row flex-wrap justify-end items-center">
-                  <Each of={f.segments} key={(s, i) => `${i}`}>
+              <View class={`group/footer w-full items-end pt-1 pr-4 ${TEXT_INDENT}`} testID="turn-footer">
+                <View class="w-full flex-row flex-wrap justify-between items-center">
+                  <View testID="turn-actions" class={`flex-row items-center ${copyActionReveal(touch, "footer")}`}>
+                    <Button onPress={() => copyText(f.copy, "Copied")} disabled={!f.copy} accessibilityLabel="Copy turn reply" testID="turn-copy" class={`rounded-(--radius) px-2 min-h-6 hover:bg-accent ${FOCUS}`}><Text class={META}>Copy</Text></Button>
+                    <Button onPress={() => copyText(f.copyAll, "Copied turn")} accessibilityLabel="Copy all turn" testID="turn-copy-all" class={`rounded-(--radius) px-2 min-h-6 hover:bg-accent ${FOCUS}`}><Text class={META}>Copy all</Text></Button>
+                  </View>
+                  <View class="flex-row flex-wrap justify-end items-center"><Each of={f.segments} key={(s, i) => `${i}`}>
                     {(s) => (
                       <Text class={META}>
                         {`${s() === f.segments[0] ? "" : " · "}${s().text}`}
                       </Text>
                     )}
-                  </Each>
+                  </Each></View>
                 </View>
               </View>
             );
@@ -1052,6 +1115,7 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
                   ? <MermaidFence block={block} />
                   : <CodeFence block={block} />;
               }}
+              renderTableActions={phone ? undefined : (table) => <TableCopy table={table} />}
               classes={phone ? PHONE_PROSE : PROSE}
               styles={{ root: phone ? { fontFamily: "Google Sans", fontSize: 16, lineHeight: 23 } : { fontFamily: "Google Sans", fontSize: 14, lineHeight: 24 } }}
             />
@@ -1258,6 +1322,13 @@ export function CodeFence(p: { block: TextViewCodeBlock }) {
   );
 }
 
+export function TableCopy(p: { table: TextViewTable }) {
+  return <View class="w-full items-end"><Button onPress={() => copyText(tableTsv(p.table), "Copied table")}
+    accessibilityLabel="Copy table" testID="table-copy" class={`flex-row items-center gap-1.5 rounded-(--radius) px-2 min-h-6 hover:bg-accent ${FOCUS} ${copyActionReveal(touch, "table")}`}>
+    <Icon name="copy" size={12} class="tint-muted-foreground" /><Text class={META}>Copy</Text>
+  </Button></View>;
+}
+
 /**
  * A Mermaid diagram as the TUI draws it: shared text rows for pie, Gantt and
  * timeline charts, otherwise the shared PNG. The source stays one control away.
@@ -1341,7 +1412,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
   const fold = () => toggleFold(r().turnKey);
   const copy = () => copyText(r().text, "Copied message");
   const glyph = () => turnGlyph(r().status);
-  const meta = () => [...deliveryTags(r().delivery), ...(r().origin === "manager" ? [WORDS.via] : []), `#${r().n}`, r().time].filter(Boolean).join(" · ");
+  const meta = () => [...deliveryTags(r().delivery), ...(r().origin === "manager" ? [WORDS.via] : []), ...(r().origin === "automation" ? ["via Automation"] : []), `#${r().n}`, r().time].filter(Boolean).join(" · ");
   const big = () => r().text.length > 4096 || r().text.split("\n").length > 40;
   const full = () => open(`user:${r().key}`, false);
   const body = () => big() && !full() ? r().text.split("\n").slice(0, 6).join("\n") : r().text;

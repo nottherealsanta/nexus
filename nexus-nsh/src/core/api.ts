@@ -24,6 +24,10 @@ export interface Session {
   /** A fork child (the `fork` agent): its parent and how many of its first messages were copied from it. */
   fork?: SessionFork | null;
   worker?: SessionWorker | null;
+  /** `user`, `agent` or `automation` (an automation's run, docs/automations.md). */
+  launched_by?: string;
+  /** The automation a run session belongs to; `null` for other sessions. */
+  automation?: { id: string; name: string; firing_id: string; stopped: string | null } | null;
   [k: string]: unknown;
 }
 export interface Part { type: string; text?: string; summary?: string; id?: string; name?: string; arguments?: string; call_id?: string; output?: string; is_error?: boolean; [k: string]: unknown }

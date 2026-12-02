@@ -78,6 +78,13 @@ export function appendTranscript(existing: string, transcript: string): string {
   return joined.startsWith(VOICE_TRANSCRIPT_NOTICE) ? joined : `${VOICE_TRANSCRIPT_NOTICE}\n\n${joined}`;
 }
 
+/** A quick edit adds the words as they are, with no provenance note. */
+export function appendPlain(existing: string, transcript: string): string {
+  const text = transcript.trim();
+  if (!text) return existing;
+  return !existing || /\s$/.test(existing) ? `${existing}${text}` : `${existing} ${text}`;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   if (bytes < 1024) return `${Math.round(bytes)} B`;

@@ -152,7 +152,6 @@ from .jsonenc import JSONResponse, ajson
 from .jsonenc import dumps as json_dumps
 from .llmhub import catalog
 from .llmhub.auth import SIGN_INS, ApiKeyAuth, AuthError, CredentialError
-from .llmhub.auth.claude import cli_path as claude_cli_path
 from .llmhub.hub import connected
 from .llmhub.providers import PROVIDERS
 from .llmhub.types import ProviderError
@@ -170,6 +169,7 @@ from .recorder_api import routes as recorder_routes
 from .runtime import Busy, Conflict, NotFound, Runtime, message_json, project_json
 from .skills import install as skills_install
 from .store import TURN_PAGE, TURN_PAGE_MAX, Store
+from .terminal_api import _loopback, _proxied
 from .terminal_api import routes as terminal_routes
 from .terminals import TerminalService
 from .tools import ToolError
@@ -613,12 +613,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
         def handoff(url: str) -> bool:
             # The daemon never launches a browser: the client opens the URL.
-            notify(f"Open {url} to sign in to {'Claude' if provider == 'claude-direct' else 'ChatGPT'}.")
+            notify(f"Open {url} to sign in to {'Claude' if provider == 'claude' else 'ChatGPT'}.")
             return True
 
         async def run() -> None:
             try:
-                if method == "browser" or (provider == "claude-direct" and method == "browser-long"):
+                if method == "browser" or (provider == "claude" and method == "browser-long"):
                     await auth.login(method, notify=notify, browser_open=handoff)
                 else:
                     await auth.login(method, notify=notify)
@@ -789,9 +789,6 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if issubclass(kind, ApiKeyAuth):
             out |= {"key_hint": kind.hint, "key_env": kind.env, "key_source": kind().key_source()}
         if provider == "claude":
-            out["note"] = ("Needs Claude Code 2.1.248 or newer." if claude_cli_path() else
-                           "Claude Code is not installed. Install Claude Code 2.1.248 or newer, then sign in.")
-        if provider == "claude-direct":
             out["note"] = "Experimental direct OAuth.\nBrowser login: Nexus stores and refreshes its own tokens.\nOtherwise: CLAUDE_CODE_OAUTH_TOKEN, then the CLI profile.\nCLI tokens are read-only; no Keychain access."
         return out
 
@@ -831,9 +828,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         ref, source = runtime.remembered_model(query.get("agent"))
         return JSONResponse({"model": ref, "source": source})
 
-    def agent_json(agent: Any, *, prompt: bool, values: dict[str, Any] | None = None) -> dict[str, Any]:
+    def agent_json(agent: Any, *, prompt: bool, found: Any, values: dict[str, Any] | None = None) -> dict[str, Any]:
         data = {k: getattr(agent, k) for k in ("name", "description", "source", "path", "mode", "color", "model", "effort", "tools", "steps")}
         data["permission"] = dict(agent.permission)
+        if delegates := found.delegates(agent):
+            data["delegates"] = delegates  # clients warn while one has no model (docs/agents.md)
         if agent.mode in ("subagent", "all"):
             data["subagent"] = runtime.subagent_models(agent, values)  # pool, fallbacks and what an empty pool uses
         return data | ({"prompt": agent.prompt} if prompt else {})
@@ -848,7 +847,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def agent_list(request: Request) -> Response:
         found = runtime.agents(agent_project_path(request))
         values = config.read()["values"]
-        return JSONResponse({"agents": [agent_json(a, prompt=False, values=values) for a in found.agents.values()],
+        return JSONResponse({"agents": [agent_json(a, prompt=False, found=found, values=values) for a in found.agents.values()],
                              "problems": found.problems})
 
     async def extension_list(request: Request) -> Response:
@@ -889,6 +888,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def skill_install(request: Request) -> Response:
         body = await _body(request)
         overwrite = bool(body.get("overwrite"))
+        session_id = body.get("session")
+        if session_id is not None and (not isinstance(session_id, str) or not session_id):
+            raise ValueError("session must be a session id")
+        if session_id is not None:
+            runtime.session(session_id)  # a bad id fails before anything is copied
         try:
             if body.get("fetch_id"):
                 held = skills_install.staged(str(body["fetch_id"]))
@@ -907,6 +911,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         except skills_install.LearnError as exc:
             raise ValueError(str(exc)) from exc
         runtime.bus.publish("skills.changed", {})
+        if session_id is not None:
+            runtime.announce_skills_added(session_id, [item["name"] for item in result["installed"]],
+                                          str(dest.resolve()))
         return JSONResponse(result | {"scope": scope})
 
     async def skill_one(request: Request) -> Response:
@@ -1402,7 +1409,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return JSONResponse(runtime.mcp_logins.start(scope_name, cfg, extra, finished), status_code=202)
 
     async def agent_one(request: Request) -> Response:
-        return JSONResponse(agent_json(runtime.agents(agent_project_path(request)).get(p(request, "name")), prompt=True))
+        found = runtime.agents(agent_project_path(request))
+        return JSONResponse(agent_json(found.get(p(request, "name")), prompt=True, found=found))
 
     async def projects(request: Request) -> Response:
         if request.method == "POST":
@@ -1578,8 +1586,22 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return await project_file_write(request)
         try:
             return await ajson(await asyncio.to_thread(files.read_file, file_root(request), request.query_params.get("path", "")))
+        except files.NotText as exc:
+            return JSONResponse({"error": str(exc), "code": "not_text"}, status_code=415)
         except ValueError as exc:
             raise (_missing(exc) or exc) from exc
+
+    async def project_file_open(request: Request) -> Response:
+        """Open a workspace file with the system's default application, on the machine Core runs on."""
+        from nexus import files
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            raise ValueError("Open with system only works from the machine Core runs on")
+        try:
+            path = await asyncio.to_thread(files.open_with_system, file_root(request), request.query_params.get("path", ""))
+        except ValueError as exc:
+            raise (_missing(exc) or exc) from exc
+        return JSONResponse({"opened": path})
 
     async def project_file_write(request: Request) -> Response:
         """K10: the built-in editor's save. `expected_revision` is the `revision` a read returned, or "new"."""
@@ -1689,7 +1711,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if parent is None and body.get("model"):
                 runtime.remember_model(session.agent, body["model"])
             if parent is None and isinstance(body.get("effort"), str):
-                runtime.remember_effort(session.agent, body["effort"])
+                runtime.remember_effort(session.agent, body["effort"], runtime.session_json(session)["model"])
             return JSONResponse(runtime.session_json(session))
         archived = _archive_filter(request)
         if request.query_params.get("parent"):
@@ -1710,11 +1732,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             expected = _expected_revision(request, body)
             if expected is not None:
                 fields["expected_revision"] = expected
+            if body.get("model") and "effort" not in body and not runtime.session(sid).parent_id:
+                fields["effort"] = runtime.model_effort(body["model"]) or None
             session = runtime.update_session(sid, **fields)
             if body.get("model"):
                 runtime.remember_model(session.agent, body["model"])
             if not session.parent_id and isinstance(body.get("effort"), str):
-                runtime.remember_effort(session.agent, body["effort"])
+                runtime.remember_effort(session.agent, body["effort"], runtime.session_json(session)["model"])
             return JSONResponse(runtime.session_json(session))
         if request.method == "DELETE":
             body = await _body(request)
@@ -1865,6 +1889,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def session_model(request: Request) -> Response:
         body = await _body(request)
         fields: dict[str, Any] = {"model": body["model"]}
+        if body["model"] and not runtime.session(p(request, "id")).parent_id:
+            remembered = runtime.model_effort(body["model"])
+            if remembered is not None:
+                fields["effort"] = remembered or None
         expected = _expected_revision(request, body)
         if expected is not None:
             fields["expected_revision"] = expected
@@ -2018,10 +2046,18 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return await ajson(await runtime.read_session(
             sid, lambda: [message_json(m) for m in runtime.store.messages(sid)]))
 
+    async def session_totals(ledger: dict[str, Any]) -> dict[str, Any]:
+        """Tokens and models.dev cost of the whole session. `cost` is None when any model's price is unknown."""
+        catalog_data, _ = await catalog.load()
+        return await asyncio.to_thread(catalog.ledger_totals, catalog_data, ledger["models"])
+
     async def context(request: Request) -> Response:
-        data = await runtime.context_usage(p(request, "id"))
+        sid = p(request, "id")
+        data = await runtime.context_usage(sid)
         if request.query_params.get("summary") in ("1", "true"):  # the figures only, not the request body
             data = {k: data[k] for k in ("used", "window", "exact", "context_complete") if k in data}
+            ledger = await runtime.read_session(sid, lambda: runtime.store.session_usage(sid))
+            data["totals"] = await session_totals(ledger)
         return await ajson(data)
 
     async def open_session(request: Request) -> Response:
@@ -2389,6 +2425,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/files", route(project_files), methods=["GET", "POST"]),
         Route("/api/project/{id}/watch", route(project_watch), methods=["POST"]),
         Route("/api/project/{id}/file", route(project_file), methods=["GET", "PUT"]),
+        Route("/api/project/{id}/file/open", route(project_file_open), methods=["POST"]),
         Route("/api/project/{id}/files/search", route(project_file_search)),
         Route("/api/project/{id}/prompts", route(project_prompts)),
         Route("/api/search", route(search)),

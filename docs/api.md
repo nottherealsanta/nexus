@@ -134,7 +134,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}` |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
-| POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?}` or `{source, scope, …}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder ([tools.md](tools.md#learn-installing-skills)) |
+| POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?, session?}` or `{source, scope, …, session?}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder. `session` (optional) is the session `/learn` ran in; after a successful install Core sends that session one user-context notice naming the installed skills, through the ordinary notice path (queued while a turn runs, otherwise it starts a turn). Other sessions, children and installs without `session` get none ([tools.md](tools.md#learn-installing-skills), [daemon.md](daemon.md#turns)) |
 | POST | `/api/skill/preview` | `{source, scope, project?}` | `{fetch_id, source, scope, requested, problems, found: [{name, description, installed, warnings}]}`; the fetch is kept 10 minutes ([tools.md](tools.md#learn-installing-skills)) |
 | GET | `/api/skill/{name}` | same | one skill plus `body`, `content` (complete UTF-8 `SKILL.md`, including frontmatter), `extra`, `files` (tool-readable resource paths), and `children` (sorted immediate supporting file/folder names, excluding `SKILL.md`; directories end in `/`, symlinks are not followed) |
 | GET | `/api/mcp` | | `{servers: [...]}`: MCP server states, no secrets, never connects ([mcp.md](mcp.md#api-and-events)) |
@@ -149,7 +149,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/voice/stt/download` | empty | 202 `{state: "downloading", bytes_done, bytes_total, error}`; explicit consent to download pinned weights ([voice.md](voice.md#speech-to-text)) |
 | POST | `/api/voice/tts/download` | empty | 202 `{state: "downloading"}`; consented download of `[speech] tts_model`; progress is `voice.progress` with `target: "tts"` and the state shows in `GET /api/voice` |
 | DELETE | `/api/voice/{stt or tts}` | | removes the configured model repo from the HF cache; 409 while downloading or playing; `{repo, freed, ...status}` |
-| GET | `/api/browser` | | `{ok, mode, uvx, browser, chrome, package, problems, note}`: what `browser_exec` and `browser_screenshot` need on Core's machine. `ok` is false when a browser call would fail to start (no `uvx`, or no Chrome, Chromium, Edge or `browser-use install` Chromium); `mode` is `own` or `chrome` (`[browser] use_my_chrome`); `browser` / `chrome` are `{name, path}` or null; each `problems` entry names a gap and its fix. Reads files only, starts nothing |
+| GET | `/api/browser` | | `{ok, mode, uvx, browser, chrome, package, problems, note}`: what `browser_exec` and `browser_screenshot` need on Core's machine. `ok` is false when a browser call would fail to start (no `uvx`, or no Chrome, Chromium or Edge, nor a Playwright Chromium already in its cache; the fix always says to install one from the OS, never to download one); `mode` is `own` or `chrome` (`[browser] use_my_chrome`); `browser` / `chrome` are `{name, path}` or null; each `problems` entry names a gap and its fix. Reads files only, starts nothing |
 | GET | `/api/search/service` | | `{state, url, runtime, detail}` for the local SearXNG behind `web_search`; `state` is `running`, `starting`, `stopped` (set up but not answering), `absent` (never set up) or `unavailable`, and `detail` explains an unavailable service or a failed start |
 | POST | `/api/search/service/start` | empty | starts it (Apple `container`, else Docker; pinned image; copies the packaged settings to `<home>/search/`) and waits until it answers, so a first start can take minutes; concurrent starts are serialized, and an existing Apple container is rechecked after starting its system; the status, or 422 `search_start_failed` |
 | GET | `/api/services` | | `{runtime: {kind, state, detail}, services: [{id, label, state, url, detail}]}` for Core's managed local services (`search` today); reads only, starts nothing |
@@ -171,8 +171,9 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/project/{id}/git/action` | keyed; `{action, worktree?, paths?, value?, confirmed_live?}` | stage, unstage, commit, fetch, pull, push, switch or branch action |
 | POST | `/api/project/{id}/files` | `?session=` | create, rename or delete a workspace entry |
 | GET | `/api/project/{id}/files` | `?path=`, `?session=` | one directory level ([Project files and Git](#project-files-and-git)) |
-| GET | `/api/project/{id}/file` | `?path=`, `?session=` | UTF-8 text, a SHA-256 `revision` and a language hint; binary or over 1 MiB is rejected |
+| GET | `/api/project/{id}/file` | `?path=`, `?session=` | UTF-8 text, a SHA-256 `revision` and a language hint; binary, not UTF-8 or over 1 MiB is rejected with 415 `not_text` |
 | PUT | `/api/project/{id}/file` | `?path=`, `?session=`; `{content, expected_revision}` | writes only if the revision still matches; `"new"` creates; 409 `stale_file` ([File writes](#file-writes-k10)) |
+| POST | `/api/project/{id}/file/open` | `?path=`, `?session=` | hands a regular workspace file to the OS default application (`open`, `xdg-open`, `startfile`) on Core's machine; refused unless the request comes straight from loopback |
 | GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths containing `q` |
 | GET | `/api/project/{id}/prompts` | `?q=`, `?limit=`, `?before=` | prompt history for Up-arrow recall, newest first |
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
@@ -218,7 +219,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/btw` | child session id | `{session, head, inherited, calls, running, error, messages, partial, events}`: reconnect checkpoint for a side run. Messages exclude the inherited prefix; events are compact tool/nested-call progress. 400 for a non-btw session |
 | POST | `/api/session/{id}/handoff` | `{}` | 201 `{from, to, reason, session, summary}`. Writes a summary with one tool-free request, then starts a new root session of the same agent, model, directory and switches whose first message (`delivery: "handoff"`) is that summary; `continued_from` links back. Like any new root session it reloads the global and project MCP configuration and connects enabled project servers; explicit MCP switches carry over, but servers that were only automatically switched off after a failed connect are retried. The new session then starts a turn at once, as `/continue` does, so the agent works from the summary without waiting for a message (`session.handoff_failed` on the new session if that start was refused). The old session is not changed, but takes no new messages while the summary is written (`handing_off`; both clients show a braille-wave "Compacting · a new session opens soon" row and lock the composer). 409 busy/archived/already handing off, 400 child or empty session |
 | POST | `/api/draft/context` | session-creation fields | the first request a new session would send, with nothing stored ([Configuration](#configuration-provider-login-and-context-budget)) |
-| GET | `/api/session/{id}/context` | `?summary=1` | the provider request body plus `used`, `window`, `exact` context budget; with `summary` only `{used, window, exact}` (and `context_complete` for an external worker child), a few bytes instead of the whole request (about 500 KB on a long session) |
+| GET | `/api/session/{id}/context` | `?summary=1` | the provider request body plus `used`, `window`, `exact` context budget; with `summary` only `{used, window, exact, totals}` (and `context_complete` for an external worker child); `totals` is the session's whole-lifetime `{input, cached, output, reasoning, requests, cost}` from the spend ledger, `cost` being `{input, cached, output, total}` in USD at the models.dev base rates, or `null` when a model used has no price. A few bytes instead of the whole request (about 500 KB on a long session) |
 | GET | `/api/session/{id}/snapshot` | | the full frozen session snapshot (agent, prompt, tools, instruction file, child catalog) |
 | GET | `/api/session/{id}/export` | `?format=markdown\|json&scope=session\|tree` | a read-only Markdown transcript or JSON document; see [Session export](#session-export) |
 | GET | `/api/session/{id}/permission` | | pending approvals |
@@ -283,9 +284,10 @@ Configuration patch paths and polling behavior are described in [config.md](conf
  "locked": null, "prunable": null, "main": false, "exists": true, "dirty": false, "changes": 0}
 
 // Agent (see agents.md)
-{"name": "plan", "description": "…", "source": "builtin", "path": "…/plan.md",
- "mode": "all", "color": null, "model": null, "effort": null, "tools": ["read", "bash"], "steps": null,
- "permission": {}}   // a subagent-capable agent also has "subagent": {pool, fallbacks, …}
+{"name": "quick", "description": "…", "source": "builtin", "path": "…/quick.md",
+ "mode": "subagent", "color": null, "model": null, "effort": "low", "tools": null, "steps": 20,
+ "permission": {}}   // a subagent-capable agent also has "subagent": {pool, fallbacks, …}; an agent with the
+                     // `session` tool has "delegates": ["scout", "quick", "build"] (clients warn while one has no model)
 
 // Message (parts encoded as in stream-events.md, including raw wire items)
 {"id": "msg_…", "session_id": "ses_…", "seq": 2, "created": 1793…, "role": "assistant",
@@ -1122,7 +1124,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `browser.failed` / `browser.tools_changed` | `{server, error}` / `{server, added, removed}`: a session's browser-use process failed or changed its tool list ([tools.md](tools.md#browser-tools)) |
 | `session.worker` | an external worker child's `worker` object, each time its CLI starts or ends a turn ([external-workers.md](external-workers.md)); `session.updated` follows with the same object on the session |
 | `session.escalated` | `{needed, why, parent_id}`: a child reported it is blocked (its parent's report carries it) |
-| `session.message_tool` | `{active, tools}`: `message_session` was exposed by the session's first `session` call (once) |
+| `session.message_tool` | Historical `{active, tools}` event: older Core versions exposed `message_session` on first delegation. New sessions declare it in their starting tool roster. |
 | `session.directory_changed` | `{from, to, branch, repository, worktree, source, project_id, frozen_directory, instructions}` |
 | `worktree.listed` | `{repository, main, session_directory, worktrees: [...]}` |
 | `worktree.created` / `worktree.deleted` | `{path, branch, head, repository, main, session_directory}` |
@@ -1663,7 +1665,8 @@ usage}`).
 
 Events (no session): `automation.updated {ids}` when the files or a pause changed, `automation.fired {id, firing_id,
 status, reason, sessions}` when a firing ends, `automation.run_stopped {id, session, firing_id, reason}` when a run hit
-a limit. A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
+a limit, and `automation.notified {id, name, firing_id, session, source, level, title, message, created}` when a run's
+`notify` call or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
 for other sessions); its first message has `origin: "automation"`.
 
 ## Not yet
@@ -2095,13 +2098,24 @@ The planned usage table shows a ten-cell usage gauge, percent left, reserve and 
 available to other API consumers but is not shown in the table. Reserve is elapsed period percentage minus used
 percentage, calculated by the client only for periods of at least seven days with a future reset and known usage.
 
+Every row also has `dashboard_url` (string, `""` when unknown): the provider's own usage page (codex
+`https://chatgpt.com/settings/usage?tab=overview`, claude `https://claude.ai/settings/usage`, copilot
+`https://github.com/settings/copilot`, opencode `https://opencode.ai/auth`; others `""`), and `reset_credits`:
+`{"available": int, "expires_at": [epoch, ...ascending]}` for granted early resets of usage limits, or `null` when the
+provider has none, the lookup failed, or it is not eligible. Both are present even on error rows; snapshots saved
+before they existed lack them, so clients treat a missing key as `""` / `null`. Claude requests
+`api/oauth/usage?cedar_ember=1`: `reset_credits` sums `resets_left` over grants of an eligible block that are not
+paused, started and not ended (`expires_at` repeats each grant's `ends_at` per reset left, at most 8). Claude rows omit
+`seven_day_breakdown` and any `seven_day_*` window without utilization.
+
 Subscription usage is data-driven, not a table of hardcoded quotas by plan name:
 
 - Codex reads `wham/usage`, including individual monthly credit limits at the root,
   within `rate_limit`, or within `spend_control`. Managed accounts with spend controls
-  can additionally read their selected account's `spend-controls/current-user/monthly-usage`
-  and `remaining_balance`. Optional lookup failures preserve the main windows and add
-  an availability note. Individual limits and workspace balances are distinct.
+  can additionally read their selected account's `spend-controls/current-user/monthly-usage`;
+  a failure there keeps the main windows. Codex rows carry no credit notes. Early resets
+  come from `GET chatgpt.com/backend-api/wham/rate-limit-reset-credits` (same headers):
+  credits with `status == "available"` that have not expired.
 - Claude reads `api.anthropic.com/api/oauth/usage` with the selected CLI profile's
   existing OAuth file when available. The CLI still owns sign-in and refresh; Nexus
   never rotates or persists its tokens, and never reads Keychain through `security`.

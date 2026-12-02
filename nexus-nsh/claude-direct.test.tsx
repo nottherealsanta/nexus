@@ -24,7 +24,7 @@ describe("Claude direct", () => {
     expect(system.detail).toContain("You are Claude Code, Anthropic's official CLI for Claude.");
     expect(system.detail).toContain("You are an AI agent running in Nexus.");
   });
-  test("shared provider row and connection note remain distinct from SDK mode", async () => {
+  test("shared Claude provider row and connection note", async () => {
     const app = await open("./App.tsx", { network, width: 1280, height: 768 });
     await app.waitFor("id:header");
     await app.waitFor("id:composer-model");
@@ -33,9 +33,9 @@ describe("Claude direct", () => {
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings");
     await app.press("id:section-providers");
-    await app.waitFor("id:provider-open-claude-direct");
+    await app.waitFor("id:provider-open-claude");
     expect(app.texts().join("\n")).toContain(scenario.provider.label);
-    await app.press("id:provider-open-claude-direct");
+    await app.press("id:provider-open-claude");
     await app.waitFor("id:provider-detail");
     expect(app.texts().join("\n")).toContain(scenario.provider.note);
     expect(app.shows("id:provider-detail-disconnect")).toBe(true);
@@ -50,8 +50,8 @@ describe("Claude direct", () => {
     await app.keyboard.press("mod+,");
     await app.waitFor("id:settings");
     await app.press("id:section-providers");
-    await app.waitFor("id:provider-open-claude-direct");
-    await app.press("id:provider-open-claude-direct");
+    await app.waitFor("id:provider-open-claude");
+    await app.press("id:provider-open-claude");
     await app.waitFor("id:provider-detail");
     expect(app.texts().join("\n")).toContain("Sign in with browser (1-year token)");
     expect(app.texts().join("\n")).toContain("Use signed-in Claude Code profile (read-only)");

@@ -59,3 +59,14 @@ def test_cache_file_is_parsed_once_until_it_changes(tmp_path, monkeypatch):
     os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 1_000_000))
     third, _ = asyncio.run(catalog.load())
     assert third is not first and third == {"openai": {"models": {}}}
+
+
+def test_ledger_totals_price_a_session_from_models_dev():
+    from nexus.llmhub.catalog import ledger_totals
+
+    data = {"anthropic": {"models": {"m": {"tool_call": True, "cost": {"input": 3, "output": 15, "cache_read": 0.3}}}}}
+    row = {"requests": 2, "input": 1_000_000, "cached": 400_000, "output": 100_000, "reasoning": 0}
+    totals = ledger_totals(data, {"claude/m": row})
+    assert totals["input"] == 1_000_000 and totals["requests"] == 2
+    assert totals["cost"] == pytest.approx({"input": 1.8, "cached": 0.12, "output": 1.5, "total": 3.42})
+    assert ledger_totals(data, {"claude/unknown": row})["cost"] is None

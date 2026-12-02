@@ -35,6 +35,7 @@ condition:                  # optional; without one every firing runs the prompt
 repeat: new                 # always | "cooldown 6h"
 batch: one                  # each | auto
 limits: { steps: 200, minutes: 60, tokens: 2000000 }
+notify: agent               # failures | off
 ---
 Triage these tickets and post a short plan for each: {{matches}}
 ```
@@ -50,6 +51,7 @@ Triage these tickets and post a short plan for each: {{matches}}
 | `condition` | See below. |
 | `repeat` | `new` (default): act once per new match key; `always`: every passing check; `cooldown <duration>`: at most once per period. |
 | `batch` | `one` (default): one session with every match; `each`: one session per match; `auto`: a small model groups the matches into sessions. |
+| `notify` | `agent` (default): the run's agent decides when to tell the user, with its `notify` tool. `failures`: also a notice from Nexus when a check fails or a run fails or hits a limit. `off`: neither; the run has no `notify` tool. ([Notifications](#notifications)) |
 | `limits` | `steps` (1–500, default 200): the run's agent step cap. `minutes` (default 60): Nexus interrupts a run that works longer. `tokens` (default 0, none): Nexus interrupts a run whose input plus output tokens pass this. The spend ledger records tokens, not prices, so there is no dollar cap. |
 
 The body is the run's first message. `{{matches}}` is replaced with the matches as JSON inside the MCP untrusted-data
@@ -101,11 +103,49 @@ condition starts a fresh set.
 
 A run is an ordinary root session: `launched_by: "automation"`, permission `allow`, no approvals during the run (user
 decision), titled `<name> · <n> matches`. Its first message is stored with `origin: "automation"` (clients label it
-`via Automation`), and its snapshot records `automation: {id, firing_id, limits}`. Session JSON carries `automation:
-{id, name, firing_id, stopped}` for run sessions, `null` otherwise.
+`via Automation`), and its snapshot records `automation: {id, firing_id, limits, notify}`. Session JSON carries
+`automation: {id, name, firing_id, stopped}` for run sessions, `null` otherwise.
+
+A run never has the `automation` tool, whatever its agent grants (user decision, 2026-11-28: only a person starts an
+automation, and starting one always needs the user's approval). The rule follows the snapshot's `automation` record, so
+it holds after an agent switch, and a run made before the rule refuses the call. A run's `write`, `edit` or `patch` into
+an automations folder still asks, as everywhere, so a run that tries waits for the user. Its subagents never had the
+tool (root sessions only).
 
 Past `minutes` or `tokens`, Nexus interrupts the run and appends `[Nexus notice: automation limit] Nexus stopped this
 run because …` to its timeline (it is in the model's context, like any notice), and publishes `automation.run_stopped`.
+
+## Notifications
+
+The automation decides when the user hears from it (user decision, 2026-11-28). A run has the `notify` control tool
+(`message`, optional `title` (default: the automation's name) and `level`: info, warning or error), at most 5 per run.
+Its description tells the agent nobody is watching the run, so it should notify when there is something worth the
+user's attention and stay quiet otherwise. With `notify: failures`, Nexus adds its own notice when a check fails (`<name>:
+check failed`), a run's turn fails (`<name>: run failed`; a stop the user asked for is not a failure) or a run hits a
+limit (`<name>: run stopped`).
+
+Each notification is kept on its firing (`data.notifications`, shown under that check in the details) and published as
+`automation.notified {id, name, firing_id, session, source: agent | nexus, level, title, message, created}`. The TUI and
+NSH on desktop and web show it as a notice and toast titled by `title`; its detail goes to the run (Enter, or "Go to
+session" in NSH). A terminal (TUI, unless Terminal notifications is off) or system (NSH) notification is sent unless the
+run is in view, with the input cue when notification sounds are on. The phone shows none yet ([plan
+57](../plans/57-phone-overhaul.md)). Notifications in general are to be redesigned later; this is the first use.
+
+## In the clients
+
+The TUI and NSH (desktop and web) share one Automations list: `/automations` or the palette's **Automations**. It
+shows this project's automations and the global ones that run in it; `a` switches to all projects. Each row has the
+name, schedule, paused / off-in-its-file / error state, the last result (or `checking`) and the description (else the
+condition). The switch or Space pauses and resumes, `[run]`/Run or `r` checks now, `o` opens the newest run's session,
+and Enter opens the details: schedule and next check, condition, repeat, batch, where it runs, limits, agent, model,
+file, and the last 10 checks, each with its outcome and what the condition found (`3 matched · 1 new: PROJ-1`), then
+the newest plain-words check or grouping as the model was asked and answered (12 lines of each). With the details open,
+`e` opens the file in the editor (when it is inside the explorer's root) and `d` deletes the file and its history after
+a confirmation. The list refreshes on `automation.*` events.
+
+Finished runs leave the session list unless Settings › Appearance › **Automation runs** (or the palette's "Sessions:
+show automation runs") is on; a run that is working or waiting always shows. The phone has no Automations list or
+toggle (not approved for mobile), so finished runs are hidden there; a waiting run still shows and can be approved.
 
 ## Creating and changing automations
 
@@ -131,7 +171,4 @@ check_model = ""    # provider/model for plain-words checks and batch: auto; emp
 
 ## Not yet
 
-- The TUI and NSH Automations list, detail and history, the session list's "Show automation runs" toggle (off by
-  default) and the `via Automation` label (plan 56 step H).
-- Notifications when a run finishes or fails.
 - Triggers other than time (Core events, webhooks).

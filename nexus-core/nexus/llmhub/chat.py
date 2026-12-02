@@ -20,6 +20,8 @@ from typing import Any
 
 import httpx
 
+from .anthropic_schema import flatten_root_combinators
+from .image_prep import prepare_wire_image
 from .responses import CACHE_KEY_MAX, ERROR_BODY_CHARS, HeaderSource, redact_headers, retry_after_seconds
 from .sse import parse_sse
 from .types import (
@@ -71,13 +73,13 @@ def chat_messages(req: Request, *, origin: str) -> list[dict[str, Any]]:
                 content: list[dict[str, Any]] = []
                 for p, m in shown:
                     content += [{"type": "text", "text": f"[Image returned by tool call {p.call_id}{': ' + m.name if m.name else ''}]"},
-                                {"type": "image_url", "image_url": {"url": m.data_url}}]
+                                {"type": "image_url", "image_url": {"url": prepare_wire_image(m.data_url)}}]
                 wire.append({"role": "user", "content": content})
             continue
         text = "".join(p.text for p in message.parts if isinstance(p, Text))
         if message.role == "user":
             content = [{"type": "text", "text": p.text} if isinstance(p, Text) else
-                       {"type": "image_url", "image_url": {"url": p.data_url}}
+                       {"type": "image_url", "image_url": {"url": prepare_wire_image(p.data_url)}}
                        for p in message.parts if isinstance(p, (Text, Image))]
             wire.append({"role": "user", "content": content if any(isinstance(p, Image) for p in message.parts) else text})
             continue
@@ -100,7 +102,8 @@ def build_body(req: Request, *, origin: str) -> dict[str, Any]:
         "stream_options": {"include_usage": True},
     }
     if req.tools:
-        body["tools"] = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.parameters}} for t in req.tools]
+        body["tools"] = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": flatten_root_combinators(t.parameters)}}
+                         for t in req.tools]
         body["tool_choice"] = "auto"
         body["parallel_tool_calls"] = False
     if req.reasoning_effort:

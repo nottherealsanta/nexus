@@ -89,7 +89,7 @@ nexus/
   shell_syntax.py    shell control-syntax detection for glob permission rules
   snapshot.py        serializable session configuration and instruction-file records
   agents.py          agent files: parse, load (builtin, global, project)
-  builtin_agents/    orchestrate, build, quick, scout, plan (.md) + NOTICE
+  builtin_agents/    orchestrate, build, quick, scout (.md) + NOTICE
   extensions.py      user tools loaded beside the built-in tools
   hooks.py           command hooks from config.toml
   loop.py            the agent loop
@@ -130,8 +130,9 @@ nexus/
   daemon.py          serve, start, stop, discovery via daemon.json — docs/daemon.md
   inspector/         index.html: the session inspector page — docs/inspector.md
   client.py          HTTP client for the API, used by the CLI
-  cli.py             plain `nexus` (or `nexus tui [flags]`) execs the installed nexus-tui
-                     local: login | logout | status | models | migrate | serve | daemon | config | doctor | update | voice | agent
+  entry.py           the `nexus` console script: plain `nexus` (or `nexus tui [flags]`) execs the installed
+                     nexus-tui before the CLI is imported (stdlib only, so the launch costs ~10 ms, not ~60)
+  cli.py             every other command; local: login | logout | status | models | migrate | serve | daemon | config | doctor | update | voice | agent
                      daemon clients: project | session | workspace | run | chat
 tests/               offline tests (test_server.py drives the API with a scripted provider)
 ```
@@ -242,7 +243,7 @@ Then, from any directory:
 
 | Command | Does |
 | --- | --- |
-| `nexus` / `nexus tui` | Launch the TUI (starts Core with the repo's `uv run nexus`); runs the release binary (`--debug` for a debug build; debug redraws are about 10x slower). The TUI opens the directory you launched from as a project—selecting it when it is already registered—and shows its new-session screen (`NEXUS_TUI_LAUNCH_DIR`, set by the launcher) |
+| `nexus` / `nexus tui` | Launch the TUI (starts Core with the repo's `uv run nexus`); runs the release binary (`--debug` for a debug build; debug redraws are about 10x slower). When no source of the build (the TUI crate, its path dependencies, the shared interface files) is newer than the binary it is exec'd directly, which skips `cargo run`'s ~300 ms check; otherwise cargo rebuilds first (`NEXUS_LAUNCHER_CARGO=1` always uses cargo). The TUI opens the directory you launched from as a project—selecting it when it is already registered—and shows its new-session screen (`NEXUS_TUI_LAUNCH_DIR`, set by the launcher) |
 | `nexus build` | `uv sync`, release TUI build (`--debug` for a debug build), NSH web build |
 | `nexus web` | Build the web app if needed, start Core, serve it on 4820 and open it (`--no-open`, `--port N`) |
 | `nexus dev web` | Start Core and the hot-reloading NSH web app, then open it through the API proxy; Ctrl-C stops both web servers (not Core). Use `--no-open`, `--port N` for the proxy, and `--dev-port N` for NSH (defaults 4820 and 8790). NSH's development host may also be reachable on the local network. |

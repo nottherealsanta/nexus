@@ -93,11 +93,25 @@ def _normalize(schema: Any, *, root: bool = False) -> Any:
     for key in ("prefixItems", "anyOf", "allOf"):
         if isinstance(result.get(key), list):
             result[key] = [_normalize(node) for node in result[key]]
+    return _spill(result, spill)
+
+
+def _spill(result: dict[str, Any], spill: dict[str, Any]) -> dict[str, Any]:
     if spill:
         result["description"] = (str(result.get("description", "")) +
                                  "\nInput must also satisfy these JSON Schema constraints: " +
                                  json.dumps(spill, separators=(",", ":"))).lstrip()
     return result
+
+
+def flatten_root_combinators(schema: dict[str, Any]) -> dict[str, Any]:
+    """Wire-only for Chat Completions hosts, which reject a root `anyOf`/`oneOf`/`allOf` (OpenAI: "must have
+    type 'object' and not have ... anyOf"; Copilot's Gemini models: `invalid_request_body`). Object branches fold
+    into the properties and the constraint moves into the description; local validation keeps the original."""
+    if not any(key in schema for key in _COMBINATORS):
+        return schema
+    result = _fold_root(schema)
+    return _spill(result, {key: result.pop(key) for key in _COMBINATORS if key in result})
 
 
 def normalize_tool_schema(schema: dict[str, Any]) -> dict[str, Any]:

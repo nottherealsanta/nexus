@@ -303,6 +303,42 @@ describe("file deletion", () => {
   });
 });
 
+describe("opening with the system app", () => {
+  test("the palette command hands the selected file to the system", async () => {
+    let opened = "";
+    const app = await open("./App.tsx", { network: { ...network, "POST */api/project/prj_1/file/open*": (r: any) => { opened = String(r.url); return { body: { opened: "/work/demo/hello.txt" } }; } }, width: 1500, height: 768, platform: "web" });
+    await app.waitFor("text:Refactor loader");
+    await app.press("id:tab-files");
+    await app.waitFor("id:file-entry-hello.txt");
+    await app.press("id:file-entry-hello.txt");
+    await app.waitFor("id:file-panel");
+    await app.keyboard.press("mod+p");
+    await app.type("id:palette-input", "Open with system app");
+    await app.keyboard.press("enter");
+    await app.waitFor("text:Opened hello.txt with the system app");
+    expect(opened).toContain("path=hello.txt");
+  });
+
+  test("a file the editor cannot show opens with the system and leaves no tab", async () => {
+    let opened = "";
+    const app = await open("./App.tsx", {
+      network: {
+        ...network,
+        "GET */api/project/prj_1/file*": { status: 415, body: { error: "file is binary", code: "not_text" } },
+        "POST */api/project/prj_1/file/open*": (r: any) => { opened = String(r.url); return { body: { opened: "/work/demo/hello.txt" } }; },
+      },
+      width: 1500, height: 768, platform: "web",
+    });
+    await app.waitFor("text:Refactor loader");
+    await app.press("id:tab-files");
+    await app.waitFor("id:file-entry-hello.txt");
+    await app.press("id:file-entry-hello.txt");
+    await app.waitFor("text:Opened hello.txt with the system app");
+    expect(opened).toContain("path=hello.txt");
+    expect(app.shows("id:tab-close-file:prj_1:hello.txt")).toBe(false);
+  });
+});
+
 describe("leased file watching", () => {
   test("visible Files leases a watcher, shows fallback mode, and releases on leaving", async () => {
     const actions: string[] = [];

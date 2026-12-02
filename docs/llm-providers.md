@@ -10,7 +10,7 @@ and a table that says which provider speaks which, with what quirks.
 | `llmhub/types.py` | Conversation parts, `Request`, stream events |
 | `llmhub/providers.py` | `PROVIDERS` table and `make(provider_id, auth, model=None)` |
 | `mock/` | Dev-only scripted provider and scenarios (`NEXUS10_DEV=1`; [scenarios](#offline-mock-provider)) |
-| `llmhub/claude.py`, `llmhub/_claude_worker.py` | Claude through the Agent SDK (`claude`; [below](#claude-agent-sdk)) |
+| `llmhub/anthropic.py` | Claude through Anthropic Messages (`claude`; [below](#claude-direct-experimental)) |
 | `llmhub/responses.py` | OpenAI Responses dialect (codex, grok, openai, and Copilot's GPT models) and `ResponsesQuirks` |
 | `llmhub/chat.py` | OpenAI Chat Completions dialect (copilot, opencode, groq, nvidia, ollama) and `ChatQuirks` |
 | `llmhub/sse.py` | Server-sent events parser |
@@ -28,8 +28,7 @@ Adapters never read stored credentials. They take a header source
 | `mock` | Offline mock | scripted | — | `mock://<scenario>` | built in |
 | `codex` | ChatGPT (Codex) | responses | `https://chatgpt.com/backend-api/codex` | `{base}/responses` | `openai` |
 | `grok` | xAI (SuperGrok) | responses | `https://cli-chat-proxy.grok.com/v1` | `{base}/responses` | `xai` |
-| `claude` | Claude (Agent SDK) | agent-sdk | — (the user's own Claude Code) | `SDK claude-agent-sdk://query` | `anthropic` |
-| `claude-direct` | Claude (Direct · experimental) | messages | `https://api.anthropic.com/v1` | `{base}/messages` | `anthropic` |
+| `claude` | Claude | messages | `https://api.anthropic.com/v1` | `{base}/messages` | `anthropic` |
 | `copilot` | GitHub Copilot | chat | `https://api.githubcopilot.com` | `{base}/chat/completions` | `github-copilot` |
 | `opencode` | OpenCode Go | chat | `https://opencode.ai/zen/go/v1` | `{base}/chat/completions` | `opencode-go` |
 | `openai` | OpenAI (API key) | responses | `https://api.openai.com/v1` | `{base}/responses` | `openai` |
@@ -49,9 +48,10 @@ only. See [external-workers.md](external-workers.md).
 
 ### Claude direct (experimental)
 
-Select `claude-direct/<model>` (for example `claude-direct/claude-haiku-4-5`). Both desktop clients receive the same
-provider row and unprefixed model names from Core; the `claude-direct` provider label identifies the transport.
-The existing `claude` SDK mode is unchanged.
+Select `claude/<model>` (for example `claude/claude-haiku-4-5`). Both desktop clients receive the same
+provider row and unprefixed model names from Core. The old `claude-direct/` refs remain accepted for existing sessions.
+The former Agent SDK provider and Claude Code PTY worker are retired; their source is retained but excluded from the wheel.
+Old `claude/` sessions now use the Messages transport, not the former SDK transport.
 `llmhub/anthropic.py` sends the frozen system instructions, native user/assistant messages, native tool calls/results
 and base64 images, including tool-result images. Nexus owns the tool loop. Direct OAuth requests prepend the
 compatibility block `You are Claude Code, Anthropic's official CLI for Claude.` (user approved 2026-11-28), followed
@@ -102,6 +102,19 @@ properties that local validation would reject. No OMP tool-name allowlist or aut
 The structured-output beta is derived from the final body; beta tokens are deduplicated case-insensitively.
 The strict native-tool Haiku roundtrip passed live on 2026-11-28; aggregate/complex schema cases remain offline-tested.
 
+**Shared wire image preparation (all dialects).** `llmhub/image_prep.py` `prepare_wire_image` runs in the Chat,
+Responses, Claude Agent SDK and native Anthropic builders on every user image and tool-result image (MCP, `read`,
+saved history). An image whose long edge exceeds 1568 px or whose bytes exceed 1,000,000 is downscaled with Lanczos
+(EXIF orientation applied, aspect kept). PNG/GIF/WebP sources stay lossless (PNG) if that fits 1 MB; otherwise, and
+for JPEG, it is flattened on white and re-encoded as JPEG at quality 85, 75, 65, 55, shrinking 15% more if needed.
+Images within both limits, undecodable images and mismatched formats pass through byte-identical (the provider
+reports unreadable ones). The result is a pure function of the data URL, cached in a 32 MiB LRU keyed by its sha, so
+repeated requests send identical bytes and the prompt-cache prefix stays stable. Stored artifacts and canonical
+messages are unchanged. It runs in the dialect (not in `Runtime._data_url`) so wire diagnostics show what was sent and
+the runtime stays untouched. The native Anthropic builder runs it first, then the Anthropic-specific preparation above (10,000,000-byte and
+8000/3000-pixel ceilings), which prepared images normally already satisfy.
+A 413 stays a non-retried error.
+
 Direct requests fail before credential resolution if their serialized UTF-8 body exceeds 128 MB or their user and
 tool-result images exceed the shared count limit (100 for pre-4.6/unknown models, 600 for recognized 4.6+ models).
 Before serialization, `anthropic_images.py` automatically prepares oversized user and tool-result images, including
@@ -125,6 +138,12 @@ never triggers an uncompressed retry. Gzip passed a live Haiku probe.
 Stream integrity checks reject duplicate starts, reused block indices, malformed usage, missing initial message,
 conflicting stop reasons and initial tool input overwritten by deltas. Usage-only message deltas preserve the
 previous stop reason. Refusal/sensitive/pause/compaction and unknown stops retain their exact reason in `Done.detail`.
+
+Normal session progress must not rewrite the request prefix. Claude puts tool definitions before the system prompt
+and messages, so adding, removing, reordering or editing a definition can invalidate cache reuse and cause signed
+thinking replay to be rejected. Declare delegation tools at session start and check permissions and valid targets
+at execution time. Launching a child adds history, not a schema. Explicit tool switches and agent changes are
+separate operations; they can change the request and are not cache-preserving.
 
 Prompt caching defaults to one-hour retention: a maximum of four breakpoints on the final tool, frozen system,
 latest message and stable every-15-user-turn checkpoints (then the prior message if room remains). Thinking blocks
@@ -287,6 +306,10 @@ request has tools. `reasoning_effort` only when it has an effort. The system
 message is omitted when `instructions` is empty. An assistant message with no
 text has `content: null`; a tool call with empty arguments is sent as `"{}"`.
 Each `ToolResult` becomes its own `tool` message.
+Tool parameters with a root `anyOf`/`oneOf`/`allOf` (the `edit` tool) are folded the same wire-only way as for
+Claude: object branches fold into the properties and the constraint moves into the description, because Chat
+Completions hosts reject root combinators (OpenAI-style schema check; Copilot's Gemini models answer
+`invalid_request_body`). Nested schemas are sent unchanged, and local validation keeps the original.
 
 ## User images
 
@@ -407,6 +430,9 @@ there is no encrypted content). Reasoning from any other provider is dropped.
   Reasoning part exists.
 
 ## Claude Agent SDK
+
+**Historical only:** the SDK provider is no longer registered, installed or available in Nexus. The following
+description records the retired implementation; `claude` now uses the direct Messages transport described above.
 
 `claude` (models from models.dev `anthropic`, sign-in by the user's Claude Code, [auth.md](auth.md#claude)) uses
 `claude-agent-sdk` as a plain client. Nexus owns the loop. Each request runs `nexus.llmhub._claude_worker` in its own

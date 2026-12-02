@@ -18,8 +18,8 @@ SPEC = ToolSpec(
         "return_exceptions, so for a path you have not confirmed wrap the call: async def safe(c):\\n try: return await c\\n except RuntimeError as e: return str(e). "
         "If a cell stops anyway, the completed calls' outputs are in last_outputs[N]; read them there, do not re-run. "
         "Images cannot be viewed inside a cell; call read directly for those. "
-        "Omit kernel_id for your private kernel; pass an id to share deliberately. "
-        "Forks cannot borrow other sessions' kernels."
+        "Omit kernel_id for your private kernel. A sub agent you wait on may share yours (give it your kernel_id); "
+        "keep its variables under one name it is told, e.g. scout_results. Never share with a background child. Forks cannot borrow."
     ),
     parameters={"type": "object", "properties": {
         "code": {"type": "string"}, "kernel_id": {"type": "string"},

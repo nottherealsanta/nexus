@@ -1,0 +1,50 @@
+  ◧  [Sessions] [Files] [Git]                                                                                                                                                                Record   □
+     │                                  · Release notes for 0.10 … ×                                                                                                                               +  ⋯
+ 1   │ + New session
+  N  │ ⌕ Search sessions       ctrl+k   i 2 other sessions waiting for input                                                                                                                        go
+ 1 4 │ ▣ Show archived
+     │────────────────────────────────    total  ~5,986 tok
+ 1   │   Release notes for 0.10 with…
+ NT  │                            now   │
+   1 │                                  │  Hello, summarise the release notes.                                                                                                             #1 · 10:42
+     │ ⡿ Thinking now                   │
+     │                            now
+ NM  │                                     ◇ Thought · Check the loader module, then summarise.
+   1 │ ◆ Waiting for approval
+     │                            now      Here is what I found.
+     │
+ NV  │   Mermaid diagrams                  • The loader reads  config.toml  once
+   1 │                            now      • Retries are bounded (3 attempts)
+     │
+     │   Failed tool                         ╭─ python
+  S  │                            now        │ def load(path):
+   1 │                                       │     return tomllib.loads(path.read_text())
+     │   All scenarios                       ╰─
+     │                      now · 1 ↳
+     │                                     Let me know if you want the same change in  cli.py .
+     │
+     │                                     ▸ context · Nexus notice: skills added] New skills: alpha (in /private/tmp/n59a/u/.agents/skills). Read /private/tmp/n59a/u/.agents/skills/alpha/SKILL.md…
+     │
+     │                                     ◇ Thought · Check the loader module, then summarise.
+     │
+     │                                     Here is what I found.
+     │
+     │                                     • The loader reads  config.toml  once
+     │                                     • Retries are bounded (3 attempts)
+     │
+     │                                       ╭─ python
+     │                                       │ def load(path):
+     │                                       │     return tomllib.loads(path.read_text())
+     │                                       ╰─
+     │
+     │                                     Let me know if you want the same change in  cli.py .
+     │
+     │                                                                                                                                            m · 0 tools · 160i · 120o · 0r · 0%c · 1.0s · 10:42
+     │
+     │
+     │                                     Type a message…
+  +  │
+     │                                     Build · m scripted · default                                                                                                                           80
+     │                                   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ⚙  │                                    /private/tmp/n59a/ws/a
+     │                                    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

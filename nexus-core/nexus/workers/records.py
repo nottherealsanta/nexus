@@ -11,15 +11,33 @@ import json
 import os
 import re
 import signal
+import stat
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from ..paths import home
 from .base import WorkerError
-from .claude_code import private_directory
 
 _SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+def private_directory(path: Path) -> Path:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+        raise WorkerError(f"External-worker state directory must be owned, non-symlink and mode 0700: {path}")
+    parent = path.parent.stat()
+    if parent.st_uid != os.getuid() or parent.st_mode & 0o022:
+        raise WorkerError("External-worker state parent must be owned and not writable by other users")
+    return path
+
+
+def transcript_path(path: str, config_dir: Path) -> Path:
+    candidate = Path(path).resolve()
+    if not Path(path).is_absolute() or not candidate.is_relative_to(config_dir.resolve()) or candidate.suffix != ".jsonl":
+        raise WorkerError("Claude hook transcript path is outside the CLI config directory")
+    return candidate
 
 
 def records_dir() -> Path:

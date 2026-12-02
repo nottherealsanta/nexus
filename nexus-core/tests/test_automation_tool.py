@@ -162,3 +162,106 @@ async def test_http_api_lists_creates_runs_and_deletes(env):
     assert updated.json()["schedule"] == "every 3h"
     assert (await client.delete(f"/api/automation/{pid}:hello")).status_code == 200
     assert (await client.get(f"/api/automation/{pid}:hello")).status_code == 404
+
+
+# -- runs: no `automation` tool; `notify` and Nexus's failure notices ---------------------------------------------
+
+def _events(rt, kind):
+    seen = []
+    publish = rt.bus.publish
+
+    def record(event_type, data, **kw):
+        if event_type == kind:
+            seen.append(data)
+        return publish(event_type, data, **kw)
+
+    rt.bus.publish = record
+    return seen
+
+
+async def _project(client, workspace, name, content):
+    pid = (await client.post("/api/project", json={"path": str(workspace)})).json()["id"]
+    created = await client.post("/api/automation", json={"scope": "project", "project": pid, "name": name,
+                                                         "content": content})
+    assert created.status_code == 201, created.text
+    return pid
+
+
+async def _quiet(rt):
+    for _ in range(1000):
+        if not rt.turns:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("still running")
+
+
+async def test_a_run_has_notify_but_never_the_automation_tool(env):
+    rt, client, provider, workspace, _home = env
+    notified = _events(rt, "automation.notified")
+    pid = await _project(client, workspace, "hello", FILE)
+    provider.replies = [
+        [ToolCall("n1", "notify", json.dumps({"message": "Two tickets need you.", "level": "warning"}))],
+        [ToolCall("a1", "automation", json.dumps({"action": "list"}))],
+        [Text("done")],
+    ]
+    run = (await client.post(f"/api/automation/{pid}:hello/run")).json()
+    sid = run["sessions"][0]
+    await _quiet(rt)
+    tools = rt.effective_tool_names(rt.snapshot_for(rt.session(sid)), rt.session(sid))
+    assert "notify" in tools and "automation" not in tools
+    offered = [t.name for t in provider.requests[0].tools]
+    assert "notify" in offered and "automation" not in offered
+    assert [(n["title"], n["message"], n["level"], n["source"], n["session"]) for n in notified] == [
+        ("hello", "Two tickets need you.", "warning", "agent", sid)]
+    results = [m for m in (await client.get(f"/api/session/{sid}/message")).json() if m["role"] == "tool"]
+    assert "Notified the user." in json.dumps(results[0])
+    assert "unknown tool" in json.dumps(results[1]).lower() or "not available" in json.dumps(results[1]).lower()
+    firing = (await client.get(f"/api/automation/{pid}:hello")).json()["firings"][0]
+    assert firing["data"]["notifications"][0]["message"] == "Two tickets need you."
+    # The user's own sessions keep the tool; a session from the API is never a run.
+    mine = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    assert "notify" not in rt.effective_tool_names(rt.snapshot_for(rt.session(mine)), rt.session(mine))
+    assert "automation" in rt.effective_tool_names(rt.snapshot_for(rt.session(mine)), rt.session(mine))
+
+
+async def test_notify_off_removes_the_tool_and_a_run_is_capped(env):
+    rt, client, provider, workspace, _home = env
+    pid = await _project(client, workspace, "silent", FILE.replace("every: 1h", "every: 1h\nnotify: off"))
+    run = (await client.post(f"/api/automation/{pid}:silent/run")).json()
+    await _quiet(rt)
+    session = rt.session(run["sessions"][0])
+    assert "notify" not in rt.effective_tool_names(rt.snapshot_for(session), session)
+
+    await client.post("/api/automation", json={"scope": "project", "project": pid, "name": "chatty", "content": FILE})
+    provider.replies = [[ToolCall(f"n{i}", "notify", json.dumps({"message": f"note {i}"}))] for i in range(6)] + [
+        [Text("done")]]
+    sid = (await client.post(f"/api/automation/{pid}:chatty/run")).json()["sessions"][0]
+    await _quiet(rt)
+    results = [json.dumps(m) for m in (await client.get(f"/api/session/{sid}/message")).json() if m["role"] == "tool"]
+    assert sum("Notified the user." in r for r in results) == 5 and "already sent 5 notifications" in results[5]
+
+
+async def test_notify_failures_reports_a_failed_check_and_a_failed_run(env):
+    rt, client, _provider, workspace, _home = env
+    notified = _events(rt, "automation.notified")
+    broken = FILE.replace("every: 1h", "every: 1h\nnotify: failures\ncondition:\n  mcp: nope/tool\n  match: \"$\"")
+    pid = await _project(client, workspace, "down", broken)
+    failed = (await client.post(f"/api/automation/{pid}:down/run")).json()
+    assert failed["status"] == "error"
+    assert [(n["title"], n["source"], n["session"]) for n in notified] == [("down: check failed", "nexus", None)]
+    assert "no MCP server named 'nope'" in notified[0]["message"]
+
+    await client.post("/api/automation", json={"scope": "project", "project": pid, "name": "crash",
+                                               "content": FILE.replace("every: 1h", "every: 1h\nnotify: failures")})
+    sid = (await client.post(f"/api/automation/{pid}:crash/run")).json()["sessions"][0]
+    await _quiet(rt)
+    rt._fail(sid, {"message": "provider exploded", "kind": "provider"})
+    rt._fail(sid, {"message": "stopped", "kind": "interrupted"})  # the user's stop is not a failure
+    assert [(n["title"], n["session"], n["message"]) for n in notified[1:]] == [
+        ("crash: run failed", sid, "provider exploded")]
+    # The default (agent) sends no failure notice of its own.
+    await client.post("/api/automation", json={"scope": "project", "project": pid, "name": "plain", "content": FILE})
+    plain = (await client.post(f"/api/automation/{pid}:plain/run")).json()["sessions"][0]
+    await _quiet(rt)
+    rt._fail(plain, {"message": "boom", "kind": "provider"})
+    assert len(notified) == 2

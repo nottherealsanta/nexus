@@ -11,7 +11,7 @@ import {
 } from "./layout";
 import {
   bufferDirty, confirmDialog, currentFileId, currentProject, currentWorktree, dropBuffer, dropGitDiff, fileBuffers, fileFindOpen, fileTabId, gitDiffs, gitDiffId, live, model, openedTabs, openGitDiff,
-  rememberNewSession, rootOf, saveFile, selectSession, showFile, splitFileTabId, toast, viewed, visibleTabIds, centre, bump, phone, selectedGitFile, m, sync, sessionOpened,
+  rememberNewSession, rootOf, saveFile, selectSession, showFile, openFileWithSystem, splitFileTabId, toast, viewed, visibleTabIds, centre, bump, phone, selectedGitFile, m, sync, sessionOpened,
 } from "./store";
 import {
   focusTerminal, forgetTerminal, newTerminal, refreshTerminals, requestTerminalClose, terminalAvailable, terminalItems, terminalOpen, terminalsKnown, terminalView, detachTerminal,
@@ -178,7 +178,12 @@ export function openFileTab(path: string, side = false) {
   const tab: Tab = { kind: "file", id: fileTabId(project, path) };
   newTabShown.set(false);
   openIn(tab, side);
-  void showFile(path, project);
+  void showFile(path, project).then((id) => {
+    // A file the built-in editor cannot show (binary, not UTF-8, too large) goes to the system's default app instead.
+    if (!id || !fileBuffers()[id]?.unsupported) return;
+    for (const g of groupsOf(cur.root)) if (hasTab(g, tabKey(tab))) removeTab(g.id, tabKey(tab));
+    void openFileWithSystem(path, project);
+  });
 }
 export function openDiffTab(side = false) {
   const project = currentProject(), sel = selectedGitFile();

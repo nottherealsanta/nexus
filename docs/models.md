@@ -80,8 +80,8 @@ In `nexus models`, the reasoning column shows the effort values, else `yes` or `
 
 A model is named `provider/model`, for example `grok/grok-4.7`.
 
-`claude-direct/…` selects experimental native Anthropic Messages using a Claude subscription OAuth token rather than
-the Agent SDK. It lists the same unprefixed Anthropic model names in both clients; the `claude-direct` provider label
+`claude/…` selects experimental native Anthropic Messages using a Claude subscription OAuth token. The retired
+Agent SDK provider is no longer listed. Both clients show the same unprefixed Anthropic model names; the `claude` label
 distinguishes the transport without a redundant `Direct ·` model-name prefix. Effort ladders come from
 the adapter's model-specific thinking policy rather than unrelated provider metadata. See
 [LLM providers](llm-providers.md#claude-direct-experimental).

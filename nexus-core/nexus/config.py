@@ -35,7 +35,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "usage": {"refresh_minutes": 10},
     "ui": {"detail": "medium", "time_format": "24h", "reduced_motion": False, "favorite_models": [], "onboarded": False},
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
-    "browser": {"use_my_chrome": False},
+    "browser": {"use_my_chrome": False, "show_window": False},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
     "voice": {"stt_model": "moondream/parakeet-redux"},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
@@ -46,10 +46,10 @@ DEFAULTS: dict[str, dict[str, Any]] = {
 
 SCHEMA: dict[str, dict[str, Any]] = {
     "workers.claude_backend": {"type": "string", "enum": ["sdk", "cli"],
-                               "description": "Claude Code subagents: Agent SDK (default) or the CLI's own loop in a PTY"},
+                               "description": "Legacy setting; Claude Code PTY workers are unavailable"},
     "workers.antigravity": {"type": "boolean", "description": "Run Antigravity subagents on the CLI over ACP; CLI permissions apply, not Nexus rules"},
     "zmx.claude_backend": {"type": "string", "enum": ["sdk", "zmx"],
-                           "description": "Alias for workers.claude_backend; `zmx` still selects the CLI"},
+                           "description": "Legacy alias for workers.claude_backend; PTY workers are unavailable"},
     "zmx.antigravity": {"type": "boolean", "description": "Alias for workers.antigravity"},
     "ui.detail": {"type": "string", "enum": ["low", "medium", "high"]},
     "ui.time_format": {"type": "string", "enum": ["24h", "12h", "system"],
@@ -85,9 +85,11 @@ SCHEMA: dict[str, dict[str, Any]] = {
                                 "batch: auto when a file names none; empty uses context.title_models in turn"},
     "web.search_url": {"type": "string", "description": "SearXNG /search endpoint for web_search"},
     "web.fetch_timeout_s": {"type": "number", "minimum": 1, "maximum": 60},
-    "browser.use_my_chrome": {"type": "boolean", "description": "off: browser_exec and browser_screenshot use browser-use's own "
-                              "Chromium on a temporary profile; on: they drive your own Chrome (its tabs and sign-ins) when "
+    "browser.use_my_chrome": {"type": "boolean", "description": "off (default): browser_exec and browser_screenshot use browser-use's own Chromium "
+                              "on a temporary profile; on: they drive your already open Chrome (its tabs and sign-ins) when "
                               "Chrome's remote debugging is on. Read at every browser call"},
+    "browser.show_window": {"type": "boolean", "description": "off (default): Nexus's own Chromium runs headless, with no window; "
+                            "on: it opens a window. Read at every browser call"},
     "mcp.full_definitions": {"type": "boolean", "description": "new sessions put every MCP tool's full definition in the context; "
                              "off lists names and descriptions (or only servers past max_listed_tools) and the model uses mcp_tool_search"},
     "mcp.max_listed_tools": {"type": "integer", "minimum": 1, "maximum": 1000,
@@ -409,6 +411,8 @@ class ConfigFile:
                 raise ValueError("mcp.servers: expected named server objects")
             mcp_value = _restore(mcp_value, doc.get("mcp", {}).get("servers", {}))
         for path, value in set_values.items():
+            if path == "workers.claude_backend" and value != "sdk":
+                raise ValueError("PTY · Claude Code external workers are no longer available")
             parts = path.split(".")
             if len(parts) != 2 or parts[0] not in DEFAULTS or parts[1] not in DEFAULTS[parts[0]] or not _valid(*parts, value):
                 raise ValueError(f"invalid setting: {path}")

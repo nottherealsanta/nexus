@@ -30,6 +30,12 @@ root sessions, including after a daemon restart. Selecting default remembers the
 absence of an override; otherwise the configured default applies until a choice
 is made. Subagent selections do not change this memory.
 
+Effort is also remembered per model (`effort.model.<ref>`). A new root session
+starts with the effort last used with its model, else the agent's, else the last
+anywhere. Switching a root session's model applies that model's remembered
+effort when the request names none, so build on one model at medium and
+orchestrate on Opus at low each return to their own setting.
+
 ## Lifecycle (`nexus/daemon.py`)
 
 | Command | What it does |
@@ -111,6 +117,8 @@ metadata, so release and development versions follow the package version.
     another existing directory or a worktree through the control plane. Project
     identity does not change. `starting_directory` is the directory frozen into
     the system prompt; `directory_changed` says whether they differ.
+    The new-session location strip reads the project checkout's current branch afresh
+    when opened; Git change notifications refresh the clients' worktree listings.
   - `workspace`: `{"entry": bool, "active": bool}`. A new session has the
     `expose_workspace_tools` entry point; activating it makes the two detailed
     controls available. `directory_change` is the pending move while a running
@@ -481,14 +489,14 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   tool (`agent`, `prompt`, `wait`, `title`), but only in a root session. Among the
   built-ins that is `orchestrate`. A child never gets it, so trees are one level
   deep. The tool offers only agents whose `mode` allows a sub agent
-  (built-ins: `build`, `quick`, `scout`, `plan`).
+  (built-ins: `build`, `quick`, `scout`).
 - **Modes.** A root session may run only `primary`/`all` agents (`orchestrate`,
   `build`), and a child only `subagent`/`all` agents. Creating a session or
   switching its agent with the wrong mode returns 400.
 - **The child.** It runs in the parent's directory with the parent's
   permission and `disabled_tools`, and its own agent, model and messages.
   User-created children may explicitly override the inherited switches.
-- **`wait: true` (default).** The tool returns the child's final answer, or its
+- **`wait: true`.** The tool returns the child's final answer, or its
   error: `Sub agent ID (agent A) was interrupted by the user.` or `… failed: ERROR.`
   A provider HTTP failure adds the provider's own reason from the response body
   (`… failed: copilot: HTTP 400 (model_not_supported: …).`). For a rejection
@@ -509,7 +517,10 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   already large and the next work is more than a quick follow-up, to ask it for a
   handoff brief (or answers about the project) and start a fresh child with that.
   No threshold is fixed, since windows differ by model.
-- **`wait: false`.** The tool returns at once. When the child finishes, its
+- **`wait: false` (default for new `session` tool definitions).** The tool returns
+  after launch, so multiple independent children can run concurrently. Older
+  sessions with a frozen tool definition keep the blocking default until the
+  definition is refreshed by switching agents. When the child finishes, its
   answer goes to the parent (`session.notified`): it is added before the
   parent's next model call if the parent is busy, or it starts a new parent turn
   if the parent is idle.
@@ -528,11 +539,10 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   session from before this existed has no `escalation` flag and does not gain
   the tool. Pending escalations are in memory: a daemon restart interrupts the
   turn that would have carried them.
-- **`message_session`.** The first successful `session` call also exposes
-  `message_session {session, message}` to the calling session, once, recorded
-  in its snapshot as `messaging: {activated: true}` and announced with
-  `session.message_tool`. That call's result carries the new tool's description;
-  later requests include its schema. It messages only a direct
+- **`message_session`.** New root sessions with `session` or `fork` include
+  `message_session {session, message}` in the starting snapshot unless disabled.
+  Creating a child never adds a tool to the prefix. Older snapshots retain
+  their original tools. At execution time it messages only a direct
   child of the calling session (any other id is a tool error). A working child gets the message before its next model call
   (a steer); an idle child starts a new turn on its existing conversation. The
   call returns at once and the child's answer comes back as a `session.notified`
@@ -548,6 +558,7 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   `launched_by: "agent"`, `wait`, notifications, `message_session` from the
   parent) is as for any child; reports name it `(fork)` instead of
   `(agent A)`. The daemon refuses every `session`, `fork` and `message_session` call a fork makes, with an explanatory error; only roots can fork. A fork is read-only (its `edit`, `write`, `patch`, workspace control and non-read-only MCP calls are refused) and each of its turns has at most 20 steps.
+  Ordinary forks get 100 tool calls per turn (including nested calls) and 180 seconds of tool time. At the limit, the fork is nudged to report what it found. The parent receives that report as a normal completion and can take over or continue the fork on a fresh turn.
 - **Users.** A user can start a child too: `POST /api/session {parent}`.
 - **Interrupt and delete.** Interrupting a session interrupts its descendants'
   turns, and an interrupted parent is not woken by them. The session itself is
@@ -575,6 +586,13 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   model/tool calls, including within a turn. Tool/agent notices enter context
   after outstanding tool results and before the next model request. An agent
   switch replaces the snapshot deliberately.
+- **Skills added by `/learn`.** An install that names the session it ran in
+  (`POST /api/skill/install` with `session`) sends that session one
+  `[Nexus notice: skills added]` user-context notice through the ordinary notice
+  path: queued while a turn runs, otherwise it starts a turn. The notice lists
+  the installed names and folder, and points at the `skill` tool (or at
+  `SKILL.md` when the session has no `skill` tool). Installs without a session,
+  and every other session, get nothing.
 - **Old sessions.** A session from before `session_snapshot` existed gets a
   snapshot on first use, reconstructed from the current files. Its origin is
   `reconstructed` and its system prompt says this is not the exact historical
@@ -843,7 +861,7 @@ unarchive command.
 
 ## Kernels
 
-`nexus/kernels.py` owns a lazy Monty pool and up to eight persistent kernels,
+`nexus/kernels.py` owns a lazy Monty pool and up to 256 registered kernels (at the cap the least recently used idle one is evicted, skipping kernels whose creating session is running a turn) on at most 16 workers,
 private to each session by default, shared deliberately by explicit id. Forks cannot
 borrow another session's kernel. Idle heaps are snapshotted in memory and restored
 in fresh checkouts between cells; tool calls are never replayed. Workers start through

@@ -111,15 +111,34 @@ ensure_nsh() {
   command -v nsh >/dev/null 2>&1 || die "the nsh CLI is not on PATH (npm install -g nsh?)"
 }
 
+# The built TUI is current when no input of its build is newer than the binary. Checking that takes
+# milliseconds where `cargo run` takes about 300 ms; anything newer (or a custom target dir) goes
+# through cargo, which rebuilds as needed. NEXUS_LAUNCHER_CARGO=1 always uses cargo.
+tui_fresh() {
+  local bin="$1"
+  [ -x "$bin" ] && [ -z "${CARGO_TARGET_DIR:-}" ] && [ -z "${NEXUS_LAUNCHER_CARGO:-}" ] || return 1
+  local inputs=() path
+  for path in "$TUI/src" "$TUI/vendor" "$TUI/fixtures" "$TUI/Cargo.toml" "$TUI/Cargo.lock" \
+    "$MERMAID/src" "$MERMAID/fonts" "$MERMAID/Cargo.toml" "$ANNOTATE/src" "$ANNOTATE/Cargo.toml" \
+    "$ROOT/nexus-recorder-spool/src" "$ROOT/nexus-recorder-spool/Cargo.toml" \
+    "$ROOT/interface/manifest.toml" "$ROOT/interface/theme.toml" "$ROOT/interface/scenarios"; do
+    [ -e "$path" ] && inputs+=("$path")
+  done
+  [ -z "$(find "${inputs[@]}" -newer "$bin" -print -quit 2>/dev/null)" ]
+}
+
 tui() {
   ensure_home
   ensure_uv
-  ensure_cargo
-  local profile=(--release)
+  local profile=(--release) bin="$TUI/target/release/nexus-tui"
   case "${1:-}" in
-    --debug) profile=(); shift ;;
+    --debug) profile=(); bin="$TUI/target/debug/nexus-tui"; shift ;;
     --release) shift ;;
   esac
+  if tui_fresh "$bin"; then
+    NEXUS_TUI_LAUNCH_DIR="$PWD_AT_START" NEXUS_TUI_CORE_CMD="$(core_cmd)" exec "$bin" "$@"
+  fi
+  ensure_cargo
   (cd "$TUI" && NEXUS_TUI_LAUNCH_DIR="$PWD_AT_START" NEXUS_TUI_CORE_CMD="$(core_cmd)" cargo run --quiet ${profile[@]+"${profile[@]}"} -- "$@")
 }
 

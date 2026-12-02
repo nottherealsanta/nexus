@@ -34,6 +34,7 @@ from uuid import uuid4
 
 from ..paths import home
 from .auth.claude import NOT_INSTALLED, cli_path, cli_version
+from .image_prep import prepare_wire_image
 from .types import (
     Done,
     Event,
@@ -108,7 +109,7 @@ def conversation(req: Request) -> tuple[list[dict[str, Any]], list[list[dict[str
             if isinstance(part, Text):
                 blocks.append({"type": "text", "text": part.text})
             elif isinstance(part, Image):
-                source = _image_source(part.data_url)
+                source = _image_source(prepare_wire_image(part.data_url))
                 if source is None:
                     continue
                 blocks.append({"type": "image", "name": part.name, "media_type": source["media_type"]})
@@ -118,7 +119,7 @@ def conversation(req: Request) -> tuple[list[dict[str, Any]], list[list[dict[str
             elif isinstance(part, ToolResult):
                 blocks.append({"type": "tool_result", "tool_use_id": part.call_id, "content": part.output, "is_error": part.is_error})
                 for media in tool_images(part):
-                    source = _image_source(media.data_url)
+                    source = _image_source(prepare_wire_image(media.data_url))
                     if source is None:
                         continue
                     blocks.append({"type": "image", "name": media.name, "media_type": source["media_type"], "tool_use_id": part.call_id})

@@ -89,7 +89,7 @@ interactive requests have priority, pending recorder previews are replaceable, a
 have bounded admission with retryable backpressure. The recorder scheduler shares this worker and
 persists final transcript revisions separately from live-only segment events. Recorder capture and
 transcription are independently managed; real-audio performance remains unverified.
-After 10 idle minutes the worker is stopped and its memory released; the next request starts a new one from the
+After an idle hour the worker is stopped and its memory released; the next request starts a new one from the
 cache. Errors include 409 `voice_busy`/`voice_model_not_cached` and 422
 `voice_dependency_missing`/`voice_model_invalid`/`voice_load_failed`.
 
@@ -245,6 +245,12 @@ if the device cannot be opened, a warning appears and dictation still works. Set
 `cargo test --lib plays_dictation_cues_on_real_output -- --ignored` in `nexus-tui`.
 Real microphone capture is not yet checked.
 
+Holding Ctrl+Space is the quick-edit dictation: it adds the words without the voice-transcript note
+(the toggle `voice.dictate` keeps it). It also dictates (whatever is in the composer; the words land at the cursor), and letting go
+stops and keeps the words (like Esc). A terminal reports no key release, so the hold is the auto-repeat:
+the key is swallowed until its repeats begin (the first within 1.2 s, then each within 250 ms), dictation
+starts on the third, and 400 ms without a repeat ends it.
+
 ## NSH (browser and desktop)
 
 `/speak` and the Stop action (`nexus-nsh/src/speech.ts`, `speech-format.ts`) call
@@ -265,6 +271,10 @@ for consent before the download and shows progress in the composer. Before captu
 client prepares the model, playing a gentle repeating tone while a cold model loads; rising
 and falling tones mark capture starting and stopping. A denied microphone is
 a toast. Not yet checked in a browser.
+
+Holding Ctrl+Space (350 ms) is the quick-edit dictation, adding the words without the voice-transcript note
+(the toggle `voice.dictate` keeps it), using real key down/up events: release stops and inserts the
+words as editable draft text, and losing focus stops it too (`src/space-hold.ts`). Desktop and web only.
 
 Native NSH (macOS and iOS) has no `navigator.mediaDevices` or Web Audio, so it cannot
 capture audio. There the mic button focuses the composer and points to the system

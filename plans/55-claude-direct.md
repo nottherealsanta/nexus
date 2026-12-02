@@ -1,5 +1,9 @@
 # 55 · Direct Claude subscription mode
 
+**2026-11-29:** Renamed the direct provider to `claude`; the Agent SDK provider and PTY worker are retired from builds
+and runtime. Existing `claude-direct/` model refs and direct credentials remain usable. Earlier `claude/` sessions now
+route through Messages rather than the SDK; the historical implementation notes below describe the earlier state.
+
 Requested 2026-11-28. Separate from the existing Agent SDK mode; Nexus controls native Messages and tools.
 
 ## Implemented and checked
@@ -87,6 +91,8 @@ Requested 2026-11-28. Separate from the existing Agent SDK mode; Nexus controls 
 - [ ] Volatile-context scheduling and learned endpoint cache compatibility. No hidden retry that strips cache/context
   options; per-request retention and prewarm are implemented at the provider layer only.
 - [ ] Live prefix-binding checks and explicit visible cross-model reasoning transformations; cross-model replay currently drops signed reasoning.
+- [x] Keep the request prefix stable on first delegation: declare `message_session` in new eligible snapshots,
+  enforce child ownership at execution, and leave legacy snapshots untouched. Offline regression tests only.
 - [ ] Server-side compaction/threads/tool changes. Nexus's visible context rules apply; unsupported content blocks fail explicitly.
 - [ ] Cache-write pricing ledger (normalized usage currently includes writes in total input but has no separate cache-write field).
 

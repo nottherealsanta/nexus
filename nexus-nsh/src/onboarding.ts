@@ -4,11 +4,11 @@ import { signal } from "nsh";
 import { manifest } from "./gen/manifest";
 import { searchOnboardingAsked } from "./search-service";
 
-export interface OnboardingStep { id: string; kind: "info" | "provider" | "agents" | "search" | "done"; title: string; lines: readonly string[]; tip?: string }
+export interface OnboardingStep { id: string; kind: "info" | "provider" | "agents" | "search" | "browser" | "done"; title: string; lines: readonly string[]; tip?: string }
 export interface OnboardingAgent { name: string; kind: "model" | "root"; role: string; hint: string; options?: readonly string[] }
 
 export const ONBOARDING = manifest.onboarding as unknown as {
-  finish_no_project: string; no_provider: string; quest_provider: string; hints_info: string; hints_rows: string; hints_agents?: string; hints_search: string; search_retry: string;
+  finish_no_project: string; no_provider: string; quest_provider: string; hints_info: string; hints_rows: string; hints_agents?: string; hints_search: string; search_retry: string; hints_browser: string; browser_retry: string;
   step: readonly OnboardingStep[]; agent: readonly OnboardingAgent[];
 };
 export const onboardingSteps = ONBOARDING.step;

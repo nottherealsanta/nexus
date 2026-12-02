@@ -208,18 +208,20 @@ async def test_switched_off_skill_is_not_in_the_index_and_is_refused(env):
     await rt.shutdown()
 
 
-async def test_skill_added_later_is_not_injected_and_not_loadable(env):
+async def test_skill_added_later_is_not_injected_but_is_loadable(env):
     rt, client, provider, workspace, root = env
     write_skill(root, "old")
     sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
     await _ask(rt, client, provider, sid, [[Text("hi")]], "hello")
     frozen = provider.requests[-1].instructions
+    frozen_definitions = rt.store.snapshot(sid)["tool_definitions"]
     write_skill(root, "newcomer", "Brand new skill.")
     await _ask(rt, client, provider, sid, [[ToolCall("c1", "skill", json.dumps({"name": "newcomer"}))], [Text("ok")]], "again")
     assert provider.requests[-2].instructions == frozen and "newcomer" not in frozen
     assert "newcomer" not in json.dumps([str(m) for m in provider.requests[-2].messages])  # nothing was injected
+    assert rt.store.snapshot(sid)["tool_definitions"] == frozen_definitions
     (result,) = tool_results((await client.get(f"/api/session/{sid}/message")).json())
-    assert "no skill named 'newcomer'" in result
+    assert '<skill name="newcomer"' in result and "Do it." in result
     fresh = (await client.post("/api/session", json={"directory": str(workspace)})).json()
     assert {s["name"] for s in fresh["skills"]} == {"old", "newcomer"}
     await rt.shutdown()

@@ -23,6 +23,8 @@ def split_ref(ref: str) -> tuple[str, str]:
     provider, sep, model = ref.partition("/")
     if not sep:
         return "codex", ref
+    if provider == "claude-direct":
+        provider = "claude"
     if provider not in PROVIDERS and provider not in ("claude-code", "agy"):
         raise ValueError(f"unknown provider {provider!r}; known: {', '.join(PROVIDERS)}")
     return provider, model

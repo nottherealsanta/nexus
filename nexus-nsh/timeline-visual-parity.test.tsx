@@ -1,6 +1,7 @@
 // Timeline visual parity with the TUI: delivery tags,
 // completed-thought timings and the parent's child card. Existing parity.test.tsx is untouched.
 import { describe, expect, test } from "nsh/test";
+import backgroundChild from "../interface/scenarios/background-child-default.json";
 import { open } from "./open-bundle";
 
 const session = {
@@ -146,24 +147,16 @@ describe("timeline visual parity", () => {
     expect(shown.includes("first line")).toBe(false);
   });
 
-  test("a running background child keeps its start acknowledgement apart from completion", async () => {
-    const child = {
-      ...session, id: "ses_child", title: "Research", parent_id: "ses_1", parent_call_id: "call_1",
-      model: "scripted/m", effort: "high", tokens: 1234, created: 10, updated: 20,
-    };
+  test("a default background child keeps running after its start result", async () => {
     const app = await openSession({
-      sessions: [session, child],
-      running: [{ id: "turn_1", session_id: "ses_child" }],
-      messages: [
-        user("m1", 1, "delegate"),
-        assistant("m2", 2, "", [{ type: "tool_call", id: "call_1", name: "session", arguments: '{"agent":"research","wait":false}' }]),
-        { id: "m3", session_id: "ses_1", seq: 3, role: "tool", parts: [{ type: "tool_result", call_id: "call_1", output: "started in the background" }], created: 3 },
-      ],
+      sessions: [session, { ...session, ...backgroundChild.child }],
+      messages: backgroundChild.messages.map((msg) => ({ ...msg, session_id: session.id })),
     });
     await app.waitFor("id:child-meta");
     const shown = app.texts().join("\n");
+    expect(shown).toContain("Background");
     expect(shown).toContain("scripted/m/high");
-    expect(shown.includes("tok")).toBe(false);
-    expect(shown.includes("started in the background")).toBe(false);
+    expect(shown).not.toContain("⣿");
+    expect(shown).not.toContain("Started sub agent");
   });
 });

@@ -13,6 +13,8 @@ ZMX work is preserved; no personal daemon restart or deployment is part of this 
 - [x] Session-private default kernels, explicit named-agent sharing, no fork borrowing;
   cancellation and variable isolation tested. Ordinary forks: 40 total tool attempts,
   180-second tool deadline, 20 model steps; btw's persistent 10-call cap stays separate.
+- [x] Follow-up (2026-11-30): ordinary forks get 100 calls. At exhaustion, keep schemas
+  for replay, block more execution, and nudge the fork to give the parent a partial report.
 - [x] Fork job/background restrictions and explicit frozen read-only extension effects;
   foreground shell default 120 seconds, maximum 600; longer work uses background jobs.
 - [x] Corrected restricted-Python/read-coverage/delegation guidance, selective evidence,

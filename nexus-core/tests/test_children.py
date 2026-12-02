@@ -69,7 +69,7 @@ async def _texts(client, session_id):
 
 async def test_blocking_child_answers_the_parent_tool_call(env):
     rt, client, providers, workspace = env
-    providers["parent"].replies = [[_call("c1", agent="helper", prompt="find the answer", title="Find it")], [Text("parent done")]]
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="find the answer", title="Find it", wait=True)], [Text("parent done")]]
     providers["child"].replies = [[Text("42")]]
     parent = (await client.post("/api/session", json={"directory": str(workspace), "permission": "allow", "agent": "orchestrate"})).json()
     await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
@@ -80,7 +80,7 @@ async def test_blocking_child_answers_the_parent_tool_call(env):
         parent["id"], "c1", "agent", "helper", "Find it")
     assert (child["directory"], child["permission"]) == (parent["directory"], "allow")
     tool_output = next(t for role, t in await _texts(client, parent["id"]) if role == "tool")
-    assert tool_output.startswith(f"Sub agent {child['id']} (agent helper) finished.\n\n42\n\n[Nexus notice: `message_session` is now available]")
+    assert tool_output.startswith(f"Sub agent {child['id']} (agent helper) finished.\n\n42")
     # A child never gets the session tool, even when its agent lists it.
     assert [t.name for t in providers["child"].requests[0].tools] == ["read", "grep", "glob", "ls", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "expose_workspace_tools", "escalate"]
     tree = (await client.get(f"/api/session/{child['id']}/tree")).json()
@@ -91,7 +91,7 @@ async def test_non_blocking_child_wakes_the_idle_parent(env):
     rt, client, providers, workspace = env
     gate = asyncio.Event()
     providers["child"] = Scripted([[Text("found it")]], gate=gate)
-    providers["parent"].replies = [[_call("c1", agent="helper", prompt="look", wait=False)], [Text("waiting")], [Text("thanks")]]
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="look")], [Text("waiting")], [Text("thanks")]]
     parent = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
     await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
     await until(lambda: parent["id"] not in rt.turns, "the parent turn to end")
@@ -128,10 +128,33 @@ async def test_non_blocking_child_wakes_the_idle_parent(env):
     assert texts[-1] == ("assistant", "thanks")
 
 
+async def test_default_launches_entire_batch_before_any_child_finishes(env):
+    rt, client, providers, workspace = env
+    gate = asyncio.Event()
+    providers["child"] = Scripted([[Text("one")], [Text("two")]], gate=gate)
+    providers["parent"].replies = [
+        [_call("c1", agent="helper", prompt="one"), _call("c2", agent="helper", prompt="two")],
+        [Text("launched both")], [Text("noted")], [Text("done")],
+    ]
+    parent = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    try:
+        await until(lambda: len(providers["child"].requests) == 2, "both children to start")
+        await until(lambda: parent["id"] not in rt.turns, "the parent turn to end")
+        assert len(rt.turns) == 2
+        spec = next(t for t in providers["parent"].requests[0].tools if t.name == "session")
+        assert spec.parameters["properties"]["wait"]["default"] is False
+        starts = [t for role, t in await _texts(client, parent["id"]) if role == "tool"]
+        assert len(starts) == 2 and all(t.startswith("Started sub agent ") for t in starts)
+    finally:
+        gate.set()
+        await _idle(rt)
+
+
 async def test_interrupting_the_parent_stops_a_waiting_child(env):
     rt, client, providers, workspace = env
     providers["child"] = Scripted([[Text("never")]], gate=asyncio.Event())
-    providers["parent"].replies = [[_call("c1", agent="helper", prompt="slow")]]
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="slow", wait=True)]]
     parent = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
     await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
     await until(lambda: len(rt.turns) == 2, "the parent and child turns")
@@ -149,7 +172,7 @@ async def _two_turns(rt):
 async def test_parent_interrupt_lands_before_a_queued_steer(env):
     rt, client, providers, workspace = env
     providers["child"] = Scripted([[Text("never")]], gate=asyncio.Event())
-    providers["parent"].replies = [[_call("c1", agent="helper", prompt="slow")], [Text("should not run")]]
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="slow", wait=True)], [Text("should not run")]]
     parent = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
     await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
     await _two_turns(rt)
@@ -174,7 +197,7 @@ async def test_parent_interrupt_lands_before_a_queued_steer(env):
 async def test_interrupted_child_report_points_at_message_session(env):
     rt, client, providers, workspace = env
     providers["child"] = Scripted([[Text("never")]], gate=asyncio.Event())
-    providers["parent"].replies = [[_call("c1", agent="helper", prompt="slow")], [Text("noted")]]
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="slow", wait=True)], [Text("noted")]]
     parent = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
     await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
     await _two_turns(rt)
@@ -255,6 +278,9 @@ async def test_agent_list_reports_subagent_models(env):
                                              "effective": {"model": "scripted/child", "source": "agent"}}
     assert by_name["quick"]["subagent"]["effective"] == {"model": "", "source": "parent"}
     assert "subagent" not in by_name["orchestrate"]
+    # Only an agent that starts sessions lists the delegates clients warn about while they have no model.
+    assert by_name["orchestrate"]["delegates"] == by_name["helper"]["delegates"] == ["scout", "quick", "build"]
+    assert "delegates" not in by_name["build"]
 
 
 def test_failure_advice_reads_real_provider_bodies():
@@ -358,12 +384,12 @@ async def test_only_orchestrate_offers_the_tool_and_only_child_agents_are_listed
     assert "session" not in (await client.get(f"/api/session/{build['id']}/context")).json()["tools"]
     orchestrate = rt.session((await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()["id"])
     tool = rt._session_tool(orchestrate)
-    assert tool.spec.parameters["properties"]["agent"]["enum"] == ["build", "plan", "quick", "scout", "helper"]
+    assert tool.spec.parameters["properties"]["agent"]["enum"] == ["build", "quick", "scout", "helper"]
     # Root sessions may only run primary/all agents; children only subagent/all.
     assert (await client.post("/api/session", json={"directory": str(workspace), "agent": "scout"})).status_code == 400
     bad_child = await client.post("/api/session", json={"parent": orchestrate.id, "agent": "orchestrate"})
     assert bad_child.status_code == 400 and "cannot run as a sub agent" in bad_child.json()["error"]
-    assert (await client.post(f"/api/session/{build['id']}/agent", json={"agent": "plan"})).status_code == 400
+    assert (await client.post(f"/api/session/{build['id']}/agent", json={"agent": "quick"})).status_code == 400
 
 
 async def test_dynamic_child_guidance_and_default_root(env):
@@ -414,33 +440,55 @@ async def _prompt_and_wait(rt, client, session_id, text="go"):
     await _idle(rt)
 
 
-async def test_first_session_call_exposes_message_session_once(env):
+async def test_delegation_preserves_request_tool_prefix_across_steps_and_turns(env):
     rt, client, providers, workspace = env
     providers["parent"].replies = [
-        [_call("c1", agent="helper", prompt="one")], [_call("c2", agent="helper", prompt="two")], [Text("done")]]
+        [_call("c1", agent="helper", prompt="one", wait=True)], [_call("c2", agent="helper", prompt="two", wait=True)],
+        [Text("done")], [Text("follow-up done")]]
     providers["child"].replies = [[Text("1")], [Text("2")]]
     parent = await _start_parent(client, workspace)
-    assert "message_session" not in parent["tools"]
+    assert "message_session" in parent["tools"]
+    starting_snapshot = rt.snapshot_for(rt.session(parent["id"]))
     session_tool = rt._agent(rt.session(parent["id"])).tools["session"]
     assert "message_session" in session_tool.spec.description and "Launch a subagent" in session_tool.spec.description
     await _prompt_and_wait(rt, client, parent["id"])
 
+    await _prompt_and_wait(rt, client, parent["id"], "follow up")
+
     requests = providers["parent"].requests
-    assert "message_session" not in [t.name for t in requests[0].tools]
-    assert [t.name for t in requests[1].tools][-1] == "message_session"
-    assert "message_session" in [t.name for t in requests[2].tools]
-    tool_outputs = [t for role, t in await _texts(client, parent["id"]) if role == "tool"]
-    assert "[Nexus notice: `message_session` is now available]" in tool_outputs[0]
-    assert "message_session" not in tool_outputs[1]
+    assert len(requests) == 4
+    assert "message_session" in [t.name for t in requests[0].tools]
+    assert all(r.tools == requests[0].tools and r.instructions == requests[0].instructions for r in requests[1:])
+    assert rt.snapshot_for(rt.session(parent["id"])) == starting_snapshot
     events = (await client.get(f"/api/session/{parent['id']}/event", params={"limit": 5000})).json()["events"]
-    assert len([e for e in events if e["type"] == "session.message_tool"]) == 1
-    snapshot = (await client.get(f"/api/session/{parent['id']}/snapshot")).json()
-    assert snapshot["messaging"] == {"activated": True} and "message_session" in snapshot["tool_definitions"]
+    assert not any(e["type"] == "session.message_tool" for e in events)
     # Children never get it, and it can be switched off on its own.
     child = (await client.get(f"/api/session/{parent['id']}/children")).json()[0]
     assert "message_session" not in child["tools"]
     patched = (await client.patch(f"/api/session/{parent['id']}", json={"disabled_tools": ["message_session"]})).json()
     assert "message_session" not in patched["tools"] and "session" in patched["tools"]
+
+
+async def test_delegation_does_not_rewrite_a_legacy_snapshot_without_messaging(env):
+    rt, client, providers, workspace = env
+    parent = await _start_parent(client, workspace)
+    snapshot = rt.snapshot_for(rt.session(parent["id"]))
+    snapshot["messaging"] = {"activated": False}
+    snapshot["tools"].remove("message_session")
+    del snapshot["tool_definitions"]["message_session"]
+    del snapshot["tool_definitions"]["session"]["parameters"]["properties"]["wait"]["default"]
+    rt.store.set_snapshot(parent["id"], snapshot)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="help")], [Text("done")]]
+    providers["child"].replies = [[Text("helped")]]
+
+    await _prompt_and_wait(rt, client, parent["id"])
+
+    first, second = providers["parent"].requests
+    output = next(t for role, t in await _texts(client, parent["id"]) if role == "tool")
+    assert "finished.\n\nhelped" in output
+    assert "message_session" not in [t.name for t in first.tools]
+    assert first.tools == second.tools
+    assert rt.snapshot_for(rt.session(parent["id"])) == snapshot
 
 
 async def test_message_session_follows_up_an_idle_child_and_rejects_others(env):
@@ -518,7 +566,7 @@ async def test_escalate_is_offered_to_children_only_and_is_a_control_tool(env):
 
 async def test_blocking_parent_reads_the_childs_escalation(env):
     rt, client, providers, workspace = env
-    providers["parent"].replies = [[_call("c1", agent="helper", prompt="deploy it")], [Text("asking the user")]]
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="deploy it", wait=True)], [Text("asking the user")]]
     providers["child"].replies = [
         [_escalate("e1", needed="  the deploy   key ", why="the tool was denied")],
         [Text("Built it; could not deploy.")]]
@@ -551,7 +599,7 @@ async def test_non_blocking_escalation_arrives_in_the_notification(env):
 async def test_escalate_refuses_bad_arguments_and_is_limited(env):
     rt, client, providers, workspace = env
     calls = [_escalate("bad", needed="", why="x")] + [_escalate(f"e{i}", needed=f"n{i}", why="w") for i in range(6)]
-    providers["parent"].replies = [[_call("c1", agent="helper", prompt="go")], [Text("done")]]
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="go", wait=True)], [Text("done")]]
     providers["child"].replies = [calls, [Text("report")]]
     parent = await _start_parent(client, workspace)
     await _prompt_and_wait(rt, client, parent["id"])

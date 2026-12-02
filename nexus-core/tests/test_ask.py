@@ -455,7 +455,7 @@ async def test_child_question_belongs_to_the_child_and_its_tree(tmp_path, monkey
     (workspace / ".agents" / "agents" / "helper.md").write_text(
         "---\ndescription: Helps\nmodel: scripted/child\nmode: subagent\n---\nYou help.\n")
     providers["parent"].replies = [
-        [ToolCall("c1", "session", json.dumps({"agent": "helper", "prompt": "ask me"}))],
+        [ToolCall("c1", "session", json.dumps({"agent": "helper", "prompt": "ask me", "wait": True}))],
         [Text("parent done")],
     ]
     providers["child"].replies = [[_ask("kid-ask", MIXED)], [Text("child done")]]

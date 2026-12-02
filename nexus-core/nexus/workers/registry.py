@@ -37,12 +37,15 @@ def unavailable() -> str | None:
 
 
 def enabled(pid: str) -> bool:
+    if pid == "claude-code":
+        return False
     values = ConfigFile().read()["values"]["workers"]
-    return os.name == "posix" and (values["claude_backend"] in ("cli", "zmx") if pid == "claude-code"
-                                   else bool(values["antigravity"]))
+    return pid == "agy" and os.name == "posix" and bool(values["antigravity"])
 
 
 def require(pid: str) -> None:
+    if pid == "claude-code":
+        raise ValueError("PTY · Claude Code external workers are no longer available; existing history remains readable")
     if os.name != "posix":
         raise ValueError(UNAVAILABLE_PLATFORM)
     if not enabled(pid):
@@ -51,8 +54,6 @@ def require(pid: str) -> None:
 
 
 def child_ref(ref: str) -> str:
-    if ref.startswith("claude/") and enabled("claude-code"):
-        return "claude-code/" + ref.partition("/")[2]
     return ref
 
 

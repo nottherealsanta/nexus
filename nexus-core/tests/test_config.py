@@ -60,17 +60,9 @@ def test_workers_settings_read_and_write_the_old_zmx_alias(tmp_path: Path) -> No
     assert state["values"]["workers"] == {"claude_backend": "cli", "antigravity": True}
     assert state["values"]["zmx"] == {"claude_backend": "zmx", "antigravity": True}
 
-    # An older client still sends the old path and value; it lands in the canonical table as `cli`,
-    # while the old projection keeps reporting `zmx` to that client.
-    result = config.patch(state["revision"], {"zmx.claude_backend": "zmx"}, [])
-    assert result["values"]["workers"]["claude_backend"] == "cli"
-    assert result["values"]["zmx"]["claude_backend"] == "zmx"
-    import tomllib
-
-    assert tomllib.loads(path.read_text())["workers"]["claude_backend"] == "cli"
-
-    # A newer client writes the canonical path; the old projection still understands it.
-    result = config.patch(result["revision"], {"workers.claude_backend": "cli", "workers.antigravity": False}, [])
+    with pytest.raises(ValueError, match="no longer available"):
+        config.patch(state["revision"], {"zmx.claude_backend": "zmx"}, [])
+    result = config.patch(state["revision"], {"workers.antigravity": False}, [])
     assert result["values"]["workers"] == {"claude_backend": "cli", "antigravity": False}
     assert result["values"]["zmx"] == {"claude_backend": "zmx", "antigravity": False}
 

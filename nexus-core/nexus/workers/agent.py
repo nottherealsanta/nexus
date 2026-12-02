@@ -27,12 +27,10 @@ from ..llmhub.types import (
     WireEvent,
 )
 from ..loop import MessageAdded, NoUserMessage, StepStart, ToolEnd, ToolStart, TurnEnd
-from ..paths import home
 from ..worker_labels import display_worker
 from . import records
 from .antigravity import ACP_TRANSPORT, LEGACY_TRANSPORT, AcpPolicy, AntigravityAcpWorker, acp_resumable
 from .base import WorkerError, WorkerResult, protected_cleanup
-from .claude_code import ClaudeCodeWorker, ClaudePolicy
 from .registry import DISCLOSURE, ExternalProvider, cli_path, facts, require
 
 
@@ -161,21 +159,13 @@ class ExternalAgent:
 
         async def run():
             try:
-                if self.pid == "claude-code":
-                    worker = ClaudeCodeWorker(executable, state_dir=home() / "workers")
-                    result = await worker.run(prompt=prompt, model=self.model, workspace=self.workspace, emit=emit,
-                                              policy=ClaudePolicy(self.worker["permission_mode"], self.reasoning_effort),
-                                              resume=resume,
-                                              previous_fingerprint=self.worker.get("policy_fingerprint"),
-                                              previous_transcript=self.worker.get("transcript_path"), project=self.project)
-                else:
-                    assert acp_policy is not None and acp_fingerprint is not None
-                    worker = AntigravityAcpWorker(executable)
-                    result = await worker.run(prompt=prompt, model=self.model, workspace=self.workspace,
-                                              policy=acp_policy, emit=emit, resume=resume,
-                                              previous_transport=self.worker.get("transport"),
-                                              previous_fingerprint=self.worker.get("policy_fingerprint"),
-                                              approve=self.approve)
+                assert acp_policy is not None and acp_fingerprint is not None
+                worker = AntigravityAcpWorker(executable)
+                result = await worker.run(prompt=prompt, model=self.model, workspace=self.workspace,
+                                          policy=acp_policy, emit=emit, resume=resume,
+                                          previous_transport=self.worker.get("transport"),
+                                          previous_fingerprint=self.worker.get("policy_fingerprint"),
+                                          approve=self.approve)
                 await queue.put(result)
             except asyncio.CancelledError:
                 raise

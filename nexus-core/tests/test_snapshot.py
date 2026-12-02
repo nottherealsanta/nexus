@@ -88,13 +88,24 @@ async def _context(client, session_id):
     return (await client.get(f"/api/session/{session_id}/context")).json()
 
 
-async def test_direct_compatibility_instruction_matches_visible_context_without_mutating_snapshot(env, monkeypatch):
+async def test_provider_api_exposes_only_the_renamed_claude(env):
+    rt, client, _, _, _ = env
+    providers = (await client.get("/api/provider")).json()
+    [claude] = [row for row in providers if row["id"] == "claude"]
+    assert claude["label"] == "Claude" and claude["dialect"] == "messages"
+    assert claude["methods"] == ["browser", "browser-long", "cli-profile"]
+    assert not any(row["id"] in {"claude-direct", "claude-code"} for row in providers)
+    await rt.shutdown()
+
+
+@pytest.mark.parametrize("model_ref", ["claude/claude-sonnet-5-5", "claude-direct/claude-sonnet-5-5"])
+async def test_direct_compatibility_instruction_matches_visible_context_without_mutating_snapshot(env, monkeypatch, model_ref):
     from nexus.llmhub.anthropic import COMPATIBILITY_INSTRUCTION, AnthropicProvider
 
     rt, client, _, workspace, store = env
     provider = AnthropicProvider(None)
     monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (provider, ref.partition("/")[2]))
-    session = (await client.post("/api/session", json={"directory": str(workspace), "model": "claude-direct/claude-sonnet-5-5"})).json()
+    session = (await client.post("/api/session", json={"directory": str(workspace), "model": model_ref})).json()
     sid = session["id"]
     frozen = store.snapshot(sid)["system_prompt"]
     body = await _context(client, sid)

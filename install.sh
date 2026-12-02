@@ -98,7 +98,7 @@ install_source() {
   download_firecrawl
 
   step "Core (uv tool)"
-  uv tool install --quiet --force --reinstall --no-binary-package claude-agent-sdk "$ROOT/nexus-core"
+  uv tool install --quiet --force --reinstall "$ROOT/nexus-core"
 
   step "TUI"
   (cd "$ROOT/nexus-tui" && cargo build --release)
@@ -229,7 +229,7 @@ install_release() {
   download_firecrawl
 
   step "Core (uv tool)"
-  uv tool install --quiet --force --reinstall --no-binary-package claude-agent-sdk "$WORK/$wheel"
+  uv tool install --quiet --force --reinstall "$WORK/$wheel"
   step "TUI"
   mkdir -p "$BIN"
   install -m 755 "$WORK/$tui" "$BIN/nexus-tui"

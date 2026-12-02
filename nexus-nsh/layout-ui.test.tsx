@@ -362,6 +362,9 @@ describe("tabs and splits (desktop and web)", () => {
     await app.waitFor("id:group-g2");
     expect(app.shows("id:tab-terminal:term_1")).toBe(true);
     expect(app.shows("id:terminal-rename")).toBe(true);
+    expect(app.shows("id:composer-input")).toBe(true);
+    expect(app.shows("id:location-strip")).toBe(true);
+    expect(app.shows("id:peer-composer-ses_1")).toBe(false);
     // Closing a running terminal asks first; the terminal's own tab is the only one in its group.
     await app.press("id:tab-close-terminal:term_1");
     await app.waitFor("text:Close running terminal?");

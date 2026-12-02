@@ -14,3 +14,6 @@ nexus-gpui/build/
 nexus-gpui/target/
 !nexus-core/tests/fixtures/**/*.jsonl
 nexus-pixel/node_modules/
+
+# Reference checkouts of other agents (not ours)
+/references/

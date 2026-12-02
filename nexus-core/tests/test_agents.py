@@ -12,13 +12,43 @@ def test_builtins_parse_with_their_modes():
     found = agents.load(None)
     assert not found.problems
     assert {a.name: a.mode for a in found.agents.values()} == {
-        "build": "all", "orchestrate": "primary", "plan": "subagent", "quick": "subagent", "scout": "subagent"}
+        "build": "all", "orchestrate": "primary", "quick": "subagent", "scout": "subagent"}
     assert [a.name for a in found.allowed(child=False)] == ["build", "orchestrate"]
-    assert [a.name for a in found.allowed(child=True)] == ["build", "plan", "quick", "scout"]
+    assert [a.name for a in found.allowed(child=True)] == ["build", "quick", "scout"]
     # Only orchestrate can start sessions, and build can only fork; both manage automations; scout is read-only.
     assert {a.name: a.control for a in found.agents.values() if a.control} == {
         "orchestrate": ("session", "automation"), "build": ("fork", "automation")}
     assert found.get("scout").tools == ("read", "grep", "glob", "ls", "code") and found.get("build").tools is None
+
+
+def test_unset_delegates_inherit_the_parent_model(tmp_path, monkeypatch):
+    found = agents.load(None)
+    orchestrate = found.get("orchestrate")
+    assert found.delegates(orchestrate) == ["scout", "quick", "build"] and found.delegates(found.get("build")) == []
+    assert found.unset_delegates(orchestrate, {}) == ["scout", "quick", "build"]
+    assert found.unset_delegates(orchestrate, {"scout": ["a/x"], "quick": [], "plan": ["b/y"]}) == ["quick", "build"]
+    # A model in the agent file counts as set.
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
+    _write(tmp_path / "agents", "quick", "---\ndescription: q\nmode: subagent\nmodel: a/small\n---\nBody.\n")
+    found = agents.load(None)
+    assert found.unset_delegates(found.get("orchestrate"), {"scout": ["a/x"]}) == ["build"]
+
+
+def test_doctor_reports_unset_delegates_and_stale_pools(tmp_path, monkeypatch):
+    from nexus import doctor
+    from nexus.config import ConfigFile
+
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
+    row = doctor.check_agents()
+    assert row["status"] == "warn" and "orchestrate: scout, quick, build have no model" in row["detail"]
+    config = ConfigFile()
+    pools = {"scout": ["codex/x"], "quick": ["codex/x"], "build": ["codex/y"], "plan": ["codex/z"]}
+    config.patch(config.read()["revision"], {"agents.models": pools}, [])
+    row = doctor.check_agents()
+    assert row == {"name": "agents", "status": "warn",
+                   "detail": "[agents] lists unknown agent plan (ignored unless a project defines it)"}
+    config.patch(config.read()["revision"], {"agents.models": {k: v for k, v in pools.items() if k != "plan"}}, [])
+    assert doctor.check_agents()["status"] == "ok"
 
 
 def test_mode_is_enforced():
@@ -58,7 +88,7 @@ def test_bad_files_are_reported_not_skipped(tmp_path, monkeypatch, text, error):
 
 
 def test_unknown_agent_names_the_options():
-    with pytest.raises(ValueError, match="available: build, orchestrate, plan, quick, scout"):
+    with pytest.raises(ValueError, match="available: build, orchestrate, quick, scout"):
         agents.load(None).get("nope")
 
 
@@ -93,12 +123,13 @@ def test_builtin_bodies_do_not_describe_tools():
 
 @pytest.mark.parametrize("name, fragments", [
     ("orchestrate", (
-        "not as a mandatory pipeline",
+        "There is no mandatory pipeline",
+        "You own the plan, important decisions, and final result",
         "# Focus the scout",
-        "# Plan only when needed",
-        "Keep the planner assignment minimal",
-        "Do not add instructions about Nexus or the orchestration process",
-        "specific, unique path under `/tmp`",
+        "Use quick for a small, self-contained task",
+        "Use build for bounded implementation, debugging, or technically deep investigation",
+        "# Own the plan",
+        "it is not permission to build",
         "# Assign bounded builds",
         "**Owned files / boundaries**",
         "disjoint edit ownership",
@@ -111,13 +142,6 @@ def test_builtin_bodies_do_not_describe_tools():
         "**Validation**",
         "suggested commands are not executed tests",
         "**Open questions and next step**",
-    )),
-    ("plan", (
-        "do not repeat broad discovery",
-        "owned files / boundaries",
-        "acceptance criteria",
-        "without overlapping edits",
-        "Stop when the plan is actionable; do not implement it",
     )),
     ("build", (
         "# Delegated assignments",

@@ -15,6 +15,7 @@ doc and the code disagree, the code wins: fix the doc.
 | [auth.md](auth.md) | Sign-in flows, `auth.json`, locking, refresh-token rotation |
 | [models.md](models.md) | models.dev catalog, cache, filters, `provider/model` refs |
 | [stream-events.md](stream-events.md) | Conversation types, provider stream events, loop events, JSON codec |
+| [timeline-copy.md](timeline-copy.md) | Turn and Markdown table clipboard formats in the desktop clients |
 | [tools.md](tools.md) | read, bash (background jobs too), edit, write, ask (questions), code and kernels; workspace controls (expose, directory moves, worktrees); parameters, bounds, confinement, approval, read freshness |
 | [hooks.md](hooks.md) | Command hooks in `config.toml`: events, decisions, limits, what reaches the context |
 | [mcp.md](mcp.md) | MCP servers in `config.toml`, entry dialects, `mcp_tool_search` and `mcp_call`, fencing, lifecycle, API |

@@ -174,7 +174,7 @@ def models_for(catalog: dict[str, Any], provider_id: str) -> list[ModelInfo]:
                 context=limit.get("context"),
                 max_output=limit.get("output"),
                 reasoning=bool(entry.get("reasoning")),
-                efforts=_direct_efforts(model_id) if provider_id == "claude-direct" else _efforts(entry),
+                efforts=_direct_efforts(model_id) if provider_id == "claude" else _efforts(entry),
                 input_cost=cost.get("input"),
                 output_cost=cost.get("output"),
                 cache_read_cost=cost.get("cache_read"),
@@ -220,3 +220,32 @@ async def list_models(data: dict[str, Any], provider_id: str) -> list[ModelInfo]
 
         return await discover_ollama(sign_in("ollama").base_url)
     return models_for(data, provider_id)
+
+
+def ledger_totals(data: dict[str, Any], models: dict[str, dict[str, int]]) -> dict[str, Any]:
+    """Session token totals and their models.dev cost (USD) from the per-model spend ledger.
+
+    `input` counts every prompt token, `cached` the cache-read part of it, so uncached input is `input - cached`.
+    Output includes reasoning. Prices are the base rates (cache writes and context tiers are not in the ledger).
+    """
+    total = {"input": 0, "cached": 0, "output": 0, "reasoning": 0, "requests": 0}
+    cost: dict[str, float] = {"input": 0.0, "cached": 0.0, "output": 0.0}
+    known = True
+    for ref, row in models.items():
+        for key in total:
+            total[key] += int(row.get(key) or 0)
+        try:
+            from .hub import split_ref
+            provider, model_id = split_ref(ref)
+            info = next((m for m in models_for(data, provider) if m.id == model_id), None)
+        except (ValueError, TypeError, KeyError):
+            info = None
+        if info is None or info.input_cost is None or info.output_cost is None:
+            known = False
+            continue
+        price = {"input": info.input_cost, "output": info.output_cost, "cache_read": info.cache_read_cost}
+        read = int(row.get("cached") or 0)
+        cost["input"] += max(0, int(row.get("input") or 0) - read) * price["input"] / 1e6
+        cost["cached"] += read * (price.get("cache_read") if price.get("cache_read") is not None else price["input"]) / 1e6
+        cost["output"] += int(row.get("output") or 0) * price["output"] / 1e6
+    return {**total, "cost": ({**cost, "total": sum(cost.values())} if known else None)}

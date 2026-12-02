@@ -77,3 +77,51 @@ describe("provider usage", () => {
     expect(app.texts().join("\n").includes("No provider is connected.")).toBe(true);
   });
 });
+
+describe("provider usage links, reset credits and rail preview", () => {
+  const now = () => Date.now() / 1000;
+  const data = () => ({ fetched: now(), providers: [
+    { id: "codex", label: "ChatGPT (Codex)", plan: "Plus", notes: ["Other Codex note"], dashboard_url: "https://chatgpt.com/codex/settings/usage",
+      reset_credits: { available: 2, expires_at: [now() + 3 * 86400 + 4 * 3600 + 120, now() + 9 * 86400] },
+      windows: [{ label: "5-hour", used_percent: 0, kind: "five_hour" }, { label: "Weekly", used_percent: 84, kind: "weekly" }] },
+    { id: "claude", label: "Claude", windows: [{ label: "5-hour session", used_percent: 0, kind: "five_hour" }, { label: "Weekly (all models)", used_percent: 23, kind: "weekly" }, { label: "Weekly (Breakdown)", kind: "other" }] },
+    { id: "copilot", label: "Copilot", windows: [{ label: "Premium requests (monthly)", used_percent: 7.4, kind: "monthly" }] },
+    { id: "bad", label: "Unavailable", error: "timed out", windows: [] },
+  ] });
+  const launch = () => open("./App.tsx", { network: network({ "GET */api/usage": { body: data() } }), width: 1024, height: 768, platform: "web" });
+
+  test("hides Codex notes and the breakdown row, links reset credits", async () => {
+    const app = await launch();
+    await app.waitFor("id:rail-project-prj_1");
+    await app.keyboard.press("mod+shift+u");
+    await app.waitFor("id:usage-resets-codex");
+    const shown = app.texts().join("\n");
+    expect(shown.includes("Other Codex note")).toBe(false);
+    expect(shown.includes("Breakdown")).toBe(false);
+    expect(shown.includes("Weekly (all models)")).toBe(true);
+    await app.screenshot(`/tmp/usage-shots/nsh-usage-modal.png`);
+    expect(/Limit resets\s+2 available · expires 3d 4h \+1/.test(shown)).toBe(true);
+    await app.press("id:usage-resets-codex");
+    await app.press("id:usage-link-codex");
+    expect(app.openedUrls()).toEqual(["https://chatgpt.com/codex/settings/usage", "https://chatgpt.com/codex/settings/usage"]);
+    expect(shown.includes("usage-link-claude")).toBe(false);
+  });
+
+  test("rail Usage button sits above Add project, previews on hover and opens the modal", async () => {
+    const app = await launch();
+    await app.waitFor("id:rail-usage");
+    const usage = app.layout("id:rail-usage")!, add = app.layout("id:rail-add-project")!;
+    expect(usage.y + usage.height <= add.y).toBe(true);
+    await app.hover("id:rail-usage");
+    await app.waitFor("id:rail-usage-codex");
+    const shown = app.texts().join("\n");
+    expect(shown).toContain("5h 100% · wk 16% · 2 resets");
+    expect(shown).toContain("5h 100% · wk 77%");
+    expect(shown).toContain("mo 92.6%");
+    expect(shown).toContain("timed out");
+    await app.screenshot(`/tmp/usage-shots/nsh-rail-usage-hover.png`);
+    expect(app.requests().filter((r) => r.method === "POST" && r.url.includes("/api/usage")).length).toBe(0);
+    await app.press("id:rail-usage");
+    await app.waitFor("id:usage");
+  });
+});

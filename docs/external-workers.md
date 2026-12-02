@@ -1,5 +1,11 @@
 # External workers: Claude Code (PTY) and Antigravity (ACP) as subagents
 
+> **Current status (2026-11-29):** Claude Code PTY workers have been retired. Their source is retained but excluded
+> from the wheel and server execution; existing histories remain readable and cannot be continued. Old
+> `claude_backend = "cli"` / `"zmx"` settings are ignored and new attempts to enable them are rejected. The separate
+> Claude provider now uses direct Messages, not the Agent SDK. The Claude-specific descriptions below document the historical implementation only;
+> Antigravity ACP remains available.
+
 An **external worker** runs a **child session** on the real `claude` CLI (Claude Code, in an interactive PTY) or the real `agy` CLI
 (Antigravity, ACP v1 over stdio: `agy acp`). The CLI runs its own loop, tools, permissions, settings, MCP servers,
 plugins and sign-in. Nexus starts it and records what it can observe as ordinary turns and messages. In both clients,

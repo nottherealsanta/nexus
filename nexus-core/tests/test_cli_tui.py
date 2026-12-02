@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
+import sys
 
 import pytest
 
@@ -40,6 +42,24 @@ def test_other_commands_are_not_intercepted(fake_tui, capsys):
     _, calls = fake_tui
     with pytest.raises(SystemExit):
         cli.main(["--help"])
+    assert not calls
+    assert "tui" in capsys.readouterr().out
+
+
+def test_the_console_script_opens_the_tui_without_importing_the_cli(fake_tui):
+    tui, _ = fake_tui
+    code = ("import os, sys; calls = []; os.execv = lambda p, a: calls.append(p); from nexus import entry; "
+            "entry.main([]); assert calls, 'no exec'; assert 'nexus.cli' not in sys.modules, 'cli imported'; "
+            "assert 'httpx' not in sys.modules, 'httpx imported'")
+    subprocess.run([sys.executable, "-c", code], check=True, env={**os.environ, "PATH": str(tui.parent)})
+
+
+def test_the_console_script_hands_other_commands_to_the_cli(fake_tui, capsys):
+    from nexus import entry
+
+    _, calls = fake_tui
+    with pytest.raises(SystemExit):
+        entry.main(["--help"])
     assert not calls
     assert "tui" in capsys.readouterr().out
 

@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Btn, Icon, IconButton, Spinner, T, FOCUS } from "./kit";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
 import { run, availability, byId, copyText, escape, otherWaits } from "../commands";
-import { alertDetail, banners, compat, connection, dismissedBanners, dismissToast, info, isNarrow, m, native, openAlert, phone, splitAlert, stickyShown, tick, TOAST_VISIBLE, toasts } from "../store";
+import { alertDetail, banners, compat, connection, dismissedBanners, dismissToast, info, isNarrow, m, model, native, openAlert, selectSession, phone, splitAlert, stickyShown, tick, TOAST_VISIBLE, toasts } from "../store";
 import type { Toast } from "../store";
 import { clockTime } from "../time";
 import { statusGlyphs } from "../gen/theme";
@@ -162,6 +162,10 @@ function AlertDetailBody(p: { a: () => Toast }) {
   const a = p.a;
   const copy = () => copyText(a().text, "Copied the notification");
   keymap.bind("c", copy, { when: "notEditing" });
+  // An alert from a session (an automation's notification) goes there, as the TUI's `notice_open_session`.
+  const session = () => { m(); const id = a().session; return id && model.sessions.has(id) ? id : null; };
+  const go = () => { const id = session(); if (!id) return; alertDetail.set(null); void selectSession(id); };
+  keymap.bind("enter", go, { when: "notEditing" });
   return (
     <Modal size="medium" label="Notification" testID="alert-detail" onCancel={() => escape()} onOpenChange={(open) => { if (!open) alertDetail.set(null); }}>
       <View class="gap-2" role="alert" accessibilityLabel={`${a().level}: ${a().text}`}>
@@ -172,8 +176,11 @@ function AlertDetailBody(p: { a: () => Toast }) {
         <Scroll style={{ maxHeight: Math.min(320, modalBodyHeight(40)) }}>
           <Text testID="alert-detail-text" style={{ userSelect: "text" }} class="text-[13px] leading-5 text-foreground">{a().text}</Text>
         </Scroll>
-        <View class="flex-row justify-end"><Btn label="Copy" onPress={copy} testID="alert-detail-copy" /></View>
-        <ModalFooter hints="c copy · esc close" right={clockTime(new Date(a().at))} />
+        <View class="flex-row justify-end gap-2">
+          <If when={!!session()}><Btn label="Go to session" onPress={go} testID="alert-detail-session" /></If>
+          <Btn label="Copy" onPress={copy} testID="alert-detail-copy" />
+        </View>
+        <ModalFooter hints={session() ? "c copy · enter go to session · esc close" : "c copy · esc close"} right={clockTime(new Date(a().at))} />
       </View>
     </Modal>
   );

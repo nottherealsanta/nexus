@@ -8,6 +8,12 @@ state machine or agent into Rust is deferred, not planned (see [Deferred](#defer
 
 ## What we know (2026-11-17)
 
+**2026-11-30, client follow-up (landed):** the reported Scout opened in 44–45 ms and Core accepted prompts in milliseconds,
+but a live TUI profile showed one saturated CPU core and about 88% of main-thread samples in session busy checks.
+Both clients now skip completion checks on wire diagnostics and walk ancestry only for active sessions. Regression tests
+exercise a tree with active descendants, unrelated archived sessions and a burst of 1,000 wire events. Live post-fix timing
+still needs a relaunched client.
+
 Timing landed today (`nexus perf`, [docs/api.md § Performance](../docs/api.md#performance)). From the TUI's
 `~/.nexus/logs/tui-perf.jsonl` the same afternoon (the daemon was not yet restarted, so Core-side numbers are missing):
 

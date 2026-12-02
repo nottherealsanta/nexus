@@ -1,16 +1,17 @@
-import { Scroll, Text, View, keymap, windowSize } from "nsh";
+import { Scroll, Text, View, keymap, openUrl, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Modal, ModalTitle } from "./modal";
-import { T } from "./kit";
+import { FOCUS, T } from "./kit";
 import { run, escape } from "../commands";
-import { isNarrow, usageDialog } from "../store";
+import { isNarrow, toast, usageDialog } from "../store";
 import type { UsageProvider } from "../store";
 import { usageGlyphs } from "../gen/theme";
-import { gaugeCells, leftPercent, reservePercent, reserveText, until } from "../usage-format";
+import { gaugeCells, hiddenWindow, leftPercent, reservePercent, resetsText, reserveText, until } from "../usage-format";
 
-const windows = (p: UsageProvider) => (p.windows ?? []).filter((w) => p.id !== "copilot" || !["Chat (monthly)", "Completions (monthly)"].includes(w.label ?? ""));
-const notes = (p: UsageProvider) => (p.notes ?? []).filter((n) => !(p.id === "codex" && n.startsWith("Limit reached:")) && !(p.id === "grok" && (n.startsWith("Prepaid credits:") || n.endsWith(" of credits"))) && !(p.id === "copilot" && ["AI credits used this period:", "Chat: ", "Completions: "].some((prefix) => n.startsWith(prefix))));
+const windows = (p: UsageProvider) => (p.windows ?? []).filter((w) => !hiddenWindow(w) && (p.id !== "copilot" || !["Chat (monthly)", "Completions (monthly)"].includes(w.label ?? "")));
+const notes = (p: UsageProvider) => p.id === "codex" ? [] : (p.notes ?? []).filter((n) => !(p.id === "grok" && (n.startsWith("Prepaid credits:") || n.endsWith(" of credits"))) && !(p.id === "copilot" && ["AI credits used this period:", "Chat: ", "Completions: "].some((prefix) => n.startsWith(prefix))));
 const glyphs = [usageGlyphs.empty, usageGlyphs.eighth_1, usageGlyphs.eighth_2, usageGlyphs.eighth_3, usageGlyphs.eighth_4, usageGlyphs.eighth_5, usageGlyphs.eighth_6, usageGlyphs.eighth_7, usageGlyphs.full];
+const open = (url: string) => void openUrl(url).catch(() => toast("info", "Open this link in your browser."));
 const mono = "font-mono text-[13px]";
 const sans = "font-(family-name:--font-ui) text-[13px] tabular-nums";
 
@@ -53,8 +54,14 @@ export function UsageDialog() {
           <Scroll focusable style={{ maxHeight: Math.max(48, Math.floor(windowSize().height * 0.9) - 200) }}>
           <Each of={d().providers} key={(x: UsageProvider) => x.id}>{(item) => (
             <View class="gap-1 pt-2" testID="usage-provider">
-              <View class="flex-row items-baseline gap-2"><Text class="text-[13px] font-semibold text-popover-foreground">{item().label ?? item().id}</Text><If when={!!item().plan}><Text class={T.meta}>{item().plan!}</Text></If></View>
+              <View class="flex-row items-baseline gap-2">
+                <If when={!!item().dashboard_url} else={<Text class="text-[13px] font-semibold text-popover-foreground">{item().label ?? item().id}</Text>}>
+                  <Button onPress={() => open(item().dashboard_url!)} accessibilityLabel={`Open ${item().label ?? item().id} usage page`} testID={`usage-link-${item().id}`} class={FOCUS}><Text class="text-[13px] font-semibold text-popover-foreground">{item().label ?? item().id}<Text class={T.meta}> ↗</Text></Text></Button>
+                </If><If when={!!item().plan}><Text class={T.meta}>{item().plan!}</Text></If></View>
               <If when={!item().error} else={<Text class={T.meta}>{`Could not read the limits: ${item().error}`}</Text>}>
+                <If when={resetsText(item(), now)}>{(text) => <If when={!!item().dashboard_url} else={<Text class={`pl-3 ${sans} text-success`} testID={`usage-resets-${item().id}`}>{text()}</Text>}>
+                  <Button onPress={() => open(item().dashboard_url!)} accessibilityLabel={`${text()}. Open ${item().label ?? item().id} usage page`} testID={`usage-resets-${item().id}`} class={`self-start pl-3 ${FOCUS}`}><Text class={`${sans} text-success`}>{text()}<Text class={T.meta}> ↗</Text></Text></Button>
+                </If>}</If>
                 <Each of={windows(item())} key={(w: any) => w.label ?? ""}>{(w) => <Window w={w()} now={now} />}</Each>
                 <If when={!windows(item()).length && !notes(item()).length}><Text class={T.meta}>No limit windows reported.</Text></If>
                 <Each of={notes(item())} key={(_: string, i: number) => `${i}`}>{(n) => <Text class={T.meta}>{n()}</Text>}</Each>

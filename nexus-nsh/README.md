@@ -14,7 +14,7 @@ hand.
 
 The app itself is TSX (`App.tsx`, `src/`); `package.json` is tooling only.
 
-Core's experimental `claude-direct` provider appears beside the Agent SDK provider, with unprefixed model names,
+Core's experimental `claude` Messages provider has unprefixed model names,
 model-specific effort choices, regular/1-year browser sign-in, read-only signed-in CLI profiles and direct subscription usage. Connection notes preserve line
 breaks, matching the TUI. Shared fixture: `../interface/scenarios/claude-direct.json`.
 Direct's user-approved Claude Code compatibility instruction is included verbatim in System prompt details;
@@ -217,7 +217,7 @@ Idiom: only `platform.idiom === "phone"` is the cut-down client; an iPad shows t
 
 **Status (PLAN.md Step 12.5, in progress):** the shell, session list and filters,
 
-**Worktree headers (plan 39):** the Sessions list shows a `⌥ branch  path` header above a linked worktree's sessions only when two or more root sessions of that worktree are listed (archived filter and scope applied, so toggling "Show archived" recounts). A lone session shows just its row's `⌥ branch` line. The TUI follows the same rule. Test: `sidebar-worktree-header.test.tsx`.
+**Sessions across worktrees:** within each project, root sessions form a flat list ordered by most recent activity, with active sessions before archived ones. There are no worktree headings: every row shows its checkout branch, or the linked worktree's folder when its branch is unavailable. The TUI follows the same rule. Test: `sidebar-worktree-header.test.tsx`.
 
 workspace session tabs, new-session view, timeline, waiting card, composer,
 settings navigation, alerts, notifications and connection states are usable
@@ -227,7 +227,7 @@ tabs and last viewed session or new-session screen, held locally while the clien
 Startup shows the launch splash (`src/ui/splash.tsx`): the `_/` logo in white, animated from the first
 frame by a light sweep (no progress bar, percentage or step name; a quiet "Starting Nexus Core…" line after 5 s). It fades into the first live frame and is dismissed when a start fails.
 The timeline has starting
-context, Markdown (tables use a ruled grid with a distinct header; prose uses the 16/24 default in Google Sans; fenced code is a panel card with the language and
+context, Markdown (tables use a ruled grid with a distinct header and a Copy button for plain TSV, revealed by hover or focus as in the TUI; prose uses the 16/24 default in Google Sans; fenced code is a panel card with the language and
 a Copy button and padded code; inline code is Monaspace at 12.5/20 on the panel), and three detail levels: finished activity groups collapse in low and medium,
 while high expands their tools. Running groups show the latest five activities in medium (with earlier items announced), and waiting groups stay open. Each user
 message is the turn's header: a full-width raised card (`#n · time` on the right,
@@ -252,7 +252,8 @@ message and scroll only as far as needed. Settings → Appearance → Message ra
 Desktop and web only: a phone never draws the rail or binds its keys, and its Settings omits the row.
 
 Turn footers are a right-aligned meta row (`models · tools · 24.5Ki · 570o · 90r · 58%c · elapsed · finished`) with no
-status word. Outcomes sit in a non-dismissible strip above the composer instead of timeline/footer rows: latest
+status word. Hover or focus reveals Copy (the last assistant message in raw Markdown) and Copy all (the complete turn,
+in the [shared format](../docs/timeline-copy.md)), wrapping onto a row of their own above the stats when narrow; these controls are desktop/web only. Outcomes sit in a non-dismissible strip above the composer instead of timeline/footer rows: latest
 error/interruption, retry or recovery, with an additional-diagnostic count. It restores on revisit, clears on busy,
 offers `/continue` when applicable and Inspect on desktop. Full HTTP/body/history stays in the inspector; model-visible
 notices/recovery messages and `via Manager` decisions stay in the timeline. A turn with no usage says `usage unknown`. A running turn has no footer; it appears only
@@ -275,7 +276,7 @@ member's detail stays indented with `raw` on its row: `$ command` rows, then the
 behind `↑ N earlier lines · enter show all` (a press, Enter or `o` restores them), while a diff or the raw view keeps a head and
 a tail, 100 lines each or 30 and 20 at high detail. Code instead shows its cell source and marks its output hidden; raw reveals the result. Thoughts show `◇ Thought · preview`, with the body behind a rail, and no time;
 the one-line preview strips raw Markdown emphasis. A thought still arriving stays open and keeps its last 10 lines; a thought with no tool beside it is a single row, never a group, and shows the diamond where a group would show its chevron.
-Clipping is announced and the control restores the whole output. In the context card, the system prompt and instruction file open as rendered Markdown; Tools, Skills and MCP open a list of entries with their descriptions, and opening an entry shows a tool's schema, a skill's full text or a server's facts. The user message, assistant reply and activity chevrons share a left text edge; child sessions use the same inset. A child session is one row, `Scout <prompt>` with `Background`, then its model and time, and a failure or a wait below; pressing it opens the child. A notice is one row, `context · … · show details`, whose text opens in a dialog. A finished background subagent is instead `⣿ Agent · title`, with `failed` or `interrupted` in the error colour; pressing it opens a modal with the agent, title, model, duration and the exact notice text the model received, plus an **Open session** button for the child.
+Clipping is announced and the control restores the whole output. In the context card, the system prompt and instruction file open as rendered Markdown; Tools, Skills and MCP open a list of entries with their descriptions, and opening an entry shows a tool's schema, a skill's full text or a server's facts. The user message, assistant reply and activity chevrons share a left text edge; child sessions use the same inset. A child session is one row, `Scout <prompt>` with `Background` for background launches, then its model and time, and a failure or a wait below; pressing it opens the child. Named subagents launch in the background by default in new sessions, and their cards keep spinning after the launch acknowledgement while the child works. A notice is one row, `context · … · show details`, whose text opens in a dialog. A finished background subagent is instead `⣿ Agent · title`, with `failed` or `interrupted` in the error colour; pressing it opens a modal with the agent, title, model, duration and the exact notice text the model received, plus an **Open session** button for the child.
 
 The app sets a 16 px default with 24 px leading; the shared kit's title, body and
 code roles use that size, and hierarchy comes from weight and colour rather than
@@ -307,6 +308,7 @@ opens with the worker card instead of the starting context: `context incomplete`
 rows as the worker reports them (shared `interface/scenarios/zmx-*.json`). The `Needs attention` detail wraps
 under its title, so a long error is never clipped to one line. Claude Code's
 own subagents show read-only inside the calling tool's card. As in the TUI.
+Claude Code PTY workers are retired; their existing histories remain readable, but cannot be continued.
 New Antigravity children use Auto by default and decline any remaining permission requests without a card. Use the
 Ask permission policy for a new child to review requests.
 
@@ -479,7 +481,9 @@ skill open. Entries not available at session start are dimmed and say
 “new session”. Before a session exists, NSH loads the project skills and enabled
 MCP servers into the draft and sends its `disabled_tools` with session creation.
 `/learn` previews a source, installs an unambiguous requested skill directly,
-and otherwise offers a keyboard-operable checklist with overwrite counts. MCP
+and otherwise offers a keyboard-operable checklist with overwrite counts. The
+session `/learn` ran from gets one `context · Nexus notice: skills added` row and
+can load the new skills at once; other sessions see them in their next session. MCP
 Settings edits the global full-definitions mode and listed-tools limit through
 Core config. Turn footers
 include catalog-priced cost when prices are available. The right sidebar takes
@@ -531,11 +535,12 @@ The saved option stays filled while editing. MCP is a page too (`src/ui/mcp-sett
 Add a header (`Name: value`, masked), Switch off/on, Restart and Remove (confirmed); it is desktop and web only. Providers and Agents are
 rendered in the right pane: each provider row opens a detail modal with one
 button per sign-in method (browser or device), a clickable link, a copyable
-code, key entry, connect/disconnect and catalog refresh; the default agent and effort
-with a line per subagent that opens its model and fallback lists (Esc returns
+code, key entry, connect/disconnect and catalog refresh; the default agent and effort,
+a warning while `orchestrate`'s delegates have no model (`src/delegates.ts`; the agent picker's hint says the same),
+and a line per subagent that opens its model and fallback lists (Esc returns
 from that detail); model rows offer an effort picker and stepper writing `agents.efforts`. The picker offers catalog-listed
 levels and the effective agent or model default; a model without listed levels has no control unless an override can be cleared. Tools keeps one permission choice, labelled with the tools it
-governs, and one clickable tool grid (including `firecrawl`, the local Firecrawl; a call shows as `Firecrawl <action> <url>`, as in the TUI). Desktop session rows place the status mark before the title with a gap. Hovering a row shows an archive box at the upper right and an actions menu below it; archived sessions show only the menu. Session rows show the project in Global scope and the checkout branch (or linked worktree name) in Project scope, instead of the agent; an unknown branch is left blank. Worktree data is loaded for branch/location display (and read again when the
+governs, and one clickable tool grid (including `firecrawl`, the local Firecrawl; a call shows as `Firecrawl <action> <url>`, as in the TUI). Desktop session rows place the status mark before the title with a gap. Hovering a row shows an archive box at the upper right and an actions menu below it; archived sessions show only the menu. Session rows show the checkout branch (or linked worktree name) under the title in either project or all-projects scope; an unknown main-checkout branch is left blank. Worktree data is loaded for branch/location display (and read again when the
 session view's `directory` differs from the one it was read for, as after a move), while directory
 and worktree actions remain disabled with a reason. Kernel state is the remaining
 session-info item not reported by Core.
@@ -557,7 +562,7 @@ opens a find bar (plain text, a case toggle, previous/next and the match count) 
 Esc closes the bar; it never closes the file tab. Assistant prose links open HTTP(S) targets in
 the browser and workspace file targets in a file tab. Line fragments and `:line` suffixes do
 not navigate to that line. On phones, file tabs remain unavailable. Links in Markdown previews,
-new-session prose and context details open in the browser.
+new-session prose and context details open in the browser. A file row's context menu and the palette offer Open with system app (the OS default application on Core's machine); opening a file Core refuses as non-text (415 `not_text`) closes its tab and does the same.
 
 The left Git tab (plan 40) shows the active worktree only (the open session's, else the main checkout): a
 `folder · branch` line, then `N files changed · +A −D` and `S staged · U unstaged · T untracked`, then the changes
@@ -654,7 +659,7 @@ e2e/down.sh /tmp/nsh-e2e
 | `src/core/api.ts` | Wire types (including the `/turn` page: `TurnSummary`, `RequestSummary`, `AttemptSummary`, `ToolSummary`, `UsageLedger`) and `/api/info` compatibility (accepts `"1.0"` or `{major, minor}`; the client is written against 1.2). |
 | `src/core/reduce.ts` | Pure client model: snapshot, events, dedup by durable id, history merge (messages and summaries), running-turn scratch and `turn.summary`, cached views of recent sessions. |
 | `src/core/turns.ts` | Pure turn views: requests and usage per turn (summaries plus the running scratch), the newest known usage, ledger totals, tool timings, the floor position. |
-| `src/core/sync.ts` | Connection supervisor: handshake, snapshot, SSE resume, backoff, restart detection, history and `/turn` loading, ledger refresh, and each connection's `server.connected` stream id. A stream that ends without an error reopens quietly (the view stays live); the selected history is reloaded only for a genuinely new stream, a restart or a resync. |
+| `src/core/sync.ts` | Connection supervisor: handshake, snapshot, SSE resume, backoff, restart detection, history and `/turn` loading, ledger refresh, and each connection's `server.connected` stream id. A stream that ends without an error reopens quietly (the view stays live); the selected history is reloaded only for a genuinely new stream, a restart or a resync. Completion notifications check the session tree only on events that can change its busy state. |
 | `src/core/view.ts` | Client view reporting: the current project, session and panel ids (`files` or `file`; NSH has no Git diff panel), keyed by the event stream that issued them, re-sent after every reconnect and retried on a capped backoff. |
 | `src/store.ts` | Reactive view state: connection, model revision, drafts, overlays, alerts, prefs, the Files tree's directory listings and expanded set, and the view sent to Core. |
 | `src/file-tree.ts` | Pure flattening of the Files tree (depth-first through expanded folders, `.git` skipped), shared with tests. |
@@ -985,10 +990,15 @@ estimate.
   a draft-versus-disk diff are available.
 - **Provider usage (K11).** `/usage` (palette: Show provider usage) shows every connected provider from
   `GET /api/usage`, in a table of used gauge, percent left, reserve (for periods of at least seven days)
-  and expiry. Window detail, Codex limit-reached and xAI per-product credit notes are hidden, as are xAI prepaid credits
+  and expiry. Window detail, every Codex note, Claude's `Weekly (Breakdown)` row (and any `other` window without usage) and xAI per-product credit notes are hidden, as are xAI prepaid credits
   and Copilot chat, completions and AI-credit details. Core stores the latest snapshot and
   refreshes it every 10 minutes by default; Settings → Context changes the interval, and `r` refreshes it on demand.
   Scroll the table for further providers; Esc closes the modal without waiting.
+  A provider with `reset_credits.available > 0` gets a `Limit resets   N available · expires 3d 4h` row (soonest expiry,
+  `+N` for further distinct ones); that row and the provider name link (`↗`) to its `dashboard_url`, where the credit is
+  redeemed (nothing is clickable when the URL is empty). The project rail has a **Provider usage** button (`%`) directly above
+  Add project: hovering it previews one line per provider (`Claude  5h 100% · wk 77%`, `· N resets`, errors dimmed) from
+  the cached snapshot (read once on first hover, never refreshed by it); clicking opens the modal. The TUI does the same.
 - **Tool images (K8).** A tool row whose result has `media` stays folded and notes the image count; opening it shows the images
   (`/api/artifact/{id}`, same origin) under the output.
 

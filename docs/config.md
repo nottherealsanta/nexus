@@ -43,6 +43,10 @@ After retries, a failed request can switch to the next fallback only before any
 response stream event; partial responses are never replayed automatically. The
 switch and a notice in the model's context are visible, and the new model remains
 the child's model. Both clients edit both lists on the Settings → Agents page.
+While an agent with the `session` tool (`orchestrate`) has delegates (scout, quick, build) with no pool and no
+`model` in their file, that page and the agent picker warn that they would run on the orchestrator's model, and
+`nexus doctor` warns too. `nexus doctor` also reports pool or fallback keys that name no agent (such as `plan`, removed
+on 2026-11-30); Core ignores them.
 
 ## Settings layout
 
@@ -186,17 +190,15 @@ There is no `stage` setting. The Manager's prompt and tool catalog are code and 
 
 ## `[workers]` settings
 
-External workers ([external-workers.md](external-workers.md)): child sessions on the real Claude Code (PTY) or
-Antigravity (ACP) CLI. User config only; a project file cannot set these. Both are off by default, and while off no CLI
-is probed.
+External workers ([external-workers.md](external-workers.md)) run child sessions on the Antigravity ACP CLI.
+User config only; a project file cannot set this. It is off by default and is not probed while off.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `claude_backend` | `"sdk"` | `sdk`: `claude/…` is the Agent SDK provider. `cli`: `claude/…` *child* sessions run the `claude` CLI as `claude-code/…`, and `claude-code` models are listed for subagent pools. Roots keep the SDK |
 | `antigravity` | `false` | list `agy/…` models for subagent pools and run them on the `agy` CLI |
 
-The old `[zmx]` table and `claude_backend = "zmx"` remain valid aliases for existing files and older clients; a write
-to either spelling lands in `[workers]`, and the canonical value wins when both tables exist. The vendors' terms for
+The old `[zmx]` table remains an alias. Legacy `claude_backend` values are accepted from existing files but ignored;
+new writes selecting the PTY are rejected. Claude models use the direct Messages provider. Google's terms for
 this use are not verified; Settings › External workers says so.
 
 ## `[web]`
@@ -212,12 +214,17 @@ Core never starts it on its own.
 
 `use_my_chrome` (default `false`; Settings > Browser > Use my Chrome profile) picks the
 browser the `browser_exec` and `browser_screenshot` tools drive. Off: browser-use's own
-Chromium on a temporary profile, never your Chrome. On: your own Chrome, with its tabs
-and sign-ins, once Chrome's remote debugging is on. Core reads it at every browser call,
-and a change replaces a session's running browser at its next call
-([tools.md](tools.md#browser-tools)). Settings > Browser also shows whether the browser
-tools can run on this machine (`GET /api/browser`); with the setting on, Google Chrome
-must be installed, and Chrome's remote debugging switch, which Nexus cannot read, must
+Chromium on a temporary profile, never your Chrome. On: your already open Chrome, with its
+tabs and sign-ins (for example a LinkedIn login), once Chrome's remote debugging is on.
+`show_window` (default `false`; Settings > Browser > Show browser window): off, Nexus's own
+Chromium (also the fallback when your Chrome cannot be attached) runs headless; on, it opens
+a window. All sessions share one browser process, so only one browser is ever launched. Core
+reads both at every browser call, and a change replaces the running browser at its next call.
+A session's tabs close when it ends or idles for 10 minutes, and the process quits after 10
+minutes of no browser use ([tools.md](tools.md#browser-tools)). Nexus never downloads a
+browser: install Google Chrome or Chromium from your OS. Settings > Browser also shows whether
+the browser tools can run on this machine (`GET /api/browser`); with `use_my_chrome` on, Google
+Chrome must be installed, and Chrome's remote debugging switch, which Nexus cannot read, must
 be on.
 
 ## `[voice]` and `[speech]`

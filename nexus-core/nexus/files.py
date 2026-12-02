@@ -10,6 +10,7 @@ import mimetypes
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -17,6 +18,10 @@ from pathlib import Path
 from nexus import worktrees
 
 MAX_FILE_BYTES = 1024 * 1024
+
+
+class NotText(ValueError):
+    """A file the built-in editor cannot show: binary, not UTF-8, or over the size limit."""
 MAX_FILE_SEARCH_QUERY = 256
 MAX_FILE_SEARCH_LIMIT = 100
 MAX_FILE_SEARCH_ENTRIES = 50_000
@@ -118,6 +123,27 @@ async def list_directory(root: Path, name: str) -> dict:
         os.close(fd)
 
 
+def open_with_system(root: Path, name: str) -> str:
+    """Hand a workspace file to the operating system's default application; returns its absolute path."""
+    fd = _open(root, name, directory=False)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("path is not a regular file")
+    finally:
+        os.close(fd)
+    target = str(Path(os.path.realpath(root)) / name)
+    try:
+        if sys.platform == "win32":
+            os.startfile(target)  # type: ignore[attr-defined]
+        else:
+            command = "open" if sys.platform == "darwin" else "xdg-open"
+            subprocess.Popen([command, target], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        raise ValueError(f"cannot open with the system: {exc}") from exc
+    return target
+
+
 def read_file(root: Path, name: str) -> dict:
     fd = _open(root, name, directory=False)
     try:
@@ -126,13 +152,13 @@ def read_file(root: Path, name: str) -> dict:
         with os.fdopen(fd, "rb", closefd=False) as handle:
             data = handle.read(MAX_FILE_BYTES + 1)
         if len(data) > MAX_FILE_BYTES:
-            raise ValueError(f"file exceeds {MAX_FILE_BYTES} bytes")
+            raise NotText(f"file exceeds {MAX_FILE_BYTES} bytes")
         if b"\0" in data:
-            raise ValueError("file is binary")
+            raise NotText("file is binary")
         try:
             content = data.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise ValueError("file is not UTF-8 text") from exc
+            raise NotText("file is not UTF-8 text") from exc
         return {"path": name, "content": content, "revision": "sha256:" + hashlib.sha256(data).hexdigest(), "language": mimetypes.guess_type(name)[0]}
     except OSError as exc:
         raise ValueError(str(exc)) from exc
@@ -159,7 +185,7 @@ def write_file(root: Path, name: str, content: str, expected_revision: str) -> d
         raise ValueError("path must name a file")
     data = content.encode("utf-8")
     if len(data) > MAX_FILE_BYTES:
-        raise ValueError(f"file exceeds {MAX_FILE_BYTES} bytes")
+        raise NotText(f"file exceeds {MAX_FILE_BYTES} bytes")
     if b"\0" in data:
         raise ValueError("content must be text")
     if Path(name).is_absolute() or any(part in ("..", ".") for part in parts):

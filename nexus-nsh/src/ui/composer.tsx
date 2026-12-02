@@ -1,10 +1,10 @@
 import { Image, Scroll, Text, View, computed, effect, keyboardFrame, keymap, safeArea, signal, untracked, windowSize } from "nsh";
-import { Button, Input } from "nsh/base";
+import { Button, Input, Tooltip } from "nsh/base";
 import { sendChoice } from "./mobile/state";
 import { Btn, Icon, IconButton, FOCUS, UI_FONT, Shimmer, Status, StatusRail, T, TS, pathTail, shortPath } from "./kit";
 import { dockHeight } from "../core/manager";
 import { PRINTABLE_KEYS, printableOf } from "../manager";
-import { COMPACTING_LOCK, availability, bindOpenKeys, blurComposer, byId, commands, draftKey, focusComposer, focusWaiting, questionLineFocus, pasteClipboard, keyLabel, otherWaits, questionLocked, restorePendingParts, resumeArchived, run, runSlashCommand, sendPrompt, term, toKeystroke, waitItems } from "../commands";
+import { COMPACTING_LOCK, availability, dictateQuick, bindOpenKeys, blurComposer, byId, commands, draftKey, focusComposer, focusWaiting, questionLineFocus, pasteClipboard, keyLabel, otherWaits, questionLocked, restorePendingParts, resumeArchived, run, runSlashCommand, sendPrompt, term, toKeystroke, waitItems } from "../commands";
 import type { Cmd } from "../commands";
 import { compactApproval } from "../mobile";
 import {
@@ -29,6 +29,7 @@ import { imageDrafts, readImage } from "../images";
 import { isBigPaste, makePaste, normalisePaste, pasteDrafts, pasteLabel, prunePastes } from "../pastes";
 import { cancelDictation, stopDictation } from "../dictation";
 import { formatBytes } from "../dictation-logic";
+import { createSpaceHold } from "../space-hold";
 import { dictationLevel, dictationPhase, dictationPreview, voiceDownloadProgress } from "../voice-state";
 import { PhoneApprovalChoices } from "./mobile/approval";
 import { fileCandidates, fileMenu } from "../file-completion";
@@ -199,6 +200,12 @@ function EditableComposer() {
   const hasText = computed(() => text().trim().length > 0);
   const canSend = () => dictationPhase() === "idle" && !reason() && !pasting() && (hasText() || images().length > 0);
   const canDictate = () => live() && !ses()?.archived && !questionPending();
+  // Holding Ctrl+Space dictates until it is released; the words stay editable.
+  const spaceHold = createSpaceHold({
+    eligible: () => canDictate() && !qMode() && !phone && dictationPhase() === "idle",
+    start: dictateQuick,
+    stop: () => { if (dictationPhase() === "recording") void stopDictation(); else cancelDictation(); },
+  });
   const send = async (mode: "send" | "steer" | "queue" | "interrupt" = busy() ? "steer" : "send", resumed = false) => {
     const t = text().trim();
     // The question lock wins over a slash still in the draft; offline navigation stays available otherwise.
@@ -281,6 +288,29 @@ function EditableComposer() {
     const prefix = !id || contextBudget()[id]?.exact === false ? "~" : "";
     if (u.pct === null) return prefix + compact(u.input);
     return `${prefix}${compact(u.input)} · ${u.pct >= 10 ? Math.round(u.pct) : u.pct.toFixed(1)}%`;
+  };
+  /** What the hover explains: occupancy, then the session's token totals and models.dev cost (the TUI's lines). */
+  const usageLines = (): string[] => {
+    const u = usage();
+    if (!u) return [];
+    const id = ses()?.id;
+    const budget = id ? contextBudget()[id] : null;
+    const window = budget?.window && budget.window > 0 ? budget.window : null;
+    const entry = modelCatalog().find((item) => item.ref === modelRef());
+    const tiers = [...new Set(((entry as any)?.tiers ?? []) as number[])].filter((t) => t > 0 && t !== window).sort((a, b) => a - b);
+    const pct = (n: number) => `${(100 * u.input / n).toFixed(1)}%`;
+    const lines = [window ? `Context: ${u.input.toLocaleString()} of ${window.toLocaleString()} tokens` : `Context: ${u.input.toLocaleString()} tokens (window unknown)`];
+    const detail = [...tiers.map((t) => `${pct(t)} at ${compact(t)}`), ...(window ? [`${pct(window)} of window`] : [])];
+    if (detail.length) lines.push(detail.join(" · "));
+    lines.push(!budget ? "Estimated from the latest request's input tokens." : budget.exact ? "Provider usage." : "Estimated context.");
+    const t = budget?.totals;
+    if (t && t.requests > 0) {
+      lines.push(`Session: ${compact(t.input)} in (${compact(t.cached)} cached) · ${compact(t.output)} out · ${compact(t.input + t.output)} total tokens`);
+      lines.push(t.cost
+        ? `Cost: ${money(t.cost.total)} (input ${money(t.cost.input)} · cached ${money(t.cost.cached)} · output ${money(t.cost.output)})`
+        : "Cost: unknown (no models.dev price for a model used)");
+    }
+    return lines;
   };
   const meterPct = () => Math.min(100, usage()?.pct ?? 0);
 
@@ -629,10 +659,12 @@ function EditableComposer() {
               }
               void send();
             }}
+            onKeyDown={(e) => spaceHold.down({ key: e.key, repeat: e.repeat, modifiers: { shift: e.modifiers.shift, ctrl: e.modifiers.control, alt: e.modifiers.alt, meta: e.modifiers.platform } })}
+            onKeyUp={(e) => spaceHold.up(e)}
             onChange={({ value: t }) => {
               if (qMode()) { const q = dq(), qq = qItem(); if (q && qq) answers.update((all) => ({ ...all, [`${q.id}:${qq.id}`]: { selected: all[`${q.id}:${qq.id}`]?.selected ?? [], text: t } })); return; }
               if (questionPending()) return; selected.set(0); draft.update((d) => ({ ...d, [key()]: t })); prunePastes(key(), t); }}
-            onFocus={() => { focused.set(true); composerFocused.set(true); flowStage.set(null); flowProject.set(null); if (qMode()) { questionFieldFocused.set(true); questionLine.set(!!qItem()?.options.length); } }} onBlur={() => { focused.set(false); composerFocused.set(false); questionFieldFocused.set(false); questionLine.set(false); }}
+            onFocus={() => { focused.set(true); composerFocused.set(true); flowStage.set(null); flowProject.set(null); if (qMode()) { questionFieldFocused.set(true); questionLine.set(!!qItem()?.options.length); } }} onBlur={() => { spaceHold.blur(); focused.set(false); composerFocused.set(false); questionFieldFocused.set(false); questionLine.set(false); }}
             onSelectionChange={({ start, end }) => caret.set({ start, end })}
             onKeyPress={(e: { key: string }) => {
               if (String(e.key).toLowerCase() !== "escape") return;
@@ -648,7 +680,7 @@ function EditableComposer() {
           <View class={qMode() ? "h-1" : phone ? "h-0.5" : "h-2.5"} />
           <View class={`flex-row items-center gap-1 min-w-0 ${phone ? "min-h-10" : "min-h-[30px]"}`} testID={phone ? "phone-composer-meta" : undefined}>
             {selectors()}
-            <If when={!!usageLabel() && !phone}><View class="shrink-0 flex-row items-center gap-1" testID="composer-meter"><Text style={{ numberOfLines: 1, fontSize: 15, lineHeight: 22 }} class={T.meta} testID="composer-usage">{usageLabel()}</Text></View></If>
+            <If when={!!usageLabel() && !phone}><View tooltip={<Tooltip delay={200}><View class="rounded-(--radius) bg-popover px-2 py-1" testID="composer-usage-tip">{usageLines().map((line, i) => <Text class={`${TS.base} ${i === 0 ? "text-popover-foreground" : "text-muted-foreground"}`}>{line}</Text>)}</View></Tooltip>} class="shrink-0 flex-row items-center gap-1" testID="composer-meter"><Text style={{ numberOfLines: 1, fontSize: 15, lineHeight: 22 }} class={T.meta} testID="composer-usage">{usageLabel()}</Text></View></If>
             <If when={!qMode() || phone}>{actions()}</If>
           </View>
           </View>
@@ -718,6 +750,8 @@ function DictationStatus() {
   );
 }
 
+/** A dollar amount: cents normally, more digits for the sub-cent costs of small sessions. */
+function money(usd: number): string { return usd >= 0.01 || usd === 0 ? `$${usd.toFixed(2)}` : `$${usd.toFixed(4)}`; }
 /** Compact counts for the context meter and working row. */
 function compact(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;

@@ -23,7 +23,8 @@ import type { RecorderCoreInput, RecorderPage, RecorderRecentRecording, Recorder
 import type { RecorderSnapshot } from "./recorder";
 
 export type CentreView = "session" | "new_session" | "settings" | "editor";
-export type Toast = { id: number; level: "success" | "info" | "warning" | "error"; text: string; at: number };
+/** `session`: the session the alert came from; its detail offers to go there (the TUI's `Notice.session`). */
+export type Toast = { id: number; level: "success" | "info" | "warning" | "error"; text: string; at: number; session?: string };
 
 export const model = new Model();
 /** A tool, skill or server in the context modal: its description, and its full definition once opened. */
@@ -116,6 +117,8 @@ export type LearnChecklist = {
   source: string;
   scope: "project" | "global";
   project: string;
+  /** The session `/learn` ran in, if any: Core notices only that session. */
+  session?: string;
   requested: string[];
   problems: any[];
   found: { name: string; description?: string; installed?: boolean; warnings?: string[] }[];
@@ -149,7 +152,9 @@ export async function loadPromptHistory(project: string) {
   const entries = data.prompts.map((p) => p.image_count ? `${p.text}${p.text ? "\n" : ""}[${p.image_count} image${p.image_count === 1 ? "" : "s"}]` : p.text).filter(Boolean);
   promptHistory.set({ project, entries });
 }
-export const contextBudget = signal<Record<string, { used: number; window: number | null; exact: boolean }>>({});
+/** Whole-session tokens and their models.dev cost (USD; `cost` is null when a model's price is unknown). */
+export interface SessionTotals { input: number; cached: number; output: number; reasoning: number; requests: number; cost: { input: number; cached: number; output: number; total: number } | null }
+export const contextBudget = signal<Record<string, { used: number; window: number | null; exact: boolean; totals?: SessionTotals }>>({});
 // Core builds the whole request body for a context read: one runs per session at a time, and
 // requests made meanwhile coalesce into one more read, so replies also land in order.
 const contextReads = new Map<string, boolean>(); // session -> another read is wanted
@@ -255,6 +260,16 @@ export const currentProject = signal<string | null>(null);
 export const openedTabs = signal<string[]>([]);
 export const scopeAll = signal(false);
 export const archivedFilter = signal(false);
+/** Finished automation runs in the session list (off by default; running or waiting runs always show). */
+export const automationFilter = signal(false);
+/** Whether the session list shows this session as far as automations go (the TUI's `automation_run_listed`). */
+export function automationRunListed(s: Session): boolean {
+  if (s.launched_by !== "automation" || automationFilter() || model.isBusy(s.id)) return true;
+  const tree = model.tree(s.id);
+  for (const a of model.approvals.values()) if (tree.includes(a.session_id)) return true;
+  for (const q of model.questions.values()) if (tree.includes(q.session_id)) return true;
+  return false;
+}
 export const drawer = signal<"left" | "right" | "notifications" | null>(null);
 export const paletteOpen = signal(false);
 /** The session switcher (ctrl/cmd+k): every root session, or the current project's when `scopeAll` is off. */
@@ -330,6 +345,8 @@ export const recorderHooks: {
   connected?: () => void;
   closed?: () => void;
 } = {};
+/** The Automations list installs this; sync delivers `automation.*` events through it (src/automations.ts). */
+export const automationHooks: { event?: (event: { type: string; data?: any }) => void } = {};
 export const renaming = signal(false);
 export const addProjectOpen = signal(false);
 /** Choices made before a session exists; consumed by its creation request. */
@@ -712,8 +729,10 @@ const timed = new Set<number>();
 /** The alert whose full text is open in the detail modal (D15). */
 export const alertDetail = signal<Toast | null>(null);
 /** One row of `GET /api/usage` (K11): a connected provider with its plan and limit windows, notes, or why it could not be read. */
-export interface UsageProvider { id: string; label?: string; plan?: string; error?: string; notes?: string[]; windows?: { label?: string; used_percent?: number | null; resets_at?: number | null; period_seconds?: number | null; kind?: string; detail?: string }[] }
+export interface UsageProvider { id: string; label?: string; plan?: string; error?: string | null; notes?: string[]; dashboard_url?: string; reset_credits?: { available: number; expires_at?: number[] } | null; windows?: { label?: string; used_percent?: number | null; resets_at?: number | null; period_seconds?: number | null; kind?: string; detail?: string }[] }
 /** The open provider-usage dialog (`app.usage`); `null` when closed. */
+/** The last `GET /api/usage` snapshot, kept for the rail's Usage preview (read on first hover, never refreshed by it). */
+export const usageSnapshot = signal<{ providers: UsageProvider[]; fetched?: number | null } | null>(null);
 export const usageDialog = signal<{ providers: UsageProvider[]; loading: boolean; missing?: boolean; fetched?: number | null } | null>(null);
 /**
  * The toast's `text` is the whole message and stays on the record (notifications, detail modal). The
@@ -734,8 +753,8 @@ function startTimers() {
     setTimeout(() => dismissToast(t.id), t.level === "error" ? 8000 : 4000);
   }
 }
-export function toast(level: Toast["level"], text: string) {
-  const t: Toast = { id: toastId++, level, text, at: Date.now() };
+export function toast(level: Toast["level"], text: string, session?: string) {
+  const t: Toast = { id: toastId++, level, text, at: Date.now(), ...(session ? { session } : {}) };
   toasts.update((l) => [...l, t].slice(-TOAST_QUEUE));
   notifications.update((l) => [t, ...l].slice(0, 100));
   unread.update((n) => n + 1);
@@ -831,6 +850,7 @@ const host: SyncHost = {
     if (e.type === "voice.progress") receiveVoiceProgress(e.data);
     else if (e.type.startsWith("manager.")) managerHooks.event?.(e);
     else if (e.type.startsWith("recorder.")) recorderHooks.event?.(e);
+    else if (e.type.startsWith("automation.")) automationHooks.event?.(e);
     else handleGlobalEvent(e);
   },
   streamConnected(streamId) { recorderStreamId.set(streamId); viewReporter.connected(streamId); managerHooks.connected?.(streamId); recorderHooks.connected?.(); },
@@ -975,7 +995,15 @@ function handleGlobalEvent(e: import("./core/api").CoreEvent) {
     const d = e.data as { project_id?: string; workspace?: string; status?: string };
     if (d.project_id === currentProject() && d.workspace === model.projects.get(d.project_id!)?.path) fileWatchStatus.set(d.status ?? "");
   }
-  if (e.type === "git.changed" && leftTab() === "git") void loadGitPage();
+  if (e.type === "git.changed") {
+    const project = (e.data as { project_id?: string }).project_id;
+    if (project) {
+      loadProjectWorktrees(project, true);
+      const session = viewed();
+      if (session?.project_id === project) loadSessionWorktrees(session.id, true);
+    }
+    if (leftTab() === "git") void loadGitPage();
+  }
   if (e.type === "files.changed") {
     const d = e.data as { project_id?: string; workspace?: string; path?: string; paths?: string[]; revision?: string; polling?: boolean; all?: boolean; omitted?: number };
     if (d.project_id === currentProject() && (!d.workspace || d.workspace === model.projects.get(d.project_id!)?.path)
@@ -1005,7 +1033,7 @@ export const fileTree = signal<{ project: string | null; dirs: Record<string, Fi
 /** Expanded directories of the Files tree, by project-relative path. Kept while the tab is open. */
 export const filesExpanded = signal<ReadonlySet<string>>(new Set());
 /** One project file's buffer. `draft` is set while editing (K10): the text in the editor, against `revision` as read. */
-export type OpenFile = { path: string; content?: string; revision?: string; error?: string; draft?: string; saving?: boolean; stale?: boolean; project?: string; session?: string };
+export type OpenFile = { path: string; content?: string; revision?: string; error?: string; unsupported?: boolean; draft?: string; saving?: boolean; stale?: boolean; project?: string; session?: string };
 /** One buffer per file, shared by every tab that shows it (plan 45). Keyed by the file tab's id. */
 export const fileBuffers = signal<Record<string, OpenFile>>({});
 /** A file tab's id: the project and the project-relative path. */
@@ -1126,8 +1154,20 @@ export async function showFile(path: string, projectId = currentProject()): Prom
   try {
     const data = await request<{ content: string; revision?: string }>("GET", `/api/project/${project}/file`, { query: { path, session } });
     if (fileOpenRequests.get(id) === seq && fileBuffers()[id]) putBuffer(id, { path, project, session, content: data.content, revision: data.revision, draft: data.content });
-  } catch (e) { if (fileOpenRequests.get(id) === seq && fileBuffers()[id]) putBuffer(id, { path, project, session, error: String(e) }); }
+  } catch (e) { if (fileOpenRequests.get(id) === seq && fileBuffers()[id]) putBuffer(id, { path, project, session, error: String(e), unsupported: e instanceof ApiError && e.code === "not_text" }); }
   return id;
+}
+/** Hand a workspace file to the operating system's default application (on the machine Core runs on). */
+export async function openFileWithSystem(path: string, projectId = currentProject()): Promise<boolean> {
+  if (!projectId) return false;
+  try {
+    await request("POST", `/api/project/${projectId}/file/open`, { query: { path } });
+    toast("info", `Opened ${path.split("/").pop() || path} with the system app`);
+    return true;
+  } catch (e) {
+    toast("error", `Could not open with the system app: ${e instanceof ApiError ? e.message : String(e)}`);
+    return false;
+  }
 }
 let fileRefreshPending = false, fileRefreshAgain = false;
 /** A disk invalidation refreshes clean text; it never replaces an unsaved draft. Every open buffer is checked. */

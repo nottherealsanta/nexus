@@ -80,6 +80,7 @@ def test_native_history_images_tools_and_signed_reasoning():
     assert body["system"][1]["text"] == "exact system"
     assert body["tools"][0]["name"] == "read"
     assert body["messages"][1]["content"][0] == thinking
+    assert AnthropicProvider(None).body(req)["messages"][1]["content"][0] == thinking
     assert body["messages"][1]["content"][1]["input"] == {"path": "a"}
     result = body["messages"][2]["content"][0]
     assert result["is_error"] and result["content"][1]["type"] == "image"
@@ -182,11 +183,11 @@ async def test_oversized_http_error_body_is_not_retained(profile):
 
 
 def test_routing_catalog_and_effort():
-    assert isinstance(make("claude-direct", ClaudeDirectAuth()), AnthropicProvider)
+    assert isinstance(make("claude", ClaudeDirectAuth()), AnthropicProvider)
     catalog = {"anthropic": {"models": {"claude-haiku-4-5": {"tool_call": True, "reasoning": True,
                 "reasoning_options": [{"type": "effort", "values": ["high"]}]}}}}
-    [model] = models_for(catalog, "claude-direct")
-    assert model.ref == "claude-direct/claude-haiku-4-5" and model.name == "claude-haiku-4-5"
+    [model] = models_for(catalog, "claude")
+    assert model.ref == "claude/claude-haiku-4-5" and model.name == "claude-haiku-4-5"
     assert model.reasoning and model.efforts == ("minimal", "low", "medium", "high", "xhigh", "max")
     with pytest.raises(ProviderError, match="unsupported effort"):
         build_body(Request("haiku", "", (), reasoning_effort="high"), origin="claude-direct")

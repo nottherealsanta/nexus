@@ -50,7 +50,7 @@ async def test_the_two_tools_are_offered_directly_and_start_the_process_lazily(e
         [ToolCall("c2", "browser_exec", json.dumps({"code": "print(x)"}))],
         [ToolCall("c3", "browser_screenshot", "{}")],
         [Text("done")]])
-    assert "42 --mcp" in results[0]  # its own Chromium by default, never the user's Chrome
+    assert "42 --mcp" in results[0]  # its own Chromium by default
     assert "<untrusted-mcp-data>" in results[0] and "came from the browser tools" in results[0]
     assert "browser restarted" not in results[0]  # the first start is not a restart
     assert "41" in results[1]  # the namespace persists between calls
@@ -84,7 +84,20 @@ async def test_the_setting_picks_the_users_chrome_and_a_change_restarts_the_proc
     assert patched.status_code == 200, patched.text
     results = await _run(rt, client, provider, sid, [
         [ToolCall("c2", "browser_exec", json.dumps({"code": "print(FLAG)"}))], [Text("ok")]])
-    assert "--cli-mcp" in results[-1] and "[Nexus notice: browser restarted]" in results[-1]
+    assert "--cli-mcp" in results[-1]
+    assert "[Nexus notice: browser restarted]" in results[-1]
+    await rt.shutdown()
+
+
+async def test_every_session_shares_one_browser_process(env):
+    rt, client, provider, workspace, _ = env
+    a = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    b = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    for sid, code in ((a, "shared = 1\nprint('a')"), (b, "print(shared)")):
+        out = await _run(rt, client, provider, sid, [
+            [ToolCall("c", "browser_exec", json.dumps({"code": code}))], [Text("ok")]])
+    assert len(rt.browser.connections) == 1
+    assert "browser restarted" not in out[-1] and "1" in out[-1]
     await rt.shutdown()
 
 
@@ -171,7 +184,7 @@ def test_requirements_name_each_gap_and_its_fix(monkeypatch, tmp_path):
     needed = browser_control.requirements(False)
     assert needed["ok"] is False and needed["mode"] == "own"
     assert any("uvx was not found" in p for p in needed["problems"])
-    assert any("browser-use install" in p and "Google Chrome" in p for p in needed["problems"])
+    assert any("brew install --cask google-chrome" in p for p in needed["problems"])
 
 
 def test_requirements_find_chrome_and_a_playwright_chromium(monkeypatch, tmp_path):
@@ -184,7 +197,7 @@ def test_requirements_find_chrome_and_a_playwright_chromium(monkeypatch, tmp_pat
     chromium.write_text("")
     (tmp_path / "Applications").rename(tmp_path / "gone")
     needed = browser_control.requirements(True)
-    assert needed["ok"] and needed["browser"]["name"] == "Chromium (browser-use install)"
+    assert needed["ok"] and needed["browser"]["name"] == "Chromium (Playwright cache)"
     assert any("Google Chrome is not installed" in p for p in needed["problems"])  # mode chrome needs Chrome itself
 
 
@@ -204,13 +217,14 @@ async def test_a_call_says_what_is_missing_instead_of_a_failed_start(env, monkey
 async def test_api_and_doctor_report_the_requirements(env, monkeypatch):
     rt, client, _, _, _ = env
     from nexus import doctor
+    await _set(client, use_my_chrome=True)
     monkeypatch.setattr(browser_control, "requirements", lambda mine: {
         "ok": True, "mode": "chrome" if mine else "own", "uvx": "/bin/uvx", "problems": [], "note": "n",
-        "browser": {"name": "Google Chrome", "path": "/c"}, "chrome": None, "package": browser_control.PACKAGE})
+        "browser": {"name": "Google Chrome", "path": "/c"}, "chrome": {"name": "Google Chrome", "path": "/c"}, "package": browser_control.PACKAGE})
     body = (await client.get("/api/browser")).json()
-    assert body["ok"] and body["mode"] == "own" and body["browser"]["name"] == "Google Chrome"
+    assert body["ok"] and body["mode"] == "chrome" and body["browser"]["name"] == "Google Chrome"
     row = doctor.check_browser()
-    assert row["status"] == "ok" and "own profile" in row["detail"] and "/bin/uvx" in row["detail"]
+    assert row["status"] == "ok" and "your Chrome profile" in row["detail"] and "/bin/uvx" in row["detail"]
     monkeypatch.setattr(browser_control, "requirements", lambda mine: {"ok": False, "mode": "own", "problems": ["no uvx"]})
     assert doctor.check_browser() == {"name": "browser", "status": "warn", "detail": "no uvx"}
     await rt.shutdown()
@@ -230,8 +244,141 @@ async def test_screenshots_never_exceed_the_image_size_limit(given, sent):
             return "ok"
 
     service = browser_control.BrowserService(lambda *a: None, lambda: False)
-    service.connections["s"] = Conn()
-    service.flags["s"] = browser_control.OWN_FLAG
+    service.connections[browser_control.SHARED] = Conn()
+    service.flags[browser_control.SHARED] = browser_control.OWN_FLAG
+    service.windows[browser_control.SHARED] = False
     await service.call("s", "browser_screenshot", given)
     assert seen[0]["max_dim"] == sent
     assert {k: v for k, v in seen[0].items() if k != "max_dim"} == {k: v for k, v in given.items() if k != "max_dim"}
+
+
+def _exec(code):
+    return json.dumps({"code": code})
+
+
+async def _go(env, sid, code):
+    rt, client, provider, _, _ = env
+    return (await _run(rt, client, provider, sid, [[ToolCall("c", "browser_exec", _exec(code))], [Text("ok")]]))[-1]
+
+
+async def _session(env):
+    return (await env[1].post("/api/session", json={"directory": str(env[3])})).json()["id"]
+
+
+async def _set(client, **values):
+    config = (await client.get("/api/config")).json()
+    patched = await client.patch("/api/config", json={"expected_revision": config["revision"],
+                                                      "set": {f"browser.{k}": v for k, v in values.items()}, "unset": []})
+    assert patched.status_code == 200, patched.text
+
+
+async def test_default_is_own_chromium_headless_and_show_window_is_headed(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    values = (await client.get("/api/config")).json()["values"]["browser"]
+    assert values == {"use_my_chrome": False, "show_window": False}
+    out = await _go(env, sid, "print(FLAG, 'headless=' + HEADLESS)")
+    assert "--mcp headless=1" in out
+    await _set(client, show_window=True)
+    out = await _go(env, sid, "print(FLAG, 'headless=' + HEADLESS)")
+    assert "headless=0" in out and "browser restarted" in out
+    await _set(client, show_window=False)
+    assert "headless=1" in await _go(env, sid, "print('headless=' + HEADLESS)")
+    await rt.shutdown()
+
+
+async def test_the_fallback_chromium_of_cli_mcp_is_headless_too(env):
+    rt, client, _, _, _ = env
+    await _set(client, use_my_chrome=True)
+    assert "--cli-mcp headless=1" in await _go(env, await _session(env), "print(FLAG, 'headless=' + HEADLESS)")
+    await rt.shutdown()
+
+
+async def test_a_session_owns_only_the_tabs_it_opened_and_they_close_when_it_is_deleted(env):
+    rt, client, _, _, _ = env
+    a, b = await _session(env), await _session(env)
+    await _go(env, a, "new_tab('tabA1'); new_tab('tabA2')")
+    await _go(env, b, "new_tab('tabB1')")
+    assert len(rt.browser.owned[a]) == 2 and len(rt.browser.owned[b]) == 1
+    assert (await client.delete(f"/api/session/{a}")).status_code in (200, 204)
+    out = await _go(env, b, "print(TABS)")
+    assert "user-tab" in out and "tabB1" in out and "tabA1" not in out and "tabA2" not in out
+    await rt.shutdown()
+
+
+async def test_idle_session_tabs_close_after_ten_minutes_and_the_process_quits_then_relaunches(env):
+    rt, _, _, _, _ = env
+    service = rt.browser
+    now = [1000.0]
+    service.clock = lambda: now[0]
+    a, b = await _session(env), await _session(env)
+    await _go(env, a, "new_tab('tabA1')")
+    now[0] += 300
+    await _go(env, b, "new_tab('tabB1')")
+    now[0] += 301  # a idle 601 s, b 301 s
+    await service.reap()
+    assert not service.owned.get(a) and service.owned[b]
+    assert "tabA1" not in await _go(env, b, "print(TABS)") and SHARED_IN(service)
+    now[0] += 601
+    await service.reap()
+    assert not SHARED_IN(service) and not service.owned  # no browser use anywhere: the process quit
+    out = await _go(env, a, "print('again')")
+    assert "again" in out and "browser restarted" in out and SHARED_IN(service)
+    await rt.shutdown()
+
+
+def SHARED_IN(service):
+    return browser_control.SHARED in service.connections
+
+
+async def test_concurrent_sessions_get_their_own_tabs(env):
+    import asyncio
+    rt, _, _, _, _ = env
+    sids = [await _session(env) for _ in range(3)]
+    await asyncio.gather(*(rt.browser.call(sid, "browser_exec", {"code": f"new_tab('t{i}'); import time; time.sleep(0.05); new_tab('u{i}')"})
+                           for i, sid in enumerate(sids)))
+    tabs = [rt.browser.owned[sid] for sid in sids]
+    assert all(len(t) == 2 for t in tabs) and len(set().union(*tabs)) == 6
+    await rt.shutdown()
+
+
+async def test_closing_the_service_closes_the_agents_tabs_but_not_the_users(env):
+    rt, _, _, _, _ = env
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('x')")
+    seen = []
+    conn = rt.browser.connections[browser_control.SHARED]
+    original = conn.call
+
+    async def spy(tool, arguments):
+        seen.append(arguments.get("code", ""))
+        return await original(tool, arguments)
+    conn.call = spy
+    await rt.browser.stop()
+    closes = [c for c in seen if "closeTarget" in c]
+    assert len(closes) == 1 and "tab-1-x" in closes[0] and "user-tab" not in closes[0]
+
+
+def test_launcher_defaults_headless_and_blocks_the_playwright_download():
+    text = Path(browser_control.LAUNCHER).read_text()
+    assert "NEXUS_BROWSER_HEADLESS" in text and "_install_chromium" in text
+    assert browser_control.COMMAND[-1] == browser_control.LAUNCHER and "python" in browser_control.COMMAND
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+def test_missing_browser_guidance_never_downloads_or_mentions_playwright(monkeypatch, tmp_path, platform):
+    _bare_machine(monkeypatch, tmp_path)
+    monkeypatch.setattr(browser_control.sys, "platform", platform)
+    problems = " ".join(browser_control.requirements(True)["problems"]).lower()
+    assert "no chrome, chromium or edge was found" in problems
+    assert "browser-use install" not in problems and "playwright" not in problems and "uvx --from" not in problems
+    if platform == "darwin":
+        assert "brew install --cask google-chrome" in problems
+
+
+def test_upstream_install_suggestions_are_scrubbed_from_what_the_model_reads():
+    upstream = ("No Chrome, Chromium or Edge found (tried a). Install one or run `browser-use install` "
+                "(Playwright's Chromium), or pass executable_path=... Install Google Chrome or Chromium on this "
+                "machine (or run `sudo apt-get install -y libatomic1 && browser-use install`).")
+    cleaned = browser_control.scrub(upstream)
+    assert "browser-use install" not in cleaned and "Playwright" not in cleaned and "Chrome or Chromium" in cleaned

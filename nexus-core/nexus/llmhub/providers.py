@@ -4,7 +4,7 @@ quirks as data (PLAN.md step 3).
 | id       | dialect   | endpoint                              | models.dev id  |
 | -------- | --------- | ------------------------------------- | -------------- |
 | codex    | responses | chatgpt.com/backend-api/codex         | openai         |
-| claude   | agent-sdk | Claude Agent SDK (local CLI)          | anthropic      |
+| claude   | messages  | api.anthropic.com/v1                  | anthropic      |
 | grok     | responses | cli-chat-proxy.grok.com/v1            | xai            |
 | copilot  | chat      | api.githubcopilot.com                 | github-copilot |
 | opencode | chat      | opencode.ai/zen/go/v1 (OpenCode Go)   | opencode-go    |
@@ -50,11 +50,7 @@ PROVIDERS: dict[str, ProviderInfo] = {
         verified=True,
     ),
     "claude": ProviderInfo(
-        "claude", "Claude (Agent SDK)", "agent-sdk", "claude-agent-sdk://", "anthropic", None,
-        verified=False,
-    ),
-    "claude-direct": ProviderInfo(
-        "claude-direct", "Claude (Direct · experimental)", "messages", "https://api.anthropic.com/v1", "anthropic", None,
+        "claude", "Claude", "messages", "https://api.anthropic.com/v1", "anthropic", None,
         verified=True,
     ),
     "grok": ProviderInfo(
@@ -138,10 +134,6 @@ def make(provider_id: str, auth: HeaderSource, model: str | None = None) -> Prov
         from .anthropic import AnthropicProvider
 
         return AnthropicProvider(auth)
-    if info.dialect == "agent-sdk":
-        from .claude import ClaudeProvider
-
-        return ClaudeProvider()
     if provider_id == "copilot" and copilot_uses_responses(model):
         return ResponsesProvider(info.id, info.base_url, auth, ResponsesQuirks(initiator_header=True, vision_header=True))
     if isinstance(info.quirks, ResponsesQuirks):

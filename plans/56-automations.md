@@ -161,7 +161,7 @@ before adding them.
 - [x] F. `automation` control tool, forced approval, folder write rule, built-in agents; tests.
 - [x] G. HTTP API, events, session JSON `automation`; `docs/automations.md`, api/agents/tools/daemon/development/config
   docs, docs index. Tests.
-- [ ] H. TUI and NSH: Automations list, detail and history, session-list toggle, `via Automation` label, approval card
+- [x] H. TUI and NSH: Automations list, detail and history, session-list toggle, `via Automation` label, approval card
   content; paired screenshots per the parity skill.
 
 ## Progress log
@@ -185,7 +185,28 @@ before adding them.
   Automations list would touch (`nexus-tui/src/app.rs`, `ui.rs`, `render.rs`, `nexus-nsh/src/store.ts`, a new
   `entry-list.tsx`). Start H once that work is committed, so the two changes do not mix.
 
+- 2026-11-28: H landed. TUI `src/app/automations.rs` and NSH `src/automations.ts` + `src/ui/automations.tsx` share
+  the entry list; `sessions.automation_filter` / `appearance.show_automation_runs` hide finished runs (a working or
+  waiting run always shows); `via Automation` on run messages. Edit opens the file only when it is inside the
+  explorer's root (otherwise a toast names the path). The hint row fits the 88-column modal only without the arrows
+  hint, and an open entry swaps the list keys for `e edit · d delete`. Both commands are desktop-only on the phone.
+  Approval-card content for `automation create` is the normal card's arguments (not changed here).
+
+- 2026-11-28: notifications and run tools (user decisions the same day, below). Runs lose the `automation` tool and
+  get `notify`; `notify: agent | failures | off` in the file; `automation.notified` events, kept on the firing; TUI and
+  NSH notice, toast (its detail goes to the run), terminal/system notification and the input cue. NSH alerts gained the
+  TUI's "go to session" for an alert from a session. The phone shows none (plan 57).
+
+## Decisions (user, 2026-11-28, second round)
+
+- **The automation decides when to notify**: the run's agent calls `notify`. Notifications as a whole will be
+  overhauled later; this is the first use.
+- **Per file:** `notify:` overrides it (`agent` default, `failures`, `off`).
+- **Where:** in-app notice and toast, terminal/system notification, and the notification sound.
+- **Runs never have the tool to start an automation.** An automation always requires a person's approval.
+- **The phone waits** for its overhaul ([57](57-phone-overhaul.md)), dated later.
+
 ## Open
 
-- Notifications when a run finishes or fails (none decided; finished runs only appear behind the toggle).
-- Whether an automation run may itself create automations (it would still need the user's approval).
+- The general notifications overhaul (the user's, not scheduled).
+- Phone parts: [57](57-phone-overhaul.md).

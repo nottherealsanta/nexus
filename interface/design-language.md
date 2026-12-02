@@ -143,8 +143,7 @@ shared source of colours, terminal fallbacks and glyphs is `theme.toml`.
   `root › child` with the earlier crumbs clickable. The run status (`◐ working 12s`, `◆ waiting for you`, `✕ offline`) is right-aligned
   at the centre column's right edge; the notification count and right toggle are
   at the far right. The rail keeps its icons as a column. Sidebars and panels reserve
-  consistent gutters; the left sidebar is 34 cells from 160 columns and 28 below, the right 36 and 30. The left sidebar opens with a search row, then an UPPERCASE project header
-  (`⌥ branch` sub-groups for linked worktrees that hold two or more listed root sessions; a lone session shows no header, its second line names the branch. The TUI and NSH follow the same rule, and a filter change recounts). Session rows show a mark slot, title and
+  consistent gutters; the left sidebar is 34 cells from 160 columns and 28 below, the right 36 and 30. Within a project, sessions are flat across worktrees, ordered by activity with active before archived. Each row names its branch or linked worktree folder; there are no worktree headers. Session rows show a mark slot, title and
   time, then the agent in its colour, `⌥ branch` and the child count, and end with
   `+ New session`; the open session and the focused row take the gray selected fill
   on both lines, with no bar, hover is a surface, and attention is marked. The right sidebar

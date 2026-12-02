@@ -34,7 +34,7 @@ def _launch(tmp_path: Path, *args: str, marker: dict | None = None, stubs: dict[
     if marker is not None:
         (home / "voice.json").write_text(json.dumps(marker))
     env = {**os.environ, "HOME": str(tmp_path), "NEXUS10_HOME": str(home),
-           "PATH": f"{bindir}:{os.environ['PATH']}"}
+           "PATH": f"{bindir}:{os.environ['PATH']}", "NEXUS_LAUNCHER_CARGO": "1"}
     return subprocess.run([str(LAUNCHER), *args], capture_output=True, text=True, env=env, check=True).stdout
 
 
