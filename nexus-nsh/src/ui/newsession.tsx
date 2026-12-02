@@ -413,7 +413,7 @@ export function ContextSections(p: { sections: CtxSection[]; total: number; esti
   });
     return (
     // A draft is a card; from the first send the header is fixed and loses its background (plan 48).
-    <View class={`w-full ${p.fixed ? "pt-1 pb-2 gap-1.5 border-b border-border/50" : "bg-card py-3 gap-4"} px-4`} testID={p.fixed ? "context-sections-fixed" : "context-sections"}
+    <View class={`w-full ${p.fixed ? "pt-1 pb-2 gap-1.5 border-b border-border/50" : "bg-sidebar py-3 gap-1.5"} px-4`} testID={p.fixed ? "context-sections-fixed" : "context-sections"}
       onLayout={(b: any) => cardWidth.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
       <If when={!!p.reconstructed}><Text class={`${TS.base} text-warning`}>reconstructed</Text></If>
       <Each of={p.sections} key={(s) => `${s.key}|${s.meta}|${s.count ?? ""}|${s.tokens ?? ""}|${JSON.stringify(s.body)}`}>{(s) => {

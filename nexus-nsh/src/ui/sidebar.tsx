@@ -494,11 +494,11 @@ function SessionRow(p: { s: () => Session }) {
           onFocus={() => focusedSidebarRow.set(ref())}
           onBlur={() => { if (sidebarRowMenu()?.id !== s().id && focusedSidebarRow()?.id === s().id) focusedSidebarRow.set(null); }}
           onPress={(e: any) => { dismissSessionSearch(); focusedSidebarRow.set(ref()); if (phone) drawer.set(null); if (!phone && sideClick(e)) openSessionTab(s().id, true); else void selectSession(s().id); }} accessibilityState={{ selected: sel() }} testID={`session-${s().id}`} accessibilityLabel={`${s().title || "Untitled"}, ${att() ? "needs your input" : sessionRunning(s()) ? "running" : "idle"}`}
-          class={`group/row relative hover:bg-accent ${phone ? "rounded-(--radius-card)" : "rounded-none"} ${sel() || flowCursor() ? "bg-row-selected hover:bg-row-selected" : ""} ${phone ? "min-h-[76px] px-3 py-3 pr-14" : "min-h-[50px] px-3.5 py-2.5"} ${FOCUS}`}
+          class={`group/row relative hover:bg-accent ${phone ? "rounded-(--radius-card)" : "rounded-none"} ${sel() || flowCursor() ? "bg-row-selected hover:bg-row-selected" : ""} ${phone ? "min-h-[76px] px-3 py-3 pr-14" : "min-h-[44px] px-3.5 py-1.5"} ${FOCUS}`}
         >
           <If when={sel() && !phone}><CursorMark testID={`session-active-${s().id}`} /></If>
           <If when={flowCursor()}><CursorMark testID={`session-cursor-${s().id}`} /></If>
-          <View class={`flex-row items-center gap-2 h-6 ${phone ? "" : "group-hover/row:pr-7"}`}>
+          <View class={`flex-row items-center gap-2 ${phone ? "h-6" : "h-5 group-hover/row:pr-7"}`}>
             <If when={!phone}><View class="w-4 items-center justify-center">
               <If when={att()}><AttentionMark kind="waiting" /></If>
               <If when={!att() && sessionRunning(s())}><Status kind="running" /></If>
@@ -508,7 +508,7 @@ function SessionRow(p: { s: () => Session }) {
             <If when={phone && !att() && sessionRunning(s())}><Status kind="running" /></If>
             <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${phone ? `${T.base} font-medium` : TS.base} ${sel() ? "text-highlight font-medium" : "text-foreground"}`}>{s().title || "Untitled"}</Text>
           </View>
-            <View class={`flex-row items-center gap-1 h-6 ${phone ? "" : "pl-6"}`} testID={`session-line-${s().id}`}>
+            <View class={`flex-row items-center gap-1 ${phone ? "h-6" : "h-5 pl-6"}`} testID={`session-line-${s().id}`}>
               <If when={phone}><Text style={{ numberOfLines: 1 }} class={`${T.secondary} min-w-0 ${att() ? "text-warning" : ""}`}>{att() ? "Needs your input" : projectName(s().project_id)}</Text></If>
               <If when={!phone && place()}><Text style={{ numberOfLines: 1 }} testID={`session-place-${s().id}`} class={`${T.meta} min-w-0`}>{place()}</Text></If>
               <If when={phone}><Text class={T.meta}>{` · ${relTime(s().updated, (tick(), Date.now()))}`}</Text></If>

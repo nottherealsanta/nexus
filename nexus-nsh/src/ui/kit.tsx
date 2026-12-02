@@ -15,15 +15,15 @@ import { config, isNarrow, phone, settingsEdit, settingsSegs } from "../store";
 const desk = platform.os === "web" || platform.os === "macos";
 const ui = " font-sans";
 const code = "font-mono";
-const bodySize = desk ? "text-[13px] leading-5" : "text-[15px] leading-[21px]";
-const secondarySize = desk ? "text-[12px] leading-[18px]" : "text-[13px] leading-[18px]";
+const bodySize = desk ? "text-[14px] leading-5" : "text-[15px] leading-[21px]";
+const secondarySize = desk ? "text-[14px] leading-5" : "text-[13px] leading-[18px]";
 const metaSize = "text-[12px] leading-4";
 const sectionSize = "text-[11px] leading-4 font-semibold uppercase tracking-[0.06em]";
 const monoSize = desk ? "text-[12px] leading-[18px]" : "text-[13px] leading-[19px]";
 export const TS = {
   display: (desk ? "text-[20px] leading-7 font-semibold" : "text-[28px] leading-[34px] font-bold") + " tracking-[-0.02em]" + ui,
   title: (desk ? "text-[16px] leading-[22px]" : "text-[17px] leading-[22px]") + " font-semibold tracking-[-0.01em]" + ui,
-  prose: (desk ? "text-[14px] leading-[22px]" : "text-[15px] leading-[22px]") + ui,
+  prose: "text-[16px] leading-6" + ui,
   body: bodySize + ui,
   base: bodySize + ui,
   secondary: secondarySize + ui,
@@ -129,17 +129,17 @@ export const TONE: Record<string, string> = {
 /** TextView part classes: a calm hierarchy told apart by weight and colour. */
 export const PROSE = {
   root: `${TS.prose} text-foreground`,
-  heading1: `${ui} text-[18px] leading-6 font-semibold`,
-  heading2: `${ui} text-[16px] leading-[22px] font-semibold`,
-  heading3: `${ui} text-[15px] leading-[21px] font-semibold`,
-  heading4: `${ui} text-[14px] leading-5 font-semibold`,
-  heading5: `${ui} text-[14px] leading-5 font-semibold text-foreground-secondary`,
-  heading6: `${ui} text-[14px] leading-5 font-semibold text-foreground-secondary`,
-  listMarker: `${TS.body} text-foreground-secondary`,
-  tableCell: TS.base,
+  heading1: `${ui} text-[20px] leading-7 font-semibold`,
+  heading2: `${ui} text-[18px] leading-6 font-semibold`,
+  heading3: `${ui} text-[17px] leading-6 font-semibold`,
+  heading4: `${ui} text-[16px] leading-6 font-semibold`,
+  heading5: `${ui} text-[16px] leading-6 font-semibold text-foreground-secondary`,
+  heading6: `${ui} text-[16px] leading-6 font-semibold text-foreground-secondary`,
+  listMarker: `${TS.prose} text-foreground-secondary`,
+  tableCell: TS.prose,
   tableHeaderCell: "text-foreground font-semibold",
   tableHead: "bg-card",
-  code: `font-mono text-[12px] leading-[18px] rounded-[3px] bg-card text-foreground`,
+  code: `font-mono text-[14px] leading-[22px] rounded-[3px] bg-card text-foreground`,
 };
 
 /** The shared travelling highlight, on the same clock and curve as the TUI. */
@@ -154,12 +154,10 @@ export function Shimmer(p: { text: string; reduced: boolean; testID?: string; mo
     const channel = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
     return "#" + [1, 3, 5].map((at) => Math.round(channel(colors.base, at) + (channel(colors.peak, at) - channel(colors.base, at)) * amount).toString(16).padStart(2, "0")).join("");
   };
-  return <View class="flex-row" accessibilityLabel={p.text} testID={p.testID ?? "working-shimmer"}>
-    <Each of={[...p.text]}>{(c, i) => <Text
-      class={`${p.mono ? TS.mono : TS.base} font-medium text-foreground`}
-      style={p.reduced ? {} : { color: color(i()) }}
-    >{c()}</Text>}</Each>
-  </View>;
+  // One Text with a nested span per character: separate Text boxes round each glyph up to whole pixels and spread the word.
+  return <Text class={`${p.mono ? TS.mono : TS.base} font-medium text-foreground`} accessibilityLabel={p.text} testID={p.testID ?? "working-shimmer"}>
+    <Each of={[...p.text]}>{(c, i) => <Text style={p.reduced ? {} : { color: color(i()) }}>{c()}</Text>}</Each>
+  </Text>;
 }
 
 /** The spinner phase, advanced for as long as at least one running mark is mounted. */
@@ -201,13 +199,13 @@ export function CompactingWave(p: { class?: string }) {
   return <Text class={`font-mono text-[13px] leading-[18px] ${TONE[statusGlyphs.running.token]} ${p.class ?? ""}`} style={{ numberOfLines: 1 }} testID="compacting-wave" accessibilityLabel="Compacting">{field()}</Text>;
 }
 
-export function Status(p: { kind: keyof typeof statusGlyphs; word?: boolean; class?: string; text?: string }) {
+export function Status(p: { kind: keyof typeof statusGlyphs; word?: boolean; class?: string; text?: string; mono?: boolean }) {
   const g = statusGlyphs[p.kind];
   const label = p.text ?? g.label;
   return (
     <View class="flex-row items-center gap-1" accessible accessibilityLabel={label}>
       <If when={p.kind === "running"} else={<Text class={`w-3.5 text-center ${TS.base} ${TONE[g.token]} ${p.class ?? ""}`}>{g.unicode}</Text>}>
-        <Spinner class={`w-3.5 text-center ${TS.base} ${TONE[g.token]} ${p.class ?? ""}`} label={label} />
+        <Spinner class={`w-3.5 text-center ${p.mono ? TS.mono : TS.base} ${TONE[g.token]} ${p.class ?? ""}`} label={label} />
       </If>
       <If when={p.word}><Text class={`${TS.base} ${TONE[g.token]}`}>{label}</Text></If>
     </View>

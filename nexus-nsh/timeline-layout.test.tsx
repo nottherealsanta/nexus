@@ -84,13 +84,8 @@ describe("timeline reading column", () => {
     for (const glyph of Object.values(iconGlyphs)) expect(glyph.length > 0).toBe(true);
   });
 
-  test("activity icons compensate for empty SVG space to match the chevron strokes", () => {
-    expect(activityIconSize("chevron-right")).toBe(14);
-    expect(activityIconSize("code")).toBe(14);
-    expect(activityIconSize("shell")).toBe(12);
-    expect(activityIconSize("session")).toBe(11);
-    expect(activityIconSize("edit")).toBe(10);
-    expect(activityIconSize("diamond")).toBe(9);
+  test("every activity icon is drawn at one size", () => {
+    for (const n of ["chevron-right", "code", "shell", "session", "edit", "search", "diamond", "read"]) expect(activityIconSize(n)).toBe(12);
   });
 
   test("cards, prose and activity rows share one text edge", () => {
