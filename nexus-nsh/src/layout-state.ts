@@ -35,6 +35,8 @@ let lastIds = "";
 export const layoutReady = signal(false);
 /** The "New session" tab (centre is the new-session view): shown in the focused group, not part of the tree. */
 export const newTabShown = signal(false);
+const newTabProjects = signal<string[]>([]);
+export const newTabOpen = () => newTabProjects().includes(currentProject() ?? "");
 /** The terminal tab the user last used; Ctrl+` returns to it. */
 let lastTerminal: string | null = null;
 
@@ -74,7 +76,7 @@ function syncFocus(before: Layout | null, select: boolean) {
   if (currentFileId() !== fileId) { fileFindOpen.set(false); currentFileId.set(fileId); }
   focusTerminal(tab?.kind === "terminal" ? tab.id : null);
   if (tab?.kind === "terminal") lastTerminal = tab.id;
-  if (select && tab?.kind === "session" && (!prev || tabKey(prev) !== tabKey(tab) || before?.focus !== cur.focus) && rootOf(viewed()?.id) !== tab.id && model.sessions.has(tab.id)) {
+  if (select && tab?.kind === "session" && (!prev || tabKey(prev) !== tabKey(tab) || before?.focus !== cur.focus || centre() === "new_session") && (rootOf(viewed()?.id) !== tab.id || centre() === "new_session") && model.sessions.has(tab.id)) {
     newTabShown.set(false);
     void selectSession(tab.id);
   }
@@ -153,7 +155,11 @@ export function activateTab(groupId: string, key: string) {
   const next = activate(cur, groupId, key);
   if (next === cur) { if (wasNew) syncFocus(null, true); } else commit(next);
 }
-export function showNewTab() { newTabShown.set(true); syncFocus(cur, false); }
+export function showNewTab() {
+  const project = currentProject() ?? "";
+  newTabProjects.update((ids) => ids.includes(project) ? ids : [...ids, project]);
+  newTabShown.set(true); syncFocus(cur, false);
+}
 export function hideNewTab() { if (newTabShown()) { newTabShown.set(false); syncFocus(cur, false); } }
 export function focusDirection(dir: Dir): boolean {
   const target = neighbour(cur, cur.focus, dir, sizeNow());

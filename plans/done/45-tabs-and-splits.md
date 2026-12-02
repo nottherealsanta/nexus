@@ -22,6 +22,10 @@ This reverses the plan 9 editor decision "no tabs … Files and diffs open in a 
 
 ## Today
 
+- [x] **12-02 tab return fix:** an empty New session tab stays open when switching away in both clients; NSH
+  restores the previous session even when the layout's active key did not change. Regression tests cover the
+  timeline and independent existing/new-session composer drafts in both clients.
+
 - Session tabs: one header strip (`nexus-nsh/src/ui/header.tsx` "Session tabs", fixed 208 × 28 tab box; TUI
   `render.rs` tab strip). One session is on the canvas at a time.
 - Files and diffs: centred editable modal (TUI `draw_file_edit`/`file_edit_key`, NSH `editor.tsx`).

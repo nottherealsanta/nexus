@@ -219,6 +219,8 @@ evicted. A finish also enters the session as a notice message, so the model sees
 it without polling. Killed jobs also finish; a job killed for session/project
 deletion or daemon shutdown is silent.
 
+Desktop clients render the collapsed completion notice as **Background Shell Done** only. Clicking (or Enter in the TUI) opens the unchanged full notice, including the command, status and retained output. This is presentation only; the model still receives the full notice.
+
 ## Questions
 
 `question.asked` carries one pending request: id, session id, tool call id, the

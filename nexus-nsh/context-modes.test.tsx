@@ -24,11 +24,17 @@ describe("context header modes (plan 48)", () => {
     expect(app.count(`id:tool-toggle-${toolsScenario.toggle}`)).toBe(0);
   });
 
-  test("a draft switches, and its worktree row follows the total and switches the draft", async () => {
+  test("a draft switches, and its worktree row precedes the compact total and switches the draft", async () => {
     const app = await open("./ContextModesFixture.tsx", opts);
     await app.waitFor("id:context-sections");
     expect(app.count("id:ctx-skill-row-review")).toBe(1);
     expect(app.count("id:context-worktree")).toBe(1);
+    const text = app.texts().join("\n");
+    expect(text.indexOf("Worktree")).toBeLessThan(text.indexOf("total"));
+    expect(text).toContain("~1,200");
+    expect(text).toContain("· 1.2%");
+    expect(text).not.toContain("tok");
+    expect(text).not.toContain("of the window");
     expect(app.texts().join("\n")).not.toContain("uncommitted changes stay");
     expect(app.texts().join("\n")).toContain("~900");
     expect(app.count("label:Worktree off")).toBe(1);

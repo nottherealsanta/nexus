@@ -154,6 +154,8 @@
     "Delegating focused tests"
   ],
   "absent": [
+    "cd nexus-tui && cargo test",
+    "show full output",
     "Subagent done",
     "**Delegating",
     "→ Background Shell Done",

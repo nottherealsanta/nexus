@@ -76,6 +76,30 @@ const openFileTab = async (app: any) => {
 };
 
 describe("tabs and splits (desktop and web)", () => {
+  test("an empty New session tab stays open and returning to the previous tab restores its history", async () => {
+    const app = await boot({ network: {
+      ...inputs, ...network,
+      "GET */api/session/ses_1/message*": { body: { messages, more: false, oldest_seq: 1 } },
+    } });
+    await app.waitFor("text:carry on");
+    await app.type("id:composer-input", "existing session draft");
+    await app.press("id:new-session-tab-add");
+    await app.waitFor("id:new-session-tab");
+    expect(app.shows("text:carry on")).toBe(false);
+    await app.press("id:session-tab-ses_1");
+    await app.waitFor("text:carry on");
+    expect(app.shows("id:new-session-tab")).toBe(true);
+    expect(app.value("id:composer-input")).toBe("existing session draft");
+    await app.press("id:new-session-tab");
+    expect(app.value("id:composer-input")).toBe("");
+    await app.type("id:composer-input", "new session draft");
+    await app.press("id:session-tab-ses_1");
+    await app.waitFor("text:carry on");
+    expect(app.value("id:composer-input")).toBe("existing session draft");
+    await app.press("id:new-session-tab");
+    expect(app.value("id:composer-input")).toBe("new session draft");
+  });
+
   test("a finished parent shows working in the sidebar, tab and activity bar while its child runs", async () => {
     const child = { ...session, id: childWorking.child_id, parent_id: session.id, title: childWorking.child_title, status: "busy" };
     const app = await boot({ network: {

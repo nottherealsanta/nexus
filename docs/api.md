@@ -1929,6 +1929,8 @@ workspace tools are in `tools` and their schemas in the counts, and `notice` is 
 
 ### Starting in a worktree
 
+Both desktop clients place the draft's Worktree row above total, aligned with the other context headings. NSH uses a graphical switch; the TUI uses its terminal state marker. Context totals show only the count and window percentage (for example `total ~13,425 · 1.3%`).
+
 `worktree: true` on `POST /api/session` (plan 48) applies to root sessions in a Git checkout with a commit; anything
 else is 400. Core does not create a worktree. The session starts with the workspace tools already active
 (`workspace.active` in the session JSON), and before the user's first message its context gets a visible notice, a

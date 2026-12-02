@@ -32,7 +32,7 @@ export default function ContextModesFixture() {
     <Button testID="no-git" onPress={() => git.set(false)}><Text>no git</Text></Button>
     <Button testID="live-skills" onPress={() => contextDetail.set({ title: "Skills", detail: "", live: "skills" })}><Text>/skills</Text></Button>
     <Button testID="live-mcp" onPress={() => contextDetail.set({ title: "MCP", detail: "", live: "mcp" })}><Text>/mcp</Text></Button>
-    <ContextSections sections={sections()} total={1200} estimated fixed={fixed()}
+    <ContextSections sections={sections()} total={1200} window={100000} estimated fixed={fixed()}
       onInventoryToggle={() => {}}
       worktree={git() ? { on: !!sessionDraft().worktree, tokens: 190, notice: "[Nexus notice: start in a worktree] ask first", onToggle: toggleDraftWorktree } : undefined}
       worktreeStatus={fixed() ? worktreeStatus({ worktree_request: { state: "not_entered" } }) ?? undefined : undefined} />

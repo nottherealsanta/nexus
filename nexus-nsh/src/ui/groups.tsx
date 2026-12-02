@@ -21,7 +21,7 @@ import { terminalItems } from "../terminal-panel";
 import { dividers, dropZone, tabKey, zoneRect, type Rect, type Tab, type Zone } from "../layout";
 import {
   bodyOf, canJoinDown, canJoinRight, closeTabAt, dropOnBody, dropOnStrip, focusedGroupId, focusGroup, groupIds, groupOf, hiddenGroups, layout, layoutDrag, layoutNow,
-  layoutSize, newTabShown, newTerminalTab, activateTab, registerStrip, resizeDivider, sessionOwner, shownRects, splitFocused, joinFocused, tabDirty, tabTitle, collapsedNow, layoutEnabled,
+  layoutSize, newTabShown, newTabOpen, newTerminalTab, activateTab, registerStrip, resizeDivider, sessionOwner, shownRects, splitFocused, joinFocused, tabDirty, tabTitle, collapsedNow, layoutEnabled,
   groupMenuFor, pointerMods, pressMods, trackMods, type DragTarget,
 } from "../layout-state";
 
@@ -217,7 +217,7 @@ function GroupStrip(p: { id: string; width: () => number }) {
                 <GroupTab group={p.id} tab={t()} width={tabW()} />
               </View>}
             </Each>
-            <If when={(newTabShown() || newDraftHasText()) && p.id === focusedGroupId()}>
+            <If when={(newTabShown() || newTabOpen() || newDraftHasText()) && p.id === focusedGroupId()}>
               <Button selected={newTabShown()} onPress={() => run("session.new")} accessibilityLabel="New session" testID="new-session-tab" style={{ width: tabW() }} class={`${tabBox()} ${newTabShown() ? "bg-background" : "hover:bg-accent"} px-2.5 ${FOCUS}`}>
                 <Text style={{ numberOfLines: 1 }} class={`min-w-0 flex-1 ${TS.base} font-medium ${newTabShown() ? "text-foreground" : "text-muted-foreground"}`}>New session</Text>
               </Button>
