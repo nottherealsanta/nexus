@@ -2,7 +2,7 @@
 
 User request (2026-11-17): the context header has two modes.
 
-1. **Draft** (a new session that does not exist yet): switches can be turned on and off, as today. Below the `total`
+1. **Draft** (a new session that does not exist yet): switches can be turned on and off, as today. Above the `total`
    row is a new switch: **start the session in a worktree**.
 2. **Fixed** (from the first message on): the header shows what the session started with and offers nothing to
    change. The header loses its panel background to show this.
@@ -21,6 +21,10 @@ Decisions (user, 2026-11-17):
 
 Follow-up (2026-11-24): the Tools header is a summary, not a tool grid. Open Tools in a draft to switch individual
 tools. Its fixed header dialog is read-only; `/tools` opens the live switches, like `/skills` and `/mcp`.
+
+Follow-up (2026-12-02): Worktree sits above total with its semibold label aligned to the other headings in both clients. NSH uses a graphical track-and-thumb toggle instead of Unicode circles (user request); TUI retains its terminal marker after the label. Draft and fixed totals omit `tok` and `of the window`. Validation: six NSH context-mode tests, two TUI draft-worktree tests, all 85 TUI timeline tests and the two updated shell assertions pass. Screenshots inspected: NSH graphical toggle off/on (browser artifacts) and TUI `/tmp/context-header-shots/tui-worktree.png`; alignment, emphasis and ordering match. The full TUI run stopped in shell tests: two stale `tok` assertions were updated and passed on rerun; the unrelated `dark_frames_use_the_theme_file_surfaces` failure remains (baseline not rechecked). `cargo fmt --check` reports widespread existing formatting differences; those were not rewritten.
+
+Weight refinement (2026-12-02): the user asked for a less-bold context header. All section labels, Worktree and total now use medium weight in NSH and regular (non-bold) terminal text in TUI, in both draft and fixed headers. Colors, alignment and interactions are unchanged. Five focused TUI checks and six NSH context-mode tests pass; lighter-weight screenshots inspected in NSH (browser capture) and TUI (`/tmp/context-header-lighter.png`).
 
 Desktop/web, TUI and NSH in the same change ([parity skill](../.agents/skills/nexus-ui-parity/SKILL.md)). Mobile has no
 context header, so only the slash commands reach it (mobile already gets every command, approved 2026-11-09).

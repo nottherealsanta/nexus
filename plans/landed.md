@@ -2,6 +2,12 @@
 
 One line per landed item, newest first. Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
+- **New-session tab return (12-02, [plan 45](done/45-tabs-and-splits.md)).** Empty New session tabs stay available in TUI and NSH when switching away; NSH restores the previous tab's actual session instead of leaving the new-session view under its highlight. Paired regression tests cover history and independent composer drafts.
+
+- **Quiet background-shell completions (12-02, [plan 35](done/35-timeline-notice-rows.md)).** TUI and NSH collapsed rows show only `Background Shell Done`; command and output remain behind click/Enter, with model context unchanged.
+
+- **Context header polish (12-02, [plan 48](48-context-header-modes.md)).** Worktree aligns with the context headings above total in both desktop clients; NSH uses a graphical toggle. Totals omit `tok` and `of the window`. Follow-up: lighter heading weights throughout (NSH medium; TUI non-bold).
+
 - **Agent browser tabs in resources, Core side (12-02).** `GET /api/browser/tabs` (session-owned tabs: id, session, title, url, mode; never starts the browser), `DELETE /api/browser/tabs/{id}`, `POST …/front` (409 when headless) and `GET …/screenshot` (JPEG ≤ 1280 wide via `Page.captureScreenshot` on the tab's own CDP session, no activation, 5 s timeout → 503), plus a `browser.tabs {session}` event when a session's tabs or their title/url change, or on close, reap and quit. Internal calls share the browser lock but never count as agent activity; tools, timeline and prompt are unchanged. Tests in `tests/test_browser.py`; real headless check of a background tab returned a JPEG with no window. TUI/NSH views are the other builder's.
 
 - **OpenCode-style image preparation (12-02, [plan 59](59-orchestration-limits.md)).** Shared wire preparation proactively compresses larger opaque PNG screenshots using OpenCode's policy, with Nexus's stricter 999,900-byte base64 limit; originals stay intact. Supersedes the earlier 240,000-byte binary cap. A per-image cap cannot guarantee a total request limit. Offline dialect tests; live verification outstanding.

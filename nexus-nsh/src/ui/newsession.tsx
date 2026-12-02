@@ -251,7 +251,7 @@ function Section(p: { s: CtxSection; estimated: boolean; width: number; onOpen: 
       <Button onPress={p.onOpen} testID={`ctx-${s.key}-open`} accessibilityLabel={`View ${s.title} details`}
         tooltip={p.estimated && s.tokens !== undefined ? <Text class={`${TS.base} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{ESTIMATED}</Text> : undefined}
         class={`self-stretch flex-row items-center gap-1.5 min-h-6 rounded-(--radius) px-1 -mx-1 hover:bg-accent ${FOCUS}`}>
-        <Text class={`shrink-0 ${HEAD} font-semibold text-foreground-secondary`}>{s.title}</Text>
+        <Text class={`shrink-0 ${HEAD} font-medium text-foreground-secondary`}>{s.title}</Text>
         <If when={s.count !== undefined}><Text class={`shrink-0 ${HEAD} text-muted-foreground tabular-nums`}>{`[${s.count}]`}</Text></If>
         <If when={offNote}><Text class={`shrink-0 ${HEAD} text-muted-foreground`}>{`(${s.meta})`}</Text></If>
         <If when={s.tokens !== undefined}><Text class={`shrink-0 ${HEAD} text-foreground-secondary tabular-nums`}>{`${p.estimated ? "~" : ""}${contextTokens(s.tokens ?? 0)}`}</Text></If>
@@ -385,7 +385,7 @@ export function ContextDetailModal() {
 }
 
 /** The sections and the total as text (no bar). */
-/** The draft's worktree switch (plan 48): shown after the total when Core says the project is a Git checkout. */
+/** The draft's worktree switch (plan 48): shown before the total when Core says the project is a Git checkout. */
 export type DraftWorktree = { on: boolean; tokens?: number; notice?: string; onToggle: () => void };
 /** The fixed header's worktree line: requested, entered (with its branch) or, once a turn ended without the move, a warning. */
 export type WorktreeStatus = { text: string; warning: boolean };
@@ -420,17 +420,14 @@ export function ContextSections(p: { sections: CtxSection[]; total: number; esti
         const open = (name?: string) => detail.set({ ...s(), focus: name, fixed: p.fixed, live: s().key === "tools" && !p.fixed ? "tools" : undefined, rows: (s().key === "skills" || s().key === "mcp") && s().body.kind === "inventory" ? { rows: (s().body as { items: InventoryRow[] }).items, toggle: p.fixed ? undefined : p.onInventoryToggle } : undefined });
         return <Section s={s()} estimated={p.estimated} width={cardWidth()} onOpen={() => open()} onItem={open} onInventoryToggle={p.fixed ? undefined : p.onInventoryToggle} />;
       }}</Each>
-      <View class="flex-row items-center gap-2" testID="context-total">
-        <Text class={`${HEAD} font-semibold text-foreground-secondary`}>total</Text>
-        <Text class={`${HEAD} text-foreground-secondary tabular-nums`}>{`${p.estimated ? "~" : ""}${thousands(p.total)} tok`}</Text>
-        <If when={!!pct()}><Text class={`${HEAD} text-muted-foreground`}>{`· ${pct()} of the window`}</Text></If>
-      </View>
       <If when={!p.fixed && !!p.worktree}>
-        <View class="pl-1" testID="context-worktree">
+        <View testID="context-worktree">
           <View class="flex-row items-center min-w-0 h-6 gap-1">
-            <Button role="switch" selected={!!p.worktree?.on} onPress={() => p.worktree?.onToggle()} accessibilityLabel={`Worktree ${p.worktree?.on ? "on" : "off"}`} testID="context-worktree-toggle" class={`shrink-0 flex-row items-center gap-1 rounded-(--radius) pr-1 h-6 hover:bg-accent ${FOCUS}`}>
-              <View class="w-5 items-center"><Text class={`${TS.meta} ${p.worktree?.on ? "text-muted-foreground" : "text-muted-foreground opacity-60"}`}>{p.worktree?.on ? "●" : "○"}</Text></View>
-              <Text class={`${TS.base} ${p.worktree?.on ? "text-foreground-secondary" : "text-muted-foreground"}`}>Worktree</Text>
+            <Button role="switch" selected={!!p.worktree?.on} onPress={() => p.worktree?.onToggle()} accessibilityLabel={`Worktree ${p.worktree?.on ? "on" : "off"}`} testID="context-worktree-toggle" class={`shrink-0 flex-row items-center gap-2 rounded-(--radius) pr-1 h-6 hover:bg-accent ${FOCUS}`}>
+              <Text class={`${HEAD} font-medium text-foreground-secondary`}>Worktree</Text>
+              <View class={`w-7 h-4 rounded-full justify-center px-0.5 ${p.worktree?.on ? "bg-primary items-end" : "bg-muted-foreground items-start"}`}>
+                <View class="w-3 h-3 rounded-full bg-background" />
+              </View>
             </Button>
             <If when={!!p.worktree?.on && p.worktree?.tokens !== undefined}><Text class={`${TS.base} text-foreground-secondary tabular-nums`} testID="context-worktree-tokens">{`${p.estimated ? "~" : ""}${contextTokens(p.worktree?.tokens ?? 0)}`}</Text></If>
             <Button onPress={() => detail.set({ title: "Worktree", detail: `Turning this on asks the agent to start in a new worktree. Nexus adds this notice to the context before your first message:\n\n${p.worktree?.notice ?? ""}` })} accessibilityLabel="Worktree details" testID="context-worktree-info" class={`shrink-0 w-6 h-6 items-center justify-center rounded-(--radius) hover:bg-accent ${FOCUS}`}>
@@ -439,6 +436,11 @@ export function ContextSections(p: { sections: CtxSection[]; total: number; esti
           </View>
         </View>
       </If>
+      <View class="flex-row items-center gap-2" testID="context-total">
+        <Text class={`${HEAD} font-medium text-foreground-secondary`}>total</Text>
+        <Text class={`${HEAD} text-foreground-secondary tabular-nums`}>{`${p.estimated ? "~" : ""}${thousands(p.total)}`}</Text>
+        <If when={!!pct()}><Text class={`${HEAD} text-muted-foreground`}>{`· ${pct()}`}</Text></If>
+      </View>
       <If when={!!p.worktreeStatus}><Text testID="context-worktree-status" class={`${TS.base} ${p.worktreeStatus?.warning ? "text-warning" : "text-muted-foreground"}`}>{p.worktreeStatus?.text ?? ""}</Text></If>
     </View>
   );

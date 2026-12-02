@@ -1,0 +1,50 @@
+  ◧  [Sessions] [Files] [Git]                                                                                                                   ● 1            Record   □
+     │                                  · All scenarios ×   + New session ×                                                                                          +  ⋯
+ 1   │ + New session
+  N  │ ⌕ Search sessions       ctrl+k   i 2 other sessions waiting for input                                                                                          go
+   5 │ ▣ Show archived                  │  Run the full scenario review and finish with the timeline notes.                                                  #1 · 16:32
+     │────────────────────────────────  │░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ ↑ 3 lines of this turn above
+ 1   │   Thinking now                                                                                                    ▌ ! HTTP 503                                  ×
+ NT  │                             2m      ⏵ 1 read, 1 thought                                                           ▌   recorder startup failed; the recorder i…
+   1 │
+     │ ◆ Waiting for approval              Timeline review
+     │                             3m
+ NM  │                                     The footer is only part of a finished turn: while the model is still working, the live thought belongs in the activity group
+   1 │   Mermaid diagrams                  and the turn has no footer yet.
+     │                             3m
+     │                                       ╭─ python
+ NV  │   Release notes for 0.10 with…        │ def build_rows(messages, turns):
+   1 │                             3m        │     return group_activities(rows)
+     │                                       ╰─
+     │   Failed tool
+  S  │                             3m      • [✓] thoughts and tools share one group
+   1 │                                     • [✓] failed tools stay visible
+     │   All scenarios                     • [ ] footer waits for the turn to finish
+     │                       3m · 1 ↳
+     │                                     The child session and image are below; open either to inspect it.
+     │
+     │                                     ⣿ Scout · Here is what I found
+     │
+     │                                     ◇ Thought · Check the loader module, then summarise.
+     │
+     │                                     Here is what I found.
+     │
+     │                                     • The loader reads  config.toml  once
+     │                                     • Retries are bounded (3 attempts)
+     │
+     │                                       ╭─ python
+     │                                       │ def load(path):
+     │                                       │     return tomllib.loads(path.read_text())
+     │                                       ╰─
+     │
+     │                                     Let me know if you want the same change in  cli.py .
+     │
+     │                                                                                                          m · 7 tools · 24.5Ki · 570o · 90r · 58%c · 0.1s · 16:32
+  ◔  │
+     │
+     │                                     Type a message…
+  +  │
+     │                                     Scenario · m scripted · default                                                                                          80
+     │                                   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  ⚙  │                                    /private/tmp/nexus-tabs.zbMJHF/ws/demo
+     │                                    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

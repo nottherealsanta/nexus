@@ -57,6 +57,8 @@ in a dialog (`timeline.tsx` ~984).
 
 ## Checks
 
+- [x] Follow-up (2026-12-02): collapsed background-shell completions say only `Background Shell Done` in both desktop clients; commands, output, counts and extra hints stay in the click/Enter detail dialog. Current and legacy notice formats keep their full model-visible text. Shared scenario asserts the command and hint are absent while collapsed and NSH opens the full command on click; TUI's shell completion test checks command/output appear only after opening. Verification: TUI `timeline_notices` (1) and `timeline` (85) pass; NSH isolated `shell-done.test.tsx` passes. Inspected `/tmp/nexus-shell-done-tui.png` and NSH `/private/tmp/nexus-shell-done-{collapsed,open}.png`. The broader NSH scenarios run was stopped after three unrelated cases remained at `Loading session…`; the isolated fixture seeds the same shared shell notice directly.
+
 - [x] A shared scenario in `interface/scenarios/` with a background subagent and its done notice, a single-thought row and
   a single background-shell row; TUI frame tests and NSH tests; matching screenshots in dark and light.
 - [x] Docs: `interface/design-language.md` (timeline rows), both READMEs. No context change: the model still

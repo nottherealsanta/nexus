@@ -383,6 +383,7 @@ the current-project selection, session rows, search fields, prose tables and mod
 square, like the TUI's cell grid; only circular status dots, spinners, image remove controls
 and meters keep their shape. A box rule runs a hairline along a box's straight
 sides; a filled box needs no border. Drag the right edge of the docked left sidebar to resize it between 180 and 480 px (initially 264 px). Drag a divider between groups to resize them (each pane keeps at least 200 × 120 px). The reading column fills the available centre width. The new-session starting-context card uses the same full-width reading column, insets and card as the timeline's starting context, so the layout does not move when the session starts; the timeline shows its starting-context sections directly without a summary header.
+In a Git checkout, the draft's medium-weight **Worktree** label aligns with the other context headings above **total**. Its graphical track-and-thumb switch replaces the Unicode circle; the details button still opens the worktree notice. Totals read `total ~13,425 · 1.3%`, without `tok` or `of the window`, in both draft and fixed headers.
 Over the docked left sidebar its left slot holds the 32 px toggle and
 the Sessions and Files icons (they follow the sidebar's open state; narrow, they
 are in the drawer with labels). Every group's tab strip (session, file, diff and terminal tabs) uses one fixed tab box
@@ -947,7 +948,7 @@ draft.
 
 A background shell completion (`→ Background Shell Done: …`) is a plain context
 notice, without a user-message card or a new turn number. It shows the shell icon
-instead of a fold chevron and drops the leading `→`.
+instead of a fold chevron and only the label `Background Shell Done`. Clicking opens the full notice, including the command and output; neither appears in the collapsed row.
 
 The top header omits the busy indicator; activity stays with the conversation.
 

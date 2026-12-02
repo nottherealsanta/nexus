@@ -145,19 +145,17 @@ export const PROSE = {
 /** The shared travelling highlight, on the same clock and curve as the TUI. */
 export function Shimmer(p: { text: string; reduced: boolean; testID?: string; mono?: boolean }) {
   effect(() => { if (!p.reduced) return holdSpinner(); });
-  const color = (index: number) => {
+  // The whole word fades together: a colour per letter splits the text into separate runs, which loses kerning and
+  // makes the letters appear to shift as the highlight travels.
+  const color = () => {
     const colors = shimmerColors[colorScheme() === "light" ? "light" : "dark"];
-    const head = (spinnerFrame() % shimmerMotion.cycle_frames) / shimmerMotion.cycle_frames * (Array.from(p.text).length + 2 * shimmerMotion.reach) - shimmerMotion.reach;
-    const distance = Math.max(0, Math.abs(index - head) - shimmerMotion.crest);
-    const near = Math.max(0, 1 - distance / (shimmerMotion.reach - shimmerMotion.crest));
-    const amount = near * near * (3 - 2 * near);
+    const phase = (spinnerFrame() % shimmerMotion.cycle_frames) / shimmerMotion.cycle_frames;
+    const amount = 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
     const channel = (hex: string, at: number) => parseInt(hex.slice(at, at + 2), 16);
     return "#" + [1, 3, 5].map((at) => Math.round(channel(colors.base, at) + (channel(colors.peak, at) - channel(colors.base, at)) * amount).toString(16).padStart(2, "0")).join("");
   };
-  // One Text with a nested span per character: separate Text boxes round each glyph up to whole pixels and spread the word.
-  return <Text class={`${p.mono ? TS.mono : TS.base} font-medium text-foreground`} accessibilityLabel={p.text} testID={p.testID ?? "working-shimmer"}>
-    <Each of={[...p.text]}>{(c, i) => <Text style={p.reduced ? {} : { color: color(i()) }}>{c()}</Text>}</Each>
-  </Text>;
+  return <Text class={`${p.mono ? TS.mono : TS.base} font-normal text-foreground`} accessibilityLabel={p.text} testID={p.testID ?? "working-shimmer"}
+    style={p.reduced ? {} : { color: color() }}>{p.text}</Text>;
 }
 
 /** The spinner phase, advanced for as long as at least one running mark is mounted. */

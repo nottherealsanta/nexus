@@ -95,6 +95,12 @@ describe("shared scenarios", () => {
     const timeline = app.texts().filter((t) => !t.includes("Disconnected") && !t.includes("event stream closed")).join("\n");
     for (const fact of scenario.expect) expect(timeline).toContain(fact);
     for (const fact of scenario.absent) expect(timeline.includes(fact)).toBe(false);
+    await app.screenshot("/private/tmp/nexus-shell-done-collapsed.png");
+    await app.press("id:background-shell-done");
+    await app.waitFor("id:context-detail");
+    expect(app.texts().join("\n")).toContain("cd nexus-tui && cargo test");
+    await app.screenshot("/private/tmp/nexus-shell-done-open.png");
+    await app.keyboard.press("escape");
     await app.press("id:subagent-done >> nth=0");
     await app.waitFor("id:subagent-done-modal");
     const modal = app.texts().join("\n");

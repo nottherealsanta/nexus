@@ -1251,11 +1251,11 @@ function NoteLine(p: { tone: Tone; label: string; text: string; detail?: string;
 }
 
 /** `▸ context · Notification: … · show details`: one muted row whose full text opens in a dialog.
- * A single finished background shell shows the shell icon instead of the fold, and drops `→ `. */
+ * A finished background shell shows only its status until opened. */
 function NoticeRow(p: { text: () => string }) {
   const shell = () => p.text().startsWith("→ Background Shell Done:") || p.text().startsWith("[Notification: background bash");
   const head = () => firstLine(p.text()).replace(/^→ /, "").replace(/^\[/, "").replace(/\]$/, "");
-  const label = () => shell() ? `${head()} · show full output` : `context · ${head()} · show details`;
+  const label = () => shell() ? "Background Shell Done" : `context · ${head()} · show details`;
   return (
     <View class={`py-1.5 ${TURN_INSET}`}>
       <Button onPress={() => contextDetail.set({ title: shell() ? "Background shell" : "Context", detail: p.text() })} testID={shell() ? "background-shell-done" : "msg-notice"} accessibilityLabel={label()}

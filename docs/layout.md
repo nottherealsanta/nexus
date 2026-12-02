@@ -70,6 +70,9 @@ its own terminal list arrives (the previous project's list never prunes them; bo
 viewed session is not added to the layout being restored. A tab closed by the user stays closed after a restart.
 A new-session draft has no worktree of its own, so it stays in the layout it was opened from; it never loads the main
 checkout's layout, whose focused session would otherwise replace the draft at once (both clients).
+Opening **New session** keeps that tab available when switching back to an existing session, even before typing.
+Returning to a session tab restores its timeline and its own composer draft immediately; returning to **New session**
+restores the new-session draft (both clients).
 The viewed session chose the worktree, so a restored layout brings that session's tab forward rather than opening
 its own saved focused tab: a session of another worktree would swap the layout back, and the two would alternate
 (both clients).
