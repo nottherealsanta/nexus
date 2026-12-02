@@ -2532,7 +2532,7 @@ export const manifest = {
   },
   {
    "id": "session.resources",
-   "title": "Kernels and shells",
+   "title": "Kernels, shells and browser tabs",
    "category": "session",
    "slash": "resources",
    "when": [

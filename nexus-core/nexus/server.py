@@ -37,6 +37,10 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/voice | offline voice model status |
 | GET | /api/search/service | state of the local SearXNG behind `web_search` |
 | GET | /api/browser | what the browser tools need here: `uvx`, a browser, and the mode (`[browser] use_my_chrome`) |
+| GET | /api/browser/tabs | the tabs sessions own: `{tabs: [{id, session, title, url, mode}]}`; never starts the browser |
+| DELETE | /api/browser/tabs/{id} | close a session-owned tab → 204 (404 if none owns it) |
+| POST | /api/browser/tabs/{id}/front | bring the tab forward → 204; 409 when headless |
+| GET | /api/browser/tabs/{id}/screenshot | the tab as `image/jpeg` or `image/png` (≤ 1280 wide), no focus change; 503 if it times out |
 | POST | /api/search/service/start | start it and wait until it answers |
 | GET | /api/services | local services: the container runtime and each service's state (`search` today) |
 | POST | /api/services/{id}/start | start `search` in the background → 202 `starting`; poll `GET /api/services` |
@@ -1068,6 +1072,39 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         from . import browser as browser_control
         use_my_chrome = bool(ConfigFile().read()["values"]["browser"]["use_my_chrome"])
         return JSONResponse(await asyncio.to_thread(browser_control.requirements, use_my_chrome))
+
+    async def browser_tabs(request: Request) -> Response:
+        return JSONResponse({"tabs": await runtime.browser.tabs()})
+
+    async def browser_tab(request: Request) -> Response:
+        from . import browser as browser_control
+        try:
+            await runtime.browser.close_tab(request.path_params["id"])
+        except browser_control.TabNotFound as exc:
+            return _error(404, str(exc))
+        return Response(status_code=204)
+
+    async def browser_tab_front(request: Request) -> Response:
+        from . import browser as browser_control
+        try:
+            await runtime.browser.front(request.path_params["id"])
+        except browser_control.TabNotFound as exc:
+            return _error(404, str(exc))
+        except browser_control.TabHidden as exc:
+            return _error(409, str(exc))
+        except browser_control.TabUnavailable as exc:
+            return _error(503, str(exc))
+        return Response(status_code=204)
+
+    async def browser_tab_screenshot(request: Request) -> Response:
+        from . import browser as browser_control
+        try:
+            data, kind = await runtime.browser.screenshot(request.path_params["id"])
+        except browser_control.TabNotFound as exc:
+            return _error(404, str(exc))
+        except browser_control.TabUnavailable as exc:
+            return _error(503, str(exc))
+        return Response(data, media_type=kind, headers={"cache-control": "no-store"})
 
     async def search_service_status(request: Request) -> Response:
         from . import searchservice
@@ -2384,6 +2421,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/voice/speak/stop", route(voice_speak_stop), methods=["POST"]),
         Route("/api/search/service", route(search_service_status)),
         Route("/api/browser", route(browser_status)),
+        Route("/api/browser/tabs", route(browser_tabs)),
+        Route("/api/browser/tabs/{id}", route(browser_tab), methods=["DELETE"]),
+        Route("/api/browser/tabs/{id}/front", route(browser_tab_front), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/screenshot", route(browser_tab_screenshot)),
         Route("/api/search/service/start", route(search_service_start), methods=["POST"]),
         Route("/api/services", route(services_status)),
         Route("/api/services/{id}/start", route(services_start), methods=["POST"]),

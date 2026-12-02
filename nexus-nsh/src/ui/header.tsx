@@ -136,7 +136,7 @@ export function SessionHeading() {
   const meta = () => headingMeta(headingMetaFields(), headingMetaRoom(Math.floor(room() / textCellPoints())));
   return (
     <If when={shown()}>
-      <View class="w-full h-7 shrink-0 flex-row items-center bg-background pr-3" testID="session-heading"
+      <View class={`w-full ${current()?.parent_id ? "h-7" : "h-0 overflow-hidden"} shrink-0 flex-row items-center bg-background pr-3`} testID="session-heading"
         onLayout={(b: any) => room.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
         <If when={!!current()?.parent_id}>
           <Text testID="session-heading-title" style={{ numberOfLines: 1, textOverflow: "ellipsis" }} class={`min-w-0 flex-1 ${TS.base} text-foreground-secondary`}>
@@ -161,7 +161,7 @@ export function Header() {
   // A hidden macOS title bar keeps its traffic lights in the band: the first control starts after them.
   const lights = () => platform.os === "macos" ? titleBar().left : 0;
   return (
-    <View class={`flex-row items-center bg-sidebar border-b border-border ${isNarrow() ? "min-h-14" : "min-h-11"}`} role="toolbar" accessibilityLabel="Workspace header" testID="header"
+    <View class={`flex-row items-center bg-sidebar border-b border-border ${isNarrow() ? "min-h-14" : "min-h-10"}`} role="toolbar" accessibilityLabel="Workspace header" testID="header"
       {...(platform.os === "macos" ? { desktop: { windowDrag: true } } : {})}
       style={{ paddingTop: safeArea().top, ...(lights() ? { paddingLeft: lights() + 8 } : {}) }}>
       <View class="flex-row items-center gap-0.5 shrink-0" style={leftDocked() ? { width: leftSidebarWidth() + (railShown() ? RAIL_PX : 0) } : {}}>

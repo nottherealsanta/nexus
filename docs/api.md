@@ -150,6 +150,10 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/voice/tts/download` | empty | 202 `{state: "downloading"}`; consented download of `[speech] tts_model`; progress is `voice.progress` with `target: "tts"` and the state shows in `GET /api/voice` |
 | DELETE | `/api/voice/{stt or tts}` | | removes the configured model repo from the HF cache; 409 while downloading or playing; `{repo, freed, ...status}` |
 | GET | `/api/browser` | | `{ok, mode, uvx, browser, chrome, package, problems, note}`: what `browser_exec` and `browser_screenshot` need on Core's machine. `ok` is false when a browser call would fail to start (no `uvx`, or no Chrome, Chromium or Edge, nor a Playwright Chromium already in its cache; the fix always says to install one from the OS, never to download one); `mode` is `own` or `chrome` (`[browser] use_my_chrome`); `browser` / `chrome` are `{name, path}` or null; each `problems` entry names a gap and its fix. Reads files only, starts nothing |
+| GET | `/api/browser/tabs` | | `{tabs: [{id, session, title, url, mode}]}`: every tab (CDP target) some session's `browser_exec` opened, `mode` `own` or `chrome`. Global: clients filter to the session tree. Never starts the browser (`{tabs: []}` when it is not running). Title and url are one `Target.getTargets` look, or the last one when the browser is busy |
+| DELETE | `/api/browser/tabs/{id}` | | Close a session-owned tab → 204; 404 when no session owns it (the user's own tabs are never closable here) |
+| POST | `/api/browser/tabs/{id}/front` | | `Target.activateTarget` → 204, in the user's Chrome or with **Show browser window** on; 409 `{"error": "the browser is hidden; turn on Show browser window"}` when headless; 404 unowned; 503 if the browser does not answer |
+| GET | `/api/browser/tabs/{id}/screenshot` | | The tab as `image/jpeg` (or `image/png`), at most 1280 px wide, `Cache-Control: no-store`, captured on that target without activating or focusing it. 404 unowned; 503 `{error}` after about 5 s or on failure |
 | GET | `/api/search/service` | | `{state, url, runtime, detail}` for the local SearXNG behind `web_search`; `state` is `running`, `starting`, `stopped` (set up but not answering), `absent` (never set up) or `unavailable`, and `detail` explains an unavailable service or a failed start |
 | POST | `/api/search/service/start` | empty | starts it (Apple `container`, else Docker; pinned image; copies the packaged settings to `<home>/search/`) and waits until it answers, so a first start can take minutes; concurrent starts are serialized, and an existing Apple container is rechecked after starting its system; the status, or 422 `search_start_failed` |
 | GET | `/api/services` | | `{runtime: {kind, state, detail}, services: [{id, label, state, url, detail}]}` for Core's managed local services (`search` today); reads only, starts nothing |
@@ -385,6 +389,19 @@ and error flag. Tool arguments and output stay out; they are in the messages.
             "models": {"openai/gpt-6.1-terra": {"requests": 1, "input": 48880, "cached": 48384,
                                                 "output": 89, "reasoning": 0}}}
 }
+```
+
+<a id="tool-result-diff"></a>
+**Tool result `diff`.** A successful `edit` with `version` + `lines` ([tools.md](tools.md#edit)) records the exact
+unified diff of its changed lines as `diff` (a string; `null`/absent for every other result). It is UI-only: Core
+never puts it in a provider request. It is persisted with the call and appears (1) live, in the `tool_end` event's
+`result.diff` and the tool message's `tool_result` part in `message.added`; (2) when a session is reopened, in the
+`parts` of the stored tool message (`messages`, session export) and in the inspector's per-turn `tools` rows
+(`tools[].diff`). It is not in the compact `turn.summary` tool entries.
+```json
+{"type": "tool_result", "call_id": "call_…", "output": "edited a.py (lines 2–2 → 1 line; version now 7be014)",
+ "is_error": false, "media": [], "raw": null,
+ "diff": "--- a/a.py\n+++ b/a.py\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c"}
 ```
 
 After every turn closes (completed, failed or interrupted) the daemon publishes

@@ -62,10 +62,57 @@ CONNECT_TIMEOUT = 180.0  # the first start downloads the package
 CALL_TIMEOUT = 120.0
 IDLE_SECONDS = 600.0  # a session's tabs close, and with no browser use anywhere the process quits, after this long
 TAB_MARK = "NEXUS-TABS "
-LIST_TABS = ("import json\nprint('" + TAB_MARK + "' + json.dumps([t['targetId'] for t in "
-             "cdp('Target.getTargets')['targetInfos'] if t['type'] == 'page']))")
-CLOSE_TABS = ("for _t in {ids!r}:\n    try:\n        cdp('Target.closeTarget', targetId=_t)\n"
-              "    except Exception:\n        pass\nprint('closed')")
+SHOT_MARK = "NEXUS-SHOT "
+SHOT_TIMEOUT = 5.0  # a tab preview that takes longer is a 503, not a wait
+SHOT_WIDTH = 1280
+# Nexus's own snippets run as functions, so they leave nothing in the agent's `browser_exec` namespace.
+LIST_TABS = ("def _nexus_tabs():\n    import json\n    print('" + TAB_MARK + "' + json.dumps([[t['targetId'], t.get('title', ''), "
+             "t.get('url', '')] for t in cdp('Target.getTargets')['targetInfos'] if t['type'] == 'page']))\n"
+             "_nexus_tabs()\ndel _nexus_tabs")
+CLOSE_TABS = ("def _nexus_close():\n    for t in {ids!r}:\n        try:\n            cdp('Target.closeTarget', targetId=t)\n"
+              "        except Exception:\n            pass\n    print('closed')\n_nexus_close()\ndel _nexus_close")
+FRONT_TAB = "def _nexus_front():\n    cdp('Target.activateTarget', targetId={id!r})\n_nexus_front()\ndel _nexus_front"
+# Page.captureScreenshot on that target's own CDP session: nothing activates or focuses the tab or window
+# (capture_screenshot() in browser-use's helpers can). The image goes to a temp file, not through the MCP output.
+SHOT_TAB = """def _nexus_shot():
+    import base64, io, tempfile
+    sid = cdp('Target.attachToTarget', targetId={id!r}, flatten=True)['sessionId']
+    try:
+        raw = base64.b64decode(cdp('Page.captureScreenshot', session_id=sid, _response_timeout=4, format='png')['data'])
+    finally:
+        try:
+            cdp('Target.detachFromTarget', sessionId=sid)
+        except Exception:
+            pass
+    kind = 'png'
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(raw)).convert('RGB')
+        if im.width > {width}:
+            im = im.resize(({width}, max(1, round(im.height * {width} / im.width))))
+        out = io.BytesIO()
+        im.save(out, 'JPEG', quality=70)
+        raw, kind = out.getvalue(), 'jpeg'
+    except Exception:
+        pass
+    f = tempfile.NamedTemporaryFile(delete=False, suffix='.' + kind)
+    f.write(raw)
+    f.close()
+    print('""" + SHOT_MARK + """' + kind + ' ' + f.name)
+_nexus_shot()
+del _nexus_shot"""
+
+
+class TabNotFound(Exception):
+    """No session owns this tab."""
+
+
+class TabHidden(Exception):
+    """The browser has no window to bring forward (headless)."""
+
+
+class TabUnavailable(Exception):
+    """The browser could not answer in time."""
 
 EXEC, SCREENSHOT = "browser_exec", "browser_screenshot"
 BROWSER_TOOLS = (EXEC, SCREENSHOT)
@@ -247,6 +294,8 @@ class BrowserService:
         self.interval = 30.0  # how often the idle check runs
         self.clock: Callable[[], float] = time.monotonic
         self.owned: dict[str, set[str]] = {}  # session -> CDP targets its browser_exec calls opened
+        self.info: dict[str, tuple[str, str]] = {}  # target -> (title, url), as of the last look
+        self.kind = "own"  # the browser in use: "own" Chromium or the user's "chrome" (the --cli-mcp fallback is own)
         self.last_used: dict[str, float] = {}  # session -> its last browser call
         self.last_any = 0.0
         self.lock = asyncio.Lock()  # one browser_exec at a time, so a call's new tabs belong to exactly its session
@@ -272,15 +321,29 @@ class BrowserService:
             self.windows[SHARED] = headed
         return conn
 
-    async def _targets(self, conn: Any) -> tuple[set[str] | None, list[Any]]:
-        """The page targets now open, and any extra result blocks (browser-use's one-time browser note)."""
+    async def _targets(self, conn: Any) -> tuple[dict[str, tuple[str, str]] | None, list[Any]]:
+        """The page targets now open (id -> (title, url)), and any extra result blocks (browser-use's browser note)."""
         try:
             result = await conn.call(EXEC, {"code": LIST_TABS})
             line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
             extra = list(getattr(result, "content", None) or [])[1:]
-            return (set(json.loads(line[len(TAB_MARK):])) if line else None), extra
+            self._note_kind(extra)
+            found = {t[0]: (str(t[1]), str(t[2])) for t in json.loads(line[len(TAB_MARK):])} if line else None
+            return found, extra
         except Exception:  # noqa: BLE001 - tab tracking must never fail the call
             return None, []
+
+    def _note_kind(self, blocks: list[Any]) -> None:
+        for block in blocks:
+            text = getattr(block, "text", "") or ""
+            if "own Chromium" in text:
+                self.kind = "own"
+            elif "your own Chrome" in text or "BU_CDP" in text:
+                self.kind = "chrome"
+
+    def _announce(self, sessions: Any) -> None:
+        for sid in sorted(set(sessions)):
+            self.publish("browser.tabs", {"session": sid}, sid)
 
     async def call(self, session_id: str, tool: str, arguments: dict[str, Any],
                    *, used_before: Callable[[], bool] = lambda: False) -> tuple[Any, str | None]:
@@ -317,9 +380,14 @@ class BrowserService:
                     finally:
                         after, more = await self._targets(conn)
                         if after is not None:
-                            self.owned.setdefault(session_id, set()).update(after - before if before is not None else ())
+                            was = {sid: {t: self.info.get(t) for t in tabs} for sid, tabs in self.owned.items()}
+                            self.owned.setdefault(session_id, set()).update(set(after) - set(before) if before is not None else ())
                             for tabs in self.owned.values():
-                                tabs &= after
+                                tabs &= set(after)
+                            self.info.update(after)
+                            self.info = {t: v for t, v in self.info.items() if t in after}
+                            self._announce(sid for sid in {*was, *self.owned}
+                                           if was.get(sid, {}) != {t: self.info.get(t) for t in self.owned.get(sid, ())})
                     if extra + more and hasattr(result, "content"):
                         result.content = [*result.content, *extra, *more]
             else:
@@ -334,13 +402,16 @@ class BrowserService:
 
     async def _close_tabs(self, session_ids: list[str]) -> None:
         """Close the tabs these sessions opened, and only those. Best effort: the browser may already be gone."""
+        had = [sid for sid in session_ids if self.owned.get(sid)]
         ids = [t for sid in session_ids for t in sorted(self.owned.pop(sid, ()))]
+        for t in ids:
+            self.info.pop(t, None)
         conn = self.connections.get(SHARED)
-        if not ids or conn is None or conn.state != "connected":
-            return
-        with contextlib.suppress(Exception):
-            async with self.lock:
-                await asyncio.wait_for(conn.call(EXEC, {"code": CLOSE_TABS.format(ids=ids)}), 15)
+        if ids and conn is not None and conn.state == "connected":
+            with contextlib.suppress(Exception):
+                async with self.lock:
+                    await asyncio.wait_for(conn.call(EXEC, {"code": CLOSE_TABS.format(ids=ids)}), 15)
+        self._announce(had)
 
     async def release(self, session_ids: list[str]) -> None:
         """The sessions ended: close their tabs and forget them."""
@@ -374,7 +445,10 @@ class BrowserService:
         conn = self.connections.pop(SHARED, None)
         self.flags.pop(SHARED, None)
         self.windows.pop(SHARED, None)
+        had = [sid for sid, tabs in self.owned.items() if tabs]
         self.owned.clear()
+        self.info.clear()
+        self._announce(had)
         if conn is not None:
             conn.retire()
             await conn.close()
@@ -384,3 +458,87 @@ class BrowserService:
         if reaper is not None:
             reaper.cancel()
         await self.stop()
+
+    # -- the tabs the sessions own, for the resources view: none of this counts as agent activity -------------
+
+    def _owner(self, tab_id: str) -> str:
+        for sid, tabs in self.owned.items():
+            if tab_id in tabs:
+                return sid
+        raise TabNotFound(f"no session owns tab {tab_id}")
+
+    def _running(self) -> Any:
+        conn = self.connections.get(SHARED)
+        return conn if conn is not None and conn.state == "connected" else None
+
+    def _hidden(self) -> bool:
+        return self.kind == "own" and not self.show_window()
+
+    async def _internal(self, conn: Any, code: str, timeout: float) -> Any:
+        """One short call of Nexus's own, in the agent's turn order (the shared lock), not as agent activity."""
+        async def run() -> Any:
+            async with self.lock:
+                return await conn.call(EXEC, {"code": code})
+        try:
+            result = await asyncio.wait_for(run(), timeout)
+        except Exception as exc:  # timeout, process gone, or a failed call
+            raise TabUnavailable(f"the browser did not answer: {exc or type(exc).__name__}") from exc
+        if getattr(result, "is_error", False):
+            raise TabUnavailable("the browser could not do that: " + _output(result)[:200])
+        self._note_kind(list(getattr(result, "content", None) or [])[1:])
+        return result
+
+    async def tabs(self) -> list[dict[str, str]]:
+        """Every tab a session owns, with its title and url. Never starts the process; a busy browser answers
+        from the last look."""
+        conn = self._running()
+        if conn is None or not any(self.owned.values()):
+            return []
+        if not self.lock.locked():
+            with contextlib.suppress(TabUnavailable):
+                result = await self._internal(conn, LIST_TABS, 2.0)
+                line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
+                if line:
+                    self.info.update({t[0]: (str(t[1]), str(t[2])) for t in json.loads(line[len(TAB_MARK):])})
+        return [{"id": tab, "session": sid, "title": self.info.get(tab, ("", ""))[0],
+                 "url": self.info.get(tab, ("", ""))[1], "mode": self.kind}
+                for sid, tabs in self.owned.items() for tab in sorted(tabs)]
+
+    async def close_tab(self, tab_id: str) -> None:
+        sid = self._owner(tab_id)
+        self.owned[sid].discard(tab_id)
+        self.info.pop(tab_id, None)
+        conn = self._running()
+        if conn is not None:
+            with contextlib.suppress(TabUnavailable):
+                await self._internal(conn, CLOSE_TABS.format(ids=[tab_id]), 10.0)
+        self._announce([sid])
+
+    async def front(self, tab_id: str) -> None:
+        self._owner(tab_id)
+        if self._hidden():
+            raise TabHidden("the browser is hidden; turn on Show browser window")
+        conn = self._running()
+        if conn is None:
+            raise TabUnavailable("the browser is not running")
+        await self._internal(conn, FRONT_TAB.format(id=tab_id), 5.0)
+
+    async def screenshot(self, tab_id: str) -> tuple[bytes, str]:
+        """`(image bytes, content type)` of that tab, at most `SHOT_WIDTH` wide, without activating anything."""
+        self._owner(tab_id)
+        conn = self._running()
+        if conn is None:
+            raise TabUnavailable("the browser is not running")
+        result = await self._internal(conn, SHOT_TAB.format(id=tab_id, width=SHOT_WIDTH), SHOT_TIMEOUT)
+        line = next((ln for ln in _output(result).splitlines() if ln.startswith(SHOT_MARK)), None)
+        if not line:
+            raise TabUnavailable("the tab could not be captured")
+        kind, _, path = line[len(SHOT_MARK):].partition(" ")
+        try:
+            data = Path(path).read_bytes()
+        except OSError as exc:
+            raise TabUnavailable("the screenshot was not readable") from exc
+        finally:
+            with contextlib.suppress(OSError):
+                Path(path).unlink()
+        return data, "image/jpeg" if kind == "jpeg" else "image/png"

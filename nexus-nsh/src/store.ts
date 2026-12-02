@@ -188,7 +188,9 @@ export const kernels = signal<any[]>([]);
 export const bashJobs = signal<any[]>([]);
 export const resourcesError = signal<string | null>(null);
 export const resourcesOpen = signal(false);
-export const resourcesKind = signal<"kernels" | "shells" | "all">("all");
+/** The agent's browser tabs (`GET /api/browser/tabs`), every session's; `viewResources` filters them to the viewed tree. */
+export const browserTabs = signal<any[]>([]);
+export const resourcesKind = signal<"kernels" | "shells" | "browser" | "all">("all");
 let resourcesInFlight = false;
 let resourcesAgain = false;
 let resourcesSeq = 0;
@@ -204,7 +206,9 @@ export async function loadResources(): Promise<void> {
         request<any[]>("GET", "/api/kernel", { query: { summary: "1" } }),
         request<any[]>("GET", "/api/bash"),
       ]);
-      if (seq === resourcesSeq) { kernels.set(k); bashJobs.set(j); resourcesError.set(null); }
+      // An older Core has no browser tabs; a failed read keeps the last list and never blocks the others.
+      const tabs = await request<{ tabs: any[] }>("GET", "/api/browser/tabs").then((r) => r.tabs, () => null);
+      if (seq === resourcesSeq) { kernels.set(k); bashJobs.set(j); if (tabs) browserTabs.set(tabs); resourcesError.set(null); }
     } while (resourcesAgain);
   } catch (e) {
     resourcesError.set(e instanceof Error ? e.message : String(e));
@@ -225,20 +229,21 @@ export function sessionTreeIds(id: string): string[] {
   return root ? model.tree(root) : [];
 }
 /** Kernels created by or used in, and shells started by, the viewed session tree. */
-export function viewResources(): { kernels: any[]; jobs: any[] } {
+export function viewResources(): { kernels: any[]; jobs: any[]; tabs: any[] } {
   m();
   const id = viewed()?.id;
-  if (!id) return { kernels: [], jobs: [] };
+  if (!id) return { kernels: [], jobs: [], tabs: [] };
   const tree = new Set(sessionTreeIds(id));
   return {
     kernels: kernels().filter((k) => tree.has(k.created_by) || (Array.isArray(k.users) && k.users.some((user: string) => tree.has(user)))),
     jobs: bashJobs().filter((j) => tree.has(j.root) || tree.has(j.session_id)),
+    tabs: browserTabs().filter((t) => tree.has(t.session)),
   };
 }
-/** `(live kernels, running background shells)` for the strip. */
-export function resourceCounts(): { kernels: number; shells: number } {
+/** `(live kernels, running background shells, browser tabs)` for the strip. */
+export function resourceCounts(): { kernels: number; shells: number; tabs: number } {
   const r = viewResources();
-  return { kernels: r.kernels.length, shells: r.jobs.filter((j) => j.status === "running").length };
+  return { kernels: r.kernels.length, shells: r.jobs.filter((j) => j.status === "running").length, tabs: r.tabs.length };
 }
 export const compat = signal<Compat>({ kind: "unreported" });
 export const banners = signal<Banner[]>([]);

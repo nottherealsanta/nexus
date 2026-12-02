@@ -844,6 +844,34 @@ impl RecorderMic {
     /// Starts a capture after asking for microphone permission. An empty
     /// `device` uses the host's default input.
     pub async fn start(device: Option<String>) -> Result<RecorderStart, String> {
+        start_with_owner(device, MicOwner::Recorder).await
+    }
+
+    /// Drains at most `max_frames` complete 20 ms frames. Reading after
+    /// `stop` drains what the ring still holds.
+    pub fn read(generation: u64, max_frames: u32) -> Result<RecorderChunk, String> {
+        active_capture(generation)?.read(generation, max_frames)
+    }
+
+    /// The current input level, 0 to 1.
+    pub fn level() -> f64 {
+        ACTIVE
+            .lock()
+            .ok()
+            .and_then(|slot| {
+                slot.as_ref()
+                    .map(|active| f32::from_bits(active.capture.level.load(Ordering::Relaxed)))
+            })
+            .unwrap_or(0.0) as f64
+    }
+
+    /// Stops the device and leaves buffered frames available to read.
+    pub fn stop() -> Result<RecorderStop, String> {
+        complete_stop(take_stop_target()?)
+    }
+}
+
+pub(crate) async fn start_with_owner(device: Option<String>, owner: MicOwner) -> Result<RecorderStart, String> {
         if !desktop::SUPPORTED {
             return Err("Recorder capture is not available on this platform".into());
         }
@@ -853,7 +881,11 @@ impl RecorderMic {
         let _starting = StartGuard;
         // Claim the microphone before the permission prompt, so a concurrent
         // dictation or Manager call cannot start while this one is pending.
-        let lease = mic_owner::try_acquire(MicOwner::Recorder).map_err(busy_error)?;
+        let lease = mic_owner::try_acquire(owner).map_err(|other| if owner == MicOwner::Recorder { busy_error(other) } else { match other {
+            MicOwner::Live => "Stop the Manager voice call before starting dictation".into(),
+            MicOwner::Recorder => "Stop the recorder before starting dictation".into(),
+            MicOwner::Dictation => "A dictation recording is already running".into(),
+        } })?;
         {
             let slot = ACTIVE.lock().map_err(|_| "Recorder state is unavailable")?;
             if let Some(active) = slot.as_ref() {
@@ -895,31 +927,6 @@ impl RecorderMic {
             frame_samples: FRAME_SAMPLES as u32,
             max_frames: RING_FRAMES as u32,
         })
-    }
-
-    /// Drains at most `max_frames` complete 20 ms frames. Reading after
-    /// `stop` drains what the ring still holds.
-    pub fn read(generation: u64, max_frames: u32) -> Result<RecorderChunk, String> {
-        active_capture(generation)?.read(generation, max_frames)
-    }
-
-    /// The current input level, 0 to 1.
-    pub fn level() -> f64 {
-        ACTIVE
-            .lock()
-            .ok()
-            .and_then(|slot| {
-                slot.as_ref()
-                    .map(|active| f32::from_bits(active.capture.level.load(Ordering::Relaxed)))
-            })
-            .unwrap_or(0.0) as f64
-    }
-
-    /// Stops the device, waits for its worker to close it, and reports the
-    /// final sample counts. Buffered frames stay readable until the next start.
-    pub fn stop() -> Result<RecorderStop, String> {
-        complete_stop(take_stop_target()?)
-    }
 }
 
 #[cfg(test)]

@@ -28,6 +28,10 @@ export type EntryItem = {
   switch?: EntrySwitch;
   /** A right-aligned action on the name line, such as Stop. */
   action?: { label: string; onPress: () => void; testID: string; accessibilityLabel: string };
+  /** A second action left of `action`, such as a browser tab's Front. */
+  extraAction?: { label: string; onPress: () => void; testID: string; accessibilityLabel: string };
+  /** More under the details once opened, such as a browser tab's screenshot. */
+  extra?: () => any;
   /** The details, or how to load them the first time they open. */
   full?: string;
   load?: () => Promise<string>;
@@ -118,12 +122,12 @@ function EntryRow(p: {
         <If when={p.switches}>
           <If when={!!e().switch?.onToggle && !e().switch?.locked} else={
             <View accessibilityLabel={switchLabel()} testID={e().switch?.stateTestID} class="shrink-0 w-6 h-7 items-center justify-center">
-              <Text class="text-[10px] leading-5 text-muted-foreground">{mark()}</Text>
+              <Text class={`${TS.meta} text-muted-foreground`}>{mark()}</Text>
             </View>
           }>
             <Button role="switch" selected={e().switch?.on ?? false} onPress={() => e().switch?.onToggle?.()} accessibilityLabel={switchLabel()} testID={e().switch?.testID}
               class={`shrink-0 w-6 h-7 items-center justify-center rounded-(--radius) hover:bg-accent ${FOCUS}`}>
-              <Text class="text-[10px] leading-5 text-muted-foreground">{mark()}</Text>
+              <Text class={`${TS.meta} text-muted-foreground`}>{mark()}</Text>
             </Button>
           </If>
         </If>
@@ -142,6 +146,12 @@ function EntryRow(p: {
             <If when={!!e().description}><Text style={{ numberOfLines: 1 }} class={T.sec}>{e().description!}</Text></If>
           </View>
         </View>
+        <If when={!!e().extraAction}>
+          <Button onPress={() => e().extraAction?.onPress()} accessibilityLabel={e().extraAction!.accessibilityLabel} testID={e().extraAction!.testID}
+            class={`shrink-0 self-start mt-1 rounded-(--radius) px-2 min-h-6 justify-center bg-secondary hover:bg-accent ${FOCUS}`}>
+            <Text class={`${TS.base} text-info`}>{e().extraAction!.label}</Text>
+          </Button>
+        </If>
         <If when={!!e().action}>
           <Button onPress={() => e().action?.onPress()} accessibilityLabel={e().action!.accessibilityLabel} testID={e().action!.testID}
             class={`shrink-0 self-start mt-1 rounded-(--radius) px-2 min-h-6 justify-center bg-secondary hover:bg-accent ${FOCUS}`}>
@@ -156,6 +166,7 @@ function EntryRow(p: {
               <TextView selectable links="open" markdown={p.details()!} classes={PROSE} />
             </If>}
           </If>
+          <If when={!!e().extra}>{() => e().extra!()}</If>
         </View>
       </If>
     </View>

@@ -1,6 +1,6 @@
 import { Scroll, Text, View, keymap } from "nsh";
 import { Button } from "nsh/base";
-import { Btn, Icon, IconButton, Spinner, T, FOCUS } from "./kit";
+import { Btn, Icon, IconButton, Spinner, T, TS, FOCUS } from "./kit";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
 import { run, availability, byId, copyText, escape, otherWaits } from "../commands";
 import { alertDetail, banners, compat, connection, dismissedBanners, dismissToast, info, isNarrow, m, model, native, openAlert, selectSession, phone, splitAlert, stickyShown, tick, TOAST_VISIBLE, toasts } from "../store";
@@ -76,8 +76,8 @@ export function Banners() {
           <View class="shrink-0 items-center pt-2 pb-1" testID="banner" role="alert" accessibilityLabel={a().text}>
             <Button onPress={() => void run("waiting.go_to")} testID="banner-waits-pill" accessibilityLabel={`${a().text}. Go there`}
               class={`flex-row items-center gap-2 min-h-9 px-3.5 rounded-full bg-phone-card border border-border active:bg-phone-control ${FOCUS}`}>
-              <Text class="text-[10px] leading-5 text-warning" accessible={false}>◆</Text>
-              <Text style={{ numberOfLines: 1 }} class="font-(family-name:--font-ui) text-[14px] leading-5 text-foreground">{a().text}</Text>
+              <Text class={`${TS.meta} text-warning`} accessible={false}>◆</Text>
+              <Text style={{ numberOfLines: 1 }} class={`${TS.base} text-foreground`}>{a().text}</Text>
               <Icon name="chevron-right" size={13} class="tint-muted-foreground" />
             </Button>
           </View>
@@ -86,10 +86,10 @@ export function Banners() {
           <TimelineColumn>
             <View class={`${TEXT_INSET} ${isNarrow() ? "py-2 gap-2" : "min-h-10 flex-row items-center gap-2.5 py-1"}`}>
               <View class={`flex-row items-center gap-2.5 ${isNarrow() ? "min-h-6" : "shrink min-w-0"}`}>
-                <If when={GLYPH[a().level].spin} else={<Text class={`w-4 text-center text-[13px] leading-5 font-semibold ${GLYPH[a().level].tone}`}>{GLYPH[a().level].g}</Text>}>
-                  <Spinner class={`w-4 text-center text-[13px] leading-5 font-semibold ${GLYPH[a().level].tone}`} label={GLYPH[a().level].word} />
+                <If when={GLYPH[a().level].spin} else={<Text class={`${TS.base} w-4 text-center font-semibold ${GLYPH[a().level].tone}`}>{GLYPH[a().level].g}</Text>}>
+                  <Spinner class={`${TS.base} w-4 text-center font-semibold ${GLYPH[a().level].tone}`} label={GLYPH[a().level].word} />
                 </If>
-                <Text style={{ numberOfLines: isNarrow() ? 2 : 1 }} class="flex-1 shrink min-w-0 text-[13px] leading-5 font-semibold text-foreground">{a().text}</Text>
+                <Text style={{ numberOfLines: isNarrow() ? 2 : 1 }} class={`${TS.base} flex-1 shrink min-w-0 font-semibold text-foreground`}>{a().text}</Text>
                 <If when={isNarrow() && a().dismissible}><IconButton icon="x" label="Hide" onPress={() => dismissedBanners.update((l) => [...l, a().key])} testID="banner-hide" /></If>
               </View>
               <If when={isNarrow() && !!a().sub}><Text style={{ numberOfLines: 3 }} testID="banner-detail" class={`${T.sec} pl-[26px]`}>{a().sub!}</Text></If>
@@ -137,11 +137,11 @@ function ToastCard(p: { t: () => Toast }) {
     <View class="flex-row w-full rounded-(--radius-card) bg-popover overflow-hidden" style={{ boxShadow: "0 8px 24px rgb(0 0 0 / 0.3)" }} testID="toast">
       <View class={`w-[3px] self-stretch ${TG[t().level].r}`} />
       <Button onPress={() => openAlert(t())} role="alert" accessibilityLabel={`${t().level}: ${t().text}`} testID="toast-open" class={`flex-1 min-w-0 flex-row items-start gap-2.5 py-2.5 pl-3 hover:bg-accent ${FOCUS}`}>
-        <Text class={`w-3.5 pt-px text-center text-[13px] leading-5 font-semibold ${TG[t().level].t}`}>{TG[t().level].g}</Text>
+        <Text class={`${TS.base} w-3.5 pt-px text-center font-semibold ${TG[t().level].t}`}>{TG[t().level].g}</Text>
         <View class="flex-1 min-w-0">
           <If when={sp().inline} else={
             <View>
-              <Text style={{ numberOfLines: 2 }} class="text-[13px] leading-5 font-semibold text-popover-foreground">{sp().title}</Text>
+              <Text style={{ numberOfLines: 2 }} class={`${TS.base} font-semibold text-popover-foreground`}>{sp().title}</Text>
               <If when={!!sp().body}><Text style={{ numberOfLines: 2 }} class={T.sec}>{sp().body}</Text></If>
             </View>
           }>
@@ -170,11 +170,11 @@ function AlertDetailBody(p: { a: () => Toast }) {
     <Modal size="medium" label="Notification" testID="alert-detail" onCancel={() => escape()} onOpenChange={(open) => { if (!open) alertDetail.set(null); }}>
       <View class="gap-2" role="alert" accessibilityLabel={`${a().level}: ${a().text}`}>
         <View class="flex-row items-center min-h-8 gap-3">
-          <Text class={`w-4 text-center text-[15px] font-semibold ${TG[a().level].t}`}>{TG[a().level].g}</Text>
-          <Text style={{ numberOfLines: 1 }} class="flex-1 min-w-0 text-[15px] leading-5 font-semibold text-popover-foreground">{splitAlert(a().text).title}</Text>
+          <Text class={`${TS.base} w-4 text-center font-semibold ${TG[a().level].t}`}>{TG[a().level].g}</Text>
+          <Text style={{ numberOfLines: 1 }} class={`${TS.base} flex-1 min-w-0 font-semibold text-popover-foreground`}>{splitAlert(a().text).title}</Text>
         </View>
         <Scroll style={{ maxHeight: Math.min(320, modalBodyHeight(40)) }}>
-          <Text testID="alert-detail-text" style={{ userSelect: "text" }} class="text-[13px] leading-5 text-foreground">{a().text}</Text>
+          <Text testID="alert-detail-text" style={{ userSelect: "text" }} class={`${TS.base} text-foreground`}>{a().text}</Text>
         </Scroll>
         <View class="flex-row justify-end gap-2">
           <If when={!!session()}><Btn label="Go to session" onPress={go} testID="alert-detail-session" /></If>

@@ -251,7 +251,7 @@ describe("phone sessions (plans/05 5.2)", () => {
     expect(app.texts()).toContain("12s");
   });
 
-  test("phone prose uses the 16 px UI scale while fenced code keeps its monospace scale", async () => {
+  test("phone prose uses the 15 px UI scale while fenced code keeps its monospace scale", async () => {
     const messages = [
       { id: "m1", session_id: "ses_1", seq: 1, role: "user", parts: [{ type: "text", text: "Plain user line" }], created: 1 },
       { id: "m2", session_id: "ses_1", seq: 2, role: "assistant", parts: [{ type: "text", text: "Assistant paragraph for the phone.\n\n```bash\necho code-line\n```" }], created: 2 },
@@ -260,8 +260,8 @@ describe("phone sessions (plans/05 5.2)", () => {
     await app.press("id:session-ses_1");
     await app.waitFor("id:msg-assistant");
     await app.waitFor("id:code-fence");
-    expect(app.spanStyle("Plain user line").fontSize).toBe(16);
-    expect(app.spanStyle("Assistant paragraph for the phone.").fontSize).toBe(16);
+    expect(app.spanStyle("Plain user line").fontSize).toBe(15);
+    expect(app.spanStyle("Assistant paragraph for the phone.").fontSize).toBe(15);
     expect(app.spanStyle("echo code-line").fontSize).toBe(14);
   });
 

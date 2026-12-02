@@ -9,7 +9,7 @@ import { focusGroup, focusStripOf, groupIdOfTab, openTerminalTab, setScreenFocus
 import { confirmDialog, connection, viewed } from "../store";
 import { terminalEvidence, terminalEvidenceAction, type TerminalEvidenceContext } from "../terminal-evidence";
 import { previewTerminalEvidence } from "../terminal-evidence-preview";
-import { Btn, FOCUS, Icon, T } from "./kit";
+import { Btn, FOCUS, Icon, T, TS } from "./kit";
 import { terminalNameSet, terminalRenameCancel } from "../terminal-panel";
 import type { IconName } from "../icons";
 
@@ -18,7 +18,7 @@ function TerminalButton(p: {icon: IconName; label: string; onPress: () => void; 
   return <View class="relative" onMouseEnter={() => hovered.set(true)} onMouseLeave={() => hovered.set(false)}><Button onPress={p.onPress} disabled={p.disabled} accessibilityLabel={p.label} testID={p.testID}
     class={`size-8 items-center justify-center rounded-(--radius) hover:bg-accent active:bg-row-selected disabled:opacity-50 ${FOCUS}`}>
     <View testID={`terminal-icon-${p.icon}`}><Icon name={p.icon} /></View>
-  </Button><If when={hovered()}><View style={{width:224}} class="absolute right-0 top-8 z-50 bg-popover rounded-(--radius) px-2 py-1" testID={`${p.testID}-tooltip`}><Text class="text-[12px] leading-4 font-(family-name:--font-ui) text-popover-foreground">{p.label}</Text></View></If></View>;
+  </Button><If when={hovered()}><View style={{width:224}} class="absolute right-0 top-8 z-50 bg-popover rounded-(--radius) px-2 py-1" testID={`${p.testID}-tooltip`}><Text class={`${TS.meta} text-popover-foreground`}>{p.label}</Text></View></If></View>;
 }
 
 /** One terminal tab's body: the toolbar, the banners and the screen. Its controller (attachment, control, input) is the terminal's own. */
@@ -117,7 +117,7 @@ export function TerminalPane(p: { id: string }) {
       <TerminalButton icon={view.controlled() ? "lock" : "unlock"} label={view.controlled() ? "Release control" : "Take control"} onPress={act(() => void controlTerminal(view.controlled() ? "release" : "acquire", id))} testID="terminal-control" />
       <TerminalButton icon="plus" label="Attach selected output" onPress={attachSelection} disabled={viewed()?.kind === "manager"} testID="terminal-attach" />
       <TerminalButton icon="copy" label="Copy output" onPress={act(() => requestTerminalCopy(id))} testID="terminal-copy" />
-      <If when={tabTip()}>{tip => <View style={{width:320}} class="absolute left-3 -top-7 z-50 bg-popover rounded-(--radius) px-2 py-1" testID={`${tip().id}-tooltip`}><Text class="text-[12px] leading-4 font-(family-name:--font-ui) text-popover-foreground" style={{numberOfLines:1}}>{tip().label}</Text></View>}</If>
+      <If when={tabTip()}>{tip => <View style={{width:320}} class="absolute left-3 -top-7 z-50 bg-popover rounded-(--radius) px-2 py-1" testID={`${tip().id}-tooltip`}><Text class={`${TS.meta} text-popover-foreground`} style={{numberOfLines:1}}>{tip().label}</Text></View>}</If>
     </View>
     <View class="flex-1 min-h-0">
       <If when={view.renaming()}><View class="flex-row gap-2 p-2"><Input value={view.name()} onChange={({value}) => { focusTerminal(id); terminalNameSet(id, value); }} onSubmit={() => void renameTerminal(id)} accessibilityLabel="Terminal name" class="flex-1 bg-background text-foreground" /><Btn label="[Rename]" onPress={() => void renameTerminal(id)} /><Btn label="[Cancel]" onPress={() => terminalRenameCancel(id)} /></View></If>

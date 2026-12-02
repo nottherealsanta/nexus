@@ -3,7 +3,7 @@
 // holds, never an individual tool's command, path, output or diff. A waiting group's approval card is separate, above
 // the composer, so it stays usable.
 import { Text, View } from "nsh";
-import { Icon, Spinner } from "../kit";
+import { Icon, Spinner, T } from "../kit";
 import { activityCountsText, phoneActivityStatus, phoneChildStatus, type GroupCount } from "../../mobile";
 
 type Status = ReturnType<typeof phoneActivityStatus>;
@@ -39,12 +39,12 @@ export function PhoneActivityRow(p: {
             <Spinner class={`text-[12px] leading-4 ${WORD[status().tone]}`} label={status().word} />
           </If>
         </View></View>
-        <Text style={{ numberOfLines: 1 }} class="-ml-2 flex-1 min-w-0 font-(family-name:--font-ui) text-[14px] leading-5 text-foreground-secondary" testID="phone-activity-summary">{summary()}</Text>
+        <Text style={{ numberOfLines: 1 }} class={`-ml-2 flex-1 min-w-0 ${T.secondary}`} testID="phone-activity-summary">{summary()}</Text>
         <If when={!!p.diff()}>
-          {() => <Text class="shrink-0 text-[11px] leading-4 font-(family-name:--font-ui) tabular-nums"><Text class="text-success">{`+${p.diff()!.add}`}</Text>{" "}<Text class="text-error">{`−${p.diff()!.del}`}</Text></Text>}
+          {() => <Text class={`shrink-0 ${T.meta}`}><Text class="text-success">{`+${p.diff()!.add}`}</Text>{" "}<Text class="text-error">{`−${p.diff()!.del}`}</Text></Text>}
         </If>
         <Text style={{ numberOfLines: 1 }} testID={`phone-activity-${status().status}`}
-          class={`shrink-0 font-(family-name:--font-ui) text-[11px] leading-4 font-semibold ${status().status === "done" && p.denied() > 0 ? "text-error" : WORD[status().tone]}`}>
+          class={`shrink-0 ${T.meta} font-semibold ${status().status === "done" && p.denied() > 0 ? "text-error" : WORD[status().tone]}`}>
           {status().status === "done" && p.denied() > 0 ? `${p.denied()} denied` : status().word}
         </Text>
       </View>
@@ -84,14 +84,14 @@ export function PhoneChildRow(p: {
         </View></View>
         <View class="flex-1 min-w-0">
           <View class="flex-row items-center gap-1.5 min-w-0">
-            <Text style={{ numberOfLines: 1 }} class="shrink-0 font-(family-name:--font-ui) text-[12px] leading-4 font-semibold tracking-[0.3px] text-muted-foreground" testID="phone-child-agent">{name().toUpperCase()}</Text>
-            <If when={p.background()}><Text class="shrink-0 font-(family-name:--font-ui) text-[12px] leading-4 text-muted-foreground">· background</Text></If>
+            <Text style={{ numberOfLines: 1 }} class={`shrink-0 ${T.section}`} testID="phone-child-agent">{name().toUpperCase()}</Text>
+            <If when={p.background()}><Text class={`shrink-0 ${T.meta}`}>· background</Text></If>
             <View class="flex-1" />
-            <Text style={{ numberOfLines: 1 }} class={`shrink-0 font-(family-name:--font-ui) text-[12px] leading-4 font-semibold ${CHILD_TONE[st().status]}`} testID={`phone-child-${st().status}`}>{st().word}</Text>
+            <Text style={{ numberOfLines: 1 }} class={`shrink-0 ${T.meta} font-semibold ${CHILD_TONE[st().status]}`} testID={`phone-child-${st().status}`}>{st().word}</Text>
           </View>
-          <Text style={{ numberOfLines: 1 }} class="font-(family-name:--font-ui) text-[15px] leading-[21px] font-medium text-foreground" testID="phone-child-title">{p.title() || "Subagent"}</Text>
+          <Text style={{ numberOfLines: 1 }} class={T.label} testID="phone-child-title">{p.title() || "Subagent"}</Text>
           <If when={!!p.meta() || (st().status === "failed" && !!p.outcome())}>
-            <Text style={{ numberOfLines: 1 }} class="font-(family-name:--font-ui) text-[12px] leading-4 text-muted-foreground tabular-nums" testID="phone-child-meta">{st().status === "failed" ? p.outcome() : p.meta()}</Text>
+            <Text style={{ numberOfLines: 1 }} class={T.meta} testID="phone-child-meta">{st().status === "failed" ? p.outcome() : p.meta()}</Text>
           </If>
         </View>
         <If when={!!p.childId()}><View class="self-center pl-1"><Icon name="chevron-right" size={16} class="tint-muted-foreground" /></View></If>

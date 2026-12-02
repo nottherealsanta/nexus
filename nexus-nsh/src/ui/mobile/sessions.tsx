@@ -1,5 +1,5 @@
 import type { JSX } from "nsh";
-import { Icon, Spinner, Empty, Btn, FOCUS, TS, relTime } from "../kit";
+import { Icon, Spinner, Empty, Btn, FOCUS, T, TS, relTime } from "../kit";
 import { List, Text, View, safeArea } from "nsh";
 import { Button, Input } from "nsh/base";
 import { signal } from "nsh";
@@ -58,9 +58,9 @@ export function ProjectTitle() {
   const dot = () => { m(); const id = scopeAll() ? null : currentProject(); return id ? projectDot(id) : "bg-faint"; };
   return (
     <Button onPress={() => projectSheet.set(true)} accessibilityLabel={`Project: ${projectLabel()}. Switch project`} testID="project-selector"
-      class={`self-start min-h-8 pr-2 rounded-full flex-row items-center gap-1.5 min-w-0 active:opacity-60 ${FOCUS}`}>
+      class={`self-start min-h-8 pr-2 rounded-(--radius) flex-row items-center gap-1.5 min-w-0 active:opacity-60 ${FOCUS}`}>
       <View class={`size-2 shrink-0 rounded-full ${dot()}`} accessible={false} />
-      <Text style={{ numberOfLines: 1 }} class="min-w-0 shrink font-(family-name:--font-ui) text-[15px] leading-5 text-foreground-secondary">{projectLabel()}</Text>
+      <Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${T.secondary}`}>{projectLabel()}</Text>
       <Icon name="chevron-down" size={13} class="tint-foreground-secondary" />
     </Button>
   );
@@ -69,8 +69,8 @@ export function ProjectTitle() {
 function SectionHeader(p: { id: string; title: string; count: number }) {
   return (
     <View class="flex-row items-center gap-2 px-5 pt-6 pb-2" testID={`sessions-section-${p.id}`} accessibilityLabel={`${p.title}, ${p.count}`}>
-      <Text class="font-(family-name:--font-ui) text-[13px] leading-[18px] font-semibold tracking-[0.5px] text-muted-foreground">{p.title.toUpperCase()}</Text>
-      <Text class="font-(family-name:--font-ui) text-[13px] leading-[18px] font-medium text-muted-foreground tabular-nums">{String(p.count)}</Text>
+      <Text class={T.section}>{p.title.toUpperCase()}</Text>
+      <Text class={`${T.meta} font-medium`}>{String(p.count)}</Text>
     </View>
   );
 }
@@ -99,8 +99,8 @@ function PhoneSessionRow(p: { s: () => Session; pane: SessionsPaneProps; section
     return subagentsText(ids.length, running);
   };
   const radius = () => ({
-    borderTopLeftRadius: p.first ? 16 : 0, borderTopRightRadius: p.first ? 16 : 0,
-    borderBottomLeftRadius: p.last ? 16 : 0, borderBottomRightRadius: p.last ? 16 : 0,
+    borderTopLeftRadius: p.first ? 4 : 0, borderTopRightRadius: p.first ? 4 : 0,
+    borderBottomLeftRadius: p.last ? 4 : 0, borderBottomRightRadius: p.last ? 4 : 0,
   });
   return (
     <View role="button" focusable testID={`session-${s().id}`}
@@ -115,7 +115,7 @@ function PhoneSessionRow(p: { s: () => Session; pane: SessionsPaneProps; section
             <Text class="text-[12px] leading-6 text-warning">◆</Text>
           </If>
           <If when={att() !== "waiting" && busy()}>
-            <Spinner class="font-(family-name:--font-ui) text-[12px] leading-6 text-info" />
+            <Spinner class="font-sans text-[12px] leading-6 text-info" />
           </If>
           <If when={att() !== "waiting" && !busy()}>
             <View class="size-2 rounded-full bg-muted-foreground" testID={`session-dot-${s().id}`} accessible={false} />
@@ -123,35 +123,35 @@ function PhoneSessionRow(p: { s: () => Session; pane: SessionsPaneProps; section
         </View>
         <View class="flex-1 min-w-0">
           <View class="flex-row items-center gap-2 min-h-6">
-            <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 font-(family-name:--font-ui) text-[17px] leading-6 text-foreground ${att() === "waiting" || busy() ? "font-semibold" : "font-medium"}`}>{s().title || "Untitled"}</Text>
-            <Text class="font-(family-name:--font-ui) text-[13px] leading-6 text-muted-foreground tabular-nums">{relTime(s().updated, (tick(), Date.now()))}</Text>
+            <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${T.label} ${att() === "waiting" || busy() ? "font-semibold" : ""}`}>{s().title || "Untitled"}</Text>
+            <Text class={T.meta}>{relTime(s().updated, (tick(), Date.now()))}</Text>
           </View>
           <View class={`flex-row items-center gap-1.5 ${att() !== "waiting" && !busy() && !sub() && !s().archived && !kids() ? "" : "min-h-5"}`} testID={`session-line-${s().id}`}>
             <If when={att() === "waiting"}>
-              <Text testID={`session-needs-${s().id}`} class="font-(family-name:--font-ui) text-[14px] leading-5 text-warning">{ask() ? `Wants to run ${ask()!.tool}` : "Needs your input"}</Text>
+              <Text testID={`session-needs-${s().id}`} class={`${T.secondary} text-warning`}>{ask() ? `Wants to run ${ask()!.tool}` : "Needs your input"}</Text>
             </If>
             <If when={att() !== "waiting" && busy()}>
-              <Text class="font-(family-name:--font-ui) text-[14px] leading-5 text-info">Working</Text>
+              <Text class={`${T.secondary} text-info`}>Working</Text>
             </If>
             <If when={att() !== "waiting" && !busy()}>
-              <Text style={{ numberOfLines: 1 }} class="font-(family-name:--font-ui) text-[14px] leading-5 text-muted-foreground shrink min-w-0">{sub()}</Text>
+              <Text style={{ numberOfLines: 1 }} class={`${T.secondary} shrink min-w-0`}>{sub()}</Text>
             </If>
-            <If when={s().archived}><Text class="font-(family-name:--font-ui) text-[14px] leading-5 text-muted-foreground">archived</Text></If>
+            <If when={s().archived}><Text class={T.secondary}>archived</Text></If>
             <If when={!!kids() && att() !== "waiting"}>
-              <Text style={{ numberOfLines: 1 }} testID={`session-subagents-${s().id}`} class="shrink min-w-0 font-(family-name:--font-ui) text-[14px] leading-5 text-muted-foreground">{`${busy() || sub() ? "· " : ""}${kids()}`}</Text>
+              <Text style={{ numberOfLines: 1 }} testID={`session-subagents-${s().id}`} class={`shrink min-w-0 ${T.secondary}`}>{`${busy() || sub() ? "· " : ""}${kids()}`}</Text>
             </If>
           </View>
           <If when={ask()}>{() => <>
             <Text style={{ numberOfLines: 1 }} testID={`session-ask-${s().id}`} class="font-mono text-[13px] leading-[19px] text-foreground-secondary pt-0.5">{compactApproval(ask()!)}</Text>
             <View class="flex-row gap-2 pt-2.5 pb-0.5">
               <Button onPress={() => { leaveDrawer(); void selectSession(s().id); }} accessibilityLabel={`Open ${s().title || "Untitled"}`} testID={`session-open-${s().id}`}
-                class={`flex-1 min-h-10 items-center justify-center rounded-full bg-phone-control active:opacity-70 ${FOCUS}`}>
-                <Text class="font-(family-name:--font-ui) text-[15px] leading-5 font-medium text-foreground">Open</Text>
+                class={`flex-1 min-h-10 items-center justify-center rounded-(--radius) bg-phone-control active:opacity-70 ${FOCUS}`}>
+                <Text class={`${T.label} text-foreground`}>Open</Text>
               </Button>
               <Button onPress={() => { const a = ask(); if (!a || allowing()) return; allowing.set(true); void reply(a, true).finally(() => allowing.set(false)); }} disabled={allowing()}
                 accessibilityLabel={`Allow once: ${compactApproval(ask()!)}`} testID={`session-allow-${s().id}`}
-                class={`flex-1 min-h-10 items-center justify-center rounded-full bg-foreground active:opacity-80 disabled:opacity-50 ${FOCUS}`}>
-                <Text class="font-(family-name:--font-ui) text-[15px] leading-5 font-semibold text-background">Allow once</Text>
+                class={`flex-1 min-h-10 items-center justify-center rounded-(--radius) bg-foreground active:opacity-80 disabled:opacity-50 ${FOCUS}`}>
+                <Text class={`${T.label} font-semibold text-background`}>Allow once</Text>
               </Button>
             </View>
           </>}</If>
@@ -176,12 +176,12 @@ export function PhoneSessions(p: SessionsPaneProps) {
   return (
     <View class="flex-1 min-h-0 bg-background" testID={p.variant === "drawer" ? "phone-drawer-sessions" : "phone-sessions"}>
       <View class="flex-row items-center justify-between pl-5 pr-4 min-h-[52px]" style={{ paddingTop: safeArea().top + 6 }}>
-        <Text class={`font-(family-name:--font-ui) ${p.variant === "drawer" ? "text-[28px] leading-[34px]" : "text-[34px] leading-[41px]"} font-bold tracking-[-0.4px] text-foreground`} testID="phone-sessions-title">Sessions</Text>
+        <Text class={p.variant === "drawer" ? TS.title : T.display} testID="phone-sessions-title">Sessions</Text>
         {p.actions}
       </View>
       <View class="px-4 gap-2">
         <View class="pl-1"><ProjectTitle /></View>
-        <View class="flex-row items-center gap-2 px-3 h-[38px] rounded-[12px] bg-phone-control">
+        <View class="flex-row items-center gap-2 px-3 h-9 rounded-(--radius) bg-phone-control">
           <Icon name="search" size={16} class="tint-muted-foreground" />
           <Input ref={p.inputRef} value={p.query()} placeholder="Search" accessibilityLabel="Search sessions" testID="session-search"
             onChange={({ value }) => p.setQuery(value)}

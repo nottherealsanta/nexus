@@ -30,7 +30,7 @@ import { isBigPaste, makePaste, normalisePaste, pasteDrafts, pasteLabel, prunePa
 import { cancelDictation, stopDictation } from "../dictation";
 import { formatBytes } from "../dictation-logic";
 import { createSpaceHold } from "../space-hold";
-import { dictationLevel, dictationPhase, dictationPreview, voiceDownloadProgress } from "../voice-state";
+import { dictationPhase, dictationPreview, dictationTarget, voiceDownloadProgress } from "../voice-state";
 import { PhoneApprovalChoices } from "./mobile/approval";
 import { fileCandidates, fileMenu } from "../file-completion";
 
@@ -92,16 +92,20 @@ export function Composer() {
 }
 function EditableComposer() {
   let ref: any;
+  let previewRef: any;
+  const followPreview = () => { setTimeout(() => { try { previewRef?.scrollToEnd({ animated: false }); } catch {} }, 0); };
+  effect(() => { dictationPreview(); followPreview(); });
   focusComposer.fn = () => { try { ref?.focus(); } catch {} };
   blurComposer.fn = () => { try { ref?.blur(); } catch {} };
   questionLineFocus.fn = (end) => { try { ref?.focus(); if (end) setTimeout(() => { const n = (qAnswer()?.text ?? "").length; try { ref?.setSelection(n, n); } catch {} }, 0); } catch {} };
   questionLineFocus.leave = () => { try { ref?.blur(); } catch {} };
-  const h = signal(phone ? 24 : 22);
+  const h = signal(22);
   // The dock's own width, measured rather than taken from the window: the provider label leaves
   // when the controls would overprint, which the window width alone cannot say.
   const dockWidth = signal(0);
   const key = () => draftKey();
   const text = () => draft()[key()] ?? "";
+  const inlineDictation = () => !qMode() && dictationTarget() === key() && (dictationPhase() === "recording" || dictationPhase() === "stopping") && !!dictationPreview().trim();
   const images = () => imageDrafts()[key()] ?? [];
   // A question takes the composer's slot on desktop (plan 47): this input is its "add context" line, and the
   // draft is left alone. The phone keeps its compact card.
@@ -521,9 +525,9 @@ function EditableComposer() {
   const selectors = () => (
     <View class={`flex-1 min-w-0 flex-row items-center ${phone ? "gap-1.5 overflow-hidden" : "gap-1"}`}>
       <Selector command="agent.change" label={agentName()} labelClass={agentColor(agent())} testID="composer-agent" alignStart fixed={phone} cap={phone ? 132 : undefined} />
-      <If when={!phone}><Text class={T.meta}>·</Text></If>
+      <If when={!phone}><Text class={`${T.meta} text-muted-foreground/60`}>·</Text></If>
       <Selector command="model.change" label={modelParts().name} labelClass={modelRef() ? undefined : "text-primary"} sub={dockWidth() < 560 || !modelParts().provider ? undefined : modelParts().provider} testID="composer-model" />
-      <If when={!phone}><Text class={T.meta}>·</Text></If>
+      <If when={!phone}><Text class={`${T.meta} text-muted-foreground/60`}>·</Text></If>
       <If when={!phone}><Selector command="model.effort" label={effort()} testID="composer-effort" fixed /></If>
       <If when={!busy() && interrupted()}>
         <Btn label="Continue" icon="play" kind="ghost" onPress={() => run("session.continue")} disabled={!availability(byId.get("session.continue")!).ok} reason={availability(byId.get("session.continue")!).reason} testID="continue" />
@@ -536,7 +540,7 @@ function EditableComposer() {
       onLayout={(b: any) => dockHeight.set(b.bounds?.size?.height ?? b.size?.height ?? 0)}>
     <TimelineColumn class="items-center">
         <View
-          class={`w-full ${qMode() ? "pt-0" : phone ? "pt-1" : "pt-3"} pb-1`}
+          class={`w-full ${qMode() ? "pt-0" : phone ? "pt-1" : "pt-2"} pb-1`}
           accessibilityLabel="Composer" testID="composer-panel"
           onLayout={(b: any) => dockWidth.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}
         >
@@ -576,12 +580,12 @@ function EditableComposer() {
               // A layer over the timeline: its bottom sits 8px above the card, so opening it moves nothing.
               return (
                 <View class="relative w-full h-0 z-50" testID="completion-anchor">
-                  <View class="absolute left-0 bottom-2 bg-popover rounded-xl p-1.5 border border-border overflow-hidden z-50" style={{ width: "100%", boxShadow: "0 12px 40px rgb(0 0 0 / 0.45)" }}
+                  <View class="absolute left-0 bottom-2 bg-popover rounded-(--radius-card) p-1.5 border border-border overflow-hidden z-50" style={{ width: "100%", boxShadow: "0 12px 40px rgb(0 0 0 / 0.45)" }}
                     testID="completion" accessibilityLabel="Completion">
                     <If when={files()}>
                       <View class="flex-row items-center gap-2 px-2.5 pt-1.5 pb-2" testID="completion-header">
                         <Text class={`${T.meta} font-medium`}>Files</Text>
-                        <Text style={{ numberOfLines: 1 }} class={`font-mono text-[12px] leading-4 text-foreground-secondary min-w-0 shrink`}>{c().dir || "./"}</Text>
+                        <Text style={{ numberOfLines: 1 }} class={`${T.mono} min-w-0 shrink`}>{c().dir || "./"}</Text>
                         <View class="flex-1" />
                         <Text class={T.meta}>{`${c().rows.length} ${c().rows.length === 1 ? "match" : "matches"}`}</Text>
                       </View>
@@ -591,17 +595,17 @@ function EditableComposer() {
                         const sel = () => first() + i() === at();
                         return (
                           <Button onPress={() => accept(r())} selected={sel()} testID={`completion-${r().key}`}
-                            class={`relative flex-row items-center gap-3 rounded-lg ${sel() ? "bg-row-selected" : ""} ${isNarrow() ? "min-h-11" : "h-[34px]"} px-2.5 hover:bg-accent ${FOCUS}`}>
+                            class={`relative flex-row items-center gap-3 rounded-(--radius) ${sel() ? "bg-row-selected" : ""} ${isNarrow() ? "min-h-11" : "h-[34px]"} px-2.5 hover:bg-accent ${FOCUS}`}>
                             <If when={!!r().file} else={<>
-                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`w-24 shrink-0 text-[14px] leading-5 font-medium ${r().muted ? "text-muted-foreground" : "text-foreground"}`}>{r().value}</Text>
-                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class="flex-1 min-w-0 text-[14px] leading-5 text-muted-foreground">{r().muted ? `${r().help} · ${r().muted}` : r().help}</Text>
-                              <If when={!!r().hint}><Text style={UI_FONT} class="text-[12px] leading-4 text-muted-foreground">{r().hint ?? ""}</Text></If>
+                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`w-24 shrink-0 ${T.base} font-medium ${r().muted ? "text-muted-foreground" : "text-foreground"}`}>{r().value}</Text>
+                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`flex-1 min-w-0 ${T.secondary} text-muted-foreground`}>{r().muted ? `${r().help} · ${r().muted}` : r().help}</Text>
+                              <If when={!!r().hint}><Text style={UI_FONT} class={T.meta}>{r().hint ?? ""}</Text></If>
                             </>}>
                               <Icon name={r().file!.folder ? "files" : "read"} size={14} class={sel() ? "tint-foreground-secondary" : "tint-muted-foreground"} />
-                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`shrink-0 text-[14px] leading-5 text-foreground ${sel() ? "font-medium" : ""}`}>{r().file!.name}</Text>
-                              <Text style={{ numberOfLines: 1 }} class="font-mono text-[12px] leading-4 text-muted-foreground min-w-0 shrink">{r().file!.dir || "./"}</Text>
+                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`shrink-0 ${T.base} ${sel() ? "font-medium" : ""}`}>{r().file!.name}</Text>
+                              <Text style={{ numberOfLines: 1 }} class={`${T.mono} text-muted-foreground min-w-0 shrink`}>{r().file!.dir || "./"}</Text>
                               <View class="flex-1" />
-                              <Text style={UI_FONT} class="text-[12px] leading-4 text-muted-foreground">{r().help}</Text>
+                              <Text style={UI_FONT} class={T.meta}>{r().help}</Text>
                             </If>
                           </Button>
                         );
@@ -619,11 +623,17 @@ function EditableComposer() {
               );
             }}
           </If>
-          <View class={`w-full ${qMode() ? "bg-raised rounded-b-(--radius-card) px-4 pb-2" : phone ? `bg-phone-card rounded-[26px] border ${focused() ? "border-border-strong" : "border-border"} pl-4 pr-1.5 pt-1.5 pb-0.5` : `bg-card rounded-[14px] px-5 pb-2 border ${open() ? "border-border" : "border-transparent"}`}`} testID="composer-surface">
+          <View class={`w-full ${qMode() ? "bg-raised rounded-b-(--radius-card) border-x border-b border-border px-3.5 pt-2 pb-2" : phone ? `bg-phone-card rounded-(--radius-card) border ${focused() ? "border-border-strong" : "border-border"} px-3.5 pt-2.5 pb-1.5` : `bg-card rounded-(--radius-card) border ${focused() || open() ? "border-border-strong" : "border-border"} px-4 pt-3.5 pb-1.5`}`} style={phone ? undefined : { boxShadow: "0 1px 2px rgb(0 0 0 / 0.08)" }} testID="composer-surface">
           <If when={qMode()}><StatusRail color={dq()?.questions.some((x) => x.multiple) ? "bg-multi" : "bg-primary"} join="top" testID="question-dock-rail" /></If>
           <RetryNotices />
-          <View class={qMode() ? "h-1" : phone ? "h-3" : "h-5"} testID="composer-top-padding" />
+          <View class="h-0" testID="composer-top-padding" />
           <View class={`w-full flex-row ${phone ? "items-center gap-3" : "items-end gap-3"}`} testID="composer-input-row">
+          <View class="flex-1 min-w-0 relative">
+          <If when={inlineDictation()}>
+            <View class="w-full min-w-0 overflow-hidden" style={{ pointerEvents: "none" }} accessible={false} testID="dictation-preview">
+              <Scroll ref={(n: any) => { previewRef = n; }} class="w-full" style={{ maxHeight: 220 }} testID="dictation-preview-scroll"><Text testID="dictation-preview-text" onLayout={followPreview} class={`w-full min-w-0 text-[14px] leading-5 ${phone ? "text-[15px]" : ""} text-foreground`}>{text()}{text() && !/\s$/.test(text()) ? " " : ""}<Text class="text-muted-foreground">{dictationPreview()}</Text></Text></Scroll>
+            </View>
+          </If>
           <Input
             onPaste={(e) => {
               const files = (e.files ?? []).filter((f) => f.type.startsWith("image/"));
@@ -631,8 +641,8 @@ function EditableComposer() {
               pasteText(e.text ?? "");
             }}
             pasteBehavior="report"
-            ref={(n: any) => (ref = n)} multiline value={shown()} testID="composer-input" accessibilityLabel={qMode() ? "Add context to the answer" : "Message"}
-            placeholder={ses()?.handing_off ? COMPACTING_LOCK : qMode() ? (qItem()?.options.length ? "Add context…" : "Type your answer…") : reason() ?? (centre() === "new_session" || !ses() ? "Message to start a new session" : phone ? (phoneApproval() ? "Or tell it what to do instead…" : busy() ? "Steer or queue…" : "Message") : busy() ? "Type a message… Enter steer · Tab queue · Alt+Enter interrupt" : "Type a message…")}
+            ref={(n: any) => (ref = n)} multiline autoComplete="off" value={shown()} testID="composer-input" accessibilityLabel={qMode() ? "Add context to the answer" : "Message"}
+            placeholder={dictationPhase() === "recording" ? "Listening…" : dictationPhase() === "stopping" ? "Finalizing…" : ses()?.handing_off ? COMPACTING_LOCK : qMode() ? (qItem()?.options.length ? "Add context…" : "Type your answer…") : reason() ?? (centre() === "new_session" || !ses() ? "Message to start a new session" : phone ? (phoneApproval() ? "Or tell it what to do instead…" : busy() ? "Steer or queue…" : "Message") : busy() ? "Type a message… Enter steer · Tab queue · Alt+Enter interrupt" : "Type a message…")}
             readonly={!live() || !!ses()?.handing_off || (qMode() ? !qItem() || submitted().has(dq()!.id) : questionPending())}
             submitBehavior="submit" onSubmit={() => {
               if (dictationPhase() === "recording") { void stopDictation(); return; }
@@ -672,15 +682,16 @@ function EditableComposer() {
               const c = completion();
               if (open() && c) dismissed.set(c.kind === "file" ? `@${c.query}` : c.prefix);
             }}
-            onContentSizeChange={(s) => h.set(Math.min(220, Math.max(phone ? 24 : 22, Math.ceil(s.size?.height ?? (s as any).height ?? 22))))}
-            style={{ height: h(), ...UI_FONT }}
-            class={`flex-1 min-w-0 px-0 py-0 ${phone ? "font-(family-name:--font-ui) text-[16px] leading-[22px] text-foreground" : T.body.replace("text-[14px]", "text-[16px]").replace("leading-6", "leading-[22px]")} placeholder:text-muted-foreground`}
+            onContentSizeChange={(s) => h.set(Math.min(220, Math.max(22, Math.ceil(s.size?.height ?? (s as any).height ?? 22))))}
+            style={inlineDictation() ? { opacity: 0 } : { height: h() }}
+            class={`w-full min-w-0 px-0 py-0 text-[14px] leading-5 ${phone ? "text-[15px]" : ""} text-foreground placeholder:text-muted-foreground ${inlineDictation() ? "absolute inset-0" : ""}`}
           />
           </View>
+          </View>
           <View class={qMode() ? "h-1" : phone ? "h-0.5" : "h-2.5"} />
-          <View class={`flex-row items-center gap-1 min-w-0 ${phone ? "min-h-10" : "min-h-[30px]"}`} testID={phone ? "phone-composer-meta" : undefined}>
+          <View class={`flex-row items-center gap-1 min-w-0 ${phone ? "min-h-10" : "h-7"}`} testID={phone ? "phone-composer-meta" : undefined}>
             {selectors()}
-            <If when={!!usageLabel() && !phone}><View tooltip={<Tooltip delay={200}><View class="rounded-(--radius) bg-popover px-2 py-1" testID="composer-usage-tip">{usageLines().map((line, i) => <Text class={`${TS.base} ${i === 0 ? "text-popover-foreground" : "text-muted-foreground"}`}>{line}</Text>)}</View></Tooltip>} class="shrink-0 flex-row items-center gap-1" testID="composer-meter"><Text style={{ numberOfLines: 1, fontSize: 15, lineHeight: 22 }} class={T.meta} testID="composer-usage">{usageLabel()}</Text></View></If>
+            <If when={!!usageLabel() && !phone}><View tooltip={<Tooltip delay={200}><View class="rounded-(--radius) bg-popover px-2 py-1" testID="composer-usage-tip">{usageLines().map((line, i) => <Text class={`${TS.base} ${i === 0 ? "text-popover-foreground" : "text-muted-foreground"}`}>{line}</Text>)}</View></Tooltip>} class="shrink-0 flex-row items-center gap-1 px-1.5" testID="composer-meter"><Text style={{ numberOfLines: 1 }} class={T.meta} testID="composer-usage">{usageLabel()}</Text></View></If>
             <If when={!qMode() || phone}>{actions()}</If>
           </View>
           </View>
@@ -707,16 +718,15 @@ function DictationStatus() {
     if (!p?.bytes_total) return 14;
     return Math.max(4, Math.min(100, ((p.bytes_done ?? 0) / p.bytes_total) * 100));
   };
-  const level = () => reducedMotion() ? 32 : Math.max(5, Math.min(100, dictationLevel() * 100));
-  const visible = () => phase() !== "idle" || downloading();
+  const visible = () => downloading() || phase() === "checking" || phase() === "requesting" || phase() === "consent";
   return (
     <If when={visible()}>
-      <View class="gap-2 pb-3" testID="dictation-status" accessibilityLabel="Dictation status">
+      <View class="gap-2 pb-2" testID="dictation-status" accessibilityLabel="Dictation status">
         <If when={downloading()}>
           <View class="gap-1.5 rounded-(--radius) bg-muted px-3 py-2" testID="dictation-download-progress">
             <View class="flex-row items-center gap-2">
               <Status kind="running" />
-              <Text class="flex-1 text-[16px] leading-6 text-foreground">Downloading speech recognition model…</Text>
+              <Text class={`flex-1 ${T.secondary}`}>Downloading speech recognition model…</Text>
               <If when={!!progress()?.bytes_total}>
                 <Text class={T.meta}>{`${formatBytes(progress()?.bytes_done ?? 0)} / ${formatBytes(progress()!.bytes_total!)}`}</Text>
               </If>
@@ -729,22 +739,6 @@ function DictationStatus() {
         <If when={phase() === "checking"}><Text class={T.meta}>Checking speech recognition availability…</Text></If>
         <If when={phase() === "requesting"}><Text class={T.meta}>Requesting microphone access…</Text></If>
         <If when={phase() === "consent"}><Text class={T.meta}>Speech model download consent is required.</Text></If>
-        <If when={phase() === "recording" || phase() === "stopping"}>
-          <View class="flex-row items-center gap-2" testID="dictation-recording-indicator" accessibilityLabel={reducedMotion() ? "Recording audio" : "Recording audio; level meter"}>
-            <View class="size-2 rounded-full bg-error" />
-            <Text class="text-[16px] leading-6 font-medium text-foreground">{phase() === "stopping" ? "Finalizing transcript…" : "Listening…"}</Text>
-            <View class="h-1.5 w-20 overflow-hidden rounded-full bg-border" testID="dictation-level-meter">
-              <View class="h-full rounded-full bg-primary" style={{ width: `${level()}%` }} />
-            </View>
-            <Text class={T.meta}>{reducedMotion() ? "Reduced motion" : "Mic level"}</Text>
-          </View>
-          <If when={!!dictationPreview().trim()}>
-            <Text testID="dictation-preview" style={{ userSelect: "text" }} class="rounded-(--radius) bg-muted px-3 py-2 text-[16px] leading-6 text-foreground-secondary italic">
-              {`Pending transcript · ${dictationPreview()}`}
-            </Text>
-          </If>
-          <Text class={T.meta}>Enter or Stop inserts editable text · Esc cancels</Text>
-        </If>
       </View>
     </If>
   );
@@ -761,9 +755,9 @@ function compact(n: number): string {
 }
 function capitalize(s: string): string { return s ? `${s[0].toUpperCase()}${s.slice(1)}` : "Build"; }
 
-/** The composer's 30px round control: mic (bare), send (disabled: dim fill, enabled: foreground fill) and stop (filled square). */
+/** The composer's mic, send and stop controls. */
 function RoundButton(p: { icon: "mic" | "arrow-up" | "stop"; label: string; onPress?: () => void; onLongPress?: () => void; disabled?: boolean; filled?: boolean; square?: boolean; testID?: string; reason?: string }) {
-  const size = isNarrow() ? (phone ? "size-10" : "size-11") : "size-[30px]";
+  const size = isNarrow() ? (phone ? "size-10" : "size-11") : "size-7";
   const phoneSend = phone && p.icon === "arrow-up";
   const micPhone = phone && p.icon === "mic";
   // The phone is neutral (plans/05 5.5): a plain mic, and a send that fills with the text colour only when there is
@@ -772,19 +766,19 @@ function RoundButton(p: { icon: "mic" | "arrow-up" | "stop"; label: string; onPr
   const tint = micPhone ? "tint-foreground-secondary" : p.filled ? "tint-background" : p.icon === "arrow-up" ? "tint-muted-foreground" : "tint-foreground-secondary";
   const face = p.square ? <View class={`${phone ? "size-3 rounded-[3px]" : "size-2.5 rounded-sm"} bg-background`} /> : <Icon name={p.icon} size={phone ? (micPhone ? 21 : 18) : p.icon === "mic" ? 16 : 15} class={tint} />;
   void phoneSend;
-  // A phone keeps the 44 pt hit target and shows a smaller 36 pt circle inside it.
-  const visual = phone ? <View class={`items-center justify-center rounded-full size-9 ${skin}`}>{face}</View> : face;
+  // The phone keeps a larger hit target around the smaller visual control.
+  const visual = phone ? <View class={`items-center justify-center rounded-(--radius) size-8 ${skin}`}>{face}</View> : face;
   const outerSkin = phone ? "" : skin;
   if (p.onLongPress) {
     return (
       <View role="button" focusable onPress={() => { if (!p.disabled) p.onPress?.(); }} onLongPress={() => { if (!p.disabled) p.onLongPress?.(); }}
-        accessibilityLabel={p.label} testID={p.testID} class={`items-center justify-center rounded-full ${size} ${outerSkin} active:bg-row-selected ${FOCUS}`}>{visual}</View>
+        accessibilityLabel={p.label} testID={p.testID} class={`items-center justify-center rounded-(--radius) ${size} ${outerSkin} active:bg-row-selected ${FOCUS}`}>{visual}</View>
     );
   }
   return (
     <Button onPress={p.onPress} disabled={p.disabled} accessibilityLabel={p.label} testID={p.testID}
       tooltip={<Text class={`${TS.base} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{p.reason ? `${p.label}: ${p.reason}` : p.label}</Text>}
-      class={`items-center justify-center rounded-full ${size} ${outerSkin} ${p.icon === "mic" && p.disabled ? "opacity-50" : ""} ${FOCUS}`}>{visual}</Button>
+      class={`items-center justify-center rounded-(--radius) ${size} ${outerSkin} ${p.icon === "mic" && p.disabled ? "opacity-50" : ""} ${FOCUS}`}>{visual}</Button>
   );
 }
 
@@ -804,11 +798,11 @@ function Selector(p: { command: string; label: string; labelClass?: string; sub?
     >
       {/* The phone draws a neutral pill (plans/05 5.5) inside the 44 pt target: name and a chevron. */}
       <If when={phone} else={<>
-        <Text style={{ numberOfLines: 1, ...UI_FONT, fontSize: 15, lineHeight: 22 }} class={`min-w-0 shrink ${T.sec} ${p.labelClass ? `font-medium ${p.labelClass}` : ""}`}>{p.label}</Text>
-        <If when={!!p.sub}><Text style={{ numberOfLines: 1, ...UI_FONT, fontSize: 15, lineHeight: 22 }} class={`min-w-0 shrink-[2] ${T.sec}`}>{p.sub!}</Text></If>
+        <Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${TS.base} font-medium ${p.labelClass ?? "text-foreground-secondary"}`}>{p.label}</Text>
+        <If when={!!p.sub}><Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink-[2] ${T.meta}`}>{p.sub!}</Text></If>
       </>}>
-        <View class="flex-row items-center gap-1 h-8 min-w-0 shrink overflow-hidden rounded-full bg-phone-control pl-3 pr-2.5">
-          <Text style={{ numberOfLines: 1, ...UI_FONT, fontSize: 14, lineHeight: 20 }} class="min-w-0 shrink font-medium text-foreground-secondary">{p.label}</Text>
+        <View class="flex-row items-center gap-1 h-8 min-w-0 shrink overflow-hidden rounded-(--radius) bg-phone-control px-2.5">
+          <Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${T.secondary} font-medium text-foreground-secondary`}>{p.label}</Text>
           <Icon name="chevron-down" size={12} class="tint-muted-foreground" />
         </View>
       </If>
@@ -842,7 +836,7 @@ function ActivityBar(p: { busy: boolean; fraction: number; slot: string }) {
   });
   const left = () => activityOffsetPercent(phase());
   // This rule is the card's single bottom edge; the pulse is overlaid on that line.
-  return <View class="w-full -mt-1 px-5" testID="composer-bottom-edge">
+  return <View class="w-full -mt-1 px-0" testID="composer-bottom-edge">
       <View class="relative w-full h-0.5 bg-card" testID="activity-bar" accessibilityLabel={p.busy ? "Working" : `Context ${Math.round(p.fraction * 100)}% used`}>
         <If when={p.busy}>
           <View class={`absolute top-0 h-0.5 ${AGENT_TEXT[p.slot] ?? ""}`} testID="activity-pulse" style={{ left: `${left()}%`, width: "20%", backgroundImage: "linear-gradient(90deg, transparent, currentColor, transparent)" }} />
@@ -1028,7 +1022,7 @@ function LocationStrip(p: { working: boolean }) {
     const w = stripWidth();
     if (!w) return isNarrow() ? 24 : 54;
     const c = resourceCounts();
-    const chip = (c.kernels ? 70 : 0) + (runningShells() ? 70 : 0) + (terminalItems().length ? 140 : 0);
+    const chip = (c.kernels ? 70 : 0) + (runningShells() ? 70 : 0) + (c.tabs ? 70 : 0) + (terminalItems().length ? 140 : 0);
     const unit = 9.6;
     const reserved = 16 + (branch() ? (Array.from(branch()!).length + 3) * unit : 0) + (linked() ? 16 : 0);
     return Math.max(0, Math.floor(((w - chip) / 2 - reserved) / unit));
@@ -1053,14 +1047,14 @@ function LocationStrip(p: { working: boolean }) {
     return c ? availability(c) : { ok: false, reason: "Worktree controls are not available in NSH." };
   };
   const tooltip = (text: string) => <Text class="text-xs text-popover-foreground bg-popover rounded-(--radius) px-2 py-1">{text}</Text>;
-  const openResources = (kind: "kernels" | "shells") => {
+  const openResources = (kind: "kernels" | "shells" | "browser") => {
     resourcesKind.set(kind);
     resourcesOpen.set(true);
     void loadResources();
   };
   return (
     <If when={phone ? p.working : true}>
-      <View class={`w-full flex-row items-center gap-2 min-w-0 min-h-7 pt-1 pb-1.5 ${phone ? "" : "pl-5 pr-4"}`} testID="location-strip"
+      <View class={`w-full flex-row items-center gap-2 min-w-0 min-h-6 pt-1 pb-1.5 ${phone ? "" : "px-0.5"}`} testID="location-strip"
         onLayout={(b: any) => stripWidth.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
         {/* A phone keeps only the working status here: directory, branch, kernel and shell are desktop surfaces. */}
         <View class={phone ? "size-0 overflow-hidden" : "flex-1 w-0 min-w-0 overflow-hidden flex-row items-center gap-2"} accessible={!phone}>
@@ -1070,17 +1064,17 @@ function LocationStrip(p: { working: boolean }) {
               accessibilityLabel={`Directory ${directory()}${directoryAvailability().ok ? "" : `, unavailable: ${directoryAvailability().reason ?? ""}`}`}
               tooltip={tooltip(directoryAvailability().reason ?? "Change session directory")}
               class={`min-w-0 shrink rounded-(--radius) ${FOCUS}`}
-            ><Text style={{ numberOfLines: 1 }} class={`${T.mono} min-w-0`}>{path()}</Text></Button>
+            ><Text style={{ numberOfLines: 1 }} class="font-mono text-[11px] leading-4 text-muted-foreground min-w-0">{path()}</Text></Button>
           </If>
-          <If when={!session()}><Text testID="location-directory" style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${T.mono}`}>{directory() ? path() : "No project selected"}</Text></If>
+          <If when={!session()}><Text testID="location-directory" style={{ numberOfLines: 1 }} class="min-w-0 shrink font-mono text-[11px] leading-4 text-muted-foreground">{directory() ? path() : "No project selected"}</Text></If>
           <If when={!!branch()}>
-            <If when={!!session()} else={<Text testID="location-branch" style={{ numberOfLines: 1 }} class={`${T.mono} min-w-0 shrink`}>{`⌥ ${branch()!}`}</Text>}>
+            <If when={!!session()} else={<Text testID="location-branch" style={{ numberOfLines: 1 }} class="font-mono text-[11px] leading-4 text-muted-foreground min-w-0 shrink">{`⌥ ${branch()!}`}</Text>}>
               <Button
                 disabled={!worktreeAvailability().ok} onPress={() => void run("session.worktrees")} testID="location-branch"
                 accessibilityLabel={`Branch ${branch()}${worktreeAvailability().ok ? "" : `, unavailable: ${worktreeAvailability().reason ?? ""}`}`}
                 tooltip={tooltip(worktreeAvailability().reason ?? "Worktree controls")}
                 class={`min-w-0 shrink rounded-(--radius) ${FOCUS}`}
-              ><Text style={{ numberOfLines: 1 }} class={`${T.mono}`}>{`⌥ ${branch()!}`}</Text></Button>
+              ><Text style={{ numberOfLines: 1 }} class="font-mono text-[11px] leading-4 text-muted-foreground">{`⌥ ${branch()!}`}</Text></Button>
             </If>
           </If>
           <If when={linked()}>
@@ -1096,11 +1090,12 @@ function LocationStrip(p: { working: boolean }) {
         <If when={resourceCounts().kernels > 0 && !phone}>
           <Button onPress={() => openResources("kernels")} accessibilityLabel="kernel" testID="location-resources"
             class={`rounded-(--radius) bg-muted px-2 min-h-6 justify-center hover:bg-secondary ${FOCUS}`}>
-            <Text style={{ numberOfLines: 1 }} class="font-(family-name:--font-code) text-xs leading-4 text-foreground-secondary">kernel</Text>
+            <Text style={{ numberOfLines: 1 }} class="font-mono text-xs leading-4 text-foreground-secondary">kernel</Text>
           </Button>
         </If>
-        <If when={runningShells() > 0 && !phone}><Button onPress={() => openResources("shells")} accessibilityLabel={`${runningShells()} shell`} testID="location-background-shell" class={`rounded-(--radius) bg-muted px-2 min-h-6 justify-center hover:bg-secondary ${FOCUS}`}><Text class="font-(family-name:--font-code) text-xs leading-4 text-foreground-secondary tabular-nums">{`${runningShells()} shell`}</Text></Button></If>
-        <If when={terminalAvailable && terminalItems().length > 0 && !phone}><Button onPress={() => void openTerminalTab()} selected={terminalOpen()} accessibilityLabel={`${terminalItems().length} terminal shell`} testID="location-shell" class={`rounded-(--radius) bg-muted px-2 min-h-6 justify-center hover:bg-secondary ${FOCUS}`}><Text class="font-(family-name:--font-code) text-xs leading-4 text-foreground-secondary tabular-nums">{`${terminalItems().length} terminal shell`}</Text></Button></If>
+        <If when={runningShells() > 0 && !phone}><Button onPress={() => openResources("shells")} accessibilityLabel={`${runningShells()} shell`} testID="location-background-shell" class={`rounded-(--radius) bg-muted px-2 min-h-6 justify-center hover:bg-secondary ${FOCUS}`}><Text class="font-mono text-xs leading-4 text-foreground-secondary tabular-nums">{`${runningShells()} shell`}</Text></Button></If>
+        <If when={resourceCounts().tabs > 0 && !phone}><Button onPress={() => openResources("browser")} accessibilityLabel={`${resourceCounts().tabs} ${resourceCounts().tabs === 1 ? "tab" : "tabs"}`} testID="location-browser-tabs" class={`rounded-(--radius) bg-muted px-2 min-h-6 justify-center hover:bg-secondary ${FOCUS}`}><Text class="font-mono text-xs leading-4 text-foreground-secondary tabular-nums">{`${resourceCounts().tabs} ${resourceCounts().tabs === 1 ? "tab" : "tabs"}`}</Text></Button></If>
+        <If when={terminalAvailable && terminalItems().length > 0 && !phone}><Button onPress={() => void openTerminalTab()} selected={terminalOpen()} accessibilityLabel={`${terminalItems().length} terminal shell`} testID="location-shell" class={`rounded-(--radius) bg-muted px-2 min-h-6 justify-center hover:bg-secondary ${FOCUS}`}><Text class="font-mono text-xs leading-4 text-foreground-secondary tabular-nums">{`${terminalItems().length} terminal shell`}</Text></Button></If>
         </View>
         <View class={`flex-1 min-w-0 flex-row items-center overflow-hidden ${phone ? "justify-start pl-1" : "w-0 justify-end"}`}><If when={p.working}><WorkingRow /></If></View>
       </View>
@@ -1317,7 +1312,7 @@ const WAIT_DIFF_ROWS = 12;
 const WAIT_TABLE_ROWS = 6;
 /** Rows a parameter value wraps to at most; a longer value ends in `…` (TUI: `WAIT_VALUE_ROWS` in `render.rs`). */
 export const WAIT_VALUE_ROWS = 3;
-const DIFF_ARGS = { edit: ["patch", "old_string", "new_string", "old", "new"], patch: ["patch", "old_string", "new_string", "old", "new"], write: ["content"] } as Record<string, string[]>;
+const DIFF_ARGS = { edit: ["patch", "old_string", "new_string", "old", "new", "lines"], patch: ["patch", "old_string", "new_string", "old", "new", "lines"], write: ["content"] } as Record<string, string[]>;
 
 /** The parameter table (at most six rows; each value stays whole for the card to wrap to `WAIT_VALUE_ROWS`; the diff's own arguments are left out) and, for edit, write and patch, the diff lines capped at 12 rows. */
 export function approvalParts(a: Approval): { table: [string, string][]; diff: ToolDetailLine[]; more: number } {
@@ -1436,7 +1431,7 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
   /** On desktop a question and the composer's context line are one dock: no gap, one rail. */
   const docked = () => !phone && !!question();
   return (
-    <View class={`relative w-full ${docked() ? "" : "mb-2"} ${phone ? "bg-phone-card rounded-[26px] border border-border overflow-hidden" : docked() ? "bg-raised rounded-t-(--radius-card)" : "bg-raised rounded-(--radius-card)"}`} testID="waiting-card" accessibilityLabel="Waiting for your input" role="alert">
+    <View class={`relative w-full ${docked() ? "" : "mb-2"} ${phone ? "bg-phone-card rounded-(--radius-card) border border-border overflow-hidden" : docked() ? "bg-raised rounded-t-(--radius-card) border-x border-t border-border" : "bg-raised rounded-(--radius-card) border border-border"}`} testID="waiting-card" accessibilityLabel="Waiting for your input" role="alert">
       <If when={!phone}><StatusRail color={multi() ? "bg-multi" : "bg-primary"} join={docked() ? "bottom" : undefined} testID="waiting-rail" /></If>
       <If when={question()}><View testID="waiting-reading-hint" class="shrink-0 pl-4 pr-4 pt-2 pb-2" style={{ minHeight: 40 }}><Text class={T.meta}>Scroll or Page Up/Down to read questions and choices</Text></View></If>
       <Scroll focusable ref={(n: any) => { focusWaiting.fn = () => { try { n?.focus(); } catch { /* not focusable here */ } }; }} testID="waiting-scroll" style={{ maxHeight: Math.round(windowSize().height * 0.6) }}>
@@ -1444,10 +1439,10 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
           <View>
           <View class="flex-row items-center gap-2 min-h-6">
             <Text class={`${phone ? "text-[11px] leading-6" : "text-[16px] leading-6"} ${multi() ? "text-multi" : phone ? "text-warning" : "text-primary"}`}>◆</Text>
-            <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${phone ? "text-[17px]" : "text-[16px]"} leading-6 font-semibold text-foreground ${"font-(family-name:--font-ui)"}`} testID="waiting-title">
+            <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${T.title} font-semibold text-foreground`} testID="waiting-title">
               {approval() ? (phone && approval()!.tool === "bash" ? "Run this command?" : `Allow ${approval()!.tool}?`) : "Nexus asks"}
             </Text>
-            <If when={phone && !!approval()}><Text class="font-(family-name:--font-ui) text-[13px] leading-5 text-muted-foreground" testID="waiting-tool">{approval()?.tool ?? ""}</Text></If>
+            <If when={phone && !!approval()}><Text class={T.meta} testID="waiting-tool">{approval()?.tool ?? ""}</Text></If>
             <If when={p.count > 1}>
               <Button onPress={() => run("waiting.next")} accessibilityLabel="Next waiting item" testID="waiting-next" class={`flex-row items-center gap-1.5 rounded-(--radius) px-1.5 hover:bg-accent ${FOCUS}`}>
                 <Text class={T.meta}>{`${(waitIndex() % p.count) + 1} of ${p.count} ·`}</Text>
@@ -1464,7 +1459,7 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
         </View>
         <If when={approval()}>{() => <ApprovalBody a={approval()!} />}</If>
         <If when={question()}>{() => <QuestionBody q={question()!} />}</If>
-        <If when={waitError()}><View class="flex-row gap-1.5 items-center"><Status kind="error" /><Text class="text-[16px] leading-6 text-error">{waitError()!}</Text></View></If>
+        <If when={waitError()}><View class="flex-row gap-1.5 items-center"><Status kind="error" /><Text class={`${T.base} text-error`}>{waitError()!}</Text></View></If>
         </View>
       </Scroll>
     </View>
@@ -1528,7 +1523,7 @@ function ApprovalBody(p: { a: Approval }) {
                   style={phone ? { width: "48%" } : {}}
                   class={`group/row relative flex-row items-center gap-2.5 rounded-(--radius) px-2 ${phone ? "min-h-11 justify-center bg-background" : isNarrow() ? "min-h-11" : "min-h-8"} ${!phone && i() === choice() && !off() ? "bg-row-selected" : ""} ${off() ? "" : "hover:bg-accent"} ${FOCUS}`}>
                   <If when={!phone}><Text class={`shrink-0 w-5 text-center rounded-(--radius) bg-muted text-[16px] leading-6 font-medium ${off() ? "text-muted-foreground" : "text-foreground"}`}>{byId.get(r().cmd)?.keys?.tui ?? ""}</Text></If>
-                  <Text style={{ numberOfLines: 1, fontFamily: "Google Sans" }} class={`${phone ? "text-center text-[14px] font-semibold" : "flex-1 text-[16px]"} min-w-0 leading-6 ${off() ? "text-muted-foreground" : "text-foreground"}`}>{r().title}</Text>
+                  <Text style={{ numberOfLines: 1 }} class={`${T.base} ${phone ? "text-center font-semibold" : "flex-1"} min-w-0 ${off() ? "text-muted-foreground" : "text-foreground"}`}>{r().title}</Text>
                   <If when={off()}><Text testID={`${r().id}-reason`} class={T.meta}>{reason()}</Text></If>
                 </Button>
               );
@@ -1736,11 +1731,10 @@ export function PeerComposer(p: { sid: string; onFocus: () => void }) {
         <TimelineColumn class="items-center">
           <View role="button" focusable onPress={press} accessibilityLabel={`Message ${ses()?.title || "Untitled"}`} testID={`peer-composer-press-${p.sid}`}
             class={`w-full pt-3 pb-1 ${FOCUS}`} onLayout={(b: any) => width.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
-            <View class="w-full bg-card rounded-[14px] px-5 pb-2 border border-transparent hover:border-border">
-              <View class="h-5" />
+            <View class="w-full bg-card rounded-(--radius-card) px-3.5 pt-3 pb-2 border border-border hover:border-border-strong">
               <View class="w-full flex-row items-end gap-3">
                 <Text style={{ numberOfLines: 8, ...UI_FONT, minHeight: 22 }} testID={`peer-composer-text-${p.sid}`}
-                  class={`flex-1 min-w-0 ${T.body.replace("text-[14px]", "text-[16px]").replace("leading-6", "leading-[22px]")} ${text() ? "text-foreground" : "text-muted-foreground"}`}>
+                  class={`flex-1 min-w-0 ${TS.prose} ${text() ? "text-foreground" : "text-muted-foreground"}`}>
                   {text() || (busy() ? "Type a message… Enter steer · Tab queue · Alt+Enter interrupt" : "Type a message…")}
                 </Text>
               </View>

@@ -104,16 +104,22 @@ The strict native-tool Haiku roundtrip passed live on 2026-11-28; aggregate/comp
 
 **Shared wire image preparation (all dialects).** `llmhub/image_prep.py` `prepare_wire_image` runs in the Chat,
 Responses, Claude Agent SDK and native Anthropic builders on every user image and tool-result image (MCP, `read`,
-saved history). An image whose long edge exceeds 1568 px or whose bytes exceed 1,000,000 is downscaled with Lanczos
-(EXIF orientation applied, aspect kept). PNG/GIF/WebP sources stay lossless (PNG) if that fits 1 MB; otherwise, and
-for JPEG, it is flattened on white and re-encoded as JPEG at quality 85, 75, 65, 55, shrinking 15% more if needed.
-Images within both limits, undecodable images and mismatched formats pass through byte-identical (the provider
-reports unreadable ones). The result is a pure function of the data URL, cached in a 32 MiB LRU keyed by its sha, so
+saved history). Following OpenCode's image normalization policy, a fitting opaque PNG over 384 KiB base64 and
+256×256 pixels is converted to quality-80 JPEG only if smaller. Transparency is sampled on a grid of up to 64×64;
+more than 5% of samples with alpha below 250 counts as transparent. Other fitting images are unchanged.
+Images over 2000 pixels on either edge or 999,900 base64 bytes are proportionally resized with Lanczos, then
+encoded at JPEG qualities 80, 70, 55 and 40 or as PNG, shrinking dimensions by 25% as needed. Transparent and
+small images try PNG first, but may fall back to JPEG if PNG does not fit. Transformed images apply EXIF orientation;
+originals and undecodable or mismatched formats pass through (the provider reports unreadable ones). This is a Pillow
+port of OpenCode's policy, not its byte-identical Photon encoder; the 999,900-byte base64 limit is Nexus's stricter
+limit rather than OpenCode's default 5 MiB. The result is a pure function of the data URL, cached in a 32 MiB LRU keyed by its sha, so
 repeated requests send identical bytes and the prompt-cache prefix stays stable. Stored artifacts and canonical
 messages are unchanged. It runs in the dialect (not in `Runtime._data_url`) so wire diagnostics show what was sent and
 the runtime stays untouched. The native Anthropic builder runs it first, then the Anthropic-specific preparation above (10,000,000-byte and
 8000/3000-pixel ceilings), which prepared images normally already satisfy.
-A 413 stays a non-retried error.
+The per-image cap keeps a valid prepared data URL under 1 MB; it reduces the aggregate cost of screenshots, but does
+not bound the entire request. Many images or large text can still trigger a 413,
+which stays a non-retried error. Existing sessions get a one-time prompt-cache miss for newly transformed images.
 
 Direct requests fail before credential resolution if their serialized UTF-8 body exceeds 128 MB or their user and
 tool-result images exceed the shared count limit (100 for pre-4.6/unknown models, 600 for recognized 4.6+ models).

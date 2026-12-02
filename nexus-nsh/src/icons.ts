@@ -41,7 +41,7 @@ import mic from "./icons/mic.svg";
 import micOff from "./icons/mic-off.svg";
 import manager from "./icons/manager.svg";
 import lock from "./icons/lock.svg";
-import percent from "./icons/percent.svg";
+import gauge from "./icons/gauge.svg";
 import unlock from "./icons/unlock.svg";
 // Tool verbs (timeline members): `search` above is the tool search glyph too.
 export const icons = {
@@ -86,7 +86,7 @@ export const icons = {
   "mic-off": micOff,
   "manager": manager,
   "lock": lock,
-  "percent": percent,
+  "gauge": gauge,
   "unlock": unlock,
   "diamond": diamond,
 } as const;

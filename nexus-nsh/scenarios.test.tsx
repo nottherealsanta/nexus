@@ -3,6 +3,7 @@ import { describe, expect, test } from "nsh/test";
 import { open } from "./open-bundle";
 import activityGroup from "../interface/scenarios/activity-group.json";
 import collapsedPaste from "../interface/scenarios/collapsed-paste.json";
+import editLineRanges from "../interface/scenarios/edit-line-ranges.json";
 import mermaid from "../interface/scenarios/mermaid.json";
 import subagentDoneScenario from "../interface/scenarios/subagent-done.json";
 import zmxDenial from "../interface/scenarios/zmx-denial.json";
@@ -131,6 +132,32 @@ describe("shared scenarios", () => {
   zmx("zmx needs attention names the manual step", zmxNeedsAttention);
   zmx("zmx interrupted turn keeps the unknown tool outcome", zmxInterrupt);
   zmx("zmx recovered turn says the CLI ran the tool", zmxRecovered);
+
+  // A line-range edit: the approval card shows each range and its new text; the finished row shows Core's exact diff.
+  const lineRanges = async (pending: boolean) => {
+    const scenario = editLineRanges;
+    const routes = network(scenario.messages);
+    if (pending) routes["GET */api/snapshot*"].body.approvals = [{ ...scenario.approval, session_id: "ses_1" }];
+    const app = await open("./App.tsx", { network: routes, width: 1280, height: 900, platform: "web" });
+    await app.waitFor("id:session-ses_1");
+    await app.press("id:session-ses_1");
+    await app.waitFor("id:msg-user");
+    return { scenario, app, visible: () => app.texts().filter((t) => !t.includes("Disconnected") && !t.includes("event stream closed")).join("\n") };
+  };
+  test("edit line ranges: approval card", async () => {
+    const { scenario, app, visible } = await lineRanges(true);
+    await app.waitFor("text:insert before line 1");
+    for (const fact of scenario.expect_pending) expect(visible()).toContain(fact);
+    for (const fact of scenario.absent_pending) expect(visible().includes(fact)).toBe(false);
+  });
+  test("edit line ranges: finished row shows the exact diff", async () => {
+    const { scenario, app, visible } = await lineRanges(false);
+    await app.press("id:activity-group-tool-call_1");
+    await app.waitFor("id:tool-row-call_1");
+    await app.press("id:tool-row-call_1");
+    for (const fact of scenario.expect_finished) expect(visible()).toContain(fact);
+    for (const fact of scenario.absent_finished) expect(visible().includes(fact)).toBe(false);
+  });
 
   test("mermaid", async () => {
     const scenario = mermaid;

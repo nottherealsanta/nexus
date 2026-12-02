@@ -92,11 +92,11 @@ def test_user_tool_and_history_images_share_many_image_dimension_limit():
     body = provider.body(Request("claude-opus-5-5", "", messages))
     blocks = body["messages"][0]["content"]
     sources = [block["source"] for block in blocks[:20]] + [blocks[20]["content"][1]["source"]]
-    assert all(decoded((s["media_type"], s["data"])).width == 1568 for s in sources)  # shared wire prep runs first
+    assert all(decoded((s["media_type"], s["data"])).width == 2000 for s in sources)  # shared wire prep runs first
     assert decoded(prepare_image(url, dimension_limit=3000)).width == 3000  # the many-image ceiling still applies
     assert messages[0].parts[0].data_url == url and messages[1].parts[0].media[0].data_url == url
     single = provider.body(Request("claude-opus-5-5", "", (Message("user", (image,)),)))
-    assert decoded(("", single["messages"][0]["content"][0]["source"]["data"])).width == 1568
+    assert decoded(("", single["messages"][0]["content"][0]["source"]["data"])).width == 2000
 
 
 @pytest.mark.parametrize("url", ["https://example.com/image.png", "data:image/png;base64,!!!",

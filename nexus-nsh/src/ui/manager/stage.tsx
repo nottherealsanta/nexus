@@ -59,7 +59,7 @@ export function ManagerWave() {
     const from = eased ? visual.from : mode, blend = eased ? visual.blend : 1, to = eased ? visual.mode : mode;
     return { mode: to, level: eased ? visual.level : 0.5, color: waveColor(from, to, blend, scheme), opacity: reducedMotion() && mode !== "still" && mode !== "muted" ? 0.7 : waveOpacity(from, to, blend) };
   };
-  return <Text class="font-mono text-[13px] leading-[18px]" testID="manager-indicator-wave"
+  return <Text class={`${TS.mono}`} testID="manager-indicator-wave"
     style={{ color: wave().color, opacity: wave().opacity, numberOfLines: 1 }}>
     {brailleField(animated() ? waveFrame() : 0, wave().mode, wave().level)}
   </Text>;
@@ -149,8 +149,8 @@ export function ManagerPanel(p: { full?: boolean }) {
         <Scroll ref={(node: any) => { scroll = node; }} onScroll={(event) => { offset = event.offset.y; limit = Math.max(0, event.contentSize.height - event.size.height); }} class={p.full ? "flex-1 min-h-0" : ""} style={p.full ? {} : { maxHeight: Math.max(100, windowSize().height - 230) }}>
           <View class="gap-3">
             {/* The Manager's model context is not shown here: it is the debug session view (Open Manager session). */}
-            <Text class={phone && p.full ? "font-(family-name:--font-ui) text-[22px] leading-[30px] font-medium text-foreground pt-2" : T.body} style={{ userSelect: "text" }} testID="manager-caption">{connecting() ? "Connecting…" : caption()?.text ?? (speaking() ? "Speaking" : liveVoice() && micMuted() ? WORDS.muted : listening() ? "Listening" : phase() !== "idle" ? "Thinking" : "Ready")}</Text>
-            <If when={card() != null}>{() => <View testID="manager-card" class={phone && p.full ? "gap-3 rounded-[22px] bg-phone-card border border-border p-4" : "gap-3"}><Text class={T.section}>{cardTitle(card()!)}</Text><CardBody card={() => card()!} interactive maxHeight={Math.max(100, windowSize().height - 320)} /></View>}</If>
+            <Text class={phone && p.full ? `${TS.display} text-foreground pt-2` : T.body} style={{ userSelect: "text" }} testID="manager-caption">{connecting() ? "Connecting…" : caption()?.text ?? (speaking() ? "Speaking" : liveVoice() && micMuted() ? WORDS.muted : listening() ? "Listening" : phase() !== "idle" ? "Thinking" : "Ready")}</Text>
+            <If when={card() != null}>{() => <View testID="manager-card" class={phone && p.full ? "gap-3 rounded-(--radius-card) bg-phone-card border border-border p-4" : "gap-3"}><Text class={T.section}>{cardTitle(card()!)}</Text><CardBody card={() => card()!} interactive maxHeight={Math.max(100, windowSize().height - 320)} /></View>}</If>
           </View>
         </Scroll>
         <If when={phone && p.full} else={<>
@@ -159,10 +159,10 @@ export function ManagerPanel(p: { full?: boolean }) {
           <VoiceButtons />
         </>}>
           {/* The phone's Manager input reads as the composer (plans/05 5.5): one rounded card, the field, then round mute and voice controls. */}
-          <View class="flex-row items-center gap-1 rounded-[26px] bg-phone-card border border-border pl-4 pr-1.5 py-1" testID="manager-input-row">
+          <View class="flex-row items-center gap-1 rounded-(--radius-card) bg-phone-card border border-border pl-4 pr-1.5 py-1" testID="manager-input-row">
             <Input value={fieldText() ?? ""} placeholder={WORDS.placeholder} accessibilityLabel="Tell the Manager" testID="manager-field"
               onFocus={() => dropdownInteractive.set(true)} onChange={({ value }) => fieldText.set(value)} onSubmit={submitField} submitBehavior="submit"
-              class="h-11 flex-1 min-w-0 bg-transparent px-0 font-(family-name:--font-ui) text-[16px] text-foreground placeholder:text-muted-foreground" />
+              class={`${TS.prose} h-11 flex-1 min-w-0 bg-transparent px-0 text-foreground placeholder:text-muted-foreground`} />
             <PhoneVoiceButtons />
           </View>
         </If>

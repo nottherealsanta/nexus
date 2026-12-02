@@ -1,19 +1,19 @@
 import { Scroll, Text, View, keymap, openUrl, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Modal, ModalTitle } from "./modal";
-import { FOCUS, T } from "./kit";
+import { FOCUS, T, TS } from "./kit";
 import { run, escape } from "../commands";
 import { isNarrow, toast, usageDialog } from "../store";
 import type { UsageProvider } from "../store";
-import { usageGlyphs } from "../gen/theme";
-import { gaugeCells, hiddenWindow, leftPercent, reservePercent, resetsText, reserveText, until } from "../usage-format";
+import { usageGlyphs, verbGlyphs } from "../gen/theme";
+import { gaugeCells, hiddenWindow, leftPercent, reserveLevel, reservePercent, reserveTone, resetsText, reserveText, until } from "../usage-format";
 
 const windows = (p: UsageProvider) => (p.windows ?? []).filter((w) => !hiddenWindow(w) && (p.id !== "copilot" || !["Chat (monthly)", "Completions (monthly)"].includes(w.label ?? "")));
 const notes = (p: UsageProvider) => p.id === "codex" ? [] : (p.notes ?? []).filter((n) => !(p.id === "grok" && (n.startsWith("Prepaid credits:") || n.endsWith(" of credits"))) && !(p.id === "copilot" && ["AI credits used this period:", "Chat: ", "Completions: "].some((prefix) => n.startsWith(prefix))));
 const glyphs = [usageGlyphs.empty, usageGlyphs.eighth_1, usageGlyphs.eighth_2, usageGlyphs.eighth_3, usageGlyphs.eighth_4, usageGlyphs.eighth_5, usageGlyphs.eighth_6, usageGlyphs.eighth_7, usageGlyphs.full];
 const open = (url: string) => void openUrl(url).catch(() => toast("info", "Open this link in your browser."));
-const mono = "font-mono text-[13px]";
-const sans = "font-(family-name:--font-ui) text-[13px] tabular-nums";
+const mono = TS.mono;
+const sans = TS.base + " tabular-nums";
 
 function Window(p: { w: NonNullable<UsageProvider["windows"]>[number]; now: number }) {
   const used = () => p.w.used_percent;
@@ -29,7 +29,7 @@ function Window(p: { w: NonNullable<UsageProvider["windows"]>[number]; now: numb
       <View class="flex-row items-center">
         <Text accessible={false} class={`w-24 ${mono}`}><Text class={color()}>{filled()}</Text><Text class="text-muted-foreground">{empty()}</Text></Text>
         <Text class={`w-14 text-right ${sans} ${left() === "—" ? "text-muted-foreground" : "text-foreground"}`}>{left()}</Text>
-        <Text class={`w-16 text-right ${sans} ${reserve() == null || reserveLabel() === "0%" ? "text-muted-foreground" : reserve()! > 0 ? "text-success" : "text-warning"}`}>{reserveLabel()}</Text>
+        <Text class={`w-16 text-right ${sans} ${reserveTone[reserveLevel(reserve())]}`}>{reserveLabel()}</Text>
         <Text style={{ numberOfLines: 1 }} class={`w-20 pl-3 ${sans} ${expires() === "—" ? "text-muted-foreground" : "text-foreground"}`}>{expires()}</Text>
       </View>
     </View>
@@ -55,12 +55,12 @@ export function UsageDialog() {
           <Each of={d().providers} key={(x: UsageProvider) => x.id}>{(item) => (
             <View class="gap-1 pt-2" testID="usage-provider">
               <View class="flex-row items-baseline gap-2">
-                <If when={!!item().dashboard_url} else={<Text class="text-[13px] font-semibold text-popover-foreground">{item().label ?? item().id}</Text>}>
-                  <Button onPress={() => open(item().dashboard_url!)} accessibilityLabel={`Open ${item().label ?? item().id} usage page`} testID={`usage-link-${item().id}`} class={FOCUS}><Text class="text-[13px] font-semibold text-popover-foreground">{item().label ?? item().id}<Text class={T.meta}> ↗</Text></Text></Button>
+                <If when={!!item().dashboard_url} else={<Text class={`${TS.base} font-semibold text-popover-foreground`}>{item().label ?? item().id}</Text>}>
+                  <Button onPress={() => open(item().dashboard_url!)} accessibilityLabel={`Open ${item().label ?? item().id} usage page`} testID={`usage-link-${item().id}`} class={FOCUS}><Text class={`${TS.base} font-semibold text-popover-foreground`}>{item().label ?? item().id}<Text class="text-primary"> {verbGlyphs.web.unicode}</Text></Text></Button>
                 </If><If when={!!item().plan}><Text class={T.meta}>{item().plan!}</Text></If></View>
               <If when={!item().error} else={<Text class={T.meta}>{`Could not read the limits: ${item().error}`}</Text>}>
                 <If when={resetsText(item(), now)}>{(text) => <If when={!!item().dashboard_url} else={<Text class={`pl-3 ${sans} text-success`} testID={`usage-resets-${item().id}`}>{text()}</Text>}>
-                  <Button onPress={() => open(item().dashboard_url!)} accessibilityLabel={`${text()}. Open ${item().label ?? item().id} usage page`} testID={`usage-resets-${item().id}`} class={`self-start pl-3 ${FOCUS}`}><Text class={`${sans} text-success`}>{text()}<Text class={T.meta}> ↗</Text></Text></Button>
+                  <Button onPress={() => open(item().dashboard_url!)} accessibilityLabel={`${text()}. Open ${item().label ?? item().id} usage page`} testID={`usage-resets-${item().id}`} class={`self-start pl-3 ${FOCUS}`}><Text class={`${sans} text-success`}>{text()}<Text class="text-primary"> {verbGlyphs.web.unicode}</Text></Text></Button>
                 </If>}</If>
                 <Each of={windows(item())} key={(w: any) => w.label ?? ""}>{(w) => <Window w={w()} now={now} />}</Each>
                 <If when={!windows(item()).length && !notes(item()).length}><Text class={T.meta}>No limit windows reported.</Text></If>

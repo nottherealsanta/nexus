@@ -15,6 +15,11 @@ const jobs = [
   { id: "job_1", session_id: "ses_1", root: "ses_1", command: "sleep 30", directory: "/work/demo", started: 9, finished: null, duration_s: 3, status: "running", exit_code: null, timeout: null, output_chars: 0, dropped_chars: 0 },
   { id: "job_2", session_id: "ses_1", root: "ses_1", command: "printf done", directory: "/work/demo", started: 5, finished: 6, duration_s: 1, status: "done", exit_code: 0, timeout: null, output_chars: 4, dropped_chars: 0 },
 ];
+const tabs = [
+  { id: "tab_1", session: "ses_1", title: "LinkedIn", url: "https://www.linkedin.com/feed/", mode: "chrome" },
+  { id: "tab_2", session: "ses_1", title: "", url: "https://example.com/", mode: "own" },
+  { id: "tab_x", session: "ses_other", title: "Elsewhere", url: "https://elsewhere.test/", mode: "own" },
+];
 const network = {
   "GET */__nexus/host": { body: { host: "test", canStart: false } },
   "GET */api/info": { body: { name: "nexus", version: "0.10.0.dev0", pid: 1 } },
@@ -29,6 +34,7 @@ const network = {
   "GET */api/kernel*": { body: kernels },
   "GET */api/bash*": { body: jobs },
   "GET */api/terminal*": { body: [] },
+  "GET */api/browser/tabs": { body: { tabs } },
   "GET */api/session/ses_1/message*": { body: [{ id: "m1", session_id: "ses_1", seq: 1, role: "user", parts: [{ type: "text", text: "hello" }], created: 1 }] },
   "GET */api/session/ses_1/snapshot": { body: null },
   "GET */api/session/ses_1/turn*": { body: { turns: [], more_before: false, more_after: false, floor: null, usage: { since: null, models: {} } } },
@@ -164,5 +170,129 @@ describe("kernels and shells", () => {
     await app.waitFor("id:terminal-panel");
     expect(app.requests().some((r) => r.method === "POST" && r.url.endsWith("/api/terminal"))).toBe(true);
     for (const fact of terminalDock.absent) expect(app.texts().join("\n").includes(fact)).toBe(false);
+  });
+});
+
+describe("browser tabs", () => {
+  const shots = (app: any) => app.requests().filter((r: any) => r.method === "GET" && r.url.includes("/api/browser/tabs/tab_1/screenshot")).length;
+  const withTabs = (extra: Record<string, unknown> = {}) => ({
+    ...network, "GET */api/kernel*": { body: [] }, "GET */api/bash*": { body: [] },
+    "GET */api/browser/tabs/*/screenshot*": { body: "png bytes", headers: { "content-type": "image/png" } },
+    ...extra,
+  });
+  const openTabs = async (extra: Record<string, unknown> = {}) => {
+    const app = await open("./App.tsx", { network: withTabs(extra) as any, width: 1280, height: 900, platform: "web" });
+    await app.waitFor("id:session-ses_1");
+    await app.press("id:session-ses_1");
+    await app.waitFor("id:location-browser-tabs");
+    return app;
+  };
+
+  test("the strip counts this tree's tabs and opens the modal filtered to them", async () => {
+    const app = await openTabs();
+    expect(app.texts()).toContain("2 tabs");
+    expect(app.shows("id:location-resources")).toBe(false);
+    await app.press("id:location-browser-tabs");
+    await app.waitFor("id:resource-tab-tab_1");
+    const shown = app.texts().join("\n");
+    expect(shown).toContain("Browser tabs (2)");
+    expect(shown).toContain("LinkedIn");
+    expect(shown).toContain("https://www.linkedin.com/feed/");
+    expect(shown).toContain("https://example.com/");
+    expect(shown).not.toContain("Elsewhere");
+    expect(shown).not.toContain("Kernels (");
+    expect(shown).not.toContain("Background shells (");
+    expect(shown).toContain("x close tab");
+    expect(shown).toContain("f front");
+  });
+
+  test("no tabs, no indicator; the full command lists tabs after kernels and shells", async () => {
+    const none = await open("./App.tsx", { network: withTabs({ "GET */api/browser/tabs": { body: { tabs: [] } } }) as any, width: 1280, height: 900, platform: "web" });
+    await none.waitFor("id:session-ses_1");
+    await none.press("id:session-ses_1");
+    await none.waitFor("id:location-strip");
+    expect(none.shows("id:location-browser-tabs")).toBe(false);
+    const app = await open("./App.tsx", { network: { ...withTabs(), "GET */api/kernel*": { body: kernels }, "GET */api/bash*": { body: jobs } } as any, width: 1280, height: 900, platform: "web" });
+    await app.waitFor("id:session-ses_1");
+    await app.press("id:session-ses_1");
+    await app.waitFor("id:location-browser-tabs");
+    await app.keyboard.press("mod+p");
+    await app.waitFor("id:palette");
+    await app.type("id:palette-input", "Kernels, shells");
+    await app.keyboard.press("Enter");
+    await app.waitFor("id:resources");
+    const shown = app.texts().join("\n");
+    expect(shown).toContain("Kernels, shells and browser tabs");
+    expect(shown.indexOf("Kernels (1)")).toBeLessThan(shown.indexOf("Background shells"));
+    expect(shown.indexOf("Background shells")).toBeLessThan(shown.indexOf("Browser tabs (2)"));
+  });
+
+  test("a tab closes and comes to the front by button and key", async () => {
+    const calls: string[] = [];
+    const app = await openTabs({
+      "DELETE */api/browser/tabs/*": (req: any) => { calls.push(`DELETE ${req.url}`); return { status: 204, body: "" }; },
+      "POST */api/browser/tabs/*/front": (req: any) => { calls.push(`POST ${req.url}`); return { status: 204, body: "" }; },
+    });
+    await app.press("id:location-browser-tabs");
+    await app.waitFor("id:resource-tab-tab_1");
+    await app.press("id:resource-tab-front-tab_2");
+    await app.waitUntil(() => calls.length === 1);
+    expect(calls[0]).toContain("/api/browser/tabs/tab_2/front");
+    await app.press("id:resource-tab-close-tab_2");
+    await app.waitUntil(() => calls.length === 2);
+    expect(calls[1]).toContain("DELETE");
+    expect(calls[1]).toContain("/api/browser/tabs/tab_2");
+    await app.keyboard.press("f");
+    await app.waitUntil(() => calls.length === 3);
+    expect(calls[2]).toContain("/api/browser/tabs/tab_1/front");
+    await app.keyboard.press("x");
+    await app.waitUntil(() => calls.length === 4);
+    expect(calls[3]).toContain("DELETE");
+    expect(calls[3]).toContain("/api/browser/tabs/tab_1");
+  });
+
+  test("a refused bring to front shows Core's message", async () => {
+    const app = await openTabs({
+      "POST */api/browser/tabs/*/front": { status: 409, body: { error: "the browser is hidden; turn on Show browser window" } },
+    });
+    await app.press("id:location-browser-tabs");
+    await app.waitFor("id:resource-tab-front-tab_1");
+    await app.press("id:resource-tab-front-tab_1");
+    await app.waitFor("text:the browser is hidden; turn on Show browser window", { timeout: 5000 } as any).catch(() => {});
+    await app.waitUntil(() => app.texts().join("\n").includes("the browser is hidden; turn on Show browser window"));
+  });
+
+  test("an expanded tab shows a preview that refreshes every 2 s only while open", async () => {
+    const app = await openTabs();
+    await app.press("id:location-browser-tabs");
+    await app.waitFor("id:resource-tab-tab_1");
+    expect(shots(app)).toBe(0);
+    await app.press("id:resource-tab-tab_1-toggle");
+    await app.waitFor("id:resource-tab-tab_1-full");
+    expect(app.texts().join("\n")).toContain("Browser: your Chrome");
+    await app.waitUntil(() => shots(app) >= 1);
+    await app.waitFor("id:resource-tab-preview-tab_1");
+    await app.waitUntil(() => shots(app) >= 2, { timeout: 6000 } as any);
+    // Collapsing stops the refresh.
+    await app.press("id:resource-tab-tab_1-toggle");
+    await app.waitUntil(() => !app.shows("id:resource-tab-tab_1-full"));
+    const settled = shots(app);
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    expect(shots(app)).toBe(settled);
+    // Opening again and closing the modal stops it too.
+    await app.press("id:resource-tab-tab_1-toggle");
+    await app.waitUntil(() => shots(app) > settled);
+    await app.keyboard.press("Escape");
+    await app.waitUntil(() => !app.shows("id:resources"));
+    const closed = shots(app);
+    await new Promise((resolve) => setTimeout(resolve, 2600));
+    expect(shots(app)).toBe(closed);
+  });
+
+  test("a failed screenshot says why", async () => {
+    const app = await openTabs({ "GET */api/browser/tabs/*/screenshot*": { status: 503, body: { error: "the browser is not running" } } });
+    await app.press("id:location-browser-tabs");
+    await app.press("id:resource-tab-tab_1-toggle");
+    await app.waitUntil(() => app.texts().join("\n").includes("preview unavailable: the browser is not running"));
   });
 });

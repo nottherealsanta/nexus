@@ -47,7 +47,7 @@ function PaletteBody() {
     <Modal size="medium" label="Command palette" testID="palette" onCancel={() => escape()} onOpenChange={(open) => { if (!open) paletteOpen.set(false); }}>
       <View role="menu" class="gap-2">
         <ModalTitle title="Command palette" />
-        <View class="rounded-[9px] bg-card px-3 mt-1">
+        <View class="rounded-(--radius) bg-card px-3 mt-1">
           <Input autoFocus placeholder="type to filter commands" accessibilityLabel="Search commands" testID="palette-input" onChange={({ value: t }) => { q.set(t); idx.set(0); }} onSubmit={() => { const it = items()[idx()]; if (it) pick(it.c); }} submitBehavior="submit" class={`h-[38px] ${TS.base} text-foreground placeholder:text-muted-foreground`} />
         </View>
         <If when={items().length > 0} else={<View class="py-4"><Text class={T.sec}>No command matches “{q()}”.</Text></View>}>

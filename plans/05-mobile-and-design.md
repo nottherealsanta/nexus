@@ -225,3 +225,13 @@ states, type rules, phone Sessions / conversation / Manager). Awaiting the user'
 Audit list, open items (tab clip without ellipsis, Settings notes vs TUI one-line rows, palette disabled reasons) and
 before/after pairs: [reports/nsh-look-2026-11/README.md](../reports/nsh-look-2026-11/README.md). Audit item 7
 (light-theme selection contrast) landed 2026-11-15.
+
+## 5.6 Unified NSH design system + inline live dictation (user, 2026-12-02)
+
+The user approved a unified NSH design system across web, macOS and iOS, free to diverge from the TUI wherever better:
+
+- [x] **System UI font & compiler fix.** Switched `font-sans`/`font-ui` in `scripts/gen.py` to `-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif` (code stays Monaspace Argon), removed the bundled Google Sans import/hardcodes, and replaced every `font-(family-name:--font-ui)` / `font-(family-name:--font-code)` class (which the NSH Tailwind compiler dropped as unknown classes) with `font-sans` and `font-mono`. Zero `unknown class` warnings in `nsh-web.mjs build`.
+- [x] **Unified whole-pixel type scale (`src/ui/kit.tsx`).** `TS`/`T` roles (`display`, `title`, `prose`, `body`/`base`, `label`, `sec`, `secondary`, `meta`, `section`, `mono`/`code`) and `PROSE` applied across desktop, macOS and phone; removed `timeline.tsx`'s `size16` override and ad-hoc pixel sizes across surfaces.
+- [x] **Crisp nearly-square radius (2–4 px everywhere, iOS included).** `--radius: 3px` for controls, rows, rail tiles, tabs, inputs and buttons; `--radius-card: 4px` for cards, modals, popovers, waiting cards, composer surface, phone grouped session cards and phone user bubbles (replacing 8/14/16/18/22/26 px and pill radii).
+- [~] **Layout & alignment pass.** Following the user's second review, selected project and desktop session rows are full-bleed; root sessions no longer reserve an empty heading; the context header is tighter, expanded activity members are indented, and the composer and timeline share a centered, bounded reading column. Desktop dark/light captures are in `reports/design-pass2-2026-12-02/`; phone and macOS device visuals remain to be checked.
+- [~] **Inline live dictation + macOS native streaming.** Provisional transcription renders in the composer and the recording meter and status banner are removed. macOS capture feeds PCM into the preview path under `MicOwner::Dictation`; real microphone behavior and long-preview wrapping/scrolling still require verification. iOS retains file-based capture without live previews.

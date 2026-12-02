@@ -37,7 +37,6 @@ import { setColorScheme } from "nsh";
 // A value import, though nothing is read from it: `nsh package` links a native UI set into the web runtime only
 // when the bundle imports it, and the modules look it up by name (`nativeModule`), which the packager cannot see.
 import "nexus/native";
-import "./fonts/GoogleSans-Variable.ttf";
 
 /** The system tray: projects and session status as a menu, and the icon marks a session that needs attention. */
 function installTray(window: ReturnType<typeof currentWindow>) {

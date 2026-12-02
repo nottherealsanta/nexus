@@ -6,7 +6,7 @@ import { Btn, Empty, CursorMark, Icon, IconButton, Status, AttentionMark, T, TS,
 import { manifest, uiText } from "../gen/manifest";
 import { desktopOnly, phoneSessionGroups } from "../mobile";
 import { availability, byId, commands, keyLabel, loadUsageSnapshot, moveProject, newSession, run, setProjectStatus, toggleLeft } from "../commands";
-import { usagePreview } from "../usage-format";
+import { reserveTone, usagePreview } from "../usage-format";
 import { usageSnapshot, railDrag, archivedFilter, automationRunListed, centre, connection, currentProject, drawer, leftOpen, railShown, focusedSidebarRow, flowProject, flowSession, flowStage, info, isNarrow, leftTab, m, model, scopeAll, selectProject, selectSession, sidebarRowMenu, sidebarRowMenuAt, tick, live, touch, viewed, savePrefs, SidebarRowTarget, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, worktreeForDirectory, currentWorktree, phone, phonePage, width } from "../store";
 import { Project, Session } from "../core/api";
 import { request } from "../core/transport";
@@ -115,7 +115,7 @@ export function SessionRail() {
   // Dragging a tile: the pointer's vertical travel picks the insertion index; release commits it, Esc or
   // leaving the rail sideways cancels, and a press without travel stays a click.
   let tileHeight = 56;
-  const RAIL_GAP = 16;
+  const RAIL_GAP = 6;
   const dragPan = (id: string) => PanResponder.create({
     onStartShouldSetPanResponder: () => false,
     onMoveShouldSetPanResponder: (_event, g) => Math.abs(g.dy) > 4,
@@ -149,9 +149,9 @@ export function SessionRail() {
   const tones = ["text-multi", "text-info", "text-success", "text-foreground"];
   const CORNERS = [{ at: 0, kind: "attention" }, { at: 1, kind: "finished" }, { at: 2, kind: "running" }, { at: 3, kind: "idle" }];
   return (
-    <View class="shrink-0 bg-sidebar border-r border-border items-center pt-6" style={{ width: RAIL_PX }} testID="session-rail" accessibilityLabel="Project rail">
-      <Scroll class="flex-1">
-        <View class="items-center gap-4 pb-2">
+    <View class="shrink-0 bg-sidebar border-r border-border items-center pt-0" style={{ width: RAIL_PX }} testID="session-rail" accessibilityLabel="Project rail">
+      <Scroll class="flex-1 w-full">
+        <View class="w-full items-center gap-0 pb-2">
         <Each of={projects()} key={(p) => p.id}>
           {(p) => {
             const pan = dragPan(p().id);
@@ -205,15 +205,14 @@ export function SessionRail() {
                     </View>
                   </View>
                 </Tooltip>}
-                style={{ width: RAIL_PX }}
-                class={`relative items-center rounded-(--radius) hover:bg-accent ${currentProject() === p().id || keyed() ? "bg-row-selected hover:bg-row-selected" : ""} ${dragging() ? "opacity-40" : ""} ${target() ? "bg-accent" : ""} ${FOCUS}`}>
+                class={`w-full relative items-center py-2 rounded-none hover:bg-accent ${currentProject() === p().id || keyed() ? "bg-row-selected hover:bg-row-selected" : ""} ${dragging() ? "opacity-40" : ""} ${target() ? "bg-accent" : ""} ${FOCUS}`}>
                 <If when={keyed()} else={<If when={currentProject() === p().id}><CursorMark testID={`rail-active-${p().id}`} /></If>}><CursorMark testID={`rail-cursor-${p().id}`} /></If>
                 <View class="w-full flex-row justify-between px-1">
-                  <Each of={CORNERS.slice(0, 2)} key={(c) => c.kind}>{(c) => <Text testID={counts(p().id)[c().at] > 0 ? `rail-count-${p().id}-${c().kind}` : undefined} class={`text-center text-[10px] leading-3 tabular-nums ${tones[c().at]}`}>{counts(p().id)[c().at] > 0 ? railCount(counts(p().id)[c().at]) : " "}</Text>}</Each>
+                  <Each of={CORNERS.slice(0, 2)} key={(c) => c.kind}>{(c) => <Text testID={counts(p().id)[c().at] > 0 ? `rail-count-${p().id}-${c().kind}` : undefined} class={`text-center text-[10px] leading-3 font-mono tabular-nums ${tones[c().at]}`}>{counts(p().id)[c().at] > 0 ? railCount(counts(p().id)[c().at]) : " "}</Text>}</Each>
                 </View>
                 <Text testID={`rail-label-${p().id}`} class={`${TS.base} font-medium ${target() ? "text-primary" : currentProject() === p().id ? "text-highlight" : activity(p().id).active ? (passive() ? "text-foreground opacity-40" : "text-foreground opacity-70") : "text-muted-foreground opacity-60"}`}>{labels().get(p().id)}</Text>
                 <View class="w-full flex-row justify-between px-1">
-                  <Each of={CORNERS.slice(2)} key={(c) => c.kind}>{(c) => <Text testID={counts(p().id)[c().at] > 0 ? `rail-count-${p().id}-${c().kind}` : undefined} class={`text-center text-[10px] leading-3 tabular-nums ${tones[c().at]}`}>{counts(p().id)[c().at] > 0 ? railCount(counts(p().id)[c().at]) : " "}</Text>}</Each>
+                  <Each of={CORNERS.slice(2)} key={(c) => c.kind}>{(c) => <Text testID={counts(p().id)[c().at] > 0 ? `rail-count-${p().id}-${c().kind}` : undefined} class={`text-center text-[10px] leading-3 font-mono tabular-nums ${tones[c().at]}`}>{counts(p().id)[c().at] > 0 ? railCount(counts(p().id)[c().at]) : " "}</Text>}</Each>
                 </View>
                 <If when={counts(p().id).every((n) => n === 0)}>
                   <View testID={`rail-placeholder-${p().id}`} class="w-3 h-px bg-border opacity-50" />
@@ -228,9 +227,8 @@ export function SessionRail() {
         </Each>
         </View>
       </Scroll>
-      <View class="w-full items-center" style={{ paddingBottom: safeArea().bottom }}>
-        {/* 39 px: the rail's 40 px width less its 1 px border. */}
-        <IconButton icon="percent" label="Provider usage" testID="rail-usage" class="w-[39px] h-[39px]" onPress={() => run("app.usage")}
+      <View class="w-full items-center pb-2" style={{ paddingBottom: safeArea().bottom }}>
+        <IconButton icon="gauge" label="Provider usage" testID="rail-usage" class="w-full h-9 rounded-none" onPress={() => run("app.usage")}
           tip={<Tooltip placement="right" offset={8} delay={120} onOpenChange={({ open }) => { if (open) void loadUsageSnapshot(); }}>
             <View class="gap-1 rounded-(--radius) bg-raised px-3 py-2" testID="rail-usage-popup">
               <Text class={`${TS.base} font-semibold text-foreground`}>Provider usage</Text>
@@ -238,14 +236,18 @@ export function SessionRail() {
                 <Each of={usagePreview(usageSnapshot()?.providers ?? [])} key={(l: { id: string }) => l.id}>{(l) => (
                   <View class="flex-row gap-3" testID={`rail-usage-${l().id}`}>
                     <Text class={`${TS.base} text-foreground`}>{l().label}</Text>
-                    <Text class={`${TS.base} tabular-nums ${l().error ? "text-muted-foreground" : "text-foreground"}`}>{l().text}</Text>
+                    <View class="flex-row">
+                      <Text class={`${TS.base} tabular-nums ${l().error ? "text-muted-foreground" : "text-foreground"}`}>{l().before}</Text>
+                      <If when={l().reserve}>{(r) => <Text class={`${TS.base} tabular-nums ${reserveTone[r().level]}`}>{r().text}</Text>}</If>
+                      <If when={!!l().after}><Text class={`${TS.base} tabular-nums text-foreground`}>{l().after}</Text></If>
+                    </View>
                   </View>
                 )}</Each>
               </If>
             </View>
           </Tooltip>} />
-        <IconButton icon="plus" label="Add project" testID="rail-add-project" class="w-[39px] h-[39px]" onPress={() => run("project.add")} disabled={!availability(byId.get("project.add")!).ok} />
-        <IconButton icon="settings" label="Settings" testID="rail-settings" selected={centre() === "settings"} class={`w-[39px] h-[39px] ${centre() === "settings" ? "bg-row-selected" : ""}`} onPress={() => run("app.settings")} reason={hint("app.settings") ?? undefined} />
+        <IconButton icon="plus" label="Add project" testID="rail-add-project" class="w-full h-9 rounded-none" onPress={() => run("project.add")} disabled={!availability(byId.get("project.add")!).ok} />
+        <IconButton icon="settings" label="Settings" testID="rail-settings" selected={centre() === "settings"} class={`w-full h-9 rounded-none ${centre() === "settings" ? "bg-row-selected" : ""}`} onPress={() => run("app.settings")} reason={hint("app.settings") ?? undefined} />
       </View>
     </View>
   );
@@ -368,7 +370,7 @@ function ArchivedToggle() {
 
 export function ProjectSelector() {
   return <Button onPress={() => run("project.switch")} accessibilityLabel="Current project" testID="project-selector" class={`flex-1 min-w-0 flex-row items-center gap-1.5 rounded-(--radius) hover:bg-accent ${phone ? "min-h-11 px-2" : isNarrow() ? "min-h-11 px-2" : "min-h-8 px-2"} ${FOCUS}`}>
-    <Text style={{ numberOfLines: 1, fontFamily: "Google Sans" }} class={`flex-1 ${phone ? "text-[22px] leading-7 font-semibold text-foreground" : `${TS.base} font-medium text-foreground`}`}>{scopeAll() ? "All projects" : currentProject() ? projectName(currentProject()!) : "No project"}</Text>
+    <Text style={{ numberOfLines: 1 }} class={`flex-1 ${phone ? `${T.title} text-foreground` : `${TS.base} font-medium text-foreground`}`}>{scopeAll() ? "All projects" : currentProject() ? projectName(currentProject()!) : "No project"}</Text>
     <Icon name="chevron-down" size={14} class="tint-muted-foreground" />
   </Button>;
 }
@@ -395,7 +397,7 @@ export function SessionsTab() {
   if (phone) return <PhoneSessionsPane variant="tab" />;
   return (
     <View class="flex-1 min-h-0">
-      <View class={phone ? "flex-row items-center gap-2 px-4 pt-3 pb-2" : "gap-2 pr-2"}>
+      <If when={phone || !railShown()}><View class={phone ? "flex-row items-center gap-2 px-4 pt-3 pb-2" : "gap-2 px-2.5 pt-2"}>
         <If when={phone}><View class="flex-1 flex-row items-center gap-2 px-3 h-11 rounded-(--radius-card) bg-raised">
           <Icon name="search" size={14} class="tint-muted-foreground" />
           <Input ref={(n: any) => { sessionSearchInput = n; }} value={sessionQuery()} placeholder="Search sessions" accessibilityLabel="Search sessions" testID="session-search" onChange={({ value }) => setSessionQuery(value)} class={`h-full flex-1 min-w-0 rounded-(--radius) px-0 ${TS.base} text-foreground placeholder:text-muted-foreground bg-raised`} />
@@ -410,14 +412,14 @@ export function SessionsTab() {
             <Chip label="All projects" on={scopeAll()} onPress={() => scopeAll.set(true)} />
           </View>
         </If>
-      </View>
-      <If when={!phone}><View class="border-b border-border p-2 shrink-0">
-        <Button onPress={() => run("session.new")} disabled={!availability(byId.get("session.new")!).ok} testID="new-session-row" accessibilityLabel="New session" class={`flex-row items-center gap-2 rounded-(--radius) px-2 min-h-8 hover:bg-accent ${FOCUS}`}><Icon name="plus" size={16} class="tint-muted-foreground" /><Text class={`${TS.base} text-muted-foreground`}>New session</Text></Button>
-        <Button onPress={() => run("session.switch")} accessibilityLabel="Search sessions" testID="session-search" class={`w-full flex-row items-center gap-2 px-2.5 h-[34px] rounded-(--radius) bg-card hover:bg-accent ${FOCUS}`}>
+      </View></If>
+      <If when={!phone}><View class="border-b border-border px-3 py-2 shrink-0 gap-1.5">
+        <Button onPress={() => run("session.new")} disabled={!availability(byId.get("session.new")!).ok} testID="new-session-row" accessibilityLabel="New session" class={`flex-row items-center gap-2 rounded-(--radius) px-2.5 min-h-8 hover:bg-accent ${FOCUS}`}><Icon name="plus" size={16} class="tint-muted-foreground" /><Text class={`${TS.base} text-muted-foreground`}>New session</Text></Button>
+        <Button onPress={() => run("session.switch")} accessibilityLabel="Search sessions" testID="session-search" class={`w-full flex-row items-center gap-2 px-2.5 h-8 rounded-(--radius) bg-card border border-border/60 hover:bg-accent ${FOCUS}`}>
           <Icon name="search" size={14} class="tint-muted-foreground" /><Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${TS.base} text-muted-foreground`}>{leftSidebarWidth() < 220 ? "Search" : "Search sessions"}</Text>
           <If when={!!hint("session.switch")}><Text class={T.meta} testID="session-search-key">{hint("session.switch")!}</Text></If>
         </Button>
-        <Button onPress={() => run("sessions.archived_filter")} testID="chip-archived" accessibilityLabel="Show archived" selected={archivedFilter()} class={`flex-row items-center gap-2 rounded-(--radius) px-2 min-h-8 hover:bg-accent ${FOCUS}`}><Icon name="archive" size={16} class={archivedFilter() ? "tint-multi" : "tint-muted-foreground"} /><Text class={`${TS.base} text-foreground`}>Show archived</Text></Button>
+        <Button onPress={() => run("sessions.archived_filter")} testID="chip-archived" accessibilityLabel="Show archived" selected={archivedFilter()} class={`flex-row items-center gap-2 rounded-(--radius) px-2.5 min-h-8 hover:bg-accent ${FOCUS}`}><Icon name="archive" size={16} class={archivedFilter() ? "tint-multi" : "tint-muted-foreground"} /><Text class={`${TS.base} text-foreground`}>Show archived</Text></Button>
       </View></If>
       <View class="flex-1 min-h-0">
       <If when={rowItems().length > 0} else={
@@ -425,7 +427,7 @@ export function SessionsTab() {
           <View class="p-4" testID="sidebar-empty-projects"><Text class={T.sec}>No sessions yet.</Text></View>
         </If>
       }>
-        <List each={rowItems()} keyExtractor={(x) => x.key} class="flex-1" contentStyle={{ paddingLeft: phone ? 16 : 0, paddingRight: phone ? 16 : 8, paddingBottom: 8, gap: 2 }} testID="session-list">
+        <List each={rowItems()} keyExtractor={(x) => x.key} class="flex-1" contentStyle={{ paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 8, gap: 0 }} testID="session-list">
           {(x) => <SessionListItem x={x} />}
         </List>
       </If>
@@ -449,7 +451,7 @@ function SessionListItem(p: { x: () => Item }) {
       <If when={x().kind === "header"} else={
         <SessionRow s={() => (x() as any).s as Session} />
       }>
-        <View class={phone ? "px-3 pt-5 pb-2" : "px-2 pt-3 pb-1"} testID="session-group"><Text style={{ numberOfLines: 1, fontFamily: "Google Sans" }} class={phone ? "text-[14px] leading-5 font-semibold text-muted-foreground" : `${T.meta} font-medium`}>{(x() as any).title}{phone && (x() as any).title === "Needs you" ? ` · ${(x() as any).n}` : ""}</Text></View>
+        <View class={phone ? "px-3 pt-5 pb-2" : "px-2.5 pt-3 pb-1"} testID="session-group"><Text style={{ numberOfLines: 1 }} class={phone ? `${TS.secondary} font-semibold text-muted-foreground` : `${T.meta} font-medium`}>{(x() as any).title}{phone && (x() as any).title === "Needs you" ? ` · ${(x() as any).n}` : ""}</Text></View>
       </If>
     }><View class="border-t border-border my-1" testID="session-archived-rule" /></If>
   );
@@ -492,7 +494,7 @@ function SessionRow(p: { s: () => Session }) {
           onFocus={() => focusedSidebarRow.set(ref())}
           onBlur={() => { if (sidebarRowMenu()?.id !== s().id && focusedSidebarRow()?.id === s().id) focusedSidebarRow.set(null); }}
           onPress={(e: any) => { dismissSessionSearch(); focusedSidebarRow.set(ref()); if (phone) drawer.set(null); if (!phone && sideClick(e)) openSessionTab(s().id, true); else void selectSession(s().id); }} accessibilityState={{ selected: sel() }} testID={`session-${s().id}`} accessibilityLabel={`${s().title || "Untitled"}, ${att() ? "needs your input" : sessionRunning(s()) ? "running" : "idle"}`}
-          class={`group/row relative px-2 hover:bg-accent ${phone ? "rounded-(--radius-card)" : "rounded-(--radius)"} ${sel() || flowCursor() ? "bg-row-selected hover:bg-row-selected" : ""} ${phone ? "min-h-[76px] px-3 py-3 pr-14" : isNarrow() ? "min-h-[64px] py-2" : "h-16 py-2"} ${FOCUS}`}
+          class={`group/row relative hover:bg-accent ${phone ? "rounded-(--radius-card)" : "rounded-none"} ${sel() || flowCursor() ? "bg-row-selected hover:bg-row-selected" : ""} ${phone ? "min-h-[76px] px-3 py-3 pr-14" : "min-h-[50px] px-3.5 py-2.5"} ${FOCUS}`}
         >
           <If when={sel() && !phone}><CursorMark testID={`session-active-${s().id}`} /></If>
           <If when={flowCursor()}><CursorMark testID={`session-cursor-${s().id}`} /></If>
@@ -504,12 +506,12 @@ function SessionRow(p: { s: () => Session }) {
             </View></If>
             <If when={phone && !!att()}><AttentionMark kind="waiting" /></If>
             <If when={phone && !att() && sessionRunning(s())}><Status kind="running" /></If>
-            <Text style={{ numberOfLines: 1, fontFamily: "Google Sans" }} class={`flex-1 min-w-0 ${phone ? "text-[16px] leading-6 font-medium" : TS.base} ${sel() ? "text-highlight font-medium" : "text-foreground"}`}>{s().title || "Untitled"}</Text>
+            <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${phone ? `${T.base} font-medium` : TS.base} ${sel() ? "text-highlight font-medium" : "text-foreground"}`}>{s().title || "Untitled"}</Text>
           </View>
             <View class={`flex-row items-center gap-1 h-6 ${phone ? "" : "pl-6"}`} testID={`session-line-${s().id}`}>
-              <If when={phone}><Text style={{ numberOfLines: 1, fontFamily: "Google Sans" }} class={`text-[13px] leading-5 min-w-0 ${att() ? "text-warning" : "text-muted-foreground"}`}>{att() ? "Needs your input" : projectName(s().project_id)}</Text></If>
+              <If when={phone}><Text style={{ numberOfLines: 1 }} class={`${T.secondary} min-w-0 ${att() ? "text-warning" : ""}`}>{att() ? "Needs your input" : projectName(s().project_id)}</Text></If>
               <If when={!phone && place()}><Text style={{ numberOfLines: 1 }} testID={`session-place-${s().id}`} class={`${T.meta} min-w-0`}>{place()}</Text></If>
-              <If when={phone}><Text style={{ fontFamily: "Google Sans" }} class="text-[13px] leading-5 text-muted-foreground">{` · ${relTime(s().updated, (tick(), Date.now()))}`}</Text></If>
+              <If when={phone}><Text class={T.meta}>{` · ${relTime(s().updated, (tick(), Date.now()))}`}</Text></If>
               <If when={snippetOf(s().id)}>{(t) => <Text style={{ numberOfLines: 1 }} testID={`session-snippet-${s().id}`} class={`${T.meta} flex-1 min-w-0`}>{`· ${t()}`}</Text>}</If>
               <View class="flex-1" />
               <If when={!phone}><Text class={`${T.meta} shrink-0 ${touch ? "opacity-0" : "group-hover/row:opacity-0"}`} testID={`session-meta-${s().id}`}>{`${relTime(s().updated, (tick(), Date.now()))}${n() > 0 ? ` · ${n()} ↳` : ""}`}</Text></If>

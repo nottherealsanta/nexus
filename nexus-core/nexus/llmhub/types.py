@@ -68,6 +68,7 @@ class ToolResult:
     is_error: bool = False
     media: tuple[Media, ...] = ()  # images that come after `output`, in order
     raw: dict[str, Any] | None = None  # source facts; an external-worker Agent call carries Claude's own `sidechain` here
+    diff: str | None = None  # UI-only unified diff of a file edit; providers never read it (docs/tools.md)
 
 
 @dataclass(frozen=True, slots=True)

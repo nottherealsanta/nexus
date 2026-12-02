@@ -3,7 +3,7 @@ import { Canvas, Image, PanResponder, Text, View, keymap, nativeModule, signal }
 import { Button } from "nsh/base";
 import type { AnnotateModule } from "nexus/native";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
-import { FOCUS, T } from "./kit";
+import { FOCUS, T, TS } from "./kit";
 import { annotating, toast } from "../store";
 import { imageDrafts } from "../images";
 import { annotationInks } from "../gen/theme";
@@ -118,7 +118,7 @@ function Action(p: { label: string; enabled: boolean; onPress: () => void }) {
   return (
     <Button onPress={p.onPress} disabled={!p.enabled} testID={`annotate-${p.label.toLowerCase()}`} accessibilityLabel={p.label}
       class={`min-h-8 justify-center rounded-(--radius) px-3 ${p.enabled ? "hover:bg-accent" : ""} ${FOCUS}`}>
-      <Text class={p.enabled ? "text-[13px] leading-5 font-medium text-popover-foreground" : T.meta}>{p.label}</Text>
+      <Text class={p.enabled ? `${TS.base} font-medium text-popover-foreground` : T.meta}>{p.label}</Text>
     </Button>
   );
 }

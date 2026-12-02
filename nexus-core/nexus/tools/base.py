@@ -28,10 +28,12 @@ class ToolOutput(str):
     code cell, a hook or a clip, treats it as one; the loop sends `media` along with the result."""
 
     media: tuple[Media, ...]
+    diff: str | None  # a unified diff for clients and the inspector only; never sent to the model
 
-    def __new__(cls, text: str, media: tuple[Media, ...] = ()) -> Self:
+    def __new__(cls, text: str, media: tuple[Media, ...] = (), diff: str | None = None) -> Self:
         self = super().__new__(cls, text)
         self.media = media
+        self.diff = diff
         return self
 
 

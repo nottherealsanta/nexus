@@ -61,10 +61,10 @@ describe("timeline reading column", () => {
     expect(workspaceTabCells([{ title: "x".repeat(60), session: true }], 20)).toBe(15);
   });
 
-  test("fixed compact gutters leave the available width to the conversation", () => {
+  test("reading column gutters adapt to the window width", () => {
     for (const width of [390, 640, 819, 820, 1024, 1200, 1599, 1600, 1920]) {
-      expect(timelineColumnClass(width)).toBe("px-3");
-      expect(timelineColumnPx(width)).toBe(12);
+      expect(timelineColumnClass(width)).toBe(width < 640 ? "px-4" : width >= 1100 ? "px-8" : "px-6");
+      expect(timelineColumnPx(width)).toBe(width < 640 ? 16 : width >= 1100 ? 32 : 24);
     }
   });
 
@@ -94,11 +94,11 @@ describe("timeline reading column", () => {
   });
 
   test("cards, prose and activity rows share one text edge", () => {
-    expect(CARD_INSET).toBe("px-2");
-    expect(TEXT_INDENT).toBe("pl-2");
-    expect(TEXT_INSET).toBe("px-2");
-    expect(TURN_INSET).toBe("pl-4");
-    expect(USER_BAND_INSET).toBe("pl-4 pr-2");
+    expect(CARD_INSET).toBe("px-4");
+    expect(TEXT_INDENT).toBe("pl-4");
+    expect(TEXT_INSET).toBe("px-4");
+    expect(TURN_INSET).toBe("px-4");
+    expect(USER_BAND_INSET).toBe("px-4");
     expect(ACTIVITY_CHEVRON).toBe("w-4 shrink-0 -ml-1 mr-1 items-center");
   });
 
@@ -128,7 +128,7 @@ describe("timeline reading column", () => {
     expect(app.shows("id:context-sections")).toBe(false);
     expect(app.count("id:timeline-row")).toBe(1);
     expect(app.shows("id:new-session-column")).toBe(false);
-    // The root session keeps the blank heading row; it does not repeat the tab title.
+    // The root session keeps a collapsed heading; it does not repeat the tab title.
     expect(app.shows("id:session-heading")).toBe(true);
     expect(app.shows("id:session-heading-title")).toBe(false);
     expect(app.shows("id:session-heading-meta")).toBe(false);

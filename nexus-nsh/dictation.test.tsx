@@ -1,8 +1,12 @@
 import { describe, expect, test } from "nsh/test";
-import { appendPlain, appendTranscript, downmixChannels, encodeWav, hasMicrophoneCapture, previewDue, resampleMono, transitionDictation } from "./src/dictation-logic";
+import { appendPlain, appendTranscript, downmixChannels, encodeWav, hasMicrophoneCapture, pcmSamples, previewDue, resampleMono, transitionDictation } from "./src/dictation-logic";
 import scenario from "../interface/scenarios/voice-transcript.json";
 
 describe("dictation audio and state logic", () => {
+  test("decodes native PCM16 little-endian, including sliced buffers", () => {
+    const bytes = new Uint8Array([99, 0, 128, 0, 0, 0, 64, 255]);
+    expect(pcmSamples(bytes.subarray(1, 7))).toEqual(new Float32Array([-1, 0, 0.5]));
+  });
   test("detects whether the client can capture a microphone", () => {
     expect(hasMicrophoneCapture({ mediaDevices: { getUserMedia() {} } })).toBe(true);
     expect(hasMicrophoneCapture({ mediaDevices: {} })).toBe(false);

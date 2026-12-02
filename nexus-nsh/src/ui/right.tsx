@@ -1,7 +1,7 @@
 import type { JSX } from "nsh";
 import { Scroll, Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { Icon, Status, T, relTime, midTruncate, shortPath } from "./kit";
+import { Icon, Status, T, TS, relTime, midTruncate, shortPath } from "./kit";
 import { manifest } from "../gen/manifest";
 import { run } from "../commands";
 import { contextBudget, info, m, model, modelCatalog, userHome, viewed, width } from "../store";
@@ -24,7 +24,7 @@ function Field(p: { k: string; v?: string | null; mono?: boolean; children?: JSX
     </View>
   );
 }
-const LABEL = "text-[12.5px] leading-4 font-medium text-muted-foreground";
+const LABEL = T.section;
 function Section(p: { title: string; children?: JSX.Element; onLayout?: (b: any) => void }) {
   return (
     <View class="px-4 pt-5 pb-1" testID={`right-section-${p.title.toLowerCase().replace(/ /g, "-")}`} onLayout={p.onLayout}>
@@ -110,7 +110,7 @@ function ContextBar(p: { used: number; window: number }) {
       <View class="h-1 flex-1 min-w-8 overflow-hidden rounded-full bg-border">
         <View class={`h-full rounded-full ${tone}`} style={{ width: `${shown}%` }} />
       </View>
-      <Text class="w-10 text-right text-[13px] leading-5 text-foreground-secondary">{`${percent.toFixed(0)}%`}</Text>
+      <Text class={`${TS.base} w-10 text-right text-foreground-secondary`}>{`${percent.toFixed(0)}%`}</Text>
     </View>
   );
 }
@@ -144,11 +144,11 @@ export function RightSidebar(p: { drawer?: boolean }) {
                   <Field k="Title" v={ses().title || "Untitled"} />
                   <Field k="Id"><View class="flex-row items-center gap-1"><Text style={{ userSelect: "text" }} class={`flex-1 min-w-0 ${T.mono} text-foreground`}>{midTruncate(ses().id, 15)}</Text><Button onPress={() => run("session.copy_id")} accessibilityLabel="Copy session id" testID="copy-session-id" class="size-5 items-center justify-center rounded-(--radius) hover:bg-accent"><Icon name="copy" size={12} class="tint-muted-foreground" /></Button></View></Field>
                   <Field k="Status"><View class="flex-row"><Status kind={state().kind} word text={state().word} /></View></Field>
-                  <Field k="Agent"><Text class={`${agentColor(ses().agent)} text-[13px] leading-5`}>{ses().agent}</Text></Field>
+                  <Field k="Agent"><Text class={`${TS.base} ${agentColor(ses().agent)}`}>{ses().agent}</Text></Field>
                   <Field k="Model" v={`${ses().model || "default"}${ses().model_source ? ` (${ses().model_source})` : ""}`} />
                   <Field k="Effort" v={(ses().effort as string) || "default"} />
                   <Field k="Directory">
-                    <Text style={{ userSelect: "text", numberOfLines: 1 }} testID="session-directory" tooltip={<Text class="text-[12px] leading-4 font-(family-name:--font-ui) text-popover-foreground bg-popover rounded-(--radius) px-2 py-1">{ses().directory}</Text>} class={`${T.mono} text-foreground`}>{midTruncate(shortPath(ses().directory, userHome() || info()?.home || ""), 32)}</Text>
+                    <Text style={{ userSelect: "text", numberOfLines: 1 }} testID="session-directory" tooltip={<Text class={`${TS.meta} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{ses().directory}</Text>} class={`${T.mono} text-foreground`}>{midTruncate(shortPath(ses().directory, userHome() || info()?.home || ""), 32)}</Text>
                   </Field>
                   <Field k="Started" v={date(ses().created)} />
                   <Field k="Last activity" v={`${date(ses().updated)} · ${relTime(ses().updated)}`} />

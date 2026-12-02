@@ -22,7 +22,7 @@ function TabTitle(p: { title: string }) {
   return (
     <View class="pl-5 pr-4 pb-2 bg-background" style={{ paddingTop: safeArea().top + 6 }} testID="phone-top-bar">
       <View class="flex-row items-center justify-between gap-3 min-h-11">
-        <Text style={{ numberOfLines: 1 }} testID="phone-tab-title" class="font-(family-name:--font-ui) text-[34px] leading-[41px] font-bold tracking-[-0.4px] text-foreground">{p.title}</Text>
+        <Text style={{ numberOfLines: 1 }} testID="phone-tab-title" class={T.display}>{p.title}</Text>
         <If when={p.title === "Manager" && managerHeaderIndicatorVisible()}>{() => <View style={{ width: 100, height: 20 }} testID="manager-tab-wave" accessible={false}><ManagerWave /></View>}</If>
       </View>
     </View>
@@ -62,19 +62,19 @@ function ConversationHeader() {
         <Icon name="chevron-left" size={28} class="tint-foreground" />
       </Button>
       <View class="flex-1 min-w-0 px-1">
-        <Text style={{ numberOfLines: 1 }} class="font-(family-name:--font-ui) text-[17px] leading-[22px] font-semibold text-foreground" testID="phone-session-title">{s()?.title || "New session"}</Text>
+        <Text style={{ numberOfLines: 1 }} class={T.title} testID="phone-session-title">{s()?.title || "New session"}</Text>
         <View class="flex-row items-center gap-1 min-w-0">
           {/* A subagent names its parent where a root names its project (user, 2026-11-24). */}
           <If when={!!phoneParent()} else={<If when={!!project()}><Text style={{ numberOfLines: 1 }} class={`${T.meta} shrink min-w-0`} testID="phone-session-project">{project()}</Text></If>}>
             <Text style={{ numberOfLines: 1 }} class={`${T.meta} shrink min-w-0`} testID="phone-session-parent">{`Subagent of ${phoneParent()?.title ?? ""}`}</Text>
           </If>
           <If when={(!!project() || !!phoneParent()) && !!status()}><Text class={T.meta}>·</Text></If>
-          <If when={status()?.tone === "warning"}><Text class="text-[9px] leading-5 text-warning" accessible={false} testID="phone-status-mark">◆</Text></If>
-          <If when={status()?.tone === "info"}><Spinner class="font-(family-name:--font-ui) text-[12px] leading-5 text-info" /></If>
-          <If when={status()}>{() => <Text testID="phone-session-status" style={{ numberOfLines: 1 }} class={`font-(family-name:--font-ui) text-[12px] leading-5 ${status()!.tone === "warning" ? "text-warning font-medium" : status()!.tone === "info" ? "text-info" : "text-muted-foreground"}`}>{status()!.word}</Text>}</If>
+          <If when={status()?.tone === "warning"}><Text class={`${T.meta} text-warning`} accessible={false} testID="phone-status-mark">◆</Text></If>
+          <If when={status()?.tone === "info"}><Spinner class={`${T.meta} text-info`} /></If>
+          <If when={status()}>{() => <Text testID="phone-session-status" style={{ numberOfLines: 1 }} class={`${T.meta} ${status()!.tone === "warning" ? "text-warning font-medium" : status()!.tone === "info" ? "text-info" : ""}`}>{status()!.word}</Text>}</If>
           <If when={running()}>
             <Text class={T.meta}>·</Text>
-            <Text testID="phone-session-timer" style={{ numberOfLines: 1 }} class="font-(family-name:--font-ui) text-[12px] leading-5 font-medium text-info tabular-nums">{fmtDuration(elapsed())}</Text>
+            <Text testID="phone-session-timer" style={{ numberOfLines: 1 }} class={`${T.meta} font-medium text-info tabular-nums`}>{fmtDuration(elapsed())}</Text>
           </If>
         </View>
       </View>
@@ -128,12 +128,12 @@ export function PhoneShell() {
     <If when={phoneTabBarVisible(phonePage())}>
       <View class="flex-row items-stretch px-1 bg-background border-t border-border" style={{ paddingTop: 6, paddingBottom: keyboardFrame().height > 0 ? 0 : safeArea().bottom }} testID="phone-tabs">
         <Each of={PHONE_TABS} key={(tab) => tab.id}>
-          {(tab) => <Button onPress={() => { Keyboard.dismiss(); phonePage.set(tab().id); }} selected={phonePage() === tab().id} accessibilityLabel={tab().id === "sessions" && needsYou() > 0 ? `${tab().label}, ${needsYou()} waiting on you` : tab().label} testID={`phone-tab-${tab().id}`} class={`relative flex-1 items-center justify-center gap-0.5 min-h-14 rounded-2xl active:bg-row-selected ${FOCUS}`}>
+          {(tab) => <Button onPress={() => { Keyboard.dismiss(); phonePage.set(tab().id); }} selected={phonePage() === tab().id} accessibilityLabel={tab().id === "sessions" && needsYou() > 0 ? `${tab().label}, ${needsYou()} waiting on you` : tab().label} testID={`phone-tab-${tab().id}`} class={`relative flex-1 items-center justify-center gap-0.5 min-h-14 rounded-(--radius) active:bg-row-selected ${FOCUS}`}>
             <Icon name={tab().icon} size={24} class={phonePage() === tab().id ? "tint-foreground" : "tint-muted-foreground"} />
-            <Text class={`font-(family-name:--font-ui) text-[11px] leading-[13px] ${phonePage() === tab().id ? "text-foreground font-semibold" : "text-muted-foreground font-medium"}`}>{tab().label}</Text>
+            <Text class={`font-sans text-[11px] leading-[13px] ${phonePage() === tab().id ? "text-foreground font-semibold" : "text-muted-foreground font-medium"}`}>{tab().label}</Text>
             <If when={tab().id === "sessions" && needsYou() > 0}>
               <View testID="phone-tab-sessions-badge" accessible={false} class="absolute top-1 min-w-[18px] h-[18px] px-1 rounded-full bg-warning items-center justify-center" style={{ marginLeft: 26 }}>
-                <Text class="font-(family-name:--font-ui) text-[11px] leading-[14px] font-bold text-background tabular-nums">{String(needsYou())}</Text>
+                <Text class="font-sans text-[11px] leading-[14px] font-bold text-background tabular-nums">{String(needsYou())}</Text>
               </View>
             </If>
             <If when={tab().id === "manager" && managerDot()}><View testID="phone-tab-manager-dot" class="absolute top-2 size-2 rounded-full bg-warning" style={{ marginLeft: 22 }} /></If>

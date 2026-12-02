@@ -561,6 +561,10 @@ The detail behind section 2.
 
 Deferred (not in this plan's scope). Kept whole.
 
+Partly landed (2026-12-02): the Kernels and shells resources view lists the tabs the agent's browser opened, with a refreshing
+screenshot preview, close and bring-to-front (`GET /api/browser/tabs`, [api.md](../docs/api.md), [tools.md](../docs/tools.md#browser-tools)).
+The next step is a live screencast tab in the layout (a bounded frame stream with input), still below.
+
 - [ ] **One actual browser, not two unrelated renderings.** Choose a Core-owned managed Chromium context
   per workspace/browser resource. Prefer displaying that same page through a bounded frame stream and
   shared input/navigation API in both clients; investigate NSH native/web embedding only if it preserves

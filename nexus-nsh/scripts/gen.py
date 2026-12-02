@@ -127,12 +127,12 @@ def diagram(mode: str) -> dict[str, object]:
 
 # Radius and fonts are NSH-medium choices (see README.md); colours are not. Controls, cards and
 # surfaces take the 2026-11 redesign radii: 8 px controls and rows, 14 px cards and modals.
-RADIUS = {"radius": "8px", "radius-card": "14px"}
+RADIUS = {"radius": "3px", "radius-card": "4px"}
 FONTS = {
-    "font-sans": "Google Sans, system-ui, sans-serif",
-    "font-mono": "Monaspace Argon, ui-monospace, monospace",
-    "font-code": "Monaspace Argon, ui-monospace, monospace",
-    "font-ui": "Google Sans, system-ui, sans-serif",
+    "font-sans": '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
+    "font-mono": "Monaspace Argon, ui-monospace, SFMono-Regular, Menlo, monospace",
+    "font-code": "Monaspace Argon, ui-monospace, SFMono-Regular, Menlo, monospace",
+    "font-ui": '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif',
 }
 cssvars = {
     "theme": {**FONTS, **RADIUS},

@@ -475,6 +475,8 @@ only) follows `total`. From the first send the header is fixed (plan 48): `conte
 has no `bg-card`, markers are state, header dialogs are read-only, and `/tools`, `/skills` and `/mcp` open live
 switches for the session (or the draft). Test: `context-modes.test.tsx`. Skills remain inline at 12 or fewer; above 12 only the clickable
 `Skills [N]` heading remains. At any count the heading opens the Skills list. Tools, Skills, MCP and Kernels and shells share one list modal: each entry is a switch (where the list has switches), a fold chevron, its name and facts, and one description line cut off with an ellipsis. ↑/↓ move, Enter or a click opens the entry's details under it (schema, `SKILL.md`, server facts, or a kernel's variables / a shell's full command, session, directory, output and timeout) and closes them again, Space flips the switch, and Esc closes the list.
+
+The `/resources` command ("Kernels, shells and browser tabs") also lists **Browser tabs** the agent opened in the viewed session tree (`GET /api/browser/tabs`, filtered like kernels and shells; the `browser.tabs` event reloads the list). The location strip shows `N tabs` after the shell count (absent at zero) and a click opens the modal filtered to them. Each entry shows its title and URL; Enter or a click expands the URL, session and browser plus a screenshot preview (`GET /api/browser/tabs/{id}/screenshot`, an image under the details), refreshed about every 2 s only while it is expanded and the modal is open. `x` closes the selected tab and `f` brings it to the front; Core refuses the front call while its own browser is hidden and its message ("turn on Show browser window") is shown as is.
 The shared list is `src/ui/entry-list.tsx`. For a skill the details are the full description,
 complete `SKILL.md` and other file/folder names; an inline skill name opens the list with that
 skill open. Entries not available at session start are dimmed and say
@@ -996,9 +998,9 @@ estimate.
   Scroll the table for further providers; Esc closes the modal without waiting.
   A provider with `reset_credits.available > 0` gets a `Limit resets   N available · expires 3d 4h` row (soonest expiry,
   `+N` for further distinct ones); that row and the provider name link (`↗`) to its `dashboard_url`, where the credit is
-  redeemed (nothing is clickable when the URL is empty). The project rail has a **Provider usage** button (`%`) directly above
-  Add project: hovering it previews one line per provider (`Claude  5h 100% · wk 77%`, `· N resets`, errors dimmed) from
-  the cached snapshot (read once on first hover, never refreshed by it); clicking opens the modal. The TUI does the same.
+  redeemed (nothing is clickable when the URL is empty). The project rail has a **Provider usage** button (a gauge icon; `◔` in the TUI) directly above
+  Add project: hovering it previews one line per provider (`Claude  5h 100% · wk 77% +22%`, the weekly reserve coloured, `· N resets`, errors dimmed) from
+  the cached snapshot (read on hover until one is held, a failed read retries on the next hover, and it never touches an open modal); clicking opens the modal. The TUI does the same.
 - **Tool images (K8).** A tool row whose result has `media` stays folded and notes the image count; opening it shows the images
   (`/api/artifact/{id}`, same origin) under the output.
 
