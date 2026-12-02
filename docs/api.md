@@ -1883,10 +1883,11 @@ pastes, 1,000,000 characters each and 4,000,000 in total. Ordinary text parts
 keep their existing JSON shape; only a collapsed part includes the flag.
 
 The TUI and NSH collapse a paste of at least 500 characters, independent of line
-count, so shorter multiline pastes stay inline. Both composers show a preview
-row per collapsed paste with **Show** opening the full text; after sending, the
-user message shows only the marker chip, which opens the same text. A failed
-send restores the collapsed draft.
+count, so shorter multiline pastes stay inline. The composer shows only the
+marker; pasting the same text again reveals it in place. Immediately reversing
+an edit to the marker restores the full paste, including in a new session's first prompt.
+After sending, the user message shows a marker chip that opens the full text.
+A failed send restores the collapsed draft.
 
 ## Configuration, provider login and context budget
 

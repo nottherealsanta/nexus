@@ -8,6 +8,7 @@ A client-specific UI difference between the TUI and NSH also needs a row, statin
 
 | Old | New | Why |
 | --- | --- | --- |
+| Light panels used yellowish `#efefec` | Both clients use neutral `#efefef` for that shared panel fill; NSH phone controls and generated diagram surfaces follow (2026-12-02). | User requested gray, not yellowish, for text output, table headers and every use of that color. |
 | Background-shell completion rows previewed the command and an output hint | Both desktop clients show only `Background Shell Done` until click/Enter opens the unchanged full notice (2026-12-02). | User requested no extra information before clicking. |
 | Worktree used a Unicode circle before an indented label below total | Both clients align its semibold label with the context headings above total, and omit `tok` / `of the window` from totals. NSH uses a graphical track-and-thumb switch while TUI retains a terminal marker, both after the label. Client-specific rendering approved by the user (2026-12-02). | User requested header alignment, clearer web controls and compact totals. |
 | TUI retains its dictation recording status and level presentation | NSH presents recording through its composer controls and inline transcript without a recording status banner or level meter. Client-specific, approved by the user (2026-12-02). | Keep live dictation calm and uncluttered in NSH. |

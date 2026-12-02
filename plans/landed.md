@@ -2,6 +2,10 @@
 
 One line per landed item, newest first. Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
+- **Collapsed paste edit recovery (12-02).** NSH restores the full paste when an edit to its marker is immediately reversed, including for the first prompt in a new session. TUI already preserves the text on undo; regression tests cover both clients.
+
+- **Neutral gray panel fills (12-02, [plan 5](05-mobile-and-design.md)).** Shared light panels and NSH phone controls change from yellowish `#efefec` to neutral `#efefef`; generated cards, muted surfaces, output/table headers and diagrams inherit it. Dark mode and accent/status colors unchanged.
+
 - **New-session tab return (12-02, [plan 45](done/45-tabs-and-splits.md)).** Empty New session tabs stay available in TUI and NSH when switching away; NSH restores the previous tab's actual session instead of leaving the new-session view under its highlight. Paired regression tests cover history and independent composer drafts.
 
 - **Quiet background-shell completions (12-02, [plan 35](done/35-timeline-notice-rows.md)).** TUI and NSH collapsed rows show only `Background Shell Done`; command and output remain behind click/Enter, with model context unchanged.

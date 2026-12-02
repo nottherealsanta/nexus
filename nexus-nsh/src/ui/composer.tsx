@@ -26,7 +26,7 @@ import { refreshTerminals, terminalAvailable, terminalFocused, terminalItems, te
 import { openTerminalTab } from "../layout-state";
 
 import { imageDrafts, readImage } from "../images";
-import { isBigPaste, makePaste, normalisePaste, pasteDrafts, pasteLabel, prunePastes } from "../pastes";
+import { editPastes, isBigPaste, makePaste, normalisePaste, pasteDrafts, pasteLabel, prunePastes } from "../pastes";
 import { cancelDictation, stopDictation } from "../dictation";
 import { formatBytes } from "../dictation-logic";
 import { createSpaceHold } from "../space-hold";
@@ -381,8 +381,9 @@ function EditableComposer() {
   const pasteText = (raw: string) => {
     if (!raw || reason()) return;
     const clean = normalisePaste(raw);
-    if (!isBigPaste(clean)) { insertAtCaret(clean); return; }
     const target = key();
+    prunePastes(target, text());
+    if (!isBigPaste(clean)) { insertAtCaret(clean); return; }
     // The same content again reveals the first marker it stands for, in place.
     const known = (pasteDrafts()[target] ?? []).find((p) => p.text === clean && text().includes(p.marker));
     if (known) {
@@ -673,7 +674,11 @@ function EditableComposer() {
             onKeyUp={(e) => spaceHold.up(e)}
             onChange={({ value: t }) => {
               if (qMode()) { const q = dq(), qq = qItem(); if (q && qq) answers.update((all) => ({ ...all, [`${q.id}:${qq.id}`]: { selected: all[`${q.id}:${qq.id}`]?.selected ?? [], text: t } })); return; }
-              if (questionPending()) return; selected.set(0); draft.update((d) => ({ ...d, [key()]: t })); prunePastes(key(), t); }}
+              if (questionPending()) return;
+              const target = key();
+              editPastes(target, text(), t);
+              selected.set(0); draft.update((d) => ({ ...d, [target]: t }));
+            }}
             onFocus={() => { focused.set(true); composerFocused.set(true); flowStage.set(null); flowProject.set(null); if (qMode()) { questionFieldFocused.set(true); questionLine.set(!!qItem()?.options.length); } }} onBlur={() => { spaceHold.blur(); focused.set(false); composerFocused.set(false); questionFieldFocused.set(false); questionLine.set(false); }}
             onSelectionChange={({ start, end }) => caret.set({ start, end })}
             onKeyPress={(e: { key: string }) => {

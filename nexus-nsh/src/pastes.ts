@@ -52,8 +52,26 @@ export function makePaste(text: string, entries: DraftPaste[], draft: string): D
   return { id: String(++nextPaste), marker, text, tokens: pasteTokens(text), lines: pasteLines(text) };
 }
 
-/** Drop pastes whose marker is no longer in the draft (backspace, selection, a sent draft). */
+const previousEdit = new Map<string, { text: string; edited: string; pastes: DraftPaste[] }>();
+
+/** Restore the attachments on an immediate edit reversal, not on unrelated text
+ * that happens to contain the same display label later. */
+export function editPastes(key: string, before: string, after: string) {
+  if (before === after) return;
+  const previous = previousEdit.get(key);
+  const entries = pasteDrafts()[key] ?? [];
+  prunePastes(key, after);
+  if (previous?.edited === before && previous.text === after) {
+    const kept = pasteDrafts()[key] ?? [];
+    pasteDrafts.update((d) => ({ ...d, [key]: [...kept, ...previous.pastes.filter((p) => !kept.some((k) => k.marker === p.marker))] }));
+  }
+  const removed = entries.filter((p) => !after.includes(p.marker));
+  if (removed.length) previousEdit.set(key, { text: before, edited: after, pastes: removed });
+}
+
+/** Drop pastes whose marker is no longer in the draft. */
 export function prunePastes(key: string, text: string) {
+  previousEdit.delete(key);
   const entries = pasteDrafts()[key];
   if (!entries?.length) return;
   const kept = entries.filter((p) => text.includes(p.marker));
