@@ -145,6 +145,8 @@ card).
   NSH 1024 light Settings and palette, and TUI 120×40 / 160×48 light Settings, completion and text frames, are in
   `reports/nsh-look-2026-11/` (`*-light-selection-*`, `tui-*-light-*-after`).
 
+- [x] **Neutral panel fills (2026-12-02).** User requested gray rather than yellowish `#efefec` for text output, table headers and every use of that color. Shared `surface.panel` and NSH `surface.phone_control` now use equal-channel `#efefef`; generated card/muted/diagram colors follow. Dark mode and semantic colors are unchanged. Manifest check and both theme checks pass (598 contrast checks each); eight TUI theme tests plus the table-copy regression pass, and all four NSH copy-timeline tests pass. Generated aliases verified free of the former color. Screenshots inspected: NSH light table fixture (browser capture) and TUI `/tmp/neutral-panels-tui.png`.
+
 ## 5.5 Neutral iOS redesign (user, 2026-11-24)
 
 The user asked to "design the iOS app well", then: light and dark, **no orange accent, keep it neutral**, the composer
@@ -156,7 +158,7 @@ QR scanner out. Phone only; desktop and web are unchanged.
 - [x] **Neutral palette.** The phone's primary action is the text colour (`bg-foreground` / `text-background`); colour
   is kept for status (amber waiting, blue working, red deny and errors, green diffs). Two NSH-only tokens in
   `nexus-nsh/theme-void.toml`: `surface.phone_card` (dark `#1c1c1c`, light `#ffffff`) and `surface.phone_control`
-  (dark `#2a2a2a`, light `#efefec`), as `bg-phone-card` / `bg-phone-control`. `Btn` on a phone: primary is a neutral
+  (dark `#2a2a2a`, light `#efefef`, neutralized 2026-12-02), as `bg-phone-card` / `bg-phone-control`. `Btn` on a phone: primary is a neutral
   pill, default a quiet fill.
 - [x] **Shell:** large 34 pt titles on the canvas colour (no chrome band or hairline), an iOS chevron back
   (`chevron-left`), the status mark in the header subtitle (the status ring is gone), a neutral tab bar with a

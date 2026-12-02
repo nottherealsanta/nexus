@@ -100,7 +100,7 @@ idle      = "#6f757c"   # = text.faint
 # ---------------------------------------------------------------- light
 [light.surface]
 canvas = "#FCFCFC"
-panel  = "#efefec"
+panel  = "#efefef"
 raised = "#ffffff"
 sidebar = "#f6f6f6"     # light neutral gray chrome
 

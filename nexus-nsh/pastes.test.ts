@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { isBigPaste, makePaste, normalisePaste, pasteLines, pasteTokens } from "./src/pastes";
+import { editPastes, isBigPaste, makePaste, normalisePaste, pasteDrafts, pasteLines, pasteTokens } from "./src/pastes";
 
 describe("collapsed pastes", () => {
   test("the TUI's size rule decides what collapses", () => {
@@ -29,5 +29,16 @@ describe("collapsed pastes", () => {
     expect(first.marker).toBe("[Pasted ~1 tokens]");
     expect(second.marker).toBe("[Pasted ~1 tokens #2]");
     expect(third.marker).toBe("[Pasted ~1 tokens #3]");
+  });
+
+  test("an unrelated edit does not bring a removed paste back", () => {
+    const key = "removed-paste";
+    const paste = makePaste("x".repeat(500), [], "");
+    pasteDrafts.update((all) => ({ ...all, [key]: [paste] }));
+    const partial = paste.marker.slice(0, -1);
+    editPastes(key, paste.marker, partial);
+    editPastes(key, partial, "different text");
+    editPastes(key, "different text", paste.marker);
+    expect(pasteDrafts()[key]).toEqual([]);
   });
 });

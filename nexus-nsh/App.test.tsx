@@ -1445,6 +1445,33 @@ describe("large text paste", () => {
     expect(body.pastes).toEqual([{ marker, text: big }]);
   });
 
+  test("a restored marker keeps its full text when starting a new session", async () => {
+    const created = { ...snapshot.sessions[0], id: "ses_new", title: "New session" };
+    const app = await open("./ComposerFixture.tsx", {
+      network: {
+        ...core(),
+        "POST */api/session": { body: created },
+        "POST */api/session/ses_new/prompt": { status: 202, body: { status: "busy" } },
+      },
+      width: 1024, height: 768, platform: "web",
+    });
+    await app.waitFor("id:rail-project-prj_1");
+    await app.waitFor("id:composer-agent");
+    await app.paste("id:composer-input", { text: big });
+    expect(app.value("id:composer-input")).toBe(marker);
+    // Editing the displayed marker and then restoring it must not erase its backing text.
+    await app.keyboard.press("backspace");
+    expect(app.value("id:composer-input")).toBe(marker.slice(0, -1));
+    await app.type("id:composer-input", "]");
+    expect(app.value("id:composer-input")).toBe(marker);
+    await app.press("id:send");
+    const posted = () => app.requests().find((r) => r.method === "POST" && r.url.endsWith("/ses_new/prompt"));
+    await app.waitUntil(() => !!posted());
+    const body = JSON.parse(posted()!.body!);
+    expect(body.text).toBe(marker);
+    expect(body.pastes).toEqual([{ marker, text: big }]);
+  });
+
   test("pasting the same content again reveals it in the composer", async () => {
     const app = await open("./ComposerFixture.tsx", {
       network: selectedSessionNetwork(),

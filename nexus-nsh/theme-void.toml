@@ -12,7 +12,7 @@ phone_user = "#2e2f31"
 [light.surface]
 band = "#ffffff"
 phone_card = "#ffffff"
-phone_control = "#efefec"
+phone_control = "#efefef"
 phone_user = "#e6e6e1"
 
 [fallback256.dark]

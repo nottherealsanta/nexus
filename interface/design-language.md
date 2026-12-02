@@ -6,6 +6,8 @@ these rules are historical. The rules below describe the TUI.
 
 ## Shared modal rules (2026-11-04)
 
+Light-theme panel fills use neutral gray `#efefef` in both clients, including text/tool output cards, table headers and diagrams. This replaces the yellowish `#efefec`; NSH phone controls use the same neutral fill. Dark mode and semantic accent/status colors are unchanged.
+
 User clarification (2026-11-06): NSH desktop/web keeps the TUI's control placement,
 wording and behavior while using theme-tinted SVG icons and polished screen-native
 surfaces, including rounded modals and picker rows. Manager consent uses a

@@ -374,6 +374,8 @@ with its card. Settings › Notifications › Notification sounds (on by default
 Web Audio cue when a root session and all its subagents have finished, and a higher cue when any session needs
 input; `NEXUS_COMPLETION_SOUNDS=off` silences both.
 
+Light-theme cards, muted fills, tool output and table headers use shared neutral gray `#efefef`, not the former yellowish `#efefec`; phone controls and diagram panel fills follow it too.
+
 The chrome follows D02. The 44 px header band and both sidebars sit on `bg-sidebar`
 (the chrome surface); a `border.default` hairline runs under the band and between each
 sidebar (or its rail) and the page. The centre is `bg-background` (the canvas). The
@@ -940,6 +942,7 @@ keep the same image context.
 A large text paste (at least 500 characters, regardless of line count) collapses into one
 `[Pasted ~N tokens]` marker at the caret; shorter multiline pastes stay inline. The
 composer shows no preview for it; pasting the same content again reveals it in place of its marker.
+Immediately reversing an edit to the marker restores the text it stands for.
 Sending sends the marker and the full text separately: Core
 stores the text as a collapsed part, so the model reads it while the user
 message shows a clickable chip above its text, with no inline preview in the
