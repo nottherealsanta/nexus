@@ -523,7 +523,7 @@ function EditableComposer() {
   );
   /** Agent and model (and Continue), on the control row with the phone's mic/send controls. */
   const selectors = () => (
-    <View class={`flex-1 min-w-0 flex-row items-center ${phone ? "gap-1.5 overflow-hidden" : "gap-1"}`}>
+    <View class={`flex-1 min-w-0 flex-row items-center ${phone ? "gap-1.5 overflow-hidden" : "gap-0"}`}>
       <Selector command="agent.change" label={agentName()} labelClass={agentColor(agent())} testID="composer-agent" alignStart fixed={phone} cap={phone ? 132 : undefined} />
       <If when={!phone}><Text class={`${T.meta} text-muted-foreground/60`}>·</Text></If>
       <Selector command="model.change" label={modelParts().name} labelClass={modelRef() ? undefined : "text-primary"} sub={dockWidth() < 560 || !modelParts().provider ? undefined : modelParts().provider} testID="composer-model" />
@@ -623,7 +623,7 @@ function EditableComposer() {
               );
             }}
           </If>
-          <View class={`w-full ${qMode() ? "bg-raised rounded-b-(--radius-card) border-x border-b border-border px-3.5 pt-2 pb-2" : phone ? `bg-phone-card rounded-(--radius-card) border ${focused() ? "border-border-strong" : "border-border"} px-3.5 pt-2.5 pb-1.5` : `bg-card rounded-(--radius-card) border ${focused() || open() ? "border-border-strong" : "border-border"} px-4 pt-3.5 pb-1.5`}`} style={phone ? undefined : { boxShadow: "0 1px 2px rgb(0 0 0 / 0.08)" }} testID="composer-surface">
+          <View class={`w-full ${qMode() ? "bg-raised rounded-b-(--radius-card) border-x border-b border-border px-3.5 pt-2 pb-2" : phone ? `bg-phone-card rounded-(--radius-card) border ${focused() ? "border-border-strong" : "border-border"} px-3.5 pt-2.5 pb-1.5` : `bg-phone-card rounded-(--radius-card) border ${focused() || open() ? "border-border-strong" : "border-border"} px-5 pt-4 pb-2.5`}`} style={phone ? undefined : { boxShadow: "0 1px 2px rgb(0 0 0 / 0.08)" }} testID="composer-surface">
           <If when={qMode()}><StatusRail color={dq()?.questions.some((x) => x.multiple) ? "bg-multi" : "bg-primary"} join="top" testID="question-dock-rail" /></If>
           <RetryNotices />
           <View class="h-0" testID="composer-top-padding" />
@@ -631,7 +631,7 @@ function EditableComposer() {
           <View class="flex-1 min-w-0 relative">
           <If when={inlineDictation()}>
             <View class="w-full min-w-0 overflow-hidden" style={{ pointerEvents: "none" }} accessible={false} testID="dictation-preview">
-              <Scroll ref={(n: any) => { previewRef = n; }} class="w-full" style={{ maxHeight: 220 }} testID="dictation-preview-scroll"><Text testID="dictation-preview-text" onLayout={followPreview} class={`w-full min-w-0 text-[14px] leading-5 ${phone ? "text-[15px]" : ""} text-foreground`}>{text()}{text() && !/\s$/.test(text()) ? " " : ""}<Text class="text-muted-foreground">{dictationPreview()}</Text></Text></Scroll>
+              <Scroll ref={(n: any) => { previewRef = n; }} class="w-full" style={{ maxHeight: 220 }} testID="dictation-preview-scroll"><Text testID="dictation-preview-text" onLayout={followPreview} class={`w-full min-w-0 text-[16px] leading-6 text-foreground`}>{text()}{text() && !/\s$/.test(text()) ? " " : ""}<Text class="text-muted-foreground">{dictationPreview()}</Text></Text></Scroll>
             </View>
           </If>
           <Input
@@ -684,21 +684,21 @@ function EditableComposer() {
             }}
             onContentSizeChange={(s) => h.set(Math.min(220, Math.max(22, Math.ceil(s.size?.height ?? (s as any).height ?? 22))))}
             style={inlineDictation() ? { opacity: 0 } : { height: h() }}
-            class={`w-full min-w-0 px-0 py-0 text-[14px] leading-5 ${phone ? "text-[15px]" : ""} text-foreground placeholder:text-muted-foreground ${inlineDictation() ? "absolute inset-0" : ""}`}
+            class={`w-full min-w-0 px-0 py-0 text-[16px] leading-6 text-foreground placeholder:text-muted-foreground ${inlineDictation() ? "absolute inset-0" : ""}`}
           />
           </View>
           </View>
           <View class={qMode() ? "h-1" : phone ? "h-0.5" : "h-2.5"} />
           <View class={`flex-row items-center gap-1 min-w-0 ${phone ? "min-h-10" : "h-7"}`} testID={phone ? "phone-composer-meta" : undefined}>
             {selectors()}
-            <If when={!!usageLabel() && !phone}><View tooltip={<Tooltip delay={200}><View class="rounded-(--radius) bg-popover px-2 py-1" testID="composer-usage-tip">{usageLines().map((line, i) => <Text class={`${TS.base} ${i === 0 ? "text-popover-foreground" : "text-muted-foreground"}`}>{line}</Text>)}</View></Tooltip>} class="shrink-0 flex-row items-center gap-1 px-1.5" testID="composer-meter"><Text style={{ numberOfLines: 1 }} class={T.meta} testID="composer-usage">{usageLabel()}</Text></View></If>
+            <If when={!!usageLabel() && !phone}><View tooltip={<Tooltip delay={200}><View class="rounded-(--radius) bg-popover px-2 py-1" testID="composer-usage-tip">{usageLines().map((line, i) => <Text class={`${TS.base} ${i === 0 ? "text-popover-foreground" : "text-muted-foreground"}`}>{line}</Text>)}</View></Tooltip>} class="shrink-0 flex-row items-center gap-1 px-1.5" testID="composer-meter"><Text style={{ numberOfLines: 1 }} class={`${TS.base} tabular-nums text-muted-foreground`} testID="composer-usage">{usageLabel()}</Text></View></If>
             <If when={!qMode() || phone}>{actions()}</If>
           </View>
           </View>
         </View>
         <If when={!phone}>
           <LocationStrip working={working()} />
-          <ActivityBar busy={busy()} fraction={usage()?.pct == null ? 0 : meterPct() / 100} slot={agentSlot(agent())} />
+          <ActivityBar inset busy={busy()} fraction={usage()?.pct == null ? 0 : meterPct() / 100} slot={agentSlot(agent())} />
         </If>
     </TimelineColumn>
     </View>
@@ -762,9 +762,9 @@ function RoundButton(p: { icon: "mic" | "arrow-up" | "stop"; label: string; onPr
   const micPhone = phone && p.icon === "mic";
   // The phone is neutral (plans/05 5.5): a plain mic, and a send that fills with the text colour only when there is
   // something to send.
-  const skin = micPhone ? "" : p.filled ? "bg-foreground hover:bg-foreground" : p.icon === "arrow-up" ? (phone ? "bg-phone-control" : "bg-raised") : "hover:bg-accent";
-  const tint = micPhone ? "tint-foreground-secondary" : p.filled ? "tint-background" : p.icon === "arrow-up" ? "tint-muted-foreground" : "tint-foreground-secondary";
-  const face = p.square ? <View class={`${phone ? "size-3 rounded-[3px]" : "size-2.5 rounded-sm"} bg-background`} /> : <Icon name={p.icon} size={phone ? (micPhone ? 21 : 18) : p.icon === "mic" ? 16 : 15} class={tint} />;
+  const skin = micPhone ? "" : p.filled ? "bg-foreground hover:bg-foreground" : p.icon === "arrow-up" || (p.icon === "mic" && !phone) ? (phone ? "bg-phone-control" : "bg-raised hover:bg-accent") : "hover:bg-accent";
+  const tint = micPhone ? "tint-foreground-secondary" : p.filled ? "tint-background" : p.icon === "arrow-up" && phone ? "tint-muted-foreground" : "tint-foreground-secondary";
+  const face = p.square ? <View class={`${phone ? "size-3 rounded-[3px]" : "size-2.5 rounded-sm"} bg-background`} /> : <Icon name={p.icon} size={phone ? (micPhone ? 21 : 18) : 16} class={tint} />;
   void phoneSend;
   // The phone keeps a larger hit target around the smaller visual control.
   const visual = phone ? <View class={`items-center justify-center rounded-(--radius) size-8 ${skin}`}>{face}</View> : face;
@@ -794,12 +794,12 @@ function Selector(p: { command: string; label: string; labelClass?: string; sub?
       accessibilityLabel={`${p.label}${disabled() ? `, unavailable: ${reason()}` : ""}`}
       tooltip={<Text class="text-xs text-popover-foreground bg-popover rounded-(--radius) px-2 py-1">{disabled() ? `${p.label}: ${reason()}` : p.label}</Text>}
       style={p.cap ? { maxWidth: p.cap } : undefined}
-      class={`flex-row items-center gap-1.5 ${p.fixed ? "shrink-0" : "min-w-0 shrink"} ${phone ? "min-h-11" : "h-7"} ${phone ? "" : p.alignStart ? "pl-0 pr-2" : "px-2"} rounded-(--radius) ${phone ? "" : "hover:bg-accent"} disabled:opacity-50 ${FOCUS}`}
+      class={`flex-row items-center gap-1.5 ${p.fixed ? "shrink-0" : "min-w-0 shrink"} ${phone ? "min-h-11" : "h-7"} ${phone ? "" : p.alignStart ? "pl-0 pr-1" : "px-1"} rounded-(--radius) ${phone ? "" : "hover:bg-accent"} disabled:opacity-50 ${FOCUS}`}
     >
       {/* The phone draws a neutral pill (plans/05 5.5) inside the 44 pt target: name and a chevron. */}
       <If when={phone} else={<>
         <Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${TS.base} font-medium ${p.labelClass ?? "text-foreground-secondary"}`}>{p.label}</Text>
-        <If when={!!p.sub}><Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink-[2] ${T.meta}`}>{p.sub!}</Text></If>
+        <If when={!!p.sub}><Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink-[2] ${TS.base} text-muted-foreground`}>{p.sub!}</Text></If>
       </>}>
         <View class="flex-row items-center gap-1 h-8 min-w-0 shrink overflow-hidden rounded-(--radius) bg-phone-control px-2.5">
           <Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${T.secondary} font-medium text-foreground-secondary`}>{p.label}</Text>
@@ -825,7 +825,7 @@ const AGENT_TONE: Record<string, string> = {
  * width glides back and forth on a cosine, three seconds a sweep. At rest the line fills to the current
  * context occupancy, matching the TUI.
  */
-function ActivityBar(p: { busy: boolean; fraction: number; slot: string }) {
+function ActivityBar(p: { busy: boolean; fraction: number; slot: string; inset?: boolean }) {
   const phase = signal(0.5);
   const reduced = () => !!config()?.values?.ui?.reduced_motion;
   effect(() => {
@@ -836,7 +836,7 @@ function ActivityBar(p: { busy: boolean; fraction: number; slot: string }) {
   });
   const left = () => activityOffsetPercent(phase());
   // This rule is the card's single bottom edge; the pulse is overlaid on that line.
-  return <View class="w-full -mt-1 px-0" testID="composer-bottom-edge">
+  return <View class={`w-full -mt-1 ${p.inset ? "px-[21px] mb-1.5" : "px-0"}`} testID="composer-bottom-edge">
       <View class="relative w-full h-0.5 bg-card" testID="activity-bar" accessibilityLabel={p.busy ? "Working" : `Context ${Math.round(p.fraction * 100)}% used`}>
         <If when={p.busy}>
           <View class={`absolute top-0 h-0.5 ${AGENT_TEXT[p.slot] ?? ""}`} testID="activity-pulse" style={{ left: `${left()}%`, width: "20%", backgroundImage: "linear-gradient(90deg, transparent, currentColor, transparent)" }} />
@@ -861,7 +861,6 @@ function WorkingRow() {
   });
   return (
     <View class="shrink-0 flex-row items-center gap-2 h-7" testID="working-row">
-      <Status kind="running" />
       <Shimmer text="Working" reduced={!!config()?.values?.ui?.reduced_motion} mono />
       <Text class={T.mono}>{`· ${fmtDuration(elapsed())}`}</Text>
     </View>
@@ -1054,7 +1053,7 @@ function LocationStrip(p: { working: boolean }) {
   };
   return (
     <If when={phone ? p.working : true}>
-      <View class={`w-full flex-row items-center gap-2 min-w-0 min-h-6 pt-1 pb-1.5 ${phone ? "" : "px-0.5"}`} testID="location-strip"
+      <View class={`w-full flex-row items-center gap-2 min-w-0 ${phone ? "min-h-6 pt-1" : "h-[34px] pt-0"} pb-1.5 ${phone ? "" : "px-[21px]"}`} testID="location-strip"
         onLayout={(b: any) => stripWidth.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
         {/* A phone keeps only the working status here: directory, branch, kernel and shell are desktop surfaces. */}
         <View class={phone ? "size-0 overflow-hidden" : "flex-1 w-0 min-w-0 overflow-hidden flex-row items-center gap-2"} accessible={!phone}>
@@ -1064,17 +1063,17 @@ function LocationStrip(p: { working: boolean }) {
               accessibilityLabel={`Directory ${directory()}${directoryAvailability().ok ? "" : `, unavailable: ${directoryAvailability().reason ?? ""}`}`}
               tooltip={tooltip(directoryAvailability().reason ?? "Change session directory")}
               class={`min-w-0 shrink rounded-(--radius) ${FOCUS}`}
-            ><Text style={{ numberOfLines: 1 }} class="font-mono text-[11px] leading-4 text-muted-foreground min-w-0">{path()}</Text></Button>
+            ><Text style={{ numberOfLines: 1 }} class="font-mono text-[12px] leading-4 text-muted-foreground min-w-0">{path()}</Text></Button>
           </If>
-          <If when={!session()}><Text testID="location-directory" style={{ numberOfLines: 1 }} class="min-w-0 shrink font-mono text-[11px] leading-4 text-muted-foreground">{directory() ? path() : "No project selected"}</Text></If>
+          <If when={!session()}><Text testID="location-directory" style={{ numberOfLines: 1 }} class="min-w-0 shrink font-mono text-[12px] leading-4 text-muted-foreground">{directory() ? path() : "No project selected"}</Text></If>
           <If when={!!branch()}>
-            <If when={!!session()} else={<Text testID="location-branch" style={{ numberOfLines: 1 }} class="font-mono text-[11px] leading-4 text-muted-foreground min-w-0 shrink">{`⌥ ${branch()!}`}</Text>}>
+            <If when={!!session()} else={<Text testID="location-branch" style={{ numberOfLines: 1 }} class="font-mono text-[12px] leading-4 text-muted-foreground min-w-0 shrink">{`⌥ ${branch()!}`}</Text>}>
               <Button
                 disabled={!worktreeAvailability().ok} onPress={() => void run("session.worktrees")} testID="location-branch"
                 accessibilityLabel={`Branch ${branch()}${worktreeAvailability().ok ? "" : `, unavailable: ${worktreeAvailability().reason ?? ""}`}`}
                 tooltip={tooltip(worktreeAvailability().reason ?? "Worktree controls")}
                 class={`min-w-0 shrink rounded-(--radius) ${FOCUS}`}
-              ><Text style={{ numberOfLines: 1 }} class="font-mono text-[11px] leading-4 text-muted-foreground">{`⌥ ${branch()!}`}</Text></Button>
+              ><Text style={{ numberOfLines: 1 }} class="font-mono text-[12px] leading-4 text-muted-foreground">{`⌥ ${branch()!}`}</Text></Button>
             </If>
           </If>
           <If when={linked()}>

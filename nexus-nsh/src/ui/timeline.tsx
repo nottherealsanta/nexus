@@ -37,24 +37,24 @@ type Tone = "info" | "accent" | "warning" | "error";
 const PROSE = { ...KitPROSE, table: "group/table" };
 /** Phone prose reads at the phone scale in the same system font; code and commands keep the mono face. */
 const PHONE_PROSE = {
-  root: "font-sans text-[15px] leading-[22px] text-foreground gap-1.5",
-  paragraph: "font-sans text-[15px] leading-[22px]",
-  heading1: "font-sans text-[18px] leading-6 font-semibold",
-  heading2: "font-sans text-[17px] leading-[23px] font-semibold",
-  heading3: "font-sans text-[16px] leading-[22px] font-semibold",
-  heading4: "font-sans text-[15px] leading-[22px] font-semibold",
-  heading5: "font-sans text-[15px] leading-[22px] font-semibold text-foreground-secondary",
-  heading6: "font-sans text-[15px] leading-[22px] font-semibold text-foreground-secondary",
-  listMarker: "font-sans text-[15px] leading-[22px] text-foreground-secondary",
-  tableCell: "font-sans text-[14px] leading-5",
-  tableHeaderCell: "font-sans text-[14px] leading-5 text-foreground font-semibold",
+  root: "font-sans text-[16px] leading-6 text-foreground gap-1.5",
+  paragraph: "font-sans text-[16px] leading-6",
+  heading1: "font-sans text-[20px] leading-7 font-semibold",
+  heading2: "font-sans text-[18px] leading-6 font-semibold",
+  heading3: "font-sans text-[17px] leading-6 font-semibold",
+  heading4: "font-sans text-[16px] leading-6 font-semibold",
+  heading5: "font-sans text-[16px] leading-6 font-semibold text-foreground-secondary",
+  heading6: "font-sans text-[16px] leading-6 font-semibold text-foreground-secondary",
+  listMarker: "font-sans text-[16px] leading-6 text-foreground-secondary",
+  tableCell: "font-sans text-[16px] leading-6",
+  tableHeaderCell: "font-sans text-[16px] leading-6 text-foreground font-semibold",
   tableHead: "bg-card",
-  code: "font-mono text-[13px] leading-[19px] rounded-[3px] bg-card text-foreground",
+  code: "font-mono text-[14px] leading-[22px] rounded-[3px] bg-card text-foreground",
 };
 type TurnStatus = "running" | "done" | "error" | "interrupted" | "step_limit";
 type Diff = { add: number; del: number };
 const META = `${T.meta}`;
-const TOOL_TEXT = "text-[13px] leading-5 font-sans";
+const TOOL_TEXT = "text-[14px] leading-5 font-sans";
 /** A tool argument or error line: a path or command you could type. */
 const ARG = "font-mono text-[12px] leading-5 text-foreground-secondary";
 /** A tappable row: finger-sized on a phone, its desktop height otherwise. */
@@ -152,6 +152,9 @@ const scrollY = signal<Record<string, number>>({});
 /** The viewport height of each session's timeline; a switch must not reuse another's geometry. */
 const viewH = signal<Record<string, number>>({});
 const viewHOf = (sid: string) => viewH()[sid] ?? 0;
+/** The list's real content height per session, as the last scroll event reported it. */
+const contentH = signal<Record<string, number>>({});
+const contentHOf = (sid: string) => contentH()[sid] ?? 0;
 /** Whether that session's last scroll put it at the end (an unseen session opens there). */
 const atEndOf = signal<Record<string, boolean>>({});
 const sessionId = () => model.selected?.sessionId ?? "";
@@ -1146,7 +1149,7 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
               }}
               renderTableActions={phone ? undefined : (table) => <TableCopy table={table} />}
               classes={phone ? PHONE_PROSE : PROSE}
-              styles={{ root: { fontSize: phone ? 15 : 14, lineHeight: 22 } }}
+              styles={{ root: { fontSize: 16, lineHeight: 24 } }}
             />
           </View>
         </If>
@@ -1258,7 +1261,7 @@ function NoticeRow(p: { text: () => string }) {
       <Button onPress={() => contextDetail.set({ title: shell() ? "Background shell" : "Context", detail: p.text() })} testID={shell() ? "background-shell-done" : "msg-notice"} accessibilityLabel={label()}
         class={`self-stretch flex-row items-center rounded-(--radius) -ml-1 pl-1 pr-4 ${hit("min-h-6")} hover:bg-accent ${FOCUS}`}>
         <View class={ACTIVITY_CHEVRON}>
-          <If when={shell()} else={<Icon name="chevron-right" size={14} class="tint-muted-foreground" />}>
+          <If when={shell()} else={<Icon name="chevron-right" size={activityIconSize("chevron-right")} class="tint-muted-foreground" />}>
             <Icon name="shell" size={activityIconSize("shell")} class="tint-muted-foreground" />
           </If>
         </View>
@@ -1486,7 +1489,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
         </If>
         <View class="flex-row items-start gap-3">
           <View class="flex-1 min-w-0">
-            <Text testID={`user-text-${r().n}`} style={{ userSelect: phone ? "none" : "text", ...(big() && !full() ? { numberOfLines: 6 } : {}), ...(phone ? { fontSize: 15, lineHeight: 22, fontWeight: 500 } : {}) }} class={phone ? `${T.prose} font-medium` : "text-[14px] leading-[22px] text-foreground"}>{body()}</Text>
+            <Text testID={`user-text-${r().n}`} style={{ userSelect: phone ? "none" : "text", ...(big() && !full() ? { numberOfLines: 6 } : {}), ...(phone ? { fontSize: 16, lineHeight: 24, fontWeight: 500 } : {}) }} class={phone ? `${T.prose} font-medium` : "text-[16px] leading-6 text-foreground"}>{body()}</Text>
             {/* A phone hides the stamp and actions behind a long press; a tablet keeps them visible. */}
             <If when={phone}>
               <If when={revealedBand() === r().key}>
@@ -1524,7 +1527,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
     }>
       <Button onPress={fold} accessibilityLabel={`${meta()} folded, show`} testID={`msg-user-folded-${r().n}`}
         class={`w-full flex-row items-center gap-2 rounded-(--radius) bg-band min-h-9 hover:bg-accent ${USER_BAND_INSET} ${FOCUS}`}>
-        <Icon name="chevron-right" size={14} class="tint-muted-foreground" />
+        <Icon name="chevron-right" size={activityIconSize("chevron-right")} class="tint-muted-foreground" />
         <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${TS.body} text-foreground`}>{r().text || (r().pastes ?? []).map((p) => p.marker).join(" ")}</Text>
         <If when={r().tools > 0 || !!r().duration}>
           {() => <Text class={META}>{[r().tools ? `${r().tools} tool${r().tools === 1 ? "" : "s"}` : "", r().duration].filter(Boolean).join(" · ")}</Text>}
@@ -1647,7 +1650,7 @@ function ForkRow(p: { r: () => Extract<Row, { kind: "fork" }> }) {
     <View class={`py-1.5 ${TURN_INSET}`}>
       <Button onPress={() => toggle(r().key, false)} testID="fork-inherited" accessibilityLabel={`${summary()}, ${r().open ? "collapse" : "expand"}`}
         class={`self-stretch flex-row items-center rounded-(--radius) -ml-1 pl-1 pr-4 ${hit("min-h-7")} hover:bg-accent ${FOCUS}`}>
-        <View class={ACTIVITY_CHEVRON}><Icon name={r().open ? "chevron-down" : "chevron-right"} size={14} class="tint-muted-foreground" /></View>
+        <View class={ACTIVITY_CHEVRON}><Icon name={r().open ? "chevron-down" : "chevron-right"} size={activityIconSize("chevron-down")} class="tint-muted-foreground" /></View>
         <Text style={{ numberOfLines: 1 }} class={`shrink min-w-0 ${TS.base} text-foreground-secondary`}>{summary()}</Text>
       </Button>
     </View>
@@ -1755,7 +1758,7 @@ function ToolRow(p: { r: () => Extract<Row, { kind: "tool" }>; nested?: boolean 
           </View>}
         </If>
         </View>
-        <View class="flex-row flex-1 min-w-0 items-center gap-2">
+        <View class="flex-row flex-1 min-w-0 items-baseline gap-2">
         <Text class={`shrink-0 ${TOOL_TEXT} text-foreground-secondary`}>{verbLabel(r().name)}</Text>
         <If when={!!r().arg}><Text style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }} class={`shrink min-w-0 ${ARG}`}>{r().arg}</Text></If>
         <If when={!!r().errorLine}><Text style={{ numberOfLines: 1 }} class={`shrink min-w-0 ${ARG}`}>{r().errorLine!}</Text></If>
@@ -1764,7 +1767,7 @@ function ToolRow(p: { r: () => Extract<Row, { kind: "tool" }>; nested?: boolean 
         </If>
         <View class="flex-1" />
         <If when={open()}>
-          <Button onPress={() => { markFocused(); toggleRaw(); }} class={`rounded-(--radius) px-1 ${hit("min-h-6")} hover:bg-accent ${FOCUS}`} testID={`tool-raw-${r().id}`}>
+          <Button onPress={() => { markFocused(); toggleRaw(); }} class={`self-center rounded-(--radius) px-1 ${hit("min-h-6")} hover:bg-accent ${FOCUS}`} testID={`tool-raw-${r().id}`}>
             <Text class={`text-[12px] leading-[18px] font-mono tabular-nums ${isRaw() ? "text-primary font-medium" : "text-muted-foreground"}`}>raw</Text>
           </Button>
         </If>
@@ -1812,12 +1815,23 @@ function ToolRow(p: { r: () => Extract<Row, { kind: "tool" }>; nested?: boolean 
 }
 
 /** Rows wholly below the viewport (the jump pill's `N new`). */
-function newBelow(rows: Row[], sid: string): number {
+function newBelow(rows: Row[], sid: string, slack = 0): number {
   const h = rowHeights();
-  const bottom = scrollOf(sid) + viewHOf(sid);
+  const viewBottom = scrollOf(sid) + viewHOf(sid);
+  const real = contentHOf(sid);
+  // Measured rows sit at the end of the list, estimated ones near the start (the list only measures what it draws), so
+  // count back from the real content end: summing estimates from the top inflates the count of rows below the view.
+  if (real > 0) {
+    let top = real - 12 - slack, n = 0;
+    for (let i = rows.length - 1; i >= 0; i--) {
+      top -= h[heightKey(sid, rows[i].key)] ?? ROW_ESTIMATE;
+      if (top >= viewBottom) n++; else break;
+    }
+    return n;
+  }
   let top = LIST_PAD, n = 0;
   for (const r of rows) {
-    if (top >= bottom) n++;
+    if (top >= viewBottom) n++;
     top += h[heightKey(sid, r.key)] ?? ROW_ESTIMATE;
   }
   return n;
@@ -1882,8 +1896,8 @@ export function Timeline() {
   });
   const slots = listSlots<Row>();
   const listRows = computed(() => slots(withPending()));
-  const below = computed(() => newBelow(rows(), viewId()));
   const slack = () => viewed()?.status === "busy" ? STREAM_SLACK : 0;
+  const below = computed(() => newBelow(rows(), viewId(), slack()));
   // Follow state, as in the TUI: an open session and the jump follow the end, any scroll up leaves it, and only
   // scrolling back to the end returns to it. The list's `autoscrollToBottomThreshold` is not used: it pulled a reader
   // within its distance of the end back down whenever content grew, including rows measured above the viewport.
@@ -2095,6 +2109,7 @@ export function Timeline() {
             const sid = viewId();
             const y = e.offset.y, height = e.contentSize.height;
             setScroll(sid, y);
+            contentH.update((all) => all[sid] === height ? all : { ...all, [sid]: height });
             // Programmatic settling (opening at the end, auto-follow, a restored
             // offset) is not the user scrolling; only an upward move or a view
             // already left the end shows the bar.
