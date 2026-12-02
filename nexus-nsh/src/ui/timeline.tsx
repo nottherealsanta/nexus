@@ -1591,7 +1591,7 @@ const VERB: Record<string, string> = {
   web_search: "Search", web_fetch: "Fetch", firecrawl: "Firecrawl", fork: "Fork",
   browser_exec: "Browser", browser_screenshot: "Screenshot",
 };
-function verbLabel(name: string): string { return VERB[name] ?? name; }
+function verbLabel(name: string): string { return VERB[name] ?? capitalize(name); }
 function verbIcon(name: string): IconName {
   if (name === "read") return "read";
   if (name === "edit" || name === "patch" || name === "write") return "edit";
