@@ -647,9 +647,9 @@ def classify_call(call: ToolCall, row: dict[str, Any], questions: dict[str, dict
             is_error=True,
         )
     if state == "finished":
-        return "restored", ToolResult(call.id, row["output"] or "", is_error=bool(row["is_error"]), media=_media(row))
+        return "restored", ToolResult(call.id, row["output"] or "", is_error=bool(row["is_error"]), media=_media(row), diff=row.get("diff"))
     if state == "inserted":
-        return "inserted", ToolResult(call.id, row["output"] or "", is_error=bool(row["is_error"]), media=_media(row))
+        return "inserted", ToolResult(call.id, row["output"] or "", is_error=bool(row["is_error"]), media=_media(row), diff=row.get("diff"))
     if state == "saved":
         return "not_run", ToolResult(
             call.id, "interrupted by a daemon restart before this tool ran", is_error=True)

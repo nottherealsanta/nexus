@@ -1,10 +1,11 @@
-"""`read`: a text file with line numbers, by line window.
+"""`read`: a text file with line numbers, by line window, after a `[version abcdef]` line.
 
 Lines over 2,000 characters and output over 30,000 characters are clipped, and
 the output says so.
 """
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from ..llmhub.types import Media, ToolSpec
@@ -15,6 +16,11 @@ DEFAULT_LIMIT = 2000
 MAX_LINE_CHARS = 2000
 _IMAGE_SIGNATURES = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
                      (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
+
+
+def file_version(data: bytes) -> str:
+    """The first 6 hex digits of SHA-256 over the whole file; computed, never stored."""
+    return hashlib.sha256(data).hexdigest()[:6]
 
 
 def _image_mime(data: bytes) -> str | None:
@@ -44,7 +50,7 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         raise ToolError(f"{display} looks binary ({len(data)} bytes)")
     lines = data.decode("utf-8", "replace").splitlines()
     if not lines:
-        return f"{display} is empty"
+        return f"[version {file_version(data)}]\n{display} is empty"
     if offset > len(lines):
         raise ToolError(f"offset {offset} is past the end of {display} ({len(lines)} lines)")
     window = lines[offset - 1 : offset - 1 + limit]
@@ -56,7 +62,8 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     end = offset - 1 + len(window)
     footer = f"\n[lines {offset}–{end} of {len(lines)}]" if (offset > 1 or end < len(lines)) else ""
     body = "\n".join(out) + footer
-    prefix = f"[path: {display}]\n" if ctx.cwd_changed else ""
+    prefix = f"[version {file_version(data)}]\n"
+    prefix += f"[path: {display}]\n" if ctx.cwd_changed else ""
     return clip(prefix + body)
 
 

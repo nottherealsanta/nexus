@@ -133,7 +133,8 @@ async def test_edit_and_patch_are_separate_tools(ctx):
 
     assert [t.spec.name for t in DEFAULT_TOOLS if t.spec.name in ("edit", "patch", "multiedit")] == ["edit", "patch"]
     assert EDIT.spec.parameters["required"] == ["path"]
-    assert EDIT.spec.parameters["anyOf"] == [{"required": ["old_string", "new_string"]}, {"required": ["edits"]}]
+    assert EDIT.spec.parameters["anyOf"] == [
+        {"required": ["old_string", "new_string"]}, {"required": ["edits"]}, {"required": ["version", "lines"]}]
     assert "patch" not in EDIT.spec.parameters["properties"]
     assert PATCH.spec.parameters["required"] == ["patch"]
     (ctx.workspace / "f.py").write_text("x = 1\n")
@@ -199,3 +200,131 @@ async def test_read_image_without_storage_is_an_error(ctx):
     (ctx.workspace / "shot.png").write_bytes(PNG)
     with pytest.raises(ToolError, match="image"):
         await read({"path": "shot.png"}, ctx)
+
+
+def _version(text: str) -> str:
+    import re
+
+    match = re.match(r"\[version ([0-9a-f]{6})\]\n", text)
+    assert match, text
+    return match.group(1)
+
+
+def _ranges(*items):
+    return [{"start": s, "end": e, "text": t} for s, e, t in items]
+
+
+async def test_read_starts_with_the_file_version_also_when_partial(ctx):
+    import hashlib
+
+    (ctx.workspace / "a.txt").write_bytes(b"one\ntwo\nthree\n")
+    expected = hashlib.sha256(b"one\ntwo\nthree\n").hexdigest()[:6]
+    full = await read({"path": "a.txt"}, ctx)
+    part = await read({"path": "a.txt", "offset": 2, "limit": 1}, ctx)
+    assert full.startswith(f"[version {expected}]\n     1\tone")
+    assert part.startswith(f"[version {expected}]\n     2\ttwo") and "[lines 2–2 of 3]" in part
+    shown = await read({"path": "a.txt"}, ToolContext(ctx.workspace, cwd_changed=True))
+    assert shown.startswith(f"[version {expected}]\n[path: ")
+    (ctx.workspace / "e.txt").write_text("")
+    assert (await read({"path": "e.txt"}, ctx)).startswith("[version e3b0c4]\n")
+
+
+async def test_edit_lines_replace_insert_delete_append(ctx):
+    path = ctx.workspace / "f.txt"
+    path.write_text("a\nb\nc\nd\n")
+    v = _version(await read({"path": "f.txt"}, ctx))
+    out = await edit({"path": "f.txt", "version": v, "lines": _ranges((2, 3, "B\nC2\nC3"))}, ctx)
+    assert path.read_text() == "a\nB\nC2\nC3\nd\n"
+    assert out.startswith("edited f.txt (lines 2–3 → 3 lines; version now ") and out.endswith(")")
+    v = out.split("version now ")[1].rstrip(")")
+    assert v == _version(await read({"path": "f.txt"}, ctx))
+    out = await edit({"path": "f.txt", "version": v, "lines": _ranges((1, 0, "top\n"))}, ctx)
+    assert path.read_text() == "top\na\nB\nC2\nC3\nd\n" and "inserted 1 line before line 1" in out
+    v = _version(await read({"path": "f.txt"}, ctx))
+    out = await edit({"path": "f.txt", "version": v, "lines": _ranges((2, 3, ""))}, ctx)
+    assert path.read_text() == "top\nC2\nC3\nd\n" and "lines 2–3 → 0 lines" in out
+    v = _version(await read({"path": "f.txt"}, ctx))
+    out = await edit({"path": "f.txt", "version": v, "lines": _ranges((5, 4, "end"))}, ctx)
+    assert path.read_text() == "top\nC2\nC3\nd\nend\n" and "appended 1 line" in out
+
+
+async def test_edit_lines_multiple_ranges_are_atomic_and_overlap_is_rejected(ctx):
+    path = ctx.workspace / "f.txt"
+    path.write_text("1\n2\n3\n4\n5\n")
+    v = _version(await read({"path": "f.txt"}, ctx))
+    out = await edit({"path": "f.txt", "version": v, "lines": _ranges((4, 5, "x\ny\nz\n"), (1, 1, "one"), (3, 2, "mid\n"))}, ctx)
+    assert path.read_text() == "one\n2\nmid\n3\nx\ny\nz\n"
+    assert out.startswith("edited f.txt (3 ranges: ")
+    path.write_text("1\n2\n3\n4\n")
+    v = _version(await read({"path": "f.txt"}, ctx))
+    for bad in (_ranges((1, 2, "a"), (2, 3, "b")), _ranges((1, 3, "a"), (2, 1, "b")), _ranges((2, 1, "a"), (2, 1, "b")),
+                _ranges((1, 1, "a"), (9, 9, "b")), _ranges((1, 1, "a"), (5, 4, "b"), (5, 6, "c"))):
+        with pytest.raises(ToolError):
+            await edit({"path": "f.txt", "version": v, "lines": bad}, ctx)
+        assert path.read_text() == "1\n2\n3\n4\n"
+
+
+async def test_edit_lines_stale_version_returns_current_numbered_lines(ctx):
+    path = ctx.workspace / "f.txt"
+    path.write_text("".join(f"line{i}\n" for i in range(1, 31)))
+    old = _version(await read({"path": "f.txt"}, ctx))
+    path.write_text("".join(f"line{i}\n" for i in range(1, 31)).replace("line10", "changed10"))
+    new = _version(await read({"path": "f.txt"}, ctx))
+    with pytest.raises(ToolError) as caught:
+        await edit({"path": "f.txt", "version": old, "lines": _ranges((10, 11, "x"))}, ctx)
+    message = str(caught.value)
+    assert old in message and new in message and "nothing was edited" in message
+    assert "    10\tchanged10" in message and "     7\tline7" in message and "    14\tline14" in message
+    assert "line20" not in message
+    assert path.read_text().count("changed10") == 1
+
+
+async def test_edit_lines_rejects_a_clipped_long_line(ctx):
+    path = ctx.workspace / "f.txt"
+    path.write_text("a\n" + "x" * 2001 + "\nc\n")
+    v = _version(await read({"path": "f.txt"}, ctx))
+    with pytest.raises(ToolError, match="old_string"):
+        await edit({"path": "f.txt", "version": v, "lines": _ranges((1, 2, "z\n"))}, ctx)
+    await edit({"path": "f.txt", "version": v, "lines": _ranges((3, 3, "C"))}, ctx)
+    assert path.read_text().endswith("\nC\n")
+
+
+async def test_edit_lines_preserves_crlf_and_a_missing_final_newline(ctx):
+    path = ctx.workspace / "w.txt"
+    path.write_bytes(b"a\r\nb\r\nc\r\n")
+    v = _version(await read({"path": "w.txt"}, ctx))
+    await edit({"path": "w.txt", "version": v, "lines": _ranges((2, 2, "B1\nB2"))}, ctx)
+    assert path.read_bytes() == b"a\r\nB1\r\nB2\r\nc\r\n"
+    path.write_bytes(b"a\nb")
+    v = _version(await read({"path": "w.txt"}, ctx))
+    await edit({"path": "w.txt", "version": v, "lines": _ranges((2, 2, "B"))}, ctx)
+    assert path.read_bytes() == b"a\nB"
+    v = _version(await read({"path": "w.txt"}, ctx))
+    await edit({"path": "w.txt", "version": v, "lines": _ranges((3, 2, "c"))}, ctx)
+    assert path.read_bytes() == b"a\nB\nc"
+    v = _version(await read({"path": "w.txt"}, ctx))
+    await edit({"path": "w.txt", "version": v, "lines": _ranges((1, 1, "A"))}, ctx)
+    assert path.read_bytes() == b"A\nB\nc"
+
+
+async def test_edit_lines_cannot_be_mixed_with_other_forms(ctx):
+    (ctx.workspace / "f.txt").write_text("a\n")
+    v = _version(await read({"path": "f.txt"}, ctx))
+    lines = _ranges((1, 1, "b"))
+    for extra in ({"old_string": "a", "new_string": "b"}, {"edits": [{"old_string": "a", "new_string": "b"}]}, {"replace_all": True}):
+        with pytest.raises(ToolError, match="not a mix"):
+            await edit({"path": "f.txt", "version": v, "lines": lines, **extra}, ctx)
+    for partial in ({"lines": lines}, {"version": v}):
+        with pytest.raises(ToolError, match="go together"):
+            await edit({"path": "f.txt", **partial}, ctx)
+    assert (ctx.workspace / "f.txt").read_text() == "a\n"
+
+
+async def test_edit_lines_output_carries_a_ui_only_diff(ctx):
+    (ctx.workspace / "f.txt").write_text("a\nb\nc\n")
+    v = _version(await read({"path": "f.txt"}, ctx))
+    out = await edit({"path": "f.txt", "version": v, "lines": _ranges((2, 2, "B"))}, ctx)
+    assert out.diff == "--- a/f.txt\n+++ b/f.txt\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n c"
+    assert "-b" not in str(out)
+    plain = await edit({"path": "f.txt", "old_string": "a", "new_string": "A"}, ctx)
+    assert getattr(plain, "diff", None) is None

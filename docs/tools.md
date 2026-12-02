@@ -143,6 +143,14 @@ model reads again. All Nexus file mutations in one daemon are serialized by one 
 passed to tools as `ToolContext.file_lock`). A multi-file patch validates every affected file before writing any.
 New-file writes use exclusive creation so a destination appearing at write time is not overwritten. Replacement edits
 preserve existing newline bytes. The `read` tool records nothing; the old `file_observation` table is dropped.
+The one guard is optional and stateless: an `edit` with `version` + `lines` carries the file version the model read
+(`read`'s first line, `[version abcdef]`: the first 6 hex digits of SHA-256 over the whole file's bytes, computed on
+every read and never stored) and is rejected, under the file lock, if the file's current version differs
+([edit](#edit)). **UI-only diff (approved 2026-12-02, plan 60):** a successful `version` + `lines` edit records the exact
+unified diff of the changed lines as `ToolResult.diff`, for clients and the inspector only. It is never sent to the
+model in any provider request (the model gets the one-line result), which is a narrow, approved exception to the
+rule that the UI shows nothing the model does not have; the version check proves the removed lines are what the model
+read. See [stream-events.md](stream-events.md) and [api.md](api.md#tool-result-diff).
 The Files tab, the editor and the Git actions are user surfaces, not task tools: they use the file routes in [api.md](api.md#project-files-and-git), and no task or control tool reaches the Git action route ([daemon.md](daemon.md#files-git-and-the-editor-desktop-and-web-only)).
 
 **Enforcement boundary.** This protects the `edit` and `write` tools, direct and
@@ -249,6 +257,16 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
   Core closes remaining agent tabs and quits the browser-use process; quitting also ends
   Nexus's own Chromium (checked: no processes remain). The next call starts it again and
   its result begins `[Nexus notice: browser restarted]`.
+- **Tabs in the resources view.** The tabs sessions own are listed by `GET /api/browser/tabs`
+  (the Kernels and shells indicator and modal in both desktop clients), with a refreshing
+  preview from `GET /api/browser/tabs/{id}/screenshot`, `DELETE` to close and `POST …/front`
+  to bring one forward (only in your Chrome or with Show browser window on). The preview uses
+  `Page.captureScreenshot` on that tab's own CDP session, so it never activates or focuses the
+  tab or window, and it is a user-only view: the agent's tool output, the timeline and the
+  system prompt are unchanged. These requests share the browser lock with agent calls but are
+  short, never start the browser, and do not count as agent activity for the idle timers. The
+  `browser.tabs` event ([stream-events.md](stream-events.md)) tells clients to reload. Nexus's
+  own snippets run inside functions, so they add nothing to the agent's namespace.
 - **What it needs.** `uvx` (from uv, which the Nexus install sets up; Core also looks
   beside `uv` and in `~/.local/bin`, so a daemon started without uv on `PATH` still
   finds it) and a browser browser-use can launch: Google Chrome, Chromium, Microsoft
@@ -390,6 +408,9 @@ Read a text file with line numbers, view an image file, or list a directory.
   image input gets the text and a "not sent" note. Inside a `code` cell it is an error.
 * A missing path raises an error. A file with a NUL byte in its first 8192 bytes
   is refused as binary. An empty file returns `"<path> is empty"`.
+* Every text read (also a partial one, and an empty file) starts with the line `[version abcdef]`: the first 6 hex
+  digits of SHA-256 over the whole file's bytes. It is computed, not stored, so an unchanged file always has the same
+  version; `edit` uses it ([edit](#edit)). Any `[path: …]` line follows it.
 * Lines are `{number:>6}<TAB>{text}`. A line over 2000 characters is cut and ends
   with `[… line clipped at 2000 of N characters]`.
 * A footer `[lines A–B of N]` is added when the window is not the whole file.
@@ -676,6 +697,8 @@ with an ordered `edits` array. `patch` changes several places or files at once.
 | `new_string` | string | Replacement; must differ from `old_string` |
 | `replace_all` | boolean | Replace every occurrence |
 | `edits` | array | 1–64 replacement objects, each with `old_string`, `new_string` and optional `replace_all`; use instead of the top-level replacement fields |
+| `version` | string | With `lines`: the `[version …]` value `read` printed for this file |
+| `lines` | array | 1–64 `{start, end, text}` ranges (all required); the third form, used instead of the other two |
 
 Exact matching takes priority. If no exact match exists, `edit` first tolerates
 curly quotes and en/em dashes, then also trailing line whitespace and CRLF/LF
@@ -694,6 +717,26 @@ instead of failing the whole call; the result adds `skipped N entr(y|ies) whose
 old_string and new_string are identical`. A lone no-op edit, or an array of only
 no-ops, is still an error.
 Result: `edited <path> (N replacement[s])`. No approval is requested.
+
+**Line ranges (`version` + `lines`).** `start` and `end` are 1-based, inclusive and numbered as `read` showed them at
+`version` (lines split exactly as `read` splits them). Ranges must not overlap (two inserts at the same line also
+conflict), may be listed in any order, and are applied together: everything is validated before the file is written.
+`end = start - 1` inserts before `start` (`start` may be N+1 to append); `text: ""` deletes the range. The tool hashes
+the file's bytes under the file lock; if the version differs it writes nothing and fails with `<path> changed since
+version <old> (now <new>); nothing was edited. Lines around the requested ranges as they are now (retry with version
+<new>):` followed by those lines in `read`'s format (3 lines of margin, windows joined by `…`, at most 200 lines and
+20,000 characters), so the retry needs no separate `read`. A range containing a line longer than `read`'s 2000-character
+clip is refused (the model never saw it whole); use `old_string`/`new_string` for it. Mixing `version`/`lines` with
+`old_string`, `new_string`, `replace_all` or `edits` is an error, and so is giving only one of `version` and `lines`.
+Line endings: a CRLF-only file gets CRLF in the inserted text (LF otherwise); text that does not end in a newline gets
+the file's line ending, except at the end of a file that had no final newline, where the result keeps having none
+(appending after such a line first terminates it). Result (all the model gets):
+`edited a.py (lines 120–180 → 14 lines; version now 7be014)`; inserts say `inserted K lines before line N` or
+`appended K lines`; several ranges say `edited a.py (3 ranges: <each>, …; version now …)`. The result's `diff` is the
+UI-only diff described under [file mutations](#file-mutations). The `edit` description carries one sentence about this
+form; the schema's root `anyOf` has a third branch `{"required": ["version", "lines"]}`, which the Claude schema
+normalizer and the Chat Completions flattener fold into the description like the other branches. Older sessions keep
+their stored tool definitions; `run` accepts every form regardless.
 
 ### `patch` (`apply_patch` format)
 

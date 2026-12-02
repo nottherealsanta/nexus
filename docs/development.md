@@ -24,10 +24,12 @@ over the shared file by `nexus-nsh/scripts/gen.py`; check it with
 `python3 interface/check_theme.py --overlay nexus-nsh/theme-void.toml`. These checks require Python
 3.11 or newer; `nexus check` uses Core's uv-managed Python. The TUI reads only the shared file.
 
-NSH uses bundled theme-tinted SVG control icons on web and native targets. Its
-interface font is Monaspace Argon; text defaults to 14 px on web and macOS and
-16 px on iOS. The shared reading column keeps compact 12 px outer gutters, with
-its card and text insets unchanged.
+NSH uses bundled theme-tinted SVG control icons on web and native targets. The
+system UI font (SF Pro on Apple platforms, `system-ui` on web) carries all
+interface text and prose; Monaspace Argon is kept for code, diffs, paths,
+commands and tabular badges. Type roles come from `src/ui/kit.tsx` (13 px
+desktop base, 15 px phone prose). The shared reading column uses 16 px outer
+gutters, and its card and text insets share the same edge.
 
 The NSH terminal target is retired; `nexus tui` runs the maintained Rust client.
 The former target and its review captures are preserved in the Git tag

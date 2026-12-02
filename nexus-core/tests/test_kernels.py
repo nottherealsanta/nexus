@@ -93,7 +93,7 @@ async def test_parallel_read_and_bash(kernels, tmp_path):
     events = []
     result = await run(kernels, tmp_path, '''import asyncio
 r, b = await asyncio.gather(read(path="a.txt"), bash(command="printf 'beta\\\\n'"))
-print(r.splitlines()[0])
+print(r.splitlines()[1])
 b''', events=events)
     assert "alpha" in result and "beta" in result and "2 calls" in result
     calls = [d for kind, d in events if kind == "code.call"]

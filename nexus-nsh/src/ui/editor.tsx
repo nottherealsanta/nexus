@@ -1,6 +1,6 @@
 import { Scroll, Text, View, signal, effect } from "nsh";
 import { Button, DiffView as CodeDiffView, Editor, Input, TextView, type EditorRef } from "nsh/base";
-import { Btn, FOCUS, IconButton, PROSE, T } from "./kit";
+import { Btn, FOCUS, IconButton, PROSE, T, TS } from "./kit";
 import { availability, byId, keyLabel } from "../commands";
 import { bufferDirty, currentFileId, fileBuffers, fileFindOpen, fileSourceOf, gitDiffs, isMarkdownPath, reloadFile, saveFile, setDraft, setFileSource } from "../store";
 import { CodeFence, MermaidFence } from "./timeline";
@@ -56,12 +56,12 @@ export function FilePane(p: { id: string; group: string }) {
         <View class="flex-row items-center gap-2 min-h-8">
           <Input autoFocus value={query()} onChange={({ value }) => query.set(value)} onSubmit={() => editor?.run("findNext")}
             placeholder="Find" accessibilityLabel="Find in file" testID="file-find-input"
-            class="h-7 flex-1 min-w-0 rounded-(--radius) bg-background px-2 font-(family-name:--font-ui) text-[13px] text-foreground" />
+            class={`${TS.base} h-7 flex-1 min-w-0 rounded-(--radius) bg-background px-2 text-foreground`} />
           <Text class={`${T.meta} w-20 text-right`} testID="file-find-count">{matchCount()}</Text>
           <View class="flex-row rounded-(--radius) bg-muted p-0.5">
             <Button onPress={() => caseSensitive.set(!caseSensitive())} selected={caseSensitive()} accessibilityLabel="Match case" testID="file-find-case"
               class={`rounded-(--radius) px-2 min-h-6 items-center justify-center hover:bg-accent ${caseSensitive() ? "bg-row-selected" : ""} ${FOCUS}`}>
-              <Text class={`text-[13px] leading-5 ${caseSensitive() ? "font-medium text-foreground" : "text-foreground-secondary"}`}>Aa</Text>
+              <Text class={`${TS.base} ${caseSensitive() ? "font-medium text-foreground" : "text-foreground-secondary"}`}>Aa</Text>
             </Button>
           </View>
           <IconButton icon="chevron-up" label="Previous match" onPress={() => editor?.run("findPrevious")} testID="file-find-prev" />
@@ -70,7 +70,7 @@ export function FilePane(p: { id: string; group: string }) {
         </View>
         <View class="flex-row items-center gap-2 min-h-8">
           <Input value={replacement()} onChange={({ value }) => replacement.set(value)} placeholder="Replace" accessibilityLabel="Replace in file" testID="file-replace-input"
-            class="h-7 flex-1 min-w-0 rounded-(--radius) bg-background px-2 font-(family-name:--font-ui) text-[13px] text-foreground" />
+            class={`${TS.base} h-7 flex-1 min-w-0 rounded-(--radius) bg-background px-2 text-foreground`} />
           <Btn label="Replace" kind="ghost" disabled={!query() || !editing() || !found().count} onPress={() => editor?.replace(replacement())} testID="file-replace-next" />
           <Btn label="All" kind="ghost" disabled={!query() || !editing() || !found().count} onPress={() => void editor?.replaceAll(replacement())} testID="file-replace-all" />
         </View>
@@ -101,7 +101,7 @@ export function FilePane(p: { id: string; group: string }) {
             <Scroll class="flex-1"><Text class={`${T.sec} px-4 py-3`}>Loading file…</Text></Scroll>
           </If>
         }>
-          <Scroll class="flex-1"><Text style={{ userSelect: "text" }} class="text-[13px] leading-5 text-error px-4 py-3">{f()?.error}</Text></Scroll>
+          <Scroll class="flex-1"><Text style={{ userSelect: "text" }} class={`${TS.base} text-error px-4 py-3`}>{f()?.error}</Text></Scroll>
         </If>
       </View>
     </View>

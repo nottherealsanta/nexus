@@ -420,7 +420,7 @@ async def test_direct_and_nested_tools_use_the_new_directory(env):
     await env.client.post(f"/api/session/{sid}/prompt", json={"text": "read"})
     await _idle(env.rt, sid)
     read_output = _results(await _messages_of(env.client, sid))[-1]["output"]
-    assert read_output.startswith(f"[path: {destination.resolve()}/a.txt]")  # the moved cwd is explicit
+    assert read_output.split("\n", 1)[1].startswith(f"[path: {destination.resolve()}/a.txt]")  # the moved cwd is explicit
 
     env.provider.replies = [[ToolCall("w1", "write", '{"path": "direct.txt", "content": "hi"}')], [Text("done")]]
     await env.client.post(f"/api/session/{sid}/prompt", json={"text": "write"})

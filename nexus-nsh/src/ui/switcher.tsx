@@ -8,7 +8,7 @@ import { ApiError, request } from "../core/transport";
 import { attention as attentionGlyph, statusGlyphs } from "../gen/theme";
 import { escape } from "../commands";
 import { currentProject, m, model, scopeAll, selectSession, switcherOpen, switcherQuery, tick } from "../store";
-import { FOCUS, Spinner, T, TONE, relTime } from "./kit";
+import { FOCUS, Spinner, T, TS, TONE, relTime } from "./kit";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
 import { attention } from "./sidebar";
 
@@ -133,7 +133,7 @@ function SessionSwitcherBody() {
         <View class="border-b border-border">
           <Input autoFocus value={query()} placeholder="type to find a session" accessibilityLabel="Search sessions"
             testID="session-switcher-input" onChange={({ value }) => setQuery(value)} onSubmit={() => choose()} submitBehavior="submit"
-            class="h-10 text-[13px] text-foreground placeholder:text-muted-foreground" />
+            class={`${TS.base} h-10 text-foreground placeholder:text-muted-foreground`} />
         </View>
         <If when={rows().length > 0} else={
           <View class="py-3">
@@ -151,10 +151,10 @@ function SessionSwitcherBody() {
                       class={`group/row relative rounded-(--radius) px-3 py-0.5 min-h-8 justify-center hover:bg-accent ${idx() === clamp(i()) ? "bg-row-selected" : ""} ${FOCUS}`}>
                       <View class="flex-row items-center gap-2">
                         <If when={state().spin} else={<Text testID={`switch-glyph-${row().id}`} accessibilityLabel={state().label}
-                          class={`w-3.5 shrink-0 text-center text-[13px] leading-5 ${state().tone}`}>{state().glyph}</Text>}>
-                          <Spinner testID={`switch-glyph-${row().id}`} class={`w-3.5 shrink-0 text-center text-[13px] leading-5 ${state().tone}`} label={state().label} />
+                          class={`${TS.base} w-3.5 shrink-0 text-center ${state().tone}`}>{state().glyph}</Text>}>
+                          <Spinner testID={`switch-glyph-${row().id}`} class={`${TS.base} w-3.5 shrink-0 text-center ${state().tone}`} label={state().label} />
                         </If>
-                        <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 text-[13px] leading-5 ${row().message ? "text-muted-foreground" : "text-popover-foreground"}`}>{row().title}</Text>
+                        <Text style={{ numberOfLines: 1 }} class={`${TS.base} flex-1 min-w-0 ${row().message ? "text-muted-foreground" : "text-popover-foreground"}`}>{row().title}</Text>
                         <If when={!!row().hint}>
                           <Text style={{ numberOfLines: 1 }} class={`${T.meta} shrink-0 max-w-[190px]`}>{row().hint}</Text>
                         </If>

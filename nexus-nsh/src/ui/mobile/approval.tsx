@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 import { Button } from "nsh/base";
-import { FOCUS } from "../kit";
+import { FOCUS, T, TS } from "../kit";
 
 /**
  * The phone's approval choices (plans/05 sections 5.2 and 5.5): the command in a compact block, then `Deny`,
@@ -13,11 +13,11 @@ export function PhoneApprovalChoices(p: {
   onAllowOnce: () => void; onAllowSession: () => void; onDeny: () => void;
 }) {
   const off = () => p.busy || !p.live;
-  const pill = `flex-1 min-h-12 items-center justify-center rounded-full disabled:opacity-50 ${FOCUS}`;
-  const label = "font-(family-name:--font-ui) text-[15px] leading-5";
+  const pill = `flex-1 min-h-12 items-center justify-center rounded-(--radius) disabled:opacity-50 ${FOCUS}`;
+  const label = `${TS.base} font-medium`;
   return (
     <View class="gap-3" testID="phone-approval">
-      <View class="rounded-[14px] bg-background px-3 py-2.5" testID="waiting-compact">
+      <View class="rounded-(--radius-card) bg-background px-3 py-2.5" testID="waiting-compact">
         <Text style={{ numberOfLines: 4, userSelect: "text" }} class="font-mono text-[14px] leading-5 text-foreground">{p.command}</Text>
       </View>
       <View class="flex-row gap-2">
@@ -34,7 +34,7 @@ export function PhoneApprovalChoices(p: {
           <Text style={{ numberOfLines: 1 }} class={`${label} font-semibold text-background`}>Allow once</Text>
         </Button>
       </View>
-      <Text class="font-(family-name:--font-ui) text-[12px] leading-4 text-muted-foreground text-center" testID="allow-session-note">Always allow covers this session only.</Text>
+      <Text class={`${T.meta} text-center`} testID="allow-session-note">Always allow covers this session only.</Text>
     </View>
   );
 }

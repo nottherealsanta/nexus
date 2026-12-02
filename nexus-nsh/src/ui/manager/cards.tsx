@@ -83,7 +83,7 @@ function Approval(p: { card: () => Of<"approval"> }) {
       <View class="rounded-(--radius) bg-card p-3 max-h-56">
         <Scroll>
           <View>
-            {p.card().detail.split("\n").map((line) => <Text style={{ userSelect: "text" }} class={`font-(family-name:--font-code) text-[12.5px] leading-5 ${lineTone(line)}`}>{line || " "}</Text>)}
+            {p.card().detail.split("\n").map((line) => <Text style={{ userSelect: "text" }} class={`${TS.mono} ${lineTone(line)}`}>{line || " "}</Text>)}
           </View>
         </Scroll>
         <If when={!!p.card().clipped}><Text class={`${T.meta} pt-1.5`}>{WORDS.cut}</Text></If>

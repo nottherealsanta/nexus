@@ -190,7 +190,7 @@ function OnboardingBody() {
       </View>
       <Scroll class="flex-1 min-h-0">
         <View class="w-full max-w-[640px] self-center gap-4 px-6 py-6" testID={`onboarding-step-${step().id}`}>
-          <Text class={`${TS.title} text-[22px] leading-8 font-semibold text-foreground`} testID="onboarding-title">{step().title}</Text>
+          <Text class={`${TS.display} text-foreground`} testID="onboarding-title">{step().title}</Text>
           <Each of={step().lines} key={(line: string) => line}>{(line) => <Text class={T.sec} style={{ userSelect: "text" }}>{keyText(line())}</Text>}</Each>
           <If when={step().kind === "provider"}><ProviderStep /></If>
           <If when={step().kind === "agents"}><AgentsStep /></If>

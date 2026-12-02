@@ -25,6 +25,7 @@ export const voiceStatus = signal<VoiceStatus | null>(null);
 export const voiceStatusLoading = signal(false);
 export const voiceStatusError = signal<string | null>(null);
 export const dictationPhase = signal<DictationPhase>("idle");
+export const dictationTarget = signal<string | null>(null);
 export const dictationPreview = signal("");
 export const dictationLevel = signal(0);
 export const voiceDownloadProgress = signal<VoiceProgress | null>(null);

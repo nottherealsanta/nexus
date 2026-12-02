@@ -12,11 +12,76 @@ pub mod live_socket;
 mod mic_owner;
 mod recorder_capture;
 
-#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[cfg(target_os = "ios")]
 mod ios;
-#[cfg(any(target_os = "ios", target_os = "macos"))]
+#[cfg(target_os = "ios")]
 pub use ios::Microphone;
 pub use recorder_capture::RecorderMic;
+
+#[cfg(target_os = "macos")]
+mod dictation_macos {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use crate::mic_owner::MicOwner;
+
+    static EPOCH: AtomicU64 = AtomicU64::new(0);
+    static GENERATION: AtomicU64 = AtomicU64::new(0);
+
+    /// Streaming microphone capture for dictation on macOS.
+    #[module]
+    pub struct Microphone;
+
+    #[module]
+    impl Microphone {
+        /// Whether dictation capture is available.
+        pub fn available() -> bool { true }
+
+        /// Claims the dictation microphone and starts PCM capture.
+        pub async fn start() -> Result<(), String> {
+            let epoch = EPOCH.load(Ordering::Acquire);
+            let started = recorder_capture::start_with_owner(None, MicOwner::Dictation).await?;
+            if EPOCH.load(Ordering::Acquire) != epoch {
+                let _ = RecorderMic::stop();
+                return Err("Recording was cancelled".into());
+            }
+            GENERATION.store(started.generation, Ordering::Release);
+            Ok(())
+        }
+
+        /// Drains the available mono PCM16 samples.
+        pub fn read_pcm() -> Result<Vec<u8>, String> {
+            let generation = GENERATION.load(Ordering::Acquire);
+            if generation == 0 { return Ok(Vec::new()); }
+            let chunk = RecorderMic::read(generation, recorder_capture::RING_FRAMES as u32)?;
+            if chunk.dropped_samples != 0 { return Err("Dictation audio was lost".into()); }
+            Ok(chunk.bytes)
+        }
+
+        /// Stops capture and returns the remaining PCM16 samples.
+        pub async fn stop() -> Result<Vec<u8>, String> {
+            let generation = GENERATION.swap(0, Ordering::AcqRel);
+            if generation == 0 { return Err("No dictation recording is running".into()); }
+            let report = RecorderMic::stop()?;
+            if let Some(error) = report.error { return Err(error); }
+            if report.dropped_samples != 0 { return Err("Dictation audio was lost".into()); }
+            let mut bytes = RecorderMic::read(generation, recorder_capture::RING_FRAMES as u32)?.bytes;
+            bytes.extend(report.tail_bytes);
+            Ok(bytes)
+        }
+
+        /// Cancels an active or starting capture.
+        pub async fn cancel() -> Result<(), String> {
+            EPOCH.fetch_add(1, Ordering::AcqRel);
+            if GENERATION.swap(0, Ordering::AcqRel) != 0 { RecorderMic::stop()?; }
+            Ok(())
+        }
+
+        /// The current input level, from zero to one.
+        pub fn level() -> f64 { RecorderMic::level() }
+    }
+}
+#[cfg(target_os = "macos")]
+pub use dictation_macos::Microphone;
 
 /// Microphone capture for the composer's dictation flow.
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]

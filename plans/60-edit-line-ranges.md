@@ -1,7 +1,8 @@
 # 60. Edit by line range, so models stop scripting edits
 
-**Planning only** (2026-12-02). 60.1 (wording) is implemented; 60.2 waits for the user's approval of the design and the
-open questions in §5.
+**Approved 2026-12-02.** 60.1 (wording) landed. 60.2 approved by the user: line-range edits under a read version, the
+UI diff computed by Core and shown to the user but not sent to the model ("the diff is a view of the tool call that
+happened"), no block-by-opener form for now.
 
 ## 1. Why
 
@@ -62,8 +63,9 @@ read-before-edit guard"); that stays true.
   separate `read`.
 - A range that includes a line longer than `read`'s 2,000-character clip is rejected (the model never saw it whole);
   use `old_string` for those.
-- Success result: `edited a.py (lines 120–180 → 14 lines; version now 7be014)` plus a diff of the change (see §5 Q2),
-  so chained edits can use the new version without re-reading.
+- Success result (all the model gets): `edited a.py (lines 120–180 → 14 lines; version now 7be014)`, so chained edits
+  can use the new version without re-reading. Core also records the exact unified diff of the changed lines with the
+  call, for the clients and the inspector only, never in the model's context (§5 Q2).
 
 **Clients.** Both draw edit diffs from the call arguments today (`old_string`/`new_string`; TUI `timeline.rs:4017–4088`,
 `render.rs:5414–5467`; NSH `timeline.tsx:537–553, 594–614, 723–795`, `composer.tsx:1316–1335`). For the new form:
@@ -80,11 +82,12 @@ in older sessions stay valid. `read`'s new first line changes results, not defin
 ## 4. Steps
 
 - [x] 60.1 Wording in `bash` and the three agent prompts.
-- [ ] 60.2a Core: `read` version line; `edit` `version`/`lines` form; stale rejection with current lines; tests in
+- [x] 60.2a (2026-12-02; diff travels as `ToolResult.diff`, column `turn_tool.diff`) Core: `read` version line; `edit` `version`/`lines` form; stale rejection with current lines; tests in
   `tests/test_tools.py`; wire-schema tests for Claude and Chat Completions; `docs/tools.md` (read format, file
   mutations, edit).
-- [ ] 60.2b Clients: TUI and NSH render the new form (approval card and finished row); NSH tests; paired screenshots in
-  `reports/60-edit-line-ranges/`.
+- [x] 60.2b (2026-12-02) Clients: TUI and NSH render the new form (approval card and finished row); NSH tests; paired screenshots in
+  `reports/60-edit-line-ranges/`. Shared scenario `interface/scenarios/edit-line-ranges.json`; the finished row and its +N −M
+  use `result.diff` when present.
 - [ ] 60.2c Live check: a Claude session (Sonnet) replacing a large block uses `lines`; a GPT and a Copilot Gemini
   session still edit normally.
 - [ ] 60.3 After a week, re-run the measurement in §1 and record the ratio here. If Claude still scripts block
@@ -96,7 +99,9 @@ in older sessions stay valid. `read`'s new first line changes results, not defin
 2. **Result diff.** User (2026-12-02): the diff is computed by Core, so it should not cost model tokens. Proposed: Core
    stores the exact diff with the call for the clients only, and the model's result is the one-line summary (option B,
    a narrow exception to the one-timeline rule, justified because the version check proves the removed lines are what
-   the model's read was based on). Awaiting confirmation of B. Original question: For the UI diff to be honest (one timeline: the UI shows only what the model has), the result must
+   the model's read was based on). **Decided (user, 2026-12-02): B.** The diff is a view of the tool call that happened;
+   the model gets the one-line summary. Original question: For the UI diff to be honest (one timeline: the UI shows only what the model has), the result must
    contain the removed lines. Full diff (exact, costs input tokens equal to the old block), or a clipped diff (first and
    last 3 removed lines plus "… N lines removed", which the UI shows the same way)?
-3. **Block-by-opener** form now, or only if 60.3 shows it is needed (recommended: later)?
+3. **Block-by-opener** form now, or only if 60.3 shows it is needed? **Decided (user, 2026-12-02): later**, only if 60.3
+   shows it is needed.

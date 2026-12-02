@@ -4,7 +4,7 @@ import { activityCountsText, phoneRow, phoneActivityStatus, type GroupCount } fr
 import { Image } from "nsh";
 import { Button, TextView } from "nsh/base";
 import type { TextViewCodeBlock, TextViewInline, TextViewTable } from "nsh/base";
-import { Btn, CompactingWave, FOCUS, Icon, IconButton, PROSE as KitPROSE, Shimmer, Status, StatusRail, T as KitT, TS as KitTS } from "./kit";
+import { Btn, CompactingWave, FOCUS, Icon, IconButton, PROSE as KitPROSE, Shimmer, Status, StatusRail, T, TS } from "./kit";
 import { DiffView } from "./diff";
 import { disabledOf, startingSections, StartingContext, worktreeStatus, zmxSections, type WorktreeStatus } from "./newsession";
 import type { CtxSection } from "./newsession";
@@ -33,33 +33,30 @@ import "../../fonts/MonaspaceArgon-Medium.otf";
 import "../../fonts/MonaspaceArgon-Bold.otf";
 
 type Tone = "info" | "accent" | "warning" | "error";
-/** Desktop timeline text is 14 px; phone prose uses its own Google Sans scale below. */
-const size16 = (c: string) => c.replace(/text-\[\d+(?:\.\d+)?px\]/g, "text-[14px]").replace(/leading-[45]\b/g, "leading-6");
-const sized = <O extends Record<string, string>>(o: O) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, size16(v)])) as O;
-const T = sized(KitT), TS = sized(KitTS), PROSE = { ...sized(KitPROSE), table: "group/table" };
-/** Phone prose reads in the bundled Google Sans at its own scale; code and commands keep the mono face. */
+/** The timeline uses the kit's one type scale; the table wrapper needs a grouping hook. */
+const PROSE = { ...KitPROSE, table: "group/table" };
+/** Phone prose reads at the phone scale in the same system font; code and commands keep the mono face. */
 const PHONE_PROSE = {
-  root: "font-(family-name:--font-ui) text-[16px] leading-[23px] text-foreground gap-1.5",
-  paragraph: "font-(family-name:--font-ui) text-[16px] leading-[23px]",
-  heading1: "font-(family-name:--font-ui) text-[18px] leading-[24px] font-semibold",
-  heading2: "font-(family-name:--font-ui) text-[18px] leading-[24px] font-semibold",
-  heading3: "font-(family-name:--font-ui) text-[17px] leading-[23px] font-semibold",
-  heading4: "font-(family-name:--font-ui) text-[16px] leading-[22px] font-semibold",
-  heading5: "font-(family-name:--font-ui) text-[16px] leading-[22px] font-semibold text-foreground-secondary",
-  heading6: "font-(family-name:--font-ui) text-[16px] leading-[22px] font-semibold text-foreground-secondary",
-  listMarker: "font-(family-name:--font-ui) text-[16px] leading-[23px] text-foreground-secondary",
-  tableCell: "font-(family-name:--font-ui) text-[14px] leading-[20px]",
-  tableHeaderCell: "font-(family-name:--font-ui) text-[14px] leading-[20px] text-foreground font-semibold",
+  root: "font-sans text-[15px] leading-[22px] text-foreground gap-1.5",
+  paragraph: "font-sans text-[15px] leading-[22px]",
+  heading1: "font-sans text-[18px] leading-6 font-semibold",
+  heading2: "font-sans text-[17px] leading-[23px] font-semibold",
+  heading3: "font-sans text-[16px] leading-[22px] font-semibold",
+  heading4: "font-sans text-[15px] leading-[22px] font-semibold",
+  heading5: "font-sans text-[15px] leading-[22px] font-semibold text-foreground-secondary",
+  heading6: "font-sans text-[15px] leading-[22px] font-semibold text-foreground-secondary",
+  listMarker: "font-sans text-[15px] leading-[22px] text-foreground-secondary",
+  tableCell: "font-sans text-[14px] leading-5",
+  tableHeaderCell: "font-sans text-[14px] leading-5 text-foreground font-semibold",
   tableHead: "bg-card",
-  code: "font-(family-name:--font-code) text-[13px] leading-[19px] rounded-[4px] bg-card text-foreground",
+  code: "font-mono text-[13px] leading-[19px] rounded-[3px] bg-card text-foreground",
 };
 type TurnStatus = "running" | "done" | "error" | "interrupted" | "step_limit";
 type Diff = { add: number; del: number };
-const UI_FONT = { fontFamily: "Google Sans" };
 const META = `${T.meta}`;
-const TOOL_TEXT = "text-[14px] leading-6 font-(family-name:--font-ui)";
+const TOOL_TEXT = "text-[13px] leading-5 font-sans";
 /** A tool argument or error line: a path or command you could type. */
-const ARG = "font-(family-name:--font-code) text-[14px] leading-6 text-foreground-secondary";
+const ARG = "font-mono text-[12px] leading-5 text-foreground-secondary";
 /** A tappable row: finger-sized on a phone, its desktop height otherwise. */
 const hit = (base: string) => (isNarrow() ? "min-h-11" : base);
 
@@ -166,7 +163,7 @@ const focusedBand = signal<string | null>(null);
 const selectedTurn = signal<Record<string, string | null>>({});
 /** A phone's user message whose time, number, copy and fold controls a long press revealed. */
 const revealedBand = signal<string | null>(null);
-const LIST_PAD = 12; // the list's `py-3`
+const LIST_PAD = 4;
 /** Blank room under a running timeline: rows collapsing at the end (a finished thought) leave the view where it is. */
 const STREAM_SLACK = 200;
 const ROW_ESTIMATE = 72; // the list's estimatedItemSize, for rows not laid out yet
@@ -534,10 +531,33 @@ function turnGlyph(s: TurnStatus): keyof typeof statusGlyphs | undefined {
   return s === "running" ? "running" : s === "done" ? "done" : s === "error" ? "error" : s === "interrupted" ? "interrupted" : undefined;
 }
 
-function diffCounts(args: string | undefined): Diff | null {
+/** What one `lines` range of an edit does (TUI: `Diff::from_lines` in `diff.rs` writes the same words). */
+export function lineRangeTitle(r: { start: number; end: number; text?: string }): string {
+  if (r.end === r.start - 1) return `insert before line ${r.start}`;
+  return `${r.text ? "replace" : "delete"} lines ${r.start}–${r.end}`;
+}
+/** The `+`/`-`-toned detail lines of an exact unified diff from Core (its file header is dropped by `diffItems`). */
+function exactDiffLines(diff: string): ToolDetailLine[] {
+  return detailLines(diff).map((l) => ({
+    text: l,
+    tone: l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : l.startsWith("@@") ? "info" : "plain",
+  }));
+}
+
+function diffCounts(args: string | undefined, exact?: string): Diff | null {
+  if (exact) {
+    let add = 0, del = 0;
+    for (const l of exactDiffLines(exact)) { if (l.tone === "add") add++; else if (l.tone === "del") del++; }
+    return { add, del };
+  }
   if (!args) return null;
   try {
     const o = JSON.parse(args);
+    if (Array.isArray(o.lines)) {
+      let add = 0, del = 0;
+      for (const r of o.lines) { add += detailLines(String(r.text ?? "")).length; del += Math.max(0, r.end - r.start + 1); }
+      return { add, del };
+    }
     if (typeof o.patch === "string") {
       let add = 0, del = 0;
       for (const l of o.patch.split("\n")) {
@@ -591,15 +611,24 @@ export function sidechainLines(side: any): ToolDetailLine[] {
   return out.map((text) => ({ text, tone: "muted" as const }));
 }
 
-export function detailOf(name: string, args: string | undefined, output: string | undefined, raw: boolean, failed = false, error?: string, finished = output !== undefined, side?: unknown): ToolDetailLine[] {
+export function detailOf(name: string, args: string | undefined, output: string | undefined, raw: boolean, failed = false, error?: string, finished = output !== undefined, side?: unknown, diff?: string): ToolDetailLine[] {
   const outputTone = "plain" as const;
   if (raw) {
     const lines = detailLines(args ?? "").map((l) => ({ text: l, tone: "plain" as const }));
     return [...lines, ...detailLines(output ?? "").map((l) => ({ text: l, tone: outputTone }))];
   }
+  if ((name === "edit" || name === "patch") && diff) return exactDiffLines(diff);
   if (name === "edit" || name === "patch") {
     try {
       const o = JSON.parse(args ?? "{}");
+      if (Array.isArray(o.lines)) {
+        const out: ToolDetailLine[] = [];
+        for (const r of o.lines) {
+          out.push({ text: `@@ ${lineRangeTitle(r)}`, tone: "info" });
+          for (const l of detailLines(String(r.text ?? ""))) out.push({ text: `+${l}`, tone: "add" });
+        }
+        return out;
+      }
       if (typeof o.patch === "string") {
         return detailLines(o.patch).map((l: string) => ({
           text: l,
@@ -753,7 +782,7 @@ function buildStableRows(): Row[] {
               : res?.is_error || tr?.isError ? "error" : res || tr?.end || !busy ? "done" : "running";
             const name = p.name ?? "tool";
             const isEdit = name === "edit" || name === "patch" || name === "write";
-            const counts = isEdit && state !== "error" && state !== "denied" ? diffCounts(p.arguments) : null;
+            const counts = isEdit && state !== "error" && state !== "denied" ? diffCounts(p.arguments, (res as any)?.diff || undefined) : null;
             let summary = "";
             let args: any = {};
             try { args = JSON.parse(p.arguments ?? "{}") ?? {}; } catch {}
@@ -772,7 +801,7 @@ function buildStableRows(): Row[] {
             const head = detailLevel === "high" ? HIGH_HEAD : DETAIL_HEAD;
             const tail = detailLevel === "high" ? HIGH_TAIL : DETAIL_TAIL;
             const failed = state === "error";
-            const allDetail = detailOf(name, p.arguments, res?.output, rawOpen, failed, tr?.error, !!res, (res as any)?.raw?.sidechain);
+            const allDetail = detailOf(name, p.arguments, res?.output, rawOpen, failed, tr?.error, !!res, (res as any)?.raw?.sidechain, (res as any)?.diff || undefined);
             // Output keeps its command rows and last rows; a diff or the raw view keeps a head and a tail.
             const tailCap = !rawOpen && !isEdit && name !== "code";
             const commandHead = tailCap ? commandRows(name, p.arguments).length : 0;
@@ -1073,19 +1102,19 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
           }}
         </If>
         <If when={r().kind === "user"}>
-          <View class={phone ? "pt-2.5 pb-1" : "pt-4 pb-2"}><UserBand r={r as () => Extract<Row, { kind: "user" }>} /></View>
+          <View class={phone ? "pt-2.5 pb-1" : "pt-3 pb-1.5"}><UserBand r={r as () => Extract<Row, { kind: "user" }>} /></View>
         </If>
         <If when={r().kind === "footer"}>
           {() => {
             const f = r() as Extract<Row, { kind: "footer" }>;
             return (
-              <View class={`group/footer w-full items-end pt-1 pr-4 ${TEXT_INDENT}`} testID="turn-footer">
-                <View class="w-full flex-row flex-wrap justify-between items-center">
-                  <View testID="turn-actions" class={`flex-row items-center ${copyActionReveal(touch, "footer")}`}>
-                    <Button onPress={() => copyText(f.copy, "Copied")} disabled={!f.copy} accessibilityLabel="Copy turn reply" testID="turn-copy" class={`rounded-(--radius) px-2 min-h-6 hover:bg-accent ${FOCUS}`}><Text class={META}>Copy</Text></Button>
-                    <Button onPress={() => copyText(f.copyAll, "Copied turn")} accessibilityLabel="Copy all turn" testID="turn-copy-all" class={`rounded-(--radius) px-2 min-h-6 hover:bg-accent ${FOCUS}`}><Text class={META}>Copy all</Text></Button>
+              <View class={`group/footer w-full pt-1 pr-4 ${TEXT_INDENT}`} testID="turn-footer">
+                <View class="w-full flex-row flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <View testID="turn-actions" class={`flex-row items-center gap-0.5 -ml-1.5 ${copyActionReveal(touch, "footer")}`}>
+                    <Button onPress={() => copyText(f.copy, "Copied")} disabled={!f.copy} accessibilityLabel="Copy turn reply" testID="turn-copy" class={`rounded-(--radius) px-1.5 ${hit("min-h-6")} justify-center hover:bg-accent ${FOCUS}`}><Text class={`${META} ${f.copy ? "text-foreground-secondary" : "opacity-50"}`}>Copy</Text></Button>
+                    <Button onPress={() => copyText(f.copyAll, "Copied turn")} accessibilityLabel="Copy all turn" testID="turn-copy-all" class={`rounded-(--radius) px-1.5 ${hit("min-h-6")} justify-center hover:bg-accent ${FOCUS}`}><Text class={`${META} text-foreground-secondary`}>Copy all</Text></Button>
                   </View>
-                  <View class="flex-row flex-wrap justify-end items-center"><Each of={f.segments} key={(s, i) => `${i}`}>
+                  <View class="flex-1 min-w-0 flex-row flex-wrap justify-end items-center"><Each of={f.segments} key={(s, i) => `${i}`}>
                     {(s) => (
                       <Text class={META}>
                         {`${s() === f.segments[0] ? "" : " · "}${s().text}`}
@@ -1117,7 +1146,7 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
               }}
               renderTableActions={phone ? undefined : (table) => <TableCopy table={table} />}
               classes={phone ? PHONE_PROSE : PROSE}
-              styles={{ root: phone ? { fontFamily: "Google Sans", fontSize: 16, lineHeight: 23 } : { fontFamily: "Google Sans", fontSize: 14, lineHeight: 24 } }}
+              styles={{ root: { fontSize: phone ? 15 : 14, lineHeight: 22 } }}
             />
           </View>
         </If>
@@ -1160,10 +1189,10 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
                   </View>
                   <Text class={`shrink-0 ${TOOL_TEXT} font-medium ${agentColor(c.agent)}`}>{capitalize(c.agent)}</Text>
                   <Text style={{ numberOfLines: 1 }} class={`ml-2 shrink min-w-0 ${TOOL_TEXT} text-foreground-secondary`}>{c.title}</Text>
-                  <If when={c.background}><Text class="ml-2 shrink-0 rounded-(--radius) bg-sidebar px-1.5 text-[14px] leading-6 font-(family-name:--font-code) tabular-nums text-foreground-secondary">Background</Text></If>
+                  <If when={c.background}><Text class="ml-2 shrink-0 rounded-(--radius) bg-sidebar px-1.5 text-[12px] leading-[18px] font-mono tabular-nums text-foreground-secondary">Background</Text></If>
                 </View>
-                <If when={!!c.meta}><Text testID="child-meta" class={`${TOOL_TEXT} text-muted-foreground tabular-nums pl-3`}>{c.meta}</Text></If>
-                <If when={!!c.outcome}><Text testID="child-outcome" class={`${TOOL_TEXT} text-muted-foreground tabular-nums pl-3`}>{c.outcome}</Text></If>
+                <If when={!!c.meta}><Text testID="child-meta" class={`${TOOL_TEXT} text-muted-foreground tabular-nums pl-4`}>{c.meta}</Text></If>
+                <If when={!!c.outcome}><Text testID="child-outcome" class={`${TOOL_TEXT} text-muted-foreground tabular-nums pl-4`}>{c.outcome}</Text></If>
               </Button></View>
             );
           }}
@@ -1304,7 +1333,7 @@ export function SubagentDoneModal() {
 export function CodeFence(p: { block: TextViewCodeBlock }) {
   const code = () => p.block.code;
   return (
-    <View class="w-full my-1 bg-card overflow-hidden" testID="code-fence">
+    <View class="w-full my-1 bg-card border border-border/70 rounded-(--radius-card) overflow-hidden" testID="code-fence">
       <View class="flex-row items-center h-8 pl-4 pr-2 gap-2">
         <Text class={`flex-1 min-w-0 ${META}`}>{p.block.language ?? ""}</Text>
         <Button onPress={() => copyText(code(), "Copied code")} accessibilityLabel="Copy code" testID="code-copy"
@@ -1315,7 +1344,7 @@ export function CodeFence(p: { block: TextViewCodeBlock }) {
       </View>
       <Scroll horizontal>
         <View class="gap-0 px-4 pb-4">
-          {code().split("\n").map((line) => <Text style={{ userSelect: "text" }} class="font-(family-name:--font-code) text-[14px] leading-6 text-foreground">{line || " "}</Text>)}
+          {code().split("\n").map((line) => <Text style={{ userSelect: "text" }} class="font-mono text-[14px] leading-6 text-foreground">{line || " "}</Text>)}
         </View>
       </Scroll>
     </View>
@@ -1350,7 +1379,7 @@ export function MermaidFence(p: { block: TextViewCodeBlock; /** Scale the pictur
                 <View class="gap-0" testID="mermaid-text">
                   {rows.map((row) => (
                     <Text style={{ userSelect: "text", numberOfLines: 1 }}
-                      class="font-(family-name:--font-code) text-[14px] leading-6">
+                      class="font-mono text-[14px] leading-6">
                       {row.runs.map((run) => <Text class={toneClass(run.tone)}>{run.text}</Text>)}
                     </Text>
                   ))}
@@ -1419,7 +1448,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
   return (
     <If when={r().folded} else={
       <View>
-      <View class={`group/band w-full relative ${phone ? "bg-phone-user rounded-[18px] px-4 py-2.5" : `bg-band py-3 ${USER_BAND_INSET}`}`} testID="msg-user"
+      <View class={`group/band w-full relative ${phone ? "bg-phone-user rounded-(--radius-card) px-3.5 py-2.5" : `bg-band border border-border/60 rounded-(--radius-card) py-2.5 ${USER_BAND_INSET}`}`} testID="msg-user"
         onFocus={() => focusedBand.set(r().key)} onBlur={() => { if (focusedBand() === r().key) focusedBand.set(null); }}
         onLongPress={phone ? () => revealedBand.update((key) => key === r().key ? null : r().key) : undefined}
         accessible={phone ? revealedBand() !== r().key : undefined}
@@ -1457,14 +1486,14 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
         </If>
         <View class="flex-row items-start gap-3">
           <View class="flex-1 min-w-0">
-            <Text testID={`user-text-${r().n}`} style={{ userSelect: phone ? "none" : "text", ...(big() && !full() ? { numberOfLines: 6 } : {}), ...(phone ? { fontFamily: "Google Sans", fontSize: 16, lineHeight: 22, fontWeight: 500 } : UI_FONT) }} class={phone ? "text-[16px] leading-[22px] font-medium text-foreground" : "text-[14px] leading-6 text-foreground"}>{body()}</Text>
+            <Text testID={`user-text-${r().n}`} style={{ userSelect: phone ? "none" : "text", ...(big() && !full() ? { numberOfLines: 6 } : {}), ...(phone ? { fontSize: 15, lineHeight: 22, fontWeight: 500 } : {}) }} class={phone ? `${T.prose} font-medium` : "text-[14px] leading-[22px] text-foreground"}>{body()}</Text>
             {/* A phone hides the stamp and actions behind a long press; a tablet keeps them visible. */}
             <If when={phone}>
               <If when={revealedBand() === r().key}>
                 <View class="flex-row items-center justify-end gap-1 pt-1" testID={`user-details-${r().n}`}>
                   <IconButton icon="copy" label="Copy message" onPress={copy} testID={`copy-user-${r().n}`} />
                   <IconButton icon="chevron-down" label="Fold message" onPress={fold} testID={`fold-user-${r().n}`} />
-                  <Text style={UI_FONT} class="font-(family-name:--font-ui) text-[12px] leading-4 text-muted-foreground tabular-nums pt-[3px]">{meta()}</Text>
+                  <Text class="font-sans text-[12px] leading-4 text-muted-foreground tabular-nums pt-[3px]">{meta()}</Text>
                 </View>
               </If>
             </If>
@@ -1472,7 +1501,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
               <View class="flex-row items-center justify-end gap-1 pt-1">
                 <IconButton icon="copy" label="Copy message" onPress={copy} testID={`copy-user-${r().n}`} />
                 <IconButton icon="chevron-down" label="Fold message" onPress={fold} testID={`fold-user-${r().n}`} />
-                <Text style={UI_FONT} class={`${META} pt-[3px]`}>{meta()}</Text>
+                <Text class={`${META} pt-[3px]`}>{meta()}</Text>
               </View>
             </If>
           </View>
@@ -1536,7 +1565,7 @@ function StickyBar(p: { rows: () => Row[]; firstVisible: () => { sid: string; ke
           <View class="absolute left-0 right-0 top-0 items-start" style={{ pointerEvents: "box-none" }} testID="sticky-user">
             <TimelineColumn>
               <Button onPress={() => p.scrollTo(band.key)} accessibilityLabel={`Scroll to message ${band.n}: ${firstLine(band.text)}`} testID="sticky-user-button"
-                class={`relative w-full flex-row items-center gap-3 bg-band ${hit("min-h-7")} hover:bg-accent ${USER_BAND_INSET} ${FOCUS}`}>
+                class={`relative w-full flex-row items-center gap-3 bg-band border-x border-b border-border/70 rounded-b-(--radius-card) ${hit("min-h-7")} hover:bg-accent ${USER_BAND_INSET} ${FOCUS}`}>
                 <View class="absolute left-0 top-0 bottom-0 w-0.5 bg-border-strong" />
                 <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${TS.base} text-foreground-secondary`}>{firstLine(band.text)}</Text>
                 <Text class={`${META} shrink-0`}>{`↑ #${band.n}`}</Text>
@@ -1599,8 +1628,8 @@ function ActivityRow(p: { r: () => Extract<Row, { kind: "activity" }> }) {
         <If when={r().denied > 0}><Text class={`${META} shrink-0`}>{` · ${r().denied} denied`}</Text></If>
       </Button>
       <If when={r().open}>
-        <View>
-          <If when={r().hidden > 0}><Button onPress={() => timelineOpen.update((o) => ({ ...o, [r().key]: true }))} accessibilityLabel={`Show ${r().hidden} earlier activities`} class={`self-start pl-3 ${FOCUS}`}><Text class={META}>{`… ${r().hidden} earlier`}</Text></Button></If>
+        <View class="ml-[3.5px] pl-3.5 mt-0.5 border-l border-border/50">
+          <If when={r().hidden > 0}><Button onPress={() => timelineOpen.update((o) => ({ ...o, [r().key]: true }))} accessibilityLabel={`Show ${r().hidden} earlier activities`} class={`self-start pl-1 ${FOCUS}`}><Text class={META}>{`… ${r().hidden} earlier`}</Text></Button></If>
           <Each of={r().items} key={(item) => item.key}>
             {(item) => <ActivityItem item={item} />}
           </Each>
@@ -1684,7 +1713,7 @@ function ReasoningRow(p: { x: () => Extract<Row, { kind: "reasoning" }>; nested?
 
 /** One line of a member's detail output (the hidden-lines marker is shown as the foot instead). */
 function ToolDetail(p: { line: () => ToolDetailLine }) {
-  return <Text style={{ userSelect: "text" }} class={`font-(family-name:--font-code) text-[14px] leading-6 ${ToolTone(p.line().tone)}`}>{p.line().text}</Text>;
+  return <Text style={{ userSelect: "text" }} class={`font-mono text-[12px] leading-[18px] ${ToolTone(p.line().tone)}`}>{p.line().text}</Text>;
 }
 
 function ToolRow(p: { r: () => Extract<Row, { kind: "tool" }>; nested?: boolean }) {
@@ -1704,7 +1733,7 @@ function ToolRow(p: { r: () => Extract<Row, { kind: "tool" }>; nested?: boolean 
   const MarkRow = (q: { line: () => ToolDetailLine }) => (
     <Button onPress={showAll} class={`self-start rounded-(--radius) ${hit("min-h-6")} hover:bg-accent ${FOCUS}`}
       testID={q.line().tone === "show-all" ? `tool-show-all-${r().id}` : `tool-show-less-${r().id}`}>
-      <Text class={`font-(family-name:--font-code) text-[14px] leading-6 ${q.line().text.includes(HIDDEN_MARK) ? "text-primary" : "text-muted-foreground"}`}>{q.line().text}</Text>
+      <Text class={`font-mono text-[12px] leading-[18px] ${q.line().text.includes(HIDDEN_MARK) ? "text-primary" : "text-muted-foreground"}`}>{q.line().text}</Text>
     </Button>
   );
   return (
@@ -1736,14 +1765,14 @@ function ToolRow(p: { r: () => Extract<Row, { kind: "tool" }>; nested?: boolean 
         <View class="flex-1" />
         <If when={open()}>
           <Button onPress={() => { markFocused(); toggleRaw(); }} class={`rounded-(--radius) px-1 ${hit("min-h-6")} hover:bg-accent ${FOCUS}`} testID={`tool-raw-${r().id}`}>
-            <Text class={`text-[14px] leading-6 font-(family-name:--font-code) tabular-nums ${isRaw() ? "text-primary font-medium" : "text-muted-foreground"}`}>raw</Text>
+            <Text class={`text-[12px] leading-[18px] font-mono tabular-nums ${isRaw() ? "text-primary font-medium" : "text-muted-foreground"}`}>raw</Text>
           </Button>
         </If>
-        <If when={r().exit !== undefined}><Text class="text-[14px] leading-6 font-(family-name:--font-code) tabular-nums text-muted-foreground shrink-0">{`exit ${r().exit}`}</Text></If>
+        <If when={r().exit !== undefined}><Text class="text-[12px] leading-[18px] font-mono tabular-nums text-muted-foreground shrink-0">{`exit ${r().exit}`}</Text></If>
         <If when={r().exit !== undefined && (r().state !== "done" || !!r().duration)}><Text class={META}>·</Text></If>
-        <If when={r().state === "waiting"}><Text class="text-[14px] leading-6 font-(family-name:--font-code) tabular-nums text-primary shrink-0">waiting</Text></If>
-        <If when={r().state === "denied"}><Text class="text-[14px] leading-6 font-(family-name:--font-code) tabular-nums text-error shrink-0">denied</Text></If>
-        <If when={r().state === "error"}><Text class="text-[14px] leading-6 font-(family-name:--font-code) tabular-nums text-muted-foreground shrink-0">failed</Text></If>
+        <If when={r().state === "waiting"}><Text class="text-[12px] leading-[18px] font-mono tabular-nums text-primary shrink-0">waiting</Text></If>
+        <If when={r().state === "denied"}><Text class="text-[12px] leading-[18px] font-mono tabular-nums text-error shrink-0">denied</Text></If>
+        <If when={r().state === "error"}><Text class="text-[12px] leading-[18px] font-mono tabular-nums text-muted-foreground shrink-0">failed</Text></If>
         <If when={(r().state === "done" || r().state === "running") && !!r().duration}><Text class={`${META} shrink-0`}>{r().duration!}</Text></If>
         </View>
       </View>
@@ -1773,7 +1802,7 @@ function ToolRow(p: { r: () => Extract<Row, { kind: "tool" }>; nested?: boolean 
           <If when={!!r().forkId}>
             <Button onPress={() => r().forkId && void selectSession(r().forkId!)} testID={`tool-open-fork-${r().id}`} accessibilityLabel="open fork"
               class={`self-start rounded-(--radius) ${hit("min-h-6")} hover:bg-accent ${FOCUS}`}>
-              <Text class="font-(family-name:--font-code) text-[14px] leading-6 text-primary">open fork ↗</Text>
+              <Text class="font-mono text-[12px] leading-[18px] text-primary">open fork ↗</Text>
             </Button>
           </If>
         </View>
@@ -2048,7 +2077,7 @@ export function Timeline() {
     <View class="relative flex-1 min-h-0" testID="timeline">
       <If when={rows().length > 0} else={<EmptyTimeline />}>
         <List
-          ref={(n: any) => (ref = n)} each={listRows()} keyExtractor={(x) => x.key} estimatedItemSize={72} class="flex-1" contentStyle={{ paddingTop: 12, paddingBottom: 12 + slack() }} scrollbar={false}
+          ref={(n: any) => (ref = n)} each={listRows()} keyExtractor={(x) => x.key} estimatedItemSize={72} class="flex-1" contentStyle={{ paddingTop: LIST_PAD, paddingBottom: 12 + slack() }} scrollbar={false}
           onViewableItemsChange={({ viewableItems }) => {
             const first = viewableItems.reduce<typeof viewableItems[number] | null>((best, item) => !best || item.index < best.index ? item : best, null);
             const sid = viewId();
@@ -2167,9 +2196,9 @@ export function PeerTimeline(p: { sid: string; onFocus: () => void }) {
 function EmptyTimeline() {
   return (
     <View class="flex-1 items-center justify-center gap-1 p-6">
-      <If when={viewed() && model.selected?.loaded} else={<Text class={phone ? "font-(family-name:--font-ui) text-[16px] leading-[22px] text-foreground-secondary" : T.sec}>{viewed() ? "Loading session…" : "Select a session"}</Text>}>
-        <Text class={phone ? "font-(family-name:--font-ui) text-[16px] leading-[22px] font-medium text-foreground" : `${TS.body} font-medium text-foreground`}>No messages yet</Text>
-        <Text class={phone ? "font-(family-name:--font-ui) text-[16px] leading-[22px] text-foreground-secondary" : T.sec}>Send a message below to start this session.</Text>
+      <If when={viewed() && model.selected?.loaded} else={<Text class={T.sec}>{viewed() ? "Loading session…" : "Select a session"}</Text>}>
+        <Text class={`${TS.prose} font-medium text-foreground`}>No messages yet</Text>
+        <Text class={T.sec}>Send a message below to start this session.</Text>
       </If>
     </View>
   );

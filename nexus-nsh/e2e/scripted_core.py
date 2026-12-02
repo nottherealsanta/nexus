@@ -187,6 +187,22 @@ class Scripted:
                 yield PartDone(Text("The page loaded; the screenshot is above."))
                 yield Done("end_turn")
             return
+        if "lineedit" in prompt:  # read config.py, then edit it by line range under the version `read` printed
+            step = assistant_steps(req)
+            if step == 0:
+                yield PartDone(ToolCall("le_read", "read", json.dumps({"path": "config.py"})))
+                yield Done("tool_calls")
+            elif step == 1:
+                shown = "".join(getattr(part, "output", "") or "" for part in last.parts)
+                version = shown.split("[version ", 1)[1].split("]", 1)[0] if "[version " in shown else "000000"
+                lines = [{"start": 2, "end": 3, "text": "DEBUG = False\nTIMEOUT = 30\nRETRIES = 3\n"}, {"start": 1, "end": 0, "text": "# settings\n"}]
+                yield PartDone(ToolCall("le_edit", "edit", json.dumps({"path": "config.py", "version": version, "lines": lines})))
+                yield Done("tool_calls")
+            else:
+                yield TextDelta("Updated config.py.")
+                yield PartDone(Text("Updated config.py."))
+                yield Done("end_turn")
+            return
         if last.role == "tool":  # after an ordinary tool result: finish
             yield TextDelta("Done. The command finished; output is above.")
             yield PartDone(Text("Done. The command finished; output is above."))

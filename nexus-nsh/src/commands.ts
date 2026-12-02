@@ -201,7 +201,7 @@ export async function loadUsageSnapshot() {
   try {
     const u = await request<{ providers: UsageProvider[]; fetched?: number | null }>("GET", "/api/usage");
     if (!usageSnapshot()) usageSnapshot.set({ providers: u.providers ?? [], fetched: u.fetched });
-  } catch { /* the preview shows its empty state */ }
+  } catch { snapshotRequested = false; /* the preview shows its empty state; the next hover retries */ }
 }
 
 const on = (id: string, run: Handler["run"], mutates = false) => handlers.set(id, { run, mutates });
@@ -928,7 +928,7 @@ function dictateFromComposer(plain = false) {
   const target = draftKey();
   startDictation((transcript) => {
     draft.update((all) => ({ ...all, [target]: (plain ? appendPlain : appendTranscript)(all[target] ?? "", transcript) }));
-  });
+  }, target);
 }
 // The manifest currently has only the deferred `composer.dictate` command. Keep the
 // requested runtime handler registered by its final ID so the mic button can invoke it

@@ -4,10 +4,10 @@ import type { MicrophoneModule } from "nexus/native";
 import { openRecorder } from "./audio-capture";
 import type { CaptureRecorder } from "./audio-capture";
 import { hasMicrophoneCapture, rmsLevel } from "./audio-capture-logic";
-import { MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, PREVIEW_WINDOW_SECONDS, previewDue, recordingToWav, transitionDictation } from "./dictation-logic";
+import { MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, PREVIEW_WINDOW_SECONDS, pcmSamples, previewDue, recordingToWav, transitionDictation } from "./dictation-logic";
 import type { DictationEvent, DictationPhase } from "./dictation-logic";
 import { confirmDialog, toast } from "./store";
-import { dictationLevel, dictationPhase, dictationPreview, voiceDownloadProgress } from "./voice-state";
+import { dictationLevel, dictationPhase, dictationPreview, dictationTarget, voiceDownloadProgress } from "./voice-state";
 
 // A static `nexus/native` import makes every test that imports the commands
 // (even for a pure helper) load the native module outside the app bundle. Look
@@ -28,6 +28,8 @@ type VoiceStatus = { stt: VoiceModel; tts?: unknown };
 
 type NavigatorLike = { mediaDevices?: { getUserMedia?: unknown } };
 type NativeCapture = { started: number; timer: ReturnType<typeof setInterval> };
+type StreamingMicrophone = MicrophoneModule & { readPcm?: () => Uint8Array };
+
 type Capture = {
   generation: number;
   sampleRate: number;
@@ -49,6 +51,7 @@ let capture: Capture | null = null;
 let previewInFlight: Promise<void> | null = null;
 function move(event: DictationEvent) {
   dictationPhase.set(transitionDictation(dictationPhase(), event));
+  if (dictationPhase() === "idle") dictationTarget.set(null);
 }
 
 export function isDictationRecording(): boolean {
@@ -213,7 +216,7 @@ function beginCapture(insert: (text: string) => void, expectedGeneration: number
         if (loadingCue) clearInterval(loadingCue);
       }
       if (generation !== expectedGeneration || dictationPhase() !== "requesting") return;
-      const mic = microphone();
+      const mic = microphone() as StreamingMicrophone | null;
       if (!hasMicrophoneCapture(environment().navigator) && mic?.available()) {
         await mic.start();
         if (generation !== expectedGeneration || dictationPhase() !== "requesting") {
@@ -223,7 +226,10 @@ function beginCapture(insert: (text: string) => void, expectedGeneration: number
         const started = Date.now();
         const timer = setInterval(() => {
           if ((Date.now() - started) / 1000 >= MAX_RECORDING_SECONDS) void stopDictation();
-          else dictationLevel.set(mic.level());
+          else if (mic.readPcm) {
+            try { if (capture) addSamples(capture, pcmSamples(mic.readPcm())); }
+            catch (error) { cancelDictation(); toast("error", error instanceof Error ? error.message : String(error)); }
+          } else dictationLevel.set(mic.level());
         }, 100);
         move("ready");
         capture = {
@@ -346,8 +352,9 @@ async function waitForDownload(insert: (text: string) => void, expectedGeneratio
 }
 
 /** Check STT availability, request download consent if needed, then begin microphone capture. */
-export function startDictation(insert: (text: string) => void) {
+export function startDictation(insert: (text: string) => void, target: string | null = null) {
   if (dictationPhase() !== "idle") return;
+  dictationTarget.set(target);
   const expectedGeneration = ++generation;
   move("start");
   dictationPreview.set("");
@@ -407,13 +414,19 @@ export async function stopDictation() {
     clearInterval(current.native.timer);
     duration = Math.min(MAX_RECORDING_SECONDS, (Date.now() - current.native.started) / 1000);
     try {
-      const mic = microphone();
+      const mic = microphone() as StreamingMicrophone | null;
       if (!mic) throw new Error("Microphone capture is not available in this client");
-      wav = await mic.stop();
+      const bytes = await mic.stop();
+      if (mic.readPcm) {
+        addSamples(current, pcmSamples(bytes));
+        duration = current.sampleCount / current.sampleRate;
+        if (duration >= MIN_RECORDING_SECONDS) wav = recordingToWav(allSamples(current.chunks, current.sampleCount), current.sampleRate);
+      } else wav = bytes;
     } catch (error) {
       if (current.generation === generation) {
         move("fail");
         capture = null;
+        dictationPreview.set("");
         dictationLevel.set(0);
         toast("error", error instanceof Error ? error.message : String(error));
       }
@@ -455,8 +468,10 @@ export async function stopDictation() {
   } finally {
     if (current.generation === generation && dictationPhase() === "stopping") move("finish");
     if (capture === current) capture = null;
-    dictationPreview.set("");
-    dictationLevel.set(0);
+    if (current.generation === generation) {
+      dictationPreview.set("");
+      dictationLevel.set(0);
+    }
   }
 }
 

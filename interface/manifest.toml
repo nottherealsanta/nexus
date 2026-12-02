@@ -1826,7 +1826,7 @@ note = "Worktree session: show the full copyable worktree path, branch and main-
 
 [[command]]
 id = "session.resources"
-title = "Kernels and shells"
+title = "Kernels, shells and browser tabs"
 category = "session"
 slash = "resources"
 when = ["has_session"]

@@ -587,7 +587,8 @@ class Agent:
             output = await tool.run(args, ctx or ToolContext(
                 self.workspace, call.id, file_lock=self.file_lock, cwd_changed=self.cwd_changed,
                 save_media=self.save_media, execute=self.run_nested_tool))
-            return ToolResult(call.id, str(output), media=getattr(output, "media", ()))
+            return ToolResult(call.id, str(output), media=getattr(output, "media", ()),
+                              diff=getattr(output, "diff", None))
         except ToolError as exc:
             return ToolResult(call.id, str(exc), is_error=True)
         except (OSError, ValueError, TypeError, KeyError, UnicodeError) as exc:

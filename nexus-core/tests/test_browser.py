@@ -302,7 +302,8 @@ async def test_a_session_owns_only_the_tabs_it_opened_and_they_close_when_it_is_
     assert len(rt.browser.owned[a]) == 2 and len(rt.browser.owned[b]) == 1
     assert (await client.delete(f"/api/session/{a}")).status_code in (200, 204)
     out = await _go(env, b, "print(TABS)")
-    assert "user-tab" in out and "tabB1" in out and "tabA1" not in out and "tabA2" not in out
+    assert "user-tab" in out and next(iter(rt.browser.owned[b])) in out and not rt.browser.owned.get(a)
+    assert out.count("tab-") == 1
     await rt.shutdown()
 
 
@@ -318,7 +319,7 @@ async def test_idle_session_tabs_close_after_ten_minutes_and_the_process_quits_t
     now[0] += 301  # a idle 601 s, b 301 s
     await service.reap()
     assert not service.owned.get(a) and service.owned[b]
-    assert "tabA1" not in await _go(env, b, "print(TABS)") and SHARED_IN(service)
+    assert "tab-1" not in await _go(env, b, "print(TABS)") and SHARED_IN(service)
     now[0] += 601
     await service.reap()
     assert not SHARED_IN(service) and not service.owned  # no browser use anywhere: the process quit
@@ -356,7 +357,7 @@ async def test_closing_the_service_closes_the_agents_tabs_but_not_the_users(env)
     conn.call = spy
     await rt.browser.stop()
     closes = [c for c in seen if "closeTarget" in c]
-    assert len(closes) == 1 and "tab-1-x" in closes[0] and "user-tab" not in closes[0]
+    assert len(closes) == 1 and "tab-1" in closes[0] and "user-tab" not in closes[0]
 
 
 def test_launcher_defaults_headless_and_blocks_the_playwright_download():
@@ -382,3 +383,126 @@ def test_upstream_install_suggestions_are_scrubbed_from_what_the_model_reads():
                 "machine (or run `sudo apt-get install -y libatomic1 && browser-use install`).")
     cleaned = browser_control.scrub(upstream)
     assert "browser-use install" not in cleaned and "Playwright" not in cleaned and "Chrome or Chromium" in cleaned
+
+
+async def _tabs(client):
+    return (await client.get("/api/browser/tabs")).json()["tabs"]
+
+
+async def test_tab_list_never_starts_the_browser_and_lists_owned_tabs_with_title_url_and_mode(env):
+    rt, client, _, _, _ = env
+    assert (await client.get("/api/browser/tabs")).json() == {"tabs": []}
+    assert not rt.browser.connections  # listing is not a reason to launch
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    tabs = await _tabs(client)
+    assert len(tabs) == 1 and tabs[0]["session"] == sid and tabs[0]["mode"] == "own"
+    assert tabs[0]["url"] == "https://a.example/" and tabs[0]["title"] == "Title of https://a.example/"
+    assert "user-tab" not in json.dumps(tabs)  # only tabs a session owns
+    await _go(env, sid, "navigate(TABS[-1], 'https://b.example/')")
+    assert (await _tabs(client))[0]["url"] == "https://b.example/"
+    await rt.shutdown()
+    assert (await client.get("/api/browser/tabs")).json() == {"tabs": []}
+
+
+async def test_tab_events_fire_on_open_navigate_close_and_quit(env):
+    rt, client, _, _, _ = env
+    events = []
+    rt.browser.publish = lambda kind, data, sid: events.append((kind, data, sid))
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    assert ("browser.tabs", {"session": sid}, sid) in events
+    events.clear()
+    await _go(env, sid, "print('nothing changes')")
+    assert not [e for e in events if e[0] == "browser.tabs"]
+    await _go(env, sid, "navigate(TABS[-1], 'https://b.example/')")
+    assert [e for e in events if e[0] == "browser.tabs"]
+    events.clear()
+    tab = (await _tabs(client))[0]["id"]
+    assert (await client.delete(f"/api/browser/tabs/{tab}")).status_code == 204
+    assert [e for e in events if e[0] == "browser.tabs"]
+    await _go(env, sid, "new_tab('https://c.example/')")
+    events.clear()
+    await rt.browser.stop()
+    assert ("browser.tabs", {"session": sid}, sid) in events
+    await rt.shutdown()
+
+
+async def test_closing_a_tab_drops_it_and_unowned_tabs_are_404(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    tab = (await _tabs(client))[0]["id"]
+    assert (await client.delete("/api/browser/tabs/user-tab")).status_code == 404  # the user's tab
+    assert (await client.delete(f"/api/browser/tabs/{tab}")).status_code == 204
+    assert (await client.delete(f"/api/browser/tabs/{tab}")).status_code == 404
+    assert await _tabs(client) == []
+    assert tab not in await _go(env, sid, "print(TABS)")
+    assert "user-tab" in await _go(env, sid, "print(TABS)")
+    await rt.shutdown()
+
+
+async def test_front_needs_a_visible_browser(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    tab = (await _tabs(client))[0]["id"]
+    hidden = await client.post(f"/api/browser/tabs/{tab}/front")
+    assert hidden.status_code == 409 and hidden.json() == {"error": "the browser is hidden; turn on Show browser window"}
+    assert (await client.post("/api/browser/tabs/user-tab/front")).status_code == 404
+    await _set(client, show_window=True)
+    await _go(env, sid, "new_tab('https://b.example/')")  # restarts headed
+    tab = (await _tabs(client))[0]["id"]
+    assert (await client.post(f"/api/browser/tabs/{tab}/front")).status_code == 204
+    assert tab in await _go(env, sid, "print(ACTIVATED)")
+    await rt.shutdown()
+
+
+async def test_front_works_for_the_users_chrome(env):
+    rt, client, _, _, _ = env
+    await _set(client, use_my_chrome=True)
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    rt.browser.kind = "chrome"
+    tab = (await _tabs(client))[0]["id"]
+    assert (await _tabs(client))[0]["mode"] == "chrome"
+    assert (await client.post(f"/api/browser/tabs/{tab}/front")).status_code == 204
+    await rt.shutdown()
+
+
+async def test_screenshot_captures_that_tab_without_activating_anything_or_counting_as_activity(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    tab = (await _tabs(client))[0]["id"]
+    seen = dict(rt.browser.last_used), rt.browser.last_any
+    rt.browser.clock = lambda: 10**9  # any activity bookkeeping would show
+    shot = await client.get(f"/api/browser/tabs/{tab}/screenshot")
+    assert shot.status_code == 200 and shot.headers["content-type"] in ("image/png", "image/jpeg")
+    assert shot.content.startswith(b"\x89PNG") and tab.encode() in shot.content  # that target's own session
+    assert (dict(rt.browser.last_used), rt.browser.last_any) == seen
+    rt.browser.clock = __import__("time").monotonic
+    out = await _go(env, sid, "print(ACTIVATED, ATTACHED)")
+    assert "ACTIVATED" not in out and "[] [" in out and tab in out
+    assert (await client.get("/api/browser/tabs/user-tab/screenshot")).status_code == 404
+    await rt.shutdown()
+
+
+async def test_a_slow_screenshot_is_a_503_not_a_wait(env, monkeypatch):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    tab = (await _tabs(client))[0]["id"]
+    monkeypatch.setattr(browser_control, "SHOT_TIMEOUT", 0.3)
+    await _go(env, sid, "slow(1.0)")
+    shot = await client.get(f"/api/browser/tabs/{tab}/screenshot")
+    assert shot.status_code == 503 and "error" in shot.json()
+    await rt.shutdown()
+
+
+async def test_the_agents_namespace_and_results_are_unchanged_by_nexus_snippets(env):
+    rt, _, _, _, _ = env
+    sid = await _session(env)
+    out = await _go(env, sid, "new_tab('https://a.example/')\nprint(sorted(k for k in globals() if k.startswith('_nexus')))")
+    assert "[]" in out
+    await rt.shutdown()

@@ -124,11 +124,11 @@ function GroupTab(p: { group: string; tab: Tab; width: number }) {
           </If>
         </If>
         <Text accessible={false} onLayout={(b: any) => measured.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}
-          style={{ numberOfLines: 1, opacity: 0 }} class={`absolute ${TS.secondary} ${active() ? "font-medium" : ""}`}>{title()}</Text>
+          style={{ numberOfLines: 1, opacity: 0 }} class={`absolute ${TS.base} ${active() ? "font-medium" : ""}`}>{title()}</Text>
         <View testID={`tab-title-clip-${id}`} class="shrink-0 overflow-hidden" style={{ width: titleRoom() * textCellPoints() }}>
           <Text testID={`tab-title-${id}`} accessibilityLabel={title()}
             style={{ numberOfLines: 1, width: overflow() > 0 ? measured() : undefined, transform: shift() ? `translateX(${-shift()}px)` : undefined }}
-            class={`${TS.secondary} ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{title()}</Text>
+            class={`${TS.base} ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{title()}</Text>
         </View>
       </View>
       <Button onPress={() => closeTabAt(p.group, k)} accessibilityLabel={`Close ${title()} tab`} testID={`tab-close-${id}`}
@@ -219,7 +219,7 @@ function GroupStrip(p: { id: string; width: () => number }) {
             </Each>
             <If when={(newTabShown() || newDraftHasText()) && p.id === focusedGroupId()}>
               <Button selected={newTabShown()} onPress={() => run("session.new")} accessibilityLabel="New session" testID="new-session-tab" style={{ width: tabW() }} class={`${tabBox()} ${newTabShown() ? "bg-background" : "hover:bg-accent"} px-2.5 ${FOCUS}`}>
-                <Text style={{ numberOfLines: 1 }} class={`min-w-0 flex-1 ${TS.secondary} font-medium ${newTabShown() ? "text-foreground" : "text-muted-foreground"}`}>New session</Text>
+                <Text style={{ numberOfLines: 1 }} class={`min-w-0 flex-1 ${TS.base} font-medium ${newTabShown() ? "text-foreground" : "text-muted-foreground"}`}>New session</Text>
               </Button>
             </If>
             <If when={p.id === focusedGroupId()}>

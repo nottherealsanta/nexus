@@ -14,19 +14,49 @@ HEADLESS = os.environ.get("NEXUS_BROWSER_HEADLESS")
 TABS = ["user-tab"]  # a tab that was open before any session
 
 
-def cdp(method, **params):
+INFO = {"user-tab": ("User tab", "https://user.example/")}
+ACTIVATED: list[str] = []  # Target.activateTarget calls: a preview must never add to this
+ATTACHED: list[str] = []
+
+
+def cdp(method, session_id=None, _response_timeout=None, **params):
     if method == "Target.getTargets":
-        return {"targetInfos": [{"targetId": t, "type": "page"} for t in TABS] + [{"targetId": "sw", "type": "service_worker"}]}
+        return {"targetInfos": [{"targetId": t, "type": "page", "title": INFO.get(t, ("", ""))[0],
+                                 "url": INFO.get(t, ("", ""))[1]} for t in TABS]
+                + [{"targetId": "sw", "type": "service_worker"}]}
     if method == "Target.closeTarget":
         TABS.remove(params["targetId"])
         return {"success": True}
+    if method == "Target.activateTarget":
+        ACTIVATED.append(params["targetId"])
+        return {}
+    if method == "Target.attachToTarget":
+        ATTACHED.append(params["targetId"])
+        return {"sessionId": "sess-" + params["targetId"]}
+    if method == "Target.detachFromTarget":
+        return {}
+    if method == "Page.captureScreenshot":
+        if SLOW:
+            import time
+            time.sleep(SLOW)
+        return {"data": base64.b64encode(b"\x89PNG\r\n\x1a\n" + session_id.encode()).decode()}
+
+
+SLOW = 0.0
 
 
 def new_tab(url):
-    TABS.append(f"tab-{len(TABS)}-{url}")
+    tab = f"tab-{len(TABS)}"
+    TABS.append(tab)
+    INFO[tab] = (f"Title of {url}", url)
 
 
-namespace: dict = {"FLAG": sys.argv[-1], "HEADLESS": HEADLESS, "new_tab": new_tab, "cdp": cdp, "TABS": TABS,
+def navigate(tab, url):
+    INFO[tab] = (f"Title of {url}", url)
+
+
+namespace: dict = {"FLAG": sys.argv[-1], "HEADLESS": HEADLESS, "new_tab": new_tab, "cdp": cdp, "TABS": TABS, "ACTIVATED": ACTIVATED, "ATTACHED": ATTACHED, "navigate": navigate,
+                   "slow": lambda t: globals().__setitem__("SLOW", t),
                    "page_info": lambda: {"url": "https://example.com/", "title": "Example Domain"}}
 
 

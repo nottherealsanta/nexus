@@ -219,7 +219,7 @@ const HEAD = TS.base;
 
 /** A switch cell, as the TUI draws it: the marker switches and the name opens its information. */
 function Cell(p: { name: string; on: boolean; locked?: boolean; status?: string; error?: string | null; label: string; testID: string; onToggle?: () => void; onInfo: () => void }) {
-  const marker = () => <Text class={`text-[10px] leading-5 ${p.on ? "text-muted-foreground" : "text-muted-foreground opacity-60"}`}>{p.on ? "●" : "○"}</Text>;
+  const marker = () => <Text class={`${TS.meta} ${p.on ? "text-muted-foreground" : "text-muted-foreground opacity-60"}`}>{p.on ? "●" : "○"}</Text>;
   return (
     <View class="w-full min-w-0">
       <View class="flex-row items-center min-w-0 h-6">
@@ -413,7 +413,7 @@ export function ContextSections(p: { sections: CtxSection[]; total: number; esti
   });
     return (
     // A draft is a card; from the first send the header is fixed and loses its background (plan 48).
-    <View class={`w-full ${p.fixed ? "" : "bg-card"} px-4 py-3 gap-4`} testID={p.fixed ? "context-sections-fixed" : "context-sections"}
+    <View class={`w-full ${p.fixed ? "pt-1 pb-2 gap-1.5 border-b border-border/50" : "bg-card py-3 gap-4"} px-4`} testID={p.fixed ? "context-sections-fixed" : "context-sections"}
       onLayout={(b: any) => cardWidth.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
       <If when={!!p.reconstructed}><Text class={`${TS.base} text-warning`}>reconstructed</Text></If>
       <Each of={p.sections} key={(s) => `${s.key}|${s.meta}|${s.count ?? ""}|${s.tokens ?? ""}|${JSON.stringify(s.body)}`}>{(s) => {
@@ -429,7 +429,7 @@ export function ContextSections(p: { sections: CtxSection[]; total: number; esti
         <View class="pl-1" testID="context-worktree">
           <View class="flex-row items-center min-w-0 h-6 gap-1">
             <Button role="switch" selected={!!p.worktree?.on} onPress={() => p.worktree?.onToggle()} accessibilityLabel={`Worktree ${p.worktree?.on ? "on" : "off"}`} testID="context-worktree-toggle" class={`shrink-0 flex-row items-center gap-1 rounded-(--radius) pr-1 h-6 hover:bg-accent ${FOCUS}`}>
-              <View class="w-5 items-center"><Text class={`text-[10px] leading-5 ${p.worktree?.on ? "text-muted-foreground" : "text-muted-foreground opacity-60"}`}>{p.worktree?.on ? "●" : "○"}</Text></View>
+              <View class="w-5 items-center"><Text class={`${TS.meta} ${p.worktree?.on ? "text-muted-foreground" : "text-muted-foreground opacity-60"}`}>{p.worktree?.on ? "●" : "○"}</Text></View>
               <Text class={`${TS.base} ${p.worktree?.on ? "text-foreground-secondary" : "text-muted-foreground"}`}>Worktree</Text>
             </Button>
             <If when={!!p.worktree?.on && p.worktree?.tokens !== undefined}><Text class={`${TS.base} text-foreground-secondary tabular-nums`} testID="context-worktree-tokens">{`${p.estimated ? "~" : ""}${contextTokens(p.worktree?.tokens ?? 0)}`}</Text></If>
@@ -534,10 +534,10 @@ export function NewSessionView() {
                 worktreeStatus={pendingFirstPrompt() && sessionDraft().worktree && worktreeOffer() ? { text: "⌥ new worktree requested", warning: false } : undefined} />
               <If when={pendingFirstPrompt()}>
                 {() => <View class="w-full pt-4 pb-2" testID="first-prompt-sending">
-                  <View class={`relative w-full bg-band py-3 ${phone ? "rounded-2xl px-4" : USER_BAND_INSET}`} testID="pending-user-band">
+                  <View class={`relative w-full bg-band py-3 ${phone ? "rounded-(--radius-card) px-4" : USER_BAND_INSET}`} testID="pending-user-band">
                     <If when={!phone}><View class="absolute left-0 top-0 bottom-0 w-0.5 bg-border-strong" /></If>
                     <If when={pendingFirstPrompt()!.images > 0}><Text class={`${T.sec} pb-2`}>{`[${pendingFirstPrompt()!.images} image${pendingFirstPrompt()!.images === 1 ? "" : "s"}]`}</Text></If>
-                    <Text style={{ userSelect: "text", fontFamily: "Google Sans" }} class="text-[14px] leading-6 text-foreground">{pendingFirstPrompt()!.text}</Text>
+                    <Text style={{ userSelect: "text" }} class={T.prose}>{pendingFirstPrompt()!.text}</Text>
                   </View>
                 </View>}
               </If>

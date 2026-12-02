@@ -1,10 +1,10 @@
 // The kernels and background shells of the viewed session tree.
-import { Scroll, Text, View, effect, keymap, signal } from "nsh";
+import { Image, Scroll, Text, View, effect, keymap, signal } from "nsh";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
-import { TS } from "./kit";
+import { T, TS } from "./kit";
 import { EntryList, type EntryItem, type EntrySection } from "./entry-list";
 import { loadResources, model, resourcesError, resourcesOpen, resourcesKind, toast, viewResources } from "../store";
-import { request } from "../core/transport";
+import { request, requestDataUrl } from "../core/transport";
 
 /** Stop (kill) a background shell; Core announces it to the session as a finished job. */
 export async function stopShell(id: string): Promise<void> {
@@ -17,6 +17,46 @@ export async function stopShell(id: string): Promise<void> {
   void loadResources();
 }
 import { fmtDuration } from "./timeline";
+
+/** Close an agent browser tab; Core announces the change with `browser.tabs`. */
+export async function closeBrowserTab(id: string): Promise<void> {
+  try {
+    await request("DELETE", `/api/browser/tabs/${encodeURIComponent(id)}`);
+    toast("success", "Browser tab closed");
+  } catch (e) {
+    toast("error", `Could not close the browser tab: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  void loadResources();
+}
+
+/** Bring a tab to the front. Core refuses (409) while its own browser is hidden, and says what to turn on. */
+export async function frontBrowserTab(id: string): Promise<void> {
+  try {
+    await request("POST", `/api/browser/tabs/${encodeURIComponent(id)}/front`);
+  } catch (e) {
+    toast("error", `Could not bring the tab to the front: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+/** The latest screenshot of an expanded tab as a data URL, or why it could not be taken. */
+export const tabPreviews = signal<Record<string, { url: string } | { error: string }>>({});
+export async function refreshTabPreview(id: string): Promise<void> {
+  try {
+    const url = await requestDataUrl(`/api/browser/tabs/${encodeURIComponent(id)}/screenshot?t=${Date.now()}`);
+    tabPreviews.update((all) => ({ ...all, [id]: { url } }));
+  } catch (e) {
+    tabPreviews.update((all) => ({ ...all, [id]: { error: e instanceof Error ? e.message : String(e) } }));
+  }
+}
+/** How often an expanded tab's preview refreshes while the modal is open. */
+export const PREVIEW_MS = 2000;
+
+const tabBrowserLabel = (tab: any) => tab.mode === "chrome" ? "your Chrome" : "Nexus browser";
+
+/** Everything known about a browser tab, shown when its entry opens. */
+export function tabDetails(tab: any): string {
+  return [`URL: ${tab.url ?? ""}`, `Session: ${sessionLabel(tab.session)}`, `Browser: ${tabBrowserLabel(tab)}`].join("\n");
+}
 
 const sessionLabel = (id?: string) => {
   if (!id) return "unknown session";
@@ -61,28 +101,55 @@ export function shellDetails(job: any): string {
 function ResourcesBody() {
   const r = () => viewResources();
   const kind = () => resourcesKind();
-  const title = () => kind() === "kernels" ? "Kernels" : kind() === "shells" ? "Shells" : "Kernels and shells";
+  const title = () => kind() === "kernels" ? "Kernels" : kind() === "shells" ? "Shells" : kind() === "browser" ? "Browser tabs" : "Kernels, shells and browser tabs";
   const close = () => resourcesOpen.set(false);
-  const kernels = () => kind() === "shells" ? [] : r().kernels;
-  const jobs = () => kind() === "kernels" ? [] : r().jobs;
+  const kernels = () => kind() === "all" || kind() === "kernels" ? r().kernels : [];
+  const jobs = () => kind() === "all" || kind() === "shells" ? r().jobs : [];
+  const tabs = () => kind() === "all" || kind() === "browser" ? r().tabs : [];
   const running = () => r().jobs.filter((job) => job.status === "running").length;
   // The shared entry list: kernels first, then shells; `s` stops the selected running shell.
   const selected = signal<string | null>(null);
+  const open = signal<string | null>(null);
+  const selectedTab = () => tabs().find((tab) => `tab:${tab.id}` === selected());
+  const openTabId = () => tabs().find((tab) => `tab:${tab.id}` === open())?.id as string | undefined;
+  // `x` closes and `f` fronts the selected browser tab.
+  effect(() => {
+    if (tabs().length === 0) return;
+    const offs = [
+      keymap.bind("x", () => { const tab = selectedTab(); if (tab) void closeBrowserTab(tab.id); }, { when: "notEditing" }),
+      keymap.bind("f", () => { const tab = selectedTab(); if (tab) void frontBrowserTab(tab.id); }, { when: "notEditing" }),
+    ];
+    return () => offs.forEach((off) => off());
+  });
+  // An expanded tab's screenshot refreshes about every 2 s, only while it is expanded and this modal is open.
+  let previewing: string | undefined;
+  let previewTimer: ReturnType<typeof setInterval> | undefined;
+  const stopPreview = () => { if (previewTimer !== undefined) clearInterval(previewTimer); previewTimer = undefined; previewing = undefined; };
+  effect(() => {
+    const id = openTabId();
+    if (id === previewing) return;
+    stopPreview();
+    if (!id) return;
+    previewing = id;
+    void refreshTabPreview(id);
+    previewTimer = setInterval(() => void refreshTabPreview(id), PREVIEW_MS);
+  });
+  effect(() => stopPreview);
   const stopSelected = () => { const job = jobs().find((job) => `job:${job.id}` === selected()); if (job?.status === "running") void stopShell(job.id); };
   effect(() => {
     if (jobs().length === 0) return;
     return keymap.bind("s", stopSelected, { when: "notEditing" });
   });
   const sections = (): EntrySection[] => [
-    ...(kind() === "shells" ? [] : [{
+    ...(kind() === "all" || kind() === "kernels" ? [{
       heading: `Kernels (${r().kernels.length})`, empty: "No live kernels.",
       items: kernels().map((k: any): EntryItem => ({
         key: `kernel:${k.id}`, name: String(k.id), testID: `resource-kernel-${k.id}`,
         meta: [{ text: k.busy ? "busy" : "idle", class: k.busy ? "text-warning" : undefined }, { text: plural(k.cell_count ?? 0, "cell", "cells") }],
         description: variables(k).join(" · "), full: kernelDetails(k),
       })),
-    }]),
-    ...(kind() === "kernels" ? [] : [{
+    }] : []),
+    ...(kind() === "all" || kind() === "shells" ? [{
       heading: `Background shells (${running()} live, ${r().jobs.length} kept)`, empty: "No background shells.",
       items: jobs().map((j: any): EntryItem => ({
         key: `job:${j.id}`, name: String(j.id), testID: `resource-job-${j.id}`, accessibilityLabel: `Shell ${j.id}, ${j.status}`,
@@ -94,11 +161,23 @@ function ResourcesBody() {
         description: `$ ${j.command ?? ""}`, full: shellDetails(j),
         action: j.status === "running" ? { label: "Stop", onPress: () => void stopShell(j.id), testID: `resource-job-stop-${j.id}`, accessibilityLabel: `Stop shell ${j.id}` } : undefined,
       })),
-    }]),
+    }] : []),
+    ...(kind() === "all" || kind() === "browser" ? [{
+      heading: `Browser tabs (${tabs().length})`, empty: "No browser tabs.",
+      items: tabs().map((t: any): EntryItem => ({
+        key: `tab:${t.id}`, name: String(t.title || t.url || t.id), testID: `resource-tab-${t.id}`, accessibilityLabel: `Browser tab ${t.title || t.url || t.id}`,
+        meta: [{ text: tabBrowserLabel(t) }],
+        description: String(t.url ?? ""), full: tabDetails(t),
+        extraAction: { label: "Front", onPress: () => void frontBrowserTab(t.id), testID: `resource-tab-front-${t.id}`, accessibilityLabel: `Bring tab ${t.title || t.url || t.id} to the front` },
+        action: { label: "Close", onPress: () => void closeBrowserTab(t.id), testID: `resource-tab-close-${t.id}`, accessibilityLabel: `Close tab ${t.title || t.url || t.id}` },
+        extra: () => <TabPreview id={String(t.id)} />,
+      })),
+    }] : []),
   ];
   const hints = () => [
-    ...(kernels().length + jobs().length > 0 ? ["↑↓ move", "enter details"] : []),
+    ...(kernels().length + jobs().length + tabs().length > 0 ? ["↑↓ move", "enter details"] : []),
     ...(jobs().length > 0 ? ["s stop"] : []),
+    ...(tabs().length > 0 ? ["x close tab", "f front"] : []),
     "esc close",
   ];
   return (
@@ -109,10 +188,24 @@ function ResourcesBody() {
           <Text class={`${TS.base} text-warning`}>Could not refresh: {resourcesError()}</Text>
         </If>
         <Scroll style={{ height: Math.min(480, modalBodyHeight()) }} testID="resources-list">
-          <EntryList sections={sections()} selected={selected} />
+          <EntryList sections={sections()} selected={selected} open={open} />
         </Scroll>
         <ModalFooter hints={hints()} />
       </View>
     </Modal>
+  );
+}
+
+/** The tab's latest screenshot, or why there is none (the TUI draws the same states). */
+function TabPreview(p: { id: string }) {
+  const preview = () => tabPreviews()[p.id];
+  return (
+    <View class="pt-2" testID={`resource-tab-preview-${p.id}`}>
+      <If when={!!preview()} else={<Text class={T.meta}>preview: loading…</Text>}>
+        {() => <If when={"url" in preview()!} else={<Text class={`${TS.base} text-warning`}>{`preview unavailable: ${(preview() as { error: string }).error}`}</Text>}>
+          <Image src={(preview() as { url: string }).url} style={{ width: 320, height: 200, objectFit: "contain" }} accessibilityLabel="Browser tab screenshot" />
+        </If>}
+      </If>
+    </View>
   );
 }

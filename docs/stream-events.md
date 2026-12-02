@@ -67,7 +67,7 @@ A conversation is a list of `Message`s made of ordered parts.
 | `Text` | `text`, `origin=None`, `raw=None` | Plain text |
 | `Reasoning` | `summary`, `origin=None`, `raw=None` | Visible reasoning summary; `raw` carries the opaque state to send back |
 | `ToolCall` | `id`, `name`, `arguments` (JSON text exactly as the model produced it), `origin=None`, `raw=None` | A tool call |
-| `ToolResult` | `call_id`, `output`, `is_error=False`, `media=()` | The result of a call; no `origin` or `raw`. `media` is images the tool returned, `Media(artifact, mime, name)`; JSON never carries their bytes ([llm-providers.md](llm-providers.md#tool-result-media)) |
+| `ToolResult` | `call_id`, `output`, `is_error=False`, `media=()`, `raw=None`, `diff=None` | The result of a call; no `origin`. `diff` is a unified diff recorded by a line-range `edit` for clients only: providers never read it, and it is not part of what the model sees ([tools.md](tools.md#file-mutations)). `media` is images the tool returned, `Media(artifact, mime, name)`; JSON never carries their bytes ([llm-providers.md](llm-providers.md#tool-result-media)) |
 | `Message` | `role` (`"user"`, `"assistant"` or `"tool"`), `parts` (tuple) | |
 
 `Part = Text | Reasoning | ToolCall | ToolResult | Image`.
@@ -270,6 +270,8 @@ first user message. Its `worktree_request` state is carried by `session.created`
 
 `browser.failed` and `browser.tools_changed` (the browser tools' process) are session-scoped and carry the same payloads as their
 `mcp.*` counterparts.
+
+`browser.tabs` (`{session}`, session-scoped) says the tabs a session's browser tools own changed: one opened or closed (a call, a close from the resources view, the 10-minute idle close, or the process quitting), or one of its tabs changed URL or title after a call. Clients reload `GET /api/browser/tabs`.
 
 `session.escalated` records a child's `escalate` call: `{needed, why, parent_id}`.
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "nsh/test";
 import { open } from "./open-bundle";
 import usageScenario from "../interface/scenarios/provider-usage.json";
+import { reserveLevel, reserveTone } from "./src/usage-format";
 
 const project = { id: "prj_1", path: "/work/demo", name: "demo", created: 1, updated: 2, revision: 1 };
 const session = {
@@ -78,19 +79,18 @@ describe("provider usage", () => {
   });
 });
 
-describe("provider usage links, reset credits and rail preview", () => {
-  const now = () => Date.now() / 1000;
-  const data = () => ({ fetched: now(), providers: [
-    { id: "codex", label: "ChatGPT (Codex)", plan: "Plus", notes: ["Other Codex note"], dashboard_url: "https://chatgpt.com/codex/settings/usage",
-      reset_credits: { available: 2, expires_at: [now() + 3 * 86400 + 4 * 3600 + 120, now() + 9 * 86400] },
-      windows: [{ label: "5-hour", used_percent: 0, kind: "five_hour" }, { label: "Weekly", used_percent: 84, kind: "weekly" }] },
-    { id: "claude", label: "Claude", windows: [{ label: "5-hour session", used_percent: 0, kind: "five_hour" }, { label: "Weekly (all models)", used_percent: 23, kind: "weekly" }, { label: "Weekly (Breakdown)", kind: "other" }] },
-    { id: "copilot", label: "Copilot", windows: [{ label: "Premium requests (monthly)", used_percent: 7.4, kind: "monthly" }] },
-    { id: "bad", label: "Unavailable", error: "timed out", windows: [] },
-  ] });
-  const launch = () => open("./App.tsx", { network: network({ "GET */api/usage": { body: data() } }), width: 1024, height: 768, platform: "web" });
+/** The scenario's timestamps are written against `fetched: 1`; move them to now. */
+const scenarioAt = (now: number) => {
+  const by = now - 1;
+  const shift = (v: any): any => Array.isArray(v) ? v.map(shift) : v && typeof v === "object"
+    ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "resets_at" || k === "fetched" ? (x as number) + by : k === "expires_at" ? (x as number[]).map((e) => e + by) : shift(x)])) : v;
+  return shift(usageScenario);
+};
 
-  test("hides Codex notes and the breakdown row, links reset credits", async () => {
+describe("provider usage links, reset credits, reserve levels and rail preview", () => {
+  const launch = (routes: Record<string, unknown> = {}) => open("./App.tsx", { network: network({ "GET */api/usage": { body: scenarioAt(Date.now() / 1000) }, ...routes }), width: 1024, height: 768, platform: "web" });
+
+  test("hides Codex notes and the breakdown row, links reset credits, shows reserve and expiry", async () => {
     const app = await launch();
     await app.waitFor("id:rail-project-prj_1");
     await app.keyboard.press("mod+shift+u");
@@ -99,15 +99,22 @@ describe("provider usage links, reset credits and rail preview", () => {
     expect(shown.includes("Other Codex note")).toBe(false);
     expect(shown.includes("Breakdown")).toBe(false);
     expect(shown.includes("Weekly (all models)")).toBe(true);
-    await app.screenshot(`/tmp/usage-shots/nsh-usage-modal.png`);
     expect(/Limit resets\s+2 available · expires 3d 4h \+1/.test(shown)).toBe(true);
+    for (const text of ["+26%", "-25%", "-2%", "-14%", "+17%", "1h 59m", "3d 11h"]) expect(shown.includes(text)).toBe(true);
+    expect(shown.includes("expires now")).toBe(false);
+    await app.screenshot("/tmp/usage-shots/nsh-usage-modal.png");
     await app.press("id:usage-resets-codex");
     await app.press("id:usage-link-codex");
     expect(app.openedUrls()).toEqual(["https://chatgpt.com/codex/settings/usage", "https://chatgpt.com/codex/settings/usage"]);
-    expect(shown.includes("usage-link-claude")).toBe(false);
+    expect(shown.includes("usage-link-grok")).toBe(false);
   });
 
-  test("rail Usage button sits above Add project, previews on hover and opens the modal", async () => {
+  test("reserve uses four theme levels from shared thresholds", () => {
+    for (const [value, level] of [[26, "green"], [3, "green"], [2.4, "gray"], [0, "gray"], [-2.4, "gray"], [-3, "orange"], [-14, "orange"], [-15, "red"], [-40, "red"], [null, "gray"]] as const) expect(reserveLevel(value)).toBe(level);
+    expect(reserveTone).toEqual({ red: "text-error", orange: "text-warning", gray: "text-muted-foreground", green: "text-success" });
+  });
+
+  test("rail Usage button sits above Add project, previews with weekly reserve and opens the modal", async () => {
     const app = await launch();
     await app.waitFor("id:rail-usage");
     const usage = app.layout("id:rail-usage")!, add = app.layout("id:rail-add-project")!;
@@ -115,12 +122,30 @@ describe("provider usage links, reset credits and rail preview", () => {
     await app.hover("id:rail-usage");
     await app.waitFor("id:rail-usage-codex");
     const shown = app.texts().join("\n");
-    expect(shown).toContain("5h 100% · wk 16% · 2 resets");
-    expect(shown).toContain("5h 100% · wk 77%");
-    expect(shown).toContain("mo 92.6%");
-    expect(shown).toContain("timed out");
-    await app.screenshot(`/tmp/usage-shots/nsh-rail-usage-hover.png`);
+    for (const text of ["5h 0% · wk 76%", " +26%", " · 2 resets", "5h 64% · wk 32%", " -25%", "wk 99%", " +13%", "mo 91%", " · mo 53%", "timed out"]) expect(shown.includes(text)).toBe(true);
+    await app.screenshot("/tmp/usage-shots/nsh-rail-usage-hover.png");
     expect(app.requests().filter((r) => r.method === "POST" && r.url.includes("/api/usage")).length).toBe(0);
+    await app.press("id:rail-usage");
+    await app.waitFor("id:usage");
+  });
+
+  test("a failed hover read does not close the modal; button and preview survive open and close", async () => {
+    let calls = 0;
+    const app = await launch({ "GET */api/usage": () => (++calls === 1 ? { status: 500, body: { error: "boom" } } : { body: scenarioAt(Date.now() / 1000) }) });
+    await app.waitFor("id:rail-usage");
+    await app.hover("id:rail-usage");
+    await app.waitUntil(() => calls >= 1);
+    await app.press("id:rail-usage");
+    await app.waitFor("id:usage-resets-codex");
+    await app.screenshot("/tmp/usage-shots/nsh-rail-after-open.png");
+    await app.keyboard.press("escape");
+    await app.waitUntil(() => !app.shows("id:usage"));
+    expect(app.shows("id:rail-usage")).toBe(true);
+    await app.hover("id:session-ses_1");
+    await app.waitUntil(() => !app.shows("id:rail-usage-popup"));
+    await app.hover("id:rail-usage");
+    await app.waitFor("id:rail-usage-codex");
+    await app.screenshot("/tmp/usage-shots/nsh-rail-after-close.png");
     await app.press("id:rail-usage");
     await app.waitFor("id:usage");
   });

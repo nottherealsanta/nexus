@@ -10,6 +10,13 @@ export const MAX_RECORDING_SECONDS = 120;
 export const PREVIEW_INTERVAL_SECONDS = 0.4;
 export const PREVIEW_WINDOW_SECONDS = 20;
 
+export function pcmSamples(bytes: Uint8Array): Float32Array {
+  const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const samples = new Float32Array(Math.floor(bytes.byteLength / 2));
+  for (let i = 0; i < samples.length; i++) samples[i] = data.getInt16(i * 2, true) / 32768;
+  return samples;
+}
+
 export type DictationPhase = "idle" | "checking" | "consent" | "downloading" | "requesting" | "recording" | "stopping";
 export type DictationEvent = "start" | "consent" | "download" | "request" | "ready" | "stop" | "finish" | "cancel" | "fail";
 

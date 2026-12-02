@@ -1,6 +1,6 @@
 import { Scroll, Text, View, effect, keyboardFrame, platform, safeArea, signal, windowSize } from "nsh";
 import { Input } from "nsh/base";
-import { Btn, FOCUS, T } from "./kit";
+import { Btn, FOCUS, T, TS } from "./kit";
 import { connectCore, coreUrl, phone } from "../store";
 import { PhoneConnect } from "./mobile/connect";
 
@@ -65,22 +65,22 @@ export function ConnectScreen() {
   return (
     <View class="flex-1 bg-background">
     <View class="absolute inset-0 overflow-hidden" style={{ pointerEvents: "none" }} testID="connect-field" accessible={false}>
-      <Each of={field()}>{(row) => <Text style={{ numberOfLines: 1 }} class="font-mono text-[11px] leading-4 text-border-strong">{row()}</Text>}</Each>
+      <Each of={field()}>{(row) => <Text style={{ numberOfLines: 1 }} class={`${TS.mono} text-border-strong`}>{row()}</Text>}</Each>
     </View>
     <Scroll class="flex-1" testID="connect"
       contentStyle={{ paddingTop: safeArea().top + 24, paddingBottom: safeArea().bottom + 24 + keyboardFrame().height }}>
       <View class="grow justify-center px-6">
       <View class="w-full max-w-[420px] gap-4">
         <View class="gap-2">
-          <Text style={{ fontFamily: "Google Sans" }} class="text-[24px] leading-8 font-semibold text-foreground">Connect to Core</Text>
+          <Text class={`${TS.display} font-semibold text-foreground`}>Connect to Core</Text>
           <If when={platform.os === "macos"} else={
             <View class="gap-3">
-              <Text style={{ fontFamily: "Google Sans" }} class="text-[16px] leading-6 text-foreground-secondary">Connect this phone to Nexus running on your computer.</Text>
+              <Text class={`${TS.prose} text-foreground-secondary`}>Connect this phone to Nexus running on your computer.</Text>
               <View class="gap-2 rounded-(--radius-card) bg-raised p-4">
-                <Text style={{ fontFamily: "Google Sans" }} class="text-[15px] leading-6 text-foreground">1. Start Core on your computer:</Text>
+                <Text class={`${TS.base} text-foreground`}>1. Start Core on your computer:</Text>
                 <Text style={{ userSelect: "text" }} class={`${T.mono} text-foreground`}>NEXUS_HOST=0.0.0.0 nexus serve</Text>
-                <Text style={{ fontFamily: "Google Sans" }} class="text-[15px] leading-6 text-foreground">2. Enter its LAN or Tailscale address below, including port 4747.</Text>
-                <Text style={{ fontFamily: "Google Sans" }} class="text-[13px] leading-5 text-muted-foreground">Use a trusted network: this Core accepts connections without a token.</Text>
+                <Text class={`${TS.base} text-foreground`}>2. Enter its LAN or Tailscale address below, including port 4747.</Text>
+                <Text class={`${TS.base} text-muted-foreground`}>Use a trusted network: this Core accepts connections without a token.</Text>
               </View>
             </View>
           }>
@@ -98,10 +98,10 @@ export function ConnectScreen() {
             placeholder="http://192.168.1.20:4747" autoCapitalize="none" autoCorrect={false}
             submitBehavior="submit" onSubmit={() => void submit()}
             onChange={({ value }) => { error.set(null); address.set(value); }}
-            class={`h-11 rounded-(--radius) px-3 text-[16px] text-foreground placeholder:text-muted-foreground ${FOCUS} ${error() ? "bg-error/10" : "bg-card"}`}
+            class={`${TS.prose} h-11 rounded-(--radius) px-3 text-foreground placeholder:text-muted-foreground ${FOCUS} ${error() ? "bg-error/10" : "bg-card"}`}
           />
           <If when={!!error()}>
-            <View class="gap-1"><Text testID="connect-error" class="text-[13px] leading-5 text-error">{error()!}</Text><If when={platform.os !== "macos"}><Text style={{ fontFamily: "Google Sans" }} class="text-[13px] leading-5 text-muted-foreground">Check the address, network and Local Network permission, then try again.</Text></If></View>
+            <View class="gap-1"><Text testID="connect-error" class={`${TS.base} text-error`}>{error()!}</Text><If when={platform.os !== "macos"}><Text class={`${TS.base} text-muted-foreground`}>Check the address, network and Local Network permission, then try again.</Text></If></View>
           </If>
         </View>
         <View class="flex-row items-center gap-2">

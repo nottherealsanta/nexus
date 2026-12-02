@@ -27,7 +27,7 @@ const detailOf = (s: SettingsSection): string => {
 function Latency() {
   const h = () => healthSummary(latency());
   return <View class="items-end" testID="core-latency" accessibilityLabel={h().now === null ? "Latency: unreachable" : `Latency ${h().now} milliseconds${h().median !== null ? `, median ${h().median}` : ""}`}>
-    <Text class={`font-(family-name:--font-ui) text-[14px] leading-5 tabular-nums ${latency().length && h().now === null ? "text-error" : "text-foreground"}`}>{latency().length ? (h().now === null ? "no reply" : `${h().now} ms`) : "…"}</Text>
+    <Text class={`${T.secondary} tabular-nums ${latency().length && h().now === null ? "text-error" : "text-foreground"}`}>{latency().length ? (h().now === null ? "no reply" : `${h().now} ms`) : "…"}</Text>
   </View>;
 }
 
@@ -51,21 +51,21 @@ function ConnectionCard() {
   const live = () => connection().kind === "live";
   const state = () => { const k = connection().kind; return k === "live" ? "Connected" : k === "connecting" || k === "starting" ? "Connecting" : k === "reconnecting" ? "Reconnecting" : "Offline"; };
   return (
-    <View class="rounded-[20px] bg-phone-card border border-border overflow-hidden" testID="connection-card" accessibilityLabel="Connection">
+    <View class="rounded-(--radius-card) bg-phone-card border border-border overflow-hidden" testID="connection-card" accessibilityLabel="Connection">
       <View class="flex-row items-center gap-3.5 p-4">
-        <View class="size-11 rounded-[12px] bg-phone-control items-center justify-center" accessible={false}><Icon name="projects" size={22} class="tint-foreground" /></View>
+        <View class="size-11 rounded-(--radius) bg-phone-control items-center justify-center" accessible={false}><Icon name="projects" size={22} class="tint-foreground" /></View>
         <View class="flex-1 min-w-0">
-          <Text style={{ numberOfLines: 1 }} class="font-(family-name:--font-ui) text-[17px] leading-[22px] font-semibold text-foreground" testID="core-host">{addr() ? hostLabel(addr()) : "this device"}</Text>
+          <Text style={{ numberOfLines: 1 }} class={T.title} testID="core-host">{addr() ? hostLabel(addr()) : "this device"}</Text>
           <View class="flex-row items-center min-w-0">
-            <Text style={{ numberOfLines: 1, userSelect: "text" }} class="shrink min-w-0 font-mono text-[13px] leading-5 text-foreground-secondary" testID="core-address">{addr() || "same origin"}</Text>
-            <Text class="shrink-0 font-(family-name:--font-ui) text-[13px] leading-5 text-foreground-secondary" testID="core-transport">{` · ${addr() ? transportOf(addr()) : "This device"}`}</Text>
+            <Text style={{ numberOfLines: 1, userSelect: "text" }} class={`shrink min-w-0 ${TS.mono}`} testID="core-address">{addr() || "same origin"}</Text>
+            <Text class={`shrink-0 ${T.secondary}`} testID="core-transport">{` · ${addr() ? transportOf(addr()) : "This device"}`}</Text>
           </View>
           <Text class={T.meta} testID="core-version">{info()?.version ? `Core ${info()!.version}` : "Core"}</Text>
         </View>
       </View>
       <View class="flex-row items-center gap-2.5 px-4 pb-3.5">
         <View class={`size-2 rounded-full ${live() ? "bg-success" : "bg-warning"}`} accessible={false} />
-        <Text class="font-(family-name:--font-ui) text-[14px] leading-5 text-foreground-secondary" testID="core-state">{state()}</Text>
+        <Text class={T.secondary} testID="core-state">{state()}</Text>
         <View class="flex-1" />
         <Trace />
         <Latency />
@@ -83,8 +83,8 @@ function ConnectionCard() {
 function Group(p: { title?: string; children?: JSX.Element }) {
   return (
     <View class="gap-1.5">
-      {p.title ? <Text class="px-4 font-(family-name:--font-ui) text-[13px] leading-[18px] font-semibold tracking-[0.5px] text-muted-foreground">{p.title.toUpperCase()}</Text> : null}
-      <View class="rounded-[20px] bg-phone-card border border-border overflow-hidden">{p.children}</View>
+      {p.title ? <Text class={`px-4 ${T.section}`}>{p.title.toUpperCase()}</Text> : null}
+      <View class="rounded-(--radius-card) bg-phone-card border border-border overflow-hidden">{p.children}</View>
     </View>
   );
 }

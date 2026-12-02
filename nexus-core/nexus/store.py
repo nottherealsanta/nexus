@@ -411,6 +411,7 @@ create table if not exists turn_tool (
   is_error integer not null default 0,
   observations text not null default '[]',
   media text,
+  diff text,
   primary key (turn_id, call_id)
 );
 create index if not exists turn_tool_call on turn_tool(session_id, call_id);
@@ -869,6 +870,7 @@ class Store:
             "session": {"kind": "text not null default 'user'", "topic": "text",
                         "topic_seq": "integer not null default 0", "fork": "text"},
             "message": {"origin": "text", "notices": "text"},
+            "turn_tool": {"diff": "text"},
         }
         project_columns = {row["name"] for row in self.db.execute("pragma table_info(project)")}
         added_order = "position" not in project_columns
@@ -2988,7 +2990,7 @@ class Store:
             "name": row["name"], "arguments": row["arguments"], "state": row["state"],
             "started": row["started"], "finished": row["finished"], "output": output,
             "is_error": bool(row["is_error"]), "observations": json.loads(row["observations"] or "[]"),
-            "media": json.loads(row["media"] or "[]"),
+            "media": json.loads(row["media"] or "[]"), "diff": row["diff"],
         }
 
     def _result_output(self, session_id: str, call_id: str) -> str | None:
@@ -3072,18 +3074,18 @@ class Store:
         with self.db:
             changed = self.db.execute(
                 "update turn_tool set state = 'finished', finished = ?, output = ?, is_error = ?, observations = ?,"
-                " media = ? where turn_id = ? and call_id = ? and state in ('started', 'saved', 'finished')",
+                " media = ?, diff = ? where turn_id = ? and call_id = ? and state in ('started', 'saved', 'finished')",
                 (now, result.output, 1 if result.is_error else 0, json.dumps(observations or []),
-                 self._media_json(result), turn_id, result.call_id),
+                 self._media_json(result), result.diff, turn_id, result.call_id),
             ).rowcount
             if not changed:
                 self.db.execute(
                     "insert into turn_tool (turn_id, session_id, call_id, name, arguments, state, started,"
-                    " finished, output, is_error, observations, media)"
-                    " values (?, ?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?)",
+                    " finished, output, is_error, observations, media, diff)"
+                    " values (?, ?, ?, ?, ?, 'finished', ?, ?, ?, ?, ?, ?, ?)",
                     (turn_id, session_id, result.call_id, call.name, call.arguments, now, now,
                      result.output, 1 if result.is_error else 0, json.dumps(observations or []),
-                     self._media_json(result)),
+                     self._media_json(result), result.diff),
                 )
 
     @staticmethod
@@ -3108,7 +3110,7 @@ class Store:
                         " values (?, ?, ?, ?, ?, ?, 'saved')"
                         " on conflict(turn_id, call_id) do update set name = excluded.name,"
                         " arguments = excluded.arguments, message_id = excluded.message_id, state = 'saved',"
-                        " started = null, finished = null, output = null, is_error = 0, observations = '[]'",
+                        " started = null, finished = null, output = null, is_error = 0, observations = '[]', diff = null",
                         (turn_id, session_id, part.id, part.name, part.arguments, stored.id),
                     )
         return stored

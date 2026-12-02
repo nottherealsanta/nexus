@@ -9,39 +9,45 @@ import { statusGlyphs, attention, spinner as spinnerFrames, shimmerColors, shimm
 import { brailleField } from "./manager/braille";
 import { config, isNarrow, phone, settingsEdit, settingsSegs } from "../store";
 
-// Screen typography keeps metadata quieter.
-const typeSize = (platform.os === "web" || platform.os === "macos")
-  ? "text-[14px] leading-6" : "text-[16px] leading-6";
-const titleSize = typeSize;
-const metaSize = (platform.os === "web" || platform.os === "macos")
-  ? "text-[14px] leading-6" : typeSize;
-// Interface text reads in Google Sans; code and mono text keep Monaspace.
-const ui = " font-(family-name:--font-ui)";
-const proseSize = (platform.os === "web" || platform.os === "macos") ? "text-[14px] leading-6" : typeSize;
-// Secondary (13/20) for tabs and tool labels; the section label is 11/16 semibold caps.
-const secondarySize = "text-[14px] leading-6";
-const code = "font-(family-name:--font-code)";
+// Unified type scale (whole pixels only). Radius scale: --radius 3px (controls, rows, inputs, tiles),
+// --radius-card 4px (cards, modals, popovers, code blocks); rounded-full only for circular controls.
+// Spacing: gap-1.5/gap-2/gap-3 inside rows, px-3 on controls, 32px desktop rows (44px on touch).
+const desk = platform.os === "web" || platform.os === "macos";
+const ui = " font-sans";
+const code = "font-mono";
+const bodySize = desk ? "text-[13px] leading-5" : "text-[15px] leading-[21px]";
+const secondarySize = desk ? "text-[12px] leading-[18px]" : "text-[13px] leading-[18px]";
+const metaSize = "text-[12px] leading-4";
+const sectionSize = "text-[11px] leading-4 font-semibold uppercase tracking-[0.06em]";
+const monoSize = desk ? "text-[12px] leading-[18px]" : "text-[13px] leading-[19px]";
 export const TS = {
-  title: titleSize + ui,
-  body: typeSize + ui,
-  base: typeSize + ui,
-  mono: `${code} text-[14px] leading-6`,
+  display: (desk ? "text-[20px] leading-7 font-semibold" : "text-[28px] leading-[34px] font-bold") + " tracking-[-0.02em]" + ui,
+  title: (desk ? "text-[16px] leading-[22px]" : "text-[17px] leading-[22px]") + " font-semibold tracking-[-0.01em]" + ui,
+  prose: (desk ? "text-[14px] leading-[22px]" : "text-[15px] leading-[22px]") + ui,
+  body: bodySize + ui,
+  base: bodySize + ui,
   secondary: secondarySize + ui,
+  meta: `${metaSize} tabular-nums${ui}`,
+  section: `${sectionSize}${ui}`,
+  mono: `${code} ${monoSize}`,
+  code: `${code} ${monoSize}`,
 };
 // Colour roles on top of the shared sizes: a modal or settings pane picks a role, not a size.
 export const T = {
-  title: `${TS.title} font-semibold text-foreground`,
+  display: `${TS.display} text-foreground`,
+  title: `${TS.title} text-foreground`,
+  prose: `${TS.prose} text-foreground`,
   body: `${TS.body} text-foreground`,
   base: `${TS.base} text-foreground`,
   label: `${TS.base} font-medium text-foreground`,
   sec: `${TS.base} text-foreground-secondary`,
-  meta: `${metaSize}${ui} text-muted-foreground tabular-nums`,
-  section: `text-[11px] leading-4${ui} font-semibold tracking-[0.06em] text-muted-foreground`,
-  secondary: `${secondarySize}${ui} text-foreground-secondary`,
+  meta: `${TS.meta} text-muted-foreground`,
+  section: `${TS.section} text-muted-foreground`,
+  secondary: `${TS.secondary} text-foreground-secondary`,
   mono: `${TS.mono} text-foreground-secondary`,
 };
-/** Interface text reads in Google Sans, not monospace; code keeps its own family. */
-export const UI_FONT: { fontFamily?: string } = { fontFamily: "Google Sans" };
+/** Interface text uses the system font (the --font-ui stack); native text needs no override. */
+export const UI_FONT: { fontFamily?: string } = {};
 export const FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring";
 
 export const iconGlyphs: Record<IconName, string> = {
@@ -65,7 +71,7 @@ export const iconGlyphs: Record<IconName, string> = {
   code: verbGlyphs.code.unicode, ask: verbGlyphs.ask.unicode,
   session: verbGlyphs.session.unicode, web: verbGlyphs.web.unicode,
   mic: controlGlyphs.mic.unicode, "mic-off": "⊘", manager: "∿", diamond: statusGlyphs.waiting.unicode,
-  lock: "🔒", unlock: "🔓", percent: "%",
+  lock: "🔒", unlock: "🔓", gauge: "◔",
 };
 
 export function Icon(p: { name: IconName; size?: number; class?: string; selected?: boolean }) {
@@ -78,7 +84,7 @@ function IconButtonBase(p: { icon: IconName; label: string; onPress?: () => void
     <Button
       onPress={p.onPress} disabled={p.disabled} selected={p.selected} accessibilityLabel={p.label} testID={p.testID}
       tooltip={p.tip ?? <Text class={`${TS.base} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{p.reason ? `${p.label}: ${p.reason}` : p.label}</Text>}
-      class={`items-center justify-center ${phone ? "rounded-full" : "rounded-(--radius)"} hover:bg-accent active:bg-row-selected focus-visible:bg-row-selected disabled:opacity-50 ${isNarrow() ? "size-11" : "size-8"} ${FOCUS} ${p.class ?? ""}`}
+      class={`items-center justify-center ${phone ? "rounded-(--radius)" : "rounded-(--radius)"} hover:bg-accent active:bg-row-selected focus-visible:bg-row-selected disabled:opacity-50 ${isNarrow() ? "size-11" : "size-8"} ${FOCUS} ${p.class ?? ""}`}
     >
       <Icon name={p.icon} selected={p.selected} class={p.tint ?? "tint-foreground-secondary"} />
     </Button>
@@ -107,7 +113,7 @@ export function Btn(p: { initial?: boolean; label: string; onFocus?: () => void;
   return (
     <View role="button" focusable ref={p.ref}
       onFocus={p.onFocus} onPress={p.onPress} disabled={p.disabled || p.busy} testID={p.testID} accessibilityLabel={p.reason && p.disabled ? `${p.label}, unavailable: ${p.reason}` : p.label}
-      class={`flex-row items-center justify-center gap-1.5 ${phone ? "rounded-full px-4" : "rounded-(--radius) px-3"} ${isNarrow() ? "min-h-11" : "min-h-8"} disabled:opacity-50 ${k === "primary" ? (phone ? "active:opacity-80" : "active:bg-primary") : "active:bg-row-selected focus-visible:bg-row-selected"} ${skin} ${p.initial ? "border-ring" : ""} ${p.class ?? ""} ${FOCUS}`}
+      class={`flex-row items-center justify-center gap-1.5 rounded-(--radius) ${phone ? "px-4" : "px-3"} ${isNarrow() ? "min-h-11" : "min-h-8"} disabled:opacity-50 ${k === "primary" ? (phone ? "active:opacity-80" : "active:bg-primary") : "active:bg-row-selected focus-visible:bg-row-selected"} ${skin} ${p.initial ? "border-ring" : ""} ${p.class ?? ""} ${FOCUS}`}
     >
       <If when={p.icon}>{() => <Icon name={p.icon!} class={k === "primary" ? (phone ? "tint-background" : "tint-on-accent") : k === "danger" ? "tint-error" : "tint-foreground-secondary"} />}</If>
       <Text class={`${TS.base} font-medium ${fg}`}>{p.busy ? "Working…" : p.label}</Text>
@@ -122,18 +128,18 @@ export const TONE: Record<string, string> = {
 };
 /** TextView part classes: a calm hierarchy told apart by weight and colour. */
 export const PROSE = {
-  root: `${proseSize}${ui} text-foreground`,
-  heading1: `${TS.title} font-semibold`,
-  heading2: `${TS.title} font-semibold`,
-  heading3: `${TS.body} font-semibold`,
-  heading4: `${TS.body} font-semibold`,
-  heading5: `${TS.body} font-semibold text-foreground-secondary`,
-  heading6: `${TS.body} font-semibold text-foreground-secondary`,
+  root: `${TS.prose} text-foreground`,
+  heading1: `${ui} text-[18px] leading-6 font-semibold`,
+  heading2: `${ui} text-[16px] leading-[22px] font-semibold`,
+  heading3: `${ui} text-[15px] leading-[21px] font-semibold`,
+  heading4: `${ui} text-[14px] leading-5 font-semibold`,
+  heading5: `${ui} text-[14px] leading-5 font-semibold text-foreground-secondary`,
+  heading6: `${ui} text-[14px] leading-5 font-semibold text-foreground-secondary`,
   listMarker: `${TS.body} text-foreground-secondary`,
   tableCell: TS.base,
   tableHeaderCell: "text-foreground font-semibold",
   tableHead: "bg-card",
-  code: `font-(family-name:--font-code) text-[13px] rounded-[4px] bg-card text-foreground`,
+  code: `font-mono text-[12px] leading-[18px] rounded-[3px] bg-card text-foreground`,
 };
 
 /** The shared travelling highlight, on the same clock and curve as the TUI. */
