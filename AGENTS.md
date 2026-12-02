@@ -11,6 +11,9 @@ for deliberate changes from old Nexus.
 - Keep the context visible: wire events are delivered live; finished diagnostic history is dropped only with a
   `session.compacted` announcement, and clipping is announced. Token deltas are live-only
   with request partial checkpoints; canonical model context is always retained.
+- Preserve the request prefix during normal session progress: don't add, remove, reorder or rewrite tool
+  definitions or the frozen system prompt as a side effect of a tool call. Declare tools up front and check
+  changing eligibility at execution time. Claude caches the prefix and can reject signed thinking if it changes.
 - TUI and NSH are peers: **every UI change must be reflected in both, in the same
   change**, including layout, styling, wording, pickers, modals, sidebars, shortcuts
   and interactions. Follow

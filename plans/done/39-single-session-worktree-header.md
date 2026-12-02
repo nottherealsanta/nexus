@@ -1,5 +1,7 @@
 # 39. Sessions list: no worktree header for a one-session worktree
 
+Superseded 2026-11-30: both desktop clients now list sessions flat by activity across worktrees, with a branch or worktree label on each row and no worktree headers.
+
 User request (2026-11-11): in the left sidebar's Sessions tab, if a worktree holds only one session, do not show
 the worktree group header. Both clients in the same change; desktop/web only (mobile shows no worktree grouping).
 

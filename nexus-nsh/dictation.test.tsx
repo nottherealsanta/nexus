@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { appendTranscript, downmixChannels, encodeWav, hasMicrophoneCapture, previewDue, resampleMono, transitionDictation } from "./src/dictation-logic";
+import { appendPlain, appendTranscript, downmixChannels, encodeWav, hasMicrophoneCapture, previewDue, resampleMono, transitionDictation } from "./src/dictation-logic";
 import scenario from "../interface/scenarios/voice-transcript.json";
 
 describe("dictation audio and state logic", () => {
@@ -57,5 +57,12 @@ describe("dictation audio and state logic", () => {
     expect(appendTranscript("Keep this  ", "more")).toBe(`${scenario.notice}\n\nKeep this  \nmore`);
     expect(appendTranscript(scenario.message, "more")).toBe(`${scenario.message}\nmore`);
     expect(appendTranscript(`${scenario.typed}\n`, scenario.transcript)).toBe(scenario.message);
+  });
+
+  test("a quick edit appends words with no provenance note", () => {
+    expect(appendPlain("", " fix it ")).toBe("fix it");
+    expect(appendPlain("rename", "the file")).toBe("rename the file");
+    expect(appendPlain("a\n", "b")).toBe("a\nb");
+    expect(appendPlain("keep", "  ")).toBe("keep");
   });
 });

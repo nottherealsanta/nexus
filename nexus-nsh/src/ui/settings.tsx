@@ -6,7 +6,7 @@ import { Heading, Modal, ModalFooter, ModalTitle } from "./modal";
 import { manifest } from "../gen/manifest";
 import { mobileSettings } from "../mobile";
 import { byId, commands, copyText, escape, keyLabel, loadProviders, run } from "../commands";
-import { archivedFilter, leftOpen, rightOpen, scopeAll, catalogSource, info, compat, connection, coreUrl, isNarrow, live, m, model, reloadModelCatalog, savePrefs, scrollBarOn, setScrollBar, turnRailOn, setTurnRail, setTimelineDetail, settingsEdit, settingsSegs, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsReload, settingsSection, themeChoice, centre, timelineDetail, toast, currentProject, config, loadConfig, patchConfig, picker, providerDetail, providerLogins, confirmDialog, notificationSoundsOn, setNotificationSounds, phone } from "../store";
+import { archivedFilter, automationFilter, leftOpen, rightOpen, scopeAll, catalogSource, info, compat, connection, coreUrl, isNarrow, live, m, model, reloadModelCatalog, savePrefs, scrollBarOn, setScrollBar, turnRailOn, setTurnRail, setTimelineDetail, settingsEdit, settingsSegs, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsReload, settingsSection, themeChoice, centre, timelineDetail, toast, currentProject, config, loadConfig, patchConfig, picker, providerDetail, providerLogins, confirmDialog, notificationSoundsOn, setNotificationSounds, phone } from "../store";
 import { timeFormat } from "../time";
 import { coreEditing } from "./connect";
 import { CLIENT_API, CLIENT_VERSION } from "../core/api";
@@ -19,6 +19,7 @@ import { MANAGER_ROWS, managerControl } from "./manager/settings";
 import { McpPage, loadMcp, mcpDetail, mcpServers } from "./mcp-settings";
 import { agentEfforts, catalogEfforts, effortLabel, effortRowLabel, effortText, openEffortPicker, writeAgentEffort } from "../effort";
 import type { VoiceTarget } from "../voice-state";
+import { delegateWarnings } from "../delegates";
 
 interface Row { id: string; label: string; kind: string; scope: string; clients?: string; default?: unknown; options?: string[]; command?: string; note?: string; unavailable_reason?: string }
 interface Section { id: string; label: string; unavailable_reason?: string; page?: boolean; note?: string; row?: Row[] }
@@ -76,7 +77,7 @@ async function refreshCatalog() {
 }
 
 /** Rows whose behaviour this increment really implements. Everything else is shown disabled with a reason. */
-const WIRED = new Set(["appearance.sidebar", "appearance.details", "appearance.session_scope", "appearance.show_archived", "dictation.push_to_talk", "appearance.theme", "appearance.animations", "appearance.timeline_detail", "appearance.time_format", "appearance.scrollbar", "appearance.turn_rail", "notifications.sound", "about.inspector", "about.onboarding", "agents.default_root", "tools.default_permission", "agents.default_effort", "tools.defaults", "tools.search_status", "tools.search_start", "mcp.full_definitions", "browser.use_my_chrome", "browser.status", "mcp.max_listed_tools", "workers.claude_backend", "workers.antigravity", "context.handoff_percent", "context.title_models", "keybindings.list", "about.versions", "about.daemon", "dictation.stt_model", "dictation.stt_download", "dictation.stt_remove", "dictation.tts_model", "dictation.tts_download", "dictation.tts_remove", ...MANAGER_ROWS]);
+const WIRED = new Set(["appearance.sidebar", "appearance.details", "appearance.session_scope", "appearance.show_archived", "dictation.push_to_talk", "appearance.theme", "appearance.animations", "appearance.timeline_detail", "appearance.time_format", "appearance.scrollbar", "appearance.turn_rail", "notifications.sound", "about.inspector", "about.onboarding", "agents.default_root", "tools.default_permission", "agents.default_effort", "tools.defaults", "tools.search_status", "tools.search_start", "mcp.full_definitions", "browser.use_my_chrome", "browser.show_window", "browser.status", "mcp.max_listed_tools", "workers.claude_backend", "workers.antigravity", "context.handoff_percent", "context.title_models", "keybindings.list", "about.versions", "about.daemon", "dictation.stt_model", "dictation.stt_download", "dictation.stt_remove", "dictation.tts_model", "dictation.tts_download", "dictation.tts_remove", ...MANAGER_ROWS]);
 
 function voiceTarget(id: string): VoiceTarget | null {
   if (id.startsWith("dictation.stt_")) return "stt";
@@ -277,7 +278,7 @@ export function ProviderDetailModal() {
     <View class="gap-3">
       <ModalTitle title={provider()!.label ?? id()!} />
       <Text class={T.sec}>{pending() ? "Sign-in pending · waiting for you" : failed() ? "Sign-in failed · open" : providerStatus(provider())}</Text>
-      <If when={provider()!.note}>{() => provider()!.id === "claude-direct" ? <View testID="provider-detail-note"><Each of={String(provider()!.note).split("\n")}>{(line) => <Text class={provider()!.connected ? T.meta : `${TS.base} text-warning`}>{line()}</Text>}</Each></View> : <Text class={provider()!.connected ? T.meta : `${TS.base} text-warning`} testID="provider-detail-note">{provider()!.note}</Text>}</If>
+      <If when={provider()!.note}>{() => provider()!.id === "claude" ? <View testID="provider-detail-note"><Each of={String(provider()!.note).split("\n")}>{(line) => <Text class={provider()!.connected ? T.meta : `${TS.base} text-warning`}>{line()}</Text>}</Each></View> : <Text class={provider()!.connected ? T.meta : `${TS.base} text-warning`} testID="provider-detail-note">{provider()!.note}</Text>}</If>
       <If when={provider()!.connected}>{() => <View class="gap-2">
         <If when={provider()!.key_source === "env"}>{() => <Text class={T.meta}>{`Using $${provider()!.key_env}`}</Text>}</If>
         <View class="flex-row"><Btn label="Disconnect" kind="danger" disabled={!live()} onPress={() => void disconnect(provider())} testID="provider-detail-disconnect" /></View>
@@ -481,6 +482,7 @@ function AgentsPage(p: { sec: Section }) {
     <View class="px-3"><Heading text="Subagents" /></View>
     <If when={!data().agents}><Text class={`px-3 ${T.meta}`}>Loading agents…</Text></If>
     <Each of={data().agents?.problems ?? []} key={(problem: any) => JSON.stringify(problem)}>{(problem) => <Text class={`px-3 ${TS.base} text-error`}>{typeof problem() === "string" ? problem() : `${problem().path}: ${problem().error}`}</Text>}</Each>
+    <Each of={delegateWarnings(data().agents?.agents ?? [], config())} key={(line) => line}>{(line) => <Text class={`px-3 ${TS.base} text-warning`} testID="agent-delegates-warning">{line()}</Text>}</Each>
     <View>
       <Each of={agents()} key={(a: any) => a.name}>{(a) => (
         <Button onPress={() => { settingsNavFocused.set(false); settingsPage.set(`agents/${a().name}`); }} testID={`agent-row-${a().name}`} accessibilityLabel={`${a().name}: ${agentSummary(a()).text}`}
@@ -538,12 +540,13 @@ function control(r: Row): JSX.Element {
   if (r.id === "appearance.turn_rail") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={turnRailOn() ? "on" : "off"} onPick={(v) => setTurnRail(v === "on")} />;
   if (r.id === "appearance.session_scope") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["this project", "all projects"]} value={scopeAll() ? "all projects" : "this project"} onPick={(v) => scopeAll.set(v === "all projects")} />;
   if (r.id === "appearance.show_archived") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={archivedFilter() ? "on" : "off"} onPick={(v) => archivedFilter.set(v === "on")} />;
+  if (r.id === "appearance.show_automation_runs") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={automationFilter() ? "on" : "off"} onPick={(v) => automationFilter.set(v === "on")} />;
   if (r.id === "appearance.animations") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["on", "off"]} value={config()?.values?.ui?.reduced_motion ? "off" : "on"} onPick={(v) => void patchConfig("ui.reduced_motion", v === "off")} />;
   if (r.id === "appearance.time_format") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["24h", "12h", "system"]} value={timeFormat()} onPick={(v) => void patchConfig("ui.time_format", v)} />;
   if (r.id === "notifications.sound") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={notificationSoundsOn() ? "on" : "off"} onPick={(v) => setNotificationSounds(v === "on")} />;
   if (r.id === "browser.use_my_chrome") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={config()?.values?.browser?.use_my_chrome ? "on" : "off"} onPick={(v) => void patchConfig("browser.use_my_chrome", v === "on").then(refreshBrowserStatus)} />;
+  if (r.id === "browser.show_window") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={config()?.values?.browser?.show_window ? "on" : "off"} onPick={(v) => void patchConfig("browser.show_window", v === "on")} />;
   if (r.id === "mcp.full_definitions") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={config()?.values?.mcp?.full_definitions ? "on" : "off"} onPick={(v) => void patchConfig("mcp.full_definitions", v === "on")} />;
-  if (r.id === "workers.claude_backend") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["Agent SDK", "PTY"]} value={["cli", "zmx"].includes(config()?.values?.workers?.claude_backend) ? "PTY" : "Agent SDK"} onPick={(v) => void patchConfig("workers.claude_backend", v === "PTY" ? "cli" : "sdk")} />;
   if (r.id === "workers.antigravity") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "ACP"]} value={config()?.values?.workers?.antigravity ? "ACP" : "off"} onPick={(v) => void patchConfig("workers.antigravity", v === "ACP")} />;
   if (r.id === "mcp.max_listed_tools") return <McpToolsLimit />;
   if (r.id === "context.handoff_percent") return <HandoffPercent />;

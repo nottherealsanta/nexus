@@ -65,7 +65,7 @@ export const iconGlyphs: Record<IconName, string> = {
   code: verbGlyphs.code.unicode, ask: verbGlyphs.ask.unicode,
   session: verbGlyphs.session.unicode, web: verbGlyphs.web.unicode,
   mic: controlGlyphs.mic.unicode, "mic-off": "⊘", manager: "∿", diamond: statusGlyphs.waiting.unicode,
-  lock: "🔒", unlock: "🔓",
+  lock: "🔒", unlock: "🔓", percent: "%",
 };
 
 export function Icon(p: { name: IconName; size?: number; class?: string; selected?: boolean }) {
@@ -73,11 +73,11 @@ export function Icon(p: { name: IconName; size?: number; class?: string; selecte
   return <Image src={p.selected === false && (p.name === "panel-left" || p.name === "panel-right") ? panelClosed : icons[p.name]} style={{ width: size, height: size }} class={`shrink-0 ${p.class ?? "tint-foreground-secondary"}`} accessible={false} />;
 }
 
-function IconButtonBase(p: { icon: IconName; label: string; onPress?: () => void; onLongPress?: () => void; disabled?: boolean; selected?: boolean; testID?: string; class?: string; tint?: string; reason?: string }) {
+function IconButtonBase(p: { icon: IconName; label: string; onPress?: () => void; onLongPress?: () => void; disabled?: boolean; selected?: boolean; testID?: string; class?: string; tint?: string; reason?: string; tip?: JSX.Element }) {
   return (
     <Button
       onPress={p.onPress} disabled={p.disabled} selected={p.selected} accessibilityLabel={p.label} testID={p.testID}
-      tooltip={<Text class={`${TS.base} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{p.reason ? `${p.label}: ${p.reason}` : p.label}</Text>}
+      tooltip={p.tip ?? <Text class={`${TS.base} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{p.reason ? `${p.label}: ${p.reason}` : p.label}</Text>}
       class={`items-center justify-center ${phone ? "rounded-full" : "rounded-(--radius)"} hover:bg-accent active:bg-row-selected focus-visible:bg-row-selected disabled:opacity-50 ${isNarrow() ? "size-11" : "size-8"} ${FOCUS} ${p.class ?? ""}`}
     >
       <Icon name={p.icon} selected={p.selected} class={p.tint ?? "tint-foreground-secondary"} />

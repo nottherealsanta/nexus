@@ -9,14 +9,14 @@ SCENARIO = Scenario(
     {
         "main": [
             calls(
-                call("session", agent="scout", prompt="Read the project README and report its purpose.", wait=True),
-                call("session", agent="quick", prompt="Read the project README and report its purpose.", wait=True),
+                call("session", agent="scout", prompt="Read the project README and report its purpose."),
+                call("session", agent="quick", prompt="Read the project README and report its purpose."),
                 text="Asking two child agents to inspect the README.",
             ),
             verdict(
                 "parallel-subagents",
                 [tool_called("session", 2), no_unexpected_errors()],
-                intro="Both sub agents returned their reports.",
+                intro="Both sub agents were launched.",
             ),
         ],
         "child": [say("The README describes this project; inspection completed.")],

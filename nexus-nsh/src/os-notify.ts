@@ -25,6 +25,15 @@ export function listenNotificationPresses(open: Open) {
   } catch { /* the notifications capability or platform is missing */ }
 }
 
+/** An automation's notification (docs/automations.md): skipped while its run is in front; a press opens the run. */
+export async function notifyAutomation(title: string, message: string, sessionId: string | null, viewedId: string | null) {
+  try {
+    if (lifecycle() === "active" && sessionId && viewedId === sessionId) return;
+    if (!(await allowed())) return;
+    await Notifications.show({ id: `automation-${Date.now()}:${sessionId ?? ""}`, title: title || "Nexus", body: message });
+  } catch { /* notifications are optional */ }
+}
+
 export async function notifySession(kind: Kind, sessionId: string, title: string, viewedId: string | null) {
   try {
     if (lifecycle() === "active" && viewedId === sessionId) return;

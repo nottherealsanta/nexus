@@ -12,7 +12,7 @@ is published on the bus:
 | `permission.asked` / `permission.replied` | a tool call waits for approval |
 | `question.asked` / `question.replied` | the `ask` tool waits for user answers; `replied` also carries cancellation |
 | `session.workspace_tools` | the workspace control tools were activated for a session |
-| `session.message_tool` | `message_session` was exposed to a session by its first `session` call |
+| `session.message_tool` | historical event: `message_session` used to be exposed by the first `session` call |
 | `session.directory_changed` | a session's working directory moved (with the destination instructions) |
 | `worktree.listed` / `worktree.created` / `worktree.deleted` | worktree control operations |
 | `worktree.integrated` | global `{project_id, branch, base, mode, head, worktree, removed}` after a user integrated a worktree's branch |
@@ -37,9 +37,9 @@ with `launched_by: "agent"`, `parent_id` and `parent_call_id` set. With
 `wait: true` the tool returns the child's answer. With `wait: false` it returns
 at once, and the answer is delivered to the parent when the child finishes: it
 is added before the parent's next model call if the parent is busy, or starts a
-new parent turn if it is idle (`session.notified`). The first `session` call
-also exposes `message_session` (once per session, persisted in the snapshot): it
-sends a message to a child the caller launched. A working child receives it
+new parent turn if it is idle (`session.notified`). Root sessions that can
+launch children offer `message_session` from the start: it sends a message to a
+child the caller launched. A working child receives it
 before its next model call (a steer); an idle child starts a new turn on its
 existing conversation. Either way its answer comes back as a notification.
 """
@@ -110,6 +110,7 @@ from .llmhub.types import (
 from .loop import (
     MAX_STEPS,
     NO_USER_MESSAGE,
+    TOOL_BUDGET_STOP,
     Agent,
     MessageAdded,
     ModelFallback,
@@ -138,7 +139,7 @@ from .worker_labels import display_worker
 from .workers.base import diagnostic_text
 
 AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, mcp_files.MCP_SEARCH, "bash_output", "bash_kill", "session", agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL,
-                 agent_files.ESCALATE_TOOL, "code", "ask", "edit", "write",
+                 agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL, "code", "ask", "edit", "write",
                  *workspace_control.CONTROL_NAMES}
 CHILD_RESULT_CHARS = 30_000
 MAX_ESCALATIONS = 5  # blocks one child can report before its parent reads them
@@ -174,8 +175,8 @@ def worktree_notice(offer: dict[str, Any]) -> str:
 # share their request prefix up to the task itself. The `fork` tool description, which the fork also has, says what a
 # fork is; the marker only says that this session is one, and that it is read-only.
 FORK_MAX_STEPS = 20  # a fork is a minor task: each turn of it gets at most this many steps
-FORK_MAX_CALLS = 40
-SCOUT_MAX_CALLS = 50
+FORK_MAX_CALLS = 100
+SCOUT_MAX_CALLS = 150
 FORK_MAX_SECONDS = 180
 BTW_MAX_CALLS = 10
 BTW_BASH = {
@@ -201,7 +202,7 @@ FORK_MARKER = (
 )
 # Refused inside a fork, whatever the parent may do: the fork is read-only, and the definitions stay for the cache.
 FORK_REFUSED = frozenset({"edit", "write", "patch", "bash_kill", *workspace_control.CONTROL_NAMES,
-                          *browser_control.BROWSER_TOOLS, agent_files.AUTOMATION_TOOL})
+                          *browser_control.BROWSER_TOOLS, agent_files.AUTOMATION_TOOL, agent_files.NOTIFY_TOOL})
 FORK_MIN_FREE = 0.10  # a fork needs this share of the model's context window left for its task
 TITLE_TIMEOUT_S = 20
 MAX_RESOLVED_QUESTIONS = 256  # tombstones so a late or duplicate reply gets 409, not a second event
@@ -363,7 +364,7 @@ class Runtime:
     background_requests = True
 
     def __init__(self, store: Store, bus: Bus) -> None:
-        self.kernels = Kernels()
+        self.kernels = Kernels(is_active=lambda sid: sid in self.turns)
         self.jobs = Jobs()
         self._store = store
         self.live_partials: dict[str, LivePartial] = {}
@@ -382,7 +383,8 @@ class Runtime:
         self.mcp_logins = Logins(lambda kind, data: self.bus.publish(kind, data))
         self.browser = browser_control.BrowserService(
             lambda kind, data, session_id: self.bus.publish(kind, data, session_id=session_id),
-            lambda: bool(ConfigFile().read()["values"]["browser"]["use_my_chrome"]))
+            lambda: bool(ConfigFile().read()["values"]["browser"]["use_my_chrome"]),
+            show_window=lambda: bool(ConfigFile().read()["values"]["browser"]["show_window"]))
         self.inboxes: dict[str, list[str | Notice]] = {}  # session id -> notices waiting for its next model call
         self.notify: dict[str, str] = {}  # child id -> parent id, for children started with wait: false
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
@@ -853,18 +855,29 @@ class Runtime:
                 "efforts": settings.get("efforts", {}).get(spec.name, {}),
                 "effective": {"model": spec.model, "source": "agent"} if spec.model else {"model": "", "source": "parent"}}
 
-    def remembered_effort(self, agent: str | None = None) -> str | None:
-        """The effort last selected for this agent in any project, else the last selected anywhere; None when never chosen."""
-        for key in ([self._agent_effort_key(agent)] if agent else []) + ["effort.last"]:
+    @staticmethod
+    def _model_effort_key(ref: str) -> str:
+        return f"effort.model.{ref}"
+
+    def remembered_effort(self, agent: str | None = None, model: str | None = None) -> str | None:
+        """The effort last selected for this model, else for this agent, else anywhere; None when never chosen."""
+        keys = ([self._model_effort_key(model)] if model else []) + ([self._agent_effort_key(agent)] if agent else [])
+        for key in keys + ["effort.last"]:
             value = self.store.preference(key)
             if value is not None:
                 return value
         return None
 
-    def remember_effort(self, agent: str, effort: str) -> None:
-        """Record an explicit effort selection: the last anywhere and the last for this agent."""
+    def remember_effort(self, agent: str, effort: str, model: str | None = None) -> None:
+        """Record an explicit effort selection: the last anywhere, for this agent and for this model."""
         self.store.set_preference("effort.last", effort)
         self.store.set_preference(self._agent_effort_key(agent), effort)
+        if model:
+            self.store.set_preference(self._model_effort_key(model), effort)
+
+    def model_effort(self, ref: str) -> str | None:
+        """The effort last selected with exactly this model, if any."""
+        return self.store.preference(self._model_effort_key(ref))
 
     def remember_model(self, agent: str, ref: str) -> None:
         """Record an explicit selection: the last model anywhere and the last for this agent."""
@@ -962,9 +975,18 @@ class Runtime:
     @staticmethod
     def enabled_names(granted: list[str], control: list[str], disabled: set[str], child: bool,
                       workspace: dict[str, Any] | None, messaging: dict[str, Any] | None = None,
-                      escalation: bool = False) -> list[str]:
-        """Every tool the next request offers: task tools, granted control tools and workspace controls."""
+                      escalation: bool = False, automation: dict[str, Any] | None = None) -> list[str]:
+        """Every tool the next request offers: task tools, granted control tools and workspace controls.
+
+        `automation`: the snapshot's record of an automation's run. A run never gets the `automation` tool (only a
+        person can start an automation: plan 56), and gets `notify` unless its file says `notify: off`.
+        """
         names = Runtime.enabled_tool_names(granted, control, disabled, child)
+        if automation is not None:
+            names = [n for n in names if n != agent_files.AUTOMATION_TOOL]
+            if (not child and automation.get("notify", "agent") != "off"
+                    and agent_files.NOTIFY_TOOL not in disabled):
+                names.append(agent_files.NOTIFY_TOOL)
         state = workspace or {}
         if state.get("entry") and workspace_control.EXPOSE not in disabled:
             names.append(workspace_control.EXPOSE)
@@ -972,7 +994,7 @@ class Runtime:
             for name in workspace_control.WORKSPACE_TOOLS:
                 if name not in disabled and name not in names:
                     names.append(name)
-        # Exposed by the first `session` call; it needs `session` itself to be available.
+        # Child creation must not alter the frozen tool prefix. The snapshot carries the grant.
         if ((messaging or {}).get("activated") and ("session" in names or agent_files.FORK_TOOL in names)
                 and agent_files.MESSAGE_TOOL not in disabled):
             names.append(agent_files.MESSAGE_TOOL)
@@ -986,7 +1008,8 @@ class Runtime:
         """Enabled tools in request order, from the snapshot's grants and the session's switches."""
         return Runtime.enabled_names(
             snapshot["granted_tools"], snapshot["control"], session.disabled(), Runtime.is_child(session),
-            snapshot.get("workspace"), snapshot.get("messaging"), bool(snapshot.get("escalation")))
+            snapshot.get("workspace"), snapshot.get("messaging"), bool(snapshot.get("escalation")),
+            snapshot.get("automation"))
 
     @staticmethod
     def is_child(session: Session) -> bool:
@@ -999,11 +1022,12 @@ class Runtime:
             name="session",
             description=(
                 "Launch a subagent: another agent works on a prompt in this directory, in a sub agent the user can "
-                "open. A named agent does not see this conversation, so give it a complete prompt. wait=true "
-                "(default) returns its answer; wait=false returns at once and the answer arrives as a message when it "
-                "finishes; you may end your turn then, and you are called again when it does, so never sleep or poll "
-                "to wait. The first successful call also exposes the `message_session` tool, which sends a further "
-                "message to a child you launched: a steer while it works, or a follow-up after it has answered. "
+                "open. A named agent does not see this conversation, so give it a complete prompt. By default "
+                "(wait=false), the tool returns after launch and the answer arrives as a message when the child "
+                "finishes. Launch independent tasks this way so they can run concurrently. Continue other work or end "
+                "your turn; do not sleep or poll. Set wait=true when you need the answer before proceeding. "
+                "Use `message_session`, if available, to steer a child you launched or follow up after "
+                "it has answered. "
                 "Agents:\n"
                 + "\n".join(f"  - `{a['name']}`: {a['description']}" for a in child_agents)
             ),
@@ -1013,7 +1037,8 @@ class Runtime:
                     "agent": {"type": "string", "enum": [a["name"] for a in child_agents],
                               "description": "Which agent runs the child"},
                     "prompt": {"type": "string", "description": "The complete task for the child"},
-                    "wait": {"type": "boolean", "description": "Block until the child answers (default true)"},
+                    "wait": {"type": "boolean", "default": False,
+                             "description": "Block until the child answers. Defaults to false (run in background)."},
                     "title": {"type": "string", "description": "Short title for the sub agent"},
                 },
                 "required": ["agent", "prompt"],
@@ -1036,9 +1061,8 @@ class Runtime:
                 "with a named agent if available; otherwise continue directly or explain the limitation. "
                 "wait=true (default) returns its report; "
                 "wait=false returns at once and the report arrives as a message when it finishes; you may end your "
-                "turn then, and you are called again when it does, so never sleep or poll to wait. The first "
-                "successful call also exposes the `message_session` tool, which sends a further message to a child you "
-                "launched."
+                "turn then, and you are called again when it does, so never sleep or poll to wait. Use "
+                "`message_session`, if available, to send a follow-up to your fork."
             ),
             "parameters": {
                 "type": "object",
@@ -1112,6 +1136,8 @@ class Runtime:
             return self._escalate_definition()
         if name == agent_files.AUTOMATION_TOOL:
             return automation_tool.definition()
+        if name == agent_files.NOTIFY_TOOL:
+            return automation_tool.notify_definition()
         if name in workspace_control.CONTROL_NAMES:
             return workspace_control.definition(name)
         tool = registry[name]
@@ -1177,7 +1203,7 @@ class Runtime:
                         current_instruction_file: dict[str, Any] | None = None,
                         notice: str | None = None, workspace: dict[str, Any] | None = None,
                         directory_changes: list[dict[str, Any]] | None = None,
-                        messaging: dict[str, Any] | None = None,
+                        automation: dict[str, Any] | None = None,
                         project_path: str | None = None,
                         carry: dict[str, Any] | None = None) -> dict[str, Any]:
         """Freeze one session's agent, prompt, tool schemas (user tool code included) and child catalog."""
@@ -1200,7 +1226,11 @@ class Runtime:
             )
         child_agents = [snapshots.agent_summary(a) for a in found.allowed(child=True)]
         state = dict(workspace) if workspace is not None else {"entry": True, "activated": False}
-        names = self.enabled_names(granted, list(spec.control), disabled, child, state, messaging, escalation=child)
+        # Do not retrofit the tool into reconstructed history with an unknown request prefix.
+        messaging = {"activated": origin != "reconstructed" and not child
+                     and ("session" in spec.control or agent_files.FORK_TOOL in spec.control)}
+        names = self.enabled_names(granted, list(spec.control), disabled, child, state, messaging, escalation=child,
+                                   automation=automation)
         definitions = {n: user_tools[n].record(source=False) if n in user_tools
                        else self._definition(n, registry, child_agents, skill_items, mcp_book) for n in names}
         if instruction_file is None:
@@ -1221,8 +1251,9 @@ class Runtime:
             "skills": skill_book,
             "mcp": mcp_book,
             "workspace": state,
-            "messaging": {"activated": bool((messaging or {}).get("activated"))},
+            "messaging": messaging,
             "escalation": child,
+            **({"automation": automation} if automation is not None else {}),
             "directory_changes": list(directory_changes or []),
             "child_agents": child_agents,
             "instruction_file": instruction_file,
@@ -1254,7 +1285,7 @@ class Runtime:
     def starting_for(self, session: Session) -> dict[str, Any]:
         snapshot = self.snapshot_for(session)
         ref = self.resolve_model(session, snapshot["agent"])[0]
-        if ref.startswith("claude-direct/"):
+        if ref.startswith(("claude/", "claude-direct/")):
             from .llmhub.anthropic import compatibility_prompt
 
             return {**snapshot, "system_prompt": compatibility_prompt(snapshot["system_prompt"])}
@@ -1364,15 +1395,15 @@ class Runtime:
                 raise ValueError(f"no agent can run as {where}" + (f" ({detail})" if detail else ""))
             agent = agent_files.DEFAULT_AGENT if agent_files.DEFAULT_AGENT in fitting else fitting[0]
         spec = found.get(agent, child=parent is not None)  # the agent's mode must fit
-        if parent is None and effort is None:
-            remembered = self.remembered_effort(agent)
-            effort = remembered if remembered is not None else configured_effort
         if parent is None or model:
             self._guard_worker_model(model or spec.model or "", child=parent is not None)
         if parent is None and not model and not spec.model:
             # A root session stores its model now, so a later agent switch keeps it. An agent's own model stays the agent's
             # until the session switches away from it (see `update_session`).
             model = self.remembered_model(agent)[0] or None
+        if parent is None and effort is None:
+            remembered = self.remembered_effort(agent, model or spec.model)
+            effort = remembered if remembered is not None else configured_effort
         directory = parent.directory if parent else (directory or project.path)
         self._check_removing_worktree(directory)
         carry = None
@@ -1623,7 +1654,7 @@ class Runtime:
             target = self.enabled_names(
                 before_snapshot["granted_tools"], before_snapshot["control"], set(new_disabled),
                 self.is_child(current), before_snapshot.get("workspace"), before_snapshot.get("messaging"),
-                bool(before_snapshot.get("escalation")))
+                bool(before_snapshot.get("escalation")), before_snapshot.get("automation"))
             registry = self._registry()
             unknown_exec = [n for n in target if n not in registry and n not in agent_files.NEXUS_CONTROL_TOOLS
                             and n not in ("code", skill_files.SKILL_TOOL, *mcp_files.MCP_TOOLS)
@@ -1648,7 +1679,7 @@ class Runtime:
                 workspace=previous_workspace if previous_workspace is not None
                 else {"entry": False, "activated": False},
                 directory_changes=(previous.get("directory_changes") if previous else None),
-                messaging=previous.get("messaging") if previous else None,
+                automation=previous.get("automation") if previous else None,
                 project_path=self.project(current.project_id).path,
                 carry=self._extras(previous) if previous else None,
             )
@@ -1784,11 +1815,12 @@ class Runtime:
             result, notice = await self.browser.call(session_id, tool, args,
                                                      used_before=lambda: self._used_browser(session_id))
         except mcp_files.McpUnavailable as exc:
-            raise ToolError(mcp_bridge.fence(str(exc), server=browser_control.SERVER, kind="tool-error", limit=2000,
+            raise ToolError(mcp_bridge.fence(browser_control.scrub(str(exc)), server=browser_control.SERVER, kind="tool-error", limit=2000,
                                             source=browser_control.FENCE_SOURCE)
                             + "\nThe next browser call starts browser-use again, with no tabs or variables.") from exc
         text, is_error = mcp_bridge.convert_result(result, server=browser_control.SERVER, tool=tool, save=save,
                                                     source=browser_control.FENCE_SOURCE)
+        text = browser_control.scrub(text)
         if notice:
             text = f"{notice}\n{text}"
         if is_error:
@@ -2142,6 +2174,7 @@ class Runtime:
                 await runner.fire("SessionEnd", reason="deleted")  # side effects only: the session's log is about to go
             for sid in ids:
                 self.pending_directories.pop(sid, None)  # a queued move must not apply to a deleted session
+            await self.browser.release(list(ids))  # its tabs must not outlive it
             await self.jobs.cancel_for(ids)  # a background command must not outlive the session that started it
             shas = {a["sha"] for sid in ids for a in self.store.artifacts(sid)}
             if not self.store.delete_session(session_id):
@@ -2198,6 +2231,9 @@ class Runtime:
             removed = self.inputs.remove(item["session_id"], item["id"])
             self.bus.publish("input.removed", removed, session_id=item["session_id"])
         ids, changed = self.store.set_tree_archived(session_id, archived)
+        if archived and changed:
+            self.background.add(task := asyncio.ensure_future(self.browser.release(list(ids))))
+            task.add_done_callback(self.background.discard)
         if changed:
             # The transition bumps every tree member's revision; clients take the new
             # revisions from the event so their next If-Match write is not stale.
@@ -2509,7 +2545,7 @@ class Runtime:
                 for n, d in snapshot["tool_definitions"].items()}
         skills, servers = self._switches(snapshot, disabled, started=False)
         details = self._draft_details(snapshot)
-        if ref.startswith("claude-direct/"):
+        if ref.startswith(("claude/", "claude-direct/")):
             from .llmhub.anthropic import compatibility_prompt
 
             details["system_prompt"] = compatibility_prompt(snapshot["system_prompt"])
@@ -2740,7 +2776,8 @@ class Runtime:
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
             raise ValueError("disabled_tools must be a list of tool names")
         known = ([t.spec.name for t in DEFAULT_TOOLS + BASH_JOB_TOOLS] + list(agent_files.CONTROL_TOOLS)
-                 + [agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.ESCALATE_TOOL, skill_files.SKILL_TOOL, *mcp_files.MCP_TOOLS] + list(workspace_control.CONTROL_NAMES)
+                 + [agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL,
+                    skill_files.SKILL_TOOL, *mcp_files.MCP_TOOLS] + list(workspace_control.CONTROL_NAMES)
                  + list(browser_control.BROWSER_TOOLS) + list(extra))
         unknown = [n for n in names if n not in known]
         if unknown:
@@ -2875,10 +2912,12 @@ class Runtime:
         async def run_session(args: dict[str, Any], ctx: ToolContext) -> str:
             if args.get("agent") == agent_files.FORK_AGENT:
                 raise ToolError("`session` launches named agents; to fork yourself use the `fork` tool")
-            return await self._launch(session.id, args, ctx.call_id)
+            # Older frozen schemas describe a blocking default; keep executing what they advertise.
+            wait_default = definitions["session"]["parameters"]["properties"]["wait"].get("default", True)
+            return await self._launch(session.id, args, ctx.call_id, wait_default=wait_default)
 
         async def run_fork(args: dict[str, Any], ctx: ToolContext) -> str:
-            return await self._launch(session.id, {**args, "agent": agent_files.FORK_AGENT}, ctx.call_id)
+            return await self._launch(session.id, {**args, "agent": agent_files.FORK_AGENT}, ctx.call_id, wait_default=True)
 
         async def run_message(args: dict[str, Any], ctx: ToolContext) -> str:
             return self._message_child(session.id, args)
@@ -2887,9 +2926,17 @@ class Runtime:
             return self._escalate(session, args)
 
         async def run_automation(args: dict[str, Any], ctx: ToolContext) -> str:
+            if session.launched_by == "automation":  # a run from before runs lost the tool
+                raise ToolError("an automation's run cannot manage automations; only a person can start one")
             try:
                 return await automation_tool.run(self.automations, args, project_id=session.project_id)
             except (ValueError, KeyError, FileExistsError, RuntimeError, OSError) as exc:
+                raise ToolError(str(exc).strip("'\"")) from exc
+
+        async def run_notify(args: dict[str, Any], ctx: ToolContext) -> str:
+            try:
+                return self.automations.notify(session.id, args)
+            except (ValueError, KeyError) as exc:
                 raise ToolError(str(exc).strip("'\"")) from exc
 
         async def run_ask(args: dict[str, Any], ctx: ToolContext) -> str:
@@ -2935,7 +2982,7 @@ class Runtime:
         bound: dict[str, Any] = {mcp_files.MCP_SEARCH: run_mcp_search, mcp_files.MCP_CALL: run_mcp_call,
                  skill_files.SKILL_TOOL: run_skill, "bash": run_bash, "bash_output": run_bash_output, "bash_kill": run_bash_kill,
                  "session": run_session, agent_files.FORK_TOOL: run_fork, agent_files.MESSAGE_TOOL: run_message, agent_files.ESCALATE_TOOL: run_escalate,
-                 agent_files.AUTOMATION_TOOL: run_automation,
+                 agent_files.AUTOMATION_TOOL: run_automation, agent_files.NOTIFY_TOOL: run_notify,
                  "ask": run_ask,
                  workspace_control.EXPOSE: run_expose,
                  workspace_control.CHANGE_DIRECTORY: run_change_directory,
@@ -2978,6 +3025,7 @@ class Runtime:
             max_tool_calls=(FORK_MAX_CALLS if session.fork and session.kind != "btw"
                             else SCOUT_MAX_CALLS if not session.fork and spec["name"] == "scout" else None),
             max_tool_seconds=FORK_MAX_SECONDS if session.fork else None,
+            retain_tools_on_budget=bool(session.fork and session.kind != "btw"),
             publish_hook=lambda event: self.bus.publish(to_json(event)["type"], to_json(event), session_id=session.id),
             model_efforts={item: self.resolve_effort(session, snapshot, item)[0] for item, *_ in fallback_models},
             messages=[m.message for m in self.store.messages(session.id)],
@@ -3167,12 +3215,31 @@ class Runtime:
             raise ToolError(f"skill {name!r} is switched off in this session")
         record = known.get(name)
         if record is None:
-            available = ", ".join(sorted(n for n in known if skill_files.DISABLED_PREFIX + n not in session.disabled()))
-            raise ToolError(f"no skill named {name!r} in this session; available: {available or 'none'}")
+            # A skill added after the session started is not in its frozen index or prompt, but is
+            # loadable: rescan the project's roots now rather than waiting for a new session.
+            found = self.skills(self.project(session.project_id).path)
+            skill = found.skills.get(name)
+            if skill is None:
+                names = set(known) | set(found.skills)
+                available = ", ".join(sorted(n for n in names if skill_files.DISABLED_PREFIX + n not in session.disabled()))
+                raise ToolError(f"no skill named {name!r} in this session; available: {available or 'none'}")
+            record = skill.record()
         try:
             return skill_files.invoke(record, resource or None)
         except (OSError, ValueError) as exc:
             raise ToolError(f"skill {name!r}: {exc}") from exc
+
+    def announce_skills_added(self, session_id: str, names: list[str], directory: str) -> None:
+        """Tell one session, through the existing notice path, that `/learn` installed these skills."""
+        session = self.session(session_id)
+        snapshot = self.snapshot_for(session)
+        skills_dir = str(Path(directory).resolve())
+        example = f"{skills_dir}/{names[0]}/SKILL.md"
+        if skill_files.SKILL_TOOL in self.effective_tool_names(snapshot, session):
+            tail = f"Load one with the skill tool, or read {example}."
+        else:
+            tail = f"Read {example} to use one."
+        self._notify(session_id, f"[Nexus notice: skills added] New skills: {', '.join(names)} (in {skills_dir}). {tail}")
 
     # -- sub agents --------------------------------------------------------
 
@@ -3186,7 +3253,7 @@ class Runtime:
 
         return Tool(self._session_spec(records), run)
 
-    async def _launch(self, parent_id: str, args: dict[str, Any], call_id: str | None) -> str:
+    async def _launch(self, parent_id: str, args: dict[str, Any], call_id: str | None, *, wait_default: bool = False) -> str:
         parent = self.session(parent_id)
         if parent.fork:
             raise ToolError(
@@ -3211,22 +3278,21 @@ class Runtime:
                 )
         except (ValueError, Conflict) as exc:
             raise ToolError(str(exc)) from exc
-        exposed = self._expose_messaging(parent.id)
-        wait = args.get("wait", True) is not False
+        wait = args.get("wait", wait_default) is not False
         if not wait:
             self.notify[child.id] = parent.id
         self.prompt(child.id, FORK_MARKER.format(parent=parent.id) + prompt if child.fork else prompt)
         if not wait:
             return (f"Started sub agent {child.id} ({self._child_label(child)}). Its answer will arrive as a message when it "
                     "finishes and starts a new turn for you; continue with other work, or end your turn if there is none "
-                    "(do not sleep or poll)." + exposed)
+                    "(do not sleep or poll).")
         task = self.turns[child.id]
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
             await self.interrupt(child.id)
             raise
-        return self._child_report(child.id) + exposed
+        return self._child_report(child.id)
 
     async def _fork(self, parent: Session, prompt: str, *, title: str | None, call_id: str | None,
                     btw: bool = False) -> Session:
@@ -3278,31 +3344,6 @@ class Runtime:
         for item in self.store.messages(child.id)[:len(inherited)]:
             self._publish_message(child.id, item)
         return child
-
-    def _expose_messaging(self, session_id: str) -> str:
-        """Expose `message_session` on the first `session` call; once per session, persisted in the snapshot.
-
-        Returns text for that call's result (empty when already exposed or switched off). The
-        tool's schema reaches the next request through the snapshot, so a tool result is the
-        only forward guidance needed.
-        """
-        session = self.session(session_id)
-        snapshot = self.snapshot_for(session)
-        if (snapshot.get("messaging") or {}).get("activated"):
-            return ""
-        snapshot["messaging"] = {"activated": True}
-        self._sync_tool_definitions(snapshot, session)
-        self.store.set_snapshot(session_id, snapshot)
-        self.bus.publish("session.message_tool", {"active": True, "tools": [agent_files.MESSAGE_TOOL]},
-                         session_id=session_id)
-        self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
-        if agent_files.MESSAGE_TOOL not in snapshot["tools"]:
-            return ""  # switched off: nothing to announce, and enabling it later gets the usual notice
-        definition = snapshot["tool_definitions"][agent_files.MESSAGE_TOOL]
-        return (
-            "\n\n[Nexus notice: `message_session` is now available]\n"
-            f"{definition['description']}"
-        )
 
     def _message_child(self, parent_id: str, args: dict[str, Any]) -> str:
         message = args.get("message")
@@ -3414,8 +3455,15 @@ class Runtime:
                     break
         if len(answer) > CHILD_RESULT_CHARS:
             answer = answer[:CHILD_RESULT_CHARS] + f"\n[… answer clipped at {CHILD_RESULT_CHARS} of {len(answer)} characters]"
+        budget_handoff = ""
+        if child.fork:
+            turns = self.store.turns_for_session(child_id)
+            if turns and (turns[-1]["ended"] or {}).get("stop") == TOOL_BUDGET_STOP:
+                budget_handoff = ("\n\nThe fork reached its tool budget. Use its report and finish any remaining work "
+                                  "yourself, or use `message_session` to continue the fork on a fresh turn "
+                                  "if that tool is available.")
         return (f"Sub agent {child_id} ({self._child_label(child)}) finished.\n\n{answer or '(no text answer)'}"
-                + self._child_size(child_id) + self._attention(child_id))
+                + budget_handoff + self._child_size(child_id) + self._attention(child_id))
 
     def _deliver(self, child_id: str) -> None:
         """A wait: false child finished: hand its report to the parent."""
@@ -4101,6 +4149,7 @@ class Runtime:
         self.errors[session_id] = error["message"]
         self.error_details[session_id] = error
         self.bus.publish("session.error", error, session_id=session_id)
+        self.automations.run_failed(session_id, error)
 
     def _pending_approval_calls(self, session_id: str) -> set[str]:
         """Calls still waiting for a user decision when a turn was cancelled.

@@ -157,13 +157,12 @@ speaking  = "#a84e16"   # = interactive.accent
 idle      = "#7f868d"   # = text.faint
 
 # Agent names are casefolded, then FNV-1a 32-bit selects a slot. Built-ins
-# are pinned; custom names select from the unpinned slots (rose, gold).
+# are pinned; custom names select from the unpinned slots (violet, rose, gold).
 [agent_pins]
 orchestrate = "amber"
 build = "blue"
 quick = "green"
 scout = "teal"
-plan = "violet"
 fork = "sky"
 
 # ---------------------------------------------------------------- roles

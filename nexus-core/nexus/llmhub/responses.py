@@ -21,6 +21,7 @@ from typing import Any, Protocol
 
 import httpx
 
+from .image_prep import prepare_wire_image
 from .sse import parse_sse
 from .types import (
     Done,
@@ -84,7 +85,7 @@ def input_items(messages: tuple[Message, ...] | list[Message], *, origin: str, q
                 else:
                     items.append({"type": "message", "role": "user", "content": [{"type": "input_text", "text": part.text}]})
             elif isinstance(part, Image):
-                content = {"type": "input_image", "image_url": part.data_url}
+                content = {"type": "input_image", "image_url": prepare_wire_image(part.data_url)}
                 if len(items) > start and items[-1].get("role") == "user":
                     items[-1]["content"].append(content)
                 else:
@@ -102,7 +103,7 @@ def input_items(messages: tuple[Message, ...] | list[Message], *, origin: str, q
                 # Text-only results stay a plain string; with images `output` is an ordered content array.
                 output: Any = part.output if not images else [
                     {"type": "input_text", "text": part.output},
-                    *({"type": "input_image", "image_url": m.data_url} for m in images)]
+                    *({"type": "input_image", "image_url": prepare_wire_image(m.data_url)} for m in images)]
                 items.append({"type": "function_call_output", "call_id": part.call_id, "output": output})
     return items
 

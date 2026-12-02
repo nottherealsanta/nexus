@@ -1,4 +1,3 @@
-// Plan 39: a linked worktree's header shows only when it holds two or more listed sessions.
 import { describe, expect, open, test } from "nsh/test";
 
 const base = { model: "", permission: "ask", created: 1, effort: null, agent: "build", parent_id: null, archived: 0, revision: 1, disabled_tools: "[]" };
@@ -12,6 +11,7 @@ const network = (sessions: any[]) => ({
     { path: "/work/demo", branch: "main", main: true },
     { path: "/work/demo-a", branch: "feature-a", main: false },
     { path: "/work/demo-b", branch: "feature-b", main: false },
+    { path: "/work/demo-detached", branch: null, main: false },
   ] } },
   "GET */api/provider": { body: [] },
   "GET */api/model/last*": { body: { model: "scripted/m" } },
@@ -21,27 +21,34 @@ const network = (sessions: any[]) => ({
   "GET */api/mcp*": { body: { servers: [] } },
 });
 
-describe("worktree header in the sessions list (plan 39)", () => {
-  test("one session in a linked worktree has no header; two have one", async () => {
-    const sessions = [mk("s_main", "/work/demo", 9), mk("s_a1", "/work/demo-a", 8), mk("s_a2", "/work/demo-a", 7), mk("s_b1", "/work/demo-b", 6)];
+describe("flat worktree sessions list", () => {
+  test("orders by activity across worktrees and labels each row", async () => {
+    const sessions = [mk("s_main", "/work/demo", 8), mk("s_a1", "/work/demo-a", 10), mk("s_a2", "/work/demo-a/subdir", 6), mk("s_b1", "/work/demo-b", 9), mk("s_detached", "/work/demo-detached", 7), mk("s_child", "/work/demo-b", 11, { parent_id: "s_b1" })];
     const app = await open("./App.tsx", { network: network(sessions), width: 1024, height: 768, platform: "web" });
-    await app.waitFor("id:session-s_b1");
-    await app.waitFor("id:session-worktree-group");
+    await app.waitFor("id:session-place-s_detached");
     const texts = app.texts();
-    expect(texts.includes("/work/demo-a")).toBe(true);
-    // feature-b holds one session: no header, and its row's second line still names the branch.
-    expect(texts.includes("/work/demo-b")).toBe(false);
+    const order = ["s_a1", "s_b1", "s_main", "s_detached", "s_a2"].map((id) => texts.indexOf(`Title ${id}`));
+    expect(order.every((n) => n >= 0)).toBe(true);
+    expect(order.every((n, i) => i === 0 || n > order[i - 1])).toBe(true);
+    expect(app.shows("id:session-worktree-group")).toBe(false);
+    expect(app.shows("id:session-s_child")).toBe(false);
+    expect(texts.filter((t) => t === "⌥ feature-a").length).toBe(2);
     expect(texts.filter((t) => t === "⌥ feature-b").length).toBe(1);
-    expect(app.shows("id:session-place-s_b1")).toBe(true);
+    expect(texts.filter((t) => t === "⌥ demo-detached").length).toBe(1);
+    for (const id of ["s_a1", "s_a2", "s_b1", "s_detached"]) expect(app.shows(`id:session-place-${id}`)).toBe(true);
   });
 
-  test("the archived filter recounts the group", async () => {
-    const sessions = [mk("s_main", "/work/demo", 9), mk("s_a1", "/work/demo-a", 8), mk("s_a2", "/work/demo-a", 7, { archived: 1 })];
+  test("active sessions precede archived sessions, each section ordered by activity", async () => {
+    const sessions = [mk("s_main", "/work/demo", 8), mk("s_a1", "/work/demo-a", 10), mk("s_a2", "/work/demo-a", 12, { archived: 1 }), mk("s_b1", "/work/demo-b", 11, { archived: 1 })];
     const app = await open("./App.tsx", { network: network(sessions), width: 1024, height: 768, platform: "web" });
     await app.waitFor("id:session-s_a1");
-    expect(app.shows("id:session-worktree-group")).toBe(false);
     await app.press("id:chip-archived");
-    await app.waitFor("id:session-s_a2");
-    expect(app.shows("id:session-worktree-group")).toBe(true);
+    await app.waitFor("id:session-place-s_b1");
+    const texts = app.texts();
+    const order = ["s_a1", "s_main", "s_a2", "s_b1"].map((id) => texts.indexOf(`Title ${id}`));
+    expect(order.every((n) => n >= 0)).toBe(true);
+    expect(order.every((n, i) => i === 0 || n > order[i - 1])).toBe(true);
+    expect(app.shows("id:session-archived-rule")).toBe(true);
+    expect(app.shows("id:session-worktree-group")).toBe(false);
   });
 });

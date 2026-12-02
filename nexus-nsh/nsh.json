@@ -12,6 +12,7 @@
       "hosts": []
     },
     "clipboard": true,
+    "openUrl": { "schemes": ["https", "http"] },
     "notifications": true,
     "network": {
       "hosts": [

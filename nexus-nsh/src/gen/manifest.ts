@@ -621,6 +621,16 @@ export const manifest = {
       "clients": "both",
       "default": false,
       "command": "sessions.archived_filter"
+     },
+     {
+      "id": "appearance.show_automation_runs",
+      "label": "Automation runs",
+      "kind": "toggle",
+      "scope": "client",
+      "clients": "both",
+      "default": false,
+      "command": "sessions.automation_filter",
+      "note": "Off: an automation's run sessions leave the session list once they finish; running or waiting runs always show (docs/automations.md)."
      }
     ]
    },
@@ -702,18 +712,6 @@ export const manifest = {
     "note": "External workers run a vendor CLI as a subagent with its own loop, tools, permissions and sign-in. Off by default; they never run root sessions or the Manager. Not verified: whether the vendors permit this use of a subscription.",
     "row": [
      {
-      "id": "workers.claude_backend",
-      "label": "Claude Code subagents",
-      "kind": "choice",
-      "scope": "core",
-      "clients": "both",
-      "options": [
-       "Agent SDK",
-       "PTY"
-      ],
-      "note": "Use Agent SDK for an enterprise or full-price API account. Otherwise the CLI's PTY worker is usually better, but it does not use Nexus agents or tools. Core key [workers] claude_backend = \"cli\"."
-     },
-     {
       "id": "workers.antigravity",
       "label": "Antigravity subagents",
       "kind": "choice",
@@ -738,7 +736,16 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": false,
-      "note": "Off: browser_exec and browser_screenshot use their own Chromium on a temporary profile. On: they drive your Chrome, with its tabs and sign-ins, once Chrome's remote debugging is on (chrome://inspect/#remote-debugging). Takes effect on the next browser call. Core key [browser] use_my_chrome."
+      "note": "Off (default): browser_exec and browser_screenshot use Nexus's own Chromium on a temporary profile. On: they drive your already open Chrome, with its tabs and sign-ins (for example to log in to LinkedIn), once Chrome's remote debugging is on (chrome://inspect/#remote-debugging); all sessions share it. Takes effect on the next browser call. Core key [browser] use_my_chrome."
+     },
+     {
+      "id": "browser.show_window",
+      "label": "Show browser window",
+      "kind": "toggle",
+      "scope": "core",
+      "clients": "both",
+      "default": false,
+      "note": "Off (default): Nexus's own browser runs headless, with no window. On: its window is visible. Takes effect on the next browser call. Core key [browser] show_window."
      },
      {
       "id": "browser.status",
@@ -746,7 +753,7 @@ export const manifest = {
       "kind": "info",
       "scope": "core",
       "clients": "both",
-      "note": "Whether browser_exec and browser_screenshot can run here: uvx, a Chrome, Chromium or Edge (or the Chromium from browser-use install), and which profile they use (GET /api/browser)."
+      "note": "Whether browser_exec and browser_screenshot can run here: uvx, a Chrome, Chromium or Edge, and which profile they use (GET /api/browser)."
      }
     ]
    },
@@ -968,7 +975,7 @@ export const manifest = {
        "waiting",
        "all"
       ],
-      "note": "Sent only for sessions out of view. waiting: approval or question; all adds finished turns and errors."
+      "note": "Sent only for sessions out of view. waiting: approval or question; all adds finished turns and errors. Both include an automation's notifications (docs/automations.md)."
      }
     ]
    },
@@ -1019,6 +1026,8 @@ export const manifest = {
   "hints_agents": "\u2191\u2193 choose \u00b7 enter change \u00b7 e effort \u00b7 \u2190/esc back",
   "hints_search": "enter retry \u00b7 \u2190/esc back",
   "search_retry": "Retry",
+  "hints_browser": "enter retry \u00b7 \u2190/esc back",
+  "browser_retry": "Retry",
   "step": [
    {
     "id": "welcome",
@@ -1064,6 +1073,17 @@ export const manifest = {
     "tip": "Core uses Apple container when it is installed, else Docker. Nexus does not install either; it only starts the search server."
    },
    {
+    "id": "browser",
+    "kind": "browser",
+    "title": "Browser",
+    "lines": [
+     "Nexus uses your installed Chrome or Chromium and doesn't download one. It runs on the machine running Nexus Core.",
+     "By default the agent's browser runs hidden on its own temporary profile. You can turn on \"Use my Chrome profile\" in Settings for tasks that need your logins.",
+     "If no browser is found, install Google Chrome (or Chromium or Edge) on that machine, then press Retry. You can continue without it."
+    ],
+    "tip": "Retry only checks again. Nexus never installs a browser for you."
+   },
+   {
     "id": "timeline",
     "kind": "info",
     "title": "One timeline",
@@ -1079,7 +1099,7 @@ export const manifest = {
     "kind": "info",
     "title": "Agents and subagents",
     "lines": [
-     "For small jobs one agent does everything. For big ones it hands work to specialists: scout reads and reports, plan designs, build edits and quick runs small errands.",
+     "For small jobs one agent does everything. For big ones it hands work to specialists: scout reads and reports, build edits and quick runs small errands, while orchestrate makes the plan and the decisions.",
      "Each subagent appears as a card in your timeline. Open it to watch it work, then press Esc to return to the parent.",
      "Need a side answer without disturbing the session? /btw asks a quick read-only question."
     ],
@@ -1122,7 +1142,7 @@ export const manifest = {
     "name": "default",
     "kind": "root",
     "role": "Starts every new session",
-    "hint": "build does the work itself. orchestrate coordinates scouts, planners and builders, which suits big tasks.",
+    "hint": "build does the work itself. Give orchestrate a strong model: it owns planning and decisions and delegates to scout, quick and build.",
     "options": [
      "build",
      "orchestrate"
@@ -1139,12 +1159,6 @@ export const manifest = {
     "kind": "model",
     "role": "Small, self-contained errands",
     "hint": "Also a small, fast model, like scout: luna, haiku or hydrogen class."
-   },
-   {
-    "name": "plan",
-    "kind": "model",
-    "role": "Turns findings into a work plan",
-    "hint": "A strong reasoning model. It thinks more than it reads."
    },
    {
     "name": "build",
@@ -1198,6 +1212,8 @@ export const manifest = {
   "effort.no_levels": "{model} lists no effort levels",
   "effort.choose_model": "Choose a model first.",
   "effort.settings_hint": "\u2190/\u2192 sets this model's effort; open it for every level. Changes apply to new subagents; running ones keep what they started with.",
+  "agents.delegates_unset": "{agent} hands work to subagents with no model set ({agents}), so they run on {agent}'s own model. Choose cheaper models for them below.",
+  "agents.delegates_unset_hint": "no model: {agents} would use its model",
   "recorder.title": "Recorder",
   "recorder.header.idle": "Record",
   "recorder.header.starting": "\u25cf Starting\u2026",
@@ -3381,6 +3397,20 @@ export const manifest = {
    ]
   },
   {
+   "id": "files.open_system",
+   "title": "Open with system app",
+   "category": "files",
+   "when": [
+    "focus.file"
+   ],
+   "unavailable_reason": "Select a file first.",
+   "placement": [
+    "palette",
+    "row_menu"
+   ],
+   "note": "Hands the file to the operating system's default application, on the machine Core runs on. A file the built-in editor cannot show (binary, not UTF-8, over 1 MiB) opens this way on its own."
+  },
+  {
    "id": "file.insert_mention",
    "title": "Insert as @path in composer",
    "category": "files",
@@ -3494,6 +3524,34 @@ export const manifest = {
     "sidebar",
     "palette"
    ]
+  },
+  {
+   "id": "automations.open",
+   "title": "Automations",
+   "category": "sessions",
+   "slash": "automations",
+   "when": [
+    "has_project"
+   ],
+   "unavailable_reason": "Open a project first.",
+   "placement": [
+    "palette",
+    "composer"
+   ],
+   "note": "Scheduled, condition-gated agent runs of this project or all projects (docs/automations.md). Enter shows an automation's details and recent checks, Space pauses or resumes it, r checks it now, o opens its newest run, e opens its file in the editor, d deletes it (after asking), a switches between this project and all projects."
+  },
+  {
+   "id": "sessions.automation_filter",
+   "title": "Sessions: show automation runs",
+   "category": "sessions",
+   "when": [
+    "has_project"
+   ],
+   "unavailable_reason": "Open a project first.",
+   "placement": [
+    "palette"
+   ],
+   "note": "Finished automation runs are hidden by default; running and waiting runs always show."
   },
   {
    "id": "project.add",
@@ -4034,7 +4092,7 @@ export const manifest = {
     "composer",
     "palette"
    ],
-   "note": "Ctrl+X V is also available in both clients. Transcribes into editable composer text and never sends by itself."
+   "note": "Ctrl+X V is also available in both clients, and holding Ctrl+Space dictates until released (desktop and web only). Transcribes into editable composer text and never sends by itself."
   },
   {
    "id": "composer.slash_menu",

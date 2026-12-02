@@ -13,6 +13,7 @@ import httpx
 from .anthropic_images import IMAGE_DIMENSION_LIMIT, MANY_IMAGE_DIMENSION_LIMIT, prepare_image
 from .anthropic_policy import image_limit, thinking_policy
 from .anthropic_schema import normalize_tool_schema, strict_schema_cost
+from .image_prep import prepare_wire_image
 from .responses import HeaderSource, redact_headers, retry_after_seconds
 from .sse import parse_sse
 from .types import (
@@ -86,10 +87,10 @@ class TokenTaskBudget:
 
     def wire(self) -> dict[str, Any]:
         if isinstance(self.total, bool) or not isinstance(self.total, int) or self.total <= 0:
-            raise ProviderError("claude-direct: task budget total must be a positive integer")
+            raise ProviderError("claude: task budget total must be a positive integer")
         if self.remaining is not None and (isinstance(self.remaining, bool) or not isinstance(self.remaining, int)
                                            or not 0 <= self.remaining <= self.total):
-            raise ProviderError("claude-direct: task budget remaining must be between zero and total")
+            raise ProviderError("claude: task budget remaining must be between zero and total")
         return {"type": "tokens", "total": self.total,
                 **({"remaining": self.remaining} if self.remaining is not None else {})}
 
@@ -105,7 +106,7 @@ class DirectRequest(Request):
 
 
 def image_block(url: str, *, dimension_limit: int = IMAGE_DIMENSION_LIMIT) -> dict[str, Any]:
-    mime, data = prepare_image(url, dimension_limit=dimension_limit)
+    mime, data = prepare_image(prepare_wire_image(url), dimension_limit=dimension_limit)
     return {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
 
 
@@ -124,7 +125,7 @@ def output_limit(model: str) -> int:
 
 def apply_prompt_cache(body: dict[str, Any], *, retention: str = "long", system_anchor: int | None = -1) -> None:
     if retention not in {"short", "long"}:
-        raise ProviderError("claude-direct: cache retention must be short or long")
+        raise ProviderError("claude: cache retention must be short or long")
     control = {"type": "ephemeral", **({"ttl": "1h"} if retention == "long" else {})}
     remaining = 4
     for blocks, anchor in ((body.get("tools", []), -1), (body.get("system", []), system_anchor)):
@@ -157,18 +158,18 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
     retention = req.cache_retention if isinstance(req, DirectRequest) else None
     if retention is not None:
         if retention not in {"none", "short", "long"}:
-            raise ProviderError("claude-direct: cache retention must be none, short or long")
+            raise ProviderError("claude: cache retention must be none, short or long")
         cache = retention != "none"
         cache_retention = retention
     limit = output_limit(req.model)
     if max_tokens is not None and (isinstance(max_tokens, bool) or max_tokens <= 0):
-        raise ProviderError("claude-direct: max_tokens must be positive")
+        raise ProviderError("claude: max_tokens must be positive")
     cap = min(max_tokens, limit) if max_tokens is not None else limit
     messages: list[dict[str, Any]] = []
     images = sum(isinstance(part, Image) + (len(tool_images(part)) if isinstance(part, ToolResult) else 0)
                  for message in req.messages for part in message.parts)
     if images > image_limit(req.model):
-        raise ProviderError(f"claude-direct: request exceeds {image_limit(req.model)} images; no context was removed")
+        raise ProviderError(f"claude: request exceeds {image_limit(req.model)} images; no context was removed")
     dimension_limit = MANY_IMAGE_DIMENSION_LIMIT if images > 20 else IMAGE_DIMENSION_LIMIT
     for message in req.messages:
         content: list[dict[str, Any]] = []
@@ -179,13 +180,14 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
             elif isinstance(part, Image):
                 content.append(image_block(part.data_url, dimension_limit=dimension_limit))
             elif isinstance(part, Reasoning):
-                if (part.origin == origin and part.raw and part.raw.get("type") in {"thinking", "redacted_thinking"}
+                if ((part.origin == origin or (origin == "claude" and part.origin == "claude-direct"))
+                        and part.raw and part.raw.get("type") in {"thinking", "redacted_thinking"}
                         and part.raw.get("_model", req.model) == req.model):
                     content.append({k: v for k, v in part.raw.items() if not k.startswith("_")})
             elif isinstance(part, ToolCall):
                 arguments = json.loads(part.arguments or "{}")
                 if not isinstance(arguments, dict):
-                    raise ProviderError("claude-direct: tool input must be an object")
+                    raise ProviderError("claude: tool input must be an object")
                 content.append({"type": "tool_use", "id": part.id, "name": part.name,
                                 "input": arguments})
             elif isinstance(part, ToolResult):
@@ -208,7 +210,7 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
     if isinstance(req, DirectRequest) and req.stable_system_chars is not None:
         boundary = req.stable_system_chars
         if isinstance(boundary, bool) or not isinstance(boundary, int) or not 0 <= boundary <= len(req.instructions):
-            raise ProviderError("claude-direct: stable_system_chars must be an instruction character boundary")
+            raise ProviderError("claude: stable_system_chars must be an instruction character boundary")
         body["system"] = [{"type": "text", "text": text} for text in
                           (req.instructions[:boundary], req.instructions[boundary:]) if text]
         system_anchor = 0 if boundary else None
@@ -217,7 +219,7 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
         system_anchor = 1 if req.stable_system_chars else 0
     if req.tools:
         if any(t.parameters.get("type") != "object" for t in req.tools):
-            raise ProviderError("claude-direct: tool schemas must have an object root")
+            raise ProviderError("claude: tool schemas must have an object root")
         body["tools"] = [wire_tool(t) for t in req.tools]
     policy = thinking_policy(req.model)
     effort = req.reasoning_effort
@@ -228,7 +230,7 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
             body["thinking"] = {"type": policy.off}
     elif effort and effort not in {"none", "off"}:
         if effort not in policy.efforts:
-            raise ProviderError(f"claude-direct: unsupported effort {effort!r} for {req.model}")
+            raise ProviderError(f"claude: unsupported effort {effort!r} for {req.model}")
         if policy.mode == "adaptive":
             body["thinking"] = {"type": "adaptive"}
             body["output_config"] = {"effort": effort}
@@ -236,7 +238,7 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
             budgets = {"minimal": 1024, "low": 2048, "medium": 8192, "high": 16384, "xhigh": 24576, "max": 32768}
             budget = min(budgets[effort], cap - 4000)
             if budget < 1024:
-                raise ProviderError("claude-direct: thinking requires at least 5024 output tokens")
+                raise ProviderError("claude: thinking requires at least 5024 output tokens")
             body["thinking"] = {"type": "enabled", "budget_tokens": budget}
             if policy.mode == "budget-effort":
                 body["output_config"] = {"effort": effort}
@@ -249,35 +251,35 @@ def build_body(req: Request, *, origin: str, max_tokens: int | None = None, cach
         choice = req.tool_choice
         if req.forced_tool is not None:
             if choice not in {None, "tool"}:
-                raise ProviderError("claude-direct: forced_tool conflicts with tool_choice")
+                raise ProviderError("claude: forced_tool conflicts with tool_choice")
             choice = "tool"
         if choice is not None:
             if choice not in {"auto", "any", "none", "tool"}:
-                raise ProviderError("claude-direct: unsupported tool_choice")
+                raise ProviderError("claude: unsupported tool_choice")
             if choice == "tool" and req.forced_tool not in {t.name for t in req.tools}:
-                raise ProviderError("claude-direct: forced_tool must name an offered tool")
+                raise ProviderError("claude: forced_tool must name an offered tool")
             if choice in {"any", "tool"}:
                 if not req.tools:
-                    raise ProviderError("claude-direct: forced tool choice requires tools")
+                    raise ProviderError("claude: forced tool choice requires tools")
                 if body.get("thinking", {}).get("type") in {"enabled", "adaptive", "between_tools"}:
-                    raise ProviderError("claude-direct: forced tool choice is incompatible with thinking")
+                    raise ProviderError("claude: forced tool choice is incompatible with thinking")
                 if req.model.startswith(("claude-fable-", "claude-mythos-")):
-                    raise ProviderError("claude-direct: this model does not support forced tool choice")
+                    raise ProviderError("claude: this model does not support forced tool choice")
                 if req.prewarm:
-                    raise ProviderError("claude-direct: prompt-cache prewarm is incompatible with forced tool choice")
+                    raise ProviderError("claude: prompt-cache prewarm is incompatible with forced tool choice")
             body["tool_choice"] = {"type": choice}
             if choice == "tool":
                 body["tool_choice"]["name"] = req.forced_tool
         if req.task_budget is not None:
             if not isinstance(req.task_budget, TokenTaskBudget):
-                raise ProviderError("claude-direct: task_budget must be a TokenTaskBudget")
+                raise ProviderError("claude: task_budget must be a TokenTaskBudget")
             budget = req.task_budget.wire()
             if policy.mode != "adaptive":
-                raise ProviderError("claude-direct: task budgets are restricted to known adaptive-thinking models")
+                raise ProviderError("claude: task budgets are restricted to known adaptive-thinking models")
             signed_replay = any(block["type"] in {"thinking", "redacted_thinking"}
                                 for message in messages for block in message["content"])
             if req.task_budget.remaining is not None and signed_replay:
-                raise ProviderError("claude-direct: task budget remaining is incompatible with signed thinking replay")
+                raise ProviderError("claude: task budget remaining is incompatible with signed thinking replay")
             body.setdefault("output_config", {})["task_budget"] = budget
     if cache:
         apply_prompt_cache(body, retention=cache_retention, system_anchor=system_anchor)
@@ -416,16 +418,16 @@ class MessagesState:
 
 
 class AnthropicProvider:
-    name = "claude-direct"
+    name = "claude"
 
     def __init__(self, auth: HeaderSource, *, client: httpx.AsyncClient | None = None,
                  max_tokens: int | None = None, cache: bool = True, cache_retention: str = "long",
                  eager_tools: tuple[str, ...] = (), strict_tools: tuple[str, ...] = (),
                  api_version: str = "2023-06-01", request_encoding: str | None = None) -> None:
         if api_version not in {"2023-06-01", "2026-10-21"}:
-            raise ProviderError("claude-direct: unsupported API version")
+            raise ProviderError("claude: unsupported API version")
         if request_encoding not in {None, "gzip"}:
-            raise ProviderError("claude-direct: request encoding must be gzip or None")
+            raise ProviderError("claude: request encoding must be gzip or None")
         self._auth = auth
         self._client = client
         self._max_tokens = max_tokens
@@ -455,13 +457,13 @@ class AnthropicProvider:
             union_count += cost[1]
         size = len(json.dumps(body, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8"))
         if size > REQUEST_BYTE_LIMIT:
-            raise ProviderError("claude-direct: request exceeds 128 MB; no context was removed")
+            raise ProviderError("claude: request exceeds 128 MB; no context was removed")
         if isinstance(req, DirectRequest) and req.prewarm:
             if body.get("thinking", {}).get("type") == "enabled":
-                raise ProviderError("claude-direct: prompt-cache prewarm is incompatible with budget thinking")
+                raise ProviderError("claude: prompt-cache prewarm is incompatible with budget thinking")
             if not any(block.get("cache_control") for group in (body.get("tools", []), body.get("system", []),
                                                                *(m["content"] for m in body["messages"])) for block in group):
-                raise ProviderError("claude-direct: prompt-cache prewarm requires a cache breakpoint")
+                raise ProviderError("claude: prompt-cache prewarm requires a cache breakpoint")
             body["max_tokens"] = 0
             body["stream"] = False
         return body
@@ -515,21 +517,21 @@ class AnthropicProvider:
                     async for chunk in response.aiter_bytes():
                         raw.extend(chunk)
                         if len(raw) > 65536:
-                            raise ProviderError("claude-direct: prompt-cache prewarm response too large")
+                            raise ProviderError("claude: prompt-cache prewarm response too large")
                     try:
                         data = json.loads(raw)
                     except ValueError as exc:
-                        raise ProviderError("claude-direct: malformed prompt-cache prewarm response") from exc
+                        raise ProviderError("claude: malformed prompt-cache prewarm response") from exc
                     yield WireEvent("message", data)
                     if (not isinstance(data, dict) or data.get("type") != "message" or data.get("content") != []
                             or data.get("stop_reason") != "max_tokens" or not isinstance(data.get("usage"), dict)
                             or data["usage"].get("output_tokens") != 0):
-                        raise ProviderError("claude-direct: unexpected prompt-cache prewarm response; no content was discarded")
+                        raise ProviderError("claude: unexpected prompt-cache prewarm response; no content was discarded")
                     usage = data["usage"]
                     keys = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
                     if any(isinstance(usage.get(k, 0), bool) or not isinstance(usage.get(k, 0), int)
                            or usage.get(k, 0) < 0 for k in keys):
-                        raise ProviderError("claude-direct: malformed prompt-cache prewarm usage")
+                        raise ProviderError("claude: malformed prompt-cache prewarm usage")
                     cached = usage.get("cache_read_input_tokens", 0)
                     yield Usage(usage.get("input_tokens", 0) + cached + usage.get("cache_creation_input_tokens", 0), cached, 0)
                     yield Done("max_tokens", data.get("id"))

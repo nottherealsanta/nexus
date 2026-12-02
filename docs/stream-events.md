@@ -12,6 +12,10 @@ publish order and is never a reconnect cursor. Session events carry `session_id`
 globals carry null. Generation is stable across restarts/copies. Malformed,
 wrong-generation, ahead and below-floor cursors require explicit resync.
 
+Both clients apply wire diagnostics in order without recalculating whether a
+session tree has finished. They do that check only for events that can change
+its busy state; a root's completion cue still waits for its active descendants.
+
 `text_delta`, `reasoning_delta`, `tool_call_started` and `tool_args_delta` are
 live-only: `id: null`, no SSE id or cursor. Their data gains `request_id`,
 `seq` (request-local) and `part_index`. `part_done` has the same correlation
@@ -133,7 +137,7 @@ before response stream events.
 | `StepStart` | `step` (from 1) | Before each provider request |
 | `ToolStart` | `call`, `args` | Just before a tool call is checked, approved and run. `args` is `None` when the arguments are not a JSON object |
 | `ToolEnd` | `call`, `result` | After the call finished, was declined, or failed; `result.is_error` tells which |
-| `TurnEnd` | `stop`, `steps` | Last event of a turn. `stop` is the final `Done.stop`, `"max_steps"`, or `"blocked"` (steps `0`) when a `UserPromptSubmit` hook blocks the prompt |
+| `TurnEnd` | `stop`, `steps` | Last event of a turn. `stop` is the final `Done.stop`, `"max_steps"`, `"tool_budget"` for an ordinary fork that finished after a tool-budget nudge, or `"blocked"` (steps `0`) when a `UserPromptSubmit` hook blocks the prompt |
 | `RetryScheduled` | `attempt`, `next_attempt`, `attempt_id`, `delay`, `reason`, `status`, `retry_after`, `max_attempts`, `phase` | A retryable pre-stream failure; the next attempt starts after `delay` seconds. `phase` is `retry`, or `waiting_network` when the connection itself failed: no attempt limit, the same model, no fallback |
 | `RetryStarted` | `attempt`, `attempt_id` | The next provider attempt is starting |
 | `RetryExhausted` | `attempts`, `attempt_id`, `reason`, `status`, `retry_after`, `max_attempts` | No further attempt fits the policy or remaining budget; the error ends the turn unless a fallback is available |
@@ -269,9 +273,9 @@ first user message. Its `worktree_request` state is carried by `session.created`
 
 `session.escalated` records a child's `escalate` call: `{needed, why, parent_id}`.
 
-`session.message_tool` records that `message_session` was exposed by a session's
-first `session` call: `{active: true, tools}`. It happens once per session; the
-call's tool result holds the description.
+Historical `session.message_tool` events (`{active: true, tools}`) record the old
+behavior of exposing `message_session` on first delegation. Core no longer emits
+this event: eligible new sessions declare the tool in their starting snapshot.
 
 `session.directory_changed` records an applied move: `from`, `to`, `branch`,
 `repository`, `worktree`, `source` (`tool` or `api`), `project_id`, the

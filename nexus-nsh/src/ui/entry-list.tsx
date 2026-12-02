@@ -40,9 +40,9 @@ export type EntrySection = { heading?: string; empty?: string; items: EntryItem[
 
 export const entryId = (key: string) => key.replace(/[^A-Za-z0-9_-]/g, "-");
 
-export function EntryList(p: { sections: EntrySection[]; selected?: Signal<string | null>; focus?: string; switches?: boolean; note?: string }) {
+export function EntryList(p: { sections: EntrySection[]; selected?: Signal<string | null>; open?: Signal<string | null>; focus?: string; switches?: boolean; note?: string }) {
   const selected = p.selected ?? signal<string | null>(null);
-  const open = signal<string | null>(null);
+  const open = p.open ?? signal<string | null>(null);
   const loaded = signal<Record<string, string>>({});
   const nodes = new Map<string, { focus: () => void }>();
   const items = () => p.sections.flatMap((section) => section.items);

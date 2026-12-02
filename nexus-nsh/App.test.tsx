@@ -78,6 +78,30 @@ describe("skills and MCP", () => {
     ], ["mcp:live"]).map((row) => [row.name, row.on])).toEqual([["design", true], ["live", false]]);
   });
 
+  test("learn sends the session it ran in so Core notices only that session", async () => {
+    const app = await open("./App.tsx", {
+      network: selectedSessionNetwork({
+        "POST */api/skill/preview": { body: { fetch_id: "fetch-1", source: "owner/repo", scope: "project", requested: [], problems: [], found: [{ name: "alpha", description: "The alpha skill.", installed: false }] } },
+        "POST */api/skill/install": { body: { installed: [{ name: "alpha" }], skipped: [], problems: [], available: ["alpha"], scope: "project" } },
+      }),
+      width: 1024, height: 768, platform: "web",
+    });
+    await app.waitFor("text:Refactor loader");
+    await app.press("text:Refactor loader");
+    await app.waitFor("id:composer-input");
+    await app.type("id:composer-input", "/learn owner/repo");
+    await app.keyboard.press("enter");
+    await app.waitFor("id:pick-0");
+    await app.press("id:pick-0");
+    await app.waitFor("id:learn-checklist");
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.endsWith("/api/skill/install")));
+    const install = app.requests().find((r) => r.method === "POST" && r.url.endsWith("/api/skill/install"))!;
+    expect(JSON.parse(install.body)).toEqual({
+      fetch_id: "fetch-1", skills: ["alpha"], scope: "project", project: "prj_1", overwrite: false, session: "ses_1",
+    });
+  });
+
   test("running-session inventory marks locked entries as new-session-only and shows MCP failures", () => {
     const rows = sessionInventoryRows(
       [{ name: "ready", state: "on", scope: "project" }, { name: "late", state: "off", locked: true }],
@@ -165,8 +189,8 @@ function selectedSessionNetwork(extra: Record<string, unknown> = {}) {
 
 describe("agent colours", () => {
   test("pins and hashes match the TUI", () => {
-    expect(["orchestrate", "build", "quick", "scout", "plan", "fork", "review", "tester"].map(agentSlot))
-      .toEqual(["amber", "blue", "green", "teal", "violet", "sky", "rose", "gold"]);
+    expect(["orchestrate", "build", "quick", "scout", "fork", "review", "helper", "tester"].map(agentSlot))
+      .toEqual(["amber", "blue", "green", "teal", "sky", "violet", "rose", "gold"]);
     expect(agentSlot("BUILD")).toBe("blue");
   });
 });
@@ -312,12 +336,11 @@ describe("shell", () => {
     await app.waitFor("id:rail-project-prj_1");
     await app.press("id:rail-settings");
     await app.press("id:section-workers");
-    await app.waitFor("id:setting-workers.claude_backend");
+    await app.waitFor("id:setting-workers.antigravity");
     const shown = app.texts().join("\n");
-    // Both rows say why, with the exact reason Core reported.
-    expect(shown.split(reason).length - 1).toBeGreaterThanOrEqual(2);
+    expect(shown).toContain(reason);
     expect(shown).toContain("External workers");
-    expect(shown).toContain("PTY");
+    expect(shown).not.toContain("Claude Code subagents");
     expect(shown).toContain("ACP");
     expect(patched).toEqual([]);
   });
@@ -328,7 +351,7 @@ describe("shell", () => {
       network: {
         ...core(), "GET */api/config": config(false), "PATCH */api/config": config(true),
         "GET */api/browser": { body: { ok: false, mode: "own", uvx: "/u/uvx", browser: null, chrome: null, note: "The browser tools use their own profile; your Chrome profile is never touched.",
-          problems: ["no Chrome, Chromium or Edge was found: install Google Chrome, or run `uvx --from 'browser-use[cli]==1.0.2' browser-use install` for a Chromium only the browser tools use"] } },
+          problems: ["no Chrome or Chromium found: install Google Chrome or Chromium (macOS: brew install --cask google-chrome)"] } },
       } as any,
       width: 1024, height: 768, platform: "web",
     });
@@ -340,7 +363,7 @@ describe("shell", () => {
     expect(app.texts().some((t) => t.includes("temporary profile"))).toBe(true);
     await app.waitFor("id:browser-status");
     await app.waitFor("text:not ready");
-    expect(app.texts().some((t) => t.startsWith("no Chrome, Chromium or Edge was found") && t.includes("browser-use install"))).toBe(true);
+    expect(app.texts().some((t) => t.startsWith("no Chrome or Chromium found") && t.includes("install Google Chrome"))).toBe(true);
     expect(app.texts().some((t) => t.includes("your Chrome profile is never touched"))).toBe(true);
     const asked = () => app.requests().filter((r) => r.method === "GET" && r.url.includes("/api/browser")).length;
     const before = asked();
@@ -349,6 +372,25 @@ describe("shell", () => {
     const patch = app.requests().find((r) => r.method === "PATCH" && r.url.includes("/api/config"))!;
     expect(JSON.parse(patch.body!).set).toEqual({ "browser.use_my_chrome": true });
     await app.waitUntil(() => asked() > before);  // the mode changed: the status is asked again
+  });
+
+  test("Browser settings: Show browser window is off by default and patches Core, like the TUI", async () => {
+    const config = (on: boolean) => ({ body: { revision: "rev1", values: { browser: { show_window: on }, defaults: { model: "", effort: "", agent: "", permission: "allow" }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: false } }, defaults: {}, schema: {}, errors: [] } });
+    const app = await open("./App.tsx", {
+      network: { ...core(), "GET */api/config": config(false), "PATCH */api/config": config(true) } as any,
+      width: 1024, height: 768, platform: "web",
+    });
+    await app.waitFor("id:rail-project-prj_1");
+    await app.press("id:rail-settings");
+    await app.press("id:section-browser");
+    await app.waitFor("id:setting-browser.show_window");
+    const t = app.texts();
+    expect(t.indexOf("Use my Chrome profile")).toBeGreaterThanOrEqual(0);
+    expect(t.indexOf("Show browser window")).toBeGreaterThan(t.indexOf("Use my Chrome profile"));
+    await app.press("label:Show browser window: on");
+    await app.waitUntil(() => app.requests().some((r) => r.method === "PATCH" && r.url.includes("/api/config")));
+    const patch = app.requests().find((r) => r.method === "PATCH" && r.url.includes("/api/config"))!;
+    expect(JSON.parse(patch.body!).set).toEqual({ "browser.show_window": true });
   });
 
   test("palette opens with the key, lists disabled commands with reasons, Esc walks the chain", async () => {
@@ -897,6 +939,22 @@ describe("context, composer and footer parity", () => {
     await app.waitFor("text:⌥ trunk");
     expect(app.requests().some((r) => r.url.includes("/api/project/prj_1/worktrees"))).toBe(true);
     expect(app.shows("id:location-worktree")).toBe(false);
+  });
+
+  test("opening a new session refreshes a stale project checkout branch", async () => {
+    let branch = "old-branch";
+    const app = await open("./App.tsx", {
+      network: {
+        ...selectedSessionNetwork({}),
+        "GET */api/project/prj_1/worktrees": () => ({ body: { project_directory: "/work/demo", worktrees: [{ path: "/work/demo", branch, main: true }] } }),
+      },
+      width: 1024, height: 768, platform: "web",
+    });
+    await app.waitFor("text:Refactor loader");
+    await app.waitFor("text:⌥ old-branch");
+    branch = "main";
+    await app.press("id:new-session-row");
+    await app.waitFor("text:⌥ main");
   });
 });
 

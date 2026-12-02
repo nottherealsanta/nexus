@@ -97,6 +97,28 @@ The reconstruction is stored once and is stable from then on. It also records
 silently gain the on-demand workspace entry point; activate it explicitly if
 needed. It also emits a `session.snapshot` event.
 
+## Skills
+
+A skill is a folder with a `SKILL.md` under `<project>/.agents/skills/` or
+`~/.agents/skills/` (the project's wins a name clash). See
+[tools.md](tools.md#skills-and-the-skill-tool) for discovery, frontmatter and the
+`skill` tool.
+
+The skill index is frozen in the session snapshot and in the `skill` tool's
+description, which is part of the request prefix: it is never rewritten for an
+existing session. The body is still read when the tool is called. A skill added
+after the session started is not injected into that index or the prompt, but the
+tool resolves a name missing from the frozen index by rescanning the session
+project's roots at call time and loads it if found. Its definition and
+description are unchanged, so the cached prefix stays valid.
+
+`/learn` installs skills for one scope. When the client ran it from a session, it
+sends that session id to `POST /api/skill/install`, and Core sends that session
+one ordinary user-context notice naming every installed skill and its folder. The
+notice is queued while a turn runs and starts a turn when the session is idle; if
+the session has no `skill` tool, it says to read the skill's `SKILL.md` instead.
+No other session, child or install without a session id gets a notice.
+
 ## The instruction file
 
 The starting context also includes exactly one instruction file:
@@ -148,39 +170,42 @@ otherwise the first loaded agent allowed as a root is used (normally
 
 | Agent | Mode | Tools | For |
 | --- | --- | --- | --- |
-| `orchestrate` | primary | every `build` tool + `session` | Coordinates an adaptive scout → optional plan → bounded builds → verification workflow. Does small, understood work directly; reuses existing briefs and children. The only agent with the `session` tool. |
+| `orchestrate` | primary | every `build` tool + `session` | Owns the plan, the important decisions and acceptance; delegates discovery to scout, small errands to quick and implementation to build. Does small, understood work directly; reuses existing briefs and children. The only agent with the `session` tool. Give it a strong model and its delegates cheaper ones. |
 | `build` (default) | all | all | Writes and edits code, runs and checks it. Delegated work stays within assigned ownership and acceptance criteria, surfaces blockers or scope growth early, and returns exact validation results. Prompt adapted from OpenCode's GPT system prompt (MIT; see `builtin_agents/NOTICE`). |
 | `quick` | subagent | all (effort low, 20 steps) | Small self-contained tasks whose details the parent should not carry in its context. Returns only what the parent needs. |
-| `scout` | subagent | read, grep, glob, ls, code (50 tool calls per turn) | Focused evidence gathering: current behavior, paths and quotes, dependencies, constraints, likely edit locations, validation commands, and blocking uncertainties. Stops when the next step is supported, not when every file or the tool budget is exhausted. |
-| `plan` | subagent | all | Uses the scout brief, verifies critical assumptions, and resolves design choices into bounded work items with dependencies, ownership, acceptance criteria and validation. May write Markdown plan files only, never code; this is prompt advice, not harness enforcement. |
+| `scout` | subagent | read, grep, glob, ls, code (150 tool calls per turn) | Focused evidence gathering: current behavior, paths and quotes, dependencies, constraints, likely edit locations, validation commands, and blocking uncertainties. Stops when the next step is supported, not when every file or the tool budget is exhausted. |
 
 So a root session runs `orchestrate` or `build`, and a sub agent runs
-`build`, `quick`, `scout` or `plan`. Prompts are advice: bash is not sandboxed,
-so "read-only" (`scout`) and "Markdown only" (`plan`) rest on the prompt.
+`build`, `quick` or `scout`. Prompts are advice: bash is not sandboxed,
+so "read-only" (`scout`) rests on the prompt.
 Granting `bash` also grants the `bash_output` and `bash_kill` companions for
 background jobs (the table lists only the frontmatter tools).
 
 The scout tool budget counts both outer calls and calls nested inside `code`.
 Once exhausted, tools are disabled for the rest of the turn and the scout is asked
-for a partial report. The budget resets on the next turn and applies to sessions
+for a partial report. At 80% of the budget it gets one notice asking it to finish
+the most important checks and report what remains unverified. The budget resets on the next turn and applies to sessions
 named `scout`, including overrides and existing sessions. Forks retain their own budgets.
 
 ### Adaptive orchestration
 
-The built-in prompts guide this flow; the runtime does not force stages or automatically launch agents:
+The orchestrator is meant to run on a strong model and make every consequential decision itself, while its children
+do the token-heavy work on cheaper models. The built-in prompts guide this flow; the runtime does not force stages or
+automatically launch agents, and the orchestrator keeps all its tools:
 
 1. **Route by need.** The orchestrator identifies the outcome and completion criteria. Small, understood work stays
-   direct. Unfamiliar, substantial work starts with a focused scout unless a sufficient current brief already exists.
-   Investigation-only or plan-only requests do not authorize implementation.
+   direct. Focused discovery goes to scout (unless a sufficient current brief already exists), small self-contained
+   errands to quick, and implementation, debugging or deep investigation to build. Investigation-only or plan-only
+   requests do not authorize implementation.
 2. **Scout enough to act.** The brief separates facts from hypotheses, names likely edit locations and checks, and
    identifies uncertainties that could change the approach. Follow-ups fill specific gaps rather than repeat broad
    discovery. Scouts cannot run shell tests; suggested validation commands are not test results.
-3. **Plan conditionally.** Use a planner for architectural trade-offs, migrations, coupled cross-client changes or
-   dependent work items; skip it for an obvious localized fix or an actionable existing plan. The planner consumes the
-   brief and verifies critical assumptions rather than starting discovery over. The orchestrator sends a minimal
-   assignment with the task and relevant scout details, no Nexus or orchestration instructions, and an explicit
-   request to write a Markdown plan at a unique `/tmp` path and return that path. This is prompt guidance, not a
-   runtime guarantee; the planner still receives its own system prompt and the session's instruction file.
+3. **Own the plan.** The orchestrator plans in proportion to the task: it synthesizes the findings, weighs
+   trade-offs, resolves dependencies, and decides what to delegate and how to verify it. Children may be asked for
+   options and evidence, but product decisions go to the user. There is no planner subagent (removed 2026-11-30; its
+   prompt is kept in [archive/agents/plan.md](archive/agents/plan.md)). A `plan.md` (or an older `orchestrate.md`)
+   copied into `<home>/agents` earlier, for example by `nexus agents reinit`, still overrides this until it is
+   deleted or refreshed; `reinit` copies the current built-ins but never deletes files.
 4. **Build bounded outcomes.** Each assignment carries the outcome, evidence, owned files / boundaries, dependencies,
    acceptance criteria, validation and expected return. Independent work may run in parallel only with disjoint edit
    ownership; shared integration points have one owner. Builders inspect current targets, run focused checks and
@@ -192,7 +217,10 @@ The built-in prompts guide this flow; the runtime does not force stages or autom
    requirements trigger a scope/ownership check instead of an ever-growing assignment. Interrupted work stays paused
    until resumption is wanted. Provider failures are not solved by adding stages or silently changing models.
 
-Besides child reports carrying each child's size ([daemon.md](daemon.md)), this changes prompts only, not model pools, permissions, tool budgets or scheduling. New sessions pick it up unless
+Delegates run on their `[agents.models]` pool, else their file's `model`, else the orchestrator's own model. While
+any of scout, quick and build would inherit it, Settings → Agents shows a warning, the agent picker's hint for
+`orchestrate` names them, and `nexus doctor` warns (`GET /api/agent` lists an agent's `delegates`; clients check
+them against the config). Besides that and child reports carrying each child's size ([daemon.md](daemon.md)), this changes prompts only, not model pools, permissions, tool budgets or scheduling. New sessions pick it up unless
 a global/project override replaces the built-in file. Existing sessions keep their frozen prompts; an explicit agent
 switch reloads the current files. No running session is rewritten automatically. Offline prompt checks protect the
 instructions and existing snapshot/child tests check the harness boundary; they do not prove model compliance or a
@@ -256,10 +284,10 @@ model comparison. Details and offline checkpoint overhead: [harness report](../r
 
 ```sh
 nexus agent                     # agents for this project, with source, tools and preferences
-nexus agent plan                # one agent's settings and full prompt
+nexus agent scout               # one agent's settings and full prompt
 nexus agents reinit             # copy the built-in agents over <home>/agents (refreshes stale copies)
-nexus run --agent plan "…"      # new session with that agent
-nexus chat                      # then: /agent plan, /agent (list), /model default
+nexus run --agent orchestrate "…"  # new session with that agent
+nexus chat                      # then: /agent orchestrate, /agent (list), /model default
 ```
 
 The `/agent` list in chat and the NSH and TUI agent pickers show agents eligible
@@ -294,11 +322,12 @@ the request. The prompt has no `# Tools` section and agent bodies need no
 tools gets one line saying so. Keep agent bodies tool-agnostic: naming tools
 would leave stale advice when those tools are disabled.
 
-The `session` tool is how subagents are launched. Its first successful call also
-exposes `message_session` to that session (once, kept in the snapshot's
-`messaging` state), to steer a working child or send a follow-up to a finished
-one ([daemon.md](daemon.md#session-trees-who-launched-whom)). The `session` tool's
-description says so.
+New root sessions with `session` or `fork` offer `message_session` from their
+first model request, unless disabled. It can steer a working child or send a
+follow-up to an idle one; calls are checked against the caller's direct children.
+Launching a child never changes the parent's tool definitions or their order.
+Existing snapshots retain their original roster: delegation does not retrofit a
+missing `message_session` into earlier context. See [session trees](daemon.md#session-trees-who-launched-whom).
 
 The `session` tool's description (which lists the child agents) and `agent` enum are part of the snapshot: they
 come from the child-capable agents loaded when that parent session was created.
@@ -372,11 +401,15 @@ can be a prompt-cache hit:
   overwrite or discard the parent's state. Named agents may share by explicit id.
 - **Step budget:** each fork turn runs at most `FORK_MAX_STEPS` (20) steps (or
   the agent's own `steps` when lower), with the loop's usual 80% notice and
-  final text-only step. Ordinary forks also get **40 total tool attempts**
+  final text-only step. Ordinary forks also get **100 total tool attempts**
   (including outer code calls and nested calls) and **180 seconds** per turn
-  before tools are disabled. An active tool is cancelled on expiry; the next
-  request asks for an honest partial report without tools. `/btw` retains its
-  separate 10-call cap. These are tool budgets, not a deadline for the final reply.
+  before tools are disabled, with one 80% tool-budget notice before that. An
+  active tool is cancelled on expiry; the next
+  request asks for an honest partial report without further tool calls. The fork
+  keeps the tool schemas in that request for provider replay, but Core won't
+  execute the tools. The parent gets the report as a normal result and can take
+  over or continue the fork with `message_session`. `/btw` retains its separate
+  10-call cap. These are tool budgets, not a deadline for the final reply.
 - **No subagents at all:** the fork cannot launch any, and the daemon refuses its `session` and `fork` calls ("refused: a fork cannot
   launch subagents or forks …") and its `message_session` calls ("refused: a
   fork cannot message other sessions …"), with advice to do the task itself

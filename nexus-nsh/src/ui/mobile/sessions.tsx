@@ -6,7 +6,7 @@ import { signal } from "nsh";
 import { compactApproval, sessionSections, projectDot, subagentsText } from "../../mobile";
 import { reply } from "../composer";
 import type { Approval } from "../../core/api";
-import { archivedFilter, currentProject, m, model, scopeAll, selectSession, tick } from "../../store";
+import { archivedFilter, automationRunListed, currentProject, m, model, scopeAll, selectSession, tick } from "../../store";
 import type { Session } from "../../core/api";
 import { projectLabel, projectSheet, refreshSessions, rowSheet, leaveDrawer } from "./state";
 import { run } from "../../commands";
@@ -36,6 +36,7 @@ function visible(p: SessionsPaneProps): Session[] {
   return model.sessionsRecent().filter((s) => !s.parent_id
     && (scopeAll() || !proj || s.project_id === proj)
     && (archivedFilter() || !s.archived)
+    && automationRunListed(s)
     && p.matches(s));
 }
 

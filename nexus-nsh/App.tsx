@@ -11,6 +11,7 @@ import { ContextDetailModal } from "./src/ui/newsession";
 import { SubagentDoneModal } from "./src/ui/timeline";
 import { ManagerContextModal } from "./src/ui/manager/context-modal";
 import { ResourcesModal } from "./src/ui/resources";
+import { AutomationsModal } from "./src/ui/automations";
 import { InspectorModal } from "./src/ui/inspector";
 import { AlertDetail } from "./src/ui/alerts";
 import { UsageDialog } from "./src/ui/usage";
@@ -99,6 +100,7 @@ function App() {
         </>}><PhoneShell /></If>
         <If when={!phone}><Onboarding /></If>
         <If when={!phone}><RecorderModal /></If>
+        <If when={!phone}><AutomationsModal /></If>
         <ContextDetailModal />
         <SubagentDoneModal />
         <ResourcesModal />

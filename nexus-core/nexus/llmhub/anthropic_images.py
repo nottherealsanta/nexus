@@ -49,17 +49,17 @@ def prepare_image(url: str, *, dimension_limit: int = IMAGE_DIMENSION_LIMIT) -> 
 def _prepare_image(url: str, *, dimension_limit: int) -> tuple[str, str]:
     header, separator, data = url.partition(",")
     if not separator or not header.startswith("data:image/") or not header.endswith(";base64"):
-        raise ProviderError("claude-direct: images must be base64 data URLs")
+        raise ProviderError("claude: images must be base64 data URLs")
     mime = header[5:-7]
     if mime not in _FORMATS:
-        raise ProviderError("claude-direct: images must be PNG, JPEG, GIF or WebP")
+        raise ProviderError("claude: images must be PNG, JPEG, GIF or WebP")
     try:
         raw = base64.b64decode(data, validate=True)
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
             with Image.open(io.BytesIO(raw)) as original:
                 if original.format != _FORMATS[mime]:
-                    raise ProviderError("claude-direct: image format does not match its media type")
+                    raise ProviderError("claude: image format does not match its media type")
                 if len(data) <= IMAGE_BASE64_LIMIT and max(original.size) <= dimension_limit:
                     return mime, data
                 image = ImageOps.exif_transpose(original)
@@ -73,9 +73,9 @@ def _prepare_image(url: str, *, dimension_limit: int) -> tuple[str, str]:
                     if len(encoded) <= IMAGE_BASE64_LIMIT:
                         return ("image/jpeg" if output_format == "JPEG" else "image/png"), encoded
                     if image.size == (1, 1):
-                        raise ProviderError("claude-direct: image cannot fit the per-image size limit")
+                        raise ProviderError("claude: image cannot fit the per-image size limit")
                     scale = min(0.85, (IMAGE_BASE64_LIMIT / len(encoded)) ** 0.5 * 0.95)
                     image = image.resize(tuple(max(1, int(side * scale)) for side in image.size), Image.Resampling.LANCZOS)
     except (ValueError, binascii.Error, OSError, UnidentifiedImageError,
             Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
-        raise ProviderError("claude-direct: image cannot be decoded safely") from exc
+        raise ProviderError("claude: image cannot be decoded safely") from exc

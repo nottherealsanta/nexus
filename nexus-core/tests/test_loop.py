@@ -123,3 +123,40 @@ async def test_edit_patch_and_write_need_no_prior_read(tmp_path):
     events = [e async for e in agent.turn("go")]
     assert not any(e.result.is_error for e in events if isinstance(e, ToolEnd))
     assert (tmp_path / "f.txt").read_text() == "done\n"
+
+
+async def test_tool_budget_notice_is_visible_once_per_turn_and_tools_still_run(tmp_path):
+    from nexus.loop import TOOL_BUDGET_NOTICE, MessageAdded
+
+    calls = lambda prefix, n: [[ToolCall(f"{prefix}{i}", "write",
+                                         f'{{"path": "{prefix}{i}.txt", "content": "ok"}}')] for i in range(n)]
+    provider = Scripted(calls("a", 9) + [[Text("done")]] + calls("b", 9) + [[Text("done again")]])
+    agent = Agent(provider, model="m", workspace=tmp_path, max_tool_calls=10, max_steps=200)
+
+    first = [e async for e in agent.turn("go")]
+    notices = [e for e in first if isinstance(e, MessageAdded) and Text(TOOL_BUDGET_NOTICE) in e.message.parts]
+    assert len(notices) == 1
+    # max_tool_calls=10: the notice arrives with the request after 8 calls, before exhaustion at 10.
+    assert TOOL_BUDGET_NOTICE not in str(provider.requests[7].messages)
+    assert str(provider.requests[8].messages).count(TOOL_BUDGET_NOTICE) == 1
+    assert str(provider.requests[9].messages).count(TOOL_BUDGET_NOTICE) == 1
+    assert (tmp_path / "a8.txt").read_text() == "ok"
+
+    # The per-turn counter resets, so the next turn gets its own one-time notice.
+    second = [e async for e in agent.turn("again")]
+    notices = [e for e in second if isinstance(e, MessageAdded) and Text(TOOL_BUDGET_NOTICE) in e.message.parts]
+    assert len(notices) == 1
+    assert (tmp_path / "b8.txt").read_text() == "ok"
+
+
+async def test_no_tool_budget_notice_without_a_call_budget(tmp_path):
+    from nexus.loop import TOOL_BUDGET_NOTICE
+
+    provider = Scripted([
+        [ToolCall("a0", "write", '{"path": "a0.txt", "content": "ok"}')],
+        [ToolCall("a1", "write", '{"path": "a1.txt", "content": "ok"}')],
+        [Text("done")],
+    ])
+    agent = Agent(provider, model="m", workspace=tmp_path)
+    [e async for e in agent.turn("go")]
+    assert all(TOOL_BUDGET_NOTICE not in str(req.messages) for req in provider.requests)

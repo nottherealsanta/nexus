@@ -2,7 +2,7 @@
 
 Photon runs in one dedicated child process, keeping torch, Kestrel and its
 telemetry reporter out of the daemon's process. The worker is loaded on the
-first transcription only and closed after ten idle minutes.
+first transcription only and closed after an idle hour.
 
 One scheduler admits every caller to the same worker. Interactive dictation and
 HTTP requests keep their existing fail-fast busy semantics and priority;
@@ -30,7 +30,7 @@ from .model import TranscribeResult, VoiceError
 from .store import EXPECTED_SIZE, EXPECTED_SIZES, MODEL_ID, ModelPaths, ModelStore, unsupported_reason
 
 _PATH = re.compile(r"(?:[A-Za-z]:\\|~?/)[^\s'\",;)]*")
-IDLE_UNLOAD_SECONDS = 600
+IDLE_UNLOAD_SECONDS = 3600
 MAX_PENDING = 3  # one active call plus two normal requests waiting for the worker
 RECORDER_PREVIEW_FINALS_PER_TURN = 1  # one replaceable preview per final so finals cannot starve
 MAX_RECORDER_FINALS = 8  # recorder finals queued or in flight; bounds their bytes/loaders

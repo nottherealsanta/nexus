@@ -14,7 +14,7 @@ adapters a header source; adapters never see stored credentials
 | `auth/copilot.py` | GitHub.com device sign-in |
 | `auth/grok.py` | SuperGrok device sign-in and Grok CLI proxy headers |
 | `auth/opencode.py` | OpenCode Go API key (`api_key_auth`) |
-| `auth/claude.py` | Claude Code CLI sign-in; Nexus stores no token |
+| `auth/claude_direct.py` | Claude subscription OAuth and optional read-only CLI profile access |
 | `auth/ollama.py` | Records the local server; no key |
 | `auth/errors.py` | `AuthError`: short messages, never token material |
 
@@ -50,7 +50,7 @@ Every sign-in class takes an optional `CredentialStore` and has:
 | Provider | `methods` | Flow |
 | --- | --- | --- |
 | `codex` | `("browser", "device")` | PKCE in a browser, or a device code. Clients offer both; the browser flow needs the daemon and browser on one machine |
-| `claude` | `("cli",)` | The user's Claude Code (`claude auth login`) |
+| `claude` | `("browser", "browser-long", "cli-profile")` | Nexus-owned OAuth, or an explicitly selected read-only CLI profile |
 | `copilot` | `("device",)` | GitHub device code (RFC 8628) |
 | `grok` | `("device",)` | auth.x.ai device code (RFC 8628) |
 | `opencode`, `openai`, `groq`, `nvidia` | `("api_key",)` | Paste a key, or set `$OPENCODE_API_KEY`, `$OPENAI_API_KEY`, `$GROQ_API_KEY`, `$NVIDIA_API_KEY` |
@@ -139,24 +139,9 @@ contain no whitespace. `$OPENCODE_API_KEY` is used when set (a stored key wins i
 both exist) and nothing is stored for it. Headers: `authorization: Bearer <key>`,
 `user-agent: nexus/0.10`.
 
-## claude
+## claude (experimental Messages)
 
-Use **Claude Code 2.1.248 or newer** with Nexus. SDK wire diagnostics record the installed CLI version; version lookup is cached and does not make a provider request.
-
-Methods: `cli`. The CLI owns the credential store. Inference never reads token files;
-the subscription usage probe may read the selected profile's `.credentials.json`
-in memory only (see [Usage](api.md#usage-k11)). It respects `CLAUDE_CONFIG_DIR` and
-`CLAUDE_SECURESTORAGE_CONFIG_DIR`, does not fall back to another profile, and never
-reads Keychain directly or rotates refresh tokens. The same directory overrides
-are passed to the CLI fallback. Signed in means
-`claude auth status --json` reports `loggedIn: true` with `authMethod: claude.ai` (a subscription; an API-key login does not
-count). The answer is cached for 30 s because `connected()` asks often. The CLI is the user's own Claude Code (`$NEXUS10_CLAUDE_CLI`, else `claude` on `PATH`, else its usual install
-locations); Nexus does not ship it, and without it the provider is not connected and `login` says Claude Code is not installed. `login` runs `claude auth login --claudeai` and passes the first URL it prints to the client
-(`Open <url> to sign in to Claude.`); `logout` runs `claude auth logout`. `nexus login claude` works from a terminal.
-
-## claude-direct (experimental)
-
-Methods: `browser` (default), `browser-long`, `cli-profile`. `nexus login claude-direct` opens a PKCE browser sign-in against
+Methods: `browser` (default), `browser-long`, `cli-profile`. `nexus login claude` opens a PKCE browser sign-in against
 `https://claude.ai/oauth/authorize`, using the public Claude OAuth client id and a loopback `/callback` on port 54545.
 The callback requires a matching random state. Access/refresh tokens, expiry, authorization time, returned scope and
 bounded account/org identity fields (when returned by the token endpoint) are stored in Nexus's
@@ -176,7 +161,7 @@ No Keychain access or fallback to another profile; CLI tokens are read-only and 
 An existing CLI login does not auto-connect direct mode or schedule its background usage. The `cli-profile` choice
 records a token-free opt-in marker bound to the current profile environment; changing profiles requires selecting again.
 An environment token can be used by explicit direct inference, but alone never marks direct mode connected.
-`nexus login claude-direct --method cli-profile` verifies an already-signed-in Claude Code profile without starting its
+`nexus login claude --method cli-profile` verifies an already-signed-in Claude Code profile without starting its
 login or logout. A Keychain-only profile must use Nexus browser sign-in instead. The direct auth class is independent
 of SDK auth; environment tokens are validated by the service, not refreshed locally.
 
@@ -188,7 +173,7 @@ Headers: `authorization: Bearer <access>`, `anthropic-beta: oauth-2025-04-20`, `
 feature betas are attached by the Messages adapter). Disconnect removes a Nexus-owned entry only; when using CLI
 credentials it removes only the direct opt-in marker, without invoking CLI logout or altering the CLI profile.
 An environment credential requires unsetting
-the variable; disconnect reports that rather than logging out the CLI. The existing `claude` mode is unchanged.
+the variable; disconnect reports that rather than logging out the CLI. The former SDK provider is retired.
 The Messages adapter prepends a user-approved, visible Claude Code compatibility instruction; auth headers and
 credential ownership remain Nexus's. No CLI runtime/user-agent or billing fingerprint is forged. See
 [LLM providers](llm-providers.md#claude-direct-experimental).

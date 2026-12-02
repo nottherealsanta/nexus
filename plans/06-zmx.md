@@ -213,3 +213,7 @@ Tests on 11-12: `test_zmx_workers.py`, `test_zmx_claude.py`, `test_zmx_runtime.p
   model id in both clients when no request recorded a model; the TUI had shown `provider/model`.
 - **D5 confirmed:** the `opencode-antigravity-auth` route stays dropped; see zmx-design.md (it signs in with the user's Google
   OAuth and calls Antigravity itself, which section 1 rules out).
+# 2026-11-29: Claude Code PTY retired
+
+The user removed the Claude Code PTY worker from builds and server execution while retaining its source and readable
+history. Antigravity ACP remains supported; old Claude backend selections no longer route children to the PTY.

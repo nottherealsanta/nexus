@@ -1,4 +1,5 @@
 """`/learn`: source forms, finding skills, copying, and the install endpoint (no network: clones are faked)."""
+import asyncio
 import shutil
 from pathlib import Path
 
@@ -6,6 +7,8 @@ import httpx
 import pytest
 from conftest import remembering
 
+from nexus import runtime as runtime_module
+from nexus.llmhub.types import Done, PartDone, Text
 from nexus.server import build_app, make_runtime
 from nexus.skills import install
 from nexus.store import Store
@@ -131,4 +134,81 @@ async def test_preview_then_install_chosen_skills_with_overwrite(env):
     empty = (await client.post("/api/skill/preview", json=body)).json()
     none = await client.post("/api/skill/install", json={**body, "fetch_id": empty["fetch_id"], "skills": []})
     assert none.status_code == 400 and "at least one" in none.text
+    await rt.shutdown()
+
+
+class Scripted:
+    """Answers every request with one text part, so an install notice can start its turn."""
+    name = "scripted"
+
+    async def stream(self, _request):
+        yield PartDone(Text("ok"))
+        yield Done("end_turn")
+
+
+async def _idle(rt) -> None:
+    for _ in range(500):
+        if not rt.turns:
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("still running")
+
+
+def _write_skill(root: Path, name: str) -> None:
+    (root / name).mkdir(parents=True, exist_ok=True)
+    (root / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: The {name} skill.\n---\nBody {name}\n")
+
+
+def _skills_added(messages: list[dict]) -> list[str]:
+    return [m["parts"][0]["text"] for m in messages
+            if m["role"] == "user" and m["parts"] and m["parts"][0].get("text", "").startswith("[Nexus notice: skills added]")]
+
+
+async def test_install_with_session_sends_one_notice_to_that_session(env, monkeypatch):
+    rt, client, project, tmp = env
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (Scripted(), ref.partition("/")[2]))
+    repo = make_repo(tmp / "repo")
+    skills_dir = project / ".agents" / "skills"
+    _write_skill(skills_dir, "keep")  # the session starts with the skill tool
+    sid = (await client.post("/api/session", json={"directory": str(project)})).json()["id"]
+    body = {"source": f"npx skills add {repo} --skill beta", "directory": str(project), "scope": "project",
+            "session": sid}
+    installed = await client.post("/api/skill/install", json=body)
+    assert installed.status_code == 200
+    await _idle(rt)
+    dest = str(skills_dir.resolve())
+    assert _skills_added((await client.get(f"/api/session/{sid}/message")).json()) == [
+        (f"[Nexus notice: skills added] New skills: beta (in {dest}). "
+         f"Load one with the skill tool, or read {dest}/beta/SKILL.md.")]
+    await rt.shutdown()
+
+
+async def test_install_notice_without_a_skill_tool_says_to_read_the_file(env, monkeypatch):
+    rt, client, _project, tmp = env
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (Scripted(), ref.partition("/")[2]))
+    repo = make_repo(tmp / "repo")
+    bare = tmp / "bare"
+    bare.mkdir()
+    sid = (await client.post("/api/session", json={"directory": str(bare)})).json()["id"]
+    installed = await client.post("/api/skill/install", json={
+        "source": f"npx skills add {repo} --skill alpha", "directory": str(bare), "scope": "project", "session": sid})
+    assert installed.status_code == 200
+    await _idle(rt)
+    dest = str((bare / ".agents" / "skills").resolve())
+    assert _skills_added((await client.get(f"/api/session/{sid}/message")).json()) == [
+        f"[Nexus notice: skills added] New skills: alpha (in {dest}). Read {dest}/alpha/SKILL.md to use one."]
+    await rt.shutdown()
+
+
+async def test_install_without_a_session_sends_no_notice(env, monkeypatch):
+    rt, client, project, tmp = env
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (Scripted(), ref.partition("/")[2]))
+    repo = make_repo(tmp / "repo")
+    sid = (await client.post("/api/session", json={"directory": str(project)})).json()["id"]
+    installed = await client.post("/api/skill/install", json={
+        "source": f"npx skills add {repo} --skill beta", "directory": str(project), "scope": "project"})
+    assert installed.status_code == 200
+    await asyncio.sleep(0)
+    assert _skills_added((await client.get(f"/api/session/{sid}/message")).json()) == []
+    assert not rt.turns and sid not in rt.inboxes
     await rt.shutdown()

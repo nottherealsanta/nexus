@@ -125,9 +125,22 @@ class AutomationStore:
     def finish(self, firing_id: str, status: str, reason: str | None = None, *, data: dict[str, Any] | None = None,
                sessions: list[str] | None = None) -> None:
         with self.lock, self.db:
+            row = self.db.execute("select data from firing where id = ?", (firing_id,)).fetchone()
+            sent = json.loads(row["data"] or "{}").get("notifications") if row else None
+            data = {**(data or {}), **({"notifications": sent} if sent else {})}  # a run may notify before this
             self.db.execute("update firing set status = ?, reason = ?, finished = ?, data = ?, sessions = ? where id = ?",
-                            (status, reason, time.time(), json.dumps(data or {}, default=str),
+                            (status, reason, time.time(), json.dumps(data, default=str),
                              json.dumps(sessions or []), firing_id))
+
+    def add_notification(self, firing_id: str, record: dict[str, Any]) -> None:
+        """Keep a notification on its firing's record (`data.notifications`), so the history shows it."""
+        with self.lock, self.db:
+            row = self.db.execute("select data from firing where id = ?", (firing_id,)).fetchone()
+            if row is None:
+                return
+            data = json.loads(row["data"] or "{}")
+            data.setdefault("notifications", []).append(record)
+            self.db.execute("update firing set data = ? where id = ?", (json.dumps(data, default=str), firing_id))
 
     def recover(self) -> int:
         """Firings left `checking` by a crash become errors; nothing is retried blindly."""

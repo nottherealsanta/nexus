@@ -76,14 +76,14 @@ class ClaudeDirectAuth:
 
     def logout(self) -> None:
         if "CLAUDE_CODE_OAUTH_TOKEN" in os.environ:
-            raise AuthError("claude-direct: unset CLAUDE_CODE_OAUTH_TOKEN to disconnect this environment credential")
+            raise AuthError("claude: unset CLAUDE_CODE_OAUTH_TOKEN to disconnect this environment credential")
         with self.store.locked():
             entry = self.store.read(ENTRY)
             if entry:
                 self.store.write(ENTRY, None)
                 return
         if self._token():
-            raise AuthError("claude-direct: CLI credentials are read-only; disconnect the selected profile in Claude Code")
+            raise AuthError("claude: CLI credentials are read-only; disconnect the selected profile in Claude Code")
 
     async def _exchange(self, body: dict, *, refresh: bool = False) -> dict:
         client = self.client or await asyncio.to_thread(httpx.AsyncClient, timeout=20, follow_redirects=False)
@@ -91,18 +91,18 @@ class ClaudeDirectAuth:
             async with client.stream("POST", REFRESH_URL if refresh else TOKEN_URL,
                                      json={**body, "client_id": CLIENT_ID}, headers={"user-agent": "nexus/0.10"}) as response:
                 if response.status_code != 200:
-                    raise AuthError(f"claude-direct: OAuth HTTP {response.status_code}; sign in again")
+                    raise AuthError(f"claude: OAuth HTTP {response.status_code}; sign in again")
                 raw = bytearray()
                 async for chunk in response.aiter_bytes():
                     raw.extend(chunk)
                     if len(raw) > 65536:
-                        raise AuthError("claude-direct: OAuth response too large")
+                        raise AuthError("claude: OAuth response too large")
                 data = json.loads(raw)
                 if not isinstance(data, dict) or not valid_token(data.get("access_token")):
-                    raise AuthError("claude-direct: OAuth response missing a usable access token")
+                    raise AuthError("claude: OAuth response missing a usable access token")
                 return data
         except (httpx.HTTPError, ValueError) as exc:
-            raise AuthError("claude-direct: OAuth request failed") from exc
+            raise AuthError("claude: OAuth request failed") from exc
         finally:
             if self.client is None:
                 await client.aclose()
@@ -111,10 +111,10 @@ class ClaudeDirectAuth:
         previous = previous or {}
         refresh = data.get("refresh_token") or previous.get("refresh_token")
         if not long_lived and (not isinstance(refresh, str) or not refresh or len(refresh) > 16384 or any(c.isspace() for c in refresh)):
-            raise AuthError("claude-direct: OAuth response missing a usable refresh token")
+            raise AuthError("claude: OAuth response missing a usable refresh token")
         expiry = data.get("expires_in")
         if isinstance(expiry, bool) or not isinstance(expiry, (int, float)) or not 0 < expiry <= (31536000 if long_lived else 86400):
-            raise AuthError("claude-direct: OAuth response has invalid expiry")
+            raise AuthError("claude: OAuth response has invalid expiry")
         entry = {"access_token": data["access_token"], "refresh_token": refresh, "expires_at": time.time() + expiry,
                  "authorized_at": previous.get("authorized_at", time.time())}
         if long_lived:
@@ -125,7 +125,7 @@ class ClaudeDirectAuth:
             if (isinstance(old_identity, dict) and isinstance(new_identity, dict)
                     and old_identity.get("uuid") and new_identity.get("uuid")
                     and old_identity["uuid"] != new_identity["uuid"]):
-                raise AuthError("claude-direct: OAuth refresh identity changed; sign in again")
+                raise AuthError("claude: OAuth refresh identity changed; sign in again")
             value = previous.get(key) if previous else data.get(key)
             if isinstance(value, dict):
                 fields = ("uuid", "email_address") if key == "account" else ("uuid", "name")
@@ -141,17 +141,17 @@ class ClaudeDirectAuth:
                     browser_open: Callable[[str], bool] | None = None) -> None:
         if method in {"cli", "cli-profile"}:
             if await asyncio.to_thread(self.store.read, ENTRY):
-                raise AuthError("claude-direct: Nexus browser credentials still take precedence; disconnect them before using CLI sign-in")
+                raise AuthError("claude: Nexus browser credentials still take precedence; disconnect them before using CLI sign-in")
             env = child_env()
             credential = await asyncio.to_thread(oauth_credentials, env)
             if not credential or not valid_token(credential[0]):
-                raise AuthError("claude-direct: no readable CLI OAuth file; sign in with Claude Code separately or use Nexus browser sign-in")
+                raise AuthError("claude: no readable CLI OAuth file; sign in with Claude Code separately or use Nexus browser sign-in")
             async with self.store.alocked():
                 self.store.write(ENTRY, {"source": "cli-profile", "profile": {
                     k: env.get(k) for k in ("CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR")}})
             return
         if method not in {"browser", "browser-long"}:
-            raise AuthError("claude-direct: unsupported sign-in method")
+            raise AuthError("claude: unsupported sign-in method")
         long_lived = method == "browser-long"
         scopes = "user:inference user:profile" if long_lived else SCOPES
         verifier = secrets.token_urlsafe(48)
@@ -196,7 +196,7 @@ class ClaudeDirectAuth:
             async with self.store.alocked():
                 self.store.write(ENTRY, entry)
         except TimeoutError:
-            raise AuthError("claude-direct: browser sign-in timed out") from None
+            raise AuthError("claude: browser sign-in timed out") from None
         finally:
             server.close()
             await server.wait_closed()
@@ -208,12 +208,12 @@ class ClaudeDirectAuth:
                 if (entry and entry.get("source") != "cli-profile" and entry.get("expires_at", 0) <= time.time() + 300
                         and entry.get("grant") != "long-lived"):
                     if not entry.get("refresh_token"):
-                        raise AuthError("claude-direct: stored login expired; sign in again")
+                        raise AuthError("claude: stored login expired; sign in again")
                     data = await self._exchange({"grant_type": "refresh_token", "refresh_token": entry["refresh_token"],
                                                  "scope": SCOPES}, refresh=True)
                     self.store.write(ENTRY, self._entry(data, entry))
         token = await asyncio.to_thread(self._token)
         if token is None:
-            raise AuthError("claude-direct: no usable OAuth access token; use Nexus browser sign-in or set CLAUDE_CODE_OAUTH_TOKEN. Nexus does not refresh CLI credentials.")
+            raise AuthError("claude: no usable OAuth access token; use Nexus browser sign-in or set CLAUDE_CODE_OAUTH_TOKEN. Nexus does not refresh CLI credentials.")
         return {"authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20",
                 "user-agent": "nexus/0.10"}

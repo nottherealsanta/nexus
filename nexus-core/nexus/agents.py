@@ -52,6 +52,9 @@ from .paths import home
 
 BUILTIN_DIR = Path(__file__).parent / "builtin_agents"
 DEFAULT_AGENT = "build"
+# The children an agent with the `session` tool delegates to. Without a model of their own they inherit the parent's,
+# usually the strong one an orchestrator runs, so clients warn while one is unset.
+DELEGATES = ("scout", "quick", "build")
 # The `fork` tool's child is a copy of the calling session (its prompt, tools, model and history), not an agent
 # file, so no file may take the name.
 FORK_AGENT = "fork"
@@ -66,9 +69,10 @@ AUTOMATION_TOOL = "automation"  # manages automations (plan 56); its writes alwa
 CONTROL_TOOLS = ("session", FORK_TOOL, AUTOMATION_TOOL)  # the control tools an agent file may grant
 # Every control tool, whether granted by an agent or always available: none of these
 # is ever bound inside a `code` cell.
-MESSAGE_TOOL = "message_session"  # exposed to a session by its first `session` call, never granted by an agent file
+MESSAGE_TOOL = "message_session"  # offered with session/fork from the start, never granted directly by an agent file
 ESCALATE_TOOL = "escalate"  # every sub agent has it; a root session never does; never granted by an agent file
-NEXUS_CONTROL_TOOLS = ("session", FORK_TOOL, MESSAGE_TOOL, ESCALATE_TOOL, AUTOMATION_TOOL, "expose_workspace_tools", "change_session_directory", "worktree",
+NOTIFY_TOOL = "notify"  # an automation's run session only (plan 56); never granted by an agent file
+NEXUS_CONTROL_TOOLS = ("session", FORK_TOOL, MESSAGE_TOOL, ESCALATE_TOOL, AUTOMATION_TOOL, NOTIFY_TOOL, "expose_workspace_tools", "change_session_directory", "worktree",
                        # Grantable task tools, but bound to the session's browser process, so not inside `code` either.
                        "browser_exec", "browser_screenshot")
 
@@ -108,6 +112,16 @@ class AgentSet:
 
     def allowed(self, *, child: bool) -> list[AgentDef]:
         return [a for a in self.agents.values() if fits(a, child=child)]
+
+    def delegates(self, agent: AgentDef) -> list[str]:
+        """The `DELEGATES` that `agent` can start as children; empty for an agent without the `session` tool."""
+        if "session" not in agent.control:
+            return []
+        return [name for name in DELEGATES if name in self.agents and fits(self.agents[name], child=True)]
+
+    def unset_delegates(self, agent: AgentDef, pools: dict[str, list[str]]) -> list[str]:
+        """Delegates with no `[agents.models]` pool and no `model` in their file: they run on the parent's model."""
+        return [name for name in self.delegates(agent) if not pools.get(name) and not self.agents[name].model]
 
 
 def fits(agent: AgentDef, *, child: bool) -> bool:

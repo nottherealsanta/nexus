@@ -24,11 +24,14 @@ MAX_FILE_BYTES = 128 * 1024
 MAX_PROMPT_MATCH_CHARS = 60_000
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
 _FIELDS = {"description", "every", "cron", "directory", "agent", "model", "effort", "run_in", "enabled", "condition",
-           "repeat", "batch", "limits"}
+           "repeat", "batch", "limits", "notify"}
 _CONDITION_FIELDS = {"mcp", "args", "match", "where", "key", "check", "check_model"}
 _LIMIT_FIELDS = {"steps", "minutes", "tokens"}
 RUN_IN = ("checkout", "worktree")
 BATCH = ("one", "each", "auto")
+# agent: only what the run's agent sends with `notify`; failures: also Nexus's own notice when a run or check fails;
+# off: neither (the run has no `notify` tool).
+NOTIFY = ("agent", "failures", "off")
 DEFAULT_LIMITS = {"steps": 200, "minutes": 60, "tokens": 0}  # tokens 0: no token cap
 
 
@@ -113,6 +116,7 @@ class Automation:
     repeat: Repeat = Repeat("new")
     batch: str = "one"
     limits: dict[str, int] = field(default_factory=lambda: dict(DEFAULT_LIMITS))
+    notify: str = "agent"
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -122,6 +126,7 @@ class Automation:
             "condition": ({"kind": self.condition.kind, "summary": self.condition.describe(),
                            "mcp": f"{self.condition.server}/{self.condition.tool}"} if self.condition else None),
             "repeat": self.repeat.describe(), "batch": self.batch, "limits": dict(self.limits),
+            "notify": self.notify,
         }
 
 
@@ -241,6 +246,11 @@ def parse_text(text: str, *, name: str, scope: str, project_id: str | None, proj
     batch = meta.get("batch", "one")
     if batch not in BATCH:
         raise ValueError("batch must be one, each or auto")
+    notify = meta.get("notify", "agent")
+    if notify is False:  # YAML reads a bare `off` as false
+        notify = "off"
+    if notify not in NOTIFY:
+        raise ValueError("notify must be agent, failures or off")
     enabled = meta.get("enabled", True)
     if not isinstance(enabled, bool):
         raise ValueError("enabled must be true or false")  # noqa: TRY004 - a content error, reported like the others
@@ -250,6 +260,7 @@ def parse_text(text: str, *, name: str, scope: str, project_id: str | None, proj
         directory=directory, description=(meta.get("description") or "").strip(), schedule=schedule, prompt=prompt,
         agent=meta.get("agent"), model=meta.get("model"), effort=meta.get("effort"), run_in=run_in, enabled=enabled,
         condition=condition, repeat=Repeat.parse(meta.get("repeat")), batch=batch, limits=_limits(meta.get("limits")),
+        notify=notify,
     )
 
 

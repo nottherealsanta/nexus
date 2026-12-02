@@ -26,7 +26,9 @@ FORMAT = (
     "`condition` (optional): `mcp` (server/tool), `args`, then either `match` (a JSONPath such as $.issues[*]), with "
     "optional `where` (such as @.priority in ['high'] and @.status != 'done') and `key` (such as @.id), or `check` (plain "
     "words, judged by a small model; optional `check_model`); `repeat` (new | always | \"cooldown 6h\", default new: "
-    "once per new key); `batch` (one | each | auto, default one); `limits` {steps, minutes, tokens}. In the body, "
+    "once per new key); `batch` (one | each | auto, default one); `limits` {steps, minutes, tokens}; `notify` (agent | "
+    "failures | off, default agent: the run's agent decides when to notify the user with its `notify` tool; failures "
+    "adds a notification when a run or check fails; off: none). In the body, "
     "{{matches}}, {{count}}, {{name}} and {{fired_at}} are filled in. Runs use allow permission."
 )
 
@@ -50,6 +52,39 @@ def definition() -> dict[str, Any]:
                 "content": {"type": "string", "description": "create/update: the whole automation file"},
             },
             "required": ["action"],
+            "additionalProperties": False,
+        },
+    }
+
+
+NOTIFY = "notify"
+NOTIFY_LEVELS = ("info", "warning", "error")
+MAX_NOTIFY_CHARS = 500
+MAX_NOTIFY_TITLE_CHARS = 80
+MAX_NOTIFICATIONS_PER_RUN = 5
+
+
+def notify_definition() -> dict[str, Any]:
+    """The tool an automation's run session has (and nothing else has): tell the user what the run found or did."""
+    return {
+        "name": NOTIFY,
+        "description": (
+            "Notify the user from this automation run. Nobody is watching this session: it was started by an "
+            "automation and leaves the user's session list once it finishes, so a notification is how the user learns "
+            "what you found or did. Notify when something deserves their attention (a result they asked for, "
+            "something they must do, a problem you could not solve); do not notify when there is nothing to report. "
+            f"One or two sentences; opening the notification opens this session. At most {MAX_NOTIFICATIONS_PER_RUN} "
+            "per run."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "message": {"type": "string", "description": f"What the user should know (at most {MAX_NOTIFY_CHARS} characters)"},
+                "title": {"type": "string", "description": "A short title; default: the automation's name"},
+                "level": {"type": "string", "enum": list(NOTIFY_LEVELS),
+                          "description": "info (default), warning (needs a look) or error (something failed)"},
+            },
+            "required": ["message"],
             "additionalProperties": False,
         },
     }

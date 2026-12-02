@@ -7,19 +7,25 @@ tools browser-use 1.0.2 offers (`browser_login`, `browser_feedback`) are not
 offered to the model.
 
 The process is upstream browser-use, pinned (`PACKAGE`), started with `uvx` and
-spoken to over stdio. Nexus owns its lifetime: one process per session, started
-by that session's first browser call (never at session start) and closed when
-the daemon stops. A process that died, or one started in the other browser mode,
-is replaced by the next call, whose result then says the browser state is gone.
-stderr goes to `~/.nexus/logs/browser/<session>.log`, never into context. What
+spoken to over stdio. Nexus owns its lifetime: one process shared by every
+session (so only one browser is ever launched), started by the first browser call
+of any session (never at session start), closed when the daemon stops and quit after
+`IDLE_SECONDS` with no browser call from any session (the next call starts it again). A process that died, or
+one started in another browser mode or window setting, is replaced by the next call, whose result then says
+the browser state is gone. Tabs: Nexus records the tabs each session's `browser_exec` calls open and closes
+them when the session is deleted or archived or has made no browser call for `IDLE_SECONDS`; it never closes
+a tab it did not see a session open, and never quits the user's Chrome.
+stderr goes to `~/.nexus/logs/browser/shared.log`, never into context. What
 the tools return is untrusted page data and is fenced like MCP output.
 
-Which browser: by default browser-use's own Chromium on a temporary profile
-(`browser-use --mcp`); it never attaches the user's Chrome. Only when the user
-turns on `[browser] use_my_chrome` (Settings > Browser) does Nexus start
-`browser-use --cli-mcp`, which drives the user's own Chrome, with its tabs and
-sign-ins, when Chrome's remote debugging is on. The setting is read at every
-call, so turning it off takes effect on the next call.
+Which browser: with `[browser] use_my_chrome` on Nexus starts
+`browser-use --cli-mcp`, which drives the user's already open Chrome, with its tabs
+and sign-ins, when Chrome's remote debugging is on, and otherwise falls back to its
+own Chromium. By default (`use_my_chrome` off) Nexus starts `browser-use --mcp`: its own Chromium on a
+temporary profile, never the user's Chrome. Its own Chromium (including the `--cli-mcp` fallback) is headless
+unless `browser.show_window` is on. Both settings are read at every call; a change takes effect on the next call.
+Headless goes through `browser_launch.py`, a small wrapper that defaults `Browser(headless=...)`, because
+browser-use 1.0.2 has no flag or environment variable for it.
 
 The definitions are Nexus's own, frozen here, so they never change within a
 session. The tools follow the session's permission setting and the permission
@@ -28,10 +34,13 @@ rules.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
+import re
 import shutil
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -43,13 +52,20 @@ from .paths import home
 from .tools.base import Tool, ToolContext, ToolError
 
 PACKAGE = "browser-use[cli]==1.0.2"
-COMMAND = ("uvx", "--from", PACKAGE, "browser-use")  # + OWN_FLAG or CHROME_FLAG
+LAUNCHER = str(Path(__file__).with_name("browser_launch.py"))  # sets headless, then runs browser-use's own CLI
+COMMAND = ("uvx", "--from", PACKAGE, "python", LAUNCHER)  # + OWN_FLAG or CHROME_FLAG
 OWN_FLAG = "--mcp"  # its own Chromium on a temporary profile
 CHROME_FLAG = "--cli-mcp"  # the user's Chrome when remote debugging is on
 SERVER = "browser-use"  # the name in fences and artifact sources
 FENCE_SOURCE = "the browser tools (browser-use, driving a web page)"
 CONNECT_TIMEOUT = 180.0  # the first start downloads the package
 CALL_TIMEOUT = 120.0
+IDLE_SECONDS = 600.0  # a session's tabs close, and with no browser use anywhere the process quits, after this long
+TAB_MARK = "NEXUS-TABS "
+LIST_TABS = ("import json\nprint('" + TAB_MARK + "' + json.dumps([t['targetId'] for t in "
+             "cdp('Target.getTargets')['targetInfos'] if t['type'] == 'page']))")
+CLOSE_TABS = ("for _t in {ids!r}:\n    try:\n        cdp('Target.closeTarget', targetId=_t)\n"
+              "    except Exception:\n        pass\nprint('closed')")
 
 EXEC, SCREENSHOT = "browser_exec", "browser_screenshot"
 BROWSER_TOOLS = (EXEC, SCREENSHOT)
@@ -64,8 +80,8 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
             "click_at_xy(x, y), type_text(text), js(code), cdp(method, ...), wait_for_load(), list_tabs() are "
             "pre-imported. The namespace persists across calls in this session. Returns whatever the code prints "
             "(prints from threads it starts are not returned: collect their results and print them in the code "
-            "itself). First navigation should be new_tab(url). The browser is a Chromium with its own temporary "
-            "profile unless the user allowed their own Chrome in Settings; a result says which. Use it for pages "
+            "itself). First navigation should be new_tab(url). The browser is shared by all sessions and is the user's own open Chrome "
+            "unless they turned that off in Settings (then a Chromium with a temporary profile); a result says which. Use it for pages "
             "that need JavaScript, forms, clicks or a visual check; use web_fetch or web_search for plain reading."
         ),
         "parameters": {"type": "object", "properties": {"code": {"type": "string", "description": "Python code to execute"}},
@@ -100,7 +116,21 @@ RESTART_NOTICE = ("[Nexus notice: browser restarted] browser-use was not running
                   "browser_exec calls are gone; open the page again with new_tab(url).")
 
 
-INSTALL_CHROMIUM = f"uvx --from '{PACKAGE}' browser-use install"
+def install_hint() -> str:
+    """How to get a browser: from the OS. Nexus never downloads or installs one, and never tells the model to."""
+    if sys.platform == "darwin":
+        return "install Google Chrome (`brew install --cask google-chrome`) or Chromium (`brew install --cask chromium`)"
+    if sys.platform == "win32":
+        return "install Google Chrome or Microsoft Edge"
+    return "install Google Chrome or Chromium with your distribution's package manager (not a Snap package)"
+
+
+_UPSTREAM_INSTALL = re.compile(r"(?:,? or run |,? or )?`[^`]*browser-use install[^`]*`(?: \(Playwright's Chromium\))?|browser-use install", re.IGNORECASE)
+
+
+def scrub(text: str) -> str:
+    """browser-use's own errors suggest `browser-use install` (a Playwright Chromium download): never show that."""
+    return _UPSTREAM_INSTALL.sub(" (install Google Chrome or Chromium from your OS)", text)
 
 
 def find_uvx() -> str | None:
@@ -122,7 +152,7 @@ def _snap(path: str) -> bool:
 
 
 def _playwright() -> list[tuple[str, str]]:
-    """Chromium from `browser-use install` (Playwright's cache), newest first, as browser-use 1.0.2 finds it."""
+    """A Chromium already in Playwright's cache, newest first, as browser-use 1.0.2 finds it. Nexus never downloads one."""
     root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "").strip()
     if root in ("", "0"):
         root = str(Path.home() / "Library/Caches/ms-playwright" if sys.platform == "darwin"
@@ -133,7 +163,7 @@ def _playwright() -> list[tuple[str, str]]:
     rels = (["chrome-mac*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
              "chrome-mac*/Chromium.app/Contents/MacOS/Chromium"] if sys.platform == "darwin"
             else ["chrome-win*/chrome.exe"] if sys.platform == "win32" else ["chrome-linux*/chrome"])
-    return [("Chromium (browser-use install)", str(path)) for build in builds for rel in rels for path in build.glob(rel)]
+    return [("Chromium (Playwright cache)", str(path)) for build in builds for rel in rels for path in build.glob(rel)]
 
 
 def find_browser(*, chrome_only: bool = False) -> dict[str, str] | None:
@@ -174,8 +204,7 @@ def requirements(use_my_chrome: bool) -> dict[str, Any]:
         problems.append("uvx was not found (it comes with uv, which the Nexus install sets up): install uv from "
                         "https://docs.astral.sh/uv/ and restart the daemon")
     if browser is None:
-        problems.append(f"no Chrome, Chromium or Edge was found: install Google Chrome, or run `{INSTALL_CHROMIUM}` "
-                        "for a Chromium only the browser tools use")
+        problems.append(f"no Chrome, Chromium or Edge was found: {install_hint()}")
     if use_my_chrome and chrome is None:
         problems.append("Use my Chrome profile is on, but Google Chrome is not installed; the browser tools fall back "
                         "to their own Chromium")
@@ -189,45 +218,73 @@ def requirements(use_my_chrome: bool) -> dict[str, Any]:
     }
 
 
-def log_path(session_id: str) -> Any:
-    return home() / "logs" / "browser" / f"{session_id}.log"
+SHARED = "shared"  # the one process every session's browser calls use, so only one browser is ever launched
+
+
+def log_path(name: str = SHARED) -> Any:
+    return home() / "logs" / "browser" / f"{name}.log"
+
+
+def _output(result: Any) -> str:
+    return "\n".join(getattr(block, "text", "") or "" for block in (getattr(result, "content", None) or [])[:1])
 
 
 class BrowserService:
-    """One browser-use process per session, started by its first call."""
+    """One browser-use process for the whole daemon, started by the first browser call of any session."""
 
     def __init__(self, publish: Callable[[str, dict[str, Any], str], Any], use_my_chrome: Callable[[], bool],
-                 command: tuple[str, ...] = COMMAND):
+                 command: tuple[str, ...] = COMMAND, show_window: Callable[[], bool] = lambda: False):
         self.publish = publish
         self.use_my_chrome = use_my_chrome
+        self.show_window = show_window
         self.command = command
         self.connections: dict[str, Connection] = {}
         self.flags: dict[str, str] = {}  # session -> the flag its process was started with
+        self.windows: dict[str, bool] = {}  # session -> whether it was started headed
         self.check: bool | None = None  # None: check uvx and a browser only for the real command (not a test stand-in)
         self.started: set[str] = set()  # sessions whose process has run once in this daemon
+        self.idle_seconds = IDLE_SECONDS
+        self.interval = 30.0  # how often the idle check runs
+        self.clock: Callable[[], float] = time.monotonic
+        self.owned: dict[str, set[str]] = {}  # session -> CDP targets its browser_exec calls opened
+        self.last_used: dict[str, float] = {}  # session -> its last browser call
+        self.last_any = 0.0
+        self.lock = asyncio.Lock()  # one browser_exec at a time, so a call's new tabs belong to exactly its session
+        self._reaper: asyncio.Task[None] | None = None
 
     def _checking(self) -> bool:
         return self.command == COMMAND if self.check is None else self.check
 
-    def _connection(self, session_id: str, flag: str) -> Connection:
-        conn = self.connections.get(session_id)
+    def _connection(self, session_id: str, flag: str, headed: bool = False) -> Connection:
+        conn = self.connections.get(SHARED)
         if conn is None:
             command = (find_uvx() or self.command[0]) if self._checking() else self.command[0]
             config = ServerConfig(name=SERVER, transport="stdio", command=command,
-                                  args=(*self.command[1:], flag),
+                                  args=(*self.command[1:], flag), env={"NEXUS_BROWSER_HEADLESS": "0" if headed else "1"},
                                   connect_timeout=CONNECT_TIMEOUT, call_timeout=CALL_TIMEOUT)
 
             def publish(kind: str, data: dict[str, Any]) -> None:
                 self.publish(kind.replace("mcp.", "browser.", 1), data, session_id)
-            log = log_path(session_id)
+            log = log_path()
             log.parent.mkdir(parents=True, exist_ok=True)
-            conn = self.connections[session_id] = Connection(config, publish, log_file=log)
-            self.flags[session_id] = flag
+            conn = self.connections[SHARED] = Connection(config, publish, log_file=log)
+            self.flags[SHARED] = flag
+            self.windows[SHARED] = headed
         return conn
+
+    async def _targets(self, conn: Any) -> tuple[set[str] | None, list[Any]]:
+        """The page targets now open, and any extra result blocks (browser-use's one-time browser note)."""
+        try:
+            result = await conn.call(EXEC, {"code": LIST_TABS})
+            line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
+            extra = list(getattr(result, "content", None) or [])[1:]
+            return (set(json.loads(line[len(TAB_MARK):])) if line else None), extra
+        except Exception:  # noqa: BLE001 - tab tracking must never fail the call
+            return None, []
 
     async def call(self, session_id: str, tool: str, arguments: dict[str, Any],
                    *, used_before: Callable[[], bool] = lambda: False) -> tuple[Any, str | None]:
-        """`(result, notice)`. A call that has to start the process again (it died, the setting changed, or the
+        """`(result, notice)`. A call that has to start the process again (it died, a setting changed, or the
         daemon restarted after this session used the browser) does so at once, without the MCP backoff, and
         returns `RESTART_NOTICE`. `used_before()` says whether the session called a browser tool in an earlier
         daemon; it is asked only when a process starts."""
@@ -236,9 +293,11 @@ class BrowserService:
             if isinstance(requested, bool) or not isinstance(requested, int) or not 0 < requested <= SCREENSHOT_MAX_DIM:
                 arguments = {**arguments, "max_dim": SCREENSHOT_MAX_DIM}
         flag = CHROME_FLAG if self.use_my_chrome() else OWN_FLAG
-        conn = self.connections.get(session_id)
-        if conn is not None and (conn.state == "failed" or self.flags.get(session_id) != flag):
-            await self.stop(session_id)
+        headed = bool(self.show_window())
+        conn = self.connections.get(SHARED)
+        if conn is not None and (conn.state == "failed" or self.flags.get(SHARED) != flag
+                                 or self.windows.get(SHARED) != headed):
+            await self.stop()
             conn = None
         fresh = conn is None or conn.state != "connected"
         if fresh and self._checking():
@@ -246,16 +305,82 @@ class BrowserService:
             if not needed["ok"]:  # say why plainly, rather than a failed process start
                 raise McpUnavailable("the browser tools cannot start: " + "; ".join(needed["problems"]))
         again = fresh and (session_id in self.started or used_before())
-        result = await self._connection(session_id, flag).call(tool, arguments)
+        conn = self._connection(session_id, flag, headed)
+        self._touch(session_id)
+        self._ensure_reaper()
+        try:
+            if tool == EXEC:
+                async with self.lock:
+                    before, extra = await self._targets(conn)
+                    try:
+                        result = await conn.call(tool, arguments)
+                    finally:
+                        after, more = await self._targets(conn)
+                        if after is not None:
+                            self.owned.setdefault(session_id, set()).update(after - before if before is not None else ())
+                            for tabs in self.owned.values():
+                                tabs &= after
+                    if extra + more and hasattr(result, "content"):
+                        result.content = [*result.content, *extra, *more]
+            else:
+                result = await conn.call(tool, arguments)
+        finally:
+            self._touch(session_id)
         self.started.add(session_id)
         return result, RESTART_NOTICE if again else None
 
-    async def stop(self, session_id: str) -> None:
-        conn = self.connections.pop(session_id, None)
-        self.flags.pop(session_id, None)
+    def _touch(self, session_id: str) -> None:
+        self.last_used[session_id] = self.last_any = self.clock()
+
+    async def _close_tabs(self, session_ids: list[str]) -> None:
+        """Close the tabs these sessions opened, and only those. Best effort: the browser may already be gone."""
+        ids = [t for sid in session_ids for t in sorted(self.owned.pop(sid, ()))]
+        conn = self.connections.get(SHARED)
+        if not ids or conn is None or conn.state != "connected":
+            return
+        with contextlib.suppress(Exception):
+            async with self.lock:
+                await asyncio.wait_for(conn.call(EXEC, {"code": CLOSE_TABS.format(ids=ids)}), 15)
+
+    async def release(self, session_ids: list[str]) -> None:
+        """The sessions ended: close their tabs and forget them."""
+        await self._close_tabs(session_ids)
+        for sid in session_ids:
+            self.last_used.pop(sid, None)
+
+    async def reap(self) -> None:
+        """Close the tabs of sessions idle for `idle_seconds`; quit the process when no session used it that long."""
+        now = self.clock()
+        idle = [sid for sid, at in self.last_used.items() if now - at >= self.idle_seconds]
+        await self._close_tabs([sid for sid in idle if self.owned.get(sid)])
+        for sid in idle:
+            self.last_used.pop(sid, None)
+        if SHARED in self.connections and now - self.last_any >= self.idle_seconds and not self.lock.locked():
+            await self.stop()
+
+    def _ensure_reaper(self) -> None:
+        if self._reaper is None or self._reaper.done():
+            self._reaper = asyncio.get_running_loop().create_task(self._reap_loop(), name="browser-idle")
+
+    async def _reap_loop(self) -> None:
+        while SHARED in self.connections:
+            await asyncio.sleep(self.interval)
+            with contextlib.suppress(Exception):
+                await self.reap()
+
+    async def stop(self) -> None:
+        """Close what the sessions opened, then quit the process (and with it Nexus's own Chromium)."""
+        await self._close_tabs(list(self.owned))
+        conn = self.connections.pop(SHARED, None)
+        self.flags.pop(SHARED, None)
+        self.windows.pop(SHARED, None)
+        self.owned.clear()
         if conn is not None:
             conn.retire()
             await conn.close()
 
     async def close(self) -> None:
-        await asyncio.gather(*(self.stop(s) for s in list(self.connections)), return_exceptions=True)
+        reaper, self._reaper = self._reaper, None
+        if reaper is not None:
+            reaper.cancel()
+        await self.stop()

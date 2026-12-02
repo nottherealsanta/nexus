@@ -444,7 +444,16 @@ export class Model {
     return [...this.projects.values()].sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1));
   }
   isBusy(id: string): boolean {
-    return this.tree(id).some((sid) => this.running.has(sid) || this.sessions.get(sid)?.status === "busy");
+    if (this.running.has(id) || this.sessions.get(id)?.status === "busy") return true;
+    for (const session of this.sessions.values()) {
+      if (session.status !== "busy" && !this.running.has(session.id)) continue;
+      let parent = session.parent_id;
+      for (let depth = 0; parent && depth < this.sessions.size; depth++) {
+        if (parent === id) return true;
+        parent = this.sessions.get(parent)?.parent_id;
+      }
+    }
+    return false;
   }
   /** Ids of a session and all its descendants. */
   tree(id: string): string[] {

@@ -159,6 +159,33 @@ describe("Onboarding", () => {
     await app.waitUntil(() => started(app) > before);
     // Next continues without waiting for the container.
     await app.press("id:onboarding-next");
+    await app.waitFor("id:onboarding-step-browser");
+    await app.press("id:onboarding-next");
+    await app.waitFor("id:onboarding-step-timeline");
+  });
+
+  test("the browser step shows Core's guidance, and Retry only asks again", async () => {
+    let status: any = { ok: false, mode: "own", uvx: "/u/uvx", browser: null, chrome: null, note: "The browser tools use their own profile.",
+      problems: ["no Chrome or Chromium found: install Google Chrome or Chromium (macOS: brew install --cask google-chrome)"] };
+    const network = base({ onboarded: false }, { "GET */api/browser": () => ({ body: status }) } as any);
+    const app = await open("./App.tsx", { network, width: 1280, height: 768 });
+    await app.waitFor("id:onboarding");
+    for (let i = 0; i < 4; i++) await app.press("id:onboarding-next");
+    await app.waitFor("id:onboarding-step-browser");
+    await app.waitFor("text:not ready");
+    const shown = app.texts().join("\n");
+    expect(shown).toContain("doesn't download one");
+    expect(shown).toContain("Use my Chrome profile");
+    expect(shown).toContain("install Google Chrome");
+    expect(shown).not.toContain("browser-use install");
+    status = { ...status, ok: true, browser: { name: "Google Chrome", path: "/c" }, problems: [] };
+    const asked = () => app.requests().filter((r: any) => r.method === "GET" && r.url.includes("/api/browser")).length;
+    const before = asked();
+    await app.press("id:onboarding-browser-retry");
+    await app.waitUntil(() => asked() > before);
+    await app.waitUntil(() => app.texts().includes("ready"));
+    expect(app.requests().some((r: any) => r.method !== "GET" && r.url.includes("browser"))).toBe(false);
+    await app.press("id:onboarding-next");
     await app.waitFor("id:onboarding-step-timeline");
   });
 

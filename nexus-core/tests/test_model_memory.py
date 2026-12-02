@@ -150,3 +150,17 @@ async def test_effort_is_remembered_per_agent_across_projects(env):
     other = (await client.post("/api/project", json={"path": str(workspace.parent)})).json()["id"]
     assert (await client.post("/api/session", json={"project": other, "agent": "build"})).json()["effort"] == "high"
     assert (await client.post("/api/session", json={"project": other, "agent": "orchestrate"})).json()["effort"] == "low"
+
+
+async def test_effort_is_remembered_per_model(env):
+    make, workspace = env
+    _, client = await make()
+    project = (await client.post("/api/project", json={"path": str(workspace)})).json()["id"]
+    await client.post("/api/session", json={"project": project, "agent": "build", "model": "scripted/a", "effort": "medium"})
+    await client.post("/api/session", json={"project": project, "agent": "orchestrate", "model": "scripted/b", "effort": "low"})
+    build = (await client.post("/api/session", json={"project": project, "agent": "build"})).json()
+    assert (build["model"], build["effort"]) == ("scripted/a", "medium")
+    orchestrate = (await client.post("/api/session", json={"project": project, "agent": "orchestrate"})).json()
+    assert (orchestrate["model"], orchestrate["effort"]) == ("scripted/b", "low")
+    switched = (await client.post(f"/api/session/{build['id']}/model", json={"model": "scripted/b"})).json()
+    assert switched["effort"] == "low"

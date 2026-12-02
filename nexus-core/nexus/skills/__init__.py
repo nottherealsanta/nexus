@@ -9,9 +9,12 @@ Progressive disclosure: the session's frozen system prompt lists only
 `name: description`. The `skill` tool returns the body (or one bundled file) as
 a tool result, which is model context and shows in the timeline as such. The
 body is read from disk when the tool is called, so a skill edited mid-session
-is loaded as it is now, and the result says so. A skill added or changed after
-the session started is not in its frozen index and is not injected: only a new
-session has it (Principle 8, P6); clients are told by `skills.changed`.
+is loaded as it is now, and the result says so. A skill added after the session
+started is not injected into its frozen prompt or tool description (Principle 8,
+P6), but the tool resolves a name missing from that index by rescanning the
+session project's roots at call time, so it is loadable without a new session.
+Clients are told by `skills.changed`; `/learn` names the installing session so
+Core can send it one notice.
 
 Adapted from old Nexus `nexus/skills/` and `nexus/tools/builtin/skill.py`. The
 manager's generations, tiers, bundles and bundled-tool candidates are dropped.

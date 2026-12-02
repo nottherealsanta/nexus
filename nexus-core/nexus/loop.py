@@ -40,11 +40,16 @@ from .retry import RetryPolicy, is_network
 from .tools import DEFAULT_TOOLS, Tool, ToolContext, ToolError
 
 MAX_STEPS = 500
+TOOL_BUDGET_STOP = "tool_budget"
 
 STEP_BUDGET_NOTICE = (
     "[Nexus notice: step budget] About 80% of this turn's step budget has been used. "
     "Finish the current task and verify the result with the remaining steps. "
     "If work remains, explain what is done and what still needs attention.")
+
+TOOL_BUDGET_NOTICE = (
+    "[Nexus notice: tool budget] About 80% of this turn's tool-call budget has been used (calls inside code cells "
+    "count). Finish the most important checks, then write your report with what remains unverified.")
 
 STEP_LIMIT_NOTICE = (
     "[Nexus notice: step limit] The maximum number of steps allowed for this turn has been reached. "
@@ -230,6 +235,7 @@ class Agent:
         model_ref: str = "",
         max_tool_calls: int | None = None,
         max_tool_seconds: float | None = None,
+        retain_tools_on_budget: bool = False,
         publish_hook: Callable[[HookFired], None] | None = None,
     ) -> None:
         self.hooks = hooks
@@ -263,18 +269,23 @@ class Agent:
         self._retry_random = retry_random
         self.max_tool_calls = max_tool_calls
         self.max_tool_seconds = max_tool_seconds
+        self.retain_tools_on_budget = retain_tools_on_budget
         self.publish_hook = publish_hook
         self._tool_calls = 0
         self._tool_deadline: float | None = None
         self._budget_notified = False
+        self._tool_budget_notified = False
         self._nested_events: list[HookFired] = []
 
     def request(self) -> Request:
+        # Forks keep the request prefix stable for providers that bind replay to tool schemas.
+        # execute_tool still enforces the budget, including for nested calls.
+        tools = tuple(tool.spec for tool in self.tools.values())
         return Request(
             model=self.model,
             instructions=self.instructions,
             messages=tuple(self.render(m) for m in self.messages) if self.render else tuple(self.messages),
-            tools=() if self._budget_error() else tuple(tool.spec for tool in self.tools.values()),
+            tools=tools if self.retain_tools_on_budget or not self._budget_error() else (),
             reasoning_effort=self.reasoning_effort,
             conversation_id=self.conversation_id,
         )
@@ -307,6 +318,7 @@ class Agent:
         self._tool_calls = 0
         self._tool_deadline = time.monotonic() + self.max_tool_seconds if self.max_tool_seconds is not None else None
         self._budget_notified = False
+        self._tool_budget_notified = False
         if not self.messages:
             _, fired = await self._fire("SessionStart")
             for event in fired:
@@ -331,6 +343,10 @@ class Agent:
             notices = [*(self.inbox() if self.inbox is not None else []), *self._flush_notes()]
             if self._budget_error() and not self._budget_notified:
                 notices.append(self._budget_notice())
+            if (self.max_tool_calls is not None and not self._tool_budget_notified
+                    and (self.max_tool_calls * 4 + 4) // 5 <= self._tool_calls < self.max_tool_calls):
+                self._tool_budget_notified = True
+                notices.append(TOOL_BUDGET_NOTICE)
             if final:
                 notices.append(STEP_LIMIT_NOTICE)
             elif step == max(2, (self.max_steps * 4 + 4) // 5):
@@ -378,12 +394,14 @@ class Agent:
             if not calls:
                 if self.steering and self.steering():
                     continue
+                turn_stop = (TOOL_BUDGET_STOP if self.retain_tools_on_budget and self._budget_notified
+                             else "max_steps" if final else stop)
                 _, fired = await self._fire("TurnEnd", stop=stop, steps=step)
                 for event in fired:
                     yield event
                 if self._hook_notes:
                     yield self._add(Message("user", tuple(Text(n) for n in self._flush_notes())))
-                yield TurnEnd("max_steps" if final else stop, step)
+                yield TurnEnd(turn_stop, step)
                 return
             results: list[ToolResult] = []
             for call in calls:
@@ -407,7 +425,8 @@ class Agent:
                 results.append(result)
                 yield ToolEnd(call, result)
             yield self._add(Message("tool", tuple(results)))
-        yield TurnEnd("max_steps", self.max_steps)
+        yield TurnEnd(TOOL_BUDGET_STOP if self.retain_tools_on_budget and self._budget_notified else "max_steps",
+                      self.max_steps)
 
     async def _stream_with_retry(self) -> AsyncIterator[Event | RetryScheduled | RetryStarted | RetryExhausted]:
         """One provider request, retried only before any response stream event.
@@ -473,7 +492,8 @@ class Agent:
     def _budget_notice(self) -> str:
         self._budget_notified = True
         return (f"[Nexus notice: tool budget] {self._budget_error()}. Tools are disabled for this turn. "
-                "Reply with an honest partial report: what you checked, what you found, and what remains unverified.")
+                "Reply with an honest partial report: what you checked, what you found, and what remains unverified."
+                + (" Answer now without calling any more tools." if self.retain_tools_on_budget else ""))
 
     async def execute_tool(self, call: ToolCall, args: dict[str, Any] | None,
                            ctx: ToolContext | None = None) -> AsyncIterator[HookFired | ToolResult]:

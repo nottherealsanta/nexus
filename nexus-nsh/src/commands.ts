@@ -1,16 +1,16 @@
 import { flushQueuedContinues, pendingTurns, setPending, setPendingFailed, timingMark, loadFiles, loadOlderMessages, phone, rememberNewSession, selectedFileEntry, fileOperation, filesExpanded, selectedGitFile, loadGitPage, gitInput } from "./store";
 import { PHONE_UNAVAILABLE, desktopOnly } from "./mobile";
 import { btw, closeBtw, startBtw } from "./btw";
-import type { UsageProvider } from "./store";
+import { usageSnapshot, type UsageProvider } from "./store";
 // Command registry built from interface/manifest.toml (generated to src/gen/manifest.ts).
 // Ids, titles, keys, `when` rules, reasons and placements come from the manifest; this file
 // only evaluates terms and binds handlers for the actions whose Core API exists.
 import { Clipboard, computed, effect, keymap, openUrl, platform } from "nsh";
 import { manifest } from "./gen/manifest";
 import {
-  fileDirty, fileFindOpen, fileSource, markdownFile, openFile, reloadFile, saveFile,
-  firstPrompts, pendingInputs, contextDetail, subagentDone, imagePreview, annotating, addProjectOpen, alertDetail, usageDialog, archivedFilter, banners, bump, centre, confirmDialog, connection, currentProject, dismissToast, drawer,
-  agentCatalog, beginOwnSkillInstall, currentWorktree, draft, rememberedModel, failOwnSkillInstall, finishOwnSkillInstall, isNarrow, leftOpen, leftTab, railShown, learnChecklist, live, loadComposerData, loadInputs, loadProjectWorktrees, loadSessionWorktrees, loadStartingInventory, m, model, notifications, openedTabs, paletteOpen, previousCentre, renaming, rightOpen,
+  fileDirty, openFileWithSystem, fileFindOpen, fileSource, markdownFile, openFile, reloadFile, saveFile,
+  firstPrompts, pendingInputs, contextDetail, subagentDone, imagePreview, annotating, addProjectOpen, alertDetail, usageDialog, archivedFilter, automationFilter, banners, bump, centre, confirmDialog, connection, currentProject, dismissToast, drawer,
+  agentCatalog, beginOwnSkillInstall, config, currentWorktree, draft, rememberedModel, failOwnSkillInstall, finishOwnSkillInstall, isNarrow, leftOpen, leftTab, railShown, learnChecklist, live, loadComposerData, loadInputs, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, loadStartingInventory, m, model, notifications, openedTabs, paletteOpen, previousCentre, renaming, rightOpen,
   composerFocused, questionLine, promptHistory, flowProject, flowSession, flowStage, phonePage, projectsOverview, focusedSidebarRow, focusedTool, railDrag, picker, rootOf, savePrefs, scopeAll, scrolledUp, selectProject, selectSession, sessionDraft, setTimelineDetail, settingsEdit, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsSection, providerDetail, sidebarRowMenu, sidebarRowMenuAt, switcherOpen, switcherQuery, sync, timelineDetail, toast, toasts, toolOutputAll, unread, viewed, visibleTabIds, waitIndex, resourcesOpen, resourcesKind, loadResources, worktreeInfoOpen, recorderOpen, recorderQuitPrompt,
 } from "./store";
 import { ApiError, apiBase, newKey, request } from "./core/transport";
@@ -20,11 +20,12 @@ import { normalizeSession } from "./core/reduce";
 import { imageDrafts } from "./images";
 import { askDeleteRecorder, cancelRecorderQuit, copyRecorderTranscript, minimizeRecorder, openRecorder, recoverRecorder, recorderIsActive, recorderOwnsCapture, recorderStartBlockReason, requestRecorderQuit, retryRecorderTranscription, showRecentRecordings, startRecorder, stopRecorder } from "./ui/recorder";
 import { pasteDrafts } from "./pastes";
+import { delegateHint } from "./delegates";
 import type { InventoryKind } from "./skills-mcp";
 import { disabledKey, selectedSkillCounts, setDisabledTool, shouldInstallRequestedDirectly, toggleDisabledTool } from "./skills-mcp";
 import { speakAnswer, speechPlaying, stopSpeaking } from "./speech";
 import { cancelDictation, isDictationBusy, microphoneAvailable, startDictation, stopDictation } from "./dictation";
-import { appendTranscript } from "./dictation-logic";
+import { appendPlain, appendTranscript } from "./dictation-logic";
 import { dictationPhase } from "./voice-state";
 import { toggleManagerDropdown, toggleManagerAudio, toggleManagerMute, cancelListening, cancelTurn, closeField, dismissCard, managerEscapeRule, managerSlash, managerTerm, minimise, openField, openManagerContext, openManagerSession, sendListening, scrollDetails, startQuietly, stopCall, stopSpeech, submitField, talk } from "./core/manager";
 import { refreshSearchService, searchStartReason, startSearchService } from "./search-service";
@@ -41,6 +42,7 @@ import {
   canFocus, canJoinDown, canJoinRight, cancelLayoutDrag, closeFocusedTab, closeGroupTabs, focusDirection, focusedGroupId, hasActiveTab, joinFocused, layoutDrag, layoutEnabled, moveActive, multipleGroups, newTerminalTab, openDiffTab, openFileTab, openSessionTab,
   openGroupMenu, openTerminalTab, showNewTab, splitFocused, stepTabInFocused,
 } from "./layout-state";
+import { openAutomations } from "./automations";
 
 export interface Cmd {
   id: string; title: string; category: string; slash?: string; keys?: { tui?: string; nsh?: string };
@@ -103,6 +105,7 @@ function evalTerm(t: string): boolean {
   switch (t) {
     case "always": return true;
     case "has_project": return !!currentProject();
+    case "focus.file": return leftTab() === "files" && selectedFileEntry()?.kind === "file";
     case "focus.file_entry": return leftTab() === "files" && !!selectedFileEntry() && ["file", "directory"].includes(selectedFileEntry()!.kind);
     case "focus.git_file": return leftTab() === "git" && !!selectedGitFile();
     case "project.current": case "project.passive": case "project.inactive": {
@@ -185,8 +188,20 @@ async function showUsage() {
   usageDialog.set(pending);
   try {
     const u = await request<{ providers: UsageProvider[]; fetched?: number | null }>(refresh ? "POST" : "GET", "/api/usage");
+    usageSnapshot.set({ providers: u.providers ?? [], fetched: u.fetched });
     if (usageDialog() === pending) usageDialog.set({ providers: u.providers ?? [], loading: false, missing: u.fetched === null, fetched: u.fetched });
   } catch (e) { if (usageDialog() === pending) { usageDialog.set(previous); toast("error", `Provider usage failed to load: ${e instanceof ApiError ? e.message : String(e)}`); } }
+}
+
+let snapshotRequested = false;
+/** The rail Usage preview's cached snapshot (`GET /api/usage`): read on first hover, never POSTed. */
+export async function loadUsageSnapshot() {
+  if (snapshotRequested || usageSnapshot()) return;
+  snapshotRequested = true;
+  try {
+    const u = await request<{ providers: UsageProvider[]; fetched?: number | null }>("GET", "/api/usage");
+    if (!usageSnapshot()) usageSnapshot.set({ providers: u.providers ?? [], fetched: u.fetched });
+  } catch { /* the preview shows its empty state */ }
 }
 
 const on = (id: string, run: Handler["run"], mutates = false) => handlers.set(id, { run, mutates });
@@ -248,7 +263,7 @@ export function newSession() {
   rememberNewSession(currentProject());
   model.select(null); centre.set("new_session"); showNewTab();
   const project = currentProject();
-  if (project) { loadComposerData(project); loadProjectWorktrees(project); }
+  if (project) { loadComposerData(project); projectWorktrees.update((all) => { const next = { ...all }; delete next[project]; return next; }); loadProjectWorktrees(project, true); }
   if (isNarrow()) drawer.set(null);
   bump();
 }
@@ -381,6 +396,8 @@ function learn(source: string) {
   const project = currentProject();
   if (!project) { toast("warning", "Open a project first."); return; }
   if (!live()) { toast("warning", "Core is not connected: the view is read-only."); return; }
+  // Only the session `/learn` ran in gets the install notice; a new-session screen sends none.
+  const session = centre() === "session" ? viewed()?.id : undefined;
   const install = (scope: "project" | "global") => async () => {
     picker.set(null);
     toast("info", `Fetching ${source}…`);
@@ -389,11 +406,11 @@ function learn(source: string) {
       const found = (preview.found ?? []) as { name: string; description?: string; installed?: boolean; warnings?: string[] }[];
       const requested = (preview.requested ?? []) as string[];
       if (shouldInstallRequestedDirectly(requested, found)) {
-        await installSkills({ fetch_id: preview.fetch_id, source, scope, project, requested, found }, requested);
+        await installSkills({ fetch_id: preview.fetch_id, source, scope, project, requested, found, session }, requested);
         return;
       }
       learnChecklist.set({
-        fetch_id: preview.fetch_id, source, scope, project, requested,
+        fetch_id: preview.fetch_id, source, scope, project, requested, session,
         problems: preview.problems ?? [], found,
       });
     } catch (e) { toast("error", e instanceof ApiError ? e.message : String(e)); }
@@ -406,6 +423,7 @@ function learn(source: string) {
 
 type InstallPlan = {
   fetch_id: string; source: string; scope: "project" | "global"; project: string;
+  session?: string;
   requested: string[]; found: { name: string; installed?: boolean }[];
 };
 
@@ -418,6 +436,7 @@ async function installSkills(plan: InstallPlan, names: string[]) {
       body: {
         fetch_id: plan.fetch_id, skills: names, scope: plan.scope, project: plan.project,
         overwrite: counts.replacedCount > 0,
+        ...(plan.session ? { session: plan.session } : {}),
       },
       key: newKey(),
     });
@@ -843,6 +862,10 @@ for (const id of ["new_file", "new_folder", "rename"]) on(`files.${id}`, () => {
   const path = id === "rename" ? selectedFileEntry()?.path ?? "" : "";
   fileOperation.set({ action: id === "new_file" ? "create_file" : id === "new_folder" ? "create_dir" : "rename", path });
 }, true);
+on("files.open_system", () => {
+  const entry = selectedFileEntry();
+  if (entry?.kind === "file") void openFileWithSystem(entry.path);
+}, true);
 on("files.delete", async () => {
   const entry = selectedFileEntry(), project = currentProject();
   if (!entry || !project) return;
@@ -887,7 +910,9 @@ on("session.speak_stop", async () => {
   try { await stopSpeaking(); }
   catch (e) { toast("error", e instanceof ApiError ? e.message : String(e)); }
 });
-function dictateFromComposer() {
+/** Hold-to-talk (Ctrl+Space): the same capture, but the words go in without the voice-transcript note. */
+export function dictateQuick() { dictateFromComposer(true); }
+function dictateFromComposer(plain = false) {
   const phase = dictationPhase();
   if (phase === "recording") { void stopDictation(); return; }
   if (phase !== "idle") return;
@@ -902,13 +927,13 @@ function dictateFromComposer() {
   }
   const target = draftKey();
   startDictation((transcript) => {
-    draft.update((all) => ({ ...all, [target]: appendTranscript(all[target] ?? "", transcript) }));
+    draft.update((all) => ({ ...all, [target]: (plain ? appendPlain : appendTranscript)(all[target] ?? "", transcript) }));
   });
 }
 // The manifest currently has only the deferred `composer.dictate` command. Keep the
 // requested runtime handler registered by its final ID so the mic button can invoke it
 // now and the shared manifest can expose it when that command lands.
-on("voice.dictate", dictateFromComposer, true);
+on("voice.dictate", () => dictateFromComposer(), true);
 // The Manager (docs/manager-design.md 10.6). Everything else of it lives in core/manager.ts.
 on("manager.details_up", () => scrollDetails(-200));
 on("manager.details_down", () => scrollDetails(200));
@@ -946,6 +971,8 @@ on("tool.show_all_output", () => {
 on("tool.raw_toggle", () => focusedTool()?.toggleRaw());
 on("sessions.scope_toggle", () => scopeAll.update((v) => !v));
 on("sessions.archived_filter", () => archivedFilter.update((v) => !v));
+on("sessions.automation_filter", () => automationFilter.update((v) => !v));
+on("automations.open", () => openAutomations());
 on("session.jump_latest", () => { scrolledUp.set(false); jump.fn(); });
 on("turn.prev", () => turnNav.fn(-1));
 on("turn.next", () => turnNav.fn(1));
@@ -1104,10 +1131,11 @@ export async function cycleAgent() {
 
 on("agent.change", () => void pickOne("Change agent", async () => {
   const res = await request<any>("GET", "/api/agent", { query: { project: viewed()?.project_id ?? currentProject() ?? undefined } });
-  return eligibleAgents((res.agents ?? []) as any[]).map((a) => ({
+  const all = (res.agents ?? []) as any[];
+  return eligibleAgents(all).map((a) => ({
     id: a.name,
     label: a.name,
-    hint: [a.source, a.mode].filter(Boolean).join(" · "),
+    hint: [a.source, a.mode, delegateHint(a, all, config())].filter(Boolean).join(" · "),
     run: choose(a.name, () => applyAgent(a.name)),
   }));
 }));

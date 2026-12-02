@@ -46,6 +46,14 @@ stage improves speed or correctness. Provider failures need separate handling (p
   whitespace checks. These check prompt delivery and harness compatibility, not LLM compliance.
 - [ ] Observe subsequent real user tasks before claiming a quality/speed gain. Do not start paid/live benchmarks
   without approval. Use the existing turn/request/tool records; no new telemetry needed for this change.
+- [x] 2026-11-30 (user decision): remove the `plan` subagent (prompt archived in `docs/archive/agents/plan.md`). The
+  orchestrator runs on a strong model, owns planning and every consequential decision, and delegates discovery to
+  scout, small errands to quick and implementation/deep investigation to build. It keeps all its tools: prompt
+  guidance, not enforcement. Clients and `nexus doctor` warn while scout, quick or build has no model (they would run
+  on the orchestrator's). Supersedes the 2026-11-25 planner-handoff item above.
+- [x] 2026-11-30 (user decision): new `session` tool definitions default to background launches so independent
+  children can overlap. Use `wait: true` when the next step needs the result. Existing frozen definitions and the
+  separate `fork` default are unchanged.
 
 ## Validation (2026-11-13)
 

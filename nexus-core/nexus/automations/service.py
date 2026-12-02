@@ -328,6 +328,9 @@ class AutomationService:
             log.exception("automation %s failed", automation.id)
             status, reason = "error", f"{type(exc).__name__}: {exc}"
         self.store.finish(firing_id, status, reason, data=data, sessions=sessions)
+        if status == "error" and automation.notify == "failures":
+            self._publish_notification(automation.id, automation.name, firing_id, None, source="nexus", level="error",
+                                       title=f"{automation.name}: check failed", message=reason or "the check failed")
         if status == "started":
             self.store.set_state(automation.id, last_started=self.clock())
         event = {"id": automation.id, "firing_id": firing_id, "status": status, "reason": reason, "sessions": sessions}
@@ -498,7 +501,9 @@ class AutomationService:
         cap = automation.limits["steps"]
         if agent.get("steps") is None or agent["steps"] > cap:
             agent["steps"] = cap
-        snapshot["automation"] = {"id": automation.id, "firing_id": firing_id, "limits": dict(automation.limits)}
+        snapshot["automation"] = {"id": automation.id, "firing_id": firing_id, "limits": dict(automation.limits),
+                                  "notify": automation.notify}
+        runtime._sync_tool_definitions(snapshot, session)  # no `automation` tool; `notify` unless notify: off
         runtime.store.set_snapshot(session.id, snapshot)
         fired_at = datetime.fromtimestamp(self.clock()).astimezone().isoformat(timespec="minutes")
         runtime.prompt(session.id, files.render_prompt(automation, matches, fired_at), via="automation")
@@ -530,3 +535,63 @@ class AutomationService:
             self.runtime._publish_message(session_id, stored)
             self.runtime.bus.publish("automation.run_stopped", {"id": run["automation_id"], "session": session_id,
                                                                 "firing_id": run["firing_id"], "reason": why})
+            if automation is not None and automation.notify == "failures":
+                self._publish_notification(automation.id, run["name"], run["firing_id"], session_id, source="nexus",
+                                           level="error", title=f"{run['name']}: run stopped",
+                                           message=f"Nexus stopped the run because {why}.")
+
+    # -- notifications -------------------------------------------------------------------------------------------
+
+    def notify(self, session_id: str, args: dict[str, Any]) -> str:
+        """The `notify` tool: a run tells the user something. Recorded on its firing and published to the clients."""
+        from .tool import MAX_NOTIFICATIONS_PER_RUN, MAX_NOTIFY_CHARS, MAX_NOTIFY_TITLE_CHARS, NOTIFY_LEVELS
+
+        run = self.store.run(session_id)
+        if run is None:
+            raise ValueError("notify is only for an automation's run")
+        automation = self.found.automations.get(run["automation_id"])
+        if automation is not None and automation.notify == "off":
+            raise ValueError("this automation's file has notify: off")
+        message = args.get("message")
+        if not isinstance(message, str) or not message.strip():
+            raise ValueError("message must be a non-empty string")
+        if len(message) > MAX_NOTIFY_CHARS:
+            raise ValueError(f"message is {len(message)} characters; at most {MAX_NOTIFY_CHARS}")
+        title = args.get("title") or run["name"]
+        if not isinstance(title, str) or len(title) > MAX_NOTIFY_TITLE_CHARS:
+            raise ValueError(f"title must be a string of at most {MAX_NOTIFY_TITLE_CHARS} characters")
+        level = args.get("level") or "info"
+        if level not in NOTIFY_LEVELS:
+            raise ValueError(f"level must be one of: {', '.join(NOTIFY_LEVELS)}")
+        firing = self.store.firing(run["firing_id"]) or {"data": {}}
+        sent = [n for n in firing["data"].get("notifications") or [] if n.get("session") == session_id
+                and n.get("source") == "agent"]
+        if len(sent) >= MAX_NOTIFICATIONS_PER_RUN:
+            raise ValueError(f"this run already sent {MAX_NOTIFICATIONS_PER_RUN} notifications, the most a run may send")
+        self._publish_notification(run["automation_id"], run["name"], run["firing_id"], session_id, source="agent",
+                                   level=level, title=title.strip(), message=message.strip())
+        return "Notified the user."
+
+    def run_failed(self, session_id: str, error: dict[str, Any]) -> None:
+        """A run's turn failed: with `notify: failures`, Nexus tells the user. A stop the user asked for is no failure."""
+        try:
+            if error.get("kind") == "interrupted":
+                return
+            run = self.store.run(session_id)
+            if run is None:
+                return
+            automation = self.found.automations.get(run["automation_id"])
+            if automation is None or automation.notify != "failures":
+                return
+            self._publish_notification(run["automation_id"], run["name"], run["firing_id"], session_id,
+                                       source="nexus", level="error", title=f"{run['name']}: run failed",
+                                       message=str(error.get("message") or "the run failed")[:500])
+        except Exception:
+            log.exception("automation failure notice for %s", session_id)
+
+    def _publish_notification(self, automation_id: str, name: str, firing_id: str, session_id: str | None, *,
+                              source: str, level: str, title: str, message: str) -> None:
+        record = {"id": automation_id, "name": name, "firing_id": firing_id, "session": session_id,
+                  "source": source, "level": level, "title": title, "message": message, "created": self.clock()}
+        self.store.add_notification(firing_id, record)
+        self.runtime.bus.publish("automation.notified", record)

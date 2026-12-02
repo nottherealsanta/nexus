@@ -84,6 +84,19 @@ def check_config() -> Row:
     return _row("config", "ok", str(ConfigFile().path))
 
 
+def check_agents() -> Row:
+    """Global agents: delegates with no model (an orchestrator's children inherit its model) and `[agents.models]` or
+    `[agents.fallbacks]` keys that name no agent (ignored, for example `plan` after it was removed)."""
+    from . import agents
+    found, settings = agents.load(None), ConfigFile().read()["values"]["agents"]
+    notes = [f"{a.name}: {', '.join(names)} have no model and run on its model"
+             for a in found.agents.values() if (names := found.unset_delegates(a, settings["models"]))]
+    stale = sorted({name for key in ("models", "fallbacks") for name in settings[key] if name not in found.agents})
+    if stale:
+        notes.append(f"[agents] lists unknown agent{'s' if len(stale) > 1 else ''} {', '.join(stale)} (ignored unless a project defines it)")
+    return _row("agents", "warn", "; ".join(notes)) if notes else _row("agents", "ok", ", ".join(sorted(found.agents)))
+
+
 def check_containers() -> Row:
     from . import searchservice
     found = searchservice.runtime_status()
@@ -162,12 +175,13 @@ def check_zmx() -> list[Row]:
     from .workers import records, registry
     from .workers.antigravity import AntigravityAcpWorker
     from .workers.base import WorkerError
-    from .workers.claude_code import ClaudeCodeWorker
 
     if os.name != "posix":
         return [_row("workers", "warn", "unavailable on this platform: external workers need POSIX PTYs and process groups")]
     rows = []
     for pid in registry.IDS:
+        if pid == "claude-code":
+            continue
         label = registry.LABELS[pid]
         if not registry.enabled(pid):
             rows.append(_row(f"workers {pid}", "ok", f"{label}: off (no CLI probed)"))
@@ -178,17 +192,13 @@ def check_zmx() -> list[Row]:
                              + (" (`agy` or `$NEXUS10_AGY_CLI`)" if pid == "agy" else " (`claude`)")))
             continue
         try:
-            if pid == "claude-code":
-                version = asyncio.run(ClaudeCodeWorker(path, state_dir=Path("/nonexistent")).preflight())
-                detail = f"{label}: {path} version {version}, required flags present"
-            else:
-                version = asyncio.run(AntigravityAcpWorker(path).preflight())
-                if tuple(int(part) for part in version.split(".")) < AGY_ACP_MIN_VERSION:
-                    minimum = ".".join(str(part) for part in AGY_ACP_MIN_VERSION)
-                    raise WorkerError(f"version {version} predates ACP (`agy acp`); agy {minimum} or newer is required "
-                                      "(upgrade with `agy update`)")
-                detail = (f"{label}: {path} version {version}, ACP v1 stdio (`agy acp`); "
-                          "sign-in not verified (run `agy acp --login`)")
+            version = asyncio.run(AntigravityAcpWorker(path).preflight())
+            if tuple(int(part) for part in version.split(".")) < AGY_ACP_MIN_VERSION:
+                minimum = ".".join(str(part) for part in AGY_ACP_MIN_VERSION)
+                raise WorkerError(f"version {version} predates ACP (`agy acp`); agy {minimum} or newer is required "
+                                  "(upgrade with `agy update`)")
+            detail = (f"{label}: {path} version {version}, ACP v1 stdio (`agy acp`); "
+                      "sign-in not verified (run `agy acp --login`)")
             rows.append(_row(f"workers {pid}", "ok", detail))
         except (WorkerError, OSError) as exc:
             rows.append(_row(f"workers {pid}", "fail", f"{label}: {path}: {exc}"))
@@ -218,7 +228,7 @@ def check_rust_builds() -> list[Row]:
 
 def run() -> list[Row]:
     found = daemon.discover()
-    return [check_daemon(found), check_sign_ins(), check_catalog(), check_config(), check_containers(), check_search(),
+    return [check_daemon(found), check_sign_ins(), check_catalog(), check_config(), check_agents(), check_containers(), check_search(),
             check_firecrawl(), check_browser(), check_mcp(found), *check_voice(), check_rg(), *check_zmx(), *check_rust_builds()]
 
 

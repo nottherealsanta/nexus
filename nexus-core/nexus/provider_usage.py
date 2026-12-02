@@ -47,7 +47,16 @@ from .llmhub.auth.claude import status as claude_status
 from .llmhub.providers import PROVIDERS
 
 CODEX_URL = "https://chatgpt.com/backend-api/wham/usage"
+CODEX_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
 CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
+CLAUDE_OAUTH_URL = CLAUDE_URL + "?cedar_ember=1"
+DASHBOARD_URLS = {
+    "codex": "https://chatgpt.com/settings/usage?tab=overview",
+    "claude": "https://claude.ai/settings/usage",
+    "copilot": "https://github.com/settings/copilot",
+    "opencode": "https://opencode.ai/auth",
+}
+MAX_RESET_EXPIRIES = 8
 COPILOT_URL = "https://api.github.com/copilot_internal/user"
 OPENCODE_URL = "https://opencode.ai/zen/go/v1/usage"
 XAI_BILLING_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
@@ -55,8 +64,7 @@ XAI_SETTINGS_URL = "https://cli-chat-proxy.grok.com/v1/settings"
 LABELS = {pid: info.label for pid, info in PROVIDERS.items() if pid != "mock"} | {"agy": "ACP · Antigravity"}
 SOURCES = {
     "codex": "chatgpt.com · wham/usage",
-    "claude": "Claude OAuth · api/oauth/usage (CLI fallback)",
-    "claude-direct": "Claude OAuth · api/oauth/usage (direct)",
+    "claude": "Claude OAuth · api/oauth/usage",
     "grok": "cli-chat-proxy.grok.com · v1/billing",
     "copilot": "api.github.com · copilot_internal/user",
     "opencode": "opencode.ai · zen/go/v1/usage",
@@ -170,14 +178,52 @@ def parse_codex(data: Mapping[str, Any]) -> dict[str, Any]:
             name = _text(item.get("limit_name") or item.get("metered_feature"), 60)
             add(item.get("rate_limit"), f"{name} " if name else "", kind="other")  # side quotas never gate the provider
     add(data.get("code_review_rate_limit"), "Code review ", kind="other")
-    notes: list[str] = []
+    return {"plan": _text(data.get("plan_type"), 40).title(), "windows": windows[:MAX_WINDOWS], "notes": []}
+
+
+def _reset_credits(expires: list[int]) -> dict[str, Any]:
+    return {"available": len(expires), "expires_at": sorted(expires)}
+
+
+def parse_codex_reset_credits(data: Mapping[str, Any], now: float | None = None) -> dict[str, Any] | None:
     credits = data.get("credits")
-    if isinstance(credits, Mapping):
-        if credits.get("unlimited") is True:
-            notes.append("Credits: unlimited")
-        elif credits.get("has_credits") is True and (balance := _number(credits.get("balance"))) is not None:
-            notes.append(f"Credits balance: {balance:g}")
-    return {"plan": _text(data.get("plan_type"), 40).title(), "windows": windows[:MAX_WINDOWS], "notes": notes}
+    if not isinstance(credits, list):
+        return None
+    now = time.time() if now is None else now
+    expires: list[int] = []
+    for item in credits:
+        if not isinstance(item, Mapping) or item.get("status") != "available":
+            continue
+        end = _epoch(item.get("expires_at"))
+        if end is not None and end <= now:
+            continue
+        if end is not None:
+            expires.append(end)
+        else:
+            expires.append(0)
+    live = [e for e in expires if e]
+    return {"available": len(expires), "expires_at": sorted(live)}
+
+
+def parse_claude_reset_credits(data: Any, now: float | None = None) -> dict[str, Any] | None:
+    if not isinstance(data, Mapping) or data.get("eligible") is not True:
+        return None
+    grants = data.get("grants")
+    if not isinstance(grants, list):
+        return None
+    now = time.time() if now is None else now
+    available, expires = 0, []
+    for grant in grants:
+        if not isinstance(grant, Mapping) or grant.get("paused") is True:
+            continue
+        left = _number(grant.get("resets_left"))
+        start, end = _epoch(grant.get("starts_at")), _epoch(grant.get("ends_at"))
+        if left is None or left <= 0 or (start is not None and start > now) or (end is not None and end <= now):
+            continue
+        available += int(left)
+        if end is not None:
+            expires.extend([end] * min(int(left), MAX_RESET_EXPIRIES))
+    return {"available": available, "expires_at": sorted(expires)[:MAX_RESET_EXPIRIES]}
 
 
 def codex_individual_limit(data: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -455,6 +501,12 @@ async def _codex(client: httpx.AsyncClient) -> dict[str, Any]:
     headers = {**headers, "accept": "application/json"}
     data = await _get(client, CODEX_URL, headers)
     result = parse_codex(data)
+    result["reset_credits"] = None
+    try:
+        async with asyncio.timeout(4):
+            result["reset_credits"] = parse_codex_reset_credits(await _get(client, CODEX_RESET_CREDITS_URL, headers))
+    except (UsageError, httpx.HTTPError, TimeoutError):
+        pass
     account = next((v for k, v in headers.items() if k.lower() == "chatgpt-account-id"), "")
     response_account = data.get("account_id")
     if not account or (response_account and response_account != account):
@@ -467,20 +519,8 @@ async def _codex(client: httpx.AsyncClient) -> dict[str, Any]:
                 monthly = parse_codex_monthly(await _get(client, base + "/spend-controls/current-user/monthly-usage", headers))
             if monthly is not None:
                 result["windows"] = [monthly, *result["windows"]][:MAX_WINDOWS]
-            else:
-                result["notes"].append("No enforced individual monthly credit limit reported.")
         except (UsageError, httpx.HTTPError, TimeoutError):
-            result["notes"].append("Individual monthly credit usage could not be read.")
-    credits = data.get("credits")
-    if (isinstance(credits, Mapping) and credits.get("has_credits") is True
-            and credits.get("unlimited") is not True and _number(credits.get("balance")) is None):
-        try:
-            async with asyncio.timeout(4):
-                balance = _number((await _get(client, base + "/remaining_balance", headers)).get("balance"))
-            if balance is not None:
-                result["notes"].append(f"Workspace credits balance: {balance:g}")
-        except (UsageError, httpx.HTTPError, TimeoutError):
-            result["notes"].append("Workspace credits balance is unavailable to this account.")
+            pass
     return result
 
 
@@ -521,7 +561,9 @@ def parse_claude_oauth(data: Mapping[str, Any], plan: str = "") -> dict[str, Any
     for key, item in data.items():
         if key != "five_hour" and not key.startswith("seven_day"):
             continue
-        if not isinstance(item, Mapping):
+        if not isinstance(item, Mapping) or key == "seven_day_breakdown":
+            continue
+        if key != "five_hour" and _percent(item.get("utilization")) is None:
             continue
         label = "5-hour session" if key == "five_hour" else "Weekly" + (
             " (" + key[len("seven_day_"):].replace("_", " ").title() + ")" if key != "seven_day" else "")
@@ -544,12 +586,13 @@ def parse_claude_oauth(data: Mapping[str, Any], plan: str = "") -> dict[str, Any
             notes.append("Extra usage is enabled; no monthly cap reported.")
     if not windows and not notes:
         notes.append("No subscription usage or limit windows reported by Claude.")
-    return {"plan": _text(plan, 40).title(), "windows": windows[:MAX_WINDOWS], "notes": notes}
+    return {"plan": _text(plan, 40).title(), "windows": windows[:MAX_WINDOWS], "notes": notes,
+            "reset_credits": parse_claude_reset_credits(data.get("cedar_ember"))}
 
 
 async def _claude_direct(client: httpx.AsyncClient) -> dict[str, Any]:
-    headers = await SIGN_INS["claude-direct"]().headers()
-    data = await _get(client, CLAUDE_URL, {**headers, "accept": "application/json"})
+    headers = await SIGN_INS["claude"]().headers()
+    data = await _get(client, CLAUDE_OAUTH_URL, {**headers, "accept": "application/json"})
     credential = await asyncio.to_thread(oauth_credentials, child_env())
     plan = credential[1] if credential and headers.get("authorization") == f"Bearer {credential[0]}" else ""
     return parse_claude_oauth(data, plan)
@@ -565,7 +608,7 @@ async def _claude(client: httpx.AsyncClient) -> dict[str, Any]:
     if credential is not None:
         token, credential_plan = credential
         try:
-            data = await _get(client, CLAUDE_URL, {
+            data = await _get(client, CLAUDE_OAUTH_URL, {
                 "authorization": f"Bearer {token}", "accept": "application/json",
                 "anthropic-beta": "oauth-2025-04-20", "user-agent": "claude-code/2.1.248"})
             return parse_claude_oauth(data, plan or credential_plan)
@@ -636,8 +679,7 @@ async def _agy(_client: httpx.AsyncClient) -> dict[str, Any]:
 _LIMIT_SOURCES = {
     "agy": _agy,
     "codex": _codex,
-    "claude": _claude,
-    "claude-direct": _claude_direct,
+    "claude": _claude_direct,
     "grok": _grok,
     "copilot": _copilot,
     "opencode": _opencode,
@@ -666,7 +708,8 @@ def connected_providers() -> list[str]:
 
 async def _row(provider: str, client: httpx.AsyncClient) -> dict[str, Any]:
     row: dict[str, Any] = {"id": provider, "label": LABELS[provider], "source": SOURCES.get(provider, ""),
-                           "plan": "", "windows": [], "notes": [], "error": None}
+                           "plan": "", "windows": [], "notes": [], "error": None,
+                           "dashboard_url": DASHBOARD_URLS.get(provider, ""), "reset_credits": None}
     fetcher = _LIMIT_SOURCES.get(provider)
     if fetcher is None:
         row["notes"] = [NO_LIMITS_NOTE]

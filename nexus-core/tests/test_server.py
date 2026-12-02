@@ -163,7 +163,7 @@ async def test_write_in_workspace_needs_no_permission_and_saves_messages(setup):
     assert messages[1]["parts"][0] == {"type": "tool_call", "id": "c1", "name": "write", "arguments": '{"path": "x.txt", "content": "hi"}', "origin": None, "raw": None}
     assert (await client.get(f"/api/session/{session['id']}")).json()["title"] == "make x.txt"
     context = (await client.get(f"/api/session/{session['id']}/context")).json()
-    assert (context["model"], context["messages"], context["tools"]) == ("m", 4, ["read", "grep", "glob", "ls", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork", "automation", "expose_workspace_tools"])
+    assert (context["model"], context["messages"], context["tools"]) == ("m", 4, ["read", "grep", "glob", "ls", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork", "automation", "expose_workspace_tools", "message_session"])
     assert context["instructions"].startswith("You are an AI agent running in Nexus") and "# Environment" in context["instructions"]
 
 
@@ -229,7 +229,7 @@ async def test_project_agent_sets_prompt_tools_model_and_effort(setup):
     (workspace / ".agents" / "agents" / "broken.md").write_text("no frontmatter here")
     found = (await client.get("/api/agent", params={"directory": str(workspace)})).json()
     assert {a["name"]: a["source"] for a in found["agents"]} == {
-        "build": "builtin", "orchestrate": "builtin", "plan": "builtin", "quick": "builtin", "scout": "builtin", "review": "project"}
+        "build": "builtin", "orchestrate": "builtin", "quick": "builtin", "scout": "builtin", "review": "project"}
     assert found["problems"][0]["path"].endswith("broken.md") and "frontmatter" in found["problems"][0]["error"]
 
     session = (await client.post("/api/session", json={"directory": str(workspace), "agent": "review"})).json()
@@ -385,7 +385,7 @@ async def test_disabled_tools_roundtrip_and_context(setup):
         'directory': str(workspace), 'disabled_tools': ['bash', 'write', 'bash']})).json()
     sid = session['id']
     assert session['disabled_tools'] == ['bash', 'write']
-    assert session['tools'] == ['read', 'grep', 'glob', 'ls', 'edit', 'patch', 'web_search', 'web_fetch', 'firecrawl', 'ask', 'code', 'browser_exec', 'browser_screenshot', 'fork', 'automation', 'expose_workspace_tools']
+    assert session['tools'] == ['read', 'grep', 'glob', 'ls', 'edit', 'patch', 'web_search', 'web_fetch', 'firecrawl', 'ask', 'code', 'browser_exec', 'browser_screenshot', 'fork', 'automation', 'expose_workspace_tools', 'message_session']
     assert rt.store.session(sid).disabled() == {'bash', 'write'}
     context = (await client.get(f'/api/session/{sid}/context')).json()
     assert context['tools'] == session['tools']
@@ -574,8 +574,28 @@ async def test_project_file_browsing_confines_paths_and_rejects_binary(setup, tm
     other = (await client.post("/api/project", json={"path": str(other_workspace)})).json()
     other_session = (await client.post("/api/session", json={"project": other["id"]})).json()
     assert (await client.get(base + "/files", params={"session": other_session["id"]})).status_code == 400
-    for path in ("../nexus.db", "escape/nexus.db", "binary", "/etc/passwd"):
+    for path in ("../nexus.db", "escape/nexus.db", "/etc/passwd"):
         assert (await client.get(base + "/file", params={"path": path})).status_code == 400
+    refused = await client.get(base + "/file", params={"path": "binary"})
+    assert refused.status_code == 415 and refused.json()["code"] == "not_text"
+
+
+async def test_project_file_open_hands_a_confined_regular_file_to_the_system(setup, monkeypatch):
+    _, client, _, workspace = setup
+    (workspace / "pic.png").write_bytes(b"\x89PNG\0")
+    (workspace / "dir").mkdir()
+    launched = []
+    monkeypatch.setattr("nexus.files.subprocess.Popen", lambda args, **kw: launched.append(args))
+    project = (await client.post("/api/project", json={"path": str(workspace)})).json()
+    url = f"/api/project/{project['id']}/file/open"
+    done = await client.post(url, params={"path": "pic.png"})
+    assert done.status_code == 200 and launched and launched[0][-1] == done.json()["opened"]
+    assert done.json()["opened"].endswith("/pic.png")
+    launched.clear()
+    for path in ("../x", "/etc/passwd", "dir", "missing.bin"):
+        assert (await client.post(url, params={"path": path})).status_code in (400, 404)
+    assert not launched
+    assert (await client.post(url, params={"path": "pic.png"}, headers={"x-forwarded-for": "1.2.3.4"})).status_code == 400
 
 
 async def test_project_listing_git_names_and_special_files(setup):

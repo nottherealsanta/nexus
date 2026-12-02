@@ -95,6 +95,13 @@ one ordinary user-context notice asking the agent to finish and verify its work.
 Tools remain enabled. The notice is emitted once, is visible in both clients,
 and is skipped if that step is already the final step.
 
+With a tool-call budget (`max_tool_calls`, used by scouts and forks) the loop adds
+one notice of the same kind before the next model call once at least 80% of the
+calls are used (rounded up, and only while still below the cap):
+`[Nexus notice: tool budget] …`. Calls nested inside `code` count too, so the
+notice lands at the next model boundary after the threshold is crossed. It is
+emitted once per turn, resets with the per-turn counter, and leaves tools enabled.
+
 3. On the last step (`step == max_steps`, when `max_steps > 1`) the loop first adds a user notice,
    `[Nexus notice: step limit] …`, telling the model that tools are disabled and asking for a text-only
    summary: that the limit was reached, what was done, what remains and what to do next (opencode's
@@ -104,7 +111,9 @@ and is skipped if that step is already the final step.
    its summary or called a tool anyway; the notice and the summary are ordinary history.
 
 Calls run sequentially, even when a step has several (`parallel_tool_calls` is
-sent as `false` on the wire). The next `turn()` call continues the same history.
+sent as `false` on the wire). Background work can overlap: `session` returns
+after launching a child by default rather than waiting for its report.
+The next `turn()` call continues the same history.
 Command hooks, when set, run at the points in [hooks.md](hooks.md) and each run
 yields `HookFired` before any context they add.
 
@@ -131,6 +140,11 @@ so refreshing tool bindings cannot detach nested policy or budget accounting.
 Optional `max_tool_calls` and `max_tool_seconds` bound a turn's tool work, including
 the outer code call, all nested attempts, hooks and approvals. Exhaustion removes
 tool schemas from subsequent requests and adds a visible partial-report notice.
+Before that, the 80% notice above asks for the most important checks and an honest
+report of what remains unverified.
+Ordinary forks keep the schemas for provider replay but still refuse execution.
+After the notice, a completed fork turn has stop reason `tool_budget` so the
+parent can distinguish a budget handoff from a full report.
 The time budget starts with the turn, includes provider waiting, and cancels an
 active tool at its deadline; it does not cut off the model's final report.
 

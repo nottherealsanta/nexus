@@ -241,21 +241,20 @@ async def test_daemon_with_zmx_off_probes_no_cli_and_registers_no_provider(offli
     assert registry.visible() == {}
 
 
-def test_claude_pool_child_maps_to_claude_code_and_keeps_its_configured_effort(env, monkeypatch):
-    """`[agents.models] build = ["claude/<id>"]` with `[agents.efforts.build]` on that ref: with the Claude backend set
-    to ZMX the child runs `claude-code/<id>` at the configured effort, not the agent's or the provider's."""
+def test_claude_pool_child_ignores_legacy_pty_setting_and_keeps_its_configured_effort(env, monkeypatch):
     rt, workspace, _ = env
     monkeypatch.setattr(runtime_module, "connected", lambda: ["claude", "fake"])
     monkeypatch.setattr("nexus.workers.registry.cli_path", lambda pid: "/bin/true")
     config = ConfigFile()
-    config.patch(config.read()["revision"], {"zmx.claude_backend": "zmx",
-                                             "agents.models": {"build": ["claude/claude-sonnet-5-5"]},
+    config.path.parent.mkdir(parents=True, exist_ok=True)
+    config.path.write_text('[zmx]\nclaude_backend = "zmx"\n')
+    config.patch(config.read()["revision"], {"agents.models": {"build": ["claude/claude-sonnet-5-5"]},
                                              "agents.efforts": {"build": {"claude/claude-sonnet-5-5": "medium"}}}, [])
     project = rt.open_project(str(workspace))
     root = rt.create_session(project, title=None, model=None, permission=None)
     child = rt.create_session(project, title=None, model=None, permission="allow", agent="build", parent=root)
     data = rt.session_json(rt.session(child.id))
-    assert data["model"] == "claude-code/claude-sonnet-5-5" and data["worker"]["label"] == "PTY · Claude Code"
+    assert data["model"] == "claude/claude-sonnet-5-5" and not data.get("worker")
     assert (data["effort"], data["effort_source"]) == ("medium", "config")
 
 

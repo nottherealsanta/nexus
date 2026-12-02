@@ -212,12 +212,95 @@ async def test_memory_limit_and_live_kernel_cap(kernels, tmp_path, monkeypatch):
     monkeypatch.setattr(module, "MAX_KERNELS", 2)
     await kernels.select("a", "parent", None)
     await kernels.select("b", "child", None)
-    with pytest.raises(ToolError, match="limit"):
-        await kernels.select("c", "third", None)
     k = next(iter(kernels.items.values()))
     with pytest.raises(ToolError, match="MemoryError|memory"):
         await run(kernels, tmp_path, "x = 'a' * 100000000", kernel_id=k.id)
     assert k.id not in kernels.items
+
+
+async def test_cap_evicts_lru_idle_kernel_and_reports_it(kernels, tmp_path, monkeypatch):
+    from nexus import kernels as module
+
+    monkeypatch.setattr(module, "MAX_KERNELS", 2)
+    a = await kernels.select("a", "a", None)
+    b = await kernels.select("b", "b", None)
+    await kernels.select("a", "a", None)  # a used last, so b is the least recently used
+    c = await kernels.select("c", "c", None)
+    assert set(kernels.items) == {a.id, c.id}
+    with pytest.raises(ToolError, match=f"kernel {b.id} was reclaimed \\(idle, limit reached\\); its variables are gone"):
+        await run(kernels, tmp_path, "1", kernel_id=b.id)
+    with pytest.raises(ToolError, match="no kernel krn_nope"):
+        await run(kernels, tmp_path, "1", kernel_id="krn_nope")
+
+
+async def test_evicted_default_kernel_is_replaced_with_one_notice(kernels, tmp_path, monkeypatch):
+    from nexus import kernels as module
+
+    monkeypatch.setattr(module, "MAX_KERNELS", 1)
+    first = await run(kernels, tmp_path, "x = 1")
+    old = next(iter(kernels.items))
+    await kernels.select("other", "other", None)  # evicts root's idle default kernel
+    assert old not in kernels.items
+    second = await run(kernels, tmp_path, "x = 2")  # evicts the other one, then runs on a fresh kernel
+    assert f"previous kernel {old} was reclaimed" in second and "In [1]" in second
+    assert "reclaimed" not in await run(kernels, tmp_path, "x")
+    assert first.startswith("kernel ")
+
+
+async def test_busy_kernels_are_never_evicted(kernels, tmp_path, monkeypatch):
+    from nexus import kernels as module
+
+    monkeypatch.setattr(module, "MAX_KERNELS", 2)
+    task_a = asyncio.create_task(kernels.run({"code": "await bash(command='sleep 0.3')"}, root="a", caller="a",
+                                             ctx=ToolContext(tmp_path, "x"), tools=list(DEFAULT_TOOLS[:-1]),
+                                             approve=allow, publish=lambda *_: None))
+    while not any(k.lock.locked() for k in kernels.items.values()):
+        await asyncio.sleep(0.005)
+    busy = next(iter(kernels.items.values()))
+    idle = await kernels.select("b", "b", None)
+    await kernels.select("c", "c", None)  # must evict the idle one, not the busy one
+    assert busy.id in kernels.items and idle.id not in kernels.items
+    c = kernels.get(kernels.main["c"])
+    c.lock.locked()
+    async with c.lock:
+        with pytest.raises(ToolError, match="every kernel is busy"):
+            await kernels.select("d", "d", None)
+    await task_a
+
+
+async def test_kernel_of_an_active_session_is_not_evicted(tmp_path, monkeypatch):
+    from nexus import kernels as module
+
+    monkeypatch.setattr(module, "MAX_KERNELS", 2)
+    active = {"a"}
+    registry = Kernels(is_active=lambda sid: sid in active)
+    try:
+        a = await registry.select("a", "a", None)  # oldest, idle lock, but its session is running a turn
+        b = await registry.select("b", "b", None)
+        await registry.select("c", "c", None)
+        assert a.id in registry.items and b.id not in registry.items
+        active.add("c")
+        with pytest.raises(ToolError, match="every kernel is busy"):
+            await registry.select("d", "d", None)
+    finally:
+        await registry.shutdown()
+
+
+async def test_worker_cap_makes_extra_cells_wait(kernels, tmp_path, monkeypatch):
+    from nexus import kernels as module
+
+    monkeypatch.setattr(module, "MAX_WORKERS", 1)
+
+    def start(root):
+        return asyncio.create_task(kernels.run({"code": "await bash(command='sleep 0.2')\n7"}, root=root, caller=root,
+                                               ctx=ToolContext(tmp_path, root), tools=list(DEFAULT_TOOLS[:-1]),
+                                               approve=allow, publish=lambda *_: None))
+
+    started = asyncio.get_running_loop().time()
+    results = await asyncio.gather(start("a"), start("b"), start("c"))
+    assert all("Out [1]: 7" in r for r in results)
+    assert asyncio.get_running_loop().time() - started >= 0.55  # serialized by the single worker slot
+    assert kernels.workers._value == 1
 
 
 async def test_pool_uses_launcher_and_shutdown_removes_it(kernels, tmp_path):

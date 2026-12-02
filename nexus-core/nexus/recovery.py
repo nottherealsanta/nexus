@@ -89,7 +89,7 @@ class Recovery:
         """
         from .workers import records
         from .workers.base import WorkerError
-        from .workers.claude_code import transcript_path
+        from .workers.records import transcript_path
 
         record = records.read(turn["id"])
         if not record or record.get("provider") != "claude-code" or not record.get("transcript_path"):

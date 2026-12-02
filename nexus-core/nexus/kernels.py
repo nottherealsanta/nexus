@@ -30,7 +30,9 @@ from .llmhub.types import ToolCall
 from .store import new_id
 from .tools.base import Tool, ToolContext, ToolError, clip
 
-MAX_KERNELS = 8
+MAX_KERNELS = 256  # registered kernels; idle ones are heap snapshots holding no process
+MAX_WORKERS = 16  # Monty worker processes held at once; further cells wait for one
+MAX_RECLAIMED = 1024  # remembered ids of evicted kernels, for a clear error
 MAX_CALLS = 64
 MAX_CELLS = 100  # retained metadata; cell numbers keep increasing
 MAX_KEPT_CHARS = 300_000  # completed outputs a failed cell keeps in `last_outputs`
@@ -72,11 +74,13 @@ class Kernel:
     task: asyncio.Task[Any] | None = None  # the task running the current cell, if any
     closed: bool = False
     snapshot: bytes | None = None
+    last_used: float = field(default_factory=time.monotonic)
+    holds_slot: bool = False  # counted against MAX_WORKERS while it has a worker
 
     def json(self, *, summary: bool = False) -> dict[str, Any]:
         """Kernel metadata; `summary` omits retained cell bodies for compact listings."""
         data = {"id": self.id, "created_by": self.created_by, "created": self.created,
-                "cell_count": self.counter, "busy": self.lock.locked(), "users": sorted(self.users),
+                "cell_count": self.counter, "last_used": self.last_used, "busy": self.lock.locked(), "users": sorted(self.users),
                 "variables": self.variables,
                 "cells_clipped": max(0, self.counter - len(self.cells))}
         if not summary:
@@ -85,37 +89,63 @@ class Kernel:
 
 
 class Kernels:
-    def __init__(self) -> None:
+    def __init__(self, is_active: Callable[[str], bool] | None = None) -> None:
+        self.is_active = is_active  # is this session running a turn? Its kernels are not evicted
         self.pool: Any = None
         self.helper_dir: Path | None = None
         self.items: dict[str, Kernel] = {}
         self.main: dict[str, str] = {}
         self.creation_lock = asyncio.Lock()
         self.closing: set[asyncio.Task[None]] = set()
+        self.workers: asyncio.Semaphore | None = None
+        self.reclaimed: dict[str, None] = {}  # ids of kernels evicted at the cap, oldest first
+        self.notices: dict[str, str] = {}  # root -> reclaimed default kernel id, told once
 
     def get(self, kernel_id: str) -> Kernel:
         try:
             return self.items[kernel_id]
         except KeyError:
-            raise KeyError(f"no kernel {kernel_id}") from None
+            raise KeyError(self.missing(kernel_id)) from None
+
+    def missing(self, kernel_id: str) -> str:
+        if kernel_id in self.reclaimed:
+            return f"kernel {kernel_id} was reclaimed (idle, limit reached); its variables are gone"
+        return f"no kernel {kernel_id}"
+
+    async def _evict(self) -> None:
+        """Make room: reclaim the least recently used idle kernel. Whether its session is running a turn is
+        known only through the optional `is_active` predicate; with it, kernels whose creator is active are
+        skipped. Otherwise idle (lock free) plus last use decides."""
+        idle = [k for k in self.items.values() if not k.lock.locked() and not k.closed
+                and not (self.is_active is not None and self.is_active(k.created_by))]
+        if not idle:
+            raise ToolError(f"live kernel limit ({MAX_KERNELS}) reached and every kernel is busy; try again shortly")
+        victim = min(idle, key=lambda k: k.last_used)
+        for root, kid in self.main.items():
+            if kid == victim.id:
+                self.notices[root] = victim.id
+        self.reclaimed[victim.id] = None
+        while len(self.reclaimed) > MAX_RECLAIMED:
+            del self.reclaimed[next(iter(self.reclaimed))]
+        await self._retire(victim)  # no await before the registry entry is removed
 
     async def select(self, root: str, caller: str, kernel_id: str | None) -> Kernel:
         async with self.creation_lock:
-            if kernel_id is not None:
-                return self.get(kernel_id)
-            if root in self.main:
-                return self.get(self.main[root])
+            existing = self.get(kernel_id) if kernel_id is not None else (
+                self.get(self.main[root]) if root in self.main else None)
+            if existing is not None:
+                existing.last_used = time.monotonic()
+                return existing
             if len(self.items) >= MAX_KERNELS:
-                raise ToolError(f"live kernel limit ({MAX_KERNELS}) reached; delete a kernel first")
+                await self._evict()
             if self.pool is None:
                 self.helper_dir = Path(tempfile.mkdtemp(prefix="nexus-monty-"))
                 launcher = write_launcher(self.helper_dir, find_monty_binary())
-                self.pool = AsyncMonty(binary_path=launcher, min_processes=0, max_processes=MAX_KERNELS,
+                self.pool = AsyncMonty(binary_path=launcher, min_processes=0, max_processes=MAX_WORKERS,
                                        request_timeout=None, max_checkouts_per_worker=1)
                 await self.pool.__aenter__()
-            worker = self.pool.checkout(limits=LIMITS)
-            await worker.__aenter__()
-            kernel = Kernel(new_id("krn"), caller, worker)
+                self.workers = asyncio.Semaphore(MAX_WORKERS)
+            kernel = Kernel(new_id("krn"), caller, None)
             self.items[kernel.id] = kernel
             self.main[root] = kernel.id
             return kernel
@@ -133,15 +163,33 @@ class Kernels:
             with contextlib.suppress(Exception):
                 await kernel.worker.__aexit__(None, None, None)
             kernel.worker = None
+        self._release_slot(kernel)
         kernel.snapshot = None
+
+    def _release_slot(self, kernel: Kernel) -> None:
+        if kernel.holds_slot and self.workers is not None:
+            kernel.holds_slot = False
+            self.workers.release()
 
     async def _restore(self, kernel: Kernel) -> None:
         if kernel.worker is None:
-            kernel.worker = self.pool.checkout(limits=LIMITS)
-            await kernel.worker.__aenter__()
-            if kernel.snapshot is not None:
-                await kernel.worker.load_session(kernel.snapshot)
-                kernel.snapshot = None
+            # Wait for a worker slot; the caller's cell timeout bounds the wait. Nested tool calls never
+            # need a slot (code is unavailable inside a cell), so a waiting cell only waits on other cells.
+            await self.workers.acquire()
+            kernel.holds_slot = True
+            try:
+                kernel.worker = self.pool.checkout(limits=LIMITS)
+                await kernel.worker.__aenter__()
+                if kernel.snapshot is not None:
+                    await kernel.worker.load_session(kernel.snapshot)
+                    kernel.snapshot = None
+            except BaseException:
+                worker, kernel.worker = kernel.worker, None
+                if worker is not None:
+                    with contextlib.suppress(Exception):
+                        await worker.__aexit__(None, None, None)
+                self._release_slot(kernel)
+                raise
 
     async def _checkpoint(self, kernel: Kernel) -> None:
         if kernel.id not in self.items:
@@ -151,6 +199,7 @@ class Kernels:
         kernel.snapshot = await kernel.worker.dump()
         await kernel.worker.__aexit__(None, None, None)
         kernel.worker = None
+        self._release_slot(kernel)
 
     def _forget(self, kernel: Kernel) -> None:
         self.items.pop(kernel.id, None)
@@ -218,17 +267,38 @@ class Kernels:
             kernel = await self.select(root, caller, kid)
         except KeyError as exc:
             raise ToolError(str(exc)) from exc
+        note = ""
+        if kid is None and (gone := self.notices.pop(root, None)):
+            note = f"note: your previous kernel {gone} was reclaimed (idle, limit reached); its variables are gone. This is a fresh kernel.\n"
         if isolated and kernel.created_by != caller:
             raise ToolError("a fork cannot borrow another session's kernel; omit kernel_id to use its private kernel")
+        try:
+            return note + await self._execute(kernel, code, timeout, caller, ctx, tools, approve, publish)
+        except ToolError as exc:
+            if note:
+                raise ToolError(note + str(exc)) from exc
+            raise
+
+    async def _execute(self, kernel: Kernel, code: str, timeout: float, caller: str, ctx: ToolContext,
+                       tools: list[Tool], approve: Approve, publish: Publish) -> str:
         # Queueing time is bounded too; a cancelled waiter never cancels the active cell.
         try:
-            async with asyncio.timeout(timeout):
+            async with asyncio.timeout(timeout) as clock:
                 async with kernel.lock:
                     if kernel.id not in self.items:
-                        raise ToolError(f"no kernel {kernel.id}")
+                        raise ToolError(self.missing(kernel.id))
+                    kernel.last_used = time.monotonic()
                     kernel.task = asyncio.current_task()
                     try:
-                        await self._restore(kernel)
+                        # Waiting for a free worker slot and spawning the worker are not the cell's time:
+                        # the clock stops while the worker is made ready, then resumes with what was left.
+                        loop = asyncio.get_running_loop()
+                        left = max(0.0, clock.when() - loop.time()) if clock.when() is not None else timeout
+                        clock.reschedule(None)
+                        try:
+                            await self._restore(kernel)
+                        finally:
+                            clock.reschedule(loop.time() + left)
                         try:
                             result = await self._cell(kernel, code, caller, ctx, tools, approve, publish)
                         except ToolError:
@@ -246,6 +316,7 @@ class Kernels:
                         raise ToolError(f"kernel state transfer failed; kernel discarded; do not replay tool calls: {exc}") from exc
                     finally:
                         kernel.task = None
+                        kernel.last_used = time.monotonic()
         except TimeoutError as exc:
             state = "kernel discarded" if kernel.id not in self.items else "queued cell did not run; kernel preserved"
             raise ToolError(f"kernel {kernel.id} · cell timed out after {timeout:g} s (including queue and tool calls); {state}") from exc

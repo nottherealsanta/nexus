@@ -11,7 +11,6 @@ import types
 import pytest
 
 from nexus.llmhub import _claude_worker
-from nexus.llmhub.auth import SIGN_INS
 from nexus.llmhub.auth import claude as claude_auth
 from nexus.llmhub.claude import FRAMING, ClaudeProvider, build_body, events_for_result
 from nexus.llmhub.providers import PROVIDERS, make
@@ -313,20 +312,22 @@ def test_logged_in_means_a_claude_ai_subscription(tmp_path, monkeypatch):
                              ({"loggedIn": False}, False)]:
         monkeypatch.setenv("NEXUS10_CLAUDE_CLI", fake_cli(tmp_path, status))
         claude_auth._cache.clear()
-        assert SIGN_INS["claude"]().logged_in() is expected
+        assert claude_auth.ClaudeAuth().logged_in() is expected
 
 
 def test_login_hands_the_url_to_the_client(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_CLAUDE_CLI", fake_cli(tmp_path, {"loggedIn": True, "authMethod": "claude.ai"}, login_out="Visit https://claude.ai/oauth/x?y=1 now"))
     claude_auth._cache.clear()
     told = []
-    asyncio.run(SIGN_INS["claude"]().login(notify=told.append))
+    asyncio.run(claude_auth.ClaudeAuth().login(notify=told.append))
     assert told == ["Open https://claude.ai/oauth/x?y=1 to sign in to Claude."]
 
 
 def test_the_provider_is_in_the_table():
-    assert PROVIDERS["claude"].dialect == "agent-sdk" and PROVIDERS["claude"].catalog_id == "anthropic"
-    assert isinstance(make("claude", None, "claude-haiku-5-5"), ClaudeProvider)
+    from nexus.llmhub.anthropic import AnthropicProvider
+
+    assert PROVIDERS["claude"].dialect == "messages" and PROVIDERS["claude"].catalog_id == "anthropic"
+    assert isinstance(make("claude", None, "claude-haiku-5-5"), AnthropicProvider)
 
 
 # -- Claude Code is the user's to install ------------------------------------------
@@ -350,9 +351,9 @@ def test_cli_is_found_on_path_or_not_at_all(tmp_path, monkeypatch):
 
 def test_without_claude_code_only_the_claude_provider_fails(tmp_path, monkeypatch):
     no_claude(tmp_path, monkeypatch)
-    assert SIGN_INS["claude"]().logged_in() is False
+    assert claude_auth.ClaudeAuth().logged_in() is False
     with pytest.raises(claude_auth.AuthError, match="not installed"):
-        asyncio.run(SIGN_INS["claude"]().login(notify=print))
+        asyncio.run(claude_auth.ClaudeAuth().login(notify=print))
 
     async def run():
         async for _ in ClaudeProvider().stream(request(Message("user", (Text("hi"),)))):

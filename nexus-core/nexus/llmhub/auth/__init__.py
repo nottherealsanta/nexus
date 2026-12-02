@@ -20,8 +20,7 @@ from .store import CredentialError, CredentialStore
 
 SIGN_INS = {
     "codex": CodexAuth,
-    "claude": ClaudeAuth,
-    "claude-direct": ClaudeDirectAuth,
+    "claude": ClaudeDirectAuth,
     "copilot": CopilotAuth,
     "grok": GrokAuth,
     "opencode": OpenCodeAuth,

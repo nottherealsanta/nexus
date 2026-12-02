@@ -31,7 +31,7 @@ class Scripted:
 
     async def stream(self, req):
         self.requests.append(req)
-        parts = self.replies.pop(0)
+        parts = self.replies(req) if callable(self.replies) else self.replies.pop(0)
         for part in parts:
             yield PartDone(part)
         yield Done("tool_calls" if any(isinstance(p, ToolCall) for p in parts) else "end_turn")
@@ -104,6 +104,7 @@ async def test_fork_repeats_the_parents_request_prefix(env):
     task = forked.messages[3]
     assert task.role == "user" and len(forked.messages) == 4
     assert task.parts[0].text == runtime_module.FORK_MARKER.format(parent=parent["id"]) + "check the readme"
+    assert "100 total tool calls" in task.parts[0].text
 
     # The message API returns the inherited messages first, in order, then the fork's own.
     parent_messages = (await client.get(f"/api/session/{parent['id']}/message")).json()
@@ -278,23 +279,47 @@ async def test_fork_kernel_is_private_and_cancellation_does_not_destroy_parent(e
         await rt.kernels.shutdown()
 
 
-async def test_fork_total_call_budget_counts_nested_calls(env, monkeypatch):
+@pytest.mark.parametrize("wait", [True, False])
+async def test_fork_total_call_budget_counts_nested_calls(env, monkeypatch, wait):
     rt, client, provider, workspace, _ = env
     monkeypatch.setattr(runtime_module, "FORK_MAX_CALLS", 3)
-    provider.replies = [
-        [_call("fork", prompt="inspect")],
+    parent_replies = iter([
+        [_call("fork", prompt="inspect", wait=wait)],
+        *([] if wait else [[Text("waiting for fork")]]),
+        [Text("parent done")],
+    ])
+    child_replies = iter([
         [_call("batch", "code", code="for _ in range(3):\n print(await read(path='README.md'))")],
-        [Text("partial report")], [Text("parent done")],
-    ]
+        [_call("extra", "read", path="README.md")],
+        [Text("partial report")],
+    ])
+
+    def is_child(req):
+        return any(p.text.startswith("[Nexus fork]") for m in req.messages for p in m.parts if isinstance(p, Text))
+
+    provider.replies = lambda req: next(child_replies if is_child(req) else parent_replies)
     parent = await _parent(client, workspace)
     try:
         await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
         await _idle(rt)
         [child] = rt.store.children(parent["id"])
-        assert "3-call tool budget" in _outputs(rt, child.id)[0]
-        child_final = provider.requests[2]
-        assert not child_final.tools
-        assert any("honest partial report" in p.text for m in child_final.messages for p in m.parts if isinstance(p, Text))
+        batch, extra = _outputs(rt, child.id)
+        assert "3-call tool budget" in batch
+        assert extra.startswith("refused: the 3-call tool budget")
+        child_first, child_nudge, _ = [req for req in provider.requests if is_child(req)]
+        assert child_nudge.tools == child_first.tools and child_nudge.tools
+        assert any("Answer now without calling any more tools" in p.text
+                   for m in child_nudge.messages for p in m.parts if isinstance(p, Text))
+        [turn] = rt.store.turns_for_session(child.id)
+        assert turn["status"] == "completed" and turn["error"] is None
+        assert turn["ended"]["stop"] == "tool_budget"
+        if wait:
+            report = _outputs(rt, parent["id"])[0]
+        else:
+            [report] = [p.text for m in rt.store.messages(parent["id"]) for p in m.message.parts
+                        if isinstance(p, Text) and p.text.startswith("[Notification: sub agent finished]")]
+        assert f"Sub agent {child.id} (fork) finished.\n\npartial report" in report
+        assert "The fork reached its tool budget" in report and "`message_session`" in report
     finally:
         await rt.kernels.shutdown()
 
@@ -320,6 +345,38 @@ async def test_scout_call_budget_counts_nested_calls_and_resets(env, monkeypatch
         await _idle(rt)
         assert "hello" in _outputs(rt, child["id"])[-1]
         assert rt._agent(rt.store.session(parent["id"])).max_tool_calls is None
+    finally:
+        await rt.kernels.shutdown()
+
+
+async def test_fork_gets_one_tool_budget_notice_at_80_percent(env, monkeypatch):
+    from nexus.loop import TOOL_BUDGET_NOTICE
+
+    rt, client, provider, workspace, _ = env
+    monkeypatch.setattr(runtime_module, "FORK_MAX_CALLS", 5)
+
+    def is_child(req):
+        return any(p.text.startswith("[Nexus fork]") for m in req.messages for p in m.parts if isinstance(p, Text))
+
+    parent_replies = iter([[_call("fork", prompt="inspect", wait=True)], [Text("parent done")]])
+    child_replies = iter([[ToolCall(f"r{i}", "read", '{"path": "README.md"}')] for i in range(4)]
+                         + [[Text("fork report")]])
+    provider.replies = lambda req: next(child_replies if is_child(req) else parent_replies)
+    parent = await _parent(client, workspace)
+    try:
+        await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+        await _idle(rt)
+        [child] = rt.store.children(parent["id"])
+        child_requests = [req for req in provider.requests if is_child(req)]
+        # 8+8+8+8 calls: the notice rides with the next request at 4 of 5 calls, before exhaustion.
+        assert all(TOOL_BUDGET_NOTICE not in str(req.messages) for req in child_requests[:-1])
+        assert str(child_requests[-1].messages).count(TOOL_BUDGET_NOTICE) == 1
+        notices = [p.text for m in rt.store.messages(child.id) if m.message.role == "user"
+                   for p in m.message.parts if isinstance(p, Text) and p.text.startswith("[Nexus notice: tool budget]")]
+        assert len(notices) == 1
+        assert _outputs(rt, parent["id"])[0].endswith("fork report")
+        [turn] = rt.store.turns_for_session(child.id)
+        assert turn["status"] == "completed" and turn["ended"]["stop"] == "end_turn"
     finally:
         await rt.kernels.shutdown()
 
@@ -386,6 +443,6 @@ async def test_fork_deadline_stops_nested_work_once_and_preserves_parent(env, mo
         records = [e["data"] for e in rt.store.events(child.id, limit=5000) if e["type"] == "code.call"]
         assert len(records) == 1 and records[0]["error"]
         assert child.id not in rt.kernels.main and parent_kernel in rt.kernels.items
-        assert not provider.requests[-2].tools
+        assert provider.requests[-2].tools == provider.requests[-3].tools
     finally:
         await rt.kernels.shutdown()

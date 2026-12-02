@@ -3,13 +3,30 @@
 `FLAG` in the browser_exec namespace is the flag Nexus started it with (`--mcp` or `--cli-mcp`).
 """
 import base64
+import os
 import sys
 
 from mcp.server import MCPServer
 from mcp_types import ImageContent, TextContent
 
 server = MCPServer("browser-fixture")
-namespace: dict = {"FLAG": sys.argv[-1], "new_tab": lambda url: None,
+HEADLESS = os.environ.get("NEXUS_BROWSER_HEADLESS")
+TABS = ["user-tab"]  # a tab that was open before any session
+
+
+def cdp(method, **params):
+    if method == "Target.getTargets":
+        return {"targetInfos": [{"targetId": t, "type": "page"} for t in TABS] + [{"targetId": "sw", "type": "service_worker"}]}
+    if method == "Target.closeTarget":
+        TABS.remove(params["targetId"])
+        return {"success": True}
+
+
+def new_tab(url):
+    TABS.append(f"tab-{len(TABS)}-{url}")
+
+
+namespace: dict = {"FLAG": sys.argv[-1], "HEADLESS": HEADLESS, "new_tab": new_tab, "cdp": cdp, "TABS": TABS,
                    "page_info": lambda: {"url": "https://example.com/", "title": "Example Domain"}}
 
 

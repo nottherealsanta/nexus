@@ -2,11 +2,12 @@ import { fileWatchStatus } from "../file-watch";
 import type { JSX } from "nsh";
 import { List, PanResponder, Scroll, Text, View, effect, safeArea, signal } from "nsh";
 import { Button, ContextMenu, Menu, MenuItem, Tab, Tabs, Input, Tooltip } from "nsh/base";
-import { Btn, Empty, CursorMark, Icon, IconButton, Status, AttentionMark, T, TS, FOCUS, relTime, abbrev, midTruncate, shortPath } from "./kit";
+import { Btn, Empty, CursorMark, Icon, IconButton, Status, AttentionMark, T, TS, FOCUS, relTime, abbrev, midTruncate } from "./kit";
 import { manifest, uiText } from "../gen/manifest";
 import { desktopOnly, phoneSessionGroups } from "../mobile";
-import { availability, byId, commands, keyLabel, moveProject, newSession, run, setProjectStatus, toggleLeft } from "../commands";
-import { railDrag, archivedFilter, centre, connection, currentProject, drawer, leftOpen, railShown, focusedSidebarRow, flowProject, flowSession, flowStage, info, isNarrow, leftTab, m, model, scopeAll, selectProject, selectSession, sidebarRowMenu, sidebarRowMenuAt, tick, live, touch, userHome, viewed, savePrefs, SidebarRowTarget, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, worktreeForDirectory, currentWorktree, phone, phonePage, width } from "../store";
+import { availability, byId, commands, keyLabel, loadUsageSnapshot, moveProject, newSession, run, setProjectStatus, toggleLeft } from "../commands";
+import { usagePreview } from "../usage-format";
+import { usageSnapshot, railDrag, archivedFilter, automationRunListed, centre, connection, currentProject, drawer, leftOpen, railShown, focusedSidebarRow, flowProject, flowSession, flowStage, info, isNarrow, leftTab, m, model, scopeAll, selectProject, selectSession, sidebarRowMenu, sidebarRowMenuAt, tick, live, touch, viewed, savePrefs, SidebarRowTarget, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, worktreeForDirectory, currentWorktree, phone, phonePage, width } from "../store";
 import { Project, Session } from "../core/api";
 import { request } from "../core/transport";
 import { fileTree, filesExpanded, loadFiles, openFile, toggleFileDir, selectedFileEntry, gitPage, loadGitPage, selectedGitFile, gitOpen, toggleGitFolder, gitSummary, gitFolders, gitGroups, inGitGroup } from "../store";
@@ -229,6 +230,20 @@ export function SessionRail() {
       </Scroll>
       <View class="w-full items-center" style={{ paddingBottom: safeArea().bottom }}>
         {/* 39 px: the rail's 40 px width less its 1 px border. */}
+        <IconButton icon="percent" label="Provider usage" testID="rail-usage" class="w-[39px] h-[39px]" onPress={() => run("app.usage")}
+          tip={<Tooltip placement="right" offset={8} delay={120} onOpenChange={({ open }) => { if (open) void loadUsageSnapshot(); }}>
+            <View class="gap-1 rounded-(--radius) bg-raised px-3 py-2" testID="rail-usage-popup">
+              <Text class={`${TS.base} font-semibold text-foreground`}>Provider usage</Text>
+              <If when={usagePreview(usageSnapshot()?.providers ?? []).length} else={<Text class={`${TS.base} text-muted-foreground`}>{usageSnapshot() ? "No usage reported" : "Reading provider usage…"}</Text>}>
+                <Each of={usagePreview(usageSnapshot()?.providers ?? [])} key={(l: { id: string }) => l.id}>{(l) => (
+                  <View class="flex-row gap-3" testID={`rail-usage-${l().id}`}>
+                    <Text class={`${TS.base} text-foreground`}>{l().label}</Text>
+                    <Text class={`${TS.base} tabular-nums ${l().error ? "text-muted-foreground" : "text-foreground"}`}>{l().text}</Text>
+                  </View>
+                )}</Each>
+              </If>
+            </View>
+          </Tooltip>} />
         <IconButton icon="plus" label="Add project" testID="rail-add-project" class="w-[39px] h-[39px]" onPress={() => run("project.add")} disabled={!availability(byId.get("project.add")!).ok} />
         <IconButton icon="settings" label="Settings" testID="rail-settings" selected={centre() === "settings"} class={`w-[39px] h-[39px] ${centre() === "settings" ? "bg-row-selected" : ""}`} onPress={() => run("app.settings")} reason={hint("app.settings") ?? undefined} />
       </View>
@@ -270,7 +285,7 @@ function setSessionQuery(value: string) {
 const snippetOf = (id: string) => { const h = searchHits(); const q = sessionQuery().trim(); return h && h.q === q && !titleMatches(model.sessions.get(id)?.title ?? "") ? h.snippets.get(id) : undefined; };
 const titleMatches = (title: string) => title.toLowerCase().includes(sessionQuery().trim().toLowerCase());
 
-type Item = { key: string; kind: "header"; title: string; n: number } | { key: string; kind: "worktree"; label: string; path: string } | { key: string; kind: "session"; s: Session } | { key: string; kind: "new" } | { key: string; kind: "rule" };
+type Item = { key: string; kind: "header"; title: string; n: number } | { key: string; kind: "session"; s: Session } | { key: string; kind: "new" } | { key: string; kind: "rule" };
 /** All-projects scope groups sessions under their project; one project is a flat list. */
 function rowItems(): Item[] {
   const query = sessionQuery().trim().toLowerCase();
@@ -283,22 +298,12 @@ function rowItems(): Item[] {
       ...group.sessions.map((s) => ({ key: s.id, kind: "session" as const, s })),
     ]);
   }
-  // A rule separates the active sessions from the archived ones below them. A linked worktree that
-  // holds two or more of the listed sessions gets a header (plan 39), as in the TUI.
+  // A rule separates the active sessions from the archived ones below them.
   const withRule = (list: Session[]): Item[] => {
-    const counts = new Map<string, number>();
-    for (const s of list) { const k = `${s.project_id}\0${worktreeRoot(s)}`; counts.set(k, (counts.get(k) ?? 0) + 1); }
-    const projects = new Map<string, Set<string>>();
-    for (const s of list) { const set = projects.get(s.project_id) ?? new Set<string>(); set.add(worktreeRoot(s)); projects.set(s.project_id, set); }
     return list.flatMap((s, i) => {
-      const root = worktreeRoot(s);
       const prev = list[i - 1];
-      const startsGroup = !prev || prev.project_id !== s.project_id || worktreeRoot(prev) !== root || (!!s.archived && !prev.archived);
-      const tree = worktreeOf(s);
-      const header = startsGroup && tree?.main === false && (projects.get(s.project_id)?.size ?? 0) > 1 && (counts.get(`${s.project_id}\0${root}`) ?? 0) > 1;
       return [
         ...(i > 0 && s.archived && !prev.archived ? [{ key: `rule-${s.id}`, kind: "rule" as const }] : []),
-        ...(header ? [{ key: `wt-${s.id}`, kind: "worktree" as const, label: tree.branch || root.replace(/\/$/, "").split("/").pop() || "worktree", path: root }] : []),
         { key: s.id, kind: "session" as const, s },
       ];
     });
@@ -313,24 +318,15 @@ function rowItems(): Item[] {
   }
   return out;
 }
-function worktreeOf(s: Session): any | null { return worktreeForDirectory(s.directory, projectWorktrees()[s.project_id]); }
-/** The checkout a session runs in: its worktree's path, else the project's. */
-function worktreeRoot(s: Session): string { return worktreeOf(s)?.path ?? model.projects.get(s.project_id)?.path ?? s.directory; }
 /** The session list as shown, for the keyboard flow's cursor. */
 export function rowSessions(): Session[] {
   m();
   const all = model.sessionsRecent().filter((s) => !s.parent_id);
   const p = currentProject();
-  const rows = all.filter((s) => ((scopeAll() && (phone || !railShown() || !!sessionQuery().trim())) || !p || s.project_id === p) && (archivedFilter() || !s.archived));
+  const rows = all.filter((s) => ((scopeAll() && (phone || !railShown() || !!sessionQuery().trim())) || !p || s.project_id === p) && (archivedFilter() || !s.archived) && automationRunListed(s));
   if (phone) return rows.sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
-  // Active before archived, then per project the main checkout, then linked worktrees by path (the
-  // TUI's order), so a worktree's sessions sit together; recency decides within a group.
-  const key = (s: Session) => [worktreeOf(s)?.main === false ? 1 : 0, worktreeRoot(s)] as const;
-  const order = model.projectsRecent().map((pr) => pr.id);
-  return rows.sort((a, b) => {
-    const [la, ra] = key(a), [lb, rb] = key(b);
-    return Number(!!a.archived) - Number(!!b.archived) || order.indexOf(a.project_id) - order.indexOf(b.project_id) || la - lb || (ra < rb ? -1 : ra > rb ? 1 : 0);
-  });
+  // The input is already in recency order; stable sorting preserves it within each section.
+  return rows.sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
 }
 function sessionRunning(s: Session) { m(); return model.isBusy(s.id); }
 function childCount(id: string) { let n = 0; for (const s of model.sessions.values()) if (s.parent_id === id) n++; return n; }
@@ -451,12 +447,7 @@ function SessionListItem(p: { x: () => Item }) {
   return (
     <If when={x().kind === "rule"} else={
       <If when={x().kind === "header"} else={
-        <If when={x().kind === "worktree"} else={<SessionRow s={() => (x() as any).s as Session} />}>
-          <View class="px-2 pt-2 pb-0.5 flex-row items-center gap-2 min-w-0" testID="session-worktree-group">
-            <Text style={{ numberOfLines: 1 }} class={`${T.meta} shrink min-w-0`}>{`⌥ ${(x() as any).label}`}</Text>
-            <Text style={{ numberOfLines: 1, textOverflow: "ellipsis-middle" }} class={`${T.meta} flex-1 min-w-0 text-right text-muted-foreground`}>{shortPath((x() as any).path, userHome())}</Text>
-          </View>
-        </If>
+        <SessionRow s={() => (x() as any).s as Session} />
       }>
         <View class={phone ? "px-3 pt-5 pb-2" : "px-2 pt-3 pb-1"} testID="session-group"><Text style={{ numberOfLines: 1, fontFamily: "Google Sans" }} class={phone ? "text-[14px] leading-5 font-semibold text-muted-foreground" : `${T.meta} font-medium`}>{(x() as any).title}{phone && (x() as any).title === "Needs you" ? ` · ${(x() as any).n}` : ""}</Text></View>
       </If>
@@ -472,7 +463,8 @@ function SessionRow(p: { s: () => Session }) {
     const tree = worktreeForDirectory(s().directory, projectWorktrees()[s().project_id]);
     // The branch where Core reports one, else the linked checkout's folder; all-projects rows
     // sit under a project heading, so the project is never repeated here.
-    return tree?.branch ? `⌥ ${tree.branch}` : (tree?.path && tree.main === false ? tree.path.replace(/\/$/, "").split("/").pop() : "") || "";
+    const label = tree?.branch || (tree?.path && tree.main === false ? tree.path.replace(/\/$/, "").split("/").pop() || "worktree" : "");
+    return label ? `⌥ ${label}` : "";
   };
   const ref = () => ({ kind: "session" as const, id: s().id });
   const sel = () => model.selected?.sessionId === s().id && centre() === "session";

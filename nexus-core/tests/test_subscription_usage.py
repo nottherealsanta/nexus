@@ -101,7 +101,7 @@ async def test_codex_optional_monthly_enrichment_preserves_main_data(monkeypatch
         result = await usage._codex(client)
     assert any(w["used_percent"] == 20 for w in result["windows"])
     assert len(result["windows"]) == (1 if failure else 2)
-    assert len(seen) == 2
+    assert len(seen) == 3
     assert "secret" not in json.dumps(result)
 
 
@@ -110,7 +110,7 @@ async def test_claude_oauth_no_cli_prompt(monkeypatch):
     monkeypatch.setattr(usage, "claude_status", lambda: {"subscriptionType": "enterprise"})
     monkeypatch.setattr(usage, "oauth_credentials", lambda env: ("secret", "enterprise"))
     def handler(request):
-        assert request.url == usage.CLAUDE_URL
+        assert request.url == usage.CLAUDE_OAUTH_URL
         assert request.headers["anthropic-beta"] == "oauth-2025-04-20"
         return httpx.Response(200, json={"extra_usage": {"is_enabled": True, "monthly_limit": 10000, "used_credits": 1000}})
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -140,25 +140,59 @@ async def test_claude_auth_fallback_but_not_rate_limit(monkeypatch, status):
             assert len(calls) == 1
 
 
-@pytest.mark.parametrize("response_account,code", [("other", 200), ("workspace", 200), ("workspace", 403)])
-async def test_workspace_balance_respects_account_and_optional_permissions(monkeypatch, response_account, code):
+async def test_codex_has_no_notes_and_reads_reset_credits(monkeypatch):
     class Auth:
         async def headers(self):
             return {"authorization": "Bearer secret", "chatgpt-account-id": "workspace"}
     monkeypatch.setitem(usage.SIGN_INS, "codex", Auth)
-    seen = []
     def handler(request):
-        seen.append(request.url.path)
+        if request.url.path.endswith("/rate-limit-reset-credits"):
+            return httpx.Response(200, json={"available_count": 1, "credits": [
+                {"status": "available", "expires_at": 4_000_000_000},
+                {"status": "redeemed", "expires_at": 4_000_000_001},
+                {"status": "available", "expires_at": 1}]})
         if request.url.path.endswith("/usage"):
-            return httpx.Response(200, json={"account_id": response_account,
-                "credits": {"has_credits": True, "balance": None}})
-        return httpx.Response(code, json={"balance": "1234"})
+            return httpx.Response(200, json={"account_id": "workspace", "credits": {"has_credits": True, "unlimited": True}})
+        return httpx.Response(403)
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         result = await usage._codex(client)
-    assert len(seen) == (1 if response_account == "other" else 2)
-    if response_account == "workspace":
-        assert result["notes"] == (["Workspace credits balance: 1234"] if code == 200 else
-                                   ["Workspace credits balance is unavailable to this account."])
+    assert result["notes"] == []
+    assert result["reset_credits"] == {"available": 1, "expires_at": [4_000_000_000]}
+
+
+async def test_codex_reset_credit_failure_is_none(monkeypatch):
+    class Auth:
+        async def headers(self):
+            return {"authorization": "Bearer secret"}
+    monkeypatch.setitem(usage.SIGN_INS, "codex", Auth)
+    handler = lambda r: httpx.Response(200, json={}) if r.url.path.endswith("/usage") else httpx.Response(500)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        assert (await usage._codex(client))["reset_credits"] is None
+
+
+def test_claude_cedar_ember_grants():
+    now = 1_000
+    grant = lambda **k: {"resets_left": 2, "resets_total": 3, "starts_at": 500, "ends_at": 2_000, "paused": False} | k
+    block = {"eligible": True, "grants": [grant(), grant(paused=True), grant(ends_at=900), grant(starts_at=1500),
+                                          grant(resets_left=0), grant(ends_at=1_500, resets_left=1)]}
+    assert usage.parse_claude_reset_credits(block, now) == {"available": 3, "expires_at": [1_500, 2_000, 2_000]}
+    assert usage.parse_claude_reset_credits({**block, "eligible": False}, now) is None
+    assert usage.parse_claude_reset_credits(None, now) is None
+
+
+def test_claude_oauth_skips_breakdown_and_empty_subtypes():
+    result = usage.parse_claude_oauth({
+        "five_hour": {"utilization": 1}, "seven_day": {"utilization": 2},
+        "seven_day_breakdown": {"utilization": 9}, "seven_day_opus": {"utilization": None},
+        "seven_day_sonnet": {"utilization": 3}})
+    assert [w["label"] for w in result["windows"]] == ["5-hour session", "Weekly", "Weekly (Sonnet)"]
+    assert result["reset_credits"] is None
+
+
+async def test_row_defaults_carry_new_keys():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(500))) as client:
+        row = await usage._row("opencode", client)
+    assert row["dashboard_url"] == "https://opencode.ai/auth" and row["reset_credits"] is None
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="PTY requires POSIX")
