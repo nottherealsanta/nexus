@@ -33,6 +33,7 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 60 | [Edit by line range, so models stop scripting edits](60-edit-line-ranges.md) | **60.1 wording implemented 2026-12-02**; 60.2 line-range `edit` is **planning only** | User answers the open questions in §5 and approves 60.2 |
 | 59 | [Orchestration limits: scout budget, kernels, new skills, oversized images](59-orchestration-limits.md) | **Landed 2026-12-01** (59.1–59.4) | Use it in a real orchestration; real-provider image check unverified |
 | 58 | [Projects on another machine over SSH](58-ssh-remote-projects.md) | **Planning only** (user, 2026-11-30): remote Core over SSH, proxied by the local Core; credentials stay local | User answers the open questions in §9 and approves the plan |
 | 57 | [Phone overhaul](57-phone-overhaul.md) | **Not scheduled; date to be set later** (user, 2026-11-28). Collects what the phone still lacks (automations, notifications) | The user dates and scopes it |
