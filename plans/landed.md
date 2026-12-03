@@ -2,6 +2,8 @@
 
 One line per landed item, newest first. Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
+- **Inline model, agent and effort pickers (12-03).** The TUI and NSH both open these choices in the composer's completion overlay, with `/model <filter>`, `/agent <filter>` and `/effort <filter>` argument completion; chips and palette commands open the same list, with favourite stars and Ctrl+F in both clients.
+
 - **Phone composer controls (12-03, plan 5).** Return inserts a newline, effort is selectable, and the model requests middle truncation; native behavior remains unverified and the web preview renders a trailing ellipsis.
 
 - **Two browsers and per-session Chrome permission, Core (12-03, plan 62.3).** `browser_exec` and `browser_screenshot` declare `browser: nexus|chrome` and `reason` from the start (schemas unchanged mid-session). `chrome` needs a reason and always asks, also in an `allow` session, until the session grant `browser:chrome` ("Allow for this session") or `[browser] always_allow_chrome`; `DELETE /api/session/{id}/browser/chrome` revokes, `GET /api/session/{id}/browser` and the `browser.session` event report. Each browser has its own browser-use process, lock, idle reaping and CDP daemon name (`BU_NAME`); tabs are owned per (session, browser) with takeover by `switch_tab(id)` when the owner is idle (notice to it); `use_my_chrome` migrates to `always_allow_chrome`. Clients: Settings toggle and the card's `title`/`reason` rendering are the TUI/NSH builders'. Verified with a real Chrome for Testing stand-in (`reports/62.3/real_run.py`).

@@ -11,8 +11,9 @@ import {
   fileDirty, openFileWithSystem, revealFileLocation, fileFindOpen, fileSource, markdownFile, openFile, reloadFile, saveFile,
   firstPrompts, pendingInputs, contextDetail, subagentDone, imagePreview, annotating, addProjectOpen, alertDetail, usageDialog, archivedFilter, automationFilter, banners, bump, centre, confirmDialog, connection, coreStale, currentProject, dismissToast, drawer,
   agentCatalog, beginOwnSkillInstall, config, currentWorktree, draft, draftModelRef, failOwnSkillInstall, finishOwnSkillInstall, isNarrow, leftOpen, leftTab, railShown, learnChecklist, live, loadComposerData, loadInputs, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, loadStartingInventory, m, model, notifications, openedTabs, paletteOpen, previousCentre, renaming, rightOpen,
-  composerFocused, questionLine, promptHistory, flowProject, flowSession, flowStage, phonePage, projectsOverview, focusedSidebarRow, focusedTool, railDrag, picker, rootOf, savePrefs, scopeAll, scrolledUp, selectProject, selectSession, sessionDraft, setTimelineDetail, settingsEdit, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsSection, providerDetail, sidebarRowMenu, sidebarRowMenuAt, switcherOpen, switcherQuery, sync, timelineDetail, toast, toasts, toolOutputAll, unread, viewed, visibleTabIds, waitIndex, resourcesOpen, resourcesKind, loadResources, worktreeInfoOpen, recorderOpen, recorderQuitPrompt,
+  composerFocused, questionLine, promptHistory, flowProject, flowSession, flowStage, phonePage, projectsOverview, focusedSidebarRow, focusedTool, railDrag, picker, inlinePicker, rootOf, savePrefs, scopeAll, scrolledUp, selectProject, selectSession, sessionDraft, setTimelineDetail, settingsEdit, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsSection, providerDetail, sidebarRowMenu, sidebarRowMenuAt, switcherOpen, switcherQuery, sync, timelineDetail, toast, toasts, toolOutputAll, unread, viewed, visibleTabIds, waitIndex, resourcesOpen, resourcesKind, loadResources, worktreeInfoOpen, recorderOpen, recorderQuitPrompt,
 } from "./store";
+import type { InlinePickerKind, PickerItem } from "./store";
 import { ApiError, apiBase, newKey, request } from "./core/transport";
 import { MESSAGE_PAGE } from "./core/sync";
 import { Message } from "./core/api";
@@ -153,7 +154,7 @@ function evalTerm(t: string): boolean {
     case "panel.diff": return false;
     case "editor.dirty": return fileDirty();
     case "editor.markdown": return openFile() !== null && markdownFile();
-    case "overlay.open": return !!btw() || !!inspector() || !!projectsOverview() || paletteOpen() || switcherOpen() || !!picker() || !!learnChecklist() || !!alertDetail() || !!usageDialog() || !!imagePreview() || !!annotating() || worktreeInfoOpen();
+    case "overlay.open": return !!btw() || !!inspector() || !!projectsOverview() || paletteOpen() || switcherOpen() || !!picker() || !!inlinePicker() || !!learnChecklist() || !!alertDetail() || !!usageDialog() || !!imagePreview() || !!annotating() || worktreeInfoOpen();
     case "dialog.open": return !!confirmDialog() || addProjectOpen() || recorderQuitPrompt() || connection().kind === "incompatible";
     case "alert.open": return toasts().length > 0;
     case "drawer.open": return !!drawer();
@@ -778,7 +779,7 @@ on("recorder.delete", () => askDeleteRecorder());
 on("app.quit", () => requestRecorderQuit());
 on("alert.dismiss", () => { const t = toasts(); if (t.length) dismissToast(t[0].id); }); // the oldest, drawn on top
 on("alert.cancel", () => { if (recorderQuitPrompt()) { cancelRecorderQuit(); return; } const d = confirmDialog(); if (d) { if (!d.busy) confirmDialog.set(null); } else if (connection().kind !== "incompatible") addProjectOpen.set(false); });
-on("overlay.close", () => { if (btw()) { closeBtw(); return; } if (annotating()) { annotating.set(null); return; } if (imagePreview()) { imagePreview.set(null); return; } if (usageDialog()) { usageDialog.set(null); return; } if (alertDetail()) { alertDetail.set(null); return; } if (learnChecklist()) { closeLearnChecklist(); return; } if (worktreeInfoOpen()) { worktreeInfoOpen.set(false); return; } if (switcherOpen()) { switcherOpen.set(false); return; } if (projectsOverview()) { projectsOverview.set(null); return; } if (picker()) { picker.set(null); return; } paletteOpen.set(false); });
+on("overlay.close", () => { if (btw()) { closeBtw(); return; } if (annotating()) { annotating.set(null); return; } if (imagePreview()) { imagePreview.set(null); return; } if (usageDialog()) { usageDialog.set(null); return; } if (alertDetail()) { alertDetail.set(null); return; } if (learnChecklist()) { closeLearnChecklist(); return; } if (worktreeInfoOpen()) { worktreeInfoOpen.set(false); return; } if (switcherOpen()) { switcherOpen.set(false); return; } if (projectsOverview()) { projectsOverview.set(null); return; } if (picker()) { picker.set(null); return; } if (inlinePicker()) { closeInlinePicker(); return; } paletteOpen.set(false); });
 on("nav.drawer.close", () => drawer.set(null));
 on("sidebar.left.toggle", toggleLeft);
 on("sidebar.right.toggle", () => toggleRight(rightWidthHint.w));
@@ -1058,19 +1059,13 @@ on("session.export", () => {
 });
 on("session.resources", () => { resourcesKind.set("all"); resourcesOpen.set(true); void loadResources(); });
 
-/** Replace the picker with a Core-backed list. */
-async function pickOne(title: string, load: () => Promise<{ id: string; label: string; hint?: string; run: () => void | Promise<void> }[]>) {
-  picker.set({ title, items: [], note: "loading…" });
-  try {
-    const items = await load();
-    picker.set({ title, items, note: items.length ? undefined : "Nothing to choose from." });
-  } catch (e) {
-    picker.set({ title, items: [], note: e instanceof ApiError ? e.message : String(e) });
-  }
-}
-
-function choose(label: string, run: () => void | Promise<void>) {
-  return async () => { picker.set(null); await run(); };
+/** TUI-style fuzzy filter: the query's characters appear in order. */
+export function fuzzyMatch(query: string, text: string) {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  let at = 0;
+  for (const ch of text.toLowerCase()) if (ch === q[at]) at++;
+  return at === q.length;
 }
 
 /**
@@ -1105,7 +1100,8 @@ function applyModel(model: string) {
   };
 }
 
-on("model.change", () => void pickOne("Change model", async () => {
+/** The model catalog as list items, with the same filters and hints the modal picker used. */
+async function modelPickerItems(): Promise<PickerItem[]> {
   const cat = await request<any>("GET", "/api/model");
   const s = viewed();
   // External-worker models run subagents only: a root session or a draft never lists them.
@@ -1119,17 +1115,82 @@ on("model.change", () => void pickOne("Change model", async () => {
     return {
       id: ref,
       // The TUI shows the display name, with the provider at the row's end and the
-      // context and efforts in an info panel under the list.
+      // context and efforts as secondary text under the list.
       label: String(m.name ?? "").trim() || ref.split("/").at(-1) || ref,
       hint: `${provider}${ref === selectedModel ? " · current" : ""}`,
       detail: [
+        ref,
         `Context: ${Number.isFinite(context) && context > 0 ? `${context.toLocaleString()} tokens` : "unknown"}`,
         `Efforts: ${efforts.join(" / ") || "none listed"}`,
       ],
-      run: choose(ref, applyModel(ref)),
+      run: applyModel(ref),
     };
   });
-}));
+}
+
+/** The eligible agent catalog as list items. */
+async function agentPickerItems(): Promise<PickerItem[]> {
+  const res = await request<any>("GET", "/api/agent", { query: { project: viewed()?.project_id ?? currentProject() ?? undefined } });
+  const all = (res.agents ?? []) as any[];
+  return eligibleAgents(all).map((a) => ({
+    id: a.name,
+    label: a.name,
+    hint: [a.source, a.mode, delegateHint(a, all, config())].filter(Boolean).join(" · "),
+    run: () => applyAgent(a.name),
+  }));
+}
+
+/** The current model's reasoning efforts as list items, plus the default. */
+async function effortPickerItems(): Promise<PickerItem[]> {
+  const s = viewed();
+  const cat = await request<any>("GET", "/api/model");
+  const selectedModel = s ? s.model : draftModelRef();
+  const cur = (cat.models ?? []).find((m: any) => m.ref === selectedModel);
+  const efforts: string[] = cur?.efforts?.length ? cur.efforts : ["low", "medium", "high"];
+  const apply = async (effort: string) => {
+    const current = viewed();
+    if (!current) {
+      sessionDraft.update((d) => ({ ...d, effort }));
+      return;
+    }
+    try {
+      await request("PATCH", `/api/session/${current.id}`, { body: { effort }, ifMatch: current.revision, key: newKey() });
+      toast("success", effort ? `Effort set to ${effort}` : "Effort follows the agent/provider");
+    } catch (e) { toast("error", e instanceof ApiError ? e.message : String(e)); }
+  };
+  return [
+    ...efforts.map((e) => ({ id: e, label: e, hint: "reasoning effort", run: () => apply(e) })),
+    { id: "(default)", label: "(default)", hint: "follow the agent/provider", run: () => apply("") },
+  ];
+}
+
+const PICKER_TITLES: Record<InlinePickerKind, string> = { model: "Change model", agent: "Change agent", effort: "Reasoning effort" };
+
+/**
+ * Open the composer's inline catalog list in the completion overlay. `own` is a chip or palette
+ * command: it owns the query and the draft stays as it was. `argument` follows `/model <filter>`
+ * text, whose query the composer reads straight from the draft.
+ */
+export function openInlinePicker(kind: InlinePickerKind, mode: "own" | "argument" = "own") {
+  inlinePicker.set({ kind, title: PICKER_TITLES[kind], mode, query: "", base: mode === "own" ? (draft()[draftKey()] ?? "") : "", items: [], note: "loading…" });
+  const load = kind === "model" ? modelPickerItems() : kind === "agent" ? agentPickerItems() : effortPickerItems();
+  void load.then((items) => {
+    const cur = inlinePicker();
+    if (!cur || cur.kind !== kind || cur.mode !== mode) return;
+    inlinePicker.set({ ...cur, items, note: items.length ? undefined : "Nothing to choose from." });
+  }).catch((e) => {
+    const cur = inlinePicker();
+    if (!cur || cur.kind !== kind || cur.mode !== mode) return;
+    inlinePicker.set({ ...cur, items: [], note: e instanceof ApiError ? e.message : String(e) });
+  });
+  if (mode === "own") setTimeout(() => focusComposer.fn?.(), 0);
+}
+
+/** Close the inline list and give the caret back to the composer, leaving the draft untouched. */
+export function closeInlinePicker() {
+  inlinePicker.set(null);
+  focusComposer.fn?.();
+}
 /** The composer's agent: the viewed session's, else the draft's, else the default. */
 export function currentAgentName(): string {
   return viewed()?.agent ?? sessionDraft().agent ?? "build";
@@ -1195,46 +1256,17 @@ export async function cycleAgent() {
   }
 }
 
-on("agent.change", () => void pickOne("Change agent", async () => {
-  const res = await request<any>("GET", "/api/agent", { query: { project: viewed()?.project_id ?? currentProject() ?? undefined } });
-  const all = (res.agents ?? []) as any[];
-  return eligibleAgents(all).map((a) => ({
-    id: a.name,
-    label: a.name,
-    hint: [a.source, a.mode, delegateHint(a, all, config())].filter(Boolean).join(" · "),
-    run: choose(a.name, () => applyAgent(a.name)),
-  }));
-}));
+on("model.change", () => openInlinePicker("model"));
+on("agent.change", () => openInlinePicker("agent"));
 on("agent.cycle", () => void cycleAgent(), true);
-on("model.effort", () => void pickOne("Reasoning effort", async () => {
-  const s = viewed();
-  const cat = await request<any>("GET", "/api/model");
-  const selectedModel = s ? s.model : draftModelRef();
-  const cur = (cat.models ?? []).find((m: any) => m.ref === selectedModel);
-  const efforts: string[] = cur?.efforts?.length ? cur.efforts : ["low", "medium", "high"];
-  const apply = async (effort: string) => {
-    const current = viewed();
-    if (!current) {
-      sessionDraft.update((d) => ({ ...d, effort }));
-      return;
-    }
-    try {
-      await request("PATCH", `/api/session/${current.id}`, { body: { effort }, ifMatch: current.revision, key: newKey() });
-      toast("success", effort ? `Effort set to ${effort}` : "Effort follows the agent/provider");
-    } catch (e) { toast("error", e instanceof ApiError ? e.message : String(e)); }
-  };
-  return [
-    ...efforts.map((e) => ({ id: e, label: e, hint: "reasoning effort", run: choose(e, () => apply(e)) })),
-    { id: "(default)", label: "(default)", hint: "follow the agent/provider", run: choose("(default)", () => apply("")) },
-  ];
-}));
+on("model.effort", () => openInlinePicker("effort"));
 export const jump = { fn: () => {} };
 /** The timeline's previous/next message (`turn.prev` / `turn.next`), set by the mounted timeline. */
 export const turnNav = { fn: (_delta: number) => {} };
 /** The turn keys act on the timeline, never while typing, in a terminal, an open file, the sidebar
  * (alt+up/down moves projects there), Settings or any other overlay. */
 export const timelineKeysActive = () => !composerFocused() && !terminalFocused() && !openFile() && !focusedSidebarRow()
-  && centre() === "session" && !picker() && !confirmDialog() && !paletteOpen() && !switcherOpen()
+  && centre() === "session" && !picker() && !inlinePicker() && !confirmDialog() && !paletteOpen() && !switcherOpen()
   && !resourcesOpen() && !settingsEdit() && !settingsPage() && !settingsSearchActive();
 export const focusWaiting = { fn: () => {} };
 /** The question's context line (the composer's input while a question waits, plan 47): put the caret in it, or hand the keys back to the options. */

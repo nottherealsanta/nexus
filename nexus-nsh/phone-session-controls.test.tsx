@@ -46,6 +46,7 @@ function network(flags: Flags = {}) {
     "GET */api/session/ses_2/worktrees": { body: { worktrees: [] } },
     "GET */api/session/ses_2/input": { body: { held: false, inputs: [] } },
     "POST */api/session/ses_1/archive": () => { flags.archive = true; return { body: { ...session, archived: true } }; },
+    "PATCH */api/session/ses_1": { body: { ...session, effort: "medium", revision: 2 } },
     "POST */api/session/ses_1/question/qst_controls": { body: {} },
     "GET */api/search*": { body: { hits: [] } },
     "GET */api/session/ses_1": { body: session },
@@ -80,7 +81,12 @@ describe("phone routes (plans 29 and 30)", () => {
     expect(app.requests().some((r) => r.method === "POST" && r.url.includes("/prompt"))).toBe(false);
     expect(app.shows("id:composer-effort")).toBe(true);
     await app.press("id:composer-effort");
-    await app.waitFor("id:picker");
+    await app.waitFor("id:completion-medium");
+    expect(app.texts()).toContain("Reasoning effort");
+    expect(app.shows("id:picker")).toBe(false);
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => !app.shows("id:completion"));
+    await app.waitUntil(() => app.requests().some((r) => r.method === "PATCH" && r.url.endsWith("/api/session/ses_1")));
   });
   test("a left-edge swipe goes back to Sessions and keeps the draft (user, 2026-11-24)", async () => {
     const app = await openPhone();
