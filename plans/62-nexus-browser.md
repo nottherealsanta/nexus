@@ -28,9 +28,21 @@ allows it for that session.
   either/or switch.
 - **Take control:** while the user has control, the agent's browser calls wait; the agent can ask for control back, and
   the user hands it back.
-- **Clients:** new UI is **NSH desktop/web only** (approved client-specific difference; ledger row when it lands). The
+- **Clients:** new UI is **NSH desktop/web only** (except Settings > Browser, which is in both; see below) (approved client-specific difference; ledger row when it lands). The
   TUI gets no new browser surface; it keeps the timeline (screenshots, comments) and answers the Chrome approval through
   the ordinary approval card. Mobile answers the Chrome approval only.
+
+Answered (user, 2026-12-03):
+
+- **One Nexus profile** for all sessions and projects, for now.
+- **Tabs and sessions:** a session can own several tabs. A tab no session owns is ignored by the extension (no overlay,
+  no comments). A session can take over any tab, so a later session can continue in the tab an earlier one used;
+  ownership moves to the new session. A tab can be taken over only when its owning session is idle (no turn
+  running), to avoid two agents driving one page.
+- **Settings** for the Chrome permission (Always allow) and the Nexus Chromium download live in Settings > Browser in
+  both clients (the TUI already has that page).
+- **User-control timeout:** if the user does nothing in the browser for one minute while holding control, the agent may
+  take control back.
 
 ## 3. Current state (scout, 2026-12-03)
 
@@ -55,20 +67,32 @@ allows it for that session.
 
 ### 62.1 Spike: can browser-use drive our launch? (go/no-go)
 
-- [ ] With browser-use 1.0.2, launch a Chrome for Testing binary with a persistent `user_data_dir`,
+**Done 2026-12-03: GO via Core's own launch** ([reports/spike-62/README.md](../reports/spike-62/README.md), CfT
+158.0.8127.107 mac-arm64). browser-use 1.0.2 takes `executable_path` and `user_data_dir` but no extra args, and its
+launch opens a focus-stealing window, so Core launches Chrome for Testing itself (`--user-data-dir`,
+`--remote-debugging-port=0`, `--no-startup-window`, `--load-extension`, no-first-run and anti-throttling flags), reads
+`DevToolsActivePort`, creates the first window with `Target.createTarget {background: true}` (no focus steal), minimises
+via `Browser.setWindowBounds`, and runs the existing launcher with `BU_CDP_URL` and `--cli-mcp`. Pitfalls:
+`Emulation.setFocusEmulationEnabled` is required per page or clicks/typing are silently dropped while minimised;
+run **one browser-use process per browser**, because overlapping calls in one process cross-talk (process-global daemon
+name). CfT publishes no checksum file (GCS md5/crc32c only). Unverified: the real user Chrome, placing the window beside
+Nexus, multiple displays/Spaces, Linux/Windows, long-running occlusion.
+
+- [x] With browser-use 1.0.2, launch a Chrome for Testing binary with a persistent `user_data_dir`,
   `--load-extension=<dir>`, headed, then minimise it via CDP `Browser.setWindowBounds` without stealing focus on macOS.
   Confirm the agent's `browser_exec` targets the tab we expect.
-- [ ] Run two connections at once (Nexus Chromium and the user's Chrome) and route a call to each.
-- [ ] If browser-use cannot take these launch options, Core launches Chromium itself and browser-use connects over
-  CDP. Record the choice in [decisions.md](decisions.md).
+- [x] Run two connections at once (Nexus Chromium and the user's Chrome) and route a call to each (a stand-in
+  Chromium, not the real Chrome).
+- [x] If browser-use cannot take these launch options, Core launches Chromium itself and browser-use connects over
+  CDP. Recorded in [decisions.md](decisions.md).
 
 ### 62.2 Nexus Chromium download
 
 - [ ] Pinned Chrome for Testing build per platform, installed under `$NEXUS10_HOME/browser/chromium/`; persistent profile
   under `$NEXUS10_HOME/browser/profile/`; the extension under `$NEXUS10_HOME/browser/extension/`. Never in session
   storage.
-- [ ] `nexus browser init` plus a consented download with progress in Settings > Browser (voice pattern),
-  `GET /api/browser` reporting install state. Without it, fall back to today's system browser discovery.
+- [ ] `nexus browser init` plus a consented download with progress in Settings > Browser in the TUI and NSH (voice
+  pattern), `GET /api/browser` reporting install state. Without it, fall back to today's system browser discovery.
 - [ ] Settings > Browser: **Clear browser data** (the profile is now persistent and shared by sessions).
 - [ ] Ledger row: Nexus now downloads a browser (reverses "install from the OS, never download").
 
@@ -78,10 +102,13 @@ allows it for that session.
   (required for `chrome`). Definitions never change after a call; eligibility is checked at execution (AGENTS.md
   prefix rule).
 - [ ] A `chrome` call without a grant always asks, even in an `allow` session. The card shows the reason; answers are
-  Allow for this session / Deny. Global **Always allow your Chrome** in Settings > Browser. Phone and TUI answer it
+  Allow for this session / Deny. Global **Always allow your Chrome** in Settings > Browser (TUI and NSH). Phone and TUI answer it
   through the existing approval card.
-- [ ] `BrowserService` holds up to two connections; tabs are owned by (session, browser). `/api/browser/tabs` reports
-  which browser each tab is in.
+- [ ] `BrowserService` holds up to two connections; tabs are owned by (session, browser), several per session.
+  `/api/browser/tabs` reports which browser each tab is in and its owner (or none).
+- [ ] A session can take over any tab (a tool argument naming the tab, or picking from the tab list); ownership moves
+  to it and the previous owner's timeline gets a notice. Refused with a clear error while the owning session has a
+  turn running. Unowned tabs are left alone by the extension.
 - [ ] Config migration from `use_my_chrome`; ledger row.
 
 ### 62.4 Show browser and the agent overlay
@@ -110,14 +137,12 @@ allows it for that session.
   shown in the timeline as waiting for the user (so every client, including the phone, sees it).
 - [ ] The agent can ask for control back; the banner and NSH show the request. **Hand back** resumes the waiting call
   and tells the agent what changed (URL, title, a screenshot).
+- [ ] Idle timeout: after one minute with no user input in the controlled tab, control returns to the agent
+  automatically, with a notice in the timeline and the banner.
 
 ## 5. Open questions
 
-1. Shared persistent profile: should all sessions share one Nexus profile (logins carry over), or one per project?
-2. A comment on a tab no session owns (the user opened it): pick a session from the extension, or the most recent?
-3. Settings for the Chrome permission and the Nexus Chromium download: NSH only, or also the TUI's existing
-   Settings > Browser (it already has browser settings)?
-4. Should a waiting browser call while the user has control time out?
+None at present.
 
 ## 6. Checks
 

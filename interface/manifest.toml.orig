@@ -1,0 +1,3468 @@
+# Nexus interface manifest. Single source of truth for the TUI and NSH.
+# Schema, `when` vocabulary and keymap rules: interface/README.md.
+# Validate: python3 interface/check_manifest.py
+# Ids are stable. Renaming or removing one needs a PLAN.md ledger note.
+
+manifest_version = 1
+spec = "interface/design-language.md"
+
+# --- Vocabulary -------------------------------------------------------------
+# `when` terms must come from `terms`. A leading "!" negates a term.
+# A command's `when` is a list; all terms must hold (AND).
+
+[vocabulary]
+terms = [
+  "always",
+  # workspace
+  "has_project", "has_session", "has_turns",
+  # project rail (saved order and three-tier status)
+  "project.current", "project.passive", "project.inactive",
+  "project.can_move_up", "project.can_move_down",
+  # keyboard flow from an empty composer: the project rail holds the keys
+  "sidebar.projects_focus",
+  # session state (the session shown in the centre column)
+  "session.idle", "session.busy", "session.interrupted",
+  "session.archived", "session.child", "session.in_worktree", "session.linked_worktree",
+  "session.continued",
+  # waiting for user input
+  "has_waiting", "waiting.approval", "waiting.question", "waiting.multiple",
+  # composer and queue
+  "composer.has_text", "composer.empty", "has_queued",
+  # timeline and focus
+  "timeline.scrolled_up", "timeline.has_older", "tool.output_clipped_in_ui",
+  "focus.turn", "focus.tool", "focus.user_message", "focus.assistant_block",
+  "focus.code_block", "focus.file", "focus.file_entry", "focus.project", "focus.session_row",
+  "focus.child_card", "focus.git_file",
+  # views and overlays
+  "panel.file", "panel.diff", "editor.dirty", "editor.readonly", "editor.markdown", "overlay.open", "dialog.open", "alert.open",
+  "drawer.open", "layout.narrow",
+  # tabs and splits (plan 45, docs/layout.md): about the focused group
+  "layout.tab_active", "layout.split_multiple", "layout.can_join_right", "layout.can_join_down",
+  "layout.has_left", "layout.has_right", "layout.has_up", "layout.has_down",
+  "terminal.open", "terminal.selected", "terminal.focused", "terminal.controlled",
+  # connection and accounts
+  "connection.lost", "connection.no_daemon", "provider.signed_in",
+  "has_notifications", "text_edit.active", "view.settings", "view.onboarding",
+  # a question's context line has the keys (plan 47): Esc goes back to its options
+  "waiting.question_field",
+  # Manager (docs/manager-design.md 10.1, 10.6). Only the Manager's own keys read these.
+  "manager.in_call",       # a call is running (any client holds it)
+  "manager.focused",       # the Manager dropdown is open: it owns the keys and dims the app
+  "manager.minimised",     # the call is open but out of the way: header indicator, app keys
+  "manager.listening",     # the microphone is open in this call
+  "manager.speaking",      # Manager speech is playing
+  "manager.voice",         # the live voice is connected (or connecting): the microphone can be muted
+  "manager.field",         # the one-line typed field is open in the Manager panel
+  "manager.card_focused",  # a focused card is up: it takes keys and has the scrim
+  "manager.engaged",       # a focused call takes the keys, or the consent notice is open
+  # Recorder (plan 54). Desktop and web only; mobile has no recorder surface.
+  "recorder.active",       # Core has an active capture (any client)
+  "recorder.owner",        # this client holds the capture lease
+  "recorder.modal",        # the recorder modal is open
+]
+placements = [
+  "palette", "row_menu", "header", "composer", "sidebar", "timeline",
+  "tool_line", "card", "toast", "banner", "dialog", "drawer", "panel",
+  "settings", "menu",
+  "stage",  # the Manager's header indicator, dropdown, caption, typed field and card (10.1)
+]
+# `status`: absent = Core API ready. blocked_core = needs a Core increment
+# (PLAN.md Steps 11/11a/12a); deferred = deliberately not built yet.
+statuses = ["blocked_core", "deferred"]
+categories = [
+  "app", "auth", "appearance", "connection", "notifications", "navigation",
+  "session", "sessions", "project", "composer", "model", "agent", "tools",
+  "timeline", "tool", "waiting", "copy", "files", "editor", "git", "inspect",
+  "dictation", "manager", "recorder",
+]
+
+# --- Keymap ------------------------------------------------------------------
+# Key syntax: lower-case, "+"-joined modifiers in the order cmd, ctrl, alt,
+# shift, then the key ("ctrl+p", "cmd+alt+b", "esc", "enter", "space").
+# `cmd` exists only in `keys.nsh` (macOS). NSH on other platforms maps cmd to
+# ctrl at runtime. Each command's `key_context` scopes conflicts: two commands
+# may share a key in different contexts, never within one (per client).
+# Context "escape_chain" is special: Esc is resolved by [keymap.escape] below,
+# not by per-command lookup.
+
+[keymap]
+contexts = [
+  "global", "composer", "composer_busy", "timeline", "turn", "tool", "card",
+  "waiting", "sidebar", "sidebar.sessions", "sidebar.files",
+  "sidebar.projects", "sidebar.git", "editor", "drawer", "dialog",
+  "manager.listening", "manager.field", "manager.card", "manager.focused",
+  "inspector", "terminal", "escape_chain",
+]
+
+# Esc closes an interactive Manager dropdown, leaving audio and work running.
+# With the dropdown closed, the normal session escape chain applies.
+[[keymap.escape]]
+id = "manager_call"
+when = ["manager.focused"]
+action = "manager.header"
+note = "Close the Manager dropdown without ending audio, the control call or model work."
+
+[[keymap.escape]]
+id = "recorder"
+when = ["recorder.modal", "!overlay.open", "!dialog.open", "!text_edit.active"]
+action = "recorder.minimize"
+note = "While capturing this minimises; otherwise it closes. Never stops, discards or deletes. A dialog, palette or inline edit above the modal takes Esc first."
+
+[[keymap.escape]]
+id = "overlay"
+when = ["overlay.open"]
+action = "overlay.close"
+note = "Palette, context menu, completion popup, tooltip: close it. Topmost first."
+
+[[keymap.escape]]
+id = "dialog"
+when = ["dialog.open"]
+action = "alert.cancel"
+note = "Confirm/blocking dialogs cancel (a blocking version-mismatch dialog is not dismissable)."
+
+[[keymap.escape]]
+id = "text_edit"
+when = ["text_edit.active"]
+action = "text_edit.cancel"
+note = "Inline rename, settings field, find bar, key capture: cancel the edit and keep focus. Composer text is NOT cleared by Esc."
+
+[[keymap.escape]]
+id = "onboarding"
+when = ["view.onboarding"]
+action = "onboarding.back"
+note = "Onboarding goes back one step; on the first step it does nothing (Skip is explicit). Provider details and pickers close first."
+
+[[keymap.escape]]
+id = "question_field"
+when = ["waiting.question_field"]
+action = "waiting.options"
+note = "A question's context line returns to its options first (text kept); Esc on the options keeps its normal meaning."
+
+[[keymap.escape]]
+id = "sidebar_back"
+when = ["sidebar.projects_focus"]
+action = "sidebar.step_back"
+note = "The project rail steps back to the session list (Right does the same); the projects overview, when open, closes first with the overlay rule."
+
+[[keymap.escape]]
+id = "drawer"
+when = ["layout.narrow", "drawer.open"]
+action = "nav.drawer.close"
+note = "Narrow layout drawer closes; focus returns to what opened it."
+
+[[keymap.escape]]
+id = "alert"
+when = ["alert.open"]
+action = "alert.dismiss"
+note = "Toast or banner with focus dismisses (it stays in the notifications drawer)."
+
+[[keymap.escape]]
+id = "interrupt"
+when = ["session.busy", "!manager.focused"]
+action = "session.interrupt"
+note = "Interrupt the viewed session. Never also navigates back on the same press. An interactive Manager dropdown takes Esc first; background audio does not."
+
+[[keymap.escape]]
+id = "editor"
+when = ["panel.file"]
+action = "editor.close"
+note = "Close the file panel (asks if dirty); the timeline underneath takes focus."
+
+[[keymap.escape]]
+id = "back"
+when = ["session.child"]
+action = "nav.back"
+note = "Child session returns to its parent at the card position. Backspace does the same when no text field has focus."
+
+[[keymap.escape]]
+id = "settings"
+when = ["view.settings"]
+action = "app.settings"
+note = "Settings view closes back to the previous centre view (app.settings toggles)."
+
+[[keymap.escape]]
+id = "refocus"
+when = ["always"]
+action = "composer.focus"
+note = "Last resort: move focus to the composer. Never destructive."
+
+# --- Navigation / screen map ----------------------------------------------------
+
+[navigation.header]
+leading = "sidebar.left.toggle"
+centre = "title_breadcrumbs"
+trailing = "sidebar.right.toggle"
+manager_button = "manager.header"
+recorder_button = "recorder.open"
+note = "Toggles stay available when their sidebar is closed. Same anchors in terminal, browser and desktop, allowing for native window chrome."
+title_click = "session.rename"
+breadcrumbs = "root title > child title; each crumb is a link; back via nav.back"
+extra = ["recorder.open", "manager.header", "manager.open_session", "notifications.open"]
+order = "Recorder → Notifications → Manager"
+
+[navigation.left_sidebar]
+default_tab = "sessions"
+remember_tab_and_focus = true
+settings_entry = "app.settings"
+settings_position = "bottom_fixed"
+
+[[navigation.left_sidebar.tab]]
+id = "sessions"
+label = "Sessions"
+command = "sidebar.tab.sessions"
+order = 1
+[[navigation.left_sidebar.tab]]
+id = "files"
+label = "Files"
+command = "sidebar.tab.files"
+order = 2
+[[navigation.left_sidebar.tab]]
+id = "git"
+label = "Git"
+command = "sidebar.tab.git"
+order = 3
+
+[navigation.right_sidebar]
+remember_focus = true
+[[navigation.right_sidebar.section]]
+id = "session_info"
+label = "Session info"
+order = 1
+
+[navigation.centre]
+# Exactly one centre view at a time.
+views = ["session", "new_session", "settings"]
+default = "session"
+empty_project_view = "new_session"
+first_run_view = "onboarding"  # the full-window first-run tour ([onboarding], plans/52); not a centre view
+[navigation.centre.view_note]
+session = "Timeline plus composer; a child session uses the same view with breadcrumbs and back."
+new_session = "Starting context (agent, model, effort, directory, system prompt, AGENTS.md, tools, skills, MCP, token count) with the composer below."
+settings = "Opened from app.settings (palette or fixed sidebar entry)."
+
+# The centre is one layout tree of groups of tabs (plan 45, docs/layout.md). It
+# replaces the header session strip, the file/diff modal and the bottom terminal
+# dock. Desktop and web only (TUI, NSH desktop/web, iPad); the phone ignores it.
+[navigation.layout]
+region = "between_sidebars"
+tab_kinds = ["session", "file", "diff", "terminal", "browser"]
+tab_identity = "kind + resource id"
+node_kinds = ["split", "group"]
+split_directions = ["row", "column"]
+persistence = "client_local_per_project_worktree"
+narrow = "focused_group_only"
+group_menu_glyph = "⋯"
+min_pane_cells_tui = [20, 5]
+phone = "excluded"
+model_sees = "nothing"
+note = "Layout is a tree: a split has a direction, children and ratios; a leaf is a group with ordered tabs, an active tab and an id. One group is focused. Splits nest freely; one that would leave a pane under the minimum is refused with the layout.too_small toast. Not shared through Core."
+
+[navigation.layout.drop_zones]
+body = ["left", "right", "top", "bottom", "centre"]
+strip = "reorder_or_move"
+modifier_copy = "alt"
+cancel = "esc"
+
+[navigation.waiting_card]
+position = "above_composer"
+applies_to = ["session"]
+note = "Approvals and questions are one component. Shows a count and cycles when several wait; waits inside children bubble up labelled with the child."
+
+[navigation.narrow]
+# Narrow = phone or small terminal; breakpoint is a client decision.
+panes_at_once = 1
+left_sidebar = "drawer"
+right_sidebar = "drawer"
+anchors_kept = true
+notes = "Drawers open from the same header toggles; Esc or toggle closes; focus restores to the opener."
+
+[navigation.notifications]
+surface = "drawer"
+command = "notifications.open"
+order = "newest_first"
+shows_unread_count = true
+
+# --- Settings -----------------------------------------------------------------
+# Section order is fixed (INTERFACE_PLAN.md): Appearance, Providers, Agents,
+# Tools, MCP, Context, Voice and speech, Manager, Keybindings, Notifications, About.
+# Rows keep their relative order in both clients; client-only rows are labelled
+# by `clients` and sit inside the matching section.
+# scope: core = read/written through the Core API; client = per-client view setting.
+# kinds: choice, toggle, number, text, list, action, info, keymap.
+# Settings shows the sections in a left rail and the selected section beside it in
+# both clients. A section with `page = true` (Providers, Agents) renders its own
+# content in that pane; Agents names open a detail page in the same pane.
+# Rows that cannot be changed are left out of this file rather than shipped
+# disabled: the manifest is the product, not a roadmap.
+
+# Navigation never changes a value. Section rail: up/down choose a section, enter or right
+# enter its settings, esc closes. Settings: left, esc, tab or shift+tab return to the rail; enter
+# or space change a value (a switch flips; an enum edits in place with left/right, enter sets,
+# esc cancels). `section_key` returns to the rail; `value_key` and `previous_value_key` only
+# step a model's effort on an Agents detail page.
+[settings.navigation]
+section_key = "left"
+value_key = "right"
+previous_value_key = "shift+right"
+search_key = "/"
+
+[[settings.rail]]
+label = "App"
+sections = ["appearance", "keybindings", "notifications"]
+
+[[settings.rail]]
+label = "Agents & models"
+sections = ["providers", "agents", "workers", "context"]
+
+[[settings.rail]]
+label = "Tools & integrations"
+sections = ["tools", "browser", "mcp"]
+
+[[settings.rail]]
+label = "Assistance"
+sections = ["manager", "dictation"]
+
+[[settings.rail]]
+label = ""
+sections = ["about"]
+
+# The mobile (phone) client's Settings tab (AGENTS.md: mobile is a cut-down client).
+# Only these sections show there, and inside them only these rows; page sections
+# (Providers) show whole. Everything else is desktop and web only. The TUI has no
+# phone target and ignores this table.
+[settings.mobile]
+sections = ["appearance", "providers", "dictation", "manager", "notifications", "about"]
+rows = [
+  "appearance.theme", "appearance.animations", "appearance.session_scope", "appearance.show_archived",
+  "dictation.stt_model", "dictation.stt_download", "dictation.tts_model", "dictation.tts_download",
+  "manager.enabled", "manager.mode", "manager.model", "manager.proactive", "manager.privacy",
+  "notifications.sound",
+  "about.versions", "about.daemon",
+]
+
+[[settings.section]]
+id = "appearance"
+label = "Appearance"
+
+[[settings.section.row]]
+id = "appearance.theme"
+label = "Theme"
+kind = "choice"
+scope = "client"
+clients = "both"
+default = "system"
+options = ["system", "light", "dark"]
+command = "app.theme"
+
+[[settings.section.row]]
+id = "appearance.monochrome"
+label = "Monochrome mode"
+kind = "toggle"
+scope = "client"
+clients = "tui"
+default = false
+note = "Meaning is preserved without colour."
+
+[[settings.section.row]]
+id = "appearance.animations"
+label = "Animations"
+kind = "toggle"
+scope = "core"
+clients = "both"
+default = true
+note = "Spinners and the working shimmer; off keeps an idle terminal still."
+
+[[settings.section.row]]
+id = "appearance.sidebar"
+label = "Sidebar"
+kind = "choice"
+scope = "client"
+clients = "both"
+default = "full"
+options = ["full", "rail"]
+note = "The project rail always shows; this opens or closes the sidebar beside it. Drag the edge to resize."
+
+[[settings.section.row]]
+id = "appearance.timeline_detail"
+label = "Timeline detail"
+kind = "choice"
+scope = "core"
+clients = "both"
+default = "medium"
+options = ["low", "medium", "high"]
+command = "timeline.detail_cycle"
+note = "Low groups activity into one line, medium lists each tool collapsed, high expands every tool."
+
+[[settings.section.row]]
+id = "appearance.time_format"
+label = "Time format"
+kind = "choice"
+scope = "core"
+clients = "both"
+default = "24h"
+options = ["24h", "12h", "system"]
+note = "How clock times show: 18:03, 6:03 PM, or whatever the system uses. Ages such as 3h are unchanged."
+
+[[settings.section.row]]
+id = "appearance.scrollbar"
+label = "Scroll bar"
+kind = "toggle"
+scope = "client"
+clients = "both"
+default = true
+note = "Shows a subdued bar only while the timeline scrolls, then hides it after a moment."
+
+[[settings.section.row]]
+id = "appearance.turn_rail"
+label = "Message rail"
+kind = "toggle"
+scope = "client"
+clients = "both"
+default = true
+note = "Once a session has two of your messages, a rail at the timeline's right edge marks each one where it falls in the conversation and the part on screen. Click a mark to jump to that message, or click or drag the rail to scroll. It replaces the scroll bar while it shows. Desktop and web only."
+
+[[settings.section.row]]
+id = "appearance.details"
+label = "Details sidebar"
+kind = "toggle"
+scope = "client"
+clients = "both"
+default = false
+
+[[settings.section.row]]
+id = "appearance.session_scope"
+label = "Sessions shown"
+kind = "choice"
+scope = "client"
+clients = "both"
+default = "this project"
+options = ["this project", "all projects"]
+command = "sessions.scope_toggle"
+
+[[settings.section.row]]
+id = "appearance.show_archived"
+label = "Archived sessions"
+kind = "toggle"
+scope = "client"
+clients = "both"
+default = false
+command = "sessions.archived_filter"
+
+[[settings.section.row]]
+id = "appearance.show_automation_runs"
+label = "Automation runs"
+kind = "toggle"
+scope = "client"
+clients = "both"
+default = false
+command = "sessions.automation_filter"
+note = "Off: an automation's run sessions leave the session list once they finish; running or waiting runs always show (docs/automations.md)."
+
+[[settings.section]]
+id = "providers"
+label = "Providers"
+page = true
+note = "Connection status per provider and ways to connect."
+
+[[settings.section]]
+id = "agents"
+label = "Agents"
+page = true
+note = "Default agent and effort; models and fallbacks for subagents."
+
+[[settings.section.row]]
+id = "agents.default_root"
+label = "Default agent for new sessions"
+kind = "choice"
+scope = "core"
+clients = "both"
+
+[[settings.section.row]]
+id = "agents.default_effort"
+label = "Default effort"
+kind = "choice"
+scope = "core"
+clients = "both"
+command = "model.effort"
+
+[[settings.section]]
+id = "tools"
+label = "Tools"
+
+[[settings.section.row]]
+id = "tools.default_permission"
+label = "Default permission"
+kind = "choice"
+scope = "core"
+clients = "both"
+options = ["allow", "ask"]
+note = "For new sessions. Applies to bash, web_search, web_fetch and firecrawl; read-only and file tools never ask."
+
+[[settings.section.row]]
+id = "tools.defaults"
+label = "Tools available to new sessions"
+kind = "list"
+scope = "core"
+clients = "both"
+command = "tools.configure"
+
+[[settings.section.row]]
+id = "tools.search_status"
+label = "Web search service"
+kind = "info"
+scope = "core"
+clients = "both"
+note = "The local SearXNG behind web_search, running in a container on Core's host (Apple container or Docker). GET /api/search/service reports running, starting, stopped, not set up or unavailable, with the last error."
+
+[[settings.section.row]]
+id = "tools.search_start"
+label = "Start web search"
+kind = "action"
+scope = "core"
+clients = "both"
+command = "search.start"
+note = "Starts SearXNG in the background. The first start downloads its container image, which can take a few minutes."
+
+[[settings.section]]
+id = "workers"
+label = "External workers"
+note = "External workers run a vendor CLI as a subagent with its own loop, tools, permissions and sign-in. Off by default; they never run root sessions or the Manager. Not verified: whether the vendors permit this use of a subscription."
+
+[[settings.section.row]]
+id = "workers.antigravity"
+label = "Antigravity subagents"
+kind = "choice"
+scope = "core"
+clients = "both"
+options = ["off", "ACP"]
+note = "Antigravity runs over ACP v1: it does not use Nexus agents or tools, and its permissions are the CLI's own. Core key [workers] antigravity."
+
+[[settings.section]]
+id = "browser"
+label = "Browser"
+
+[[settings.section.row]]
+id = "browser.use_my_chrome"
+label = "Use my Chrome profile"
+kind = "toggle"
+scope = "core"
+clients = "both"
+default = false
+note = "Off (default): browser_exec and browser_screenshot use Nexus's own Chromium on a temporary profile. On: they drive your already open Chrome, with its tabs and sign-ins (for example to log in to LinkedIn), once Chrome's remote debugging is on (chrome://inspect/#remote-debugging); all sessions share it. Takes effect on the next browser call. Core key [browser] use_my_chrome."
+
+[[settings.section.row]]
+id = "browser.show_window"
+label = "Show browser window"
+kind = "toggle"
+scope = "core"
+clients = "both"
+default = false
+note = "Off (default): Nexus's own browser runs headless, with no window. On: its window is visible. Takes effect on the next browser call. Core key [browser] show_window."
+
+[[settings.section.row]]
+id = "browser.status"
+label = "Browser tools"
+kind = "info"
+scope = "core"
+clients = "both"
+note = "Whether browser_exec and browser_screenshot can run here: uvx, a Chrome, Chromium or Edge (or the Chromium from browser-use install), and which profile they use (GET /api/browser)."
+
+[[settings.section]]
+id = "mcp"
+label = "MCP"
+page = true
+note = "Remote and local MCP servers: add, sign in, switch off, remove."
+
+[[settings.section.row]]
+id = "mcp.full_definitions"
+label = "Full tool definitions in context"
+kind = "toggle"
+scope = "core"
+clients = "both"
+default = false
+note = "Include every enabled MCP tool definition in new-session context."
+
+[[settings.section.row]]
+id = "mcp.max_listed_tools"
+label = "Tools listed by name (limit)"
+kind = "number"
+scope = "core"
+clients = "both"
+default = 25
+note = "1–1000; applies when full tool definitions are off."
+
+[[settings.section]]
+id = "context"
+label = "Context"
+
+[[settings.section.row]]
+id = "context.usage_refresh_minutes"
+label = "Refresh interval (minutes)"
+kind = "number"
+scope = "core"
+clients = "both"
+default = 10
+note = "Refresh provider usage every 1–1440 minutes; refresh manually in the usage modal."
+
+[[settings.section.row]]
+id = "context.handoff_percent"
+label = "Automatic handoff threshold (%)"
+kind = "number"
+scope = "core"
+clients = "both"
+default = 80
+note = "0 turns the automatic handoff off. Core key [context] handoff_percent."
+
+[[settings.section.row]]
+id = "context.title_models"
+label = "Title models"
+kind = "text"
+scope = "core"
+clients = "both"
+note = "provider/model refs separated by commas, tried in order to write a session title. Empty keeps the first words of the first message. Core key [context] title_models."
+
+[[settings.section]]
+id = "dictation"
+label = "Voice and speech"
+
+[[settings.section.row]]
+id = "dictation.stt_model"
+label = "Speech-to-text model"
+kind = "info"
+scope = "core"
+clients = "both"
+note = "State, repo, size and cache path from GET /api/voice (stt)."
+
+[[settings.section.row]]
+id = "dictation.stt_download"
+label = "Download speech-to-text model"
+kind = "action"
+scope = "core"
+clients = "both"
+command = "voice.download_stt"
+
+[[settings.section.row]]
+id = "dictation.stt_remove"
+label = "Remove speech-to-text model"
+kind = "action"
+scope = "core"
+clients = "both"
+command = "voice.remove_stt"
+
+[[settings.section.row]]
+id = "dictation.tts_model"
+label = "Text-to-speech model"
+kind = "info"
+scope = "core"
+clients = "both"
+note = "State, repo, size and cache path from GET /api/voice (tts)."
+
+[[settings.section.row]]
+id = "dictation.tts_download"
+label = "Download text-to-speech model"
+kind = "action"
+scope = "core"
+clients = "both"
+command = "voice.download_tts"
+
+[[settings.section.row]]
+id = "dictation.tts_remove"
+label = "Remove text-to-speech model"
+kind = "action"
+scope = "core"
+clients = "both"
+command = "voice.remove_tts"
+
+[[settings.section.row]]
+id = "dictation.push_to_talk"
+label = "Push-to-talk key"
+kind = "keymap"
+scope = "client"
+clients = "both"
+command = "voice.dictate"
+
+[[settings.section]]
+id = "manager"
+label = "Manager"
+
+[[settings.section.row]]
+id = "manager.enabled"
+label = "Manager on"
+kind = "toggle"
+scope = "core"
+clients = "both"
+default = false
+note = "Off until the soak passes. Starting while off shows a toast that points here. Core key [manager] enabled."
+
+[[settings.section.row]]
+id = "manager.mode"
+label = "Mode"
+kind = "choice"
+scope = "core"
+clients = "both"
+default = "pipeline"
+options = ["pipeline", "live"]
+note = "pipeline: speech to text, the Manager, then text to speech. live: GPT-Live over your ChatGPT sign-in (experimental); Core holds the call; the TUI and NSH web carry the microphone and speaker. NSH on iOS and desktop has no call audio yet and stays silent in this mode. Use headphones in the TUI. Core key [manager] mode."
+
+[[settings.section.row]]
+id = "manager.model"
+label = "Model"
+kind = "text"
+scope = "core"
+clients = "both"
+default = "copilot/gpt-6-luna"
+note = "provider/model ref. No fallback: a failure is spoken and shown. Core key [manager] model."
+
+[[settings.section.row]]
+id = "manager.proactive"
+label = "Speak up unprompted"
+kind = "choice"
+scope = "core"
+clients = "both"
+default = "attention"
+options = ["off", "attention", "all"]
+note = "off: never. attention: approvals, questions and failures, spoken at a pause (docs/manager-design.md section 8). all: also finished sessions. A proactive line never moves the screen. Core key [manager] proactive."
+
+[[settings.section.row]]
+id = "manager.privacy"
+label = "Where your words and sessions go"
+kind = "info"
+scope = "core"
+clients = "both"
+note = "Speech is transcribed and spoken by local models. What the Manager reads, including session text after redaction, goes to the model above (GitHub Copilot by default). Secrets are not spoken. Live mode would also send speech to OpenAI, and shows its own notice first."
+
+[[settings.section]]
+id = "keybindings"
+label = "Keybindings"
+
+[[settings.section.row]]
+id = "keybindings.list"
+label = "Command keys"
+kind = "keymap"
+scope = "client"
+clients = "both"
+note = "Every command in the manifest with an editable key; conflicts are refused per key_context."
+
+[[settings.section]]
+id = "notifications"
+label = "Notifications"
+
+[[settings.section.row]]
+id = "notifications.sound"
+label = "Notification sounds"
+kind = "toggle"
+scope = "client"
+clients = "both"
+default = true
+note = "A rising cue when a root session and all its subagents have finished, and a higher cue when any session needs input. NEXUS_COMPLETION_SOUNDS=off disables both."
+
+[[settings.section.row]]
+id = "notifications.terminal"
+label = "Terminal notifications"
+kind = "choice"
+scope = "client"
+clients = "tui"
+default = "waiting"
+options = ["off", "waiting", "all"]
+note = "Sent only for sessions out of view. waiting: approval or question; all adds finished turns and errors. Both include an automation's notifications (docs/automations.md)."
+
+[[settings.section]]
+id = "about"
+label = "About"
+
+[[settings.section.row]]
+id = "about.versions"
+label = "Client, Core and API versions"
+kind = "info"
+scope = "client"
+clients = "both"
+
+[[settings.section.row]]
+id = "about.daemon"
+label = "Daemon pid and home directory"
+kind = "info"
+scope = "core"
+clients = "both"
+
+[[settings.section.row]]
+id = "about.inspector"
+label = "Open inspector"
+kind = "action"
+scope = "client"
+clients = "both"
+command = "app.open_inspector"
+
+[[settings.section.row]]
+id = "about.onboarding"
+label = "Replay onboarding"
+kind = "action"
+scope = "client"
+clients = "both"
+command = "app.onboarding"
+
+# --- Onboarding ---------------------------------------------------------------
+# The first-run tour (plans/52). Both clients draw these steps, in this order, with this wording; only the
+# medium differs. `{key:<command id>}` is filled with that command's key in the client's own syntax.
+# `kind`: info (text only), provider (the provider list), agents (the `[[onboarding.agent]]` rows), search (the
+# web search service, started in the background), done.
+
+[onboarding]
+finish_no_project = "You have no project yet, so Finish opens Add project."
+no_provider = "No provider is connected yet. Connect one first, then choose models."
+quest_provider = "Connect a provider"
+hints_info = "enter next · ←/esc back"
+hints_rows = "↑↓ choose · enter change · ←/esc back"
+hints_agents = "↑↓ choose · enter change · e effort · ←/esc back"
+hints_search = "enter retry · ←/esc back"
+search_retry = "Retry"
+
+[[onboarding.step]]
+id = "welcome"
+kind = "info"
+title = "Welcome to Nexus"
+lines = [
+  "Nexus is a workspace where AI agents work on your code, and you can see everything they do.",
+  "This short tour connects a provider, sets up your agents and teaches the basics. It takes about two minutes.",
+  "Every choice can be changed later in Settings. Replay the tour from the command palette ({key:palette.open}) or with /onboarding.",
+]
+tip = "Skip the tour at any time; Nexus will not ask again."
+
+[[onboarding.step]]
+id = "provider"
+kind = "provider"
+title = "Connect a provider"
+lines = [
+  "A provider is where the models come from: a ChatGPT, Copilot or Claude subscription, or an API key. Connect at least one to start.",
+  "You can connect more, or change and disconnect them later in Settings > Providers.",
+]
+tip = "Sign-in happens in your browser or with an API key. Nexus Core stores the credentials."
+
+[[onboarding.step]]
+id = "agents"
+kind = "agents"
+title = "Choose models for your agents"
+lines = [
+  "Nexus works as a team. You talk to one agent, and it can hand jobs to others. Each agent can use its own model, so quick cheap models do the reading and your best model does the thinking.",
+  "Leave a row unset and the agent uses the model of the session that starts it. Settings > Agents has more: several models and fallbacks.",
+]
+tip = "Type part of a name in the picker to filter it."
+
+[[onboarding.agent]]
+name = "default"
+kind = "root"
+role = "Starts every new session"
+hint = "build does the work itself. Give orchestrate a strong model: it owns planning and decisions and delegates to scout, quick and build."
+options = ["build", "orchestrate"]
+
+[[onboarding.agent]]
+name = "scout"
+kind = "model"
+role = "Reads code and gathers facts; never edits"
+hint = "A small, fast model: luna, haiku or hydrogen class. It reads a lot, so cheap and quick wins."
+
+[[onboarding.agent]]
+name = "quick"
+kind = "model"
+role = "Small, self-contained errands"
+hint = "Also a small, fast model, like scout: luna, haiku or hydrogen class."
+
+[[onboarding.agent]]
+name = "build"
+kind = "model"
+role = "Writes and edits the code"
+hint = "Your best coding model."
+
+[[onboarding.step]]
+id = "search"
+kind = "search"
+title = "Web search"
+lines = [
+  "Nexus can search the web for you through SearXNG, a small search server that runs in a container on the machine running Nexus Core. Nothing runs on this device.",
+  "It needs a container runtime on that machine: Apple container (macOS 26 or later on Apple silicon; brew install container) or Docker. If neither is installed, install one now, then press Retry.",
+  "Nexus starts it in the background. The first start downloads its container image, which can take a few minutes, so the tour does not wait for it.",
+  "If it does not start, retry here or later in Settings > Tools. You can continue without it.",
+]
+tip = "Core uses Apple container when it is installed, else Docker. Nexus does not install either; it only starts the search server."
+
+[[onboarding.step]]
+id = "timeline"
+kind = "info"
+title = "One timeline"
+lines = [
+  "A session is a single timeline. Everything the model receives is shown in it, in order: your messages, its replies, every tool it runs and every notice.",
+  "Nothing is hidden, and nothing is shown that the model does not have. Long output is clipped and says so; old history is folded and announced.",
+  "Tool calls gather into activity rows. Open one for details. The level of detail is in Settings, or press {key:timeline.detail_cycle}.",
+]
+tip = "If you wonder what the model knows, the timeline is the answer."
+
+[[onboarding.step]]
+id = "team"
+kind = "info"
+title = "Agents and subagents"
+lines = [
+  "For small jobs one agent does everything. For big ones it hands work to specialists: scout reads and reports, build edits and quick runs small errands, while orchestrate makes the plan and the decisions.",
+  "Each subagent appears as a card in your timeline. Open it to watch it work, then press Esc to return to the parent.",
+  "Need a side answer without disturbing the session? /btw asks a quick read-only question.",
+]
+tip = "The models you chose a moment ago decide who does what."
+
+[[onboarding.step]]
+id = "control"
+kind = "info"
+title = "You stay in control"
+lines = [
+  "With Default permission set to ask (Settings > Tools), shell and web tools wait for you. Allow once ({key:waiting.allow_once}), allow for the session ({key:waiting.allow_session}) or deny ({key:waiting.deny}).",
+  "An agent can also ask you a question. Its card sits above the composer.",
+  "While an agent works: {key:composer.steer} steers it with a new message, {key:composer.queue} queues one for the next turn, {key:composer.interrupt_send} interrupts and sends, and {key:session.interrupt} interrupts.",
+]
+tip = "Nothing the agent does is out of your sight or your reach."
+
+[[onboarding.step]]
+id = "moving"
+kind = "info"
+title = "Find your way"
+lines = [
+  "{key:palette.open} opens the command palette: every action lives there. In the composer, / runs a command and @ mentions a file.",
+  "{key:session.new} starts a new session and {key:session.switch} jumps between them. A project is a folder; its sessions, files and Git changes live together.",
+  "{key:app.settings} opens Settings and {key:app.help_keys} lists every shortcut.",
+]
+tip = "The sidebar lists your sessions, files and Git changes."
+
+[[onboarding.step]]
+id = "done"
+kind = "done"
+title = "You're ready"
+lines = [
+  "That is the tour. Describe what you want in the composer and press Enter to start your first session.",
+  "Settings holds everything you chose here, and /onboarding plays the tour again.",
+]
+
+# --- Strings ------------------------------------------------------------------
+# Shared UI text. `key = "text"`; `{name}` placeholders are filled by the client
+# (`ui_text` in the TUI, `uiText` in NSH). Keys are dotted and lower case. Plurals
+# are separate keys (`.one`, `.many`). Only migrated strings live here.
+
+[strings]
+"git.empty" = "No changes"
+"git.summary.one" = "{files} file changed · +{added} −{removed}"
+"git.summary.many" = "{files} files changed · +{added} −{removed}"
+"git.groups" = "{staged} staged · {unstaged} unstaged · {untracked} untracked"
+"git.folder" = "{name}  {count}"
+"layout.too_small" = "Not enough room to split here (a pane needs at least {cols} × {rows})."
+"layout.no_neighbour" = "No group {direction} of this one."
+"layout.hidden_groups.one" = "1 group hidden"
+"layout.hidden_groups.many" = "{count} groups hidden"
+"layout.hidden_groups.hint" = "Widen the window to see every group."
+"layout.menu.split_right" = "Split right"
+"layout.menu.split_down" = "Split down"
+"layout.menu.join_right" = "Join right"
+"layout.menu.join_down" = "Join down"
+"layout.menu.close_tab" = "Close tab"
+"layout.menu.close_group" = "Close group"
+"layout.menu.open_to_side" = "Open to the side"
+"layout.menu.tooltip" = "Group actions"
+"layout.unsaved.title" = "Save changes to {name}?"
+"layout.unsaved.body" = "Your changes will be lost if you discard them."
+"layout.unsaved.group" = "{count} files in this group have unsaved changes."
+"layout.unsaved.save" = "Save"
+"layout.unsaved.discard" = "Discard"
+"layout.unsaved.cancel" = "Cancel"
+"layout.terminal.split" = "New terminal"
+"layout.drop.cancelled" = "Drag cancelled."
+"web_search.running" = "Web search is running."
+"web_search.starting" = "Web search is starting. The first start downloads its container image."
+"web_search.failed" = "Web search did not start: {error}"
+"web_search.state.running" = "running"
+"web_search.state.starting" = "starting…"
+"web_search.state.stopped" = "stopped"
+"web_search.state.absent" = "not set up"
+"web_search.state.unavailable" = "unavailable"
+"web_search.loading" = "loading status…"
+"web_search.no_status" = "status unavailable"
+"web_search.runtime" = "runtime {runtime}"
+"effort.agent_default" = "Agent default: {effort}"
+"effort.model_default" = "Model default"
+"effort.row" = "effort {value}"
+"effort.no_levels" = "{model} lists no effort levels"
+"effort.choose_model" = "Choose a model first."
+"effort.settings_hint" = "←/→ sets this model's effort; open it for every level. Changes apply to new subagents; running ones keep what they started with."
+"agents.delegates_unset" = "{agent} hands work to subagents with no model set ({agents}), so they run on {agent}'s own model. Choose cheaper models for them below."
+"agents.delegates_unset_hint" = "no model: {agents} would use its model"
+
+# Recorder (plan 54, desktop/web only; mobile has no recorder surface).
+"recorder.title" = "Recorder"
+"recorder.header.idle" = "Record"
+"recorder.header.starting" = "● Starting…"
+"recorder.header.starting_compact" = "●"
+"recorder.header.recording" = "● REC {t}"
+"recorder.header.recording_compact" = "● {t}"
+"recorder.header.elsewhere" = "REC elsewhere"
+"recorder.header.elsewhere_compact" = "REC"
+"recorder.header.saving" = "Saving audio…"
+"recorder.header.saving_compact" = "Saving…"
+"recorder.header.finishing" = "Finishing transcript"
+"recorder.header.finishing_compact" = "Transcript…"
+"recorder.header.interrupted" = "! Recording interrupted"
+"recorder.header.interrupted_compact" = "! REC"
+"recorder.a11y.idle" = "Recorder"
+"recorder.a11y.starting" = "Recorder, starting"
+"recorder.a11y.recording" = "Recorder, recording, {t}"
+"recorder.a11y.elsewhere" = "Recorder, recording on another client"
+"recorder.a11y.saving" = "Recorder, saving audio"
+"recorder.a11y.finishing" = "Recorder, finishing transcript"
+"recorder.a11y.interrupted" = "Recorder, recording interrupted"
+"recorder.source.device" = "Microphone: {device}"
+"recorder.source.default_device" = "Microphone: default input"
+"recorder.source.destination" = "Saving to {host}"
+"recorder.capture.idle" = "Not recording"
+"recorder.capture.starting" = "Starting…"
+"recorder.capture.recording" = "Recording · {t}"
+"recorder.capture.elsewhere" = "Recording on another client · {t}. This client's microphone is off."
+"recorder.capture.stopping" = "Stopping · {t}"
+"recorder.capture.stopped" = "Stopped · {t}"
+"recorder.capture.interrupted" = "Interrupted at {t}: {reason}"
+"recorder.capture.interrupted_no_reason" = "Interrupted at {t}"
+"recorder.capture.failed" = "Failed: {reason}"
+"recorder.reason.stream_detached" = "The connection to Core was lost"
+"recorder.reason.lease_expired" = "The recorder lost its connection to Core"
+"recorder.reason.microphone" = "The microphone stopped."
+"recorder.reason.deleted" = "The recording was deleted."
+"recorder.audio.saved_through" = "Saved to Core through {t} · {s}s pending"
+"recorder.audio.saved_detail" = "Saved to Core through {t}"
+"recorder.audio.all_saved" = "Audio saved"
+"recorder.audio.saved_finishing" = "Audio saved · Finishing transcript"
+"recorder.audio.memory_only" = "Unsaved audio is kept in memory only (≤30 s)"
+"recorder.storage.persistent_required" = "Persistent storage is required for recording"
+"recorder.audio.gaps" = "{n} gaps · {s}s missing"
+"recorder.audio.gaps_unknown" = "{n} gaps · missing time unknown"
+"recorder.audio.unsaved" = "{s}s not saved to Core"
+"recorder.transcript.preparing" = "Preparing transcription…"
+"recorder.transcript.live" = "Live"
+"recorder.transcript.catching_up" = "Catching up · {s}s behind"
+"recorder.transcript.complete" = "Complete"
+"recorder.transcript.unavailable" = "Recording audio · Transcription unavailable"
+"recorder.transcript.failed" = "{n} parts could not be transcribed"
+"recorder.transcript.empty_idle" = "The transcript appears here as you speak."
+"recorder.transcript.listening" = "Listening…"
+"recorder.transcript.pending_row" = "Waiting to transcribe"
+"recorder.transcript.error_row" = "Could not transcribe this part"
+"recorder.transcript.earlier" = "Earlier text is in Copy transcript."
+"recorder.jump_live" = "Jump to live"
+"recorder.action.start" = "Start recording"
+"recorder.action.minimize" = "Minimize"
+"recorder.action.stop" = "Stop"
+"recorder.action.copy_transcript" = "Copy transcript"
+"recorder.action.retry" = "Retry transcription"
+"recorder.action.recover" = "Recover unsaved audio"
+"recorder.action.recent" = "Recent recordings"
+"recorder.action.delete" = "Delete…"
+"recorder.recent.title" = "Recent recordings"
+"recorder.recent.empty" = "No recordings yet."
+"recorder.recent.row" = "{date} · {t} · {status}"
+"recorder.recent.limit" = "Showing the 50 most recent."
+"recorder.recent.gaps" = "{n} gaps"
+"recorder.status.complete" = "Complete"
+"recorder.status.recording" = "Recording"
+"recorder.status.interrupted" = "Interrupted"
+"recorder.status.transcript_incomplete" = "Transcript incomplete"
+"recorder.delete.title" = "Delete this recording?"
+"recorder.delete.body" = "Deletes its audio and transcript from Core. Copies you saved are not affected."
+"recorder.delete.confirm" = "Delete"
+"recorder.delete.cancel" = "Cancel"
+"recorder.delete.busy" = "Wait for the save to finish, then delete."
+"recorder.quit.title" = "Stop recording and quit?"
+"recorder.quit.body" = "Quitting closes this client's microphone. Audio saved so far stays in Core."
+"recorder.quit.confirm" = "Stop and exit"
+"recorder.quit.cancel" = "Keep recording"
+"recorder.busy.other_client" = "Another client is recording. Only one recording can run at a time."
+"recorder.busy.mic" = "The microphone is in use by {owner}."
+"recorder.toast.copied" = "Transcript copied"
+"recorder.toast.copied_partial" = "Transcript copied · incomplete"
+"recorder.low_disk" = "About {t} of space left on Core."
+"recorder.hint.capturing" = "tab move · enter choose · esc minimise"
+"recorder.hint.idle" = "tab move · enter choose · esc close"
+"recorder.hint.recent" = "enter open · delete… · esc back"
+"recorder.announce.started" = "Recording started"
+"recorder.announce.stopped" = "Recording stopped. Audio saved."
+"recorder.announce.interrupted" = "Recording interrupted"
+
+# --- Commands -----------------------------------------------------------------
+# `leader` is the Ctrl+X leader sequence old Nexus bound in the TUI. NSH's keymap
+# takes one keystroke per binding, so commands.ts arms these for three seconds
+# after Ctrl+X; `keys.nsh` keeps each command's direct shortcut too. Values use
+# the key syntax above ("shift+n", "shift+/").
+
+[[command]]
+id = "palette.open"
+title = "Command palette"
+category = "app"
+keys = { tui = "ctrl+p", nsh = "cmd+p" }
+key_context = "global"
+when = ["always"]
+placement = ["header", "menu"]
+
+[[command]]
+id = "app.help_keys"
+title = "Show keyboard shortcuts"
+category = "app"
+slash = "help"
+keys = { tui = "f1", nsh = "cmd+/" }
+leader = ["shift+/"]
+key_context = "global"
+when = ["always"]
+placement = ["palette", "menu"]
+
+[[command]]
+id = "app.usage"
+title = "Show provider usage"
+category = "app"
+slash = "usage"
+keys = { tui = "ctrl+u", nsh = "cmd+shift+u" }
+key_context = "global"
+when = ["always"]
+placement = ["palette", "menu"]
+note = "Usage for every connected provider, with plan windows where reported (codex, copilot, opencode, grok, claude): GET /api/usage. Nothing here is a credential. In the TUI ctrl+u here wins over the composer's kill-to-line-start."
+
+[[command]]
+id = "app.quit"
+title = "Quit"
+category = "app"
+keys = { tui = "ctrl+q", nsh = "cmd+q" }
+key_context = "global"
+when = ["always"]
+placement = ["palette", "menu"]
+note = "Quit closes the client only; the daemon keeps running. If this client is recording, confirm first (recorder.quit.*): Stop and exit or Keep recording."
+
+[[command]]
+id = "app.sign_in"
+title = "Sign in to a provider"
+category = "auth"
+slash = "login"
+when = ["always"]
+placement = ["palette", "settings", "banner"]
+note = "Each provider's rows offer its sign-in methods: a browser sign-in, a device code, the provider's CLI or a local server; OpenCode uses an API key."
+
+[[command]]
+id = "app.sign_out"
+title = "Sign out of a provider"
+category = "auth"
+when = ["always"]
+placement = ["palette", "settings"]
+
+[[command]]
+id = "app.open_inspector"
+title = "Open inspector"
+category = "inspect"
+when = ["always"]
+placement = ["palette", "sidebar", "menu"]
+note = "Opens the native session inspector: timing, conversation, steps, requests and raw diagnostics."
+
+[[command]]
+id = "app.theme"
+title = "Change theme"
+category = "appearance"
+slash = "theme"
+when = ["always"]
+placement = ["palette", "settings"]
+
+[[command]]
+id = "app.settings"
+title = "Open settings"
+category = "navigation"
+slash = "settings"
+keys = { tui = "ctrl+,", nsh = "cmd+," }
+leader = ["s"]
+key_context = "global"
+when = ["always"]
+placement = ["palette", "sidebar", "menu"]
+
+[[command]]
+id = "app.reconnect"
+title = "Reconnect to Core"
+category = "connection"
+leader = ["r"]
+when = ["connection.lost"]
+unavailable_reason = "Core is connected."
+placement = ["palette", "banner"]
+
+[[command]]
+id = "app.start_daemon"
+title = "Start Nexus Core"
+category = "connection"
+when = ["connection.no_daemon"]
+unavailable_reason = "A Core daemon is already running."
+placement = ["palette", "banner"]
+
+[[command]]
+id = "app.onboarding"
+title = "Open onboarding"
+category = "app"
+slash = "onboarding"
+when = ["always"]
+placement = ["palette", "settings"]
+note = "The first-run tour: connect a provider, choose models for agents, learn the basics. Opens by itself once per Nexus home (ui.onboarded); this replays it. Desktop and web only: the phone connects to a Core that is already set up."
+
+[[command]]
+id = "onboarding.back"
+title = "Back one onboarding step"
+category = "navigation"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["view.onboarding"]
+unavailable_reason = "Onboarding is not open."
+placement = ["palette"]
+note = "Does nothing on the first step."
+
+[[command]]
+id = "notifications.open"
+title = "Notifications"
+category = "notifications"
+slash = "notifications"
+keys = { nsh = "cmd+shift+n" }
+leader = ["shift+n"]
+key_context = "global"
+when = ["always"]
+placement = ["palette", "header"]
+
+[[command]]
+id = "notifications.mark_all_read"
+title = "Mark all notifications read"
+category = "notifications"
+when = ["has_notifications"]
+unavailable_reason = "There are no notifications."
+placement = ["palette", "drawer"]
+
+[[command]]
+id = "alert.dismiss"
+title = "Dismiss alert"
+category = "notifications"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["alert.open"]
+unavailable_reason = "No alert is open."
+placement = ["toast", "banner"]
+
+[[command]]
+id = "alert.confirm"
+title = "Confirm"
+category = "notifications"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "dialog"
+when = ["dialog.open"]
+unavailable_reason = "No confirmation is open."
+placement = ["dialog"]
+
+[[command]]
+id = "alert.cancel"
+title = "Cancel"
+category = "notifications"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["dialog.open"]
+unavailable_reason = "No dialog is open."
+placement = ["dialog"]
+
+[[command]]
+id = "terminal.open"
+title = "Terminal"
+category = "navigation"
+keys = { tui = "ctrl+`", nsh = "ctrl+`" }
+# The physical tilde key is Shift+`; terminals and browsers report it either
+# as shift+` or as the typed `~`, so both spellings of the same key toggle.
+key_aliases = { tui = ["ctrl+shift+`"], nsh = ["ctrl+shift+`"] }
+key_context = "global"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "menu"]
+note = "Plan 45 (docs/terminals.md): no dock. Focuses the most recent terminal tab, or opens a new terminal tab in a split below the focused group when none exists. Works while a terminal screen has focus; the key is never sent to the shell. Closing a terminal tab terminates it (with the running-terminal prompt). The clients are being migrated; until then the old dock toggle applies."
+
+[[command]]
+id = "terminal.new"
+title = "New terminal"
+category = "navigation"
+when = ["terminal.open"]
+unavailable_reason = "Open Terminal first."
+placement = ["panel"]
+note = "New terminal tab in the focused group (a split below when the focused group has no terminal). Plan 45: the panel placement means the terminal tab toolbar."
+
+[[command]]
+id = "terminal.rename"
+title = "Rename"
+category = "navigation"
+when = ["terminal.selected"]
+unavailable_reason = "Select a terminal first."
+placement = ["panel"]
+
+[[command]]
+id = "terminal.close"
+title = "Close"
+category = "navigation"
+when = ["terminal.selected"]
+unavailable_reason = "Select a terminal first."
+placement = ["panel"]
+note = "Closes the focused terminal tab: the same as layout.tab_close on a terminal tab. It terminates the terminal, asking first only while a command runs in it (plan 45)."
+
+[[command]]
+id = "terminal.acquire"
+title = "Take control"
+category = "navigation"
+when = ["terminal.selected", "!terminal.controlled"]
+unavailable_reason = "Select a terminal without control first."
+placement = ["panel"]
+
+[[command]]
+id = "terminal.release"
+title = "Release control"
+category = "navigation"
+when = ["terminal.controlled"]
+unavailable_reason = "This attachment does not have control."
+placement = ["panel"]
+
+[[command]]
+id = "terminal.copy"
+title = "Copy"
+category = "copy"
+when = ["terminal.selected"]
+unavailable_reason = "Select terminal text first."
+placement = ["panel"]
+
+[[command]]
+id = "terminal.attach"
+title = "Attach selected output"
+category = "copy"
+when = ["terminal.selected"]
+unavailable_reason = "Select terminal text first."
+placement = ["panel"]
+
+[[command]]
+id = "terminal.focus_list"
+title = "Leave terminal"
+category = "navigation"
+keys = { tui = "ctrl+]", nsh = "ctrl+]" }
+key_context = "terminal"
+when = ["terminal.focused"]
+unavailable_reason = "The terminal screen does not have focus."
+placement = ["panel"]
+note = "Ctrl+] hands the keys from the terminal screen back to the group strip (plan 45: there is no resource list or dock)."
+
+# --- Tabs and splits (plan 45, docs/layout.md) ----------------------------------
+# Leader keys follow Ctrl+X. Taken before: shift+/, s, r, shift+n, l, n, o b, m, t, g,
+# v. Chosen free: backslash split right, `-` split down, `w` close tab, `.` group
+# menu, plain arrows focus a group, shift+arrows join, alt+arrows move the tab. No
+# direct keys beyond the existing alt+x / alt+[ / alt+] session-tab keys, which now
+# act on the focused group's tabs of any kind. A command that cannot apply is
+# disabled with its unavailable_reason.
+
+[[command]]
+id = "layout.split_right"
+title = "Split right"
+category = "navigation"
+leader = ["\\"]
+when = ["layout.tab_active"]
+unavailable_reason = "Open a tab first."
+placement = ["palette", "menu", "panel"]
+note = "File, diff and session tabs are shown again in a new group to the right (shared buffer); a terminal tab creates a new terminal in the new group. Refused with the layout.too_small toast under the minimum."
+
+[[command]]
+id = "layout.split_down"
+title = "Split down"
+category = "navigation"
+leader = ["-"]
+when = ["layout.tab_active"]
+unavailable_reason = "Open a tab first."
+placement = ["palette", "menu", "panel"]
+note = "As split right, below the focused group."
+
+[[command]]
+id = "layout.join_right"
+title = "Join right"
+category = "navigation"
+leader = ["shift+right"]
+when = ["layout.can_join_right"]
+unavailable_reason = "There is no group to the right to join."
+placement = ["palette", "panel"]
+note = "Moves the focused group's tabs into the neighbour to the right (appended, the active tab stays active) and closes the split. Not shown in the group menu when not possible."
+
+[[command]]
+id = "layout.join_down"
+title = "Join down"
+category = "navigation"
+leader = ["shift+down"]
+when = ["layout.can_join_down"]
+unavailable_reason = "There is no group below to join."
+placement = ["palette", "panel"]
+note = "As join right, into the neighbour below."
+
+[[command]]
+id = "layout.focus_left"
+title = "Focus group left"
+category = "navigation"
+leader = ["left"]
+when = ["layout.has_left"]
+unavailable_reason = "There is no group to the left."
+placement = ["palette"]
+note = "Focus moves by geometry to the nearest group in that direction."
+
+[[command]]
+id = "layout.focus_right"
+title = "Focus group right"
+category = "navigation"
+leader = ["right"]
+when = ["layout.has_right"]
+unavailable_reason = "There is no group to the right."
+placement = ["palette"]
+
+[[command]]
+id = "layout.focus_up"
+title = "Focus group up"
+category = "navigation"
+leader = ["up"]
+when = ["layout.has_up"]
+unavailable_reason = "There is no group above."
+placement = ["palette"]
+
+[[command]]
+id = "layout.focus_down"
+title = "Focus group down"
+category = "navigation"
+leader = ["down"]
+when = ["layout.has_down"]
+unavailable_reason = "There is no group below."
+placement = ["palette"]
+
+[[command]]
+id = "layout.move_left"
+title = "Move tab to group left"
+category = "navigation"
+leader = ["alt+left"]
+when = ["layout.tab_active", "layout.has_left"]
+unavailable_reason = "There is no group to the left."
+placement = ["palette"]
+note = "Moves the active tab; the target group becomes focused and the source group is removed when it empties."
+
+[[command]]
+id = "layout.move_right"
+title = "Move tab to group right"
+category = "navigation"
+leader = ["alt+right"]
+when = ["layout.tab_active", "layout.has_right"]
+unavailable_reason = "There is no group to the right."
+placement = ["palette"]
+
+[[command]]
+id = "layout.move_up"
+title = "Move tab to group up"
+category = "navigation"
+leader = ["alt+up"]
+when = ["layout.tab_active", "layout.has_up"]
+unavailable_reason = "There is no group above."
+placement = ["palette"]
+
+[[command]]
+id = "layout.move_down"
+title = "Move tab to group down"
+category = "navigation"
+leader = ["alt+down"]
+when = ["layout.tab_active", "layout.has_down"]
+unavailable_reason = "There is no group below."
+placement = ["palette"]
+
+[[command]]
+id = "layout.tab_close"
+title = "Close tab"
+category = "navigation"
+leader = ["w"]
+keys = { tui = "ctrl+w" }
+key_context = "global"
+when = ["layout.tab_active"]
+unavailable_reason = "Open a tab first."
+placement = ["palette", "menu", "panel"]
+note = "Closes the focused group's active tab of any kind. A file with unsaved changes asks layout.unsaved.title (Save, Discard, Cancel); a terminal with a command running asks before it is terminated; a session tab only closes the tab. Closing the last tab of a group removes the group. session.tab_close (alt+x, /close) and session.tab_next / session.tab_prev (alt+], alt+[) keep their ids and act on the focused group's tabs."
+
+[[command]]
+id = "layout.group_close"
+title = "Close group"
+category = "navigation"
+leader = ["shift+w"]
+when = ["layout.split_multiple"]
+unavailable_reason = "The centre has only one group."
+placement = ["palette", "menu"]
+note = "Closes every tab of the focused group and gives its space to the sibling. A group holding unsaved files asks once for all of them (Save, Discard, Cancel); a terminal with a command running asks before it is terminated. Absent from the group menu when there is only one group."
+
+[[command]]
+id = "layout.open_to_side"
+title = "Open to the side"
+category = "navigation"
+when = ["layout.tab_active"]
+unavailable_reason = "Select a file, diff or session first."
+placement = ["palette", "row_menu"]
+note = "Opens the selected resource in the group to the right, creating it if needed. Pointer form: Ctrl+click (TUI) or Cmd/Ctrl+click (NSH) on a file, diff or session row. No default key."
+
+[[command]]
+id = "layout.group_menu"
+title = "Group menu"
+category = "navigation"
+leader = ["."]
+when = ["layout.tab_active"]
+unavailable_reason = "Open a tab first."
+placement = ["palette", "panel"]
+note = "The menu behind the strip's right-end glyph (navigation.layout.group_menu_glyph): Split right, Split down, Join right and Join down (the last two only when possible), Close tab. Also opened by clicking the glyph."
+
+[[command]]
+id = "sidebar.left.toggle"
+title = "Toggle left sidebar"
+category = "navigation"
+keys = { tui = "ctrl+b", nsh = "cmd+b" }
+key_context = "global"
+when = ["always"]
+placement = ["palette", "header", "menu"]
+note = "Leading edge of the workspace header; stays visible when the sidebar is closed."
+
+[[command]]
+id = "sidebar.right.toggle"
+title = "Toggle right sidebar"
+category = "navigation"
+keys = { tui = "alt+b", nsh = "cmd+alt+b" }
+leader = ["l"]
+key_context = "global"
+when = ["always"]
+placement = ["palette", "header", "menu"]
+note = "Trailing edge of the workspace header; stays visible when the sidebar is closed."
+
+[[command]]
+id = "sidebar.tab.sessions"
+title = "Sidebar: Sessions"
+category = "navigation"
+keys = { tui = "alt+1", nsh = "cmd+1" }
+key_context = "global"
+when = ["always"]
+placement = ["palette", "sidebar"]
+
+[[command]]
+id = "sidebar.tab.files"
+title = "Sidebar: Files"
+category = "navigation"
+keys = { tui = "alt+2", nsh = "cmd+2" }
+key_context = "global"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "sidebar"]
+
+[[command]]
+id = "sidebar.focus"
+title = "Focus sidebar"
+category = "navigation"
+keys = { tui = "alt+h", nsh = "cmd+0" }
+key_context = "global"
+when = ["always"]
+placement = ["palette"]
+
+[[command]]
+id = "composer.focus"
+title = "Focus composer"
+category = "navigation"
+keys = { tui = "alt+l", nsh = "cmd+l" }
+key_context = "global"
+when = ["always"]
+placement = ["palette"]
+
+[[command]]
+id = "timeline.focus"
+title = "Focus timeline"
+category = "navigation"
+keys = { tui = "alt+k", nsh = "cmd+j" }
+key_context = "global"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette"]
+
+[[command]]
+id = "nav.back"
+title = "Back to parent session"
+category = "navigation"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["session.child"]
+unavailable_reason = "Not viewing a child session."
+placement = ["header", "palette"]
+note = "Backspace also goes back when no text field has focus. Returns to the parent at the child card's position."
+
+[[command]]
+id = "nav.root"
+title = "Back to root session"
+category = "navigation"
+keys = { tui = "left", nsh = "left" }
+key_context = "timeline"
+when = ["session.child"]
+unavailable_reason = "Not viewing a child session."
+placement = ["header", "palette"]
+note = "The heading's back control and Left (outside text inputs, the composer, editors and overlays) jump straight to the root. Esc keeps its parent step."
+
+[[command]]
+id = "nav.drawer.close"
+title = "Close drawer"
+category = "navigation"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["layout.narrow", "drawer.open"]
+unavailable_reason = "No drawer is open."
+placement = ["drawer"]
+
+[[command]]
+id = "sidebar.step_back"
+title = "Step back out of the sidebar"
+category = "navigation"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["sidebar.projects_focus"]
+unavailable_reason = "The project rail does not have the keys."
+placement = ["sidebar"]
+note = "Keyboard flow from an empty composer: Left opens the session sidebar, Left again focuses the project rail (Up/Down move between projects, the focused tile shows its full name and four counts, Enter opens the project and shows its sessions). Esc or Right steps back out. With text in the composer Left moves the cursor as usual, so the flow carries no key of its own."
+
+[[command]]
+id = "overlay.close"
+title = "Close menu, palette or popup"
+category = "navigation"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["overlay.open"]
+unavailable_reason = "Nothing to close."
+placement = ["palette", "menu"]
+
+[[command]]
+id = "session.new"
+title = "New session"
+category = "session"
+slash = "new"
+keys = { tui = "ctrl+n", nsh = "cmd+n" }
+leader = ["n"]
+key_context = "global"
+when = ["has_project"]
+unavailable_reason = "Add or choose a project first."
+placement = ["palette", "sidebar", "menu"]
+
+[[command]]
+id = "session.open"
+title = "Open session"
+category = "session"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "sidebar.sessions"
+when = ["focus.session_row"]
+unavailable_reason = "Focus a session row first."
+placement = ["sidebar"]
+
+[[command]]
+id = "session.switch"
+title = "Switch session"
+category = "session"
+slash = "sessions"
+keys = { tui = "ctrl+k", nsh = "cmd+k" }
+leader = ["o", "b"]
+key_context = "global"
+when = ["has_project"]
+unavailable_reason = "Add or choose a project first."
+placement = ["palette"]
+
+[[command]]
+id = "project.switch"
+title = "Switch project"
+category = "project"
+slash = "project"
+keys = { tui = "alt+p", nsh = "cmd+shift+k" }
+key_context = "global"
+when = ["always"]
+placement = ["palette", "sidebar"]
+
+[[command]]
+id = "session.search"
+title = "Search sessions"
+category = "session"
+slash = "search"
+keys = { tui = "ctrl+f", nsh = "cmd+shift+f" }
+key_context = "sidebar.sessions"
+when = ["always"]
+placement = ["palette", "sidebar"]
+note = "Opens the sessions switcher with search focused (the Sessions list on mobile). /search <text> prefills the query. Matches titles and user messages only (Core index)."
+
+[[command]]
+id = "session.tab_close"
+title = "Close tab"
+category = "session"
+slash = "close"
+keys = { tui = "alt+x", nsh = "alt+x" }
+key_context = "global"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "header"]
+note = "Closes the session's tab; the session itself stays in the list."
+
+[[command]]
+id = "session.tab_next"
+title = "Next tab"
+category = "session"
+keys = { tui = "alt+]", nsh = "alt+]" }
+key_context = "global"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "header"]
+
+[[command]]
+id = "session.tab_prev"
+title = "Previous tab"
+category = "session"
+keys = { tui = "alt+[", nsh = "alt+[" }
+key_context = "global"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "header"]
+
+[[command]]
+id = "session.rename"
+title = "Rename session"
+category = "session"
+slash = "rename"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "row_menu", "header"]
+note = "Also by clicking the title in the header."
+
+[[command]]
+id = "session.archive"
+title = "Archive session"
+category = "session"
+slash = "archive"
+when = ["has_session", "!session.archived", "!session.busy"]
+unavailable_reason = "Archiving needs an idle or interrupted session that is not already archived (a busy descendant also blocks it)."
+placement = ["palette", "row_menu"]
+note = "Archiving closes this session's tab and any archived descendant tabs in every connected client."
+
+[[command]]
+id = "session.unarchive"
+title = "Unarchive session"
+category = "session"
+when = ["has_session", "session.archived"]
+unavailable_reason = "This session is not archived."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "session.delete"
+title = "Delete session"
+category = "session"
+when = ["has_session", "!session.busy"]
+unavailable_reason = "Interrupt the session before deleting it."
+placement = ["palette", "row_menu"]
+note = "Confirm; names the number of child sessions removed. No undo."
+
+[[command]]
+id = "session.export"
+title = "Export session"
+category = "session"
+slash = "export"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "row_menu"]
+note = "Dialog: Markdown transcript or JSON (messages and events)."
+
+[[command]]
+id = "session.handoff"
+title = "Hand off to a new session"
+category = "session"
+slash = "compact"
+slash_aliases = ["handoff"]
+when = ["has_session", "session.idle"]
+unavailable_reason = "Hand-off needs an idle session."
+placement = ["palette", "header"]
+note = "POST /api/session/{id}/handoff: Core writes a summary, starts a new root session of the same agent that begins with it and the client opens it. Core also does this by itself after a turn that fills [context] handoff_percent (event session.handoff, reason auto). The continued session shows the summary as a 3-line box; Enter or a click opens all of it."
+
+[[command]]
+id = "session.open_origin"
+title = "Open the session this one continued from"
+category = "session"
+slash = "origin"
+when = ["session.continued"]
+unavailable_reason = "This session was not started by a handoff."
+placement = ["palette", "composer"]
+note = "Session JSON `continued_from` (cleared when the original is deleted); the handoff card names it."
+
+[[command]]
+id = "session.change_directory"
+title = "Change session directory"
+category = "session"
+slash = "cd"
+when = ["has_session", "session.idle"]
+unavailable_reason = "Directory changes apply after active tools finish; wait for the turn."
+placement = ["palette"]
+
+[[command]]
+id = "session.worktrees"
+title = "Worktrees"
+category = "session"
+slash = "worktree"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette"]
+
+[[command]]
+id = "session.worktree_info"
+title = "Worktree"
+category = "session"
+when = ["has_session", "session.linked_worktree"]
+unavailable_reason = "This session is not in a linked worktree."
+placement = ["composer"]
+note = "Worktree session: show the full copyable worktree path, branch and main-checkout path in a small modal."
+
+[[command]]
+id = "session.resources"
+title = "Kernels and shells"
+category = "session"
+slash = "resources"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette"]
+
+[[command]]
+id = "session.worktree.integrate"
+title = "Integrate or merge a worktree"
+category = "session"
+when = ["session.in_worktree"]
+unavailable_reason = "Integrate/merge is deferred; leaving a worktree is TBD."
+placement = ["palette"]
+status = "deferred"
+
+[[command]]
+id = "session.interrupt"
+title = "Interrupt"
+category = "session"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["session.busy"]
+unavailable_reason = "Nothing is running."
+placement = ["palette", "composer"]
+note = "Esc interrupts the turn; its pending steers and queued messages come back to the composer, joined by a newline."
+
+[[command]]
+id = "session.continue"
+title = "Continue"
+category = "session"
+slash = "continue"
+when = ["has_session", "!session.busy"]
+unavailable_reason = "Continue needs an idle session."
+placement = ["palette", "composer", "timeline"]
+
+[[command]]
+id = "session.speak"
+title = "Speak the latest answer"
+category = "session"
+slash = "speak"
+when = ["has_session", "session.idle"]
+unavailable_reason = "Speaking needs an idle session with a completed answer."
+placement = ["palette", "composer"]
+note = "Core synthesizes the final answer with the cached TTS model and streams a WAV; the client plays it."
+
+[[command]]
+id = "session.speak_stop"
+title = "Stop speaking"
+category = "session"
+when = ["has_session"]
+unavailable_reason = "Nothing is being spoken."
+placement = ["palette"]
+
+[[command]]
+id = "session.send"
+title = "Send message"
+category = "composer"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "composer"
+when = ["composer.has_text", "session.idle"]
+unavailable_reason = "Type a message first."
+placement = ["composer"]
+
+[[command]]
+id = "composer.steer"
+title = "Send as steering message"
+category = "composer"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "composer_busy"
+when = ["composer.has_text", "session.busy"]
+unavailable_reason = "Steering needs a running turn."
+placement = ["palette", "composer"]
+note = "Enter steers at the next model step."
+
+[[command]]
+id = "composer.interrupt_send"
+title = "Interrupt and send"
+category = "composer"
+keys = { tui = "alt+enter", nsh = "alt+enter" }
+key_context = "composer_busy"
+when = ["composer.has_text", "session.busy"]
+unavailable_reason = "Interrupt and send needs a running turn."
+placement = ["palette", "composer"]
+note = "Alt+Enter (Option+Enter on macOS) cancels the running turn as Esc does and runs this message first; queued messages and pending steers stay and run after it. Idle, Enter sends. Mobile has no Alt key and gets no long-press (out of scope, needs approval)."
+
+[[command]]
+id = "composer.queue"
+title = "Queue message for next turn"
+category = "composer"
+keys = { tui = "tab", nsh = "tab" }
+key_context = "composer_busy"
+when = ["composer.has_text", "session.busy"]
+unavailable_reason = "Queueing needs a running turn."
+placement = ["palette", "composer"]
+note = "Tab queues the next turn while busy."
+
+[[command]]
+id = "composer.newline"
+title = "Insert newline"
+category = "composer"
+keys = { tui = "shift+enter", nsh = "shift+enter" }
+key_context = "composer"
+when = ["always"]
+placement = ["composer"]
+note = "TUI falls back to ctrl+j where the terminal cannot report shift+enter."
+
+[[command]]
+id = "composer.history_search"
+title = "Search prompt history"
+category = "composer"
+keys = { tui = "ctrl+r", nsh = "ctrl+r" }
+key_context = "global"
+when = ["always"]
+placement = ["palette"]
+note = "Opens a filterable list of this project's earlier prompts, newest first (Core's per-project prompt history, so it survives a restart and is shared by both clients). Enter puts the chosen prompt in the composer, replacing the draft; Up/Down recall in the composer is unchanged. Reconnect to Core stays on its leader key and banner button."
+
+[[command]]
+id = "composer.paste"
+title = "Paste (image or text)"
+category = "composer"
+keys = { tui = "ctrl+v", nsh = "ctrl+v" }
+key_context = "composer"
+when = ["always"]
+placement = ["palette"]
+note = "Pastes the local clipboard into the composer: an image if there is one (it wins when the clipboard holds both), otherwise text, which follows the normal paste path (long text collapses into a paste preview). An empty clipboard shows a toast. Over SSH the TUI cannot read the clipboard and says to use the terminal's paste shortcut. The platform paste key (Cmd+V on macOS, Ctrl+V elsewhere in NSH web) works as before."
+
+[[command]]
+id = "composer.undo"
+title = "Undo composer edit"
+category = "composer"
+keys = { tui = "ctrl+z" }
+key_context = "composer"
+when = ["always"]
+placement = ["palette"]
+
+[[command]]
+id = "composer.redo"
+title = "Redo composer edit"
+category = "composer"
+keys = { tui = "ctrl+y" }
+key_context = "composer"
+when = ["always"]
+placement = ["palette"]
+note = "Ctrl+Shift+Z also redoes in the TUI."
+
+[[command]]
+id = "queue.edit"
+title = "Edit queued message"
+category = "composer"
+when = ["has_queued"]
+unavailable_reason = "No queued messages."
+placement = ["composer"]
+status = "blocked_core"
+
+[[command]]
+id = "queue.remove"
+title = "Remove queued message"
+category = "composer"
+when = ["has_queued"]
+unavailable_reason = "No queued messages."
+placement = ["composer"]
+status = "blocked_core"
+
+[[command]]
+id = "session.btw"
+title = "Ask a side question"
+category = "session"
+slash = "btw"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "composer"]
+note = "`/btw question`: a hidden read-only fork of the settled context, even while busy. At most 10 tool calls, no fork, subagents or messaging. A live modal shows tools and the streamed answer; closing cancels it. Nothing enters the parent's context."
+
+[[command]]
+id = "session.jump_latest"
+title = "Jump to latest"
+category = "timeline"
+keys = { tui = "end", nsh = "cmd+down" }
+key_context = "timeline"
+when = ["has_session", "timeline.scrolled_up"]
+unavailable_reason = "Already following the latest item."
+placement = ["timeline", "palette"]
+
+[[command]]
+id = "session.open_inspector"
+title = "Open session in inspector"
+category = "inspect"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "row_menu", "header"]
+
+[[command]]
+id = "session.wire_toggle"
+title = "Toggle wire view"
+category = "inspect"
+slash = "wire"
+keys = { nsh = "cmd+shift+w" }
+key_context = "global"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette"]
+
+[[command]]
+id = "session.copy_id"
+title = "Copy session id"
+category = "copy"
+slash = "copy-session-id"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["palette", "row_menu", "sidebar"]
+
+[[command]]
+id = "session.child.open"
+title = "Open child session"
+category = "session"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "card"
+when = ["focus.child_card"]
+unavailable_reason = "Focus a child card first."
+placement = ["card"]
+
+[[command]]
+id = "model.change"
+title = "Change model"
+category = "model"
+slash = "model"
+keys = { tui = "ctrl+m", nsh = "cmd+shift+m" }
+leader = ["m"]
+key_context = "global"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "composer"]
+note = "Warns about cache invalidation first. Applies from the next model call."
+
+[[command]]
+id = "model.effort"
+title = "Change effort"
+category = "model"
+slash = "effort"
+leader = ["t"]
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "composer"]
+
+[[command]]
+id = "agent.change"
+keys = { tui = "ctrl+g" }
+leader = ["g"]
+key_context = "global"
+title = "Change agent"
+category = "agent"
+slash = "agent"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "composer"]
+note = "Warns: the system prompt changes."
+
+[[command]]
+id = "agent.cycle"
+title = "Cycle agent"
+category = "agent"
+keys = { tui = "shift+tab", nsh = "shift+tab" }
+key_context = "composer"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["composer"]
+note = "Shift+Tab chooses the next eligible agent, wrapping at the end: a draft's next session takes it; a running session switches from the next model call, with the picker's cache warning."
+
+[[command]]
+id = "tools.configure"
+title = "Tools"
+category = "tools"
+slash = "tools"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "sidebar"]
+
+[[command]]
+id = "skills.configure"
+title = "Skills"
+category = "tools"
+slash = "skills"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette"]
+note = "Switch this session's skills. Before the first message the context header does it; after, the header is fixed and /skills is the way (plan 48)."
+
+[[command]]
+id = "skills.learn"
+title = "Learn skills"
+category = "tools"
+slash = "learn"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "composer"]
+note = "/learn owner/repo, a GitHub URL, ./folder, or `npx skills add …`: copies the skills, no npx. Asks project or global."
+
+[[command]]
+id = "mcp.configure"
+title = "MCP servers"
+category = "tools"
+slash = "mcp"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette"]
+note = "Switch this session's MCP servers. Before the first message the context header does it; after, the header is fixed and /mcp is the way (plan 48)."
+
+[[command]]
+id = "turn.fold_toggle"
+title = "Fold or unfold turn"
+category = "timeline"
+keys = { tui = "space", nsh = "space" }
+key_context = "turn"
+when = ["has_turns", "focus.turn"]
+unavailable_reason = "Focus a turn first."
+placement = ["timeline", "palette"]
+
+[[command]]
+id = "turn.fold_all_but_last"
+title = "Fold all turns but the last"
+category = "timeline"
+keys = { tui = "alt+z", nsh = "cmd+alt+z" }
+key_context = "global"
+when = ["has_turns"]
+unavailable_reason = "No turns yet."
+placement = ["palette"]
+
+[[command]]
+id = "turn.unfold_all"
+title = "Unfold all turns"
+category = "timeline"
+when = ["has_turns"]
+unavailable_reason = "No turns yet."
+placement = ["palette"]
+
+[[command]]
+id = "turn.go_to"
+title = "Go to turn"
+category = "timeline"
+slash = "turn"
+keys = { nsh = "cmd+g" }
+key_context = "global"
+when = ["has_turns"]
+unavailable_reason = "No turns yet."
+placement = ["palette"]
+note = "Fetches the turn if it is not loaded."
+
+[[command]]
+id = "turn.prev"
+title = "Previous turn"
+category = "timeline"
+keys = { tui = "[", nsh = "cmd+[" }
+key_aliases = { tui = ["alt+up"], nsh = ["alt+up"] }
+key_context = "timeline"
+when = ["has_turns"]
+unavailable_reason = "No turns yet."
+placement = ["palette"]
+
+[[command]]
+id = "turn.next"
+title = "Next turn"
+category = "timeline"
+keys = { tui = "]", nsh = "cmd+]" }
+key_aliases = { tui = ["alt+down"], nsh = ["alt+down"] }
+key_context = "timeline"
+when = ["has_turns"]
+unavailable_reason = "No turns yet."
+placement = ["palette"]
+
+[[command]]
+id = "turn.load_older"
+title = "Load older turns"
+category = "timeline"
+when = ["timeline.has_older"]
+unavailable_reason = "All turns are loaded."
+placement = ["timeline", "palette"]
+
+[[command]]
+id = "tool.expand_toggle"
+title = "Expand or collapse tool"
+category = "tool"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "tool"
+when = ["focus.tool"]
+unavailable_reason = "Focus a tool line first."
+placement = ["tool_line"]
+
+[[command]]
+id = "tool.raw_toggle"
+title = "Show raw arguments and result"
+category = "tool"
+keys = { tui = "r", nsh = "r" }
+key_context = "tool"
+when = ["focus.tool"]
+unavailable_reason = "Focus a tool line first."
+placement = ["tool_line"]
+
+[[command]]
+id = "timeline.detail_cycle"
+title = "Cycle detail level"
+category = "timeline"
+slash = "detail"
+keys = { tui = "alt+d", nsh = "alt+d" }
+key_context = "global"
+when = ["always"]
+placement = ["palette", "timeline"]
+note = "Low: each activity group is one line (`1 command, 2 reads`). Medium: every tool on its own collapsed line with its key detail. High: every tool expanded, long output capped to its first and last lines (`o` shows all)."
+
+[[command]]
+id = "tool.show_all_output"
+title = "Show all output"
+category = "tool"
+keys = { tui = "o", nsh = "o" }
+key_context = "tool"
+when = ["focus.tool", "tool.output_clipped_in_ui"]
+unavailable_reason = "Output is not clipped in the UI."
+placement = ["tool_line"]
+
+[[command]]
+id = "tool.open_inspector"
+title = "Open in inspector"
+category = "inspect"
+keys = { tui = "i", nsh = "i" }
+key_context = "tool"
+when = ["focus.tool"]
+unavailable_reason = "Focus a tool line first."
+placement = ["tool_line"]
+
+[[command]]
+id = "waiting.go_to"
+title = "Go to waiting session"
+category = "waiting"
+when = ["has_waiting"]
+unavailable_reason = "Nothing is waiting for input."
+placement = ["palette", "banner", "drawer"]
+
+[[command]]
+id = "copy.user_message"
+title = "Copy user message"
+category = "copy"
+when = ["focus.user_message"]
+unavailable_reason = "Focus a user message first."
+placement = ["palette", "timeline"]
+note = "Uses OSC 52 in the TUI, system clipboard in NSH."
+
+[[command]]
+id = "copy.final_message"
+title = "Copy final message of turn"
+category = "copy"
+keys = { tui = "y" }
+key_context = "timeline"
+when = ["has_turns"]
+unavailable_reason = "No turns yet."
+placement = ["palette", "timeline"]
+
+[[command]]
+id = "copy.assistant_block"
+title = "Copy assistant text"
+category = "copy"
+when = ["focus.assistant_block"]
+unavailable_reason = "Focus an assistant block first."
+placement = ["palette", "timeline"]
+
+[[command]]
+id = "copy.code_block"
+title = "Copy code block"
+category = "copy"
+when = ["focus.code_block"]
+unavailable_reason = "Focus a code block first."
+placement = ["palette", "timeline"]
+
+[[command]]
+id = "copy.tool_input"
+title = "Copy tool input"
+category = "copy"
+when = ["focus.tool"]
+unavailable_reason = "Focus a tool line first."
+placement = ["palette", "timeline"]
+
+[[command]]
+id = "copy.tool_output"
+title = "Copy tool output"
+category = "copy"
+when = ["focus.tool"]
+unavailable_reason = "Focus a tool line first."
+placement = ["palette", "timeline"]
+
+[[command]]
+id = "copy.file_path"
+title = "Copy file path"
+category = "copy"
+when = ["focus.file"]
+unavailable_reason = "Focus a file first."
+placement = ["palette", "timeline"]
+
+[[command]]
+id = "file.open_editor"
+title = "Open in built-in editor"
+category = "files"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "sidebar.files"
+when = ["focus.file"]
+unavailable_reason = "Focus a file first."
+placement = ["sidebar", "palette"]
+
+[[command]]
+id = "file.open_external"
+title = "Open in external editor"
+category = "files"
+when = ["focus.file"]
+unavailable_reason = "Focus a file first."
+placement = ["sidebar"]
+
+[[command]]
+id = "files.open_system"
+title = "Open with system app"
+category = "files"
+when = ["focus.file"]
+unavailable_reason = "Select a file first."
+placement = ["palette", "row_menu"]
+note = "Hands the file to the operating system's default application, on the machine Core runs on. A file the built-in editor cannot show (binary, not UTF-8, over 1 MiB) opens this way on its own."
+
+[[command]]
+id = "file.insert_mention"
+title = "Insert as @path in composer"
+category = "files"
+when = ["focus.file"]
+unavailable_reason = "Focus a file first."
+placement = ["sidebar"]
+
+[[command]]
+id = "files.new_file"
+title = "New file"
+category = "files"
+when = ["has_project"]
+unavailable_reason = "Select a file or folder first."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "files.new_folder"
+title = "New folder"
+category = "files"
+when = ["has_project"]
+unavailable_reason = "Select a file or folder first."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "files.rename"
+title = "Rename file or folder"
+category = "files"
+when = ["focus.file_entry"]
+unavailable_reason = "Select a file or folder first."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "files.delete"
+title = "Delete file or folder"
+category = "files"
+when = ["focus.file_entry"]
+unavailable_reason = "Select a file or folder first."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "files.toggle_ignored"
+title = "Show or hide ignored files"
+category = "files"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["sidebar"]
+
+[[command]]
+id = "files.root_toggle"
+title = "Files: project checkout or session worktree"
+category = "files"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["sidebar", "palette"]
+
+[[command]]
+id = "sessions.scope_toggle"
+title = "Sessions: current project or all projects"
+category = "sessions"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["sidebar", "palette"]
+
+[[command]]
+id = "sessions.archived_filter"
+title = "Sessions: show archived"
+category = "sessions"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["sidebar", "palette"]
+
+[[command]]
+id = "automations.open"
+title = "Automations"
+category = "sessions"
+slash = "automations"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "composer"]
+note = "Scheduled, condition-gated agent runs of this project or all projects (docs/automations.md). Enter shows an automation's details and recent checks, Space pauses or resumes it, r checks it now, o opens its newest run, e opens its file in the editor, d deletes it (after asking), a switches between this project and all projects."
+
+[[command]]
+id = "sessions.automation_filter"
+title = "Sessions: show automation runs"
+category = "sessions"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette"]
+note = "Finished automation runs are hidden by default; running and waiting runs always show."
+
+[[command]]
+id = "project.add"
+title = "Add project"
+category = "project"
+when = ["always"]
+placement = ["palette", "sidebar"]
+
+[[command]]
+id = "project.move_up"
+title = "Move project up"
+category = "project"
+keys = { tui = "alt+up", nsh = "alt+up" }
+key_context = "sidebar.projects"
+when = ["project.can_move_up"]
+unavailable_reason = "It is already first."
+placement = ["row_menu", "palette"]
+note = "Alt+Up in the TUI's project list; drag the rail tile in either client."
+
+[[command]]
+id = "project.move_down"
+title = "Move project down"
+category = "project"
+keys = { tui = "alt+down", nsh = "alt+down" }
+key_context = "sidebar.projects"
+when = ["project.can_move_down"]
+unavailable_reason = "It is already last."
+placement = ["row_menu", "palette"]
+note = "Alt+Down in the TUI's project list; drag the rail tile in either client."
+
+[[command]]
+id = "project.status.current"
+title = "Make project current"
+category = "project"
+when = ["has_project", "!project.current"]
+unavailable_reason = "It is already current."
+placement = ["row_menu", "palette"]
+note = "Current projects stay in the rail."
+
+[[command]]
+id = "project.status.passive"
+title = "Make project passive"
+category = "project"
+when = ["has_project", "!project.passive"]
+unavailable_reason = "It is already passive."
+placement = ["row_menu", "palette"]
+note = "Passive projects stay in the rail, dimmed."
+
+[[command]]
+id = "project.status.inactive"
+title = "Make project inactive"
+category = "project"
+when = ["has_project", "!project.inactive"]
+unavailable_reason = "It is already inactive."
+placement = ["row_menu", "palette"]
+note = "Inactive projects leave the rail and wait in the projects overview."
+
+[[command]]
+id = "project.overview"
+title = "Projects overview"
+category = "project"
+when = ["always"]
+placement = ["palette"]
+note = "Left from the project list opens it. Saved order, each project's active sessions as a tree with their state, a per-project archived toggle (collapsed), passive projects dimmed, inactive projects grouped last under Inactive and restored with r. Esc or Right closes it."
+
+[[command]]
+id = "project.remove"
+title = "Remove project"
+category = "project"
+when = ["has_project"]
+unavailable_reason = "No project to remove."
+placement = ["palette", "row_menu"]
+note = "Confirm; the project leaves Nexus but its sessions are kept (adding the folder again restores them) and files on disk are never touched. Refused while a session is running."
+
+[[command]]
+id = "sidebar.row_menu"
+title = "Actions for this row"
+category = "session"
+keys = { tui = "m", nsh = "shift+f10" }
+key_context = "sidebar"
+when = ["always"]
+placement = ["sidebar"]
+note = "Right-click on a row opens the same menu. Sessions: rename, archive, delete, export, copy id, inspector. Projects: move, status, remove."
+
+[[command]]
+id = "project.open"
+title = "Open project"
+category = "project"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "sidebar.projects"
+when = ["focus.project"]
+unavailable_reason = "Focus a project first."
+placement = ["sidebar"]
+
+[[command]]
+id = "editor.save"
+title = "Save file"
+category = "editor"
+keys = { tui = "ctrl+s", nsh = "cmd+s" }
+key_context = "editor"
+when = ["panel.file", "editor.dirty"]
+unavailable_reason = "No unsaved changes."
+placement = ["panel", "palette"]
+note = "Refused if the file changed on disk; reload first, unsaved text is preserved."
+
+[[command]]
+id = "editor.find"
+title = "Find in file"
+category = "editor"
+keys = { tui = "ctrl+f", nsh = "cmd+f" }
+key_context = "editor"
+when = ["panel.file"]
+unavailable_reason = "No file is open."
+placement = ["panel", "palette"]
+
+[[command]]
+id = "editor.preview"
+title = "Toggle Markdown preview"
+category = "editor"
+keys = { tui = "ctrl+shift+p", nsh = "cmd+shift+p" }
+key_context = "editor"
+when = ["panel.file", "editor.markdown"]
+unavailable_reason = "No Markdown file is open."
+placement = ["panel", "palette"]
+note = "Renders Markdown files as prose; the source keeps line numbers and find."
+
+[[command]]
+id = "editor.reload"
+title = "Reload file from disk"
+category = "editor"
+when = ["panel.file"]
+unavailable_reason = "No file is open."
+placement = ["panel", "palette"]
+
+[[command]]
+id = "editor.close"
+title = "Close editor"
+category = "editor"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["panel.file"]
+unavailable_reason = "No file is open."
+placement = ["panel", "palette"]
+note = "Asks first if the file is dirty."
+
+[[command]]
+id = "sidebar.tab.git"
+title = "Sidebar: Git"
+category = "navigation"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["palette", "sidebar"]
+
+[[command]]
+id = "git.refresh"
+title = "Refresh Git"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette", "sidebar"]
+
+[[command]]
+id = "git.stage"
+title = "Stage"
+category = "git"
+when = ["focus.git_file"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "git.unstage"
+title = "Unstage"
+category = "git"
+when = ["focus.git_file"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "git.commit"
+title = "Commit"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.fetch"
+title = "Fetch"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.pull"
+title = "Pull"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.push"
+title = "Push"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.switch"
+title = "Switch branch"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.branch_create"
+title = "Create branch"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.branch_delete"
+title = "Delete branch"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.discard"
+title = "Discard changes"
+category = "git"
+when = ["focus.git_file"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette", "row_menu"]
+
+[[command]]
+id = "git.branch_delete_force"
+title = "Force delete branch"
+category = "git"
+when = ["has_project"]
+unavailable_reason = "Open a project or select a changed file first."
+placement = ["palette"]
+
+[[command]]
+id = "git.open_diff"
+title = "Open diff"
+category = "git"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "sidebar.git"
+when = ["focus.git_file"]
+unavailable_reason = "Focus a changed file first."
+placement = ["sidebar"]
+
+[[command]]
+id = "composer.attach"
+title = "Attach file or image"
+category = "composer"
+when = ["has_session"]
+unavailable_reason = "Open a session first."
+placement = ["composer", "palette"]
+status = "blocked_core"
+
+[[command]]
+id = "composer.mention"
+title = "Mention file (@path)"
+category = "composer"
+keys = { tui = "@", nsh = "@" }
+key_context = "composer"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["composer"]
+
+[[command]]
+id = "search.start"
+title = "Start web search"
+category = "tools"
+when = ["always"]
+unavailable_reason = "The search service is managed by Core."
+placement = ["palette"]
+note = "POST /api/search/service/start: starts the local SearXNG container in the background; GET /api/search/service reports progress and the last error."
+
+[[command]]
+id = "voice.download_stt"
+title = "Download speech-to-text model"
+category = "tools"
+when = ["always"]
+unavailable_reason = "Voice models are managed by Core."
+placement = ["palette"]
+note = "Asks for consent (repo and size), then POST /api/voice/stt/download."
+
+[[command]]
+id = "voice.remove_stt"
+title = "Remove speech-to-text model"
+category = "tools"
+when = ["always"]
+unavailable_reason = "Voice models are managed by Core."
+placement = ["palette"]
+note = "Confirms, then DELETE /api/voice/stt; removes only that repo from the HF cache."
+
+[[command]]
+id = "voice.download_tts"
+title = "Download text-to-speech model"
+category = "tools"
+when = ["always"]
+unavailable_reason = "Voice models are managed by Core."
+placement = ["palette"]
+note = "Asks for consent (repo and size), then POST /api/voice/tts/download."
+
+[[command]]
+id = "voice.remove_tts"
+title = "Remove text-to-speech model"
+category = "tools"
+when = ["always"]
+unavailable_reason = "Voice models are managed by Core."
+placement = ["palette"]
+note = "Confirms, then DELETE /api/voice/tts; removes only that repo from the HF cache."
+
+[[command]]
+id = "voice.dictate"
+title = "Dictate into composer"
+category = "dictation"
+slash = "voice"
+keys = { tui = "ctrl+d", nsh = "cmd+shift+d" }
+leader = ["v"]
+key_context = "composer"
+when = ["always"]
+placement = ["composer", "palette"]
+note = "Ctrl+X V is also available in both clients, and holding Ctrl+Space dictates until released (desktop and web only). Transcribes into editable composer text and never sends by itself."
+
+[[command]]
+id = "composer.slash_menu"
+title = "Slash command completion"
+category = "composer"
+keys = { tui = "/", nsh = "/" }
+key_context = "composer"
+when = ["composer.empty"]
+unavailable_reason = "Slash completion opens at the start of an empty composer."
+placement = ["composer"]
+
+[[command]]
+id = "waiting.allow_once"
+title = "Allow once"
+category = "waiting"
+keys = { tui = "y", nsh = "enter" }
+key_context = "waiting"
+when = ["waiting.approval"]
+unavailable_reason = "No approval is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.allow_session"
+title = "Allow for this session"
+category = "waiting"
+keys = { tui = "a", nsh = "cmd+shift+enter" }
+key_context = "waiting"
+when = ["waiting.approval"]
+unavailable_reason = "No approval is waiting; or Core does not offer session grants for this tool."
+placement = ["card"]
+
+[[command]]
+id = "waiting.deny"
+title = "Deny"
+category = "waiting"
+keys = { tui = "n", nsh = "cmd+backspace" }
+key_context = "waiting"
+when = ["waiting.approval"]
+unavailable_reason = "No approval is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.deny_note"
+title = "Deny with a note"
+category = "waiting"
+keys = { tui = "d", nsh = "cmd+shift+backspace" }
+key_context = "waiting"
+when = ["waiting.approval"]
+unavailable_reason = "No approval is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.submit_answers"
+title = "Submit answers"
+category = "waiting"
+keys = { tui = "ctrl+enter", nsh = "cmd+enter" }
+key_context = "waiting"
+when = ["waiting.question"]
+unavailable_reason = "No question is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.next"
+title = "Next waiting item"
+category = "waiting"
+keys = { tui = "tab", nsh = "cmd+shift+]" }
+key_context = "waiting"
+when = ["waiting.multiple"]
+unavailable_reason = "Only one item is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.prev"
+title = "Previous waiting item"
+category = "waiting"
+keys = { tui = "shift+tab", nsh = "cmd+shift+[" }
+key_context = "waiting"
+when = ["waiting.multiple"]
+unavailable_reason = "Only one item is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.focus"
+title = "Focus waiting card"
+category = "waiting"
+keys = { tui = "alt+w", nsh = "cmd+alt+w" }
+key_context = "global"
+when = ["has_waiting"]
+unavailable_reason = "Nothing is waiting for input."
+placement = ["palette"]
+
+[[command]]
+id = "waiting.scroll_up"
+title = "Scroll question up"
+category = "waiting"
+keys = { tui = "pageup", nsh = "pageup" }
+key_context = "waiting"
+when = ["waiting.question"]
+unavailable_reason = "No question is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.scroll_down"
+title = "Scroll question down"
+category = "waiting"
+keys = { tui = "pagedown", nsh = "pagedown" }
+key_context = "waiting"
+when = ["waiting.question"]
+unavailable_reason = "No question is waiting."
+placement = ["card"]
+
+[[command]]
+id = "waiting.options"
+title = "Back to the options"
+category = "waiting"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["waiting.question_field"]
+unavailable_reason = "No question's context line has focus."
+placement = ["card"]
+
+[[command]]
+id = "text_edit.cancel"
+title = "Cancel text edit"
+category = "navigation"
+keys = { tui = "esc", nsh = "esc" }
+key_context = "escape_chain"
+when = ["text_edit.active"]
+unavailable_reason = "No text field is being edited."
+placement = ["panel", "settings"]
+note = "Inline rename, find bar, settings field, key capture. Not the composer: Esc never clears composer text."
+
+# --- Manager -------------------------------------------------------------------
+# The voice agent above all sessions (docs/manager-design.md 10.1 to 10.7). Nothing here
+# is captured at rest except manager.talk, start, stop and the four call actions.
+# A focused call takes the stage and its keys; a minimised call leaves the app's
+# bare keys alone except Esc, which ends the call. Esc is resolved by
+# [[keymap.escape]] above.
+# Digits 1-9 pick a row of a focused card; any printable character opens the field
+# (manager.field_open). Both are client behaviour, so they carry no key here.
+
+[[command]]
+id = "manager.details_up"
+title = "Scroll Manager details up"
+category = "manager"
+keys = { tui = "pageup", nsh = "pageup" }
+key_context = "manager.focused"
+when = ["manager.focused", "!manager.field"]
+unavailable_reason = "Open the focused Manager call to scroll its details."
+placement = ["stage"]
+
+[[command]]
+id = "manager.details_down"
+title = "Scroll Manager details down"
+category = "manager"
+keys = { tui = "pagedown", nsh = "pagedown" }
+key_context = "manager.focused"
+when = ["manager.focused", "!manager.field"]
+unavailable_reason = "Open the focused Manager call to scroll its details."
+placement = ["stage"]
+
+[[command]]
+id = "manager.header"
+title = "Manager"
+category = "manager"
+when = ["always"]
+placement = ["header", "palette"]
+note = "Toggle the borderless opaque Manager dropdown. While it or a call is open, a gray braille wave field replaces the header label. An open dropdown dims the rest of the screen except the indicator. Waves only while the voice is connected; disconnected is a still quiet wave, muted a still flat line. Voice defaults to connected: explicitly opening Manager starts audio immediately unless it was disconnected. Esc closes the dropdown."
+
+[[command]]
+id = "manager.audio_toggle"
+title = "Connect or disconnect Manager voice"
+category = "manager"
+when = ["always"]
+placement = ["stage", "palette"]
+note = "One button in the Manager panel (the phone's Manager tab too), labelled by its action: Connect while the voice is off, Disconnect while it is on or connecting. Connect starts GPT-Live immediately; Disconnect stops only the audio (POST /api/manager/live/stop): the control call, the backend session and the typed field stay. Defaults to connected when Manager opens. The header indicator also disconnects the live voice (hover it to see Stop). Debug session navigation remains independent."
+
+[[command]]
+id = "manager.mute_toggle"
+title = "Mute or unmute Manager microphone"
+category = "manager"
+when = ["manager.voice"]
+unavailable_reason = "Connect the Manager's voice first."
+placement = ["stage", "palette"]
+note = "The second voice button, labelled Mute or Unmute. While muted the connection stays open and the Manager still speaks, but no microphone audio is sent (the client's `mute` / `unmute` frame on the live audio socket). The wave field goes gray and still and the caption says Muted. Disconnecting clears the mute, so the next Connect has the microphone open."
+
+[[command]]
+id = "manager.context"
+title = "Manager context"
+category = "manager"
+when = ["always"]
+placement = ["palette", "header"]
+note = "A palette debug command. Opens a read-only, scrollable modal with the Manager's current hidden context: its episodes and recap, the state snapshot and deltas it was given each turn, and its recent log (messages, tool calls and results). It is an inspector-style debug view, not a timeline or chat (docs/manager.md). Clipping is announced. Available with or without a call."
+
+[[command]]
+id = "manager.open_session"
+title = "Open Manager session"
+category = "manager"
+slash = "manager-session"
+when = ["always"]
+placement = ["palette"]
+note = "Ensure and open the current persistent backend Manager session inside Nexus, read-only for debugging. Creates no model or audio call; reconnecting audio reuses the session. Follow existing episode rollover."
+
+[[command]]
+id = "manager.talk"
+title = "Talk to the Manager"
+category = "manager"
+keys = { tui = "alt+m", nsh = "cmd+shift+space" }
+key_context = "global"
+when = ["always"]
+placement = ["palette"]
+note = "Tap to toggle, in both clients (terminals do not report key release). No call: start one, focus it and open the mic. Focused call: listening sends; thinking, speaking or idle barge in (stop speech, cancel the turn if safe, open the mic). Minimised call: bring the call back and do the same; with a card waiting it opens that card. Space does the same while the call is focused. Clicking the header indicator does the same, so talking over the Manager barges in; with the live voice on it stops the voice instead."
+
+[[command]]
+id = "manager.start"
+title = "Start the Manager"
+category = "manager"
+slash = "manager"
+when = ["always"]
+placement = ["palette"]
+note = "Starts the call, or moves it to this client (POST /api/manager/start), with its dropdown closed. `/manager <text>` sends one typed line instead and opens the dropdown. With enabled = false, shows a toast that points at Settings, Manager. `/manager stop` is manager.stop."
+
+[[command]]
+id = "manager.stop"
+title = "Stop the Manager"
+category = "manager"
+slash = "manager-stop"
+keys = { tui = "alt+shift+m", nsh = "cmd+alt+shift+space" }
+key_context = "global"
+when = ["manager.in_call"]
+unavailable_reason = "No Manager call is running."
+placement = ["palette"]
+note = "Typed as `/manager stop`. The composer reads a leading `stop` after /manager as this command (no space is allowed in a slash name, so `/manager-stop` is the registered form). Ends the call (POST /api/manager/stop). Saying \"that's all\" does the same. Never stops a session, stops speech or dismisses a card as a side effect."
+
+[[command]]
+id = "manager.minimise"
+title = "Minimise the Manager call"
+category = "manager"
+when = ["manager.focused"]
+unavailable_reason = "No Manager call is focused."
+placement = ["palette"]
+note = "The call stays open: the dropdown closes, the header keeps its braille indicator, the app returns to full strength and gets its keys back. A recording is dropped and the typed field closes; speech and the Manager's turn keep going. Esc is not this: Esc ends the whole call (manager.stop)."
+
+[[command]]
+id = "manager.send"
+title = "Send what you said"
+category = "manager"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "manager.listening"
+when = ["manager.listening"]
+unavailable_reason = "The microphone is not open."
+placement = ["stage"]
+note = "Listening: enter sends. Space also sends (client), and so does manager.talk."
+
+[[command]]
+id = "manager.listen_cancel"
+title = "Cancel listening"
+category = "manager"
+when = ["manager.listening"]
+unavailable_reason = "The microphone is not open."
+placement = ["stage"]
+note = "Drops the recording; nothing is sent. The call stays open. Esc ends the whole call instead."
+
+[[command]]
+id = "manager.speech_stop"
+title = "Stop speaking"
+category = "manager"
+keys = { tui = "alt+s", nsh = "cmd+shift+s" }
+key_context = "global"
+when = ["manager.in_call", "manager.speaking"]
+unavailable_reason = "The Manager is not speaking."
+placement = ["stage"]
+note = "Stops the speech only; the Manager's turn keeps working and its later sentences are shown but not spoken. Distinct from cancelling the turn (manager.turn_cancel) and ending the call (manager.stop). Esc ends the whole call instead."
+
+[[command]]
+id = "manager.turn_cancel"
+title = "Cancel the Manager's turn"
+category = "manager"
+keys = { tui = "alt+c", nsh = "cmd+shift+c" }
+key_context = "global"
+when = ["manager.in_call"]
+unavailable_reason = "No Manager call is running."
+placement = ["stage"]
+note = "POST /api/manager/cancel: stops the current speech and cancels the Manager's turn only if no tool has changed a session yet; otherwise the turn keeps going and the response says so. Distinct from stop speaking, dismissing a card and ending the call. Talk (Space or manager.talk) barges in with the same cancel and then opens the mic."
+
+[[command]]
+id = "manager.field_open"
+title = "Type to the Manager"
+category = "manager"
+when = ["manager.engaged"]
+unavailable_reason = "The Manager is not listening and no card is focused."
+placement = ["stage"]
+note = "Any printable character opens the one-line field in the Manager panel with that character in it, and discards the recording. Keys go to the field, not the session composer. Spoken and typed lines are one conversation."
+
+[[command]]
+id = "manager.field_send"
+title = "Send typed line"
+category = "manager"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "manager.field"
+when = ["manager.field"]
+unavailable_reason = "The typed field is not open."
+placement = ["stage"]
+note = "Enter sends the typed line into the Manager's conversation."
+
+[[command]]
+id = "manager.field_close"
+title = "Close typed line"
+category = "manager"
+when = ["manager.field"]
+unavailable_reason = "The typed field is not open."
+placement = ["stage"]
+note = "Closes the field and drops its text. Nothing is sent. Esc ends the whole call instead."
+
+[[command]]
+id = "manager.card_pick"
+title = "Pick a card row"
+category = "manager"
+when = ["manager.card_focused"]
+unavailable_reason = "No card is focused."
+placement = ["stage"]
+note = "Digits 1-9 pick the row with that number (rows are numbered across the whole card). It opens the session through the normal navigation and closes the card. A session that no longer exists says so in the caption."
+
+[[command]]
+id = "manager.card_mic"
+title = "Open the mic from a card"
+category = "manager"
+keys = { tui = "space", nsh = "space" }
+key_context = "manager.card"
+when = ["manager.card_focused"]
+unavailable_reason = "No card is focused."
+placement = ["stage"]
+note = "Space opens the mic while a focused card is up, so the user can answer it by voice."
+
+[[command]]
+id = "manager.card_dismiss"
+title = "Dismiss card"
+category = "manager"
+keys = { tui = "alt+shift+d", nsh = "cmd+alt+shift+d" }
+key_context = "global"
+when = ["manager.card_focused"]
+unavailable_reason = "No card is focused."
+placement = ["stage"]
+note = "Closes the card (POST /api/manager/card/dismiss); the next turn's delta says so. A click outside the card does the same. Distinct from minimising the call (which keeps the card) and ending the call (which Esc does)."
+
+# --- Native inspector keys: bare keys, live only while the inspector modal is open. ---
+
+[[command]]
+id = "inspector.view_timing"
+title = "Inspector: Timing"
+category = "inspect"
+keys = { tui = "1", nsh = "1" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.view_conversation"
+title = "Inspector: Conversation"
+category = "inspect"
+keys = { tui = "2", nsh = "2" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.view_steps"
+title = "Inspector: Steps"
+category = "inspect"
+keys = { tui = "3", nsh = "3" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.view_requests"
+title = "Inspector: Requests"
+category = "inspect"
+keys = { tui = "4", nsh = "4" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.view_raw"
+title = "Inspector: Raw"
+category = "inspect"
+keys = { tui = "5", nsh = "5" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.view_questions"
+title = "Inspector: Questions"
+category = "inspect"
+keys = { tui = "6", nsh = "6" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.refresh"
+title = "Inspector: Refresh"
+category = "inspect"
+keys = { tui = "r", nsh = "r" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.live_toggle"
+title = "Inspector: Pause or resume live updates"
+category = "inspect"
+keys = { tui = "w", nsh = "w" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.session_next"
+title = "Inspector: Next session in the tree"
+category = "inspect"
+keys = { tui = "]", nsh = "]" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.session_prev"
+title = "Inspector: Previous session in the tree"
+category = "inspect"
+keys = { tui = "[", nsh = "[" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.search"
+title = "Inspector: Search"
+category = "inspect"
+keys = { tui = "/", nsh = "/" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.filter_kind"
+title = "Inspector: Filter by kind"
+category = "inspect"
+keys = { tui = "f", nsh = "f" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.filter_status"
+title = "Inspector: Filter by status"
+category = "inspect"
+keys = { tui = "s", nsh = "s" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.filter_type"
+title = "Inspector: Filter by event type"
+category = "inspect"
+keys = { tui = "t", nsh = "t" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.filter_clear"
+title = "Inspector: Clear filters"
+category = "inspect"
+keys = { tui = "x", nsh = "x" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.select_next"
+title = "Inspector: Select next row"
+category = "inspect"
+keys = { tui = "j", nsh = "j" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.select_prev"
+title = "Inspector: Select previous row"
+category = "inspect"
+keys = { tui = "k", nsh = "k" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.expand"
+title = "Inspector: Expand or collapse the row"
+category = "inspect"
+keys = { tui = "enter", nsh = "enter" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.load_full"
+title = "Inspector: Load the full record"
+category = "inspect"
+keys = { tui = "e", nsh = "e" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.older"
+title = "Inspector: Older records"
+category = "inspect"
+keys = { tui = "n", nsh = "n" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.newer"
+title = "Inspector: Newer records"
+category = "inspect"
+keys = { tui = "p", nsh = "p" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.copy"
+title = "Inspector: Copy the row or view"
+category = "inspect"
+keys = { tui = "c", nsh = "c" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.cache_info"
+title = "Inspector: Cache info"
+category = "inspect"
+keys = { tui = "i", nsh = "i" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.zoom_in"
+title = "Inspector: Zoom in"
+category = "inspect"
+keys = { tui = "=", nsh = "=" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.zoom_out"
+title = "Inspector: Zoom out"
+category = "inspect"
+keys = { tui = "-", nsh = "-" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.pan_left"
+title = "Inspector: Pan earlier"
+category = "inspect"
+keys = { tui = "h", nsh = "h" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.pan_right"
+title = "Inspector: Pan later"
+category = "inspect"
+keys = { tui = "l", nsh = "l" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+[[command]]
+id = "inspector.fit"
+title = "Inspector: Fit the selected operation or the whole range"
+category = "inspect"
+keys = { tui = "z", nsh = "z" }
+key_context = "inspector"
+when = ["overlay.open"]
+unavailable_reason = "Open the inspector first."
+placement = ["dialog"]
+
+# --- Recorder (plan 54; desktop and web only, no mobile surface) ---------------
+
+[[command]]
+id = "recorder.open"
+title = "Recorder"
+category = "recorder"
+when = ["always"]
+placement = ["header", "palette"]
+note = "Open the recorder modal on the current or most recent recording. Never creates a recording, opens the microphone or starts the Manager. Reads GET /api/recordings (and, with an id, GET /api/recordings/{id} and …/transcript)."
+
+[[command]]
+id = "recorder.stop"
+title = "Stop recording"
+category = "recorder"
+when = ["recorder.owner"]
+unavailable_reason = "This client is not recording."
+placement = ["palette", "dialog"]
+note = "Releases this client's microphone immediately, then drains and stops the Core capture. Repeated Stop is a no-op. Never deletes."
+
+[[command]]
+id = "recorder.minimize"
+title = "Minimize the recorder"
+category = "recorder"
+when = ["recorder.modal"]
+unavailable_reason = "The recorder is not open."
+placement = ["palette", "dialog"]
+note = "Hides the modal and keeps capture running; Esc does this while capturing. When idle or stopped, Esc closes instead. Never stops, discards or deletes."
+
+[[command]]
+id = "recorder.start"
+title = "Start recording"
+category = "recorder"
+when = ["!recorder.active"]
+unavailable_reason = "Another recording is already active."
+placement = ["palette", "dialog"]
+note = "Creates a recording (POST /api/recordings) and opens the microphone only after Core grants the lease. 409 recorder_busy shows recorder.busy.other_client; a local microphone owner shows recorder.busy.mic. One idempotency key per press."
+
+[[command]]
+id = "recorder.copy_transcript"
+title = "Copy transcript"
+category = "recorder"
+when = ["always"]
+placement = ["dialog", "palette"]
+note = "Fetches the durable transcript (transcript.txt) and copies it, complete or not; the provisional tail is never included. A partial transcript says so in the toast."
+
+[[command]]
+id = "recorder.retry"
+title = "Retry transcription"
+category = "recorder"
+when = ["!recorder.active"]
+unavailable_reason = "Transcription can be retried after capture stops."
+placement = ["dialog", "palette"]
+note = "POST …/transcript/retry {scope:\"failed\"} after capture has ended. Refusals map to the transcript status row."
+
+[[command]]
+id = "recorder.recover"
+title = "Recover unsaved audio"
+category = "recorder"
+when = ["!recorder.active"]
+unavailable_reason = "Recovery is available after an interrupted recording."
+placement = ["dialog", "palette"]
+note = "Seals an interrupted capture from this client's bounded spool through the recovery capability, then continues as stopped. Never starts a microphone or renews capture permission."
+
+[[command]]
+id = "recorder.recent"
+title = "Recent recordings"
+category = "recorder"
+when = ["always"]
+placement = ["dialog", "palette"]
+note = "Shows the Recent recordings page in the recorder modal: GET /api/recordings?limit=50. Recordings stay in Core's state home under recordings/; clients do not save copies elsewhere."
+
+[[command]]
+id = "recorder.delete"
+title = "Delete recording"
+category = "recorder"
+when = ["!recorder.active"]
+unavailable_reason = "Stop the recording before deleting it."
+placement = ["dialog", "palette"]
+note = "Confirms first (recorder.delete.*), then DELETE /api/recordings/{id}. Only offered for a selected recording; 409 recording_export_active shows recorder.delete.busy. This is the only destructive action."
