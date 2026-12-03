@@ -32,8 +32,6 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from .paths import home
 
 DEFAULT_PORT = 4747
@@ -198,6 +196,8 @@ def discover() -> dict[str, Any] | None:
         return None
     token = data.get("token")
     headers = {"authorization": f"Bearer {token}"} if token else {}
+    import httpx  # lazy: only commands that talk to a daemon pay for it
+
     try:
         response = httpx.get(f"{data['url']}/api/info", headers=headers, timeout=2)
     except (KeyError, httpx.HTTPError):
@@ -221,6 +221,7 @@ def start() -> dict[str, Any]:
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=str(home()),
             )
     deadline = time.time() + START_TIMEOUT_S
+    delay = 0.02
     while time.time() < deadline:
         if (found := discover()) is not None:
             return found
@@ -228,7 +229,8 @@ def start() -> dict[str, Any]:
             if (found := discover()) is not None:
                 return found
             raise OSError(f"the daemon exited while starting (status {child.returncode}); see {log_path()}")
-        time.sleep(0.2)
+        time.sleep(delay)
+        delay = min(delay * 1.5, 0.1)
     raise OSError(f"the daemon did not start within {START_TIMEOUT_S:.0f}s; see {log_path()}")
 
 

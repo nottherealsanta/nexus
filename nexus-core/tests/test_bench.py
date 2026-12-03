@@ -44,7 +44,7 @@ def test_refuses_to_overwrite(tmp_path):
 @pytest.mark.blocks_loop("drives /context, which still builds the whole request body on the loop to estimate tokens (plan 50)")
 async def test_run_reports_routes_and_restores_env():
     before = {k: os.environ.get(k) for k in ("NEXUS10_HOME", "HOME")}
-    result = await bench_run.run(scale="small", seconds=2, maintenance=False)
+    result = await bench_run.run(scale="small", seconds=0.5, maintenance=False)
     assert {k: os.environ.get(k) for k in before} == before
     assert result["idle"]["routes"] and result["load"]["routes"]
     assert "loop_lag" in result["load"]

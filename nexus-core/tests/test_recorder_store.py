@@ -570,18 +570,18 @@ def test_wav_is_valid_for_empty_tiny_and_one_second_recordings(store: RecorderSt
             assert parsed.getnframes() == 0
 
 
-def test_one_hour_of_generated_pcm_streams_with_bounded_memory(store: RecorderStore, monkeypatch: pytest.MonkeyPatch):
+def test_a_long_recording_of_generated_pcm_streams_with_bounded_memory(store: RecorderStore, monkeypatch: pytest.MonkeyPatch):
     # Durability of an individual commit is covered above; skip device flushes to keep the synthetic hour fast.
     monkeypatch.setattr(store_module, "_fsync_fd", lambda fd, *, full=True: None)
     rid = store.create()["id"]
     chunk_samples = SAMPLE_RATE
-    chunks = 3600
+    chunks = 400  # 12.8 MB: still 6x the 2 MB bound, so buffering the whole stream would fail it
     for sequence in range(chunks):
         data = bytes([sequence % 251]) * (chunk_samples * 2)
         receipt = put(store, rid, sequence, sequence * chunk_samples, data)
     assert receipt.durable_offset == chunks * chunk_samples
     store.seal(rid)
-    assert store.get(rid).final_sample_count == 57_600_000
+    assert store.get(rid).final_sample_count == chunks * chunk_samples
 
     tracemalloc.start()
     try:
@@ -595,12 +595,12 @@ def test_one_hour_of_generated_pcm_streams_with_bounded_memory(store: RecorderSt
         _current, peak = tracemalloc.get_traced_memory()
     finally:
         tracemalloc.stop()
-    assert total == 44 + 115_200_000
+    assert total == 44 + chunks * chunk_samples * 2
     assert len(first) == 44
-    assert struct.unpack_from("<I", first, 40)[0] == 115_200_000
+    assert struct.unpack_from("<I", first, 40)[0] == chunks * chunk_samples * 2
     with wave.open(io.BytesIO(first)) as parsed:
-        assert parsed.getnframes() == 57_600_000 and parsed.getframerate() == SAMPLE_RATE
-    assert peak < 4 * 1024 * 1024
+        assert parsed.getnframes() == chunks * chunk_samples and parsed.getframerate() == SAMPLE_RATE
+    assert peak < 2 * 1024 * 1024
 
 
 def test_export_is_atomic_and_keeps_source_chunks(store: RecorderStore):

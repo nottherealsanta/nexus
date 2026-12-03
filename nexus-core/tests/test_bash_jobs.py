@@ -88,10 +88,14 @@ async def test_background_job_reports_failures_a_pipeline_hides(tmp_path):
         await jobs.shutdown()
 
 
-async def test_killed_and_timed_out_jobs_do_not_leave_a_status_file_or_a_hidden_note(tmp_path):
+async def test_killed_and_timed_out_jobs_do_not_leave_a_status_file_or_a_hidden_note(tmp_path, monkeypatch):
     import glob
     import tempfile
 
+    # A private temp dir: other xdist workers' bash runs create and remove status files in the shared one.
+    scratch = tmp_path / "tmp"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
     before = set(glob.glob(f"{tempfile.gettempdir()}/nexus-pipestatus-*"))
     jobs = Jobs()
     try:
@@ -115,7 +119,7 @@ async def test_job_output_finish_timeout_kill_and_tree_scope(tmp_path):
     job = await jobs.start(session_id="ses", root="root", command="printf hello; sleep 0.2; printf world",
                            directory=tmp_path, timeout=None, on_finish=finished.append)
     assert job.status == "running"
-    await asyncio.sleep(0.5)
+    await asyncio.wait_for(asyncio.shield(job.task), 10)
     assert job.status == "done" and job.output == "helloworld" and finished == [job]
     assert jobs.get(job.id, root="root") is job
     with pytest.raises(ToolError, match="no bash job"):
@@ -128,8 +132,8 @@ async def test_job_output_finish_timeout_kill_and_tree_scope(tmp_path):
             report(job, bad)
 
     slow = await jobs.start(session_id="ses", root="root", command="printf before; sleep 5",
-                            directory=tmp_path, timeout=0.15, on_finish=finished.append)
-    await asyncio.sleep(0.5)
+                            directory=tmp_path, timeout=0.6, on_finish=finished.append)
+    await asyncio.wait_for(asyncio.shield(slow.task), 10)
     assert slow.status == "timeout" and slow.output == "before" and slow.exit_code is not None
 
     killed = await jobs.start(session_id="ses", root="root", command="sleep 5", directory=tmp_path,

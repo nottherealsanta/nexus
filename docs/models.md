@@ -25,6 +25,19 @@ and `cli.py` turn a `provider/model` reference into a provider and a model id.
 A cache read is parsed once and kept in memory until the file's mtime or size
 changes, so context, draft-context and image-input checks do not re-parse the
 multi-MB file on Core's event loop. Callers treat the returned catalog as read-only.
+`load()` reuses that memo while the cache is within its TTL, so repeated calls
+(image-input checks, context windows, `/api/models`) neither parse the file nor
+download it again; `refresh=True` still downloads.
+
+A failed download is remembered for five minutes (`DOWNLOAD_RETRY_S`), per cache
+file version. Instances in that window serve the stale cache, or raise the same
+`OSError` when there is none, without contacting models.dev again; an explicit
+refresh bypasses the memo. Image-input capability is likewise memoized per model
+until the cache file changes.
+
+`warm()` loads the catalog off the turn path. A daemon startup hook may run it as
+a background task (`asyncio.create_task(catalog.warm())`), which does not delay
+readiness.
 
 Download failures that trigger the fallback: `OSError` (HTTP status >= 400, too
 large), `ValueError`, `TypeError` (not a JSON object), `httpx.HTTPError`.

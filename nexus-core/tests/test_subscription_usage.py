@@ -4,8 +4,17 @@ import sys
 import httpx
 import pytest
 
+from nexus import claude_usage
 from nexus import provider_usage as usage
 from nexus.claude_usage import interactive_usage, oauth_credentials
+
+
+@pytest.fixture(autouse=True)
+def _short_quiet_period(monkeypatch):
+    # Production waits 2 s of silence before trusting a panel; the fake CLIs here go quiet at once. The startup delay must outlast a loaded
+    # machine's interpreter start (the probe gives up on a screen with no prompt once it passes).
+    monkeypatch.setattr(claude_usage, "QUIET_PERIOD", 0.2)
+    monkeypatch.setattr(claude_usage, "STARTUP_DELAY", 1.0)
 
 
 @pytest.mark.parametrize("plan", ["free", "plus", "pro", "team", "business", "enterprise", "edu", "future"])
@@ -231,7 +240,7 @@ if os.read(0, 1) == b"\\r":
     open({str(marker)!r}, "w").close()
 ''')
     cli.chmod(0o700)
-    assert await interactive_usage(str(cli), {"HOME": str(tmp_path)}, 3) is None
+    assert await interactive_usage(str(cli), {"HOME": str(tmp_path)}, 1.5) is None
     assert not marker.exists()
 
 

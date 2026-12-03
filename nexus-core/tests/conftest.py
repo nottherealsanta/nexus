@@ -38,7 +38,7 @@ def remembering(store, model):
 # unit of loop work is one `Handle._run` (a task step, a callback), so timing that call finds exactly what
 # `nexus.perf` finds in the daemon (a late-waking loop), with no sampling gap and for loops in any thread.
 #
-#   NEXUS_TEST_STALL_MS=250    raise the limit (default `nexus.perf.STALL_MS`, 100); 0 turns the watchdog off
+#   NEXUS_TEST_STALL_MS=250    set the limit (default `nexus.perf.STALL_MS`, 100; x1.5-2.5 under xdist); 0 turns it off
 #   NEXUS_TEST_STALL_REPORT=1  never fail; print every stall at the end of the run (to survey a suite)
 #   @pytest.mark.blocks_loop("why")   this test blocks the loop on purpose (or the code under test still does,
 #                                     tracked in plans/done/50-rust-core.md); the reason is required
@@ -53,7 +53,13 @@ import time as _time
 
 from nexus.perf import STALL_MS as _DEFAULT_STALL_MS
 
-_STALL_MS = float(_os.environ.get("NEXUS_TEST_STALL_MS") or _DEFAULT_STALL_MS)
+# Under xdist, N workers share the CPUs, so a step's wall time stretches while another worker runs a subprocess or a
+# heavy test (a ~100 ms child wait became 250 ms of wall at -n 8). The default limit therefore scales with the worker
+# count (x1.5 at 2 workers up to x2.5 from 4), unless NEXUS_TEST_STALL_MS sets it explicitly; the serial limit is unchanged. Under xdist a stall also needs
+# real CPU in the step (or a very long wall time), because starvation inflates only wall time.
+_WORKERS = int(_os.environ.get("PYTEST_XDIST_WORKER_COUNT") or 1)
+_STALL_SCALE = 1.0 if _WORKERS <= 1 else min(2.5, 1 + 0.5 * (_WORKERS - 1))
+_STALL_MS = float(_os.environ.get("NEXUS_TEST_STALL_MS") or _DEFAULT_STALL_MS * _STALL_SCALE)
 _REPORT = bool(_os.environ.get("NEXUS_TEST_STALL_REPORT"))
 _stalls: list[tuple[float, float, str]] = []
 _all_stalls: list[tuple[str, float, float, str]] = []
@@ -134,6 +140,7 @@ if _STALL_MS > 0:
 
 
 def pytest_configure(config):
+    config.addinivalue_line("markers", "slow(reason): a test that is run but takes seconds; it is scheduled first so parallel runs finish sooner")
     config.addinivalue_line(
         "markers", "blocks_loop(reason): the test (or code it exercises) blocks the event loop for the stall limit; a reason is required")
 
@@ -142,6 +149,9 @@ def pytest_collection_modifyitems(items):
     # Manager tests seed and read the SQLite store synchronously on the loop. With B's store threading merged,
     # 12 of 245 still stall >= 100 ms (seeding and teardown in test_manager_store/stage/redteam/live/context/
     # authority/attention, 11-17); drop this once those tests seed off the loop.
+    # Under xdist, tests are handed out in collection order: start the known-slow ones first so none is left to
+    # run alone at the end.
+    items.sort(key=lambda item: item.get_closest_marker("slow") is None)
     for item in items:
         if item.path.name.startswith("test_manager_"):
             item.add_marker(pytest.mark.blocks_loop("Manager tests: synchronous SQLite seeding and store work on the loop; workstream B (store threading) owns the fix"))
@@ -158,6 +168,10 @@ def _loop_stall_watchdog(request):
     with _stalls_lock:
         found = list(_stalls)
         _stalls.clear()
+    if _WORKERS > 1:
+        # A starved worker (descheduled by its siblings) shows a long wall time with little CPU. Keep a stall when the
+        # step really computed (>= 40% of the limit in CPU) or blocked far past the limit (5x the serial limit).
+        found = [s for s in found if s[1] >= _STALL_MS * 0.4 or s[0] >= _DEFAULT_STALL_MS * 5]
     if not found or _STALL_MS <= 0:
         return
     _all_stalls.extend((request.node.nodeid, *s) for s in found)

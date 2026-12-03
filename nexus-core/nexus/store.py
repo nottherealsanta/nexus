@@ -299,7 +299,8 @@ create index if not exists turn_attempt_request on turn_attempt(request_id, atte
 create table if not exists session_snapshot (
   session_id text primary key references session(id) on delete cascade,
   data text not null,
-  created real not null
+  created real not null,
+  version integer not null default 0
 );
 create table if not exists message (
   id text primary key,
@@ -831,6 +832,9 @@ class Store:
         for name, definition in {"partial": "text", "http_status": "integer", "ttfb": "real", "wire_started": "real"}.items():
             if name not in request_columns:
                 self.db.execute(f"alter table turn_request add column {name} {definition}")
+        if "version" not in {row["name"] for row in self.db.execute("pragma table_info(session_snapshot)")}:
+            with self.db:
+                self.db.execute("alter table session_snapshot add column version integer not null default 0")
         turn_columns = {row["name"] for row in self.db.execute("pragma table_info(turn)")}
         if "final_answer_message_id" not in turn_columns:
             with self.db:
@@ -1276,8 +1280,9 @@ class Store:
                  session.parent_id, parent_call_id, launched_by, disabled, continued_from, kind, session.fork),
             )
             if snapshot is not None:
-                self.db.execute("insert into session_snapshot (session_id, data, created) values (?, ?, ?)",
-                                (session.id, json.dumps(snapshot), now))
+                self.db.execute(
+                    "insert into session_snapshot (session_id, data, created, version) values (?, ?, ?, ?)",
+                    (session.id, json.dumps(snapshot), now, time.time_ns()))
             for seq, item in enumerate(inherit or (), 1):
                 self.db.execute(
                     "insert into message (id, session_id, seq, role, parts, created, event_id, origin, delivery, notices)"
@@ -1300,12 +1305,62 @@ class Store:
         row = self.db.execute("select data from session_snapshot where session_id = ?", (session_id,)).fetchone()
         return json.loads(row["data"]) if row else None
 
+    @property
+    def _cache_key(self) -> str:
+        return str(self.path)
+
+    def snapshots_shared(self, session_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Parsed snapshots by session id (sessions without one are absent), for list views.
+
+        Each snapshot's `version` (new on every write; Core is the only writer) says whether the parsed copy kept
+        from an earlier call is still current, so unchanged snapshots are neither read nor parsed again. The parsed
+        dicts are shared: callers must not mutate them.
+        """
+        out: dict[str, dict[str, Any]] = {}
+        for i in range(0, len(session_ids), 500):
+            chunk = session_ids[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            stale: list[str] = []
+            for r in self.db.execute(
+                    f"select session_id, version from session_snapshot where session_id in ({marks})", chunk):
+                hit = _SNAPSHOT_PARSED.get((self._cache_key, r["session_id"]))
+                if hit is not None and hit[0] == r["version"]:
+                    out[r["session_id"]] = hit[1]
+                else:
+                    stale.append(r["session_id"])
+            for j in range(0, len(stale), 500):
+                part = stale[j:j + 500]
+                for r in self.db.execute(
+                        f"select session_id, data, version from session_snapshot"
+                        f" where session_id in ({','.join('?' * len(part))})", part):
+                    try:
+                        parsed = json.loads(r["data"])
+                    except ValueError:
+                        continue  # absent: the per-session path raises the same error where it is handled
+                    if len(_SNAPSHOT_PARSED) >= _SNAPSHOT_PARSED_MAX:
+                        _SNAPSHOT_PARSED.clear()
+                    _SNAPSHOT_PARSED[(self._cache_key, r["session_id"])] = (r["version"], parsed)
+                    out[r["session_id"]] = parsed
+        return out
+
+    def session_links(self) -> tuple[dict[str, list[str]], dict[str, str]]:
+        """Every session's child ids (by `created`, as `children`) and its newest continuation (as `continuation_of`)."""
+        children: dict[str, list[str]] = {}
+        continued: dict[str, str] = {}
+        for r in self.db.execute(
+                "select id, parent_id, continued_from from session order by created, rowid"):
+            if r["parent_id"] is not None:
+                children.setdefault(r["parent_id"], []).append(r["id"])
+            if r["continued_from"] is not None:
+                continued[r["continued_from"]] = r["id"]
+        return children, continued
+
     def set_snapshot(self, session_id: str, snapshot: dict[str, Any]) -> None:
         with self.db:
             self.db.execute(
-                "insert into session_snapshot (session_id, data, created) values (?, ?, ?)"
-                " on conflict(session_id) do update set data = excluded.data",
-                (session_id, json.dumps(snapshot), time.time()),
+                "insert into session_snapshot (session_id, data, created, version) values (?, ?, ?, ?)"
+                " on conflict(session_id) do update set data = excluded.data, version = excluded.version",
+                (session_id, json.dumps(snapshot), time.time(), time.time_ns()),
             )
 
     def sessions(self, project_id: str | None = None, *, archived: str = "include",
@@ -2543,6 +2598,14 @@ class Store:
         with self.db:
             self.db.execute("update message set event_id = ? where id = ?", (event_id, message_id))
 
+    def link_message_events(self, links: Iterable[tuple[str, int]]) -> None:
+        """Link many saved messages to their announced events in one transaction."""
+        rows = [(event_id, message_id) for message_id, event_id in links]
+        if not rows:
+            return
+        with self.db:
+            self.db.executemany("update message set event_id = ? where id = ?", rows)
+
     def event_for_message(self, session_id: str, message_id: str) -> int | None:
         """The stored `message.added` event for one message, if it was published."""
         row = self.db.execute(
@@ -2551,6 +2614,35 @@ class Store:
             (session_id, message_id),
         ).fetchone()
         return row["id"] if row else None
+
+    def message_events(self, session_id: str) -> dict[str, int]:
+        """Every announced message id in one session mapped to its first `message.added` event.
+
+        Recovery links a whole session's missing messages from this one indexed read
+        instead of running `event_for_message` (a JSON scan) once per message.
+        """
+        rows = self.db.execute(
+            "select id, json_extract(data, '$.id') as message_id from event"
+            " where type = 'message.added' and session_id = ? order by id",
+            (session_id,))
+        found: dict[str, int] = {}
+        for row in rows:
+            message_id = row["message_id"]
+            if message_id is not None:
+                found.setdefault(message_id, row["id"])
+        return found
+
+    def event_key_set(self, session_id: str, type_: str,
+                      fields: tuple[str, ...]) -> set[tuple[Any, ...]]:
+        """The `fields` values of a session's events of one type, read once.
+
+        Recovery uses this to check that it has already published a per-turn event
+        without rescanning a growing session log for every turn.
+        """
+        values = ", ".join(f"json_extract(data, '$.{field}')" for field in fields)
+        rows = self.db.execute(
+            f"select {values} from event where session_id = ? and type = ?", (session_id, type_))
+        return {tuple(row) for row in rows}
 
     # -- mutation journal ------------------------------------------------------
 
@@ -2828,12 +2920,12 @@ class Store:
             self.db.execute("update turn set ended = ? where id = ?",
                             (json.dumps({"stop": stop, "steps": steps}), turn_id))
 
-    def set_turn_recovery(self, turn_id: str, state: str) -> None:
+    def set_turn_recovery(self, turn_id: str, state: str, *, reindex: bool = True) -> None:
         if state not in ("none", "pending", "done"):
             raise ValueError("recovery must be 'none', 'pending' or 'done'")
         with self.db:
             self.db.execute("update turn set recovery = ? where id = ?", (state, turn_id))
-            if state == "done":
+            if state == "done" and reindex:
                 # Recovery may have restored the assistant message after the turn closed.
                 self._index_final_answer(turn_id, replace=True)
 
@@ -2999,10 +3091,12 @@ class Store:
                 (time.time(), json.dumps(error), reasoning_seconds, request_id),
             )
 
-    def _tool_row(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _tool_row(self, row: sqlite3.Row, *,
+                  outputs: dict[str, str | None] | None = None) -> dict[str, Any]:
         output = row["output"]
         if output is None and row["state"] == "inserted":
-            output = self._result_output(row["session_id"], row["call_id"])
+            output = (outputs.get(row["call_id"]) if outputs is not None
+                      else self._result_output(row["session_id"], row["call_id"]))
         return {
             "turn_id": row["turn_id"], "session_id": row["session_id"], "call_id": row["call_id"],
             "name": row["name"], "arguments": row["arguments"], "state": row["state"],
@@ -3010,6 +3104,23 @@ class Store:
             "is_error": bool(row["is_error"]), "observations": json.loads(row["observations"] or "[]"),
             "media": json.loads(row["media"] or "[]"), "diff": row["diff"],
         }
+
+    def _result_outputs(self, session_id: str, call_ids: Iterable[str]) -> dict[str, str | None]:
+        """`_result_output` for many call ids in one pass over the session's tool messages."""
+        wanted = list(dict.fromkeys(call_ids))
+        if not wanted:
+            return {}
+        conditions = " or ".join("instr(parts, ?) > 0" for _ in wanted)
+        rows = self.db.execute(
+            "select parts from message where session_id = ? and role = 'tool'"
+            f" and ({conditions}) order by seq desc",
+            (session_id, *(json.dumps(call_id) for call_id in wanted)))
+        found: dict[str, str | None] = {}
+        for row in rows:
+            for part in json.loads(row["parts"]):
+                if part.get("type") == "tool_result" and part.get("call_id") in wanted:
+                    found.setdefault(part["call_id"], part.get("output"))
+        return found
 
     def _result_output(self, session_id: str, call_id: str) -> str | None:
         """The output of `call_id`'s result in the session's tool messages (the newest, if a call was answered twice).
@@ -3045,8 +3156,17 @@ class Store:
         return cleared
 
     def tools_for_turn(self, turn_id: str) -> list[dict[str, Any]]:
-        rows = self.db.execute("select * from turn_tool where turn_id = ? order by started, call_id", (turn_id,))
-        return [self._tool_row(row) for row in rows]
+        rows = self.db.execute("select * from turn_tool where turn_id = ? order by started, call_id",
+                               (turn_id,)).fetchall()
+        missing = [row["call_id"] for row in rows if row["output"] is None and row["state"] == "inserted"]
+        outputs = self._result_outputs(rows[0]["session_id"], missing) if rows else {}
+        return [self._tool_row(row, outputs=outputs) for row in rows]
+
+    def turn_used_code(self, turn_id: str) -> bool:
+        """Whether a turn recorded a `code` call that was not merely saved, without reading its output."""
+        return self.db.execute(
+            "select 1 from turn_tool where turn_id = ? and name = 'code' and state != 'saved' limit 1",
+            (turn_id,)).fetchone() is not None
 
     def latest_tool_rows(self, session_id: str, call_ids: list[str], *, message_id: str) -> dict[str, dict[str, Any]]:
         """Execution evidence for calls in a particular saved assistant message.
@@ -3487,8 +3607,12 @@ READ_METHODS = frozenset({
     "turn_summary", "state_snapshot", "sessions", "session", "children", "session_usage", "prompt_history",
     "artifacts", "artifact", "audit", "compaction", "wait_lifecycle", "projects", "project", "turns_for_session",
     "requests_for_turn", "tools_for_turn", "log_head", "log_floor", "snapshot", "continuation_of", "running_turns",
-    "descendants", "tree_ids", "handles", "preference", "mutation",
+    "descendants", "tree_ids", "handles", "preference", "mutation", "snapshots_shared", "session_links",
 })
+
+# Parsed snapshots by (database, session id), valid while the stored `version` is unchanged. Shared and read-only: for list views.
+_SNAPSHOT_PARSED: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
+_SNAPSHOT_PARSED_MAX = 20000
 
 
 def _serialize_methods(cls: type[Store]) -> None:

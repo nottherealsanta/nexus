@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
+import os
 import shutil
 import time
 from pathlib import Path
@@ -26,14 +28,45 @@ CATALOG_STALE_S = 7 * 24 * 3600
 AGY_ACP_MIN_VERSION = (1, 5, 0)  # `agy acp` (ACP v1 over stdio) first appeared in 1.5.0
 
 
+def _fingerprint_cache() -> Path | None:
+    try:
+        from .paths import HomeNotMigrated, home
+        return home() / "cache" / "source-fingerprint.json"
+    except (HomeNotMigrated, OSError):
+        return None
+
+
 def source_fingerprint() -> str:
-    """Hash of every `nexus/**/*.py`: a daemon started from other code differs."""
-    digest = hashlib.sha256()
+    """Hash of every `nexus/**/*.py`: a daemon started from other code differs.
+
+    Hashing reads ~8 MB, so the result is cached in the Nexus home, keyed on each file's path, mtime and size;
+    contents are only read when that signature changed."""
     root = Path(__file__).parent
-    for path in sorted(root.rglob("*.py")):
-        digest.update(path.relative_to(root).as_posix().encode())
+    paths = sorted(root.rglob("*.py"))
+    stats = [(path.relative_to(root).as_posix(), path.stat()) for path in paths]
+    signature = hashlib.sha256(
+        "\n".join([str(root), *(f"{name}:{st.st_mtime_ns}:{st.st_size}" for name, st in stats)]).encode()
+    ).hexdigest()
+    cache = _fingerprint_cache()
+    if cache is not None:
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            saved = json.loads(cache.read_text())
+            if saved["signature"] == signature:
+                return str(saved["fingerprint"])
+    digest = hashlib.sha256()
+    for (name, _), path in zip(stats, paths, strict=True):
+        digest.update(name.encode())
         digest.update(path.read_bytes())
-    return digest.hexdigest()[:16]
+    fingerprint = digest.hexdigest()[:16]
+    if cache is not None:
+        with contextlib.suppress(OSError):
+            if not cache.parent.parent.is_dir():  # never create the home here: auth needs it 0700
+                return fingerprint
+            cache.parent.mkdir(mode=0o700, exist_ok=True)
+            temp = cache.with_name(f"{cache.name}.{os.getpid()}.tmp")
+            temp.write_text(json.dumps({"signature": signature, "fingerprint": fingerprint}))
+            os.replace(temp, cache)
+    return fingerprint
 
 
 def _row(name: str, status: str, detail: str) -> Row:

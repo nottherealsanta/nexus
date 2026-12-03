@@ -1901,7 +1901,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if request.query_params.get("directory"):
             project_id = runtime.open_project(request.query_params["directory"]).id
         return JSONResponse(await runtime.read(
-            lambda: [runtime.session_json(s) for s in runtime.store.sessions(project_id, archived=archived)]))
+            lambda: runtime.sessions_json(runtime.store.sessions(project_id, archived=archived))))
 
     async def session(request: Request) -> Response:
         sid = p(request, "id")
@@ -2227,13 +2227,17 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def session_totals(ledger: dict[str, Any]) -> dict[str, Any]:
         """Tokens and models.dev cost of the whole session. `cost` is None when any model's price is unknown."""
-        catalog_data, _ = await catalog.load()
+        try:
+            catalog_data, _ = await catalog.load()
+        except (OSError, ValueError, TypeError):  # offline and no cache: the token totals are still known
+            catalog_data = {}
         return await asyncio.to_thread(catalog.ledger_totals, catalog_data, ledger["models"])
 
     async def context(request: Request) -> Response:
         sid = p(request, "id")
-        data = await runtime.context_usage(sid)
-        if request.query_params.get("summary") in ("1", "true"):  # the figures only, not the request body
+        summary = request.query_params.get("summary") in ("1", "true")
+        data = await runtime.context_usage(sid, summary=summary)
+        if summary:  # the figures only, not the request body
             data = {k: data[k] for k in ("used", "window", "exact", "context_complete") if k in data}
             ledger = await runtime.read_session(sid, lambda: runtime.store.session_usage(sid))
             data["totals"] = await session_totals(ledger)
@@ -2704,6 +2708,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         watcher = asyncio.create_task(watch_config())
         usage_watcher = asyncio.create_task(usage_cache.run())
         perf_watcher = asyncio.create_task(perf.watch())
+        catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
         try:
             yield
         finally:
@@ -2714,6 +2719,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             watcher.cancel()
             usage_watcher.cancel()
             perf_watcher.cancel()
+            catalog_warm.cancel()
             with suppress(asyncio.CancelledError):
                 await usage_watcher
             with suppress(asyncio.CancelledError):
@@ -2726,7 +2732,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             await runtime.shutdown()
             await terminal_service.shutdown()
 
-    app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware)])
+    app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware, compresslevel=1)])
     # Raw per-stream registry for the future Manager; it does not choose a call holder.
     app.state.client_views = client_views
     app.state.file_watches = file_watches
