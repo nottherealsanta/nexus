@@ -1211,7 +1211,7 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
                 class={`items-start rounded-(--radius) -ml-1 pl-1 pr-4 py-0.5 hover:bg-accent ${FOCUS}`}>
                 <View class="flex-row items-center max-w-full">
                   <View class={ACTIVITY_CHEVRON}>
-                    <If when={c().state === "running"}><Status kind="running" /></If>
+                    <If when={c().state === "running"}><Status kind="running" variant="subagent" /></If>
                     <If when={c().state === "done"}><Text class={`${TS.base} ${c().stale ? "text-muted-foreground" : agentColor(c().agent)}`}>⣿</Text></If>
                   </View>
                   <Text class={`shrink-0 ${TOOL_TEXT} font-medium ${c().stale ? "text-muted-foreground" : agentColor(c().agent)}`}>{capitalize(c().agent)}</Text>

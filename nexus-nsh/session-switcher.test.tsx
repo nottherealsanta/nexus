@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
-import { spinner as spinnerFrames } from "./src/gen/theme";
+import { spinner } from "./src/gen/theme";
+const spinnerFrames: readonly string[] = spinner.subagent;
 
 const connected = `event: server.connected\ndata: {"generation":"log_t","head":0,"head_cursor":"log_t:0","floor":0}\n\n`;
 const session = (id: string, project: string, title: string, updated: number, extra: Record<string, unknown> = {}) => ({
@@ -64,7 +65,7 @@ describe("session switcher", () => {
     const animated = await open("./App.tsx", { network, width: 1024, height: 768, platform: "web" });
     await animated.press("id:rail-project-prj_1");
     await animated.waitFor("id:session-ses_1");
-    expect(animated.texts().some((t) => spinnerFrames.includes(t))).toBe(true);
+    expect(animated.texts().some((t) => spinnerFrames.includes(t))).toBe(false);
     expect(animated.texts().includes("◐")).toBe(false);
 
     const reducedNetwork = { ...network, "GET */api/config": { body: { revision: "test", values: { defaults: { model: "", effort: "", agent: "", permission: "allow" }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: true } }, defaults: {}, schema: {}, errors: [] } } };

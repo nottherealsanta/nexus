@@ -221,6 +221,27 @@ describe("phone sessions (plans/05 5.2)", () => {
     expect(app.shows("id:composer-bottom-edge")).toBe(false);
   });
 
+  test("the phone selector row: 3-char agent, short effort, no chevrons, model takes the rest", async () => {
+    const long = { ...sessions[0], agent: "researcher-extraordinaire", effort: "medium", model: "anthropic/claude-opus-4-5-with-an-extremely-long-model-name" };
+    const app = await openPhone({}, {
+      "GET */api/session/ses_1": { body: long },
+      "GET */api/snapshot*": { body: { watermark: { generation: "log_t", head: 0, floor: 0, head_cursor: "log_t:0" }, projects, sessions: [long, ...sessions.slice(1)], running: [], approvals: [], questions: [], selected: null } },
+    });
+    await app.press("id:session-ses_1");
+    await app.waitFor("id:composer-input");
+    const texts = app.texts();
+    expect(texts).toContain("Res");
+    expect(texts).toContain("med");
+    expect(texts.some((t: string) => t.startsWith("Researcher"))).toBe(false);
+    // No chevron: the agent and effort selectors are just their short text in a pill.
+    expect(app.layout("id:composer-agent")!.width).toBeLessThan(64);
+    expect(app.layout("id:composer-effort")!.width).toBeLessThan(64);
+    const model = app.layout("id:composer-model")!;
+    expect(model.width).toBeGreaterThanOrEqual(80);
+    expect(model.width).toBeGreaterThan(app.layout("id:composer-agent")!.width);
+    expect(model.width).toBeGreaterThan(app.layout("id:composer-effort")!.width);
+  });
+
   test("the header shows live Working seconds, and the phone keeps no bottom working row or activity bar", async () => {
     const start = 1_700_000_000_000;
     const started = start / 1000 - 11;

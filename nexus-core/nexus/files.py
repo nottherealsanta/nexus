@@ -144,6 +144,30 @@ def open_with_system(root: Path, name: str) -> str:
     return target
 
 
+def reveal_in_file_manager(root: Path, name: str) -> str:
+    """Show a workspace file or folder in the system file manager (empty `name` is the root); returns its absolute path."""
+    fd = _open(root, name, directory=False) if name else _open(root, "", directory=True)
+    try:
+        is_dir = stat.S_ISDIR(os.fstat(fd).st_mode)
+        if not is_dir and not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("path is not a file or folder")
+    finally:
+        os.close(fd)
+    target = str(Path(os.path.realpath(root)) / name) if name else str(Path(os.path.realpath(root)))
+    if sys.platform == "win32":
+        command = ["explorer", target] if not name else ["explorer", f"/select,{target}"]
+    elif sys.platform == "darwin":
+        command = ["open", target] if not name else ["open", "-R", target]
+    else:
+        command = ["xdg-open", target if is_dir else str(Path(target).parent)]
+    try:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=sys.platform != "win32")
+    except OSError as exc:
+        raise ValueError(f"cannot open the file manager: {exc}") from exc
+    return target
+
+
 def read_file(root: Path, name: str) -> dict:
     fd = _open(root, name, directory=False)
     try:

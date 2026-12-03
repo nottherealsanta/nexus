@@ -178,15 +178,19 @@ function holdSpinner() {
   };
 }
 
-/** The running mark: the TUI's braille spinner, or its static running glyph under reduced motion. */
-export function Spinner(p: { class?: string; label?: string; testID?: string }) {
+/** Subagents use braille; other running marks use a compact ring. */
+export function Spinner(p: { class?: string; label?: string; testID?: string; variant?: "default" | "shell" | "subagent" }) {
   const reduced = () => !!config()?.values?.ui?.reduced_motion;
   effect(() => {
-    if (reduced()) return;
+    if (reduced() || p.variant !== "subagent") return;
     return holdSpinner();
   });
-  const glyph = () => reduced() ? statusGlyphs.running.unicode : spinnerFrames[spinnerFrame() % spinnerFrames.length];
-  return <Text class={p.class} testID={p.testID} accessibilityLabel={p.label ?? statusGlyphs.running.label}>{glyph()}</Text>;
+  const glyph = () => reduced() ? statusGlyphs.running.unicode : spinnerFrames.subagent[spinnerFrame() % spinnerFrames.subagent.length];
+  return <If when={p.variant === "subagent" || reduced()} else={
+    <View class={`items-center justify-center ${p.class ?? ""}`} testID={p.testID} accessibilityLabel={p.label ?? statusGlyphs.running.label}>
+      <View class="size-3 rounded-full border-2 border-current border-t-transparent animate-spin" />
+    </View>
+  }><Text class={p.class} testID={p.testID} accessibilityLabel={p.label ?? statusGlyphs.running.label}>{glyph()}</Text></If>;
 }
 
 /** The Compacting mark: the Manager's braille wave on the spinner clock (the TUI's `compacting_row`), still under reduced motion. */
@@ -197,13 +201,13 @@ export function CompactingWave(p: { class?: string }) {
   return <Text class={`font-mono text-[13px] leading-[18px] ${TONE[statusGlyphs.running.token]} ${p.class ?? ""}`} style={{ numberOfLines: 1 }} testID="compacting-wave" accessibilityLabel="Compacting">{field()}</Text>;
 }
 
-export function Status(p: { kind: keyof typeof statusGlyphs; word?: boolean; class?: string; text?: string; mono?: boolean }) {
+export function Status(p: { kind: keyof typeof statusGlyphs; word?: boolean; class?: string; text?: string; mono?: boolean; variant?: "default" | "shell" | "subagent" }) {
   const g = statusGlyphs[p.kind];
   const label = p.text ?? g.label;
   return (
     <View class="flex-row items-center gap-1" accessible accessibilityLabel={label}>
       <If when={p.kind === "running"} else={<Text class={`w-3.5 text-center ${TS.base} ${TONE[g.token]} ${p.class ?? ""}`}>{g.unicode}</Text>}>
-        <Spinner class={`w-3.5 text-center ${p.mono ? TS.mono : TS.base} ${TONE[g.token]} ${p.class ?? ""}`} label={label} />
+        <Spinner variant={p.variant} class={`w-3.5 text-center ${p.mono ? TS.mono : TS.base} ${TONE[g.token]} ${p.class ?? ""}`} label={label} />
       </If>
       <If when={p.word}><Text class={`${TS.base} ${TONE[g.token]}`}>{label}</Text></If>
     </View>

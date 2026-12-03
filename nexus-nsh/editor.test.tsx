@@ -339,6 +339,45 @@ describe("opening with the system app", () => {
   });
 });
 
+describe("Open location", () => {
+  const reveal = (opened: string[]) => ({ "POST */api/project/prj_1/file/open*": (r: any) => { opened.push(String(r.url)); return { body: { revealed: "/work/demo" } }; } });
+  test("a row menu reveals that file, and the blank area reveals the root", async () => {
+    const opened: string[] = [];
+    const app = await open("./App.tsx", { network: { ...network, ...reveal(opened) }, width: 1500, height: 768, platform: "web" });
+    await app.waitFor("text:Refactor loader");
+    await app.press("id:tab-files");
+    await app.waitFor("id:file-entry-hello.txt");
+    await app.rightClick("id:file-entry-hello.txt");
+    await app.press("text:Open location");
+    await app.waitFor("text:Showed hello.txt in the file manager");
+    expect(opened.at(-1)).toContain("path=hello.txt");
+    expect(opened.at(-1)).toContain("reveal=1");
+    await app.rightClick("id:files-blank");
+    await app.waitFor("id:files-blank-files.open_location");
+    expect(app.shows("id:files-blank-files.new_file")).toBe(true);
+    expect(app.shows("id:files-blank-files.new_folder")).toBe(true);
+    expect(app.shows("text:Delete file or folder")).toBe(false);
+    await app.press("id:files-blank-files.open_location");
+    await app.waitFor("text:Showed the workspace in the file manager");
+    expect(opened.at(-1)).toMatch(/path=(&|$)/);
+  });
+
+  test("the blank-area New file creates at the workspace root", async () => {
+    let sent: any = null;
+    const app = await open("./App.tsx", { network: { ...network, "POST */api/project/prj_1/files": (r: any) => { sent = JSON.parse(r.body); return { body: { path: "root.txt" } }; } }, width: 1500, height: 768, platform: "web" });
+    await app.waitFor("text:Refactor loader");
+    await app.press("id:tab-files");
+    await app.waitFor("id:file-entry-hello.txt");
+    await app.press("id:file-entry-hello.txt");
+    await app.rightClick("id:files-blank");
+    await app.press("id:files-blank-files.new_file");
+    await app.type("id:file-operation-input", "root.txt");
+    await app.press("id:file-operation-save");
+    await app.waitFor("id:file-operation-dialog", { state: "gone" });
+    expect(sent).toMatchObject({ action: "create_file", path: "root.txt" });
+  });
+});
+
 describe("leased file watching", () => {
   test("visible Files leases a watcher, shows fallback mode, and releases on leaving", async () => {
     const actions: string[] = [];

@@ -2420,6 +2420,15 @@ placement = ["palette", "row_menu"]
 note = "Hands the file to the operating system's default application, on the machine Core runs on. A file the built-in editor cannot show (binary, not UTF-8, over 1 MiB) opens this way on its own."
 
 [[command]]
+id = "files.open_location"
+title = "Open location"
+category = "files"
+when = ["has_project"]
+unavailable_reason = "Open a project first."
+placement = ["row_menu"]
+note = "Shows the selected file or folder in the system file manager (the workspace root when nothing is selected, as from the Files sidebar's blank area), on the machine Core runs on."
+
+[[command]]
 id = "file.insert_mention"
 title = "Insert as @path in composer"
 category = "files"

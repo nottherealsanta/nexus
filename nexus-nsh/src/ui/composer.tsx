@@ -632,12 +632,12 @@ function EditableComposer() {
   );
   /** Agent and model (and Continue), on the control row with the phone's mic/send controls. */
   const selectors = () => (
-    <View class={`flex-1 min-w-0 flex-row items-center ${phone ? "gap-1.5 overflow-hidden" : "gap-0"}`}>
-      <Selector command="agent.change" label={agentName()} labelClass={agentColor(agent())} testID="composer-agent" alignStart fixed={phone} cap={phone ? 132 : undefined} />
+    <View class={`flex-1 min-w-0 flex-row items-center ${phone ? "gap-1 overflow-hidden" : "gap-0"}`}>
+      <Selector command="agent.change" label={phone ? agentName().slice(0, 3) : agentName()} full={phone ? `Agent: ${agentName()}` : undefined} labelClass={phone ? undefined : agentColor(agent())} testID="composer-agent" alignStart fixed={phone} />
       <If when={!phone}><Text class={`${T.meta} text-muted-foreground/60`}>·</Text></If>
-      <Selector command="model.change" label={modelParts().name} labelClass={modelRef() ? undefined : "text-primary"} sub={dockWidth() < 560 || !modelParts().provider ? undefined : modelParts().provider} testID="composer-model" />
+      <Selector command="model.change" label={modelParts().name} full={phone ? `Model: ${modelParts().name}` : undefined} grow={phone} labelClass={modelRef() ? undefined : "text-primary"} sub={dockWidth() < 560 || !modelParts().provider ? undefined : modelParts().provider} testID="composer-model" />
       <If when={!phone}><Text class={`${T.meta} text-muted-foreground/60`}>·</Text></If>
-      <If when={!phone}><Selector command="model.effort" label={effort()} testID="composer-effort" fixed /></If>
+      <Selector command="model.effort" label={phone ? effortShort(effort()) : effort()} full={phone ? `Reasoning effort: ${effort()}` : undefined} testID="composer-effort" fixed />
       <If when={!busy() && interrupted()}>
         <Btn label="Continue" icon="play" kind="ghost" onPress={() => run("session.continue")} disabled={!availability(byId.get("session.continue")!).ok} reason={availability(byId.get("session.continue")!).reason} testID="continue" />
       </If>
@@ -758,7 +758,7 @@ function EditableComposer() {
             scrollbar={{ mode: "always", vertical: { class: "absolute inset-y-0 right-0 w-1", thumbClass: "rounded-full bg-scrollbar hover:bg-muted-foreground" } }}
             placeholder={dictationPhase() === "recording" ? "Listening…" : dictationPhase() === "stopping" ? "Finalizing…" : ses()?.handing_off ? COMPACTING_LOCK : qMode() ? (qItem()?.options.length ? "Add context…" : "Type your answer…") : reason() ?? (centre() === "new_session" || !ses() ? "Message to start a new session" : phone ? (phoneApproval() ? "Or tell it what to do instead…" : busy() ? "Steer or queue…" : "Message") : busy() ? "Type a message… Enter steer · Tab queue · Alt+Enter interrupt" : "Type a message…")}
             readonly={!live() || !!ses()?.handing_off || (qMode() ? !qItem() || submitted().has(dq()!.id) : questionPending())}
-            submitBehavior="submit" onSubmit={() => {
+            submitBehavior={phone ? "newline" : "submit"} onSubmit={() => {
               if (suppressSubmitOnce) { suppressSubmitOnce = false; return; }
               if (dictationPhase() !== "idle") {
                 if (dictatingHere() && !qMode()) { stopAndKeepComposerDictation(key()); return; }
@@ -900,6 +900,9 @@ function compact(n: number): string {
   if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}K`;
   return String(n);
 }
+const EFFORT_SHORT: Record<string, string> = { minimal: "min", low: "low", medium: "med", high: "hi", xhigh: "xhi", max: "max", none: "off", default: "def" };
+/** The phone's 2-3 character effort label. */
+export function effortShort(effort: string): string { return EFFORT_SHORT[effort] ?? effort.slice(0, 3); }
 function capitalize(s: string): string { return s ? `${s[0].toUpperCase()}${s.slice(1)}` : "Build"; }
 
 /** The composer's mic, send and stop controls. */
@@ -930,7 +933,7 @@ function RoundButton(p: { icon: "mic" | "arrow-up" | "stop"; label: string; onPr
 }
 
 /** A selector on the control row, with an optional muted sub-label. */
-function Selector(p: { command: string; label: string; labelClass?: string; sub?: string; testID: string; alignStart?: boolean; fixed?: boolean; cap?: number }) {
+function Selector(p: { command: string; label: string; labelClass?: string; sub?: string; testID: string; alignStart?: boolean; fixed?: boolean; cap?: number; full?: string; grow?: boolean }) {
   const c = byId.get(p.command);
   const state = () => c ? availability(c) : { ok: false, reason: "Command is unavailable." };
   const disabled = () => !state().ok;
@@ -938,19 +941,18 @@ function Selector(p: { command: string; label: string; labelClass?: string; sub?
   return (
     <Button
       onPress={() => void run(p.command)} disabled={disabled()} testID={p.testID}
-      accessibilityLabel={`${p.label}${disabled() ? `, unavailable: ${reason()}` : ""}`}
+      accessibilityLabel={`${p.full ?? p.label}${disabled() ? `, unavailable: ${reason()}` : ""}`}
       tooltip={<Text class="text-xs text-popover-foreground bg-popover rounded-(--radius) px-2 py-1">{disabled() ? `${p.label}: ${reason()}` : p.label}</Text>}
       style={p.cap ? { maxWidth: p.cap } : undefined}
-      class={`flex-row items-center gap-1.5 ${p.fixed ? "shrink-0" : "min-w-0 shrink"} ${phone ? "min-h-11" : "h-7"} ${phone ? "" : p.alignStart ? "pl-0 pr-1" : "px-1"} rounded-(--radius) ${phone ? "" : "hover:bg-accent"} disabled:opacity-50 ${FOCUS}`}
+      class={`flex-row items-center gap-1.5 ${p.fixed ? "shrink-0" : p.grow ? "min-w-0 flex-1" : "min-w-0 shrink"} ${phone ? "min-h-11" : "h-7"} ${phone ? "" : p.alignStart ? "pl-0 pr-1" : "px-1"} rounded-(--radius) ${phone ? "" : "hover:bg-accent"} disabled:opacity-50 ${FOCUS}`}
     >
       {/* The phone draws a neutral pill (plans/05 5.5) inside the 44 pt target: name and a chevron. */}
       <If when={phone} else={<>
         <Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${TS.base} font-medium ${p.labelClass ?? "text-foreground-secondary"}`}>{p.label}</Text>
         <If when={!!p.sub}><Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink-[2] ${TS.base} text-muted-foreground`}>{p.sub!}</Text></If>
       </>}>
-        <View class="flex-row items-center gap-1 h-8 min-w-0 shrink overflow-hidden rounded-(--radius) bg-phone-control px-2.5">
-          <Text style={{ numberOfLines: 1 }} class={`min-w-0 shrink ${T.secondary} font-medium text-foreground-secondary`}>{p.label}</Text>
-          <Icon name="chevron-down" size={12} class="tint-muted-foreground" />
+        <View class={`flex-row items-center h-8 min-w-0 overflow-hidden rounded-(--radius) bg-phone-control px-2.5 ${p.grow ? "flex-1" : "shrink-0"}`}>
+          <Text style={{ numberOfLines: 1, textOverflow: p.grow ? "ellipsis-middle" : "clip" }} class={`min-w-0 ${p.grow ? "shrink flex-1" : "shrink-0"} ${T.secondary} font-medium ${p.labelClass ?? (p.grow ? "text-foreground" : "text-foreground-secondary")}`}>{p.label}</Text>
         </View>
       </If>
     </Button>

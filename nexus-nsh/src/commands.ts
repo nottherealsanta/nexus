@@ -8,7 +8,7 @@ import { usageSnapshot, type UsageProvider } from "./store";
 import { Clipboard, computed, effect, keymap, openUrl, platform } from "nsh";
 import { manifest } from "./gen/manifest";
 import {
-  fileDirty, openFileWithSystem, fileFindOpen, fileSource, markdownFile, openFile, reloadFile, saveFile,
+  fileDirty, openFileWithSystem, revealFileLocation, fileFindOpen, fileSource, markdownFile, openFile, reloadFile, saveFile,
   firstPrompts, pendingInputs, contextDetail, subagentDone, imagePreview, annotating, addProjectOpen, alertDetail, usageDialog, archivedFilter, automationFilter, banners, bump, centre, confirmDialog, connection, coreStale, currentProject, dismissToast, drawer,
   agentCatalog, beginOwnSkillInstall, config, currentWorktree, draft, draftModelRef, failOwnSkillInstall, finishOwnSkillInstall, isNarrow, leftOpen, leftTab, railShown, learnChecklist, live, loadComposerData, loadInputs, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, loadStartingInventory, m, model, notifications, openedTabs, paletteOpen, previousCentre, renaming, rightOpen,
   composerFocused, questionLine, promptHistory, flowProject, flowSession, flowStage, phonePage, projectsOverview, focusedSidebarRow, focusedTool, railDrag, picker, rootOf, savePrefs, scopeAll, scrolledUp, selectProject, selectSession, sessionDraft, setTimelineDetail, settingsEdit, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsSection, providerDetail, sidebarRowMenu, sidebarRowMenuAt, switcherOpen, switcherQuery, sync, timelineDetail, toast, toasts, toolOutputAll, unread, viewed, visibleTabIds, waitIndex, resourcesOpen, resourcesKind, loadResources, worktreeInfoOpen, recorderOpen, recorderQuitPrompt,
@@ -917,6 +917,10 @@ for (const id of ["new_file", "new_folder", "rename"]) on(`files.${id}`, () => {
 on("files.open_system", () => {
   const entry = selectedFileEntry();
   if (entry?.kind === "file") void openFileWithSystem(entry.path);
+}, true);
+on("files.open_location", () => {
+  const entry = selectedFileEntry();
+  void revealFileLocation(entry && entry.kind !== "error" ? entry.path : "");
 }, true);
 on("files.delete", async () => {
   const entry = selectedFileEntry(), project = currentProject();

@@ -71,6 +71,17 @@ async function openConversation(app: any) {
 }
 
 describe("phone routes (plans 29 and 30)", () => {
+  test("Return adds a newline and the effort selector opens", async () => {
+    const app = await openPhone();
+    await openConversation(app);
+    await app.type("id:composer-input", "first");
+    await app.submit("id:composer-input");
+    expect(app.value("id:composer-input")).toBe("first\n");
+    expect(app.requests().some((r) => r.method === "POST" && r.url.includes("/prompt"))).toBe(false);
+    expect(app.shows("id:composer-effort")).toBe(true);
+    await app.press("id:composer-effort");
+    await app.waitFor("id:picker");
+  });
   test("a left-edge swipe goes back to Sessions and keeps the draft (user, 2026-11-24)", async () => {
     const app = await openPhone();
     await openConversation(app);
@@ -121,7 +132,7 @@ describe("phone routes (plans 29 and 30)", () => {
     const app = await openPhone();
     await openConversation(app);
     await app.type("id:composer-input", `/search ${scenario.search}`);
-    await app.submit("id:composer-input");
+    await app.press("id:send");
     await app.waitFor("id:session-search");
     expect(app.value("id:session-search")).toBe(scenario.search);
     // No second tap: the field already has focus, so a key edits it.
@@ -136,7 +147,7 @@ describe("phone routes (plans 29 and 30)", () => {
     const app = await openPhone(flags);
     await openConversation(app);
     await app.type("id:composer-input", "/archive");
-    await app.submit("id:composer-input");
+    await app.press("id:send");
     await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.endsWith("/ses_1/archive")));
     await app.waitFor("id:session-search", { timeout: 8000 });
     expect(app.shows("id:phone-tab-sessions")).toBe(true);

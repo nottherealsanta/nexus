@@ -1224,6 +1224,18 @@ export async function openFileWithSystem(path: string, projectId = currentProjec
     return false;
   }
 }
+/** Show a workspace file or folder (empty path: the workspace root) in the system file manager, on the machine Core runs on. */
+export async function revealFileLocation(path: string, projectId = currentProject()): Promise<boolean> {
+  if (!projectId) return false;
+  try {
+    await request("POST", `/api/project/${projectId}/file/open`, { query: { path, reveal: "1" } });
+    toast("info", `Showed ${path.split("/").pop() || "the workspace"} in the file manager`);
+    return true;
+  } catch (e) {
+    toast("error", `Could not open the file manager: ${e instanceof ApiError ? e.message : String(e)}`);
+    return false;
+  }
+}
 let fileRefreshPending = false, fileRefreshAgain = false;
 /** A disk invalidation refreshes clean text; it never replaces an unsaved draft. Every open buffer is checked. */
 async function refreshChangedFile(only?: (f: OpenFile) => boolean) {

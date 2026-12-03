@@ -79,7 +79,7 @@ export function PhoneChildRow(p: {
         class="flex-row items-start min-h-12 -ml-7 py-1 active:opacity-60">
         <View accessible={false} class="w-7 shrink-0 items-center pt-0.5"><View class={`size-5 items-center justify-center rounded-full ${CHILD_BADGE[st().status]}`}>
           <If when={st().status === "running"} else={<Text class={`text-[12px] leading-4 font-semibold ${CHILD_TONE[st().status]}`}>{CHILD_GLYPH[st().status as keyof typeof CHILD_GLYPH]}</Text>}>
-            <Spinner class={`text-[12px] leading-4 ${CHILD_TONE.running}`} label="Working" />
+            <Spinner variant="subagent" class={`text-[12px] leading-4 ${CHILD_TONE.running}`} label="Working" />
           </If>
         </View></View>
         <View class="flex-1 min-w-0">
