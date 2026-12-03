@@ -41,6 +41,31 @@ digits, `-` and `_`). A later source replaces an earlier one with the same name:
 2. **global:** `~/.nexus/agents/*.md`
 3. **project:** `<project>/.agents/agents/*.md`
 
+Nexus never copies the built-ins into `~/.nexus/agents` on its own: a global file with a built-in's name exists only
+because the user chose to customize that agent, and it then shadows every later change to the built-in.
+`nexus agents reinit` removes such copies (moving them to a backup) so the built-ins apply again.
+
+`GET /api/agent` and `GET /api/agent/{name}` report, on every agent, `builtin` (a built-in of that name exists),
+`customized` (`builtin` and `<home>/agents/<name>.md` exists), `outdated` (`customized`, the manifest recorded
+the built-in's hash at copy time, and the shipped file has changed since; false when no hash was recorded) and
+`custom_path` (the global file when customized, else `null`). A project file still wins when it exists,
+independently of these fields. The manifest `<home>/agents/.overrides.json` records each customization's
+built-in hash; it is a dot-file, so the `*.md` loader never reads it.
+
+## Customize and reset
+
+`POST /api/agent/{name}/customize` copies the built-in to `<home>/agents/<name>.md` and records its hash (404 when
+there is no built-in, 409 when the file already exists). It returns the agent detail in the same shape as
+`GET /api/agent/{name}`, honoring the same `project` or `directory` query. `POST /api/agent/{name}/reset` moves
+that file to `<home>/backups/agents-<time>/` and drops its manifest entry; it returns `{"backup": "<moved file>"}`
+(404 when there is no built-in or no copy). Both publish `agents.changed`. The copy belongs to the user: it
+shadows later changes to the built-in, and `outdated` says when the shipped file has moved on.
+
+Installs that predate the manifest are cleaned once. On startup, before serving, Core moves every
+`<home>/agents/<name>.md` that names a built-in into `backups/agents-<time>/` and writes an empty manifest. Once
+the manifest exists, startup leaves the folder alone, so a file made by hand or by customize stays. A failed
+cleanup is logged and startup continues; the manifest is written only after every move succeeded.
+
 Files are read when a session is created. An edit, addition or deletion applies
 to new sessions (roots and children), not to a session that already exists: its
 resolved configuration is stored as a snapshot (below). A file that fails to
@@ -194,8 +219,9 @@ do the token-heavy work on cheaper models. The built-in prompts guide this flow;
 automatically launch agents, and the orchestrator keeps all its tools:
 
 1. **Route by need.** The orchestrator identifies the outcome and completion criteria. Small, understood work stays
-   direct. Focused discovery goes to scout (unless a sufficient current brief already exists), small self-contained
-   errands to quick, and implementation, debugging or deep investigation to build. Investigation-only or plan-only
+   direct. Unfamiliar, non-trivial work starts with a focused scout before any build (unless a sufficient current
+   brief already exists); the builder's assignment is written from that brief. Small self-contained
+   errands go to quick, and implementation, debugging or deep investigation to build. Investigation-only or plan-only
    requests do not authorize implementation.
 2. **Scout enough to act.** The brief separates facts from hypotheses, names likely edit locations and checks, and
    identifies uncertainties that could change the approach. Follow-ups fill specific gaps rather than repeat broad
@@ -204,8 +230,8 @@ automatically launch agents, and the orchestrator keeps all its tools:
    trade-offs, resolves dependencies, and decides what to delegate and how to verify it. Children may be asked for
    options and evidence, but product decisions go to the user. There is no planner subagent (removed 2026-11-30; its
    prompt is kept in [archive/agents/plan.md](archive/agents/plan.md)). A `plan.md` (or an older `orchestrate.md`)
-   copied into `<home>/agents` earlier, for example by `nexus agents reinit`, still overrides this until it is
-   deleted or refreshed; `reinit` copies the current built-ins but never deletes files.
+   copied into `<home>/agents` earlier still overrides this until it is deleted; `nexus agents reinit` moves global
+   copies of built-in agents into `<home>/backups/agents-<time>/`.
 4. **Build bounded outcomes.** Each assignment carries the outcome, evidence, owned files / boundaries, dependencies,
    acceptance criteria, validation and expected return. Independent work may run in parallel only with disjoint edit
    ownership; shared integration points have one owner. Builders inspect current targets, run focused checks and
@@ -254,7 +280,7 @@ cells are retained by the kernel, not shown to the model. Tool definitions carry
 conditional workflow advice. New sessions pick this up; existing snapshots stay
 frozen until an explicit agent switch. A global or project agent file replaces
 the built-in prompt entirely, so an override such as
-`~/.nexus/agents/build.md` must be updated too: changing
+`~/.nexus/agents/build.md` must be updated too (or removed with `nexus agents reinit`): changing
 `builtin_agents/build.md` alone does not affect it.
 
 ### Evaluating efficiency
@@ -285,7 +311,7 @@ model comparison. Details and offline checkpoint overhead: [harness report](../r
 ```sh
 nexus agent                     # agents for this project, with source, tools and preferences
 nexus agent scout               # one agent's settings and full prompt
-nexus agents reinit             # copy the built-in agents over <home>/agents (refreshes stale copies)
+nexus agents reinit             # remove global copies of built-ins from <home>/agents (backed up), so the built-ins apply
 nexus run --agent orchestrate "…"  # new session with that agent
 nexus chat                      # then: /agent orchestrate, /agent (list), /model default
 ```
@@ -304,6 +330,7 @@ subagent uses with an empty pool (`agent`: the file's `model`; `parent`: the
 parent session's model). Settings → Agents shows them.
 
 API: `GET /api/agent?directory=…`, `GET /api/agent/{name}`,
+`POST /api/agent/{name}/customize`, `POST /api/agent/{name}/reset`,
 `POST /api/session {agent}`, `POST /api/session/{id}/agent {agent}`
 ([api.md](api.md)).
 

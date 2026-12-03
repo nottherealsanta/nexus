@@ -56,7 +56,7 @@ See [the inspector guide](../docs/inspector.md).
 Open session tabs follow title changes as they arrive from Core, including automatic names and changes made in another client.
 
 The Rust TUI is the visual reference for the shared NSH app. NSH uses Google Sans
-for interface text and prose and a full-width reading column with a fixed 12 px
+for interface text and prose and a centred reading column (at most 946 px wide; the TUI caps at 120 cells) with a fixed 12 px
 outer gutter, with a 16 px left inset for user messages and activity groups. Tool labels and arguments, and child-session labels and metadata, use 16 px text. Desktop and web controls use bundled,
 theme-tinted SVGs, including icon-only desktop sidebar tabs in a compact segmented
 control whose names and shortcuts appear on hover, and the Settings row alongside its label. The narrow drawer retains
@@ -149,8 +149,10 @@ client difference was approved for the TUI-first change in the porting ledger.
 
 Final dictation adds the editable note `[Voice transcript — may contain errors.]`
 at the top of the composer, once per message (including mixed typed/dictated
-drafts). The same note stays in the sent context and model input. Empty or
-cancelled dictation does not mark a draft. A keypress in the composer stops
+drafts), when the recording lasted at least 10 seconds. A shorter recording
+inserts its words as plain text with no note; a later recording of 10 seconds or
+more adds it then. The same note stays in the sent context and model input. Empty
+or cancelled dictation does not mark a draft. A keypress in the composer stops
 recording and keeps the transcript in the editable draft. Typed text still applies;
 Enter and Esc stop without sending. The **Send** button finishes transcription and
 submits it; **Stop** finishes it without sending. Live previews wrap and preserve line breaks without
@@ -390,7 +392,7 @@ sidebar is open). Below the band the 44 px right rail (Session) opens the panel 
 the current-project selection, session rows, search fields, prose tables and modals are all
 square, like the TUI's cell grid; only circular status dots, spinners, image remove controls
 and meters keep their shape. A box rule runs a hairline along a box's straight
-sides; a filled box needs no border. Drag the right edge of the docked left sidebar to resize it between 180 and 480 px (initially 264 px). Drag a divider between groups to resize them (each pane keeps at least 200 × 120 px). The reading column fills the available centre width. The new-session starting-context card uses the same full-width reading column, insets and card as the timeline's starting context, so the layout does not move when the session starts; the timeline shows its starting-context sections directly without a summary header.
+sides; a filled box needs no border. Drag the right edge of the docked left sidebar to resize it between 180 and 480 px (initially 264 px). Drag a divider between groups to resize them (each pane keeps at least 200 × 120 px). The reading column fills the available centre width up to 946 px and is centred beyond that. The new-session starting-context card uses the same reading column, insets and card as the timeline's starting context, so the layout does not move when the session starts; the timeline shows its starting-context sections directly without a summary header.
 In a Git checkout, the draft's medium-weight **Worktree** label aligns with the other context headings above **total**. Its graphical track-and-thumb switch replaces the Unicode circle; the details button still opens the worktree notice. Totals read `total ~13,425 · 1.3%`, without `tok` or `of the window`, in both draft and fixed headers.
 Over the docked left sidebar its left slot holds the 32 px toggle and
 the Sessions and Files icons (they follow the sidebar's open state; narrow, they
@@ -534,12 +536,18 @@ credential-free URL. Disabled and invalid entries say so, with the reason. A nam
 defined in both files shows the duplicate warning, naming the winning `.mcp.json`
 definition.
 Modals share three width classes with the TUI: small 500 px, medium 600 px and large
-740 px, clamped to the window gutters. They are centred in both directions and capped
-at 70% of window height; scrollable bodies reserve space for their title, controls and
-footer, including in short windows. Titles have no duplicate Esc chip; dismissal hints
-live in `ModalFooter`. See `interface/design-language.md` for the shared rules.
+740 px, clamped to the window gutters. Settings has its own wider class (960 px) and a
+taller cap (90% of the window, with a scrolling body); every other modal is capped at
+70% of window height. They are centred in both directions, and scrollable bodies
+reserve space for their title, controls and footer, including in short windows. Titles
+have no duplicate Esc chip; dismissal hints live in `ModalFooter`. See
+`interface/design-language.md` for the shared rules.
 Settings is the same square modal as the TUI's, with a grouped section rail on the left
-and the actual selected page on the right. Press `/` for search by setting name, description or available value.
+and the actual selected page on the right. The right pane opens with the section title
+and its manifest note, then room before the rows. Each row is a block: its label and
+control on one line, the row's manifest note beneath in muted text, generous vertical
+padding and a subtle divider. The whole block takes the selection highlight. Press `/`
+for search by setting name, description or available value.
 Enter jumps to a result without editing; Esc or **Clear** returns to the prior browse position.
 Enter or Right on the rail focuses its settings; Left, Esc or Tab returns to the sections; Enter or Space on a row
 flips a switch or starts editing an enum in place (←/→ move the draft underline, Enter sets, Esc cancels).
@@ -552,7 +560,11 @@ code, key entry, connect/disconnect and catalog refresh; the default agent and e
 a warning while `orchestrate`'s delegates have no model (`src/delegates.ts`; the agent picker's hint says the same),
 and a line per subagent that opens its model and fallback lists (Esc returns
 from that detail); model rows offer an effort picker and stepper writing `agents.efforts`. The picker offers catalog-listed
-levels and the effective agent or model default; a model without listed levels has no control unless an override can be cleared. Tools keeps one permission choice, labelled with the tools it
+levels and the effective agent or model default; a model without listed levels has no control unless an override can be cleared.
+After the subagents, `Built-in agents` lists every agent Core ships, primary-only ones such as `orchestrate` included:
+each row shows `built-in` with a `Customize` button, or `customized` with the copy's `~`-shortened path (or
+`customized · built-in updated since your copy`) and a `Reset to built-in` button. A click calls Core's customize or reset
+endpoint, shows `Copied to <path>` or `Moved your copy to <backup>` as a toast, and reloads the catalog. Tools keeps one permission choice, labelled with the tools it
 governs, and one clickable tool grid (including `firecrawl`, the local Firecrawl; a call shows as `Firecrawl <action> <url>`, as in the TUI). Desktop session rows place the status mark before the title with a gap; idle rows use the same session icon rather than a child arrow. The activity time and subagent count appear on the second line, with an inline subagent icon after the count. Hovering a row shows an archive box at the upper right and an actions menu below it; archived sessions show only the menu. Session rows show the checkout branch (or linked worktree name) under the title in either project or all-projects scope; an unknown main-checkout branch is left blank. Worktree data is loaded for branch/location display (and read again when the
 session view's `directory` differs from the one it was read for, as after a move), while directory
 and worktree actions remain disabled with a reason. Kernel state is the remaining
@@ -1051,9 +1063,10 @@ For modal geometry checks against a disposable visual host, run
 (optionally `--browser /path/to/chrome`). It checks centred placement, width classes,
 the height cap, visible footers and Esc at normal and short window sizes.
 
-Settings sections have no gaps between rows. Selected sections and setting rows use a
-neutral gray highlight (`interactive.row_selected`) across the entire row, including its value; no left bar
-marks the focused pane. Choice and switch rows are the same segmented
+Settings rows are separated by a subtle divider and each keeps its note beneath the
+label. Selected sections and setting rows use a neutral gray highlight
+(`interactive.row_selected`) across the entire row block, including its value and note;
+no left bar marks the focused pane. Choice and switch rows are the same segmented
 controls as the TUI; each option is a press target. Left returns focus to the section
 heading without changing the setting. (The TUI, which is keyboard-first, binds ←/→ to the
 focused segment instead; its Tab returns to the rail.)

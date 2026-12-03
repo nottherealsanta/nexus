@@ -9,13 +9,13 @@ import { config, isNarrow } from "../store";
 
 export const SCRIM = "bg-black/65";
 const SHADOW = "0 12px 40px rgb(0 0 0 / 0.4)";
-const WIDTH = { small: 500, medium: 600, large: 740 };
+const WIDTH = { small: 500, medium: 600, large: 740, settings: 960 };
 
 /** Room for a scrollable body after padding, title, footer and any extra controls. */
 export const modalBodyHeight = (extra = 0) => Math.max(48, Math.floor(windowSize().height * 0.70) - 140 - extra);
 
 export function Modal(p: {
-  size?: "small" | "medium" | "large"; testID?: string; label: string; scrim?: string;
+  size?: "small" | "medium" | "large" | "settings"; testID?: string; label: string; scrim?: string;
   onCancel: () => void; onOpenChange?: (open: boolean) => void; closeOnBackdropPress?: boolean;
   padded?: boolean; tall?: boolean; children?: JSX.Element;
 }) {

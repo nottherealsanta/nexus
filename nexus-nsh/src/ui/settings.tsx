@@ -1,12 +1,12 @@
 import type { JSX } from "nsh";
 import { Scroll, Text, View, computed, effect, keymap, setColorScheme, signal, openUrl, colorScheme, windowSize } from "nsh";
 import { Button, Input } from "nsh/base";
-import { Btn, CursorMark, Icon, T, TS, FOCUS, Seg } from "./kit";
+import { Btn, CursorMark, Icon, T, TS, FOCUS, Seg, shortPath } from "./kit";
 import { Heading, Modal, ModalFooter, ModalTitle } from "./modal";
-import { manifest } from "../gen/manifest";
+import { manifest, uiText } from "../gen/manifest";
 import { mobileSettings } from "../mobile";
 import { byId, commands, copyText, escape, keyLabel, loadProviders, run } from "../commands";
-import { archivedFilter, automationFilter, leftOpen, rightOpen, scopeAll, catalogSource, info, compat, connection, coreUrl, isNarrow, live, m, model, reloadModelCatalog, savePrefs, scrollBarOn, setScrollBar, turnRailOn, setTurnRail, setTimelineDetail, settingsEdit, settingsSegs, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsReload, settingsSection, themeChoice, centre, timelineDetail, toast, currentProject, config, loadConfig, patchConfig, picker, providerDetail, providerLogins, confirmDialog, notificationSoundsOn, setNotificationSounds, phone } from "../store";
+import { archivedFilter, automationFilter, leftOpen, rightOpen, scopeAll, catalogSource, info, compat, connection, coreUrl, isNarrow, live, m, model, reloadModelCatalog, savePrefs, scrollBarOn, setScrollBar, turnRailOn, setTurnRail, setTimelineDetail, settingsEdit, settingsSegs, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsReload, settingsSection, themeChoice, centre, timelineDetail, toast, currentProject, config, loadConfig, patchConfig, picker, providerDetail, providerLogins, confirmDialog, notificationSoundsOn, setNotificationSounds, phone, userHome } from "../store";
 import { timeFormat } from "../time";
 import { coreEditing } from "./connect";
 import { CLIENT_API, CLIENT_VERSION } from "../core/api";
@@ -29,9 +29,19 @@ const rail = manifest.settings.rail.map((group) => ({ label: group.label, sectio
 const railSections = rail.flatMap((group) => group.sections);
 const focusedSetting = signal<string | null>(null);
 const focusSetting = (id: string) => { settingsNavFocused.set(false); focusedSetting.set(id); };
-const settingRowRefs = new Map<string, { focus: () => void }>();
+const settingRowRefs = new Map<string, { focus: () => void; reveal?: (options?: { vertical?: "start" | "nearest" | "end"; animated?: boolean }) => void }>();
 /** The open Settings pane's key handler (SettingsView sets it), for bindings made elsewhere. */
 let settingsKeys: ((key: string) => boolean) | null = null;
+const focusedKeyBinds = new Map<string, () => void>();
+/**
+ * A plain Enter or Space presses the focused control in this NSH, so a focused Settings row or
+ * section needs its own binding to keep the pane's Enter/Space behaviour.
+ */
+const bindFocusedKeys = (scope: string) => {
+  focusedKeyBinds.get(scope)?.();
+  focusedKeyBinds.set(scope, keymap.bind({ enter: () => { settingsKeys?.("enter"); }, space: () => { settingsKeys?.("enter"); } }, { forFocus: true }));
+};
+const unbindFocusedKeys = (scope: string) => { focusedKeyBinds.get(scope)?.(); focusedKeyBinds.delete(scope); };
 
 const data = signal<{ providers: any[] | null; models: any | null; agents: any | null }>({ providers: null, models: null, agents: null });
 const keyEntry = signal<{ id: string; label: string } | null>(null);
@@ -346,14 +356,14 @@ function ProviderRow(p: { p: any }) {
 
 function ProvidersPage(p: { sec: Section; firstRef?: (node: any) => void }) {
   const shown = () => (data().providers ?? []).filter((x: any) => x.id !== "mock");
-  return <View class="gap-1" testID="providers-page">
+  return <View class="gap-2" testID="providers-page">
     <View class="flex-row items-center gap-3 px-3 pb-1">
       <Text class={`flex-1 ${T.meta}`}>{data().models ? `Model catalog: ${data().models.source || catalogSource() || "models.dev"}` : "Loading models…"}</Text>
       <Btn ref={p.firstRef} label="Refresh models" kind="ghost" onPress={() => void refreshCatalog()} testID="setting-model-refresh" />
     </View>
     <If when={!data().providers}><Text class={`px-3 ${T.meta}`}>Loading providers…</Text></If>
     <Each of={shown()} key={(x: any) => x.id}>{(x) => <ProviderRow p={x()} />}</Each>
-    <Each of={p.sec.row ?? []} key={(r) => r.id}>{(r) => <SettingRow r={r()} sec={p.sec} />}</Each>
+    <Each of={p.sec.row ?? []} key={(r) => r.id}>{(r, i) => <SettingRow r={r()} sec={p.sec} last={i() === (p.sec.row ?? []).length - 1} />}</Each>
   </View>;
 }
 
@@ -473,11 +483,35 @@ function agentSummary(a: any): { text: string; warn: boolean } {
   return { text: parts.join(" · "), warn: skipped > 0 };
 }
 
+/** The user's home directory, from client prefs or inferred from Core's home. */
+function userHomeDir(): string {
+  const stateHome = info()?.home ?? "";
+  return (userHome() || (/\/\.nexus(10)?$/.test(stateHome) ? stateHome.replace(/\/\.nexus(10)?$/, "") : "")).replace(/\/$/, "");
+}
+
+function builtinStatus(a: any): string {
+  if (a.outdated) return uiText("agents.outdated_status");
+  return uiText("agents.customized_status", { path: shortPath(a.custom_path ?? "", userHomeDir()) });
+}
+
+async function changeBuiltin(name: string, action: "customize" | "reset") {
+  try {
+    const r = await request<any>("POST", `/api/agent/${name}/${action}`);
+    toast("success", action === "customize"
+      ? uiText("agents.copied", { path: r.custom_path ?? "" })
+      : uiText("agents.moved", { path: r.backup ?? "" }));
+    loadSettingsData();
+  } catch (e) {
+    toast("error", e instanceof Error ? e.message : String(e));
+  }
+}
+
 function AgentsPage(p: { sec: Section }) {
   const agents = () => (data().agents?.agents ?? []).filter((a: any) => a.mode === "all" || a.mode === "subagent");
-  return <View class="gap-3" testID="agent-models-page">
+  const builtins = () => (data().agents?.agents ?? []).filter((a: any) => a.builtin);
+  return <View class="gap-4" testID="agent-models-page">
     <View>
-      <Each of={p.sec.row ?? []} key={(r) => r.id}>{(r) => <SettingRow r={r()} sec={p.sec} />}</Each>
+      <Each of={p.sec.row ?? []} key={(r) => r.id}>{(r, i) => <SettingRow r={r()} sec={p.sec} last={i() === (p.sec.row ?? []).length - 1} />}</Each>
     </View>
     <View class="px-3"><Heading text="Subagents" /></View>
     <If when={!data().agents}><Text class={`px-3 ${T.meta}`}>Loading agents…</Text></If>
@@ -491,6 +525,23 @@ function AgentsPage(p: { sec: Section }) {
           <Text class={`${TS.base} ${agentSummary(a()).warn ? "text-warning" : "text-foreground-secondary"}`}>{agentSummary(a()).text}</Text>
           <Icon name="chevron-right" size={14} class="tint-muted-foreground" />
         </Button>
+      )}</Each>
+    </View>
+    <View class="px-3"><Heading text={uiText("agents.builtin_heading")} /></View>
+    <Text class={`px-3 ${T.meta}`} testID="agent-builtin-note">{uiText("agents.builtin_note")}</Text>
+    <View>
+      <Each of={builtins()} key={(a: any) => a.name}>{(a) => (
+        <View testID={`agent-builtin-${a().name}`} class="flex-row items-center gap-6 rounded-(--radius) px-3 py-2">
+          <View class="flex-1">
+            <Text class={T.base}>{a().name}</Text>
+            <Text class={`${TS.base} ${a().outdated ? "text-warning" : "text-foreground-secondary"}`} testID={`agent-builtin-status-${a().name}`}>
+              {a().customized ? builtinStatus(a()) : uiText("agents.builtin_status")}
+            </Text>
+          </View>
+          <Btn label={a().customized ? uiText("agents.reset") : uiText("agents.customize")} disabled={!live()}
+            onPress={() => void changeBuiltin(a().name, a().customized ? "reset" : "customize")}
+            testID={`agent-${a().customized ? "reset" : "customize"}-${a().name}`} />
+        </View>
       )}</Each>
     </View>
   </View>;
@@ -592,7 +643,15 @@ function rowDisabled(r: Row, sec: Section): boolean {
   return !!reason || !WIRED.has(r.id) || !!voiceSettingReason(r.id);
 }
 
-function SettingRow(p: { r: Row; sec: Section }) {
+/** The right pane's heading: the section title, its manifest note, then room before the rows. */
+function SectionHeader(p: { sec: Section }) {
+  return <View class="px-3 pt-1 pb-5">
+    <Text class={T.title}>{p.sec.label}</Text>
+    <If when={p.sec.note}><Text class={`pt-1.5 ${T.meta}`}>{p.sec.note!}</Text></If>
+  </View>;
+}
+
+function SettingRow(p: { r: Row; sec: Section; last?: boolean }) {
   const r = p.r;
   // External workers need POSIX PTYs; on another platform Core says why and both rows read as unavailable with it.
   const reason = r.unavailable_reason ?? p.sec.unavailable_reason ?? (r.id.startsWith("workers.") ? (config() as any)?.workers_unavailable ?? (config() as any)?.zmx_unavailable ?? undefined : undefined);
@@ -603,7 +662,8 @@ function SettingRow(p: { r: Row; sec: Section }) {
   const why = reason ?? modelReason ?? (wired ? "" : notEditable);
   const tag = r.clients === "nsh" ? "NSH only" : r.clients === "tui" && r.id !== "appearance.timeline_detail" ? "TUI only" : "";
   const tooltip = <Text class={`${TS.base} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{notEditable}</Text>;
-  return (
+  // The phone's drill-in pages keep their compact row (AGENTS.md: the phone layout does not change).
+  if (phone) return (
     <View focusable onFocus={() => focusSetting(r.id)} ref={(n: any) => { if (n) settingRowRefs.set(r.id, n); else settingRowRefs.delete(r.id); }}
       onPress={() => { settingsNavFocused.set(false); focusedSetting.set(r.id); }}
       class={`relative ${isNarrow() ? "gap-2" : "flex-row gap-3 items-center"} px-3 py-2 rounded-(--radius) hover:bg-row-selected focus-within:bg-row-selected ${!settingsNavFocused() && focusedSetting() === r.id ? "bg-row-selected" : ""}`} testID={`setting-${r.id}`} accessible accessibilityLabel={`${r.label}${disabled ? `, unavailable: ${why}` : ""}`}>
@@ -613,9 +673,29 @@ function SettingRow(p: { r: Row; sec: Section }) {
           <Text class={`${TS.base} ${disabled ? "text-muted-foreground" : "text-foreground"}`}>{r.label}</Text>
           <If when={tag}><Text class={`${TS.base} text-muted-foreground rounded-(--radius) px-1.5`}>{tag}</Text></If>
         </View>
-        {/* A row with no control yet keeps that note in its tooltip, not in every row's second line. */}
         <If when={disabled && why && wired}><Text class={T.meta}>{why}</Text></If>
         <If when={!disabled && r.note}><Text class={T.meta}>{r.note!}</Text></If>
+      </View>
+      <View class={isNarrow() ? "items-start" : "flex-1 items-end"}>
+        <If when={!wired} else={disabled && r.kind !== "list" && r.kind !== "info" && r.kind !== "keymap" ? <View class="opacity-60">{control(r)}</View> : control(r)}>
+          <View tooltip={tooltip}>{disabled && r.kind !== "list" && r.kind !== "info" && r.kind !== "keymap" ? <View class="opacity-60">{control(r)}</View> : control(r)}</View>
+        </If>
+      </View>
+    </View>
+  );
+  return (
+    <View focusable onFocus={() => { focusSetting(r.id); bindFocusedKeys(`row:${r.id}`); }} onBlur={() => unbindFocusedKeys(`row:${r.id}`)}
+      ref={(n: any) => { if (n) settingRowRefs.set(r.id, n); else { settingRowRefs.delete(r.id); unbindFocusedKeys(`row:${r.id}`); } }}
+      onPress={() => { settingsNavFocused.set(false); focusedSetting.set(r.id); settingRowRefs.get(r.id)?.focus(); }}
+      class={`relative ${isNarrow() ? "gap-2" : "flex-row gap-6 items-start"} px-3 py-3.5 rounded-(--radius) hover:bg-row-selected focus-within:bg-row-selected ${!settingsNavFocused() && focusedSetting() === r.id ? "bg-row-selected" : ""} ${p.last ? "" : "border-b border-border"}`} testID={`setting-${r.id}`} accessible accessibilityLabel={`${r.label}${disabled ? `, unavailable: ${why}` : ""}`}>
+      <If when={!settingsNavFocused() && focusedSetting() === r.id}><CursorMark testID="settings-row-focus" /></If>
+      <View class={isNarrow() ? "" : "w-[52%] min-w-0 pr-3"}>
+        <View class="flex-row items-center gap-2">
+          <Text class={`${TS.base} font-medium ${disabled ? "text-muted-foreground" : "text-foreground"}`}>{r.label}</Text>
+          <If when={tag}><Text class={`${TS.base} text-muted-foreground rounded-(--radius) px-1.5`}>{tag}</Text></If>
+        </View>
+        <If when={r.note}><Text class={`pt-1 ${T.meta}`}>{r.note!}</Text></If>
+        <If when={disabled && why && wired}><Text class={`pt-1 ${T.meta}`}>{why}</Text></If>
       </View>
       <View class={isNarrow() ? "items-start" : "flex-1 items-end"}>
         <If when={!wired} else={disabled && r.kind !== "list" && r.kind !== "info" && r.kind !== "keymap" ? <View class="opacity-60">{control(r)}</View> : control(r)}>
@@ -628,6 +708,7 @@ function SettingRow(p: { r: Row; sec: Section }) {
 
 export function SettingsView(p: { inline?: boolean }) {
   loadSettingsData();
+  effect(() => () => { for (const off of focusedKeyBinds.values()) off(); focusedKeyBinds.clear(); });
   let seen = settingsReload();
   effect(() => { const n = settingsReload(); if (n !== seen) { seen = n; loadSettingsData(); } });
   // The container start is asynchronous: follow it while Settings is open until SearXNG runs.
@@ -667,13 +748,16 @@ export function SettingsView(p: { inline?: boolean }) {
   const list = () => rowsOf(cur());
   const page = () => cur().page ? cur().id : null;
   const overlayOpen = () => !!(providerDetail() || mcpDetail() || picker() || confirmDialog());
-  type FocusNode = { focus: () => void };
+  type FocusNode = { focus: () => void; reveal?: (options?: { vertical?: "start" | "nearest" | "end"; animated?: boolean }) => void };
   const sectionRefs = new Map<string, FocusNode>();
   const pageStarts = new Map<string, FocusNode>();
   const setPageStart = (id: string, node: FocusNode | null) => { if (node) pageStarts.set(id, node); else pageStarts.delete(id); };
   const focusContent = (row: string | null) => {
     focusedSetting.set(row);
-    (row ? settingRowRefs.get(row) : pageStarts.get(cur().id))?.focus();
+    const node = row ? settingRowRefs.get(row) : pageStarts.get(cur().id);
+    node?.focus();
+    // A tall row can be outside the scrolling pane; reveal keeps the focused block visible.
+    node?.reveal?.({ vertical: "nearest", animated: false });
   };
   const resumeContent = (row: string | null) => {
     if (!settingsNavFocused() && !settingsSearchActive()) focusContent(row);
@@ -697,7 +781,7 @@ export function SettingsView(p: { inline?: boolean }) {
   const firstRow = () => page() && page() !== "agents" ? null : list()[0]?.id ?? null;
   const searchIndex = signal(0);
   const selectedResult = () => Math.min(searchIndex(), Math.max(0, results().length - 1));
-  const bodyHeight = () => Math.max(64, Math.min(520, Math.floor(windowSize().height * 0.70) - 180));
+  const bodyHeight = () => Math.max(64, Math.floor(windowSize().height * 0.90) - 160);
   let searchInput: FocusNode | null = null;
   let searchScroll: any = null;
   let resumeFocus: (() => void) | null = null;
@@ -839,14 +923,15 @@ export function SettingsView(p: { inline?: boolean }) {
         </View>
         <View class={p.inline ? "flex-1 min-h-0" : "min-h-0"} style={p.inline ? {} : { height: bodyHeight() }}>
           <If when={settingsSearchActive()} else={<View class="flex-1 min-h-0 flex-row gap-4">
-            <Scroll scrollbar={false} class={`${isNarrow() ? "w-[148px]" : "w-[180px]"} shrink-0 border-r border-border pr-2`}>
+            <Scroll scrollbar={false} class={`${isNarrow() ? "w-[166px]" : "w-[204px]"} shrink-0 border-r border-border pr-3`}>
               <View>
-                <Each of={rail} key={(group) => group.label}>{(group, i) => <View class={i() > 0 ? "mt-2" : ""}>
-                  <If when={group().label}><Text class={`px-3 py-0.5 ${T.section} uppercase`}>{group().label}</Text></If>
+                <Each of={rail} key={(group) => group.label}>{(group, i) => <View class={i() > 0 ? "mt-3" : ""}>
+                  <If when={group().label}><Text class={`px-3 py-1 ${T.section} uppercase`}>{group().label}</Text></If>
                   <Each of={group().sections} key={(s) => s.id}>{(s) => (
-                    <View role="button" focusable ref={(n: any) => { if (n) sectionRefs.set(s().id, n); else sectionRefs.delete(s().id); }}
+                    <View role="button" focusable ref={(n: any) => { if (n) sectionRefs.set(s().id, n); else { sectionRefs.delete(s().id); unbindFocusedKeys(`section:${s().id}`); } }}
+                      onFocus={() => bindFocusedKeys(`section:${s().id}`)} onBlur={() => unbindFocusedKeys(`section:${s().id}`)}
                       onPress={() => selectSection(s())} accessibilityState={{ selected: cur().id === s().id }} testID={`section-${s().id}`} accessibilityLabel={s().label}
-                      class={`relative flex-row items-center rounded-(--radius) min-h-7 px-4 hover:bg-row-selected ${cur().id === s().id && settingsNavFocused() ? "bg-row-selected" : ""}`}>
+                      class={`relative flex-row items-center rounded-(--radius) min-h-9 px-3 py-1 hover:bg-row-selected ${cur().id === s().id && settingsNavFocused() ? "bg-row-selected" : ""}`}>
                       <If when={cur().id === s().id && settingsNavFocused()}><CursorMark testID="settings-section-focus" /></If>
                       <Text class={`flex-1 ${TS.base} ${cur().id === s().id ? "text-foreground font-medium" : "text-foreground-secondary"}`}>{s().label}</Text>
                     </View>
@@ -857,9 +942,9 @@ export function SettingsView(p: { inline?: boolean }) {
             <Scroll class="flex-1 min-h-0" testID={`settings-page-${cur().id}`}>
               <View class="pb-4 w-full">
                 <Each of={config()?.errors ?? []} key={(e: string) => e}>{(e) => <Text class={`px-3 ${T.meta}`}>{e()}</Text>}</Each>
-                <If when={!agent()}><View class="px-3 pt-1 pb-2"><Heading text={cur().label} first /></View></If>
+                <If when={!agent()}><SectionHeader sec={cur()} /></If>
                 <If when={page() === "providers"}>{() => <ProvidersPage sec={cur()} firstRef={(node) => setPageStart("providers", node)} />}</If>
-                <If when={page() === "mcp"}>{() => <McpPage firstRef={(node) => setPageStart("mcp", node)}><Each of={cur().row ?? []} key={(r) => r.id}>{(r) => <SettingRow r={r()} sec={cur()} />}</Each></McpPage>}</If>
+                <If when={page() === "mcp"}>{() => <McpPage firstRef={(node) => setPageStart("mcp", node)}><Each of={cur().row ?? []} key={(r) => r.id}>{(r, i) => <SettingRow r={r()} sec={cur()} last={i() === (cur().row ?? []).length - 1} />}</Each></McpPage>}</If>
                 <If when={page() === "agents" && !agent()}>{() => <AgentsPage sec={cur()} />}</If>
                 <If when={page() === "agents" && agent()}>{() => <View class="gap-2 pb-2">
                   <View class="flex-row items-center gap-2 px-3">
@@ -874,8 +959,7 @@ export function SettingsView(p: { inline?: boolean }) {
                   <If when={agentDef()}>{() => <AgentCard a={agentDef()} />}</If>
                 </View>}</If>
                 <If when={!page()}>
-                  <If when={cur().note}><Text class={`px-3 ${T.meta}`}>{cur().note!}</Text></If>
-                  <Each of={list()} key={(r) => r.id}>{(r) => <SettingRow r={r()} sec={cur()} />}</Each>
+                  <Each of={list()} key={(r) => r.id}>{(r, i) => <SettingRow r={r()} sec={cur()} last={i() === list().length - 1} />}</Each>
                 </If>
               </View>
             </Scroll>
@@ -936,7 +1020,7 @@ export function SettingsView(p: { inline?: boolean }) {
     </If>
     <ProviderDetailModal />
   </View>;
-  return p.inline && phone ? phoneContent() : p.inline ? content() : <Modal size="large" label="Settings" testID="settings" onCancel={() => escape()} onOpenChange={(open) => { if (!open && centre() === "settings") void run("app.settings"); }}>{content()}</Modal>;
+  return p.inline && phone ? phoneContent() : p.inline ? content() : <Modal size="settings" tall label="Settings" testID="settings" onCancel={() => escape()} onOpenChange={(open) => { if (!open && centre() === "settings") void run("app.settings"); }}>{content()}</Modal>;
 }
 
 /** Onboarding (ui/onboarding.tsx) lists providers the way Settings does and opens the same detail modal. */

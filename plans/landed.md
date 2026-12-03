@@ -2,6 +2,10 @@
 
 One line per landed item, newest first. Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
+- **Orchestrator scouts first; built-in agents stay out of the home (12-03).** `orchestrate.md` again starts unfamiliar, non-trivial work with a focused scout before any build (removed by `dddcc410`, after which Opus orchestrators went straight to build). `nexus agents reinit` no longer copies the built-ins into `~/.nexus/agents`; it moves global copies of built-ins to `<home>/backups/agents-<time>/` so the built-ins apply. A per-agent "customize" setting is plan [61](61-customize-agents.md).
+
+- **Customize built-in agents (12-03, plan 61).** Core removes legacy global copies of built-ins once at startup (manifest `<home>/agents/.overrides.json`, backups in `<home>/backups/`), adds `POST /api/agent/{name}/customize` and `/reset`, and reports `builtin`/`customized`/`outdated`/`custom_path`. TUI and NSH Settings → Agents gain a `Built-in agents` section with Customize / Reset to built-in and an outdated status.
+
 - **Simple Mermaid flowcharts as box art in TUI (12-03).** In colour mode, the TUI renders simple flowcharts (`graph`/`flowchart` TD/TB/LR with plain nodes and directed arrows, fitting the column width) as Unicode box-drawing art via `nexus-tui/src/mermaid.rs` instead of the shared PNG; non-simple flowcharts (subgraphs, styles, directives, RL/BT, too-wide) and other diagrams keep the shared PNG, and NSH is unchanged (user-approved TUI-only difference).
 
 - **Stop dictation on a key (12-03).** TUI and NSH stop active composer dictation on a keypress and keep the transcript in the draft without sending it. Explicit Send still finishes and submits.

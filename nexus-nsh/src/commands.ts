@@ -24,7 +24,7 @@ import { delegateHint } from "./delegates";
 import type { InventoryKind } from "./skills-mcp";
 import { disabledKey, selectedSkillCounts, setDisabledTool, shouldInstallRequestedDirectly, toggleDisabledTool } from "./skills-mcp";
 import { speakAnswer, speechPlaying, stopSpeaking } from "./speech";
-import { cancelDictation, isDictationBusy, microphoneAvailable, startDictation, stopDictation } from "./dictation";
+import { cancelDictation, dictationElapsedSeconds, isDictationBusy, microphoneAvailable, startDictation, stopDictation } from "./dictation";
 import { appendPlain, appendTranscript, keepDictationPreview } from "./dictation-logic";
 import { dictationPhase, dictationPlain, dictationPreview, dictationTarget } from "./voice-state";
 import { toggleManagerDropdown, toggleManagerAudio, toggleManagerMute, cancelListening, cancelTurn, closeField, dismissCard, managerEscapeRule, managerSlash, managerTerm, minimise, openField, openManagerContext, openManagerSession, sendListening, scrollDetails, startQuietly, stopCall, stopSpeech, submitField, talk } from "./core/manager";
@@ -714,7 +714,7 @@ export function stopAndKeepComposerDictation(target = dictationTarget()): boolea
   const plain = dictationPlain();
   if (preview) {
     const before = draft()[target] ?? "";
-    const kept = keepDictationPreview(before, before, preview, plain);
+    const kept = keepDictationPreview(before, before, preview, plain, dictationElapsedSeconds());
     cancelDictation();
     draft.update((all) => ({ ...all, [target]: kept.text }));
     onComposerDictationKeep.fn?.(target, kept.cursor);
@@ -953,13 +953,13 @@ function dictateFromComposer(plain = false) {
   }
   const target = draftKey();
   const anchor = draft()[target] ?? "";
-  startDictation((transcript) => {
+  startDictation((transcript, seconds) => {
     draft.update((all) => {
       const current = all[target] ?? "";
       if (current === anchor) {
-        return { ...all, [target]: (plain ? appendPlain : appendTranscript)(current, transcript) };
+        return { ...all, [target]: plain ? appendPlain(current, transcript) : appendTranscript(current, transcript, seconds) };
       }
-      const kept = keepDictationPreview(anchor, current, transcript, plain);
+      const kept = keepDictationPreview(anchor, current, transcript, plain, seconds);
       onComposerDictationKeep.fn?.(target, kept.cursor);
       return { ...all, [target]: kept.text };
     });

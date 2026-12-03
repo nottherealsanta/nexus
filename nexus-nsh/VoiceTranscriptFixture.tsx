@@ -3,7 +3,7 @@ import "./App";
 import { effect } from "nsh";
 import { draftKey } from "./src/commands";
 import { draft } from "./src/store";
-import { dictationPhase, dictationPreview, dictationTarget } from "./src/voice-state";
+import { dictationPhase, dictationPreview, dictationSeconds, dictationTarget } from "./src/voice-state";
 import scenario from "../interface/scenarios/voice-transcript.json";
 
 // The real capture and transcription flow, with synthetic PCM instead of a device.
@@ -20,9 +20,9 @@ Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: c
   createScriptProcessor() {
     const node = { connect() {}, disconnect() { clearInterval(timer); }, onaudioprocess: null as ((e: unknown) => void) | null };
     const timer = setInterval(() => node.onaudioprocess?.({
-      inputBuffer: { numberOfChannels: 1, getChannelData: () => new Float32Array(4096).fill(0.1) },
+      inputBuffer: { numberOfChannels: 1, getChannelData: () => new Float32Array(1024).fill(0.1) },
       outputBuffer: { numberOfChannels: 0 },
-    }), 50);
+    }), 100);
     return node;
   }
 } });
@@ -30,11 +30,12 @@ Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: c
 effect(() => {
   const target = draftKey();
   const text = draft()[target] ?? "";
-  const marker = ["[long voice]", "[start voice]", "[finishing voice]"].find((marker) => text.includes(marker));
+  const marker = ["[long voice]", "[start voice]", "[finishing voice]", "[short voice]"].find((marker) => text.includes(marker));
   if (marker) {
     draft.update((all) => ({ ...all, [target]: text.replace(marker, "") }));
     dictationTarget.set(target);
     dictationPhase.set(marker === "[finishing voice]" ? "stopping" : "recording");
+    dictationSeconds.set(marker === "[short voice]" ? scenario.minSeconds - 1 : scenario.minSeconds);
     dictationPreview.set(marker === "[long voice]"
       ? `${scenario.takeover.preview} that wraps across the composer when repeated `.repeat(30) + " " + "unbroken".repeat(160) + " LATESTWORDS"
       : scenario.takeover.preview);

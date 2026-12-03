@@ -499,6 +499,7 @@ export const manifest = {
    {
     "id": "appearance",
     "label": "Appearance",
+    "note": "How Nexus looks, and which sessions and details it shows.",
     "row": [
      {
       "id": "appearance.theme",
@@ -512,7 +513,8 @@ export const manifest = {
        "light",
        "dark"
       ],
-      "command": "app.theme"
+      "command": "app.theme",
+      "note": "Colour theme. System (the default) follows your device's light or dark setting."
      },
      {
       "id": "appearance.monochrome",
@@ -521,7 +523,7 @@ export const manifest = {
       "scope": "client",
       "clients": "tui",
       "default": false,
-      "note": "Meaning is preserved without colour."
+      "note": "Uses no colour, so text styles alone carry the meaning. TUI only; off by default."
      },
      {
       "id": "appearance.animations",
@@ -530,7 +532,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": true,
-      "note": "Spinners and the working shimmer; off keeps an idle terminal still."
+      "note": "Animated spinners and the working shimmer. Off keeps the screen still; changes apply at once. On by default."
      },
      {
       "id": "appearance.sidebar",
@@ -543,7 +545,7 @@ export const manifest = {
        "full",
        "rail"
       ],
-      "note": "The project rail always shows; this opens or closes the sidebar beside it. Drag the edge to resize."
+      "note": "Whether the sessions sidebar beside the project rail is open. Drag its edge to resize; Full is the default."
      },
      {
       "id": "appearance.timeline_detail",
@@ -558,7 +560,7 @@ export const manifest = {
        "high"
       ],
       "command": "timeline.detail_cycle",
-      "note": "Low groups activity into one line, medium lists each tool collapsed, high expands every tool."
+      "note": "Low groups activity into one line, Medium (default) shows each tool collapsed, High expands every tool. Changes apply at once."
      },
      {
       "id": "appearance.time_format",
@@ -572,7 +574,7 @@ export const manifest = {
        "12h",
        "system"
       ],
-      "note": "How clock times show: 18:03, 6:03 PM, or whatever the system uses. Ages such as 3h are unchanged."
+      "note": "How clock times show: 24-hour (default), 12-hour, or your system's choice. Ages such as 3h are unchanged."
      },
      {
       "id": "appearance.scrollbar",
@@ -581,7 +583,7 @@ export const manifest = {
       "scope": "client",
       "clients": "both",
       "default": true,
-      "note": "Shows a subdued bar only while the timeline scrolls, then hides it after a moment."
+      "note": "Shows a subdued bar only while the timeline scrolls, then hides it. On by default."
      },
      {
       "id": "appearance.turn_rail",
@@ -590,7 +592,7 @@ export const manifest = {
       "scope": "client",
       "clients": "both",
       "default": true,
-      "note": "Once a session has two of your messages, a rail at the timeline's right edge marks each one where it falls in the conversation and the part on screen. Click a mark to jump to that message, or click or drag the rail to scroll. It replaces the scroll bar while it shows. Desktop and web only."
+      "note": "Once a session has two of your messages, a rail on the right marks each one and the part on screen. Click a mark to jump to it, or click or drag the rail to scroll; it replaces the scroll bar while shown. On by default; desktop and web only."
      },
      {
       "id": "appearance.details",
@@ -598,7 +600,8 @@ export const manifest = {
       "kind": "toggle",
       "scope": "client",
       "clients": "both",
-      "default": false
+      "default": false,
+      "note": "Opens a right-hand sidebar with details of the current session beside the timeline. Off by default; your choice is remembered."
      },
      {
       "id": "appearance.session_scope",
@@ -611,7 +614,8 @@ export const manifest = {
        "this project",
        "all projects"
       ],
-      "command": "sessions.scope_toggle"
+      "command": "sessions.scope_toggle",
+      "note": "Whether the session list shows this project's sessions (the default) or every project's."
      },
      {
       "id": "appearance.show_archived",
@@ -620,7 +624,8 @@ export const manifest = {
       "scope": "client",
       "clients": "both",
       "default": false,
-      "command": "sessions.archived_filter"
+      "command": "sessions.archived_filter",
+      "note": "Shows archived sessions in the session list. Off by default; hiding them does not delete them."
      },
      {
       "id": "appearance.show_automation_runs",
@@ -630,7 +635,7 @@ export const manifest = {
       "clients": "both",
       "default": false,
       "command": "sessions.automation_filter",
-      "note": "Off: an automation's run sessions leave the session list once they finish; running or waiting runs always show (docs/automations.md)."
+      "note": "Off (default): a finished automation run leaves the session list. Runs that are working or waiting always show; on keeps finished runs listed."
      }
     ]
    },
@@ -638,20 +643,21 @@ export const manifest = {
     "id": "providers",
     "label": "Providers",
     "page": true,
-    "note": "Connection status per provider and ways to connect."
+    "note": "Each provider's connection state, with the ways to connect."
    },
    {
     "id": "agents",
     "label": "Agents",
     "page": true,
-    "note": "Default agent and effort; models and fallbacks for subagents.",
+    "note": "The default agent and effort for new sessions, and the models and fallbacks for subagents.",
     "row": [
      {
       "id": "agents.default_root",
       "label": "Default agent for new sessions",
       "kind": "choice",
       "scope": "core",
-      "clients": "both"
+      "clients": "both",
+      "note": "The agent a new root session starts with. Automatic (the default) chooses the agent for you; existing sessions keep theirs."
      },
      {
       "id": "agents.default_effort",
@@ -659,13 +665,15 @@ export const manifest = {
       "kind": "choice",
       "scope": "core",
       "clients": "both",
-      "command": "model.effort"
+      "command": "model.effort",
+      "note": "How much reasoning effort new sessions ask for. Higher is slower and costs more; Automatic (the default) follows the agent's or model's own setting. Applies to new sessions."
      }
     ]
    },
    {
     "id": "tools",
     "label": "Tools",
+    "note": "Which tools new sessions get, whether they ask before running, and the local web search service.",
     "row": [
      {
       "id": "tools.default_permission",
@@ -677,7 +685,7 @@ export const manifest = {
        "allow",
        "ask"
       ],
-      "note": "For new sessions. Applies to bash, web_search, web_fetch and firecrawl; read-only and file tools never ask."
+      "note": "Whether new sessions may run bash and the web tools without asking, or must ask first. Allow is the default; read-only and file tools never ask."
      },
      {
       "id": "tools.defaults",
@@ -685,7 +693,8 @@ export const manifest = {
       "kind": "list",
       "scope": "core",
       "clients": "both",
-      "command": "tools.configure"
+      "command": "tools.configure",
+      "note": "Choose which tools new sessions can use. Changes apply to new sessions; existing sessions keep their tools."
      },
      {
       "id": "tools.search_status",
@@ -693,7 +702,7 @@ export const manifest = {
       "kind": "info",
       "scope": "core",
       "clients": "both",
-      "note": "The local SearXNG behind web_search, running in a container on Core's host (Apple container or Docker). GET /api/search/service reports running, starting, stopped, not set up or unavailable, with the last error."
+      "note": "Whether the local web search service behind the web search tool is running. It needs Apple container or Docker on the machine that runs Core; unavailable shows the last error."
      },
      {
       "id": "tools.search_start",
@@ -702,14 +711,14 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "command": "search.start",
-      "note": "Starts SearXNG in the background. The first start downloads its container image, which can take a few minutes."
+      "note": "Starts the local web search service in the background. The first start downloads its container image, which can take a few minutes."
      }
     ]
    },
    {
     "id": "workers",
     "label": "External workers",
-    "note": "External workers run a vendor CLI as a subagent with its own loop, tools, permissions and sign-in. Off by default; they never run root sessions or the Manager. Not verified: whether the vendors permit this use of a subscription.",
+    "note": "External workers run a child session on a vendor's own command-line tool, with its own loop, tools, permissions and sign-in. Off by default; they can never run a root session or the Manager. Not verified: whether the vendors permit using a subscription this way.",
     "row": [
      {
       "id": "workers.antigravity",
@@ -721,13 +730,14 @@ export const manifest = {
        "off",
        "ACP"
       ],
-      "note": "Antigravity runs over ACP v1: it does not use Nexus agents or tools, and its permissions are the CLI's own. Core key [workers] antigravity."
+      "note": "Off by default. When on, Antigravity (agy) can run as a subagent with its own models, tools and sign-in; its permissions are the CLI's own, not Nexus's."
      }
     ]
    },
    {
     "id": "browser",
     "label": "Browser",
+    "note": "How the agent's browser tools open and drive a browser.",
     "row": [
      {
       "id": "browser.use_my_chrome",
@@ -736,7 +746,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": false,
-      "note": "Off (default): browser_exec and browser_screenshot use Nexus's own Chromium on a temporary profile. On: they drive your already open Chrome, with its tabs and sign-ins (for example to log in to LinkedIn), once Chrome's remote debugging is on (chrome://inspect/#remote-debugging); all sessions share it. Takes effect on the next browser call. Core key [browser] use_my_chrome."
+      "note": "Off (default): the browser tools use Nexus's own Chromium on a temporary profile. On: they drive your already open Chrome, with its tabs and sign-ins (for example a LinkedIn login), once Chrome's remote debugging is on (chrome://inspect/#remote-debugging); all sessions share it, and it falls back to Nexus's Chromium if it cannot attach. Applies on the next browser call."
      },
      {
       "id": "browser.show_window",
@@ -745,7 +755,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": false,
-      "note": "Off (default): Nexus's own browser runs headless, with no window. On: its window is visible. Takes effect on the next browser call. Core key [browser] show_window."
+      "note": "Off (default): Nexus's own browser runs without a window. On: its window is visible. Applies on the next browser call."
      },
      {
       "id": "browser.status",
@@ -753,7 +763,7 @@ export const manifest = {
       "kind": "info",
       "scope": "core",
       "clients": "both",
-      "note": "Whether browser_exec and browser_screenshot can run here: uvx, a Chrome, Chromium or Edge, and which profile they use (GET /api/browser)."
+      "note": "Whether the browser tools can run here, and which browser they will use. They need uvx and Chrome, Chromium or Edge installed on Core's machine; Nexus never downloads a browser."
      }
     ]
    },
@@ -770,7 +780,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": false,
-      "note": "Include every enabled MCP tool definition in new-session context."
+      "note": "On: every tool from your MCP servers is described in full in new sessions' context. Off (default): tools are listed by name up to the limit below, and the model searches for others. Existing sessions keep what they started with."
      },
      {
       "id": "mcp.max_listed_tools",
@@ -779,13 +789,14 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": 25,
-      "note": "1\u20131000; applies when full tool definitions are off."
+      "note": "How many MCP tools can be listed by name across all servers (1\u20131000, default 25). Used when full definitions are off; beyond this, only server names are listed and the model searches."
      }
     ]
    },
    {
     "id": "context",
     "label": "Context",
+    "note": "How usage is tracked, when a long session hands off to a fresh one, and how sessions are titled.",
     "row": [
      {
       "id": "context.usage_refresh_minutes",
@@ -794,7 +805,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": 10,
-      "note": "Refresh provider usage every 1\u20131440 minutes; refresh manually in the usage modal."
+      "note": "How often Nexus checks your provider usage, in minutes (1\u20131440, default 10). You can refresh it yourself from the usage view; changes apply from the next check."
      },
      {
       "id": "context.handoff_percent",
@@ -803,7 +814,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": 80,
-      "note": "0 turns the automatic handoff off. Core key [context] handoff_percent."
+      "note": "When a session's context is this full (80% by default), Nexus continues it in a new session from a handoff summary. 0 turns it off; the check happens after each completed turn."
      },
      {
       "id": "context.title_models",
@@ -811,13 +822,14 @@ export const manifest = {
       "kind": "text",
       "scope": "core",
       "clients": "both",
-      "note": "provider/model refs separated by commas, tried in order to write a session title. Empty keeps the first words of the first message. Core key [context] title_models."
+      "note": "Models tried in order to name a new session, written as provider/model and separated by commas. If none answers, the title stays the first words of your first message; the default tries copilot/gpt-6-luna then codex/gpt-6-luna."
      }
     ]
    },
    {
     "id": "dictation",
     "label": "Voice and speech",
+    "note": "The local models that turn your speech into text and text into speech, and the key you hold to talk.",
     "row": [
      {
       "id": "dictation.stt_model",
@@ -825,7 +837,7 @@ export const manifest = {
       "kind": "info",
       "scope": "core",
       "clients": "both",
-      "note": "State, repo, size and cache path from GET /api/voice (stt)."
+      "note": "Whether the speech-to-text model is downloaded and ready, with its name, size and where it is stored on Core's machine."
      },
      {
       "id": "dictation.stt_download",
@@ -833,7 +845,8 @@ export const manifest = {
       "kind": "action",
       "scope": "core",
       "clients": "both",
-      "command": "voice.download_stt"
+      "command": "voice.download_stt",
+      "note": "Downloads the speech-to-text model so dictation works. It is stored on Core's machine and can be large."
      },
      {
       "id": "dictation.stt_remove",
@@ -841,7 +854,8 @@ export const manifest = {
       "kind": "action",
       "scope": "core",
       "clients": "both",
-      "command": "voice.remove_stt"
+      "command": "voice.remove_stt",
+      "note": "Deletes the downloaded speech-to-text model to free disk space. Dictation stops until you download it again."
      },
      {
       "id": "dictation.tts_model",
@@ -849,7 +863,7 @@ export const manifest = {
       "kind": "info",
       "scope": "core",
       "clients": "both",
-      "note": "State, repo, size and cache path from GET /api/voice (tts)."
+      "note": "Whether the text-to-speech model is downloaded and ready, with its name, size and where it is stored on Core's machine."
      },
      {
       "id": "dictation.tts_download",
@@ -857,7 +871,8 @@ export const manifest = {
       "kind": "action",
       "scope": "core",
       "clients": "both",
-      "command": "voice.download_tts"
+      "command": "voice.download_tts",
+      "note": "Downloads the text-to-speech model so the Manager can speak. It is stored on Core's machine and can be large."
      },
      {
       "id": "dictation.tts_remove",
@@ -865,7 +880,8 @@ export const manifest = {
       "kind": "action",
       "scope": "core",
       "clients": "both",
-      "command": "voice.remove_tts"
+      "command": "voice.remove_tts",
+      "note": "Deletes the downloaded text-to-speech model to free disk space. Spoken replies stop until you download it again."
      },
      {
       "id": "dictation.push_to_talk",
@@ -873,13 +889,15 @@ export const manifest = {
       "kind": "keymap",
       "scope": "client",
       "clients": "both",
-      "command": "voice.dictate"
+      "command": "voice.dictate",
+      "note": "The key you hold to dictate into the composer; release to keep the words. Change it here."
      }
     ]
    },
    {
     "id": "manager",
     "label": "Manager",
+    "note": "The voice assistant that watches all your sessions: whether it is on, how it talks, which model it uses and when it speaks first.",
     "row": [
      {
       "id": "manager.enabled",
@@ -888,7 +906,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": false,
-      "note": "Off until the soak passes. Starting while off shows a toast that points here. Core key [manager] enabled."
+      "note": "Off by default. When on, the Manager can run: it watches your sessions, answers you by voice or text, and can start, steer and stop sessions. Starting it while off shows a notice pointing here."
      },
      {
       "id": "manager.mode",
@@ -901,7 +919,7 @@ export const manifest = {
        "pipeline",
        "live"
       ],
-      "note": "pipeline: speech to text, the Manager, then text to speech. live: GPT-Live over your ChatGPT sign-in (experimental); Core holds the call; the TUI and NSH web carry the microphone and speaker. NSH on iOS and desktop has no call audio yet and stays silent in this mode. Use headphones in the TUI. Core key [manager] mode."
+      "note": "pipeline (default): local speech to text, the Manager, then local text to speech. live: GPT-Live over your ChatGPT sign-in (experimental); Core holds the call, and the TUI and NSH on the web carry the microphone and speaker. NSH on iOS and the desktop app has no call audio yet and stays silent in this mode; use headphones in the TUI."
      },
      {
       "id": "manager.model",
@@ -910,7 +928,7 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": "copilot/gpt-6-luna",
-      "note": "provider/model ref. No fallback: a failure is spoken and shown. Core key [manager] model."
+      "note": "The one model the Manager uses, written as provider/model. There is no fallback: a failure is shown and spoken."
      },
      {
       "id": "manager.proactive",
@@ -924,7 +942,7 @@ export const manifest = {
        "attention",
        "all"
       ],
-      "note": "off: never. attention: approvals, questions and failures, spoken at a pause (docs/manager-design.md section 8). all: also finished sessions. A proactive line never moves the screen. Core key [manager] proactive."
+      "note": "Off: never speaks first. Attention (default): approvals, questions, failures and blocked sessions, spoken at a pause. All: also finished sessions. An unprompted line never moves you to another session or replaces a card you are using."
      },
      {
       "id": "manager.privacy",
@@ -932,13 +950,14 @@ export const manifest = {
       "kind": "info",
       "scope": "core",
       "clients": "both",
-      "note": "Speech is transcribed and spoken by local models. What the Manager reads, including session text after redaction, goes to the model above (GitHub Copilot by default). Secrets are not spoken. Live mode would also send speech to OpenAI, and shows its own notice first."
+      "note": "Your speech is transcribed and spoken by local models. The session text the Manager reads goes to the model above (GitHub Copilot by default), with secret-shaped text masked; that masking is a pattern pass, not a guarantee. Live mode also sends speech to OpenAI and shows its own notice first."
      }
     ]
    },
    {
     "id": "keybindings",
     "label": "Keybindings",
+    "note": "The keyboard shortcut for each command. Changes apply to this client only.",
     "row": [
      {
       "id": "keybindings.list",
@@ -946,13 +965,14 @@ export const manifest = {
       "kind": "keymap",
       "scope": "client",
       "clients": "both",
-      "note": "Every command in the manifest with an editable key; conflicts are refused per key_context."
+      "note": "Every command that can be given a key. A key already used in the same context is refused."
      }
     ]
    },
    {
     "id": "notifications",
     "label": "Notifications",
+    "note": "How Nexus tells you a session finished or needs you.",
     "row": [
      {
       "id": "notifications.sound",
@@ -961,7 +981,7 @@ export const manifest = {
       "scope": "client",
       "clients": "both",
       "default": true,
-      "note": "A rising cue when a root session and all its subagents have finished, and a higher cue when any session needs input. NEXUS_COMPLETION_SOUNDS=off disables both."
+      "note": "A rising cue when a root session and all its subagents finish, and a higher cue when a session needs input. On by default; NEXUS_COMPLETION_SOUNDS=off turns both off."
      },
      {
       "id": "notifications.terminal",
@@ -975,27 +995,30 @@ export const manifest = {
        "waiting",
        "all"
       ],
-      "note": "Sent only for sessions out of view. waiting: approval or question; all adds finished turns and errors. Both include an automation's notifications (docs/automations.md)."
+      "note": "Shown only when the session is out of view. Waiting (default): an approval or question; All: also finished turns and errors. Automations' notices follow the same setting."
      }
     ]
    },
    {
     "id": "about",
     "label": "About",
+    "note": "Version and daemon details, plus the inspector and the first-run tour.",
     "row": [
      {
       "id": "about.versions",
       "label": "Client, Core and API versions",
       "kind": "info",
       "scope": "client",
-      "clients": "both"
+      "clients": "both",
+      "note": "The versions of this app, of Core and of the API between them. Include them in bug reports."
      },
      {
       "id": "about.daemon",
       "label": "Daemon pid and home directory",
       "kind": "info",
       "scope": "core",
-      "clients": "both"
+      "clients": "both",
+      "note": "The process id of the running Core daemon and the folder where it keeps its state."
      },
      {
       "id": "about.inspector",
@@ -1003,7 +1026,8 @@ export const manifest = {
       "kind": "action",
       "scope": "client",
       "clients": "both",
-      "command": "app.open_inspector"
+      "command": "app.open_inspector",
+      "note": "Opens the inspector, a debugging page showing the raw requests and events of a session."
      },
      {
       "id": "about.onboarding",
@@ -1011,7 +1035,8 @@ export const manifest = {
       "kind": "action",
       "scope": "client",
       "clients": "both",
-      "command": "app.onboarding"
+      "command": "app.onboarding",
+      "note": "Runs the first-run tour again. Your settings are not changed."
      }
     ]
    }
@@ -1214,6 +1239,15 @@ export const manifest = {
   "effort.settings_hint": "\u2190/\u2192 sets this model's effort; open it for every level. Changes apply to new subagents; running ones keep what they started with.",
   "agents.delegates_unset": "{agent} hands work to subagents with no model set ({agents}), so they run on {agent}'s own model. Choose cheaper models for them below.",
   "agents.delegates_unset_hint": "no model: {agents} would use its model",
+  "agents.builtin_heading": "Built-in agents",
+  "agents.builtin_note": "Customize copies a built-in agent into ~/.nexus/agents, where your copy replaces it. Reset moves your copy to a backup.",
+  "agents.builtin_status": "built-in",
+  "agents.customized_status": "customized \u00b7 {path}",
+  "agents.outdated_status": "customized \u00b7 built-in updated since your copy",
+  "agents.customize": "Customize",
+  "agents.reset": "Reset to built-in",
+  "agents.copied": "Copied to {path}",
+  "agents.moved": "Moved your copy to {path}",
   "recorder.title": "Recorder",
   "recorder.header.idle": "Record",
   "recorder.header.starting": "\u25cf Starting\u2026",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { appendPlain, appendTranscript, downmixChannels, encodeWav, hasMicrophoneCapture, pcmSamples, previewDue, resampleMono, transitionDictation } from "./src/dictation-logic";
+import { appendPlain, appendTranscript, downmixChannels, encodeWav, hasMicrophoneCapture, keepDictationPreview, pcmSamples, previewDue, resampleMono, transitionDictation } from "./src/dictation-logic";
 import scenario from "../interface/scenarios/voice-transcript.json";
 
 describe("dictation audio and state logic", () => {
@@ -55,12 +55,30 @@ describe("dictation audio and state logic", () => {
   });
 
   test("appends final speech without replacing or sending the existing draft", () => {
-    expect(appendTranscript(scenario.typed, ` ${scenario.transcript} `)).toBe(scenario.message);
-    expect(appendTranscript("", "dictated text")).toBe(`${scenario.notice}\n\ndictated text`);
-    expect(appendTranscript("Keep this", "  ")).toBe("Keep this");
-    expect(appendTranscript("Keep this  ", "more")).toBe(`${scenario.notice}\n\nKeep this  \nmore`);
-    expect(appendTranscript(scenario.message, "more")).toBe(`${scenario.message}\nmore`);
-    expect(appendTranscript(`${scenario.typed}\n`, scenario.transcript)).toBe(scenario.message);
+    const seconds = scenario.minSeconds;
+    expect(appendTranscript(scenario.typed, ` ${scenario.transcript} `, seconds)).toBe(scenario.message);
+    expect(appendTranscript("", "dictated text", seconds)).toBe(`${scenario.notice}\n\ndictated text`);
+    expect(appendTranscript("Keep this", "  ", seconds)).toBe("Keep this");
+    expect(appendTranscript("Keep this  ", "more", seconds)).toBe(`${scenario.notice}\n\nKeep this  \nmore`);
+    expect(appendTranscript(scenario.message, "more", seconds)).toBe(`${scenario.message}\nmore`);
+    expect(appendTranscript(`${scenario.typed}\n`, scenario.transcript, seconds)).toBe(scenario.message);
+  });
+
+  test("a recording shorter than the threshold inserts plain text with no provenance note", () => {
+    const short = scenario.shortRecording;
+    const seconds = scenario.minSeconds - 1;
+    expect(appendTranscript(short.typed, ` ${short.transcript} `, seconds)).toBe(short.message);
+    expect(keepDictationPreview("", "", "dictated text", false, seconds).text).toBe("dictated text");
+  });
+
+  test("the provenance note is due from the threshold, once per draft, and after a later long recording", () => {
+    const seconds = scenario.minSeconds;
+    expect(keepDictationPreview("", "", "dictated text", false, seconds).text).toBe(`${scenario.notice}\n\ndictated text`);
+    expect(keepDictationPreview(scenario.notice, scenario.notice, "more", false, seconds).text).toBe(`${scenario.notice} more`);
+    expect(keepDictationPreview("", "", "dictated text", true, seconds).text).toBe("dictated text");
+    const first = appendTranscript("typed", "short", seconds - 1);
+    expect(first).toBe("typed\nshort");
+    expect(appendTranscript(first, "long", seconds)).toBe(`${scenario.notice}\n\ntyped\nshort\nlong`);
   });
 
   test("a quick edit appends words with no provenance note", () => {

@@ -173,7 +173,7 @@ function ServerRow(p: { row: McpRow }) {
 export function McpPage(p: { children?: any; firstRef?: (node: any) => void }) {
   const rows = (scope: string) => (mcpServers()?.servers ?? []).filter((row) => row.scope === scope);
   const project = () => currentProject();
-  return <View class="gap-1" testID="mcp-page">
+  return <View class="gap-2" testID="mcp-page">
     <View class="flex-row items-center gap-2 px-3 pb-1">
       <Btn ref={p.firstRef} label="Add a remote server" kind="primary" disabled={!live()} onPress={() => { addressText.set(""); adding.set({ project: null }); }} testID="mcp-add" />
       <If when={!!project()}><Btn label="Add to this project" disabled={!live()} onPress={() => { addressText.set(""); adding.set({ project: project() }); }} testID="mcp-add-project" /></If>

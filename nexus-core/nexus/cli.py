@@ -28,7 +28,6 @@ import json
 import os
 import re
 import select
-import shutil
 import signal
 import sys
 import tempfile
@@ -763,17 +762,20 @@ async def _agent(args: argparse.Namespace) -> None:
 
 
 def _agents_reinit() -> None:
-    """Copy the built-in agent files over the global ones in <home>/agents."""
-    from .agents import BUILTIN_DIR
+    """Reset to the built-in agents: move global files in <home>/agents that shadow a built-in into a backup.
+
+    Built-ins are never copied into the home; a global file is only for an agent the user chose to customize.
+    Agents with no built-in of the same name are left alone.
+    """
+    from . import agent_overrides
     from .paths import home
 
     target = home() / "agents"
-    target.mkdir(parents=True, exist_ok=True)
-    copied = 0
-    for path in sorted(BUILTIN_DIR.glob("*.md")):
-        shutil.copyfile(path, target / path.name)
-        copied += 1
-    print(f"copied {copied} built-in agents to {target}")
+    names, backup = agent_overrides.reinit()
+    if not names:
+        print(f"no global copies of built-in agents in {target}; the built-ins are in use")
+        return
+    print(f"removed {len(names)} global copies of built-in agents ({', '.join(names)}); moved to {backup}")
 
 
 async def _project(args: argparse.Namespace) -> None:
@@ -1264,7 +1266,7 @@ def main(argv: list[str] | None = None) -> int:
     mcp.add_argument("--workspace", default=".", help="with --project: the project directory")
     mcp.add_argument("--no-open", action="store_true", help="login: print the link without opening a browser")
     agents_cmd = sub.add_parser("agents", help="manage agent files")
-    agents_cmd.add_argument("action", choices=["reinit"], help="reinit copies the built-in agents over the global ones in <home>/agents")
+    agents_cmd.add_argument("action", choices=["reinit"], help="reinit removes global copies of built-in agents from <home>/agents (backed up), so the built-ins apply")
     agent = sub.add_parser("agent", help="agents available in the current project, or one agent's prompt")
     agent.add_argument("name", nargs="?")
     agent.add_argument("--workspace", default=".")

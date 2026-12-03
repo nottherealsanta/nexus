@@ -27,7 +27,7 @@ import { openTerminalTab } from "../layout-state";
 
 import { imageDrafts, readImage } from "../images";
 import { editPastes, isBigPaste, makePaste, normalisePaste, pasteDrafts, pasteLabel, prunePastes } from "../pastes";
-import { cancelDictation, stopDictation } from "../dictation";
+import { cancelDictation, dictationElapsedSeconds, stopDictation } from "../dictation";
 import { formatBytes, keepDictationPreview } from "../dictation-logic";
 import { createSpaceHold } from "../space-hold";
 import { dictationPhase, dictationPlain, dictationPreview, dictationTarget, voiceDownloadProgress } from "../voice-state";
@@ -48,6 +48,12 @@ const atAsking = new Set<string>();
 /** One submission at a time per draft (session, or a project's new-session screen): repeated taps share the first request. */
 const sendingDrafts = new Set<string>();
 const MENU_LIMIT = 8;
+// One text metric for every line the composer draws: the field itself, the live dictation preview
+// and the typed/spoken runs inside it. The preview is a stack of line elements, so a run with its
+// own (or the font's natural) line height would make a hard-newline line sit closer than a
+// soft-wrapped one; the blank line between the notice and the transcript must stay one line tall.
+const COMPOSER_TEXT = "text-[16px] leading-6";
+const COMPOSER_LINE_HEIGHT = 24;
 
 type CompletionRow = { key: string; value: string; help: string; hint?: string; muted?: string; accept: string; file?: { name: string; dir: string; folder: boolean } };
 type Completion = { kind: "slash" | "file"; query: string; dir: string; prefix: string; rows: CompletionRow[] };
@@ -252,7 +258,7 @@ function EditableComposer() {
     spaceHold.blur();
     if (preview) {
       cancelDictation();
-      return keepDictationPreview(before, edited, preview, plain, cursor);
+      return keepDictationPreview(before, edited, preview, plain, dictationElapsedSeconds(), cursor);
     }
     if (phase === "recording") {
       void stopDictation();
@@ -735,7 +741,7 @@ function EditableComposer() {
             <View class="w-full min-w-0 overflow-hidden" style={{ pointerEvents: "none" }} accessible={false} testID="dictation-preview">
               <Scroll ref={(n: any) => { previewRef = n; }} class="w-full" style={{ maxHeight: 220 }} testID="dictation-preview-scroll">
                 <View testID="dictation-preview-text" onLayout={followPreview} class="w-full min-w-0">
-                  {previewLines().map(({ typed, spoken }, i) => <Text testID={`dictation-preview-line-${i}`} class="w-full min-w-0 text-[16px] leading-6 text-foreground">{typed || (!spoken ? "\u00a0" : "")}<Text class="text-muted-foreground">{spoken}</Text></Text>)}
+                  {previewLines().map(({ typed, spoken }, i) => <Text testID={`dictation-preview-line-${i}`} style={{ lineHeight: COMPOSER_LINE_HEIGHT }} class={`w-full min-w-0 ${COMPOSER_TEXT} text-foreground`}>{typed || (!spoken ? "\u00a0" : "")}<Text class={`${COMPOSER_TEXT} text-muted-foreground`}>{spoken}</Text></Text>)}
                 </View>
               </Scroll>
             </View>
@@ -823,8 +829,8 @@ function EditableComposer() {
               if (open() && c) dismissed.set(c.kind === "file" ? `@${c.query}` : c.prefix);
             }}
             onContentSizeChange={(s) => h.set(Math.min(220, Math.max(22, Math.ceil(s.size?.height ?? (s as any).height ?? 22))))}
-            style={inlineDictation() ? { opacity: 0 } : { height: h() }}
-            class={`w-full min-w-0 pl-0 pr-3 py-0 text-[16px] leading-6 text-foreground placeholder:text-muted-foreground ${inlineDictation() ? "absolute inset-0" : ""}`}
+            style={inlineDictation() ? { opacity: 0, lineHeight: COMPOSER_LINE_HEIGHT } : { height: h(), lineHeight: COMPOSER_LINE_HEIGHT }}
+            class={`w-full min-w-0 pl-0 pr-3 py-0 ${COMPOSER_TEXT} text-foreground placeholder:text-muted-foreground ${inlineDictation() ? "absolute inset-0" : ""}`}
           />
           </View>
           </View>

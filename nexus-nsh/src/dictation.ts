@@ -7,7 +7,7 @@ import { hasMicrophoneCapture, rmsLevel } from "./audio-capture-logic";
 import { MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, pcmSamples, previewDue, recordingToWav, transitionDictation } from "./dictation-logic";
 import type { DictationEvent, DictationPhase } from "./dictation-logic";
 import { confirmDialog, toast } from "./store";
-import { dictationLevel, dictationPhase, dictationPlain, dictationPreview, dictationTarget, voiceDownloadProgress } from "./voice-state";
+import { dictationLevel, dictationPhase, dictationPlain, dictationPreview, dictationSeconds, dictationTarget, voiceDownloadProgress } from "./voice-state";
 
 // A static `nexus/native` import makes every test that imports the commands
 // (even for a pure helper) load the native module outside the app bundle. Look
@@ -37,7 +37,7 @@ type Capture = {
   sampleCount: number;
   previousPreviewCount: number;
   recorder: CaptureRecorder;
-  insert: (text: string) => void;
+  insert: (text: string, seconds: number) => void;
   active: boolean;
   cancelled: boolean;
   previewWarningShown: boolean;
@@ -144,6 +144,7 @@ function addSamples(current: Capture, incoming: Float32Array) {
   const samples = incoming.length > remaining ? incoming.subarray(0, remaining) : incoming;
   current.chunks.push(samples.slice());
   current.sampleCount += samples.length;
+  dictationSeconds.set(current.sampleCount / current.sampleRate);
   dictationLevel.set(rmsLevel(samples));
   maybePreview(current);
   if (current.sampleCount >= maxCount) {
@@ -178,7 +179,7 @@ function cue(frequencies: number[]) {
   } catch { /* Audio cues are optional. */ }
 }
 
-function beginCapture(insert: (text: string) => void, expectedGeneration: number, loaded = false) {
+function beginCapture(insert: (text: string, seconds: number) => void, expectedGeneration: number, loaded = false) {
   void (async () => {
     let loadingCue: ReturnType<typeof setInterval> | undefined;
     try {
@@ -272,7 +273,7 @@ function beginCapture(insert: (text: string) => void, expectedGeneration: number
   })();
 }
 
-function startDownload(insert: (text: string) => void, expectedGeneration: number) {
+function startDownload(insert: (text: string, seconds: number) => void, expectedGeneration: number) {
   void (async () => {
     try {
       const state = await request<any>("POST", "/api/voice/stt/download");
@@ -297,7 +298,7 @@ function startDownload(insert: (text: string) => void, expectedGeneration: numbe
   })();
 }
 
-async function waitForDownload(insert: (text: string) => void, expectedGeneration: number) {
+async function waitForDownload(insert: (text: string, seconds: number) => void, expectedGeneration: number) {
   while (generation === expectedGeneration && dictationPhase() === "downloading") {
     try {
       const status = await request<VoiceStatus>("GET", "/api/voice");
@@ -332,10 +333,11 @@ async function waitForDownload(insert: (text: string) => void, expectedGeneratio
 }
 
 /** Check STT availability, request download consent if needed, then begin microphone capture. */
-export function startDictation(insert: (text: string) => void, target: string | null = null, plain = false) {
+export function startDictation(insert: (text: string, seconds: number) => void, target: string | null = null, plain = false) {
   if (dictationPhase() !== "idle") return;
   dictationTarget.set(target);
   dictationPlain.set(plain);
+  dictationSeconds.set(0);
   const expectedGeneration = ++generation;
   move("start");
   dictationPreview.set("");
@@ -427,6 +429,7 @@ async function finishDictation(current: Capture): Promise<boolean> {
   }
   if (previewInFlight) await previewInFlight.catch(() => {});
   if (current.cancelled || current.generation !== generation || dictationPhase() !== "stopping") return false;
+  dictationSeconds.set(duration);
   if (duration < MIN_RECORDING_SECONDS || !wav) {
     move("finish");
     capture = null;
@@ -449,7 +452,7 @@ async function finishDictation(current: Capture): Promise<boolean> {
       }
     }
     if (current.cancelled || current.generation !== generation) return false;
-    if (transcript.trim()) { current.insert(transcript); return true; }
+    if (transcript.trim()) { current.insert(transcript, duration); return true; }
     toast("info", "No speech was recognized.");
   } catch (error) {
     if (!current.cancelled && current.generation === generation) toast("error", error instanceof ApiError ? error.message : String(error));
@@ -489,9 +492,19 @@ export function cancelDictation() {
   confirmDialog.set(null);
   dictationPreview.set("");
   dictationLevel.set(0);
+  dictationSeconds.set(0);
 }
 
 function stopRecorder(current: Capture): Promise<void> {
   current.stopPromise ??= current.recorder.stop().catch(() => {});
   return current.stopPromise;
+}
+
+/** Seconds captured so far, for deciding whether the provenance note is due. */
+export function dictationElapsedSeconds(): number {
+  const current = capture;
+  if (!current) return dictationSeconds();
+  if (current.sampleRate > 0 && current.sampleCount > 0) return current.sampleCount / current.sampleRate;
+  if (current.native) return Math.min(MAX_RECORDING_SECONDS, (Date.now() - current.native.started) / 1000);
+  return dictationSeconds();
 }
