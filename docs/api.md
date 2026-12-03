@@ -1554,6 +1554,11 @@ the event-loop thread used while it was open. A request may carry
 the timing. Requests at least `NEXUS_PERF_SLOW_MS` (default 250) are logged to
 `logs/daemon.log` as `slow request …`.
 
+The sessions list reads each stored snapshot's `version` (not its text) and re-parses only snapshots whose version
+changed (`Store.snapshots_shared`). `/session/{id}/children` stays per-session: a few children cost ~0.4 ms, the
+batched path's full link scan ~2.3 ms. Response bodies of 128 KiB and more are gzipped off the loop by Starlette;
+smaller ones take <0.6 ms inline.
+
 A watcher wakes every 100 ms and records how late it woke. Lateness of 100 ms or
 more is a stall: something ran on the event loop without yielding (SQLite work
 that has not moved to the store's threads yet runs synchronously in the handler), and the

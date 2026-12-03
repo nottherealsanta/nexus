@@ -2109,7 +2109,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def session_totals(ledger: dict[str, Any]) -> dict[str, Any]:
         """Tokens and models.dev cost of the whole session. `cost` is None when any model's price is unknown."""
-        catalog_data, _ = await catalog.load()
+        try:
+            catalog_data, _ = await catalog.load()
+        except (OSError, ValueError, TypeError):  # offline and no cache: the token totals are still known
+            catalog_data = {}
         return await asyncio.to_thread(catalog.ledger_totals, catalog_data, ledger["models"])
 
     async def context(request: Request) -> Response:

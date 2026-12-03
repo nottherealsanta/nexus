@@ -170,5 +170,7 @@ async def test_context_summary_is_a_few_bytes(setup):  # noqa: F811
     full = await client.get(f"/api/session/{sid}/context")
     short = await client.get(f"/api/session/{sid}/context", params={"summary": "1"})
     assert len(short.content) < SUMMARY_CONTEXT_BUDGET < len(full.content)
-    assert set(short.json()) == {"used", "window", "exact"}
-    assert {k: full.json()[k] for k in short.json()} == short.json()
+    assert set(short.json()) == {"used", "window", "exact", "totals"}
+    assert {k: full.json()[k] for k in ("used", "window", "exact")} == {
+        k: short.json()[k] for k in ("used", "window", "exact")}
+    assert set(short.json()["totals"]) == {"input", "cached", "output", "reasoning", "requests", "cost"}
