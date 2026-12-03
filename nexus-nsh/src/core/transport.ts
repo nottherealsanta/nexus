@@ -202,8 +202,8 @@ export class SseParser {
   }
 }
 
-/** Authenticated SSE stream; aborting or closing the generator disconnects the reader. */
-export async function* sseStream(path: string, signal: AbortSignal): AsyncGenerator<SseFrame> {
+/** Open authenticated SSE and wait for the server to accept the connection, not for any events. */
+export async function openSseStream(path: string, signal: AbortSignal): Promise<AsyncGenerator<SseFrame>> {
   const get = () => fetch(apiUrl(path), { headers: authHeaders({ accept: "text/event-stream" }), signal });
   await ensureAuth();
   let res: Response;
@@ -217,7 +217,13 @@ export async function* sseStream(path: string, signal: AbortSignal): AsyncGenera
     res = await get();
   }
   if (!res.ok) throw parseError(res.status, await res.text());
-  const reader = res.body!.getReader();
+  if (!res.body) throw new Error("Missing SSE response body");
+  return readSseStream(res.body);
+}
+
+/** Aborting the request or closing the generator disconnects the reader. */
+async function* readSseStream(body: ReadableStream<Uint8Array>): AsyncGenerator<SseFrame> {
+  const reader = body.getReader();
   const dec = new TextDecoder();
   const parser = new SseParser();
   try {
@@ -230,6 +236,10 @@ export async function* sseStream(path: string, signal: AbortSignal): AsyncGenera
   } finally {
     try { await reader.cancel(); } catch {}
   }
+}
+
+export async function* sseStream(path: string, signal: AbortSignal): AsyncGenerator<SseFrame> {
+  yield* await openSseStream(path, signal);
 }
 
 /** Streams frames from GET /api/event. */

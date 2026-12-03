@@ -40,21 +40,67 @@ test("the composer keeps the visible voice notice in the submitted context", asy
   expect(body.text).toBe(scenario.message);
 });
 
-test("inline dictation keeps provisional speech separate until commit or cancel", async () => {
-  const app = await open("./VoiceTranscriptFixture.tsx", { network, width: 1280, height: 768, platform: "web" });
+test("Send finishes dictation and sends the final transcript; Stop keeps it in the draft", async () => {
+  const voice = scenario.sendWhileRecording;
+  const app = await open("./VoiceTranscriptFixture.tsx", { network: {
+    ...network,
+    "GET */api/voice": { body: { stt: { state: "loaded" } } },
+    "POST */api/voice/stt/prepare": { body: {} },
+    "POST */api/voice/transcribe?partial=1": { body: { text: voice.preview } },
+    "POST */api/voice/transcribe": { body: { text: voice.transcript }, delay: 500 },
+  }, width: 1280, height: 768, platform: "web", colorScheme: "dark" });
+  await app.waitFor("id:session-ses_1");
+  await app.press("id:session-ses_1");
+  const prompts = () => app.requests().filter((r) => r.url.endsWith("/prompt"));
+  const start = async () => {
+    await app.waitFor("id:dictation-start");
+    await app.press("id:dictation-start");
+    await app.waitFor("id:dictation-preview");
+  };
+  await start();
+  expect(app.value("id:composer-input")).toBe("");
+  expect(app.shows("id:send")).toBe(true);
+  expect(app.shows("id:dictation-stop")).toBe(true);
+  const stopButton = app.layout("id:dictation-stop")!;
+  const sendButton = app.layout("id:send")!;
+  expect(stopButton.width).toBe(sendButton.width);
+  expect(stopButton.height).toBe(sendButton.height);
+  expect(app.shows("id:dictation-cancel")).toBe(false);
+  const first = app.layout("id:dictation-preview-line-0")!;
+  const third = app.layout("id:dictation-preview-line-2")!;
+  const fourth = app.layout("id:dictation-preview-line-3")!;
+  expect(third.y - first.y >= first.height * 2 - 1).toBe(true);
+  expect(fourth.y > third.y).toBe(true);
+  await app.screenshot("/tmp/nexus-dictation-send-nsh.png");
+  await app.press("id:send");
+  expect(prompts().length).toBe(0);
+  await app.waitUntil(() => prompts().length === 1);
+  const sent = prompts()[0].body;
+  expect((typeof sent === "string" ? JSON.parse(sent) : sent).text).toBe(voice.message);
+  await app.waitUntil(() => app.value("id:composer-input") === "");
+
+  await start();
+  await app.press("id:dictation-stop");
+  await app.waitUntil(() => app.value("id:composer-input") === voice.message);
+  expect(prompts().length).toBe(1);
+});
+
+test("typing takes over from inline dictation and keeps the visible words", async () => {
+  const app = await open("./VoiceTranscriptFixture.tsx", { network, width: 1280, height: 768, platform: "web", colorScheme: "dark" });
   await app.waitFor("id:session-ses_1");
   await app.press("id:session-ses_1");
   await app.waitFor("id:composer-input");
-  await app.type("id:composer-input", "Existing draft");
-  await app.waitUntil(() => app.value("id:composer-input") === "Existing draft");
-  await app.paste("id:composer-input", { text: "[start voice]" });
+  const takeover = scenario.takeover;
+  await app.type("id:composer-input", takeover.draft);
+  await app.waitUntil(() => app.value("id:composer-input") === takeover.draft);
+  await app.paste("id:composer-input", { text: "[long voice]" });
   await app.waitFor("id:dictation-preview");
   expect(app.shows("id:composer-input-row")).toBe(true);
   expect(app.shows("id:dictation-status")).toBe(false);
   expect(app.shows("id:dictation-level-meter")).toBe(false);
-  expect(app.texts().some((text) => text.includes("Existing draft provisional speech"))).toBe(true);
+  expect(app.texts().some((text) => text.includes(`${takeover.draft} ${takeover.preview}`))).toBe(true);
   expect(app.texts().join(" ").includes("Pending transcript")).toBe(false);
-  expect(app.value("id:composer-input")).toBe("Existing draft");
+  expect(app.value("id:composer-input")).toBe(takeover.draft);
   await app.waitUntil(() => {
     const view = app.layout("id:dictation-preview-scroll"), content = app.layout("id:dictation-preview-text");
     return !!view && !!content && Math.abs((content.y + content.height) - (view.y + view.height)) <= 1;
@@ -66,15 +112,100 @@ test("inline dictation keeps provisional speech separate until commit or cancel"
   expect(paragraph.width <= viewport.width + 1).toBe(true);
   expect(paragraph.height > viewport.height).toBe(true);
   await app.screenshot("/tmp/nexus-dictation-preview.png");
-  await app.paste("id:composer-input", { text: "[finish voice]" });
-  await app.waitUntil(() => !app.shows("id:dictation-preview"));
-  expect(app.value("id:composer-input")).toBe(appendTranscript("Existing draft", "final speech"));
-  await app.type("id:composer-input", " editable");
-  await app.waitUntil(() => app.value("id:composer-input").includes(" editable"));
-  const beforeCancel = app.value("id:composer-input");
+  await app.keyboard.press("escape");
+  await app.waitFor("id:dictation-start");
+  const longPreview = `${takeover.preview} that wraps across the composer when repeated `.repeat(30) + " " + "unbroken".repeat(160) + " LATESTWORDS";
+  expect(app.value("id:composer-input")).toBe(`${scenario.notice}\n\n${takeover.draft} ${longPreview}`);
   await app.paste("id:composer-input", { text: "[start voice]" });
   await app.waitFor("id:dictation-preview");
-  await app.keyboard.press("escape");
-  await app.waitUntil(() => !app.shows("id:dictation-preview"));
-  expect(app.value("id:composer-input")).toBe(beforeCancel);
+  await app.keyboard.press(takeover.typed);
+  await app.waitFor("id:dictation-start");
+  expect(app.shows("id:dictation-preview")).toBe(false);
+  expect(app.value("id:composer-input")).toBe(`${scenario.notice}\n\n${takeover.draft} ${longPreview} ${takeover.preview} ${takeover.typed}`);
+  await app.screenshot("/tmp/nexus-dictation-typing-nsh.png");
+  await app.type("id:composer-input", "yz");
+  expect(app.value("id:composer-input")).toBe(`${scenario.notice}\n\n${takeover.draft} ${longPreview} ${takeover.preview} ${takeover.typed}yz`);
+
+  await app.paste("id:composer-input", { text: "[finishing voice]" });
+  await app.waitFor("id:dictation-preview");
+  await app.paste("id:composer-input", { text: " pasted" });
+  await app.waitFor("id:dictation-start");
+  expect(app.shows("id:dictation-preview")).toBe(false);
+  expect(app.value("id:composer-input")).toBe(`${scenario.notice}\n\n${takeover.draft} ${longPreview} ${takeover.preview} ${takeover.typed}yz ${takeover.preview} pasted`);
+});
+
+test("stops and keeps active composer dictation when an ordinary key is pressed", async () => {
+  const app = await open("./VoiceTranscriptFixture.tsx", { network, width: 1280, height: 768, platform: "web", colorScheme: "dark" });
+  await app.waitFor("id:session-ses_1");
+  await app.press("id:session-ses_1");
+  await app.waitFor("id:composer-input");
+  const prompts = () => app.requests().filter((r) => r.url.endsWith("/prompt"));
+
+  const ks = scenario.keyStop;
+  await app.type("id:composer-input", ks.draft);
+  await app.waitUntil(() => app.value("id:composer-input") === ks.draft);
+  await app.paste("id:composer-input", { text: "[start voice]" });
+  await app.waitFor("id:dictation-preview");
+  await app.keyboard.press(ks.key);
+  await app.waitFor("id:dictation-start");
+  expect(app.shows("id:dictation-preview")).toBe(false);
+  expect(app.value("id:composer-input")).toBe(ks.result);
+  expect(prompts().length).toBe(0);
+  await app.screenshot("/tmp/nexus-dictation-keystop-nsh.png");
+
+  // Pressing Enter once kept in the draft now submits normally.
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => prompts().length === 1);
+  expect(app.value("id:composer-input")).toBe("");
+
+  await app.type("id:composer-input", ks.draft);
+  await app.waitUntil(() => app.value("id:composer-input") === ks.draft);
+  await app.paste("id:composer-input", { text: "[start voice]" });
+  await app.waitFor("id:dictation-preview");
+  await app.keyboard.press("enter");
+  await app.waitFor("id:dictation-start");
+  expect(app.shows("id:dictation-preview")).toBe(false);
+  expect(app.value("id:composer-input")).toBe(ks.result);
+  expect(prompts().length).toBe(1);
+});
+
+test("Enter before preview finishes finalizes without sending", async () => {
+  const voice = scenario.sendWhileRecording;
+  const app = await open("./VoiceTranscriptFixture.tsx", { network: {
+    ...network,
+    "GET */api/voice": { body: { stt: { state: "loaded" } } },
+    "POST */api/voice/stt/prepare": { body: {} },
+    "POST */api/voice/transcribe?partial=1": { body: { text: "" }, delay: 1000 },
+    "POST */api/voice/transcribe": { body: { text: voice.transcript }, delay: 150 },
+  }, width: 1280, height: 768, platform: "web", colorScheme: "dark" });
+  await app.waitFor("id:session-ses_1");
+  await app.press("id:session-ses_1");
+  await app.waitFor("id:dictation-start");
+  await app.press("id:dictation-start");
+  await app.waitFor("id:dictation-stop");
+  await app.waitUntil(() => app.requests().some((r) => r.url.includes("/api/voice/transcribe?partial=1")));
+  await app.keyboard.press("enter");
+  await app.waitUntil(() => app.value("id:composer-input") === voice.message, { timeout: 8000 });
+  expect(app.requests().filter((r) => r.url.endsWith("/prompt")).length).toBe(0);
+});
+
+test("early typing before preview finishes finalizes in anchor order and keeps second key", async () => {
+  const voice = scenario.sendWhileRecording;
+  const app = await open("./VoiceTranscriptFixture.tsx", { network: {
+    ...network,
+    "GET */api/voice": { body: { stt: { state: "loaded" } } },
+    "POST */api/voice/stt/prepare": { body: {} },
+    "POST */api/voice/transcribe?partial=1": { body: { text: "" }, delay: 800 },
+    "POST */api/voice/transcribe": { body: { text: voice.transcript }, delay: 300 },
+  }, width: 1280, height: 768, platform: "web", colorScheme: "dark" });
+  await app.waitFor("id:session-ses_1");
+  await app.press("id:session-ses_1");
+  await app.waitFor("id:dictation-start");
+  await app.press("id:dictation-start");
+  await app.waitFor("id:dictation-stop");
+  await app.waitUntil(() => app.requests().some((r) => r.url.includes("/api/voice/transcribe?partial=1")));
+  await app.keyboard.press("x");
+  await app.keyboard.press("y");
+  await app.waitUntil(() => app.value("id:composer-input") === `${voice.message} xy`, { timeout: 8000 });
+  expect(app.requests().filter((r) => r.url.endsWith("/prompt")).length).toBe(0);
 });

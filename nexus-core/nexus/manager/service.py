@@ -904,7 +904,8 @@ class ManagerService:
                 "effort_source": "session" if session.effort else "provider", "tools": self._tool_names(),
                 "disabled_tools": [], "status": "busy" if session.id in self.runtime.turns else "idle",
                 "archived": False, "revision": session.revision, "continued_from": session.continued_from,
-                "created": session.created, "updated": session.updated, "children": []}
+                "created": session.created, "updated": session.updated,
+                "last_user_message_at": session.last_user_message_at, "children": []}
 
     def _tool_names(self) -> list[str]:
         from .tools import definitions

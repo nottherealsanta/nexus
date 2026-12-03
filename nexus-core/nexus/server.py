@@ -21,7 +21,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/debug/perf | request timings per route, slow requests, event-loop stalls with the requests in flight (docs/api.md#performance) |
 | GET | /api/provider | the provider table, with `connected` |
 | GET | /api/model | models of connected providers (models.dev); `?provider=` |
-| GET | /api/model/last | `{model, source}`: the model a new session for this agent starts with |
+| GET | /api/model/last | `{model, source}`: the remembered model for this agent, else the last selected anywhere |
 | GET | /api/agent | agents for `?project=` or `?directory=` (built-in, global, project) and file problems |
 | GET | /api/agent/{name} | one agent, with its full prompt |
 | GET | /api/skill | skills for `?project=` or `?directory=` (project over global) and file problems |
@@ -827,7 +827,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return JSONResponse({"source": source, "models": out})
 
     async def last_model(request: Request) -> Response:
-        """The model a new session for this project and agent starts with: `{model, source}` (`""`/`none` when never chosen)."""
+        """Read model preferences, independently of the agent's configured model."""
         query = request.query_params
         ref, source = runtime.remembered_model(query.get("agent"))
         return JSONResponse({"model": ref, "source": source})
@@ -1772,7 +1772,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if body.get("model") and "effort" not in body and not runtime.session(sid).parent_id:
                 fields["effort"] = runtime.model_effort(body["model"]) or None
             session = runtime.update_session(sid, **fields)
-            if body.get("model"):
+            if not session.parent_id and body.get("model"):
                 runtime.remember_model(session.agent, body["model"])
             if not session.parent_id and isinstance(body.get("effort"), str):
                 runtime.remember_effort(session.agent, body["effort"], runtime.session_json(session)["model"])
@@ -1934,7 +1934,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if expected is not None:
             fields["expected_revision"] = expected
         session = runtime.update_session(p(request, "id"), **fields)
-        if body["model"]:
+        if not session.parent_id and body["model"]:
             runtime.remember_model(session.agent, body["model"])
         return JSONResponse(runtime.session_json(session))
 

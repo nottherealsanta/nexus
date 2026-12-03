@@ -2635,7 +2635,8 @@ export const manifest = {
    "unavailable_reason": "Type a message first.",
    "placement": [
     "composer"
-   ]
+   ],
+   "note": "During composer dictation, the Send button waits for the final transcript before sending. Enter or Stop keeps the transcript in the draft."
   },
   {
    "id": "composer.steer",
@@ -4092,7 +4093,7 @@ export const manifest = {
     "composer",
     "palette"
    ],
-   "note": "Ctrl+X V is also available in both clients, and holding Ctrl+Space dictates until released (desktop and web only). Transcribes into editable composer text and never sends by itself."
+   "note": "Ctrl+X V is also available in both clients, and holding Ctrl+Space dictates until released (desktop and web only). Transcribes into editable composer text and never sends by itself. A keypress or paste in the composer stops recording and keeps the transcript in the draft."
   },
   {
    "id": "composer.slash_menu",

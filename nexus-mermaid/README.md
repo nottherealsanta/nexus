@@ -10,11 +10,13 @@ Shared Mermaid rendering for the TUI and NSH. One crate, three layers:
   revision. It requires Rust 1.97 and edition 2024; enabling this feature raises
   the caller's toolchain. Links and images are disabled, source, output and edge
   counts are bounded, and a compiler panic becomes an error.
-- `raster` — the same SVG as a PNG, drawn with the bundled Monaspace Argon so
-  the browser, macOS and iOS produce the same picture. Native SVG renderers do
-  not all resolve CSS variables or draw text, so this is the shared artifact for
-  clients that draw an image. It has its own pixel, side and PNG byte limits and
-  refuses a diagram that would shrink below the legibility floor.
+- `raster` — the same SVG as a PNG, drawn with the bundled Monaspace Argon and a
+  bundled monochrome Noto Emoji fallback, so the browser, macOS and iOS produce
+  the same picture. Native SVG renderers do not all resolve CSS variables or
+  draw text, and Monaspace has no emoji, so labels fall back to Noto's outlines
+  rather than `.notdef` boxes. This is the shared artifact for clients that draw
+  an image. It has its own pixel, side and PNG byte limits and refuses a diagram
+  that would shrink below the legibility floor.
 
 Both clients use all three layers: pie/Gantt/timeline as text rows, every other
 supported diagram as the shared PNG, and the source as the fallback. The TUI
@@ -40,4 +42,5 @@ attribute and the `color-mix` fallback), and the themed SVG is checked again;
 see `resolve_theme`.
 
 The Grok Build attribution for the TUI's box-art renderer stays in
-`../nexus-tui/NOTICE`; Ondine and Monaspace are recorded in `NOTICE`.
+`../nexus-tui/NOTICE`; Ondine, Monaspace and Noto Emoji are recorded in
+`NOTICE`.

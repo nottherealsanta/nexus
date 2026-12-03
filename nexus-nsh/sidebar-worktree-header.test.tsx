@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 
 const base = { model: "", permission: "ask", created: 1, effort: null, agent: "build", parent_id: null, archived: 0, revision: 1, disabled_tools: "[]" };
-const mk = (id: string, directory: string, updated: number, extra: object = {}) => ({ ...base, id, project_id: "prj_1", directory, title: `Title ${id}`, updated, ...extra });
+const mk = (id: string, directory: string, last_user_message_at: number, extra: object = {}) => ({ ...base, id, project_id: "prj_1", directory, title: `Title ${id}`, updated: 100 - last_user_message_at, last_user_message_at, ...extra });
 const network = (sessions: any[]) => ({
   "GET */__nexus/host": { body: { host: "test", canStart: false } },
   "GET */api/info": { body: { name: "nexus", version: "0.10.0.dev0", pid: 1 } },
@@ -22,7 +22,7 @@ const network = (sessions: any[]) => ({
 });
 
 describe("flat worktree sessions list", () => {
-  test("orders by activity across worktrees and labels each row", async () => {
+  test("orders by latest user message across worktrees and labels each row", async () => {
     const sessions = [mk("s_main", "/work/demo", 8), mk("s_a1", "/work/demo-a", 10), mk("s_a2", "/work/demo-a/subdir", 6), mk("s_b1", "/work/demo-b", 9), mk("s_detached", "/work/demo-detached", 7), mk("s_child", "/work/demo-b", 11, { parent_id: "s_b1" })];
     const app = await open("./App.tsx", { network: network(sessions), width: 1024, height: 768, platform: "web" });
     await app.waitFor("id:session-place-s_detached");
@@ -38,7 +38,7 @@ describe("flat worktree sessions list", () => {
     for (const id of ["s_a1", "s_a2", "s_b1", "s_detached"]) expect(app.shows(`id:session-place-${id}`)).toBe(true);
   });
 
-  test("active sessions precede archived sessions, each section ordered by activity", async () => {
+  test("active sessions precede archived sessions, each section ordered by latest user message", async () => {
     const sessions = [mk("s_main", "/work/demo", 8), mk("s_a1", "/work/demo-a", 10), mk("s_a2", "/work/demo-a", 12, { archived: 1 }), mk("s_b1", "/work/demo-b", 11, { archived: 1 })];
     const app = await open("./App.tsx", { network: network(sessions), width: 1024, height: 768, platform: "web" });
     await app.waitFor("id:session-s_a1");

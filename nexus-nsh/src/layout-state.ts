@@ -136,7 +136,7 @@ export function bodyOf(groupId: string): Tab | "new" | undefined {
   layout();
   if (newTabShown() && groupId === cur.focus) return "new";
   const g = findGroup(cur, groupId);
-  return g ? activeTab(g) : undefined;
+  return (g && activeTab(g)) ?? (groupId === cur.focus && !viewed() ? "new" : undefined);
 }
 export const groupOf = (groupId: string) => { layout(); return findGroup(cur, groupId); };
 export const groupIds = (): string[] => { layout(); return groupsOf(cur.root).map((g) => g.id); };
@@ -160,7 +160,18 @@ export function showNewTab() {
   newTabProjects.update((ids) => ids.includes(project) ? ids : [...ids, project]);
   newTabShown.set(true); syncFocus(cur, false);
 }
-export function hideNewTab() { if (newTabShown()) { newTabShown.set(false); syncFocus(cur, false); } }
+export function forgetNewTab(project: string) {
+  if (project === (currentProject() ?? "")) newTabShown.set(false);
+  newTabProjects.update((ids) => ids.filter((id) => id !== project));
+}
+export function closeNewTab() {
+  const wasShown = newTabShown();
+  forgetNewTab(currentProject() ?? "");
+  if (!wasShown) return;
+  const tab = activeTab(focusedGroup(cur));
+  if (tab?.kind === "session") syncFocus(null, true);
+  else { centre.set("session"); syncFocus(null, false); }
+}
 export function focusDirection(dir: Dir): boolean {
   const target = neighbour(cur, cur.focus, dir, sizeNow());
   if (!target) { toast("info", uiText("layout.no_neighbour", { direction: dir === "up" ? "above" : dir === "down" ? "below" : dir })); return false; }
@@ -347,12 +358,12 @@ function removeTab(groupId: string, key: string) {
     const f = activeTab(focusedGroup(cur));
     const other = f?.kind === "session" ? f : allTabs(cur).find((t) => t.kind === "session");
     if (other) { const g2 = groupWith(cur, tabKey(other)); if (g2) commit(activate(cur, g2.id, tabKey(other)), { select: false }); void selectSession(other.id); }
-    else { rememberNewSession(currentProject()); model.select(null); centre.set("new_session"); showNewTab(); bump(); }
+    else { rememberNewSession(currentProject()); model.select(null); centre.set("new_session"); if (newTabOpen()) showNewTab(); bump(); }
   } else syncFocus(null, true);
 }
 /** Close the focused group's active tab (layout.tab_close and session.tab_close). */
 export function closeFocusedTab() {
-  if (newTabShown() && !activeTab(focusedGroup(cur))) { newTabShown.set(false); return; }
+  if (newTabShown()) { closeNewTab(); return; }
   const g = focusedGroup(cur);
   if (g.active) closeTabAt(g.id, g.active);
 }
@@ -458,13 +469,10 @@ export function installLayout() {
       if (next !== cur) commit(next, { select: false });
     });
   });
-  // The New session tab shows whenever nothing is viewed or the new-session view is asked for.
+  // An empty workspace can show the composer without opening a tab.
   effect(() => {
-    const c = centre(), v = viewed();
-    untracked(() => {
-      if (c === "new_session" || (c === "session" && !v && !activeTab(focusedGroup(cur)))) { if (!newTabShown()) showNewTab(); }
-      else if (newTabShown() && v) newTabShown.set(false);
-    });
+    const c = centre(), v = viewed(), open = newTabOpen();
+    if (!open || (c === "session" && v)) newTabShown.set(false);
   });
 }
 
@@ -498,7 +506,7 @@ async function load(key: string) {
   for (const t of allTabs(next)) if (t.kind === "file" && !fileBuffers()[t.id]) void restoreFile(t);
   layoutReady.set(true);
   // The restored focused tab is a session: show it, unless the user already picked another while this loaded.
-  syncFocus(null, !viewed());
+  syncFocus(null, !viewed() && !newTabShown());
 }
 async function restoreFile(t: Tab) {
   const { project, path } = splitFileTabId(t.id);
@@ -562,3 +570,13 @@ export const sideClick = (e?: any) => {
   if (e?.modifiers) rememberMods(e.modifiers);
   return pointerMods.ctrl || pointerMods.cmd;
 };
+/**
+ * The middle button's release (`onMouseUp`) on a tab closes it, as the TUI's middle click does, with the tab's
+ * normal close confirmations. The browser's middle-press defaults (Linux paste, autoscroll) are already off: the
+ * web runtime prevents the default of every mouse-down outside an editable field.
+ */
+export function middleClose(e: any, close: () => void): boolean {
+  if (e?.button !== "middle") return false;
+  close();
+  return true;
+}

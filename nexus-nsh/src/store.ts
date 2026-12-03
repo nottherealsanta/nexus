@@ -110,7 +110,7 @@ export const userHome = signal("");
 export const modelCatalog = signal<any[]>([]);
 export const catalogSource = signal("");
 /** What a new session starts with, by agent: the user's last selection from `/api/model/last`. There is no default model. */
-const remembered = signal<Record<string, string>>({});
+const remembered = signal<Record<string, { model: string; source?: string }>>({});
 export const config = signal<any | null>(null);
 export type LearnChecklist = {
   fetch_id: string;
@@ -376,7 +376,7 @@ function finishFirstPrompt() {
 }
 export const draft = signal<Record<string, string>>({});
 /** Core's starting context (PLAN K4) for the draft in `key`; a newer draft ignores a late older answer. */
-export const draftContext = signal<{ key: string; planKey: string; data: { used: number; window: number | null; parts: { instructions: number; tools: number; instruction_file: number; skills?: number; mcp?: number; worktree?: number }; tools: string[]; skills: any[]; mcp: any[]; session?: { effort: string | null }; worktree?: WorktreeOffer } } | null>(null);
+export const draftContext = signal<{ key: string; planKey: string; data: { model?: string; used: number; window: number | null; parts: { instructions: number; tools: number; instruction_file: number; skills?: number; mcp?: number; worktree?: number }; tools: string[]; skills: any[]; mcp: any[]; session?: { effort: string | null }; worktree?: WorktreeOffer } } | null>(null);
 /** Core's answer about the draft's worktree switch (`POST /api/draft/context`). */
 export type WorktreeOffer = { available: boolean; on?: boolean; branch?: string | null; head?: string; dirty?: boolean; changes?: number; notice?: string };
 let draftSeq = 0;
@@ -607,7 +607,7 @@ export const m = (): Model => { rev(); return model; };
 
 // --- catalog and location data ---------------------------------------------------------------
 let modelsAsked = false;
-const rememberedAsked = new Set<string>();
+const rememberedRequests = new Map<string, Promise<unknown>>();
 const agentCache = new Map<string, any[]>();
 const agentRequests = new Set<string>();
 const sessionWorktreeRequests = new Set<string>();
@@ -619,15 +619,28 @@ const worktreeDirectories = new Map<string, string>();
 
 /** The model a new session for this agent starts with, in any project, or "" when none was ever selected. Asks Core once per agent; `refresh` asks again. */
 export function rememberedModel(_project: string | null | undefined, agent: string, refresh = false): string {
-  const key = agent;
-  if (refresh || !rememberedAsked.has(key)) {
-    rememberedAsked.add(key);
+  if (refresh || !rememberedRequests.has(agent)) {
     const query = new URLSearchParams({ agent });
-    void request<any>("GET", `/api/model/last?${query}`)
-      .then((r) => remembered.update((all) => ({ ...all, [key]: r.model ?? "" })))
-      .catch(() => { rememberedAsked.delete(key); });
+    const pending = request<{ model: string; source?: string }>("GET", `/api/model/last?${query}`)
+      .then((r) => {
+        if (rememberedRequests.get(agent) === pending) remembered.update((all) => ({ ...all, [agent]: r }));
+      })
+      .catch(() => { if (rememberedRequests.get(agent) === pending) rememberedRequests.delete(agent); });
+    rememberedRequests.set(agent, pending);
   }
-  return remembered()[key] ?? "";
+  return remembered()[agent]?.model ?? "";
+}
+
+/** Show Core's creation plan; use the catalog and model memory while it is unavailable. */
+export function draftModelRef(project = currentProject()): string {
+  const chosen = sessionDraft().model;
+  if (chosen) return chosen;
+  const planned = project ? draftPlanContext(project)?.model : undefined;
+  if (planned !== undefined) return planned;
+  const agent = sessionDraft().agent ?? (config()?.values?.defaults?.agent || "build");
+  const last = rememberedModel(project, agent);
+  const pinned = agentCatalog().agents.find((a) => a.name === agent)?.model;
+  return remembered()[agent]?.source === "agent" ? last : pinned || last;
 }
 
 export function loadComposerData(project = currentProject()) {
@@ -940,7 +953,7 @@ export function startApp() {
     sync.start();
     loadComposerData();
   }
-  setInterval(() => { const c = connection(); if (c.kind === "reconnecting" || Object.keys(pendingTurns()).length) tick.set(Date.now()); }, 1000);
+  setInterval(() => { const c = connection(); if (c.kind === "reconnecting" || model.running.size || Object.keys(pendingTurns()).length) tick.set(Date.now()); }, 1000);
 }
 
 let inventorySeq = 0;

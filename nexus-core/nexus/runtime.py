@@ -734,6 +734,7 @@ class Runtime:
             "archived": bool(s.archived), "revision": s.revision, "continued_from": s.continued_from,
             "continued_to": self.store.continuation_of(s.id),
             "created": s.created, "updated": s.updated,
+            "last_user_message_at": s.last_user_message_at,
             # A child's spend, for its card in the parent; no ledger query for root sessions.
             **({"tokens": None if worker and worker.get("usage") is None else self._spent_tokens(s.id)} if s.parent_id else {}),
         }
@@ -1395,12 +1396,13 @@ class Runtime:
                 raise ValueError(f"no agent can run as {where}" + (f" ({detail})" if detail else ""))
             agent = agent_files.DEFAULT_AGENT if agent_files.DEFAULT_AGENT in fitting else fitting[0]
         spec = found.get(agent, child=parent is not None)  # the agent's mode must fit
+        if parent is None and not model:
+            # An explicit choice for this agent beats its configured model; the global choice does not.
+            remembered, source = self.remembered_model(agent)
+            if source == "agent" or not spec.model:
+                model = remembered or None
         if parent is None or model:
             self._guard_worker_model(model or spec.model or "", child=parent is not None)
-        if parent is None and not model and not spec.model:
-            # A root session stores its model now, so a later agent switch keeps it. An agent's own model stays the agent's
-            # until the session switches away from it (see `update_session`).
-            model = self.remembered_model(agent)[0] or None
         if parent is None and effort is None:
             remembered = self.remembered_effort(agent, model or spec.model)
             effort = remembered if remembered is not None else configured_effort

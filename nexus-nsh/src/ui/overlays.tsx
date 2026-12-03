@@ -333,7 +333,7 @@ function AddProjectBody() {
       const p = await request<any>("POST", "/api/project", { body: { path: path().trim() }, key: newKey() });
       addProjectOpen.set(false);
       toast("success", `Project ${p.name} added`);
-      setTimeout(() => { currentProject.set(p.id); newSession(); }, 50);
+      setTimeout(() => { currentProject.set(p.id); newSession(false); }, 50);
     } catch (e) { err.set(e instanceof ApiError ? e.message : String(e)); }
     busy.set(false);
   };

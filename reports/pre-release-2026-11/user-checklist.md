@@ -28,4 +28,4 @@ line says otherwise. Items from later phases are added as they land.
   interactive quota; hidden requests (`ai-title`); agy `--mode auto` and its soft denial; agy subagents; a real interrupt
   then `--resume`. List: `plans/zmx-design.md` section 6 (M0).
 - [ ] **Vendor terms.** Ask Anthropic and Google in writing whether a local program driving the unmodified `claude` / `agy`
-  under the user's own sign-in is allowed (`plans/06-zmx.md`, "Vendor terms").
+  under the user's own sign-in is allowed (`plans/done/06-zmx.md`, "Vendor terms").

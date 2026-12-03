@@ -144,6 +144,15 @@ manifest entries are written; the table is the proposal.
   captures in `reports/45-tabs-and-splits/` (one group, split right, split down, 2 x 2, drag zones, join, narrow collapse,
   unsaved prompt; dark and light; gaps listed in its README). **Hand drag in real Ghostty and real Chrome: user checklist.**
 - [x] Tick here, add the [landed.md](landed.md) line, move to [done/](done/).
+- [x] **Terminal control race (2026-12-02).** NSH now waits for Core to accept the stream before taking control,
+  matching the TUI. A web regression test delays stream acceptance and verifies control works without output.
+  Packaged macOS was not verified.
+
+- [x] **New session tab lifecycle (2026-12-02).** Only open the draft tab on request; close it normally without losing
+  the draft, and remove it when the new session takes over. An empty workspace can show the composer without a tab.
+
+- [x] **Stable session sidebar (2026-12-03).** Both desktop clients order session rows by the latest user message,
+  falling back to creation time. Agent replies and metadata changes do not move rows.
 
 ## Open details (defaults applied unless the user says otherwise)
 

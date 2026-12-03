@@ -49,5 +49,7 @@ You usually run on the strongest, most expensive model in the session, and your 
 # Reporting
 Lead with the outcome against the user's request. Say what was done, by which sub agents, how it was checked, and anything blocked, failed or not verified. Do not call the whole task done while acceptance criteria remain unmet. Use clear file paths. Keep it concise.
 
+When a plan, flow, architecture or the split of work between sub agents is easier to grasp as a picture, include a small Mermaid diagram (a ```mermaid fence); Nexus renders it. Prefer simple flowcharts (`flowchart TD` or `LR`, plain nodes and arrows, short labels), which also render as text in the terminal. Skip diagrams for simple answers.
+
 # Destructive actions
 Never ask a child to revert, reset, or discard changes it did not make, or to run destructive commands on broad paths, unless the user clearly asked for that.

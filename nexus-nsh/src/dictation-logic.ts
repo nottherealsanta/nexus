@@ -8,7 +8,6 @@ export const DICTATION_SAMPLE_RATE = CAPTURE_SAMPLE_RATE;
 export const MIN_RECORDING_SECONDS = 0.2;
 export const MAX_RECORDING_SECONDS = 120;
 export const PREVIEW_INTERVAL_SECONDS = 0.4;
-export const PREVIEW_WINDOW_SECONDS = 20;
 
 export function pcmSamples(bytes: Uint8Array): Float32Array {
   const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -90,6 +89,21 @@ export function appendPlain(existing: string, transcript: string): string {
   const text = transcript.trim();
   if (!text) return existing;
   return !existing || /\s$/.test(existing) ? `${existing}${text}` : `${existing} ${text}`;
+}
+
+/** Freeze the visible preview at the end of the old draft, before newly appended typing. */
+export function keepDictationPreview(before: string, edited: string, preview: string, plain: boolean, position?: number) {
+  let start = 0;
+  while (start < before.length && before[start] === edited[start]) start++;
+  let end = edited.length;
+  for (let oldEnd = before.length; oldEnd > start && end > start && before[oldEnd - 1] === edited[end - 1]; oldEnd--) end--;
+  const at = start === before.length ? start : edited.length;
+  const left = edited.slice(0, at), right = edited.slice(at);
+  const addition = appendPlain(left, preview).slice(left.length) + (right && !/^\s/.test(right) ? " " : "");
+  const text = left + addition + right;
+  const prefix = !plain && !text.startsWith(VOICE_TRANSCRIPT_NOTICE) ? `${VOICE_TRANSCRIPT_NOTICE}\n\n` : "";
+  const cursor = position ?? end;
+  return { text: prefix + text, cursor: prefix.length + cursor + (cursor >= at ? addition.length : 0) };
 }
 
 export function formatBytes(bytes: number): string {

@@ -67,7 +67,9 @@ describe("sessions sidebar (I6)", () => {
     await app.waitFor("id:session-place-ses_1");
     await app.waitFor("text:⌥ trunk");
     expect(app.texts().includes("orchestrate")).toBe(false);
-    expect(app.texts().includes("1 ↳")).toBe(true);
+    expect(app.texts().some((t: string) => /· 1\s*$/.test(t))).toBe(true);
+    expect(app.shows("id:session-children-icon-ses_1")).toBe(true);
+    expect(app.shows("id:session-idle-icon-ses_1")).toBe(true);
     expect(app.shows("id:session-ses_2")).toBe(false); // children live under their parent
   });
 

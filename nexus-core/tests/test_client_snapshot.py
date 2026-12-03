@@ -271,3 +271,82 @@ async def test_cli_resync_ignores_waits_and_running_turns_outside_its_tree(monke
     monkeypatch.setattr(cli, "_ask", wrong)
     await cli._stream_turn(Watching(), "ses", cli.Renderer(wire=False, wire_file=None, out=io.StringIO()),
                            start, label="prompt")
+
+
+async def test_last_user_message_at_tracks_user_messages_and_ignores_notices_and_assistant(daemon):
+    import sqlite3
+
+    from nexus.llmhub.types import Message
+
+    rt, client, provider, workspace = daemon
+    project = await client.call("POST", "/api/project", {"path": str(workspace)})
+    first = await client.call("POST", "/api/session", {"project": project["id"], "title": "First"})
+    assert first["last_user_message_at"] is None
+    assert (await client.snapshot())["sessions"][0]["last_user_message_at"] is None
+
+    # A structured notice (non-null notices) must not set last_user_message_at.
+    notice = rt.store.append_message(
+        first["id"],
+        Message("user", (Text("Sub agent ses_child finished."),)),
+        notices=({"kind": "subagent", "state": "finished", "session_id": "ses_child"},),
+    )
+    assert notice.notices
+    snap_after_notice = await client.snapshot()
+    assert snap_after_notice["sessions"][0]["last_user_message_at"] is None
+    assert (await client.call("GET", f"/api/session/{first['id']}"))["last_user_message_at"] is None
+
+    # A user prompt sets last_user_message_at; the subsequent assistant reply must not advance it.
+    provider.replies = [[Text("assistant reply")]]
+    await client.call("POST", f"/api/session/{first['id']}/prompt", {"text": "hello"})
+    await _idle(rt, first["id"])
+    msgs = rt.store.messages(first["id"])
+    user_msg = next(m for m in msgs if m.message.role == "user" and not m.notices)
+    assistant_msg = next(m for m in msgs if m.message.role == "assistant")
+    assert assistant_msg.created >= user_msg.created
+
+    after_turn_snap = await client.snapshot()
+    snap_row = next(s for s in after_turn_snap["sessions"] if s["id"] == first["id"])
+    assert snap_row["last_user_message_at"] == pytest.approx(user_msg.created)
+    fetched = await client.call("GET", f"/api/session/{first['id']}")
+    assert fetched["last_user_message_at"] == pytest.approx(user_msg.created)
+
+    # Session rename / metadata update updates `updated` without altering `last_user_message_at`.
+    patched = await client.call("PATCH", f"/api/session/{first['id']}", {"title": "Renamed"})
+    assert patched["last_user_message_at"] == pytest.approx(user_msg.created)
+    assert patched["updated"] >= user_msg.created
+
+    # Another session created later has a newer `updated`, while API list ordering stays `updated desc`
+    # and both carry their own `last_user_message_at`.
+    second = await client.call("POST", "/api/session", {"project": project["id"], "title": "Second"})
+    assert second["last_user_message_at"] is None
+    listed = await client.call("GET", "/api/session")
+    assert [s["id"] for s in listed] == [second["id"], first["id"]]
+    assert [s["last_user_message_at"] for s in listed] == [None, pytest.approx(user_msg.created)]
+
+    # Verify the partial index exists and is used by SQLite's query planner without manual migration.
+    plan = rt.store.db.execute(
+        "explain query plan select s.id, (select max(m.created) from message m"
+        " where m.session_id = s.id and m.role = 'user' and m.notices is null)"
+        " from session s"
+    ).fetchall()
+    assert any("message_user_created" in row["detail"] for row in plan)
+
+    # Historical DB without `message_user_created` gains the index on Store open and reads historical rows.
+    hist_path = workspace.parent / "historical.db"
+    hist = Store(hist_path)
+    hist_proj, _ = hist.project_for_path(str(workspace))
+    hist_ses = hist.create_session(hist_proj, title="Historical", agent="build")
+    u = hist.append_message(hist_ses.id, Message("user", (Text("old prompt"),)))
+    hist.append_message(hist_ses.id, Message("assistant", (Text("old reply"),)))
+    hist.close()
+
+    raw = sqlite3.connect(hist_path)
+    raw.execute("drop index if exists message_user_created")
+    raw.commit()
+    raw.close()
+
+    reopened = Store(hist_path)
+    assert reopened.session(hist_ses.id).last_user_message_at == pytest.approx(u.created)
+    reopened_snap = reopened.state_snapshot()
+    assert reopened_snap["sessions"][0]["last_user_message_at"] == pytest.approx(u.created)
+    reopened.close()

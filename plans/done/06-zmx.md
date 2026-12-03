@@ -1,6 +1,6 @@
 # 6. External workers (formerly ZMX) for Claude Code and Antigravity
 
-Design, lessons, milestones and risks: [zmx-design.md](zmx-design.md) (was `ZMX_plan.md` at the repo root).
+Design, lessons, milestones and risks: [zmx-design.md](../zmx-design.md) (was `ZMX_plan.md` at the repo root).
 Summary: a **subagent** runs on the real `claude` (interactive PTY, hooks, transcript) or `agy` (ACP v1 over stdio;
 legacy stream-json histories are readable only) CLI, which runs its own loop, tools, permissions and sign-in; Nexus
 shows it as a child session. Off by default, always labelled, no Nexus permissions inside it. Claude Code answers no CLI
@@ -15,7 +15,7 @@ On 11-13, both parent child cards were changed to show the agent name first and 
 
 ## 2026-11-23: renamed to External workers (implemented)
 
-The user-facing name is now **External workers** (decision in [decisions.md](decisions.md)). Claude Code is
+The user-facing name is now **External workers** (decision in [decisions.md](../decisions.md)). Claude Code is
 `PTY · Claude Code`, Antigravity is `ACP · Antigravity`, and a legacy stream-json Antigravity history shows the neutral
 `CLI · Antigravity` rather than falsely claiming ACP. Settings › External workers offers `Agent SDK`/`PTY` and
 `off`/`ACP`. The canonical config is `[workers] claude_backend = "cli"` and `[workers] antigravity`; `[zmx]` and the
@@ -37,7 +37,7 @@ shown as legacy CLI), and label normalization works when an old row has no `prov
 Code's PTY transport unchanged. ACP permission requests use the existing approval cards. A session "allow for session"
 grant is limited to the exact tool name and argument payload. Old stream-json Antigravity histories stay readable but
 cannot be continued. The worker uses ACP mode `default` (prompting), not `accept-edits`/`auto`, and never bypasses.
-Decision recorded in [decisions.md](decisions.md) and the [porting ledger](../docs/porting-ledger.md).
+Decision recorded in [decisions.md](../decisions.md) and the [porting ledger](../../docs/porting-ledger.md).
 
 **Implemented (uncommitted work in the tree):** `nexus/workers/acp.py` (ACP v1 stdio JSON-RPC client),
 `AntigravityAcpWorker` in `nexus/workers/antigravity.py`, ACP selection and legacy refusal in
@@ -146,8 +146,8 @@ Tests on 11-12: `test_zmx_workers.py`, `test_zmx_claude.py`, `test_zmx_runtime.p
   children from their cards). ZMX content agrees. Two small, general differences seen, not ZMX-specific: the TUI shows
   effort `default` where NSH shows the agent's `low`, and the TUI turn footer shows `provider/model` where NSH shows the
   bare model.
-- [x] **Decisions Z1/Z2** confirmed by the user on 11-12 (subagents only; per-vendor control); in [decisions.md](decisions.md) Made.
-- [~] **M0 live spikes (synced 2026-11-16, offline; ACP probe added 2026-11-23).** The boxes in [zmx-design.md](zmx-design.md) section 6 now say what the
+- [x] **Decisions Z1/Z2** confirmed by the user on 11-12 (subagents only; per-vendor control); in [decisions.md](../decisions.md) Made.
+- [~] **M0 live spikes (synced 2026-11-16, offline; ACP probe added 2026-11-23).** The boxes in [zmx-design.md](../zmx-design.md) section 6 now say what the
   fixtures and the 11-12 live runs answer (Claude 2.1.322 transcript with `api-request-*` entries and `subagents/`; agy
   1.5.0 turns, denial, plan mode and `/usage`; flags and the agy exit grace from the live run). **Still needing a paid
   real run (not approved in this pass):** compare a rebuilt `api-request` with a local capture; `message.id` and parallel

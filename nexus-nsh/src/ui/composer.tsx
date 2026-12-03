@@ -4,11 +4,11 @@ import { sendChoice } from "./mobile/state";
 import { Btn, Icon, IconButton, FOCUS, UI_FONT, Shimmer, Status, StatusRail, T, TS, pathTail, shortPath } from "./kit";
 import { dockHeight } from "../core/manager";
 import { PRINTABLE_KEYS, printableOf } from "../manager";
-import { COMPACTING_LOCK, availability, dictateQuick, bindOpenKeys, blurComposer, byId, commands, draftKey, focusComposer, focusWaiting, questionLineFocus, pasteClipboard, keyLabel, otherWaits, questionLocked, restorePendingParts, resumeArchived, run, runSlashCommand, sendPrompt, term, toKeystroke, waitItems } from "../commands";
+import { COMPACTING_LOCK, availability, dictateQuick, bindOpenKeys, blurComposer, byId, commands, draftKey, focusComposer, focusWaiting, onComposerDictationKeep, questionLineFocus, pasteClipboard, keyLabel, otherWaits, questionLocked, restorePendingParts, resumeArchived, run, runSlashCommand, sendPrompt, stopAndKeepComposerDictation, term, toKeystroke, waitItems } from "../commands";
 import type { Cmd } from "../commands";
 import { compactApproval } from "../mobile";
 import {
-  pendingTurns, agentCatalog, contextBudget, contextDetail, draftContext, draftContextKey, draftPlanContext, pendingInputs, loadInputs, loadPromptHistory, promptHistory, centre, config, confirmDialog, connection, currentProject, draft, rememberedModel, info, isNarrow, live, m, model, touch, modelCatalog, tick,
+  pendingTurns, agentCatalog, contextBudget, contextDetail, draftContext, draftContextKey, draftModelRef, draftPlanContext, pendingInputs, loadInputs, loadPromptHistory, promptHistory, centre, config, confirmDialog, connection, currentProject, draft, rememberedModel, info, isNarrow, live, m, model, touch, modelCatalog, tick,
   phone, projectWorktrees, sessionDraft, sessionWorktrees, currentWorktree, userHome, viewResources, viewed, waitIndex, toast, annotating,
   bashJobs, loadResources, resourceCounts, resourcesOpen, resourcesKind, composerFocused, questionLine, flowStage, flowProject,
 } from "../store";
@@ -28,9 +28,9 @@ import { openTerminalTab } from "../layout-state";
 import { imageDrafts, readImage } from "../images";
 import { editPastes, isBigPaste, makePaste, normalisePaste, pasteDrafts, pasteLabel, prunePastes } from "../pastes";
 import { cancelDictation, stopDictation } from "../dictation";
-import { formatBytes } from "../dictation-logic";
+import { formatBytes, keepDictationPreview } from "../dictation-logic";
 import { createSpaceHold } from "../space-hold";
-import { dictationPhase, dictationPreview, dictationTarget, voiceDownloadProgress } from "../voice-state";
+import { dictationPhase, dictationPlain, dictationPreview, dictationTarget, voiceDownloadProgress } from "../voice-state";
 import { PhoneApprovalChoices } from "./mobile/approval";
 import { fileCandidates, fileMenu } from "../file-completion";
 
@@ -106,6 +106,15 @@ function EditableComposer() {
   const key = () => draftKey();
   const text = () => draft()[key()] ?? "";
   const inlineDictation = () => !qMode() && dictationTarget() === key() && (dictationPhase() === "recording" || dictationPhase() === "stopping") && !!dictationPreview().trim();
+  const previewLines = () => {
+    const prefix = text() && !/\s$/.test(text()) ? `${text()} ` : text();
+    let offset = 0;
+    return (prefix + dictationPreview()).split("\n").map((line) => {
+      const split = Math.max(0, prefix.length - offset);
+      offset += line.length + 1;
+      return { typed: line.slice(0, split), spoken: line.slice(split) };
+    });
+  };
   const images = () => imageDrafts()[key()] ?? [];
   // A question takes the composer's slot on desktop (plan 47): this input is its "add context" line, and the
   // draft is left alone. The phone keeps its compact card.
@@ -164,7 +173,7 @@ function EditableComposer() {
    * Remove an attachment, then rename the rest in order (`Image A`, `Image B`, …) and rewrite their
    * markers: Core labels images by attachment order, so a gap would make the draft's letters lie.
    */
-  const removeImage = (image: import("../images").DraftImage) => {
+  const removeImage = (image: import("../images").DraftImage, caretEnd?: number) => {
     const target = key();
     const kept = (imageDrafts()[target] ?? []).filter((i) => i.id !== image.id);
     const renamed = kept.map((i, n) => ({ ...i, name: `Image ${String.fromCharCode(65 + n)}` }));
@@ -174,15 +183,26 @@ function EditableComposer() {
       const from = i.name.replace(/^Image /, ""), to = renamed[n].name.replace(/^Image /, "");
       if (from !== to) moved.set(from, to);
     });
-    // Drop the removed attachment's own marker before the surviving ones move up.
+    const marker = `[${image.name}]`;
     const before = draft()[target] ?? "";
-    const t = before.split(`[${image.name}]`).join("");
-    const next = moved.size
+    const at = caretEnd !== undefined && caretEnd <= before.length && before.slice(0, caretEnd).endsWith(marker)
+      ? caretEnd
+      : -1;
+    // Drop the removed attachment's own marker before the surviving ones move up.
+    const t = at >= 0
+      ? before.slice(0, at - marker.length) + before.slice(at)
+      : before.split(marker).join("");
+    const rewritten = moved.size
       ? t.replace(/\[Image ([A-Z])\]/g, (m, letter: string) => moved.has(letter) ? `[Image ${moved.get(letter)!}]` : m)
       : t;
+    const nextCursor = at >= 0 ? at - marker.length : undefined;
+    const keptDictation = takeOverDictation(target, before, rewritten, nextCursor);
+    const next = keptDictation?.text ?? rewritten;
     if (next !== before) {
       draft.update((d) => ({ ...d, [target]: next }));
       prunePastes(target, next);
+      if (keptDictation) placeCaret(keptDictation.cursor);
+      else if (nextCursor !== undefined) placeCaret(nextCursor);
     }
   };
   const ses = () => viewed();
@@ -202,15 +222,63 @@ function EditableComposer() {
     return null;
   };
   const hasText = computed(() => text().trim().length > 0);
-  const canSend = () => dictationPhase() === "idle" && !reason() && !pasting() && (hasText() || images().length > 0);
+  const sendAfterDictation = signal(false);
+  const dictatingHere = () => dictationTarget() === key() && (dictationPhase() === "recording" || dictationPhase() === "stopping");
+  const canSend = () => !sendAfterDictation() && !reason() && !pasting() && (dictatingHere()
+    || (dictationPhase() === "idle" && (hasText() || images().length > 0)));
   const canDictate = () => live() && !ses()?.archived && !questionPending();
   // Holding Ctrl+Space dictates until it is released; the words stay editable.
   const spaceHold = createSpaceHold({
     eligible: () => canDictate() && !qMode() && !phone && dictationPhase() === "idle",
     start: dictateQuick,
-    stop: () => { if (dictationPhase() === "recording") void stopDictation(); else cancelDictation(); },
+    stop: () => { if (dictationPhase() === "recording") void stopDictation(); else if (dictationPhase() !== "stopping") cancelDictation(); },
   });
-  const send = async (mode: "send" | "steer" | "queue" | "interrupt" = busy() ? "steer" : "send", resumed = false) => {
+  const isPlainModifierKey = (k: string) => /^(Control|Shift|Alt|Meta)$/.test(k);
+  const isCtrlSpaceEvent = (e: { key: string; modifiers: { shift: boolean; control: boolean; alt: boolean; platform: boolean } }) =>
+    e.key === " " && e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt && !e.modifiers.platform;
+  let suppressSubmitOnce = false;
+  const shouldStopOnKeyDown = (e: { key: string; repeat: boolean; modifiers: { shift: boolean; control: boolean; alt: boolean; platform: boolean } }) => {
+    if (!dictatingHere() || qMode()) return false;
+    if (isPlainModifierKey(e.key)) return false;
+    if (isCtrlSpaceEvent(e) || spaceHold.engaged()) return false;
+    return true;
+  };
+  const takeOverDictation = (target: string, before: string, edited: string, cursor?: number) => {
+    if (dictationTarget() !== target || before === edited) return;
+    const phase = dictationPhase();
+    if (phase === "idle") return;
+    const preview = dictationPreview().trim();
+    const plain = dictationPlain();
+    spaceHold.blur();
+    if (preview) {
+      cancelDictation();
+      return keepDictationPreview(before, edited, preview, plain, cursor);
+    }
+    if (phase === "recording") {
+      void stopDictation();
+      return;
+    }
+    if (phase !== "stopping") cancelDictation();
+  };
+  const placeCaret = (position: number) => {
+    caret.set({ start: position, end: position });
+    try { ref?.setSelection(position, position); } catch { /* the platform keeps the caret */ }
+  };
+  onComposerDictationKeep.fn = (target, cursor) => {
+    spaceHold.blur();
+    if (key() === target) placeCaret(cursor);
+  };
+  const send = async (mode: "send" | "steer" | "queue" | "interrupt" = busy() ? "steer" : "send", resumed = false): Promise<void> => {
+    if (dictationPhase() !== "idle") {
+      if (!canSend()) return;
+      const target = key();
+      sendAfterDictation.set(true);
+      let finished: boolean;
+      try { finished = await stopDictation(); }
+      finally { sendAfterDictation.set(false); }
+      if (finished && key() === target && canSend()) await send(mode, resumed);
+      return;
+    }
     const t = text().trim();
     // The question lock wins over a slash still in the draft; offline navigation stays available otherwise.
     if (t && !images().length && !questionPending() && runSlashCommand(t)) {
@@ -256,11 +324,7 @@ function EditableComposer() {
   const modelRef = () => {
     m();
     const s = ses();
-    const chosen = !s ? sessionDraft().model : undefined;
-    if (s) return s.model ? String(s.model) : requestModelRef(s.id);
-    if (chosen) return chosen;
-    const entry = agentCatalog().agents.find((a) => a.name === agent());
-    return entry?.model || rememberedModel(currentProject(), agent());
+    return s ? (s.model ? String(s.model) : requestModelRef(s.id)) : draftModelRef();
   };
   const modelParts = () => {
     const ref = modelRef();
@@ -371,12 +435,14 @@ function EditableComposer() {
   // big paste becomes one atomic marker, as it does in the TUI.
   const insertAtCaret = (insert: string) => {
     const value = text();
+    const target = key();
     const c = caret();
     const start = Math.min(c.start, value.length);
     const end = Math.max(start, Math.min(c.end, value.length));
-    draft.update((d) => ({ ...d, [key()]: value.slice(0, start) + insert + value.slice(end) }));
-    caret.set({ start: start + insert.length, end: start + insert.length });
-    try { ref?.setSelection(start + insert.length, start + insert.length); } catch { /* the platform keeps the caret */ }
+    const edited = value.slice(0, start) + insert + value.slice(end);
+    const kept = takeOverDictation(target, value, edited, start + insert.length);
+    draft.update((d) => ({ ...d, [target]: kept?.text ?? edited }));
+    placeCaret(kept?.cursor ?? start + insert.length);
   };
   const pasteText = (raw: string) => {
     if (!raw || reason()) return;
@@ -391,12 +457,12 @@ function EditableComposer() {
       const c = caret();
       const before = Math.min(c.start, value.length);
       const at = value.slice(0, before).endsWith(known.marker) ? before - known.marker.length : value.indexOf(known.marker);
-      const next = value.slice(0, at) + clean + value.slice(at + known.marker.length);
+      const edited = value.slice(0, at) + clean + value.slice(at + known.marker.length);
+      const kept = takeOverDictation(target, value, edited, at + clean.length);
+      const next = kept?.text ?? edited;
       draft.update((d) => ({ ...d, [target]: next }));
       prunePastes(target, next);
-      const end = at + clean.length;
-      caret.set({ start: end, end });
-      try { ref?.setSelection(end, end); } catch { /* the platform keeps the caret */ }
+      placeCaret(kept?.cursor ?? at + clean.length);
       return;
     }
     const entry = makePaste(clean, pasteDrafts()[target] ?? [], text());
@@ -459,11 +525,51 @@ function EditableComposer() {
     return bindOpenKeys(keys);
   });
   effect(() => {
-    if (!focused() || !busy() || !canSend() || open()) return;
+    if (!dictatingHere() || qMode() || !focused()) return;
+    const stop = () => { stopAndKeepComposerDictation(key()); };
+    const offs: (() => void)[] = [];
+    const bind = (k: string, fn: () => void, passThrough: boolean) => {
+      try { offs.push(keymap.bind(k, fn, { when: "always", passThrough })); } catch {}
+    };
+    bind("enter", stop, false);
+    bind("escape", stop, false);
+    if (busy()) {
+      bind("tab", stop, false);
+      bind(toKeystroke(byId.get("composer.interrupt_send")?.keys?.nsh ?? "alt+enter"), stop, false);
+    } else {
+      bind("tab", stop, true);
+    }
+    for (const k of ["end", "home", "pageup", "pagedown", "left", "right", "up", "down"]) {
+      bind(k, stop, true);
+    }
+    return () => offs.forEach((f) => f());
+  });
+  effect(() => {
+    if (!focused() || !busy() || !canSend() || open() || dictatingHere()) return;
     // Alt+Enter (Option+Enter on macOS): cancel the running turn and run this message first (plan 25).
     return bindOpenKeys({
       tab: () => { void send("queue"); },
       [toKeystroke(byId.get("composer.interrupt_send")?.keys?.nsh ?? "alt+enter")]: () => { void send("interrupt"); },
+    });
+  });
+  // Backspace immediately after a pasted `[Image X]` marker deletes the whole marker and its attachment in one press (TUI parity).
+  const imageAtCaret = computed(() => {
+    if (qMode() || !focused() || questionPending() || reason()) return null;
+    const list = images();
+    if (!list.length) return null;
+    const c = caret();
+    if (c.start !== c.end) return null;
+    const value = text();
+    if (c.end > value.length) return null;
+    const before = value.slice(0, c.end);
+    const match = list.find((image) => before.endsWith(`[${image.name}]`));
+    return match ? { image: match, end: c.end } : null;
+  });
+  effect(() => {
+    const hit = imageAtCaret();
+    if (!hit) return;
+    return bindOpenKeys({
+      backspace: () => removeImage(hit.image, hit.end),
     });
   });
   // Shift+Tab cycles the composer's eligible agents, wrapping. A picker, modal, inline edit,
@@ -503,21 +609,16 @@ function EditableComposer() {
   /** Dictation and send/stop, at the end of the control row; the phone draws a smaller circle inside the 44 pt target. */
   const actions = () => (
     <View class={`shrink-0 flex-row items-center ${phone ? "gap-2" : "gap-1 ml-2"}`}>
-      <If when={dictationPhase() === "recording" || dictationPhase() === "stopping"}>
-        <IconButton icon="stop" label={dictationPhase() === "recording" ? "Stop and insert transcript" : "Finishing transcription"}
-          testID="dictation-stop" disabled={dictationPhase() !== "recording"} onPress={() => void run("voice.dictate")}
-          class="bg-primary hover:bg-primary" tint="tint-on-accent" />
-        <Btn label="Cancel" kind="ghost" onPress={cancelDictation} testID="dictation-cancel" />
+      <If when={dictatingHere()}>
+        <RoundButton icon="stop" label={dictationPhase() === "recording" ? "Stop and insert transcript" : "Finishing transcription"}
+          testID="dictation-stop" disabled={dictationPhase() !== "recording"} onPress={() => void run("voice.dictate")} accent />
       </If>
       <If when={dictationPhase() === "idle"}>
         <RoundButton icon="mic" label="Dictate into composer" testID="dictation-start" disabled={!canDictate()}
           onPress={() => void run("voice.dictate")} reason={!canDictate() ? (questionPending() ? "Answer the question above" : ses()?.archived ? "Unarchive this session first" : "Core is not connected") : undefined} />
       </If>
-      <If when={dictationPhase() !== "idle" && dictationPhase() !== "recording" && dictationPhase() !== "stopping"}>
-        <Btn label="Cancel dictation" kind="ghost" onPress={cancelDictation} testID="dictation-cancel-pending" />
-      </If>
       <If when={busy() && !canSend() && dictationPhase() === "idle"}
-        else={<RoundButton icon="arrow-up" label="Send message" testID="send" disabled={!canSend()} filled={canSend()} onPress={() => void send()} onLongPress={() => { if (phone && busy() && canSend()) sendChoice.set({ choose: (mode) => void send(mode) }); }} reason={!canSend() ? (reason() ?? "Type a message first") : undefined} />}>
+        else={<RoundButton icon="arrow-up" label="Send message" testID="send" disabled={!canSend()} filled={canSend()} onPress={() => void send()} onLongPress={() => { if (phone && busy() && canSend()) sendChoice.set({ choose: (mode) => void send(mode) }); }} reason={!canSend() ? (reason() ?? (sendAfterDictation() ? "Finishing transcription" : "Type a message first")) : undefined} />}>
         <RoundButton icon="stop" label="Interrupt" testID="stop" filled square onPress={() => void run("session.interrupt")} />
       </If>
     </View>
@@ -632,7 +733,11 @@ function EditableComposer() {
           <View class="flex-1 min-w-0 relative">
           <If when={inlineDictation()}>
             <View class="w-full min-w-0 overflow-hidden" style={{ pointerEvents: "none" }} accessible={false} testID="dictation-preview">
-              <Scroll ref={(n: any) => { previewRef = n; }} class="w-full" style={{ maxHeight: 220 }} testID="dictation-preview-scroll"><Text testID="dictation-preview-text" onLayout={followPreview} class={`w-full min-w-0 text-[16px] leading-6 text-foreground`}>{text()}{text() && !/\s$/.test(text()) ? " " : ""}<Text class="text-muted-foreground">{dictationPreview()}</Text></Text></Scroll>
+              <Scroll ref={(n: any) => { previewRef = n; }} class="w-full" style={{ maxHeight: 220 }} testID="dictation-preview-scroll">
+                <View testID="dictation-preview-text" onLayout={followPreview} class="w-full min-w-0">
+                  {previewLines().map(({ typed, spoken }, i) => <Text testID={`dictation-preview-line-${i}`} class="w-full min-w-0 text-[16px] leading-6 text-foreground">{typed || (!spoken ? "\u00a0" : "")}<Text class="text-muted-foreground">{spoken}</Text></Text>)}
+                </View>
+              </Scroll>
             </View>
           </If>
           <Input
@@ -643,11 +748,16 @@ function EditableComposer() {
             }}
             pasteBehavior="report"
             ref={(n: any) => (ref = n)} multiline autoComplete="off" value={shown()} testID="composer-input" accessibilityLabel={qMode() ? "Add context to the answer" : "Message"}
+            scrollbar={{ mode: "always", vertical: { class: "absolute inset-y-0 right-0 w-1", thumbClass: "rounded-full bg-scrollbar hover:bg-muted-foreground" } }}
             placeholder={dictationPhase() === "recording" ? "Listening…" : dictationPhase() === "stopping" ? "Finalizing…" : ses()?.handing_off ? COMPACTING_LOCK : qMode() ? (qItem()?.options.length ? "Add context…" : "Type your answer…") : reason() ?? (centre() === "new_session" || !ses() ? "Message to start a new session" : phone ? (phoneApproval() ? "Or tell it what to do instead…" : busy() ? "Steer or queue…" : "Message") : busy() ? "Type a message… Enter steer · Tab queue · Alt+Enter interrupt" : "Type a message…")}
             readonly={!live() || !!ses()?.handing_off || (qMode() ? !qItem() || submitted().has(dq()!.id) : questionPending())}
             submitBehavior="submit" onSubmit={() => {
-              if (dictationPhase() === "recording") { void stopDictation(); return; }
-              if (dictationPhase() !== "idle") return;
+              if (suppressSubmitOnce) { suppressSubmitOnce = false; return; }
+              if (dictationPhase() !== "idle") {
+                if (dictatingHere() && !qMode()) { stopAndKeepComposerDictation(key()); return; }
+                void send();
+                return;
+              }
               // The question's line: Enter is the card's Enter (next, or send). The phone's locked composer ignores it.
               if (qMode()) { const q = dq(); if (q) confirmQuestion(q); return; }
               if (questionPending()) return;
@@ -670,26 +780,51 @@ function EditableComposer() {
               }
               void send();
             }}
-            onKeyDown={(e) => spaceHold.down({ key: e.key, repeat: e.repeat, modifiers: { shift: e.modifiers.shift, ctrl: e.modifiers.control, alt: e.modifiers.alt, meta: e.modifiers.platform } })}
-            onKeyUp={(e) => spaceHold.up(e)}
+            onKeyDown={(e) => {
+              spaceHold.down({ key: e.key, repeat: e.repeat, modifiers: { shift: e.modifiers.shift, ctrl: e.modifiers.control, alt: e.modifiers.alt, meta: e.modifiers.platform } });
+              if (!shouldStopOnKeyDown(e)) return;
+              const k = String(e.key).toLowerCase();
+              if (k === "enter" || k === "return") suppressSubmitOnce = true;
+              if (dictationPhase() === "stopping") return;
+              const c = caret();
+              const len = text().length;
+              const willEdit = !e.modifiers.control && !e.modifiers.alt && !e.modifiers.platform && (
+                e.key.length === 1 ||
+                (k === "backspace" && (c.start !== c.end || c.start > 0)) ||
+                (k === "delete" && (c.start !== c.end || c.end < len))
+              );
+              if (!willEdit) stopAndKeepComposerDictation(key());
+            }}
+            onKeyUp={(e) => {
+              spaceHold.up(e);
+              const k = String(e.key).toLowerCase();
+              if (k === "enter" || k === "return") suppressSubmitOnce = false;
+            }}
             onChange={({ value: t }) => {
               if (qMode()) { const q = dq(), qq = qItem(); if (q && qq) answers.update((all) => ({ ...all, [`${q.id}:${qq.id}`]: { selected: all[`${q.id}:${qq.id}`]?.selected ?? [], text: t } })); return; }
               if (questionPending()) return;
               const target = key();
-              editPastes(target, text(), t);
-              selected.set(0); draft.update((d) => ({ ...d, [target]: t }));
+              const before = text();
+              const kept = takeOverDictation(target, before, t);
+              const next = kept?.text ?? t;
+              editPastes(target, before, next);
+              selected.set(0); draft.update((d) => ({ ...d, [target]: next }));
+              if (kept) placeCaret(kept.cursor);
             }}
             onFocus={() => { focused.set(true); composerFocused.set(true); flowStage.set(null); flowProject.set(null); if (qMode()) { questionFieldFocused.set(true); questionLine.set(!!qItem()?.options.length); } }} onBlur={() => { spaceHold.blur(); focused.set(false); composerFocused.set(false); questionFieldFocused.set(false); questionLine.set(false); }}
             onSelectionChange={({ start, end }) => caret.set({ start, end })}
             onKeyPress={(e: { key: string }) => {
               if (String(e.key).toLowerCase() !== "escape") return;
-              if (dictationPhase() !== "idle") { cancelDictation(); return; }
+              if (dictationPhase() !== "idle") {
+                if (!stopAndKeepComposerDictation(key())) cancelDictation();
+                return;
+              }
               const c = completion();
               if (open() && c) dismissed.set(c.kind === "file" ? `@${c.query}` : c.prefix);
             }}
             onContentSizeChange={(s) => h.set(Math.min(220, Math.max(22, Math.ceil(s.size?.height ?? (s as any).height ?? 22))))}
             style={inlineDictation() ? { opacity: 0 } : { height: h() }}
-            class={`w-full min-w-0 px-0 py-0 text-[16px] leading-6 text-foreground placeholder:text-muted-foreground ${inlineDictation() ? "absolute inset-0" : ""}`}
+            class={`w-full min-w-0 pl-0 pr-3 py-0 text-[16px] leading-6 text-foreground placeholder:text-muted-foreground ${inlineDictation() ? "absolute inset-0" : ""}`}
           />
           </View>
           </View>
@@ -761,14 +896,14 @@ function compact(n: number): string {
 function capitalize(s: string): string { return s ? `${s[0].toUpperCase()}${s.slice(1)}` : "Build"; }
 
 /** The composer's mic, send and stop controls. */
-function RoundButton(p: { icon: "mic" | "arrow-up" | "stop"; label: string; onPress?: () => void; onLongPress?: () => void; disabled?: boolean; filled?: boolean; square?: boolean; testID?: string; reason?: string }) {
+function RoundButton(p: { icon: "mic" | "arrow-up" | "stop"; label: string; onPress?: () => void; onLongPress?: () => void; disabled?: boolean; filled?: boolean; accent?: boolean; square?: boolean; testID?: string; reason?: string }) {
   const size = isNarrow() ? (phone ? "size-10" : "size-11") : "size-7";
   const phoneSend = phone && p.icon === "arrow-up";
   const micPhone = phone && p.icon === "mic";
   // The phone is neutral (plans/05 5.5): a plain mic, and a send that fills with the text colour only when there is
   // something to send.
-  const skin = micPhone ? "" : p.filled ? "bg-foreground hover:bg-foreground" : p.icon === "arrow-up" || (p.icon === "mic" && !phone) ? (phone ? "bg-phone-control" : "bg-raised hover:bg-accent") : "hover:bg-accent";
-  const tint = micPhone ? "tint-foreground-secondary" : p.filled ? "tint-background" : p.icon === "arrow-up" && phone ? "tint-muted-foreground" : "tint-foreground-secondary";
+  const skin = p.accent ? "bg-primary hover:bg-primary" : micPhone ? "" : p.filled ? "bg-foreground hover:bg-foreground" : p.icon === "arrow-up" || (p.icon === "mic" && !phone) ? (phone ? "bg-phone-control" : "bg-raised hover:bg-accent") : "hover:bg-accent";
+  const tint = p.accent ? "tint-on-accent" : micPhone ? "tint-foreground-secondary" : p.filled ? "tint-background" : p.icon === "arrow-up" && phone ? "tint-muted-foreground" : "tint-foreground-secondary";
   const face = p.square ? <View class={`${phone ? "size-3 rounded-[3px]" : "size-2.5 rounded-sm"} bg-background`} /> : <Icon name={p.icon} size={phone ? (micPhone ? 21 : 18) : 16} class={tint} />;
   void phoneSend;
   // The phone keeps a larger hit target around the smaller visual control.

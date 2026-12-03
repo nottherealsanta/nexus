@@ -21,7 +21,7 @@ User request (2026-11-11), four parts:
 ## Plan
 
 User decision (2026-11-12): the "voice on" concept is gone. The Manager voice state is only Connected / Disconnected
-and Muted / Unmuted (the two buttons below). Recorded in [decisions.md](decisions.md).
+and Muted / Unmuted (the two buttons below). Recorded in [decisions.md](../decisions.md).
 
 - [x] **Decision recorded (replaces "Clarify with the user"):** no "voice on/off" wording, setting, command or state
   remains in Core, TUI, NSH or docs (grep clean; `manager.audio_toggle` is the Connect / Disconnect command).
@@ -30,7 +30,7 @@ and Muted / Unmuted (the two buttons below). Recorded in [decisions.md](decision
   brightness; disconnected: a frozen quiet wave at 0.40 brightness (the dimmest). Both gray; ASCII glyphs `·` / `–`
   (`-`), caption word "Muted" where the field cannot say it. A typed exchange shows its state in the panel.
 - [x] **No dimming:** TUI restores the strip's cells after `scrim_by`; NSH cuts the backdrop around the header
-  indicator's measured box (full-window backdrop is the fallback). Amends 11-05 ([decisions.md](decisions.md)).
+  indicator's measured box (full-window backdrop is the fallback). Amends 11-05 ([decisions.md](../decisions.md)).
 - [x] **Colour by speaker:** user speaking -> `manager.listening`; Manager speaking -> `manager.speaking`; neither
   (idle, thinking, still, muted) -> `text.muted`. Unit tests in both clients. Speed and amplitude differ too (speaking
   fastest, listening level-driven).

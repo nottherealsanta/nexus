@@ -7,6 +7,7 @@ import { Model, VIEW_CACHE, scratchOf, upsertTurn } from "./src/core/reduce";
 import { groupRequests, latestUsage, ledgerTotals, sumUsage } from "./src/core/turns";
 import { buildRows, capToolDetail, capToolOutput, detailOf, errorText, fmtDuration, patchArg } from "./src/ui/timeline";
 import { model } from "./src/store";
+import modelMemory from "../interface/scenarios/model-memory.json";
 import { diffItems, splitRows } from "./src/ui/diff";
 import { defaultSkillSelection, draftInventoryRows, emptyGlobalToastState, globalEventToast, selectedSkillCounts, sessionInventoryRows, setDisabledTool, shouldInstallRequestedDirectly, toggleDisabledTool } from "./src/skills-mcp";
 
@@ -261,7 +262,8 @@ describe("shell", () => {
     expect(app.shows("id:session-tab-ses_2")).toBe(false);
     expect(app.shows("id:session-ses_2")).toBe(true);
     await app.press("id:tab-close-ses_1");
-    await app.waitFor("id:new-session-tab");
+    await app.waitFor("id:composer-input");
+    expect(app.shows("id:new-session-tab")).toBe(false);
     expect(app.shows("id:session-ses_1")).toBe(true);
   });
 
@@ -285,6 +287,8 @@ describe("shell", () => {
     });
     await app.waitFor("id:rail-project-prj_1");
     await app.waitFor("id:composer-agent");
+    await app.press("id:new-session-tab-add");
+    await app.waitFor("id:new-session-tab");
     const slash = async (value: string) => {
       await app.type("id:composer-input", value);
       await app.press("id:send");
@@ -731,6 +735,27 @@ describe("context, composer and footer parity", () => {
     expect(app.shows("id:context-detail")).toBe(true);
     expect(app.texts().join("\n").includes("Frozen instructions")).toBe(true);
 
+  });
+
+  test("new-session composer and picker use the model Core resolved for the agent", async () => {
+    const { configured, remembered, global } = modelMemory;
+    const app = await open("./App.tsx", {
+      network: {
+        ...core(),
+        "GET */api/model/last*": { body: { model: global.ref, source: "last" } },
+        "GET */api/model": { body: { source: "test", models: [configured, remembered, global] } },
+        "GET */api/agent*": { body: { agents: [{ name: "build", mode: "all", model: configured.ref }] } },
+        "POST */api/draft/context": {
+          body: { model: remembered.ref, agent: "build", used: 4200, window: 200000,
+            parts: { instructions: 3000, tools: 1200, instruction_file: 0 }, tools: [], skills: [], mcp: [] },
+        },
+      },
+      width: 1024, height: 768, platform: "web",
+    });
+    await app.waitFor(`text:${remembered.name}`);
+    await app.press("id:composer-model");
+    await app.waitFor("text:scripted · current");
+    expect(app.texts().filter((text) => text === "scripted · current").length).toBe(1);
   });
 
   test("changing effort leaves the starting-context counts and composer meter alone", async () => {

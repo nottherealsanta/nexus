@@ -10,7 +10,7 @@ import { manifest } from "./gen/manifest";
 import {
   fileDirty, openFileWithSystem, fileFindOpen, fileSource, markdownFile, openFile, reloadFile, saveFile,
   firstPrompts, pendingInputs, contextDetail, subagentDone, imagePreview, annotating, addProjectOpen, alertDetail, usageDialog, archivedFilter, automationFilter, banners, bump, centre, confirmDialog, connection, currentProject, dismissToast, drawer,
-  agentCatalog, beginOwnSkillInstall, config, currentWorktree, draft, rememberedModel, failOwnSkillInstall, finishOwnSkillInstall, isNarrow, leftOpen, leftTab, railShown, learnChecklist, live, loadComposerData, loadInputs, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, loadStartingInventory, m, model, notifications, openedTabs, paletteOpen, previousCentre, renaming, rightOpen,
+  agentCatalog, beginOwnSkillInstall, config, currentWorktree, draft, draftModelRef, failOwnSkillInstall, finishOwnSkillInstall, isNarrow, leftOpen, leftTab, railShown, learnChecklist, live, loadComposerData, loadInputs, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, loadStartingInventory, m, model, notifications, openedTabs, paletteOpen, previousCentre, renaming, rightOpen,
   composerFocused, questionLine, promptHistory, flowProject, flowSession, flowStage, phonePage, projectsOverview, focusedSidebarRow, focusedTool, railDrag, picker, rootOf, savePrefs, scopeAll, scrolledUp, selectProject, selectSession, sessionDraft, setTimelineDetail, settingsEdit, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsSection, providerDetail, sidebarRowMenu, sidebarRowMenuAt, switcherOpen, switcherQuery, sync, timelineDetail, toast, toasts, toolOutputAll, unread, viewed, visibleTabIds, waitIndex, resourcesOpen, resourcesKind, loadResources, worktreeInfoOpen, recorderOpen, recorderQuitPrompt,
 } from "./store";
 import { ApiError, apiBase, newKey, request } from "./core/transport";
@@ -25,8 +25,8 @@ import type { InventoryKind } from "./skills-mcp";
 import { disabledKey, selectedSkillCounts, setDisabledTool, shouldInstallRequestedDirectly, toggleDisabledTool } from "./skills-mcp";
 import { speakAnswer, speechPlaying, stopSpeaking } from "./speech";
 import { cancelDictation, isDictationBusy, microphoneAvailable, startDictation, stopDictation } from "./dictation";
-import { appendPlain, appendTranscript } from "./dictation-logic";
-import { dictationPhase } from "./voice-state";
+import { appendPlain, appendTranscript, keepDictationPreview } from "./dictation-logic";
+import { dictationPhase, dictationPlain, dictationPreview, dictationTarget } from "./voice-state";
 import { toggleManagerDropdown, toggleManagerAudio, toggleManagerMute, cancelListening, cancelTurn, closeField, dismissCard, managerEscapeRule, managerSlash, managerTerm, minimise, openField, openManagerContext, openManagerSession, sendListening, scrollDetails, startQuietly, stopCall, stopSpeech, submitField, talk } from "./core/manager";
 import { refreshSearchService, searchStartReason, startSearchService } from "./search-service";
 import { refreshBrowserStatus } from "./browser-status";
@@ -40,7 +40,7 @@ import { terminalEvidenceAction } from "./terminal-evidence";
 import { beginRenameTerminal, controlTerminal, focusTerminalList, requestTerminalClose, requestTerminalCopy, terminalAvailable, terminalControlled, terminalFocused, terminalOpen, terminalRename, terminalSelected } from "./terminal-panel";
 import {
   canFocus, canJoinDown, canJoinRight, cancelLayoutDrag, closeFocusedTab, closeGroupTabs, focusDirection, focusedGroupId, hasActiveTab, joinFocused, layoutDrag, layoutEnabled, moveActive, multipleGroups, newTerminalTab, openDiffTab, openFileTab, openSessionTab,
-  openGroupMenu, openTerminalTab, showNewTab, splitFocused, stepTabInFocused,
+  forgetNewTab, openGroupMenu, openTerminalTab, showNewTab, splitFocused, stepTabInFocused,
 } from "./layout-state";
 import { openAutomations } from "./automations";
 
@@ -259,9 +259,9 @@ function tab(t: "sessions" | "files" | "git") {
   savePrefs(); if (isNarrow()) drawer.set("left"); else leftOpen.set(true);
 }
 
-export function newSession() {
+export function newSession(openTab = true) {
   rememberNewSession(currentProject());
-  model.select(null); centre.set("new_session"); showNewTab();
+  model.select(null); centre.set("new_session"); if (openTab) showNewTab();
   const project = currentProject();
   if (project) { loadComposerData(project); projectWorktrees.update((all) => { const next = { ...all }; delete next[project]; return next; }); loadProjectWorktrees(project, true); }
   if (isNarrow()) drawer.set(null);
@@ -334,6 +334,7 @@ export async function sendPrompt(rawText: string, images: import("./images").Dra
       const previous = model.sessions.get(created.id);
       if (!previous || (created.revision ?? 0) >= previous.revision) model.sessions.set(created.id, normalizeSession(created));
       firstPrompts.update((all) => ({ ...all, [project]: { ...all[project], session: created.id } }));
+      forgetNewTab(project);
       void selectSession(created.id);
       ses = created;
     }
@@ -697,6 +698,31 @@ export async function sideQuestion(question: string) {
 
 export const blurComposer = { fn: (() => {}) as () => void };
 export const focusComposer = { fn: (() => {}) as () => void };
+export const onComposerDictationKeep = { fn: null as ((target: string, cursor: number) => void) | null };
+
+/** Stop active composer dictation and keep its live preview (or finalize without sending if no preview yet). */
+export function stopAndKeepComposerDictation(target = dictationTarget()): boolean {
+  if (!target || dictationTarget() !== target) return false;
+  const phase = dictationPhase();
+  if (phase === "idle") return false;
+  if (phase === "stopping") return true;
+  if (phase !== "recording") {
+    cancelDictation();
+    return true;
+  }
+  const preview = dictationPreview().trim();
+  const plain = dictationPlain();
+  if (preview) {
+    const before = draft()[target] ?? "";
+    const kept = keepDictationPreview(before, before, preview, plain);
+    cancelDictation();
+    draft.update((all) => ({ ...all, [target]: kept.text }));
+    onComposerDictationKeep.fn?.(target, kept.cursor);
+  } else {
+    void stopDictation();
+  }
+  return true;
+}
 /** Composer-owned: reads the clipboard (image first, else text) through the same paths as the platform paste key. */
 export const pasteClipboard = { fn: (async () => {}) as () => Promise<void> };
 const applePaste = () => { try { return /⌘|cmd/i.test(keymap.label("mod+v")); } catch { return false; } };
@@ -926,9 +952,19 @@ function dictateFromComposer(plain = false) {
     return;
   }
   const target = draftKey();
+  const anchor = draft()[target] ?? "";
   startDictation((transcript) => {
-    draft.update((all) => ({ ...all, [target]: (plain ? appendPlain : appendTranscript)(all[target] ?? "", transcript) }));
-  }, target);
+    draft.update((all) => {
+      const current = all[target] ?? "";
+      if (current === anchor) {
+        return { ...all, [target]: (plain ? appendPlain : appendTranscript)(current, transcript) };
+      }
+      const kept = keepDictationPreview(anchor, current, transcript, plain);
+      onComposerDictationKeep.fn?.(target, kept.cursor);
+      return { ...all, [target]: kept.text };
+    });
+  }, target, plain);
+  focusComposer.fn?.();
 }
 // The manifest currently has only the deferred `composer.dictate` command. Keep the
 // requested runtime handler registered by its final ID so the mic button can invoke it
@@ -1042,9 +1078,7 @@ on("model.change", () => void pickOne("Change model", async () => {
   const s = viewed();
   // External-worker models run subagents only: a root session or a draft never lists them.
   const models = ((cat.models ?? []) as any[]).filter((m) => !m.zmx || !!s?.parent_id);
-  const chosenAgent = s?.agent ?? sessionDraft().agent ?? "build";
-  const agentModel = agentCatalog().agents.find((a) => a.name === chosenAgent)?.model;
-  const selectedModel = s ? s.model : sessionDraft().model || agentModel || rememberedModel(currentProject(), chosenAgent);
+  const selectedModel = s ? s.model : draftModelRef();
   return models.map((m) => {
     const ref = String(m.ref ?? "");
     const provider = ref.split("/")[0] ?? ref;
@@ -1143,9 +1177,7 @@ on("agent.cycle", () => void cycleAgent(), true);
 on("model.effort", () => void pickOne("Reasoning effort", async () => {
   const s = viewed();
   const cat = await request<any>("GET", "/api/model");
-  const chosenAgent = s?.agent ?? sessionDraft().agent ?? "build";
-  const agentModel = agentCatalog().agents.find((a) => a.name === chosenAgent)?.model;
-  const selectedModel = s ? s.model : sessionDraft().model || agentModel || rememberedModel(currentProject(), chosenAgent);
+  const selectedModel = s ? s.model : draftModelRef();
   const cur = (cat.models ?? []).find((m: any) => m.ref === selectedModel);
   const efforts: string[] = cur?.efforts?.length ? cur.efforts : ["low", "medium", "high"];
   const apply = async (effort: string) => {
@@ -1257,7 +1289,10 @@ export function escape() {
   // any open call (focused or minimised) ends.
   const manager = managerEscapeRule();
   if (manager) return manager;
-  if (isDictationBusy()) { cancelDictation(); return "dictation"; }
+  if (isDictationBusy()) {
+    if (!stopAndKeepComposerDictation()) cancelDictation();
+    return "dictation";
+  }
   if (annotating()) { annotating.set(null); return "annotate"; }
   if (imagePreview()) { imagePreview.set(null); return "image_preview"; }
   if (subagentDone()) { subagentDone.set(null); return "subagent_done"; }

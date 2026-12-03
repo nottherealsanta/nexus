@@ -7,7 +7,7 @@ import { Button, TextView } from "nsh/base";
 import { Btn, FOCUS, PROSE, T, TS } from "./kit";
 import { run, toggleDraftInventory, toggleDraftWorktree, toggleSessionInventory } from "../commands";
 import {
-  type ContextEntry, contextDetail, agentCatalog, currentProject, draftLastAnswer, draftLastToolNames, draftWorktreeOffer, info, pendingFirstPrompt, phone, rememberedModel, draftPlanContext, loadComposerData, loadDraftContext, loadStartingInventory, m, model, modelCatalog, sessionDraft, userHome, viewed,
+  type ContextEntry, contextDetail, config, currentProject, draftLastAnswer, draftLastToolNames, draftModelRef, draftWorktreeOffer, info, pendingFirstPrompt, phone, rememberedModel, draftPlanContext, loadComposerData, loadDraftContext, loadStartingInventory, m, model, modelCatalog, sessionDraft, userHome, viewed,
 } from "../store";
 import { request } from "../core/transport";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
@@ -482,8 +482,7 @@ function ensure(project: string, agent: string) {
 
 export function NewSessionView() {
   const project = () => { m(); const id = currentProject(); return id ? model.projects.get(id) ?? null : null; };
-  const agentName = () => sessionDraft().agent ?? "build";
-  const agent = () => agentCatalog().agents.find((a) => a.name === agentName());
+  const agentName = () => sessionDraft().agent ?? (config()?.values?.defaults?.agent || "build");
   effect(() => {
     const p = project();
     if (!p) return;
@@ -493,9 +492,14 @@ export function NewSessionView() {
   });
   // `project()` changes on every model bump; the draft key decides when Core is asked again.
   let opened = true;
-  effect(() => { const p = project(); if (p) { void loadDraftContext(p.id, opened); opened = false; } });
-  const modelRef = () => sessionDraft().model || agent()?.model || rememberedModel(currentProject(), agentName());
-  const modelEntry = () => modelCatalog().find((e) => e.ref === modelRef());
+  effect(() => {
+    const p = project();
+    if (!p) return;
+    if (opened) rememberedModel(p.id, agentName(), true);
+    void loadDraftContext(p.id, opened);
+    opened = false;
+  });
+  const modelEntry = () => modelCatalog().find((e) => e.ref === draftModelRef());
   const window = () => { const c = Number(modelEntry()?.context); return Number.isFinite(c) && c > 0 ? c : undefined; };
   const fullPath = () => {
     const p = project(); if (!p) return "";

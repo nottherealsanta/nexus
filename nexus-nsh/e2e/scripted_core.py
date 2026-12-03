@@ -58,25 +58,9 @@ def build_rows(messages, turns):
 
 The child session and image are below; open either to inspect it."""
 
-MERMAID = """Here are the diagrams.
-
-```mermaid
-flowchart TD
-  Client --> Core --> Store
-```
-
-```mermaid
-pie title Traffic
-  "Reads" : 3
-  "Writes" : 1
-```
-
-```mermaid
-mindmap
-  root((Nexus))
-    Client
-    Core
-```"""
+MERMAID = json.loads(
+    (Path(__file__).resolve().parents[2] / "interface/scenarios/mermaid.json").read_text(encoding="utf-8")
+)["messages"][1]["parts"][0]["text"]
 
 PATCH = """*** Begin Patch
 *** Update File: README.md

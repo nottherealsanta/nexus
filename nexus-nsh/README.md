@@ -121,6 +121,8 @@ cannot make an ended terminal writable again.
 
 Desktop and web show Core-owned terminals as **tabs** in the layout's groups ([docs/layout.md](../docs/layout.md); the bottom dock is gone). The terminal shell indicator in the activity strip and ``Ctrl+` `` (``Ctrl+Shift+` `` / `Ctrl+~` are the same physical key) focus the most recent terminal tab, or open a new terminal in a split below the focused group when none exists; the separate **kernel** indicator has no count. The shortcut works while the terminal screen has focus and is never sent to the shell. A terminal tab shows a running or exited dot, its name and **×**; double-click the tab or use the pencil to rename. The pane toolbar offers rename, take/release control, attach selected output and copy output; hover an icon for its label. A new terminal comes from the group menu (**New terminal**) or the palette. The xterm.js screen is embedded in a WebView and is not part of the session or model context. There is no hiding: closing a terminal tab terminates it, with confirmation if running; splitting a terminal tab creates a new terminal in the new group. Every visible terminal pane is attached and live (one controller per terminal in `src/terminal-panel.ts`); a tab that is not its group's active one is detached and replays when shown again. Terminal screens live in one flat layer keyed by terminal id (`src/ui/groups.tsx`), so moving a terminal tab between groups, including by drag, moves the mounted WebView: no remount, no reattach, no replay (by construction; the web run was not measured). Opening a terminal attempts to take control; a read-only terminal offers **Take control**. A discarded-history notice means replay is lossy. Output cannot write the clipboard: select text and use **Copy output**.
 
+NSH waits for Core to accept the terminal stream before requesting control, without waiting for shell output.
+
 Keyboard routing assumes the focused WebView receives keys after NSH's keymap has been overridden with pass-through bindings. The web renderer uses a sandboxed iframe; the macOS host has a native key monitor that consumes matching shortcuts before dispatch, so simply ignoring shortcut callbacks is not sufficient. Ctrl+] moves focus to the group's tab strip; the WebView's key guard also intercepts the toggle spellings above and reports them to NSH instead of xterm, so they cannot reach the shell. Browser and OS reserved shortcuts remain platform-owned. A legacy terminal that collapses ``Ctrl+` `` into NUL looks like Ctrl+Space; NSH leaves that key to the shell rather than hijacking it. Native focus and input routing require a real macOS verification.
 
 ## Native hosts
@@ -148,8 +150,12 @@ client difference was approved for the TUI-first change in the porting ledger.
 Final dictation adds the editable note `[Voice transcript — may contain errors.]`
 at the top of the composer, once per message (including mixed typed/dictated
 drafts). The same note stays in the sent context and model input. Empty or
-cancelled dictation does not mark a draft; OS keyboard dictation cannot be
-identified automatically. See [Voice](../docs/voice.md#transcript-provenance).
+cancelled dictation does not mark a draft. A keypress in the composer stops
+recording and keeps the transcript in the editable draft. Typed text still applies;
+Enter and Esc stop without sending. The **Send** button finishes transcription and
+submits it; **Stop** finishes it without sending. Live previews wrap and preserve line breaks without
+dropping the beginning of the recording. OS keyboard dictation cannot be identified automatically.
+See [Voice](../docs/voice.md#transcript-provenance).
 
 On iOS and native phones, Sessions, Manager and Settings are the three root tabs, in that order (`src/ui/mobile/`,
 phone only; desktop and web are unchanged). A conversation is one page: it hides the tab bar and leads with an
@@ -217,7 +223,7 @@ Idiom: only `platform.idiom === "phone"` is the cut-down client; an iPad shows t
 
 **Status (PLAN.md Step 12.5, in progress):** the shell, session list and filters,
 
-**Sessions across worktrees:** within each project, root sessions form a flat list ordered by most recent activity, with active sessions before archived ones. There are no worktree headings: every row shows its checkout branch, or the linked worktree's folder when its branch is unavailable. The TUI follows the same rule. Test: `sidebar-worktree-header.test.tsx`.
+**Sessions across worktrees:** within each project, root sessions form a flat list ordered by their latest user message, with creation time for a session without one, and active sessions before archived ones. There are no worktree headings: every row shows its checkout branch, or the linked worktree's folder when its branch is unavailable. The TUI follows the same rule. Test: `session-sidebar-order.test.tsx`, `sidebar-worktree-header.test.tsx`.
 
 workspace session tabs, new-session view, timeline, waiting card, composer,
 settings navigation, alerts, notifications and connection states are usable
@@ -276,7 +282,7 @@ member's detail stays indented with `raw` on its row: `$ command` rows, then the
 behind `↑ N earlier lines · enter show all` (a press, Enter or `o` restores them), while a diff or the raw view keeps a head and
 a tail, 100 lines each or 30 and 20 at high detail. Code instead shows its cell source and marks its output hidden; raw reveals the result. Thoughts show `◇ Thought · preview`, with the body behind a rail, and no time;
 the one-line preview strips raw Markdown emphasis. A thought still arriving stays open and keeps its last 10 lines; a thought with no tool beside it is a single row, never a group, and shows the diamond where a group would show its chevron.
-Clipping is announced and the control restores the whole output. In the context card, the system prompt and instruction file open as rendered Markdown; Tools, Skills and MCP open a list of entries with their descriptions, and opening an entry shows a tool's schema, a skill's full text or a server's facts. The user message, assistant reply and activity chevrons share a left text edge; child sessions use the same inset. A child session is one row, `Scout <prompt>` with `Background` for background launches, then its model and time, and a failure or a wait below; pressing it opens the child. Named subagents launch in the background by default in new sessions, and their cards keep spinning after the launch acknowledgement while the child works. A notice is one row, `context · … · show details`, whose text opens in a dialog. A finished background subagent is instead `⣿ Agent · title`, with `failed` or `interrupted` in the error colour; pressing it opens a modal with the agent, title, model, duration and the exact notice text the model received, plus an **Open session** button for the child.
+Clipping is announced and the control restores the whole output. In the context card, the system prompt and instruction file open as rendered Markdown; Tools, Skills and MCP open a list of entries with their descriptions, and opening an entry shows a tool's schema, a skill's full text or a server's facts. The user message, assistant reply and activity chevrons share a left text edge; child sessions use the same inset. A child session is one row, `Scout <prompt>` with `Background` for background launches, then its model and time, and a failure or a wait below; pressing it opens the child. Named subagents launch in the background by default in new sessions. Their cards update as the child's details arrive and keep spinning after the launch acknowledgement while the child works. A notice is one row, `context · … · show details`, whose text opens in a dialog. A finished background subagent is instead `⣿ Agent · title`, with `failed` or `interrupted` in the error colour; pressing it opens a modal with the agent, title, model, duration and the exact notice text the model received, plus an **Open session** button for the child.
 
 The app sets a 16 px default with 24 px leading; the shared kit's title, body and
 code roles use that size, and hierarchy comes from weight and colour rather than
@@ -403,7 +409,8 @@ from the heading through the composer, centres its arrow both vertically and
 horizontally, and the whole strip is clickable; it and Left outside text fields,
 the composer, the editor and overlays return straight to the root. Esc still
 returns to the immediate parent, and a root session has no strip.
-New session's label starts on the same text edge as the session titles.
+**New session** appears as a tab only when opened with **+** or another New session action. Its **×** closes the tab
+without discarding the draft. An empty workspace can show the composer without a tab.
 The viewed tab has the square selection fill with primary text, the others are muted
 with a hover fill. Their × shows on hover (and on the viewed tab). Tabs are root
 sessions only: opening a subagent keeps its root's tab in view, and there is no
@@ -448,7 +455,8 @@ sending; a directory keeps completion open. Enter runs a slash command, and Esc 
 manifest's leader aliases for three seconds: then M, N, O/B, G, S, L, T, R, V,
 Shift+N or ? runs model, new session, sessions, agent, settings, sidebar, effort,
 reconnect, dictation, notifications or shortcuts. Before a session exists, the agent/model/effort pickers and slash commands
-set draft creation fields. Timeline detail is a saved NSH preference. The
+set draft creation fields. Once the session is created, its explicit model choice is remembered for future
+sessions with that agent, across projects. Timeline detail is a saved NSH preference. The
 agent, model and effort pickers carry the TUI's search field (fuzzy filtering),
 ↑↓ navigation and Enter to choose. The model picker shows favorite stars in a
 dedicated column to the left of aligned model names, puts each provider and
@@ -545,7 +553,7 @@ a warning while `orchestrate`'s delegates have no model (`src/delegates.ts`; the
 and a line per subagent that opens its model and fallback lists (Esc returns
 from that detail); model rows offer an effort picker and stepper writing `agents.efforts`. The picker offers catalog-listed
 levels and the effective agent or model default; a model without listed levels has no control unless an override can be cleared. Tools keeps one permission choice, labelled with the tools it
-governs, and one clickable tool grid (including `firecrawl`, the local Firecrawl; a call shows as `Firecrawl <action> <url>`, as in the TUI). Desktop session rows place the status mark before the title with a gap. Hovering a row shows an archive box at the upper right and an actions menu below it; archived sessions show only the menu. Session rows show the checkout branch (or linked worktree name) under the title in either project or all-projects scope; an unknown main-checkout branch is left blank. Worktree data is loaded for branch/location display (and read again when the
+governs, and one clickable tool grid (including `firecrawl`, the local Firecrawl; a call shows as `Firecrawl <action> <url>`, as in the TUI). Desktop session rows place the status mark before the title with a gap; idle rows use the same session icon rather than a child arrow. The activity time and subagent count appear on the second line, with an inline subagent icon after the count. Hovering a row shows an archive box at the upper right and an actions menu below it; archived sessions show only the menu. Session rows show the checkout branch (or linked worktree name) under the title in either project or all-projects scope; an unknown main-checkout branch is left blank. Worktree data is loaded for branch/location display (and read again when the
 session view's `directory` differs from the one it was read for, as after a move), while directory
 and worktree actions remain disabled with a reason. Kernel state is the remaining
 session-info item not reported by Core.
@@ -771,8 +779,9 @@ hour-long run, recovery drill or latency measurement has been performed.
 - **Native services.** `native/` registers `Microphone`, `RecorderMic` and `Mermaid` in
   `nexus/native`. `Mermaid.render(source, width)` compiles through the shared
   `nexus-mermaid` crate on every target. `Mermaid.renderText` returns the shared
-  pie/Gantt/timeline rows, and `Mermaid.renderPng` rasterizes with the bundled
-  font on every target, including web, because NSH's own SVG backend deliberately
+  pie/Gantt/timeline rows, and `Mermaid.renderPng` rasterizes with bundled fonts
+  (Monaspace Argon with monochrome Noto Emoji fallback) on every target, including web,
+  because NSH's own SVG backend deliberately
   draws no text. The timeline's `MermaidFence` draws the text rows or the PNG,
   falls back to the source, and copies the exact source from
   `◇ mermaid · copy source`; `src/mermaid.ts` caches by `(source, width, appearance)`
@@ -926,9 +935,10 @@ that removes its saved data and does not supply the missing capture record.
 Paste images or text into the composer using the platform paste shortcut. **Ctrl+V** is also bound on Apple
 platforms (where browsers paste with Cmd+V), matching the TUI: it reads the clipboard once, image first, else text
 (long text collapses into the paste preview), else the toast "The clipboard is empty"; Ctrl+V elsewhere is already
-the platform key. The draft
+the platform key. The draft inserts a marker such as `[Image A]` at the caret and
 shows a square thumbnail for each image above its input, with the muted filename
-above the thumbnail and an individual Remove image button. Image-only messages
+above the thumbnail and an individual Remove image button. Backspace immediately
+after a marker deletes the entire marker and its attachment in one press. Image-only messages
 are supported; after sending, the same square thumbnail sits above the user
 message text, and failed sends keep the draft. Clicking a composer thumbnail opens
 the drawing modal: drag to draw, `1`-`4` or the swatches pick a colour, `u` undoes,

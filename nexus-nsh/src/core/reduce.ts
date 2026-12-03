@@ -346,6 +346,9 @@ export class Model {
         if (old && (d.revision ?? 0) < old.revision) break;
         const ses = normalizeSession(d);
         if (!ses.status) ses.status = old?.status ?? "idle";
+        // A metadata update may have been serialized before the latest message: never lose its timestamp.
+        const at = old?.last_user_message_at;
+        if (at != null) ses.last_user_message_at = Math.max(at, ses.last_user_message_at ?? at);
         this.sessions.set(ses.id, ses);
         break;
       }
@@ -401,6 +404,10 @@ export class Model {
         const id = m.session_id || sid || "";
         if (id && this.selected?.sessionId !== id) this.unreadSessions.add(id);
         if (m.role === "assistant") { this.streaming.delete(id); this.partials.delete(id); }
+        if (m.role === "user" && !m.notices?.length) {
+          const s = this.sessions.get(id);
+          if (s && typeof m.created === "number") s.last_user_message_at = Math.max(m.created, s.last_user_message_at ?? m.created);
+        }
         const v = this.viewOf(id);
         if (v && !v.messages.some((x) => x.id === m.id)) {
           const msgs = v.messages;
@@ -439,6 +446,14 @@ export class Model {
 
   sessionsRecent(): Session[] {
     return [...this.sessions.values()].sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1));
+  }
+  /** The desktop sidebar's order: the latest user message first, then creation; ties by id. */
+  sessionsByUserMessage(): Session[] {
+    return [...this.sessions.values()].sort((a, b) => {
+      const ar = a.last_user_message_at ?? a.created;
+      const br = b.last_user_message_at ?? b.created;
+      return br - ar || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    });
   }
   projectsRecent(): Project[] {
     return [...this.projects.values()].sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1));

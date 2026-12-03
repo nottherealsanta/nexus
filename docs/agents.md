@@ -23,7 +23,7 @@ You review code. Point out bugs and risks; do not edit files.
 | `description` | string, required | What the agent is for. Shown in lists, and later used to pick an agent for a sub agent. |
 | `mode` | `primary`, `subagent`, `all` | Where the agent may run: `primary` only as a root session, `subagent` only as a sub agent, `all` both. Enforced when a session is created or its agent is changed. Default `all`. |
 | `color` | colour name or `#rrggbb` | A hint for clients (agent chips and tabs). Served by `/api/agent`; not part of the prompt. |
-| `model` | `provider/model` | A pin: a new root session with this agent starts with it (otherwise it starts with the remembered model, see [daemon.md](daemon.md#model-selection)); a subagent without a configured pool uses it. |
+| `model` | `provider/model` | A new root session uses this unless the user chose a model for this agent or supplied one for the new session (see [daemon.md](daemon.md#model-selection)); a subagent without a configured pool uses it. |
 | `effort` | string | Used when the session has no effort of its own. |
 | `tools` | list of tool names | The only tools the model is offered. Omit it for every tool. An unknown name makes session creation fail with a clear error. |
 | `control` | list | Control tools an agent may grant explicitly: `session` (starts named sub agents) and `fork` (starts a fork of the calling session; `build` grants it) and `automation` (manages automations; `build` and `orchestrate` grant it, and its writes always ask the user, [automations.md](automations.md#creating-and-changing-automations)). Never implied: omitting `tools` does not grant it. Ignored in sub agents. The workspace controls are not granted here: new sessions always start with the `expose_workspace_tools` entry point (see below). |
@@ -225,7 +225,7 @@ a global/project override replaces the built-in file. Existing sessions keep the
 switch reloads the current files. No running session is rewritten automatically. Offline prompt checks protect the
 instructions and existing snapshot/child tests check the harness boundary; they do not prove model compliance or a
 speed/quality improvement. Observation criteria and the session-review baseline are in
-[plan 46](../plans/46-adaptive-orchestration.md).
+[plan 46](../plans/done/46-adaptive-orchestration.md).
 
 The session JSON reports the result and where it came from: `model` and
 `model_source` (`session`, `agent`, `parent` or `none`), and `effort` and
@@ -233,8 +233,8 @@ The session JSON reports the result and where it came from: `model` and
 (`/model default` in chat) returns to the agent's own model and is refused (400)
 when the agent names none.
 
-An agent's `model` applies only while the session holds none (a session created
-with a pinning agent). Switching that session to another agent first stores the
+An agent's configured `model` applies only while the session holds none. Switching
+that session to another agent first stores the
 model it was running with, so a session never changes model by changing agent.
 
 Approval is a session setting (`permission`), not an agent setting: read,

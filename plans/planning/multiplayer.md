@@ -44,7 +44,7 @@ Open questions:
 - Whether voice is part of the invitation (one string joins the session and the call) or a separate step.
 - The timeline rule: the timeline shows what the model receives. Human-to-human audio is not model context, so it must
   either stay out of the timeline or be shown as an explicit, labelled event. Decide before building.
-- How it relates to the Manager's voice control ([28](../28-manager-indicator.md)): two different voice paths, so the UI must
+- How it relates to the Manager's voice control ([28](../done/28-manager-indicator.md)): two different voice paths, so the UI must
   make clear which one is listening.
 - Mobile is a cut-down client; voice on mobile needs the user's approval (see AGENTS.md).
 

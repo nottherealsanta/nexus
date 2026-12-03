@@ -419,6 +419,8 @@ create index if not exists session_continued on session(continued_from);
 create index if not exists session_parent on session(parent_id);
 create index if not exists session_stale on session(updated) where archived = 0 and parent_id is null;
 create index if not exists message_event on message(event_id);
+create index if not exists message_user_created on message(session_id, created)
+  where role = 'user' and notices is null;
 create table if not exists manager_handle (
   session_id text primary key references session(id) on delete cascade,
   handle text not null unique
@@ -689,6 +691,7 @@ class Session:
     topic: str | None = None  # one sentence about what the session is for, written lazily (nexus/manager/topics.py)
     topic_seq: int = 0  # the message sequence the topic was written from
     fork: str | None = None  # JSON {"parent_id", "inherited"} for a fork child (runtime `session` agent "fork")
+    last_user_message_at: float | None = None  # latest persisted user message timestamp (excluding structured notices)
 
     def disabled(self) -> set[str]:
         return set(json.loads(self.disabled_tools or "[]"))
@@ -708,6 +711,13 @@ class StoredMessage:
     delivery: str | None = None
     origin: str | None = None  # who put this message here when it was not the user at a client: "manager"
     notices: tuple[dict[str, Any], ...] = ()  # structured Core notices attached to this message (never sent to the model)
+
+
+_LAST_USER_MESSAGE_AT_SQL = (
+    "(select max(m.created) from message m"
+    " where m.session_id = session.id and m.role = 'user' and m.notices is null)"
+    " as last_user_message_at"
+)
 
 
 class Store:
@@ -1251,9 +1261,12 @@ class Store:
         disabled = json.dumps(sorted(set(disabled_tools or [])))
         if kind not in ("user", "manager", "btw"):
             raise ValueError("kind must be 'user', 'manager' or 'btw'")
+        last_user = max((item.created for item in (inherit or ())
+                         if item.message.role == "user" and not item.notices), default=None)
         session = Session(new_id("ses"), project.id, directory, title, model, permission, now, now, effort, agent,
                           parent.id if parent else None, parent_call_id, launched_by, disabled, 0, 1, continued_from,
-                          kind, fork=json.dumps(fork) if fork is not None else None)
+                          kind, fork=json.dumps(fork) if fork is not None else None,
+                          last_user_message_at=last_user)
         with self.db:
             self.db.execute(
                 "insert into session (id, project_id, directory, title, model, permission, created, updated, effort, agent,"
@@ -1267,10 +1280,11 @@ class Store:
                                 (session.id, json.dumps(snapshot), now))
             for seq, item in enumerate(inherit or (), 1):
                 self.db.execute(
-                    "insert into message (id, session_id, seq, role, parts, created, event_id, origin, delivery)"
-                    " values (?, ?, ?, ?, ?, ?, null, ?, ?)",
+                    "insert into message (id, session_id, seq, role, parts, created, event_id, origin, delivery, notices)"
+                    " values (?, ?, ?, ?, ?, ?, null, ?, ?, ?)",
                     (new_id("msg"), session.id, seq, item.message.role,
-                     json.dumps(message_to_json(item.message)["parts"]), item.created, item.origin, item.delivery))
+                     json.dumps(message_to_json(item.message)["parts"]), item.created, item.origin, item.delivery,
+                     json.dumps(list(item.notices)) if item.notices else None))
             self.db.execute("update project set updated = ? where id = ?", (now, project.id))
             self.db.execute("insert into session_diagnostics (session_id, migrated) values (?, 1)", (session.id,))
             self._index_title(session.id, session.title)
@@ -1311,19 +1325,23 @@ class Store:
             clause += f" and kind = '{kind}'"
         if project_id:
             rows = self.db.execute(
-                f"select * from session where project_id = ?{clause} order by updated desc", (project_id,))
+                f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session"
+                f" where project_id = ?{clause} order by updated desc", (project_id,))
         else:
-            rows = self.db.execute(f"select * from session where 1{clause} order by updated desc")
+            rows = self.db.execute(
+                f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session where 1{clause} order by updated desc")
         return [Session(**r) for r in rows]
 
     def session(self, session_id: str) -> Session | None:
-        row = self.db.execute("select * from session where id = ?", (session_id,)).fetchone()
+        row = self.db.execute(
+            f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session where id = ?", (session_id,)).fetchone()
         return Session(**row) if row else None
 
     def children(self, session_id: str, *, archived: str = "include") -> list[Session]:
         clause = _archive_clause(archived)
         rows = self.db.execute(
-            f"select * from session where parent_id = ?{clause} order by created", (session_id,))
+            f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session"
+            f" where parent_id = ?{clause} order by created", (session_id,))
         return [Session(**r) for r in rows]
 
     def tree_ids(self, session_id: str) -> list[str]:
@@ -1416,7 +1434,7 @@ class Store:
         rows = self.db.execute(
             "with recursive down(id) as (select id from session where parent_id = ?"
             " union all select s.id from session s join down on s.parent_id = down.id)"
-            " select session.* from session join down using (id) order by created",
+            f" select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session join down using (id) order by created",
             (session_id,),
         )
         return [Session(**r) for r in rows]
@@ -3243,7 +3261,11 @@ class Store:
 
             sessions = []
             for row in self.db.execute(
-                    "select s.*, json_extract(ss.data, '$.worker') as worker from session s"
+                    "select s.*, json_extract(ss.data, '$.worker') as worker,"
+                    " (select max(m.created) from message m"
+                    "  where m.session_id = s.id and m.role = 'user' and m.notices is null)"
+                    " as last_user_message_at"
+                    " from session s"
                     " left join session_snapshot ss on ss.session_id = s.id"
                     " where s.kind = 'user' order by s.updated desc"):
                 item = dict(row)

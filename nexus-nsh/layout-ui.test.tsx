@@ -3,6 +3,7 @@ import { describe, expect, test } from "nsh/test";
 import { open } from "./open-bundle";
 import childWorking from "../interface/scenarios/child-working-status.json";
 import { Model } from "./src/core/reduce";
+import { middleClose } from "./src/layout-state";
 
 const sse = (...frames: string[]) => frames.join("");
 const connected = `event: server.connected\ndata: {"generation":"log_t","head":0,"head_cursor":"log_t:0","floor":0}\n\n`;
@@ -82,6 +83,7 @@ describe("tabs and splits (desktop and web)", () => {
       "GET */api/session/ses_1/message*": { body: { messages, more: false, oldest_seq: 1 } },
     } });
     await app.waitFor("text:carry on");
+    expect(app.shows("id:new-session-tab")).toBe(false);
     await app.type("id:composer-input", "existing session draft");
     await app.press("id:new-session-tab-add");
     await app.waitFor("id:new-session-tab");
@@ -98,6 +100,20 @@ describe("tabs and splits (desktop and web)", () => {
     expect(app.value("id:composer-input")).toBe("existing session draft");
     await app.press("id:new-session-tab");
     expect(app.value("id:composer-input")).toBe("new session draft");
+    await app.press("id:new-session-tab-close");
+    await app.waitFor("text:carry on");
+    expect(app.shows("id:new-session-tab")).toBe(false);
+    expect(app.value("id:composer-input")).toBe("existing session draft");
+    await app.press("id:new-session-tab-add");
+    expect(app.value("id:composer-input")).toBe("new session draft");
+    await app.press("id:session-tab-ses_1");
+    await app.waitFor("text:carry on");
+    await app.press("id:new-session-tab-close");
+    expect(app.shows("id:new-session-tab")).toBe(false);
+    expect(app.shows("text:carry on")).toBe(true);
+    await app.press("id:tab-close-ses_1");
+    expect(app.shows("id:new-session-tab-add")).toBe(true);
+    expect(app.shows("id:new-session-tab")).toBe(false);
   });
 
   test("a finished parent shows working in the sidebar, tab and activity bar while its child runs", async () => {
@@ -526,5 +542,18 @@ describe("several sessions side by side (desktop and web)", () => {
     expect(app.shows("id:composer-input")).toBe(true);
     await app.setViewport(1500, 800);
     await app.waitFor("id:peer-composer-ses_2");
+  });
+});
+
+describe("middle-click on a tab", () => {
+  // The headless test driver presses only the primary button; the release handler that closes a tab is tested here.
+  test("the middle button's release closes the tab and the other buttons do not", () => {
+    let closed = 0;
+    expect(middleClose({ button: "middle" }, () => closed++)).toBe(true);
+    expect(closed).toBe(1);
+    expect(middleClose({ button: "left" }, () => closed++)).toBe(false);
+    expect(middleClose({ button: "right" }, () => closed++)).toBe(false);
+    expect(middleClose(null, () => closed++)).toBe(false);
+    expect(closed).toBe(1);
   });
 });

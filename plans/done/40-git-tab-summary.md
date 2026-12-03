@@ -48,3 +48,5 @@ branch list fills the tab and is the only thing on it.
   browser test the same. Paired screenshots of the Git tab were not taken; the tests assert the branch list is gone.
 - [x] Docs: both READMEs, `interface/design-language.md`, `interface/capability-matrix.md`, the Git page notes in
   [09-backlog.md](../09-backlog.md) 9.2; ledger row if old Nexus listed branches in its Git page.
+
+**12-02 follow-up:** NSH Git branch and summary text now use the primary foreground, folder and file labels use the secondary foreground, and file action labels use the primary foreground. The TUI already used themed colors. Compared dark-mode captures of the same three-folder state.

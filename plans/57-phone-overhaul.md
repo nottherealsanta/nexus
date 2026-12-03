@@ -9,7 +9,7 @@ needs the user's yes when the overhaul is planned (AGENTS.md, mobile rule).
 
 ## Collected so far
 
-- **Automations ([56](56-automations.md)).** The Automations list (Project/All scopes, details and recent checks, pause,
+- **Automations ([56](done/56-automations.md)).** The Automations list (Project/All scopes, details and recent checks, pause,
   run now), the session list's "Automation runs" toggle (finished runs are hidden on the phone with no way to show them),
   and the automation notifications (a run's `notify` and Nexus's failure notices). Today `/automations` and the run
   filter say "not available on a phone", and the phone shows no automation notification. A run waiting for approval

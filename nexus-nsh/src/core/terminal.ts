@@ -1,5 +1,5 @@
 // Core-owned terminal resources. This transport does not connect them to the UI.
-import { request, sseStream } from "./transport";
+import { openSseStream, request, type SseFrame } from "./transport";
 
 export interface TerminalResource {
   id: string; name: string; project_id: string; workspace: string; session_id: string | null;
@@ -33,10 +33,14 @@ export const terminals = {
     request("POST", `${resource(id)}/signal`, { body: { attachment_id, signal } }),
 };
 
-export async function* terminalStream(id: string, attachmentId: string, after: number | null, signal: AbortSignal): AsyncGenerator<TerminalFrame> {
+export async function openTerminalStream(id: string, attachmentId: string, after: number | null, signal: AbortSignal): Promise<AsyncGenerator<TerminalFrame>> {
   const q = new URLSearchParams({ attachment_id: attachmentId });
   if (after !== null) q.set("after", String(after));
-  for await (const event of sseStream(`${resource(id)}/stream?${q}`, signal)) {
+  return terminalFrames(await openSseStream(`${resource(id)}/stream?${q}`, signal));
+}
+
+async function* terminalFrames(events: AsyncGenerator<SseFrame>): AsyncGenerator<TerminalFrame> {
+  for await (const event of events) {
     const frame = JSON.parse(event.data) as TerminalFrame;
     if (frame.version !== 1 || !Number.isSafeInteger(frame.seq) || frame.seq < 0 || typeof frame.type !== "string") {
       throw new Error("Invalid terminal stream frame");
