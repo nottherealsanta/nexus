@@ -320,7 +320,11 @@ describe("shell", () => {
     const app = await open("./App.tsx", { network: core(), width: 1024, height: 768, platform: "web" });
     await app.keyboard.press(`${mod}+,`);
     await app.waitFor("id:settings");
-    const expected = (manifest.settings.section as readonly { id: string; label: string }[]).filter((s) => s.id !== "models").map((s) => s.label);
+    // The rail is grouped; its order is the manifest's rail order.
+    const sections = manifest.settings.section as readonly { id: string; label: string }[];
+    const expected = (manifest.settings.rail as readonly { sections: readonly string[] }[])
+      .flatMap((group) => group.sections).filter((id) => id !== "models")
+      .map((id) => sections.find((s) => s.id === id)?.label ?? id);
     const shown = app.texts().filter((t) => expected.includes(t));
     // The header's Manager button shares its label with the Manager section: start at the rail.
     const rail = shown.slice(shown.indexOf("Appearance"));
@@ -1396,6 +1400,70 @@ describe("Core-backed settings values", () => {
     expect(app.shows("id:settings")).toBe(true);
     await app.keyboard.press("escape"); // close Settings
     await app.waitUntil(() => !app.shows("id:settings"));
+  });
+
+  test("built-in agents offer Customize and Reset to built-in and show copy state", async () => {
+    const agents = [
+      { name: "orchestrate", mode: "primary", source: "builtin", description: "Orchestrates", builtin: true, customized: false, outdated: false, custom_path: null },
+      { name: "build", mode: "all", source: "builtin", description: "Builds", builtin: true, customized: true, outdated: false, custom_path: "/home/tester/.nexus/agents/build.md", subagent: { pool: [], fallbacks: [], effective: { model: "", source: "parent" } } },
+      { name: "scout", mode: "subagent", source: "builtin", description: "Scouts", builtin: true, customized: true, outdated: true, custom_path: "/home/tester/.nexus/agents/scout.md", subagent: { pool: [], fallbacks: [], effective: { model: "", source: "parent" } } },
+    ];
+    let current = agents;
+    const app = await open("./App.tsx", {
+      network: selectedSessionNetwork({
+        "GET */__nexus/host": { body: { host: "test", canStart: false, userHome: "/home/tester" } },
+        "GET */api/agent*": () => ({ body: { agents: current, problems: [] } }),
+        "POST */api/agent/orchestrate/customize": () => {
+          current = current.map((a) => a.name === "orchestrate" ? { ...a, customized: true, custom_path: "/home/tester/.nexus/agents/orchestrate.md" } : a);
+          return { body: { ...current[0], prompt: "" } };
+        },
+        "POST */api/agent/build/reset": () => {
+          current = current.map((a) => a.name === "build" ? { ...a, customized: false, outdated: false, custom_path: null } : a);
+          return { body: { backup: "/home/tester/.nexus/agents/backups/build.md" } };
+        },
+      }),
+      width: 1024, height: 768, platform: "web",
+    });
+    await app.waitFor("id:rail-project-prj_1");
+    await app.press("id:rail-settings");
+    await app.waitFor("id:section-agents");
+    await app.press("id:section-agents");
+    await app.waitFor("id:agent-builtin-orchestrate");
+    const text = () => app.texts().join("\n");
+    await app.waitUntil(() => text().includes("customized · ~/.nexus/agents/build.md"));
+    expect(text().includes("BUILT-IN AGENTS")).toBe(true);
+    expect(text().includes("Customize copies a built-in agent into ~/.nexus/agents, where your copy replaces it. Reset moves your copy to a backup.")).toBe(true);
+    expect(text().includes("built-in")).toBe(true);
+    expect(text().includes("customized · ~/.nexus/agents/build.md")).toBe(true);
+    expect(text().includes("customized · built-in updated since your copy")).toBe(true);
+    expect(app.shows("id:agent-customize-orchestrate")).toBe(true);
+    expect(app.shows("id:agent-reset-build")).toBe(true);
+    expect(app.shows("id:agent-reset-scout")).toBe(true);
+    await app.press("id:agent-customize-orchestrate");
+    await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.endsWith("/api/agent/orchestrate/customize")));
+    await app.waitUntil(() => text().includes("Copied to /home/tester/.nexus/agents/orchestrate.md"));
+    await app.waitFor("id:agent-reset-orchestrate");
+    await app.press("id:agent-reset-build");
+    await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.endsWith("/api/agent/build/reset")));
+    await app.waitUntil(() => text().includes("Moved your copy to /home/tester/.nexus/agents/backups/build.md"));
+    await app.waitFor("id:agent-customize-build");
+  });
+
+  test("a failed built-in agent change shows the API error", async () => {
+    const app = await open("./App.tsx", {
+      network: selectedSessionNetwork({
+        "GET */api/agent*": { body: { agents: [{ name: "orchestrate", mode: "primary", source: "builtin", description: "Orchestrates", builtin: true, customized: false, outdated: false, custom_path: null }], problems: [] } },
+        "POST */api/agent/orchestrate/customize": { status: 409, body: { error: "already customized" } },
+      }),
+      width: 1024, height: 768, platform: "web",
+    });
+    await app.waitFor("id:rail-project-prj_1");
+    await app.press("id:rail-settings");
+    await app.waitFor("id:section-agents");
+    await app.press("id:section-agents");
+    await app.waitFor("id:agent-customize-orchestrate");
+    await app.press("id:agent-customize-orchestrate");
+    await app.waitUntil(() => app.texts().join("\n").includes("already customized"));
   });
 });
 

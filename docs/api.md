@@ -131,7 +131,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | DELETE | `/api/provider/{id}/login` | | 204; cancels a pending flow and signs out |
 | GET | `/api/model` | `?provider=` | `{source, models: [ModelInfo + ref]}` for connected providers; external-worker models add `zmx: true` (the compatibility flag) and are offered only in subagent pools |
 | GET | `/api/model/last` | `?agent=` | `{model, source}`: remembered choice, not the agent-file model. `agent` (last selected for it, in any project), `last` (last selected anywhere) or `none` with `""` ([daemon.md](daemon.md#model-selection)) |
-| GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}` |
+| GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}`; each agent has `builtin`, `customized`, `outdated` and `custom_path` ([agents.md](agents.md#where-agents-come-from)) |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
 | POST | `/api/skill/install` | `{fetch_id, skills?, scope, project?, overwrite?, session?}` or `{source, scope, …, session?}` | `{installed, skipped, problems, available, scope}`: `/learn`, copies skills from a Git repo or folder. `session` (optional) is the session `/learn` ran in; after a successful install Core sends that session one user-context notice naming the installed skills, through the ordinary notice path (queued while a turn runs, otherwise it starts a turn). Other sessions, children and installs without `session` get none ([tools.md](tools.md#learn-installing-skills), [daemon.md](daemon.md#turns)) |
@@ -161,6 +161,8 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/voice/speak` | `{session_id}` | streams the latest completed answer as `audio/wav` ([voice.md](voice.md#speech)) |
 | POST | `/api/voice/speak/stop` | empty | `{stopped}` |
 | GET | `/api/agent/{name}` | `?project=` or `?directory=` | `Agent` with `prompt` |
+| POST | `/api/agent/{name}/customize` | `?project=` or `?directory=` | 200 `Agent` (like `GET /api/agent/{name}`): copy the built-in to `<home>/agents` and record its hash; 404 no built-in, 409 already customized |
+| POST | `/api/agent/{name}/reset` | | 200 `{backup}`: move `<home>/agents/<name>.md` to `backups/agents-<time>/` and forget it; 404 no built-in or no copy |
 | GET | `/api/project` | | `[Project]`, most recently used first |
 | POST | `/api/project` | `{path, name?}` | the project at `path`, created if new; an existing inactive project is restored to `current` in place |
 | GET | `/api/project/{id}` | | `Project` |
@@ -291,7 +293,8 @@ Configuration patch paths and polling behavior are described in [config.md](conf
 // Agent (see agents.md)
 {"name": "quick", "description": "…", "source": "builtin", "path": "…/quick.md",
  "mode": "subagent", "color": null, "model": null, "effort": "low", "tools": null, "steps": 20,
- "permission": {}}   // a subagent-capable agent also has "subagent": {pool, fallbacks, …}; an agent with the
+ "permission": {}, "builtin": true, "customized": false, "outdated": false, "custom_path": null}
+                    // a subagent-capable agent also has "subagent": {pool, fallbacks, …}; an agent with the
                      // `session` tool has "delegates": ["scout", "quick", "build"] (clients warn while one has no model)
 
 // Message (parts encoded as in stream-events.md, including raw wire items)

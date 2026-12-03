@@ -75,12 +75,14 @@ export function previewDue(sampleCount: number, previousPreviewCount: number, sa
 }
 
 export const VOICE_TRANSCRIPT_NOTICE = "[Voice transcript — may contain errors.]";
+export const VOICE_TRANSCRIPT_NOTICE_MIN_SECONDS = 10;
 
 /** Keep the provenance visible in the draft and in the exact text sent to Core. */
-export function appendTranscript(existing: string, transcript: string): string {
+export function appendTranscript(existing: string, transcript: string, seconds: number): string {
   const text = transcript.trim();
   if (!text) return existing;
   const joined = existing ? `${existing}${existing.endsWith("\n") ? "" : "\n"}${text}` : text;
+  if (seconds < VOICE_TRANSCRIPT_NOTICE_MIN_SECONDS) return joined;
   return joined.startsWith(VOICE_TRANSCRIPT_NOTICE) ? joined : `${VOICE_TRANSCRIPT_NOTICE}\n\n${joined}`;
 }
 
@@ -92,7 +94,7 @@ export function appendPlain(existing: string, transcript: string): string {
 }
 
 /** Freeze the visible preview at the end of the old draft, before newly appended typing. */
-export function keepDictationPreview(before: string, edited: string, preview: string, plain: boolean, position?: number) {
+export function keepDictationPreview(before: string, edited: string, preview: string, plain: boolean, seconds: number, position?: number) {
   let start = 0;
   while (start < before.length && before[start] === edited[start]) start++;
   let end = edited.length;
@@ -101,7 +103,7 @@ export function keepDictationPreview(before: string, edited: string, preview: st
   const left = edited.slice(0, at), right = edited.slice(at);
   const addition = appendPlain(left, preview).slice(left.length) + (right && !/^\s/.test(right) ? " " : "");
   const text = left + addition + right;
-  const prefix = !plain && !text.startsWith(VOICE_TRANSCRIPT_NOTICE) ? `${VOICE_TRANSCRIPT_NOTICE}\n\n` : "";
+  const prefix = !plain && seconds >= VOICE_TRANSCRIPT_NOTICE_MIN_SECONDS && !text.startsWith(VOICE_TRANSCRIPT_NOTICE) ? `${VOICE_TRANSCRIPT_NOTICE}\n\n` : "";
   const cursor = position ?? end;
   return { text: prefix + text, cursor: prefix.length + cursor + (cursor >= at ? addition.length : 0) };
 }

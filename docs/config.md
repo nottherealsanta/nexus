@@ -52,7 +52,13 @@ on 2026-11-30); Core ignores them.
 
 Both clients draw Settings as one two-pane dialog: a search field, the section
 rail on the left, and the selected section on the right. The manifest fixes the
-section order. The TUI moves with ↑/↓ inside a pane, Enter or → to leave the
+section order. The dialog is larger than other modals (TUI: 120 cells and up to
+90% of the height; NSH: 960 px and about 89% of the window). The selected page
+starts with the section's title and its manifest `note`; every row shows its label
+and value on one line and its manifest `note` beneath, with space (TUI: a blank
+line; NSH: padding and a divider) between rows. Every Settings section and row has
+a `note` written for users: what it does, the choices, the default and when a
+change applies. The phone's grouped Settings list is unchanged. The TUI moves with ↑/↓ inside a pane, Enter or → to leave the
 rail, ←/→ to change a value, and Esc to step back to the rail and then close;
 Tab swaps panes. NSH uses the same rail and content pane with the pointer and
 keyboard focus.

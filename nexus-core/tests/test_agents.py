@@ -123,7 +123,8 @@ def test_builtin_bodies_do_not_describe_tools():
 
 @pytest.mark.parametrize("name, fragments", [
     ("orchestrate", (
-        "There is no mandatory pipeline",
+        "not as a mandatory pipeline for every request",
+        "start with a focused scout before assigning any build",
         "You own the plan, important decisions, and final result",
         "# Focus the scout",
         "Use quick for a small, self-contained task",

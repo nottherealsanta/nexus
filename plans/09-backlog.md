@@ -561,6 +561,9 @@ The detail behind section 2.
 
 Deferred (not in this plan's scope). Kept whole.
 
+**Superseded in direction (user, 2026-12-03)** by [62](62-nexus-browser.md): no frame stream into the clients and no
+embedded browser; Core runs a visible Nexus Chromium with a Nexus extension. The safety items below still apply.
+
 Partly landed (2026-12-02): the Kernels and shells resources view lists the tabs the agent's browser opened, with a refreshing
 screenshot preview, close and bring-to-front (`GET /api/browser/tabs`, [api.md](../docs/api.md), [tools.md](../docs/tools.md#browser-tools)).
 The next step is a live screencast tab in the layout (a bounded frame stream with input), still below.

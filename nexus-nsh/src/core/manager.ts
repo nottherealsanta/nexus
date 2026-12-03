@@ -30,13 +30,13 @@ import { gptLiveLevels, gptLiveOpen, gptLiveSupported, interruptGptLive, setGptL
  */
 export interface VoiceIn {
   available(): boolean;
-  start(insert: (transcript: string) => void): void;
+  start(insert: (transcript: string, seconds: number) => void): void;
   stop(): Promise<void>;
   cancel(): void;
 }
 let voiceIn: VoiceIn = { available: () => false, start() {}, stop: async () => {}, cancel() {} };
 const microphoneAvailable = () => voiceIn.available();
-const startDictation = (insert: (transcript: string) => void) => voiceIn.start(insert);
+const startDictation = (insert: (transcript: string, seconds: number) => void) => voiceIn.start(insert);
 const stopDictation = () => voiceIn.stop();
 const cancelDictation = () => voiceIn.cancel();
 

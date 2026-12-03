@@ -35,9 +35,12 @@ export function activityIconSize(_name?: string): number {
   return ACTIVITY_ICON_SIZE;
 }
 
+/** The widest the reading column grows, in pixels (the TUI caps its column at 120 cells). */
+export const READING_COLUMN_MAX_WIDTH = 946;
+
 export function TimelineColumn(p: { class?: string; style?: Record<string, string | number>; testID?: string; children?: JSX.Element; onLayout?: (b: any) => void }) {
   return (
-    <View class={`w-full ${columnClass()} ${p.class ?? ""}`} style={{ maxWidth: 860, alignSelf: "center", ...p.style }} testID={p.testID} onLayout={p.onLayout}>
+    <View class={`w-full ${columnClass()} ${p.class ?? ""}`} style={{ maxWidth: READING_COLUMN_MAX_WIDTH, alignSelf: "center", ...p.style }} testID={p.testID} onLayout={p.onLayout}>
       {p.children}
     </View>
   );

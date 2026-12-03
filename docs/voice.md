@@ -140,12 +140,18 @@ transcript as a draft. The Ctrl+Space hold shortcut continues to work on release
 ## Transcript provenance
 
 When Nexus inserts a nonempty final dictation result, both clients prepend
-`[Voice transcript — may contain errors.]` to the draft, once per message. The
+`[Voice transcript — may contain errors.]` to the draft, once per message, if the
+recording that produced that final transcript lasted at least 10 seconds. Shorter
+recordings insert their words as ordinary text with no note; the note is
+prepended when a later recording in the same draft reaches the threshold. The
 note is visible and editable in the composer and remains ordinary message text
 in the context timeline and the model's input. It covers mixed typed/dictated
 messages too; empty, cancelled and failed transcriptions do not add it. Sending,
 queueing, retrying and recalling the message preserve the same note, without
-hidden model-only instructions. Clearing the draft clears the note.
+hidden model-only instructions. Clearing the draft clears the note. The threshold
+is `VOICE_TRANSCRIPT_NOTICE_MIN_SECONDS` in each client (`dictation-logic.ts` in
+NSH, `composer.rs` in the TUI) and is shared with the tests through
+`interface/scenarios/voice-transcript.json`.
 
 OS keyboard dictation usually arrives as ordinary text with no provenance flag,
 so Nexus cannot automatically identify it. Users can add the same note manually.
@@ -255,7 +261,7 @@ if the device cannot be opened, a warning appears and dictation still works. Set
 Real microphone capture is not yet checked.
 
 Holding Ctrl+Space is the quick-edit dictation: it adds the words without the voice-transcript note
-(the toggle `voice.dictate` keeps it). It also dictates (whatever is in the composer; the words land at the cursor), and letting go
+(the toggle `voice.dictate` follows the 10-second provenance rule). It also dictates (whatever is in the composer; the words land at the cursor), and letting go
 stops and keeps the words (like Esc). A terminal reports no key release, so the hold is the auto-repeat:
 the key is swallowed until its repeats begin (the first within 1.2 s, then each within 250 ms), dictation
 starts on the third, and 400 ms without a repeat ends it.
@@ -284,7 +290,7 @@ and falling tones mark capture starting and stopping. A denied microphone is
 a toast. Not yet checked in a browser.
 
 Holding Ctrl+Space (350 ms) is the quick-edit dictation, adding the words without the voice-transcript note
-(the toggle `voice.dictate` keeps it), using real key down/up events: release stops and inserts the
+(the toggle `voice.dictate` follows the 10-second provenance rule), using real key down/up events: release stops and inserts the
 words as editable draft text, and losing focus stops it too (`src/space-hold.ts`). Desktop and web only.
 
 Native NSH (macOS and iOS) has no `navigator.mediaDevices` or Web Audio, so it cannot

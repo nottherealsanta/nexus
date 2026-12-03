@@ -24,6 +24,8 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/model/last | `{model, source}`: the remembered model for this agent, else the last selected anywhere |
 | GET | /api/agent | agents for `?project=` or `?directory=` (built-in, global, project) and file problems |
 | GET | /api/agent/{name} | one agent, with its full prompt |
+| POST | /api/agent/{name}/customize | copy the built-in into `<home>/agents` and record it (404 no built-in, 409 already customized) |
+| POST | /api/agent/{name}/reset | move the customized copy to a backup (404 no built-in or no copy) |
 | GET | /api/skill | skills for `?project=` or `?directory=` (project over global) and file problems |
 | POST | /api/skill/preview | `{source, scope, project?}`: fetch a source and list its skills (`{fetch_id, found: [{name, description, installed}], problems}`); the fetch is kept 10 minutes |
 | POST | /api/skill/install | `{source, scope: project or global, project?\|directory?, overwrite?}`: copy skills from a Git repo or folder (`/learn`); returns `{installed, skipped, problems, available}` |
@@ -141,8 +143,8 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
+from . import agent_overrides, export
 from . import agents as agents_module
-from . import export
 from . import extensions as extensions_module
 from . import mcp as mcp_module
 from . import skills as skills_module
@@ -835,6 +837,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     def agent_json(agent: Any, *, prompt: bool, found: Any, values: dict[str, Any] | None = None) -> dict[str, Any]:
         data = {k: getattr(agent, k) for k in ("name", "description", "source", "path", "mode", "color", "model", "effort", "tools", "steps")}
         data["permission"] = dict(agent.permission)
+        data.update(agent_overrides.catalog_fields(agent.name))
         if delegates := found.delegates(agent):
             data["delegates"] = delegates  # clients warn while one has no model (docs/agents.md)
         if agent.mode in ("subagent", "all"):
@@ -1448,6 +1451,27 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def agent_one(request: Request) -> Response:
         found = runtime.agents(agent_project_path(request))
         return JSONResponse(agent_json(found.get(p(request, "name")), prompt=True, found=found))
+
+    async def agent_customize(request: Request) -> Response:
+        name = p(request, "name")
+        try:
+            await asyncio.to_thread(agent_overrides.customize, name)
+        except FileNotFoundError as exc:
+            raise NotFound(str(exc)) from exc
+        except FileExistsError as exc:
+            raise Conflict(str(exc)) from exc
+        runtime.bus.publish("agents.changed", {})
+        found = runtime.agents(agent_project_path(request))
+        return JSONResponse(agent_json(found.get(name), prompt=True, found=found))
+
+    async def agent_reset(request: Request) -> Response:
+        name = p(request, "name")
+        try:
+            moved = await asyncio.to_thread(agent_overrides.reset, name)
+        except FileNotFoundError as exc:
+            raise NotFound(str(exc)) from exc
+        runtime.bus.publish("agents.changed", {})
+        return JSONResponse({"backup": str(moved)})
 
     async def projects(request: Request) -> Response:
         if request.method == "POST":
@@ -2410,6 +2434,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/snapshot", route(snapshot)),
         Route("/api/agent", route(agent_list)),
         Route("/api/agent/{name}", route(agent_one)),
+        Route("/api/agent/{name}/customize", route(agent_customize), methods=["POST"]),
+        Route("/api/agent/{name}/reset", route(agent_reset), methods=["POST"]),
         Route("/api/extension", route(extension_list)),
         Route("/api/voice", route(voice_status)),
         Route("/api/voice/transcribe", route(voice_transcribe), methods=["POST"]),
@@ -2538,6 +2564,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        try:
+            await asyncio.to_thread(agent_overrides.startup_cleanup)
+        except Exception:
+            logging.getLogger(__name__).exception("legacy agent cleanup failed; continuing")
         await runtime.start_maintenance()
         await recorder.start()
         with suppress(Exception):

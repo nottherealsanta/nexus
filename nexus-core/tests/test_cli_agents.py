@@ -1,4 +1,21 @@
-from nexus.cli import _agent_list, _chat_line
+from nexus.cli import _agent_list, _agents_reinit, _chat_line
+
+
+def test_agents_reinit_removes_builtin_copies_only(tmp_path, monkeypatch, capsys):
+    home = tmp_path / "home"
+    monkeypatch.setenv("NEXUS10_HOME", str(home))
+    agents = home / "agents"
+    agents.mkdir(parents=True)
+    (agents / "orchestrate.md").write_text("stale copy")
+    (agents / "custom.md").write_text("mine")
+    _agents_reinit()
+    assert not (agents / "orchestrate.md").exists()
+    assert (agents / "custom.md").read_text() == "mine"
+    [backup] = (home / "backups").iterdir()
+    assert (backup / "orchestrate.md").read_text() == "stale copy"
+    assert "orchestrate" in capsys.readouterr().out
+    _agents_reinit()  # nothing left to remove; never copies built-ins in
+    assert sorted(p.name for p in agents.iterdir()) == ["custom.md"]
 
 
 class AgentClient:
