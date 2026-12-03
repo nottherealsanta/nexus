@@ -853,8 +853,14 @@ async def test_transcript_unavailable_model_never_downloads(tmp_path, monkeypatc
         recording_id, _, _ = await record_audio(
             app, client, transcript_speech(8_000) + transcript_silence(12_000))
         body = await wait_transcript(client, recording_id, "unavailable")
+        # "unavailable" is set by the readiness probe and can precede the closed segment's durable
+        # pending record; wait for that record, which is never finalized without a model.
+        deadline = time.monotonic() + 10.0
+        while not body["segments"] and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
+            body = await wait_transcript(client, recording_id, "unavailable")
         assert body["complete"] is False
-        assert body["segments"] == []
+        assert [seg["status"] for seg in body["segments"]] == ["pending"]
         assert body["live"] == {"provisional": None}
         assert engine.calls == []
         assert model.calls > 0
