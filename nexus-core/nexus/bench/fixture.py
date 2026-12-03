@@ -75,19 +75,30 @@ class Writer:
         self.text = _Text(rng)
         self.seq = 0
 
-    def event(self, session_id: str | None, type_: str, data: dict[str, Any], turn_id: str | None = None) -> None:
+    def event(self, session_id: str | None, type_: str, data: dict[str, Any],
+              turn_id: str | None = None) -> int | None:
         self.seq += 1
         event: dict[str, Any] = {"session_id": session_id, "seq": self.seq, "time": time.time(), "type": type_,
                                  "data": data}
         if turn_id:
             event["_turn_id"] = turn_id
-        self.store.append_event(event)
+        return self.store.append_event(event)
+
+    def announce(self, session_id: str, stored: Any, turn_id: str) -> None:
+        """Publish a message's announcement and link it, as the daemon does for every saved message."""
+        event_id = self.event(session_id, "message.added", {
+            "id": stored.id, "session_id": session_id, "seq": stored.seq,
+            "role": stored.message.role,
+        }, turn_id)
+        if event_id is not None:
+            self.store.link_message_event(stored.id, event_id)
 
     def turn(self, session_id: str, *, tool_kb: tuple[int, int], huge: bool = False, wire: bool = False) -> None:
         s, rng, text = self.store, self.rng, self.text
-        s.append_message(session_id, Message("user", (Text(text.sentence()),)))
+        user = s.append_message(session_id, Message("user", (Text(text.sentence()),)))
         turn = s.start_turn(session_id)
         tid = turn["id"]
+        self.announce(session_id, user, tid)
         steps = 1 + rng.randrange(3)
         for step in range(1, steps + 1):
             request = s.start_request(tid, session_id, step, model="mock/hello")
@@ -102,7 +113,7 @@ class Writer:
             s.finish_request(request["id"], stop="end_turn" if last else "tool_calls", response_id=None, parts=[])
             s.record_usage(request["id"], None, Usage(rng.randrange(1000, 50000), rng.randrange(0, 20000),
                                                       rng.randrange(50, 2000), rng.randrange(0, 500)))
-            self.event(session_id, "message.added", {"id": stored.id, "seq": stored.seq, "role": "assistant"}, tid)
+            self.announce(session_id, stored, tid)
             if wire and step == 1:
                 body = {"model": "mock/hello", "input": text.take(self.scale.wire_kb * 1024)}
                 self.event(session_id, "wire_request", body, tid)
@@ -112,9 +123,11 @@ class Writer:
                 result = ToolResult(call.id, text.take(size))
                 s.mark_tool_started(tid, session_id, call)
                 s.mark_tool_finished(tid, session_id, call, result)
-                s.save_tool_message(session_id, Message("tool", (result,)), turn_id=tid)
+                tool = s.save_tool_message(session_id, Message("tool", (result,)), turn_id=tid)
+                self.announce(session_id, tool, tid)
         s.mark_turn_ended(tid, "end_turn", steps)
         s.finish_turn(tid, "completed", steps=steps)
+        s.set_turn_recovery(tid, "done", reindex=False)
         self.event(session_id, "turn.completed", {"turn_id": tid, "steps": steps}, tid)
 
 

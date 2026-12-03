@@ -74,6 +74,22 @@ class Recovery:
         self.bus: Bus = runtime.bus
         self.crash_after = crash_after
         self.job_probes: dict[tuple[str, str], dict[str, Any]] = {}
+        self.event_keys: dict[tuple[str, str, tuple[str, ...]], set[tuple[Any, ...]]] = {}
+        self.session_presence: dict[str, bool] = {}
+
+    def _session_exists(self, session_id: str) -> bool:
+        found = self.session_presence.get(session_id)
+        if found is None:
+            found = self.session_presence[session_id] = self.store.session(session_id) is not None
+        return found
+
+    def _event_keys(self, session_id: str, type_: str,
+                    fields: tuple[str, ...]) -> set[tuple[Any, ...]]:
+        key = (session_id, type_, fields)
+        keys = self.event_keys.get(key)
+        if keys is None:
+            keys = self.event_keys[key] = self.store.event_key_set(session_id, type_, fields)
+        return keys
 
     def _external(self, session_id: str) -> bool:
         from .workers.registry import external
@@ -198,7 +214,7 @@ class Recovery:
 
     def _recover(self, session_id: str, turn: dict[str, Any]) -> dict[str, Any]:
         turn_id = turn["id"]
-        if self.store.session(session_id) is None:  # deleted with its session: the tombstone covers it
+        if not self._session_exists(session_id):  # deleted with its session: the tombstone covers it
             return {"turn_id": turn_id, "session_id": session_id, "skipped": "session deleted"}
         requests = self.store.requests_for_turn(turn_id)
         if turn["status"] == "completed":  # a previous run finished the turn but not its recovery bookkeeping
@@ -272,12 +288,16 @@ class Recovery:
 
     # -- messages --------------------------------------------------------------
 
-    def _publish_message(self, session_id: str, stored: StoredMessage) -> dict[str, Any]:
+    def _publish_message(self, session_id: str, stored: StoredMessage,
+                         *, links: list[tuple[str, int]] | None = None) -> dict[str, Any]:
         from .runtime import message_json  # local import keeps the module graph acyclic at import time
 
         event = self.bus.publish("message.added", message_json(stored), session_id=session_id)
         if event.get("id") is not None:
-            self.store.link_message_event(stored.id, event["id"])
+            if links is None:
+                self.store.link_message_event(stored.id, event["id"])
+            else:
+                links.append((stored.id, event["id"]))
         return event
 
     def _publish_unnannounced_messages(self) -> None:
@@ -287,14 +307,22 @@ class Recovery:
         history is marked `event_id = -1` at migration, so only new rows are selected.
         Checking the log first makes a second startup publish nothing twice.
         """
+        events_by_session: dict[str, dict[str, int]] = {}
+        links: list[tuple[str, int]] = []
         for stored in self.store.messages_missing_events():
-            if self.store.session(stored.session_id) is None:
+            session_id = stored.session_id
+            if not self._session_exists(session_id):
                 continue
-            existing = self.store.event_for_message(stored.session_id, stored.id)
+            events = events_by_session.get(session_id)
+            if events is None:
+                # One indexed read of the session's announcements, not one JSON scan per message.
+                events = events_by_session[session_id] = self.store.message_events(session_id)
+            existing = events.get(stored.id)
             if existing is not None:
-                self.store.link_message_event(stored.id, existing)
+                links.append((stored.id, existing))
             else:
-                self._publish_message(stored.session_id, stored)
+                self._publish_message(session_id, stored, links=links)
+        self.store.link_message_events(links)
 
     # -- provider output -------------------------------------------------------
 
@@ -313,7 +341,8 @@ class Recovery:
             "losses": self._losses(turn["session_id"], turn), "partial_output": None, "notice": None,
         }
         self._publish_recovered(turn, summary)
-        self.store.set_turn_recovery(turn["id"], "done")
+        # The turn finished normally, so its final answer was indexed when `finish_turn` closed it.
+        self.store.set_turn_recovery(turn["id"], "done", reindex=False)
         self.runtime.publish_turn_summary(turn["session_id"], turn["id"])
         self.store.resolve_mutations_for_turn(turn["id"], lifetime=self.runtime.mutation_lifetime)
         return summary
@@ -423,8 +452,8 @@ class Recovery:
         """Report in-memory runtime state the restart necessarily discarded."""
         code_used = self.store.code_used(session_id)
         if not code_used:
-            code_used = any(row["name"] == "code" and row["state"] != "saved"
-                            for row in self.store.tools_for_turn(turn["id"]))
+            # A state-only lookup: reading inserted tool output here is unbounded and unnecessary.
+            code_used = self.store.turn_used_code(turn["id"])
         return {"kernels": code_used, "bash_jobs": self.store.unfinished_bash_jobs(session_id)}
 
     # -- notice and completion -------------------------------------------------
@@ -596,16 +625,19 @@ class Recovery:
             records.clear(turn["id"])
 
     def _publish_idle(self, turn: dict[str, Any], *, reason: str | None = None) -> None:
-        fields = {"status": "idle", "turn_id": turn["id"]}
-        if not self.store.has_event("session.status", fields, session_id=turn["session_id"]):
+        keys = self._event_keys(turn["session_id"], "session.status", ("status", "turn_id"))
+        if ("idle", turn["id"]) not in keys:
             self.bus.publish("session.status", {
                 "status": "idle", "reason": reason or turn["data"].get("reason") or RECOVERY_REASON,
                 "turn_id": turn["id"],
             }, session_id=turn["session_id"])
+            keys.add(("idle", turn["id"]))
 
     def _publish_recovered(self, turn: dict[str, Any], summary: dict[str, Any]) -> None:
-        if not self.store.has_event("turn.recovered", {"turn_id": turn["id"]}, session_id=turn["session_id"]):
+        keys = self._event_keys(turn["session_id"], "turn.recovered", ("turn_id",))
+        if (turn["id"],) not in keys:
             self.bus.publish("turn.recovered", summary, session_id=turn["session_id"])
+            keys.add((turn["id"],))
 
 
 EXTERNAL_TOOL_TEXT = ("interrupted by a daemon restart; the CLI ran this tool itself, so it may have finished or may still be "

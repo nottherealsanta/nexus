@@ -69,7 +69,13 @@ that runs 100 ms or more without yielding fails its test. `NEXUS_TEST_STALL_MS=2
 `NEXUS_TEST_STALL_REPORT=1` never fails and prints every stall at the end, and `@pytest.mark.blocks_loop("reason")`
 marks a test that blocks on purpose. Garbage-collection time inside a step is reported but not counted: a full
 collection scans the whole test process's heap, so its pause depends on where in the run a step lands. A stall
-report includes the stack sampled while the step was blocked. Wait for conditions with `tests/waiting.py` `until(...)` (a generous ceiling,
+report includes the stack sampled while the step was blocked. Under xdist the limit scales with the worker count
+(x1.5 at 2 workers, x2.5 from 4; an explicit `NEXUS_TEST_STALL_MS` wins), and a stall must also have used real CPU
+(40% of the limit) or run past 5x the serial limit, because a worker starved by its siblings only shows a longer wall
+time; serial runs (`-n0`) keep the plain 100 ms wall limit. Tests run in parallel must not share global paths or
+ports: use `tmp_path`, `monkeypatch`, and port 0. `@pytest.mark.slow("reason")` marks a test that is run but takes
+seconds; slow tests are scheduled first so the run does not end waiting on one. Tests of `interactive_usage` shorten
+`claude_usage.QUIET_PERIOD` and `STARTUP_DELAY` (production values stay 2 s). Wait for conditions with `tests/waiting.py` `until(...)` (a generous ceiling,
 returns at once), never a fixed short poll.
 
 Inside `nexus-core/` (a uv project: `pyproject.toml`, `uv.lock`, `.python-version`):
@@ -401,7 +407,10 @@ Python is pinned in `.python-version` (>= 3.13).
 ```sh
 cd nexus-core
 uv sync                        # venv, deps and the dev group (pytest, pytest-asyncio, ruff)
-uv run pytest -q               # the offline suite
+uv run pytest -q               # the offline suite, in parallel (pytest-xdist, `-n 8` from addopts)
+uv run pytest -q -n0           # serially in one process (debugging, pdb, `-s`, a single test)
+uv run pytest -q -n 12         # another worker count
+uv run pytest -q -o addopts="" -p no:xdist   # without the xdist plugin at all
 uv run pytest -q tests/test_tools.py -k name   # one area
 uv run ruff check nexus tests  # lint; line length 140
 uv run nexus status            # which providers are connected
@@ -481,7 +490,8 @@ new pages in [README.md](README.md).
 schema, triggers and indexes; nothing is read from any real database), a manifest `PATH.json` and a project tree
 `PATH.projects/` (project-0 holds the file tree for `@` search). It needs a scratch `$NEXUS10_HOME`. `small` takes
 about a second (7 MB); `large` takes about two minutes and makes a 1.1 GB DB (4,800 sessions, a 5,000-turn session,
-large tool outputs, 60,000 files), so check free disk first.
+large tool outputs, 60,000 files), so check free disk first. Its finished turns are stored as a live daemon leaves
+them: every message is linked to its `message.added` event and every turn's recovery marker is `done`.
 
 `nexus bench run [--scale small|large | --fixture PATH] [--seconds N] [--no-maintenance] [--json]` runs the real app
 in-process on a copy of the fixture under a scratch `$NEXUS10_HOME` and `$HOME`, with the `mock` provider enabled for

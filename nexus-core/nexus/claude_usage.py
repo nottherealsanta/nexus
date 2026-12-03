@@ -43,6 +43,12 @@ def oauth_credentials(env: dict[str, str]) -> tuple[str, str] | None:
         return None
 
 
+# Seconds of silence after a parsed panel before it is trusted; tests shorten it.
+QUIET_PERIOD = 2.0
+# Seconds after launch (and after a trust answer) before /usage is typed; tests shorten it.
+STARTUP_DELAY = 2.0
+
+
 async def interactive_usage(executable: str, env: dict[str, str], timeout: float) -> str | None:
     if os.name != "posix":
         return None
@@ -76,7 +82,7 @@ async def interactive_usage(executable: str, env: dict[str, str], timeout: float
             os.close(slave)
             slave = -1
             started = last_output = time.monotonic()
-            ready = started + 2
+            ready = started + STARTUP_DELAY
             sent = confirmed = False
             trust_keys = total = 0
             latest = None
@@ -108,7 +114,7 @@ async def interactive_usage(executable: str, env: dict[str, str], timeout: float
                             if selected is not None:
                                 os.write(master, b"\r" if selected == yes else b"\x1b[A" if selected > yes else b"\x1b[B")
                                 trust_keys += 1
-                                ready = now + 2
+                                ready = now + STARTUP_DELAY
                                 last_output = now
                         elif not sent and not trust and now >= ready:
                             # Never type into login, onboarding or unknown confirmation dialogs.
@@ -132,7 +138,7 @@ async def interactive_usage(executable: str, env: dict[str, str], timeout: float
                                 try:
                                     parse_claude(panel)
                                     latest = panel
-                                    if now - last_output >= 2:
+                                    if now - last_output >= QUIET_PERIOD:
                                         return latest
                                 except UsageError:
                                     latest = None

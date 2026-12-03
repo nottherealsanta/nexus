@@ -772,7 +772,9 @@ a crash but not announced are announced once; pre-recovery history is marked so
 it is never republished.
 The bus still commits an event before publishing it; the message row records the
 event id afterwards, and that link is what startup reconciles when it is
-missing. Older databases without the execution tables open
+missing. Each session's missing links are resolved from one read of its own
+`message.added` events, so startup does not scan the event log once per message.
+Older databases without the execution tables open
 normally. If such a session's last saved message ends in tool calls and it has no
 turn row, recovery treats it as a pre-upgrade interrupted turn: it creates one
 labelled legacy turn, closes the calls as **unknown** (it does not say they did

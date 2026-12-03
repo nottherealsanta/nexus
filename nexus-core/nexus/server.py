@@ -1783,7 +1783,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if request.query_params.get("directory"):
             project_id = runtime.open_project(request.query_params["directory"]).id
         return JSONResponse(await runtime.read(
-            lambda: [runtime.session_json(s) for s in runtime.store.sessions(project_id, archived=archived)]))
+            lambda: runtime.sessions_json(runtime.store.sessions(project_id, archived=archived))))
 
     async def session(request: Request) -> Response:
         sid = p(request, "id")
@@ -2575,6 +2575,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         watcher = asyncio.create_task(watch_config())
         usage_watcher = asyncio.create_task(usage_cache.run())
         perf_watcher = asyncio.create_task(perf.watch())
+        catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
         try:
             yield
         finally:
@@ -2585,6 +2586,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             watcher.cancel()
             usage_watcher.cancel()
             perf_watcher.cancel()
+            catalog_warm.cancel()
             with suppress(asyncio.CancelledError):
                 await usage_watcher
             with suppress(asyncio.CancelledError):
@@ -2597,7 +2599,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             await runtime.shutdown()
             await terminal_service.shutdown()
 
-    app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware)])
+    app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware, compresslevel=1)])
     # Raw per-stream registry for the future Manager; it does not choose a call holder.
     app.state.client_views = client_views
     app.state.file_watches = file_watches
