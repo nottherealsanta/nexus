@@ -4,7 +4,7 @@ import { Button, Input } from "nsh/base";
 import { Heading, Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
 import type { JSX } from "nsh";
 import { Btn, Empty, IconButton, T, TS, FOCUS } from "./kit";
-import { availability, closeLearnChecklist, commands, copyText, escape, installLearnChecklist, keyLabel, newSession, renameSession, run, Cmd } from "../commands";
+import { availability, closeLearnChecklist, commands, copyText, escape, fuzzyMatch, installLearnChecklist, keyLabel, newSession, renameSession, run, Cmd } from "../commands";
 import { fileOperation, loadFiles, filesExpanded, selectedFileEntry, gitInput, patchConfig, config, addProjectOpen, alertDetail, compat, confirmDialog, connection, currentProject, drawer, isNarrow, learnChecklist, m, notifications, currentWorktree, worktreeListingForSession, paletteOpen, picker, toast, unread, renaming, viewed, worktreeInfoOpen, phone, phonePage } from "../store";
 import { ApiError, newKey, request } from "../core/transport";
 import { LeftSidebar, NewSessionButton, ProjectSelector, SessionsTab } from "./sidebar";
@@ -86,15 +86,6 @@ export function Picker() {
   return <If when={picker() !== null}>{() => <PickerBody />}</If>;
 }
 
-/** TUI-style fuzzy filter: the query's characters appear in order. */
-function fuzzyMatch(query: string, text: string) {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  let at = 0;
-  for (const ch of text.toLowerCase()) if (ch === q[at]) at++;
-  return at === q.length;
-}
-
 const MODEL_INFO_HEIGHT = 120;
 
 function PickerBody() {
@@ -118,7 +109,7 @@ function PickerBody() {
   };
   const clamp = (n: number) => Math.max(0, Math.min(filtered().length - 1, n));
   const chosen = () => filtered()[clamp(idx())];
-  const choose = (item = chosen()) => { if (item) void item.run(); };
+  const choose = (item = chosen()) => { if (item) { picker.set(null); void item.run(); } };
   const placeholder = () => {
     if (p().title === "Change model") return "Type to filter models…";
     if (p().title === "Change agent") return "Type to filter agents…";

@@ -319,6 +319,20 @@ export const switcherQuery = signal("");
 export const worktreeInfoOpen = signal(false);
 /** A simple list picker for catalog-backed choices (model, effort, agent). */
 export type PickerItem = { id: string; label: string; hint?: string; detail?: string[]; run: () => void | Promise<void> };
+/** The composer's inline catalog list (model, agent, effort): the same data the modal Picker shows,
+ * rendered in the completion overlay above the card. `own` is opened from a chip or command and owns
+ * its query (typing filters it without touching the draft); `argument` follows `/model <filter>` text. */
+export type InlinePickerKind = "agent" | "model" | "effort";
+export type InlinePickerState = {
+  kind: InlinePickerKind;
+  title: string;
+  mode: "own" | "argument";
+  query: string;
+  /** The draft as it was when an `own` list opened; typing filters and the draft is put back to this. */
+  base: string;
+  items: PickerItem[];
+  note?: string;
+};
 /** The projects overview (PLAN 15.4): the selected row and the projects whose archived sessions are shown. */
 export const projectsOverview = signal<null | { cursor: number; archived: string[] }>(null);
 /** The keyboard flow from an empty composer: the session list, then the project rail, which holds the keys. */
@@ -332,6 +346,8 @@ export const flowStage = signal<null | "sessions" | "projects">(null);
 export const flowSession = signal<string | null>(null);
 export const flowProject = signal<string | null>(null);
 export const picker = signal<null | { title: string; items: PickerItem[]; note?: string }>(null);
+/** The composer's inline catalog list; see InlinePickerState. */
+export const inlinePicker = signal<InlinePickerState | null>(null);
 export const confirmDialog = signal<null | { title: string; body: string; confirm: string; destructive: boolean; run: () => Promise<void> | void; /** A third choice between Cancel and the primary action (Discard beside Save). */ alt?: { label: string; run: () => Promise<void> | void; testID?: string }; busy?: boolean; error?: string; bracketActions?: boolean; scrollBody?: boolean }>(null);
 
 // --- recorder (plan 54, desktop and web only) ----------------------------------------------
