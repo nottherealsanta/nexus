@@ -93,9 +93,9 @@ Nexus, multiple displays/Spaces, Linux/Windows, long-running occlusion.
   storage.
 - [x] `nexus browser init` plus a consented download with progress in Settings > Browser in the TUI and NSH (voice
   pattern), `GET /api/browser` reporting install state. Without it, fall back to today's system browser discovery.
-  Core and the API are landed; the Settings rows are a later builder's (Core-only scope for this step).
-- [ ] Settings > Browser: **Clear browser data** (the profile is now persistent and shared by sessions). The API
-  (`POST /api/browser/clear`) is landed; the Settings control is later.
+  Settings rows landed in the TUI and NSH (2026-12-03).
+- [x] Settings > Browser: **Clear browser data** (the profile is now persistent and shared by sessions), with
+  confirmation, in the TUI and NSH (2026-12-03).
 - [x] Ledger row: Nexus now downloads a browser (reverses "install from the OS, never download").
 
 ### 62.3 Two browsers and per-session Chrome permission
