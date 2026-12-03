@@ -138,7 +138,7 @@ def test_record_directory_is_private_and_ids_are_validated(home):
 
 def test_doctor_reports_zmx_off_without_probing_and_on_with_a_missing_cli(home, monkeypatch):
     rows = {r["name"]: r for r in doctor.check_zmx()}
-    assert "off (no CLI probed)" in rows["workers agy"]["detail"] and rows["workers claude-code"]["status"] == "ok"
+    assert "off (no CLI probed)" in rows["workers agy"]["detail"] and "workers claude-code" not in rows
     from nexus.config import ConfigFile
     config = ConfigFile()
     config.patch(config.read()["revision"], {"zmx.antigravity": True}, [])
@@ -301,7 +301,7 @@ async def test_interrupted_turn_keeps_the_cli_session_id_so_the_next_prompt_resu
     from nexus.workers.base import WorkerEvent
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
     config = ConfigFile()
-    config.patch(config.read()["revision"], {"zmx.claude_backend": "zmx", "zmx.antigravity": True}, [])
+    config.patch(config.read()["revision"], {"zmx.antigravity": True}, [])
     monkeypatch.setattr(agent_module, "cli_path", lambda pid: "/bin/true")
     started = asyncio.Event()
 
@@ -314,7 +314,7 @@ async def test_interrupted_turn_keeps_the_cli_session_id_so_the_next_prompt_resu
             started.set()
             await asyncio.sleep(60)
 
-    for pid, attr, ref in (("claude-code", "ClaudeCodeWorker", "claude-code/claude-haiku-5-5"), ("agy", "AntigravityAcpWorker", "agy/gemini-3.8-flash-low")):
+    for pid, attr, ref in (("agy", "AntigravityAcpWorker", "agy/gemini-3.8-flash-low"),):
         monkeypatch.setattr(agent_module, attr, Hang)
         started.clear()
         agent = agent_module.ExternalAgent(ref=ref, workspace=tmp_path, messages=[], permission="allow", effort=None)
@@ -333,8 +333,5 @@ async def test_interrupted_turn_keeps_the_cli_session_id_so_the_next_prompt_resu
             await task
         last = states[-1]
         assert last["session_id"] in (CLAUDE_SESSION, "conv-9")
-        if pid == "claude-code":
-            assert last["policy_fingerprint"] == "fp" and last["transcript_path"] == "/t.jsonl"
-        else:
-            assert states[0]["transport"] == "acp-v1" and states[0]["policy_fingerprint"]
-            assert last["transport"] == "acp-v1" and last["policy_fingerprint"]
+        assert states[0]["transport"] == "acp-v1" and states[0]["policy_fingerprint"]
+        assert last["transport"] == "acp-v1" and last["policy_fingerprint"]

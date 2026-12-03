@@ -383,7 +383,7 @@ async def test_external_agent_attaches_the_sidechain_to_the_agent_call_result(tm
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
     from nexus.config import ConfigFile
     config = ConfigFile()
-    config.patch(config.read()["revision"], {"zmx.claude_backend": "zmx"}, [])
+    config.patch(config.read()["revision"], {"zmx.antigravity": True}, [])
     monkeypatch.setattr(agent_module, "cli_path", lambda pid: "/bin/true")
 
     class Stub:
@@ -399,8 +399,8 @@ async def test_external_agent_attaches_the_sidechain_to_the_agent_call_result(tm
             await emit(WorkerEvent("assistant", {"message_id": "m2", "parts": [{"type": "text", "text": "ok"}], "usage": None, "raw": {}}))
             return WorkerResult("completed", "ok", "x", session_id="s")
 
-    monkeypatch.setattr(agent_module, "ClaudeCodeWorker", Stub)
-    agent = agent_module.ExternalAgent(ref="claude-code/claude-haiku-5-5", workspace=tmp_path, messages=[],
+    monkeypatch.setattr(agent_module, "AntigravityAcpWorker", Stub)
+    agent = agent_module.ExternalAgent(ref="agy/gemini-3.8-flash-low", workspace=tmp_path, messages=[],
                                        permission="allow", effort=None)
     ends = [e async for e in agent.turn("go") if isinstance(e, ToolEnd)]
     assert len(ends) == 1 and ends[0].result.raw == {"sidechain": {
@@ -426,8 +426,8 @@ async def test_a_worker_exception_keeps_the_recorded_cli_session(tmp_path, monke
                                                "policy_fingerprint": "fp"}))
             raise TimeoutError
 
-    monkeypatch.setattr(agent_module, "ClaudeCodeWorker", Stub)
-    agent = agent_module.ExternalAgent(ref="claude-code/claude-haiku-5-5", workspace=tmp_path, messages=[],
+    monkeypatch.setattr(agent_module, "AntigravityAcpWorker", Stub)
+    agent = agent_module.ExternalAgent(ref="agy/gemini-3.8-flash-low", workspace=tmp_path, messages=[],
                                        permission="allow", effort=None)
     with pytest.raises(ProviderError, match="TimeoutError"):
         [e async for e in agent.turn("go")]

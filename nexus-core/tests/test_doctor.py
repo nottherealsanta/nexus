@@ -118,17 +118,17 @@ def test_zmx_doctor_never_probes_antigravity_while_it_is_off(tmp_path, monkeypat
 
 
 @pytest.mark.skipif(os.name != "posix", reason="external workers need POSIX PTYs and process groups")
-def test_zmx_doctor_keeps_the_claude_flag_preflight(tmp_path, monkeypatch):
+def test_zmx_doctor_never_probes_the_retired_claude_cli(tmp_path, monkeypatch):
     from nexus.workers import registry
 
-    _zmx_config(tmp_path, monkeypatch, **{"zmx.claude_backend": "zmx"})
+    _zmx_config(tmp_path, monkeypatch)
+    with pytest.raises(ValueError, match="no longer available"):
+        ConfigFile().patch(ConfigFile().read()["revision"], {"zmx.claude_backend": "zmx"}, [])
     claude = tmp_path / "claude"
     claude.write_text(f"#!{sys.executable}\nimport sys\n"
                       "if '--version' in sys.argv:\n    print('2.1.318')\n"
                       "else:\n    print('--model --session-id --resume --permission-mode --settings --disallowedTools')\n")
     claude.chmod(0o700)
     monkeypatch.setattr(registry, "cli_path", lambda pid: str(claude) if pid == "claude-code" else None)
-    row = {r["name"]: r for r in doctor.check_zmx()}["workers claude-code"]
-    assert row["status"] == "ok"
-    assert "version 2.1.318" in row["detail"] and "required flags present" in row["detail"]
-    assert "ACP" not in row["detail"]
+    assert not registry.enabled("claude-code")
+    assert not any("claude" in r["name"] for r in doctor.check_zmx())

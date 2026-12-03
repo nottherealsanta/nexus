@@ -20,7 +20,6 @@ the session's model and agent.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import codecs
 import contextlib
 import io
@@ -40,6 +39,18 @@ from typing import Any, TextIO
 from . import daemon
 from .migrate import MigrationError
 from .paths import HomeNotMigrated
+
+
+class _LazyAsyncio:
+    """`asyncio`, imported on first use: ~14 ms the commands that never run a loop (`--help`, `config`) skip."""
+
+    def __getattr__(self, name: str) -> Any:
+        import asyncio as real
+
+        return getattr(real, name)
+
+
+asyncio = _LazyAsyncio()
 
 # httpx, the client and the provider registry cost ~40 ms to import; main() binds these globals only for the
 # commands that use them (`_load_net`, `_load_hub`), so `--help`, `daemon`, `db` and friends skip them.

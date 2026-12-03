@@ -162,7 +162,8 @@ metadata, so release and development versions follow the package version.
   `turn_request`, `turn_tool`, `turn_attempt`, `session_usage`, `mutation`,
   `preference`, `log`, `event_body` and `storage_metrics`.
   `session_snapshot` is
-  the JSON configuration frozen for one session; `event` is the durable event
+  the JSON configuration frozen for one session (its `version` column changes on every write, so the sessions
+  list reuses a parsed snapshot without reading it again; Core is the only writer); `event` is the durable event
   log, in publish order (see [Durable event log](#durable-event-log)); `log`
   holds that database's log generation, retention floor and head high-water
   mark; `event_body` holds content-addressed, compressed wire bodies and

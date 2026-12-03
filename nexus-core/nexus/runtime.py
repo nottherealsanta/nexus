@@ -685,8 +685,8 @@ class Runtime:
     def sessions_json(self, sessions: list[Session]) -> list[dict[str, Any]]:
         """`session_json` for many sessions with the per-session lookups batched; same output."""
         children, continued = self.store.session_links()
-        texts = self.store.snapshot_texts([s.id for s in sessions if s.kind != "manager"])
-        batch = {"children": children, "continued": continued, "texts": texts, "resolved": {}}
+        snapshots_by_id = self.store.snapshots_shared([s.id for s in sessions if s.kind != "manager"])
+        batch = {"children": children, "continued": continued, "snapshots": snapshots_by_id, "resolved": {}}
         return [self.session_json(s, batch) for s in sessions]
 
     def session_json(self, s: Session, batch: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -701,8 +701,9 @@ class Runtime:
         starting = s.directory
         disabled = s.disabled()
         try:
-            text = batch["texts"].get(s.id) if batch else None
-            snapshot = self.store.parse_snapshot_shared(s.id, text) if text is not None else self.snapshot_for(s)
+            snapshot = batch["snapshots"].get(s.id) if batch else None
+            if snapshot is None:
+                snapshot = self.snapshot_for(s)
             agent = snapshot["agent"]
             model, model_source = self.resolve_model(s, agent)
             effort, effort_source = self.resolve_effort(s, snapshot, model)
@@ -2256,8 +2257,13 @@ class Runtime:
             self.bus.publish("input.removed", removed, session_id=item["session_id"])
         ids, changed = self.store.set_tree_archived(session_id, archived)
         if archived and changed:
-            self.background.add(task := asyncio.ensure_future(self.browser.release(list(ids))))
-            task.add_done_callback(self.background.discard)
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:  # a synchronous caller has no live browser connections to release
+                loop = None
+            if loop is not None:
+                self.background.add(task := loop.create_task(self.browser.release(list(ids))))
+                task.add_done_callback(self.background.discard)
         if changed:
             # The transition bumps every tree member's revision; clients take the new
             # revisions from the event so their next If-Match write is not stale.

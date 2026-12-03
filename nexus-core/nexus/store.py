@@ -299,7 +299,8 @@ create index if not exists turn_attempt_request on turn_attempt(request_id, atte
 create table if not exists session_snapshot (
   session_id text primary key references session(id) on delete cascade,
   data text not null,
-  created real not null
+  created real not null,
+  version integer not null default 0
 );
 create table if not exists message (
   id text primary key,
@@ -831,6 +832,9 @@ class Store:
         for name, definition in {"partial": "text", "http_status": "integer", "ttfb": "real", "wire_started": "real"}.items():
             if name not in request_columns:
                 self.db.execute(f"alter table turn_request add column {name} {definition}")
+        if "version" not in {row["name"] for row in self.db.execute("pragma table_info(session_snapshot)")}:
+            with self.db:
+                self.db.execute("alter table session_snapshot add column version integer not null default 0")
         turn_columns = {row["name"] for row in self.db.execute("pragma table_info(turn)")}
         if "final_answer_message_id" not in turn_columns:
             with self.db:
@@ -1276,8 +1280,9 @@ class Store:
                  session.parent_id, parent_call_id, launched_by, disabled, continued_from, kind, session.fork),
             )
             if snapshot is not None:
-                self.db.execute("insert into session_snapshot (session_id, data, created) values (?, ?, ?)",
-                                (session.id, json.dumps(snapshot), now))
+                self.db.execute(
+                    "insert into session_snapshot (session_id, data, created, version) values (?, ?, ?, ?)",
+                    (session.id, json.dumps(snapshot), now, time.time_ns()))
             for seq, item in enumerate(inherit or (), 1):
                 self.db.execute(
                     "insert into message (id, session_id, seq, role, parts, created, event_id, origin, delivery, notices)"
@@ -1300,28 +1305,43 @@ class Store:
         row = self.db.execute("select data from session_snapshot where session_id = ?", (session_id,)).fetchone()
         return json.loads(row["data"]) if row else None
 
-    def snapshot_texts(self, session_ids: list[str]) -> dict[str, str]:
-        """Stored snapshot JSON text by session id (sessions without one are absent), in few queries."""
-        out: dict[str, str] = {}
+    @property
+    def _cache_key(self) -> str:
+        return str(self.path)
+
+    def snapshots_shared(self, session_ids: list[str]) -> dict[str, dict[str, Any]]:
+        """Parsed snapshots by session id (sessions without one are absent), for list views.
+
+        Each snapshot's `version` (new on every write; Core is the only writer) says whether the parsed copy kept
+        from an earlier call is still current, so unchanged snapshots are neither read nor parsed again. The parsed
+        dicts are shared: callers must not mutate them.
+        """
+        out: dict[str, dict[str, Any]] = {}
         for i in range(0, len(session_ids), 500):
             chunk = session_ids[i:i + 500]
-            rows = self.db.execute(
-                f"select session_id, data from session_snapshot where session_id in ({','.join('?' * len(chunk))})",
-                chunk)
-            out.update((r["session_id"], r["data"]) for r in rows)
+            marks = ",".join("?" * len(chunk))
+            stale: list[str] = []
+            for r in self.db.execute(
+                    f"select session_id, version from session_snapshot where session_id in ({marks})", chunk):
+                hit = _SNAPSHOT_PARSED.get((self._cache_key, r["session_id"]))
+                if hit is not None and hit[0] == r["version"]:
+                    out[r["session_id"]] = hit[1]
+                else:
+                    stale.append(r["session_id"])
+            for j in range(0, len(stale), 500):
+                part = stale[j:j + 500]
+                for r in self.db.execute(
+                        f"select session_id, data, version from session_snapshot"
+                        f" where session_id in ({','.join('?' * len(part))})", part):
+                    try:
+                        parsed = json.loads(r["data"])
+                    except ValueError:
+                        continue  # absent: the per-session path raises the same error where it is handled
+                    if len(_SNAPSHOT_PARSED) >= _SNAPSHOT_PARSED_MAX:
+                        _SNAPSHOT_PARSED.clear()
+                    _SNAPSHOT_PARSED[(self._cache_key, r["session_id"])] = (r["version"], parsed)
+                    out[r["session_id"]] = parsed
         return out
-
-    @staticmethod
-    def parse_snapshot_shared(session_id: str, text: str) -> dict[str, Any]:
-        """The parsed snapshot, reused while its text is unchanged. Callers must not mutate it."""
-        hit = _SNAPSHOT_PARSED.get(session_id)
-        if hit is not None and hit[0] == text:
-            return hit[1]
-        parsed = json.loads(text)
-        if len(_SNAPSHOT_PARSED) >= _SNAPSHOT_PARSED_MAX:
-            _SNAPSHOT_PARSED.clear()
-        _SNAPSHOT_PARSED[session_id] = (text, parsed)
-        return parsed
 
     def session_links(self) -> tuple[dict[str, list[str]], dict[str, str]]:
         """Every session's child ids (by `created`, as `children`) and its newest continuation (as `continuation_of`)."""
@@ -1338,9 +1358,9 @@ class Store:
     def set_snapshot(self, session_id: str, snapshot: dict[str, Any]) -> None:
         with self.db:
             self.db.execute(
-                "insert into session_snapshot (session_id, data, created) values (?, ?, ?)"
-                " on conflict(session_id) do update set data = excluded.data",
-                (session_id, json.dumps(snapshot), time.time()),
+                "insert into session_snapshot (session_id, data, created, version) values (?, ?, ?, ?)"
+                " on conflict(session_id) do update set data = excluded.data, version = excluded.version",
+                (session_id, json.dumps(snapshot), time.time(), time.time_ns()),
             )
 
     def sessions(self, project_id: str | None = None, *, archived: str = "include",
@@ -3587,11 +3607,11 @@ READ_METHODS = frozenset({
     "turn_summary", "state_snapshot", "sessions", "session", "children", "session_usage", "prompt_history",
     "artifacts", "artifact", "audit", "compaction", "wait_lifecycle", "projects", "project", "turns_for_session",
     "requests_for_turn", "tools_for_turn", "log_head", "log_floor", "snapshot", "continuation_of", "running_turns",
-    "descendants", "tree_ids", "handles", "preference", "mutation", "snapshot_texts", "session_links",
+    "descendants", "tree_ids", "handles", "preference", "mutation", "snapshots_shared", "session_links",
 })
 
-# Parsed snapshots by session id, valid while the stored text is unchanged. Shared and read-only: for list views.
-_SNAPSHOT_PARSED: dict[str, tuple[str, dict[str, Any]]] = {}
+# Parsed snapshots by (database, session id), valid while the stored `version` is unchanged. Shared and read-only: for list views.
+_SNAPSHOT_PARSED: dict[tuple[str, str], tuple[int, dict[str, Any]]] = {}
 _SNAPSHOT_PARSED_MAX = 20000
 
 
