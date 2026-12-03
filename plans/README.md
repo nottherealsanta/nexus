@@ -33,7 +33,7 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 62 | [Nexus Chromium, the Nexus extension and per-session Chrome](62-nexus-browser.md) | **Planning only** (user, 2026-12-03); supersedes 9.21's frame-stream direction | 62.1 spike done (GO, own launch + CDP); next 62.2 download and launcher |
+| 62 | [Nexus Chromium, the Nexus extension and per-session Chrome](62-nexus-browser.md) | **Implemented 2026-12-03** (62.1–62.6, Core, extension, TUI/NSH); supersedes 9.21's frame-stream direction | Real-hardware checks: headed window screenshots, your real Chrome via remote debugging, window placement beside Nexus, Linux/Windows; then move to done/ |
 | 61 | [Customize a built-in agent from Settings](61-customize-agents.md) | **Implemented 2026-12-03**: copy a built-in into `~/.nexus/agents` only on Customize; one-time startup cleanup of old copies; Settings → Agents in TUI and NSH | User tries it after `nexus restart`; then move to done/ |
 | 60 | [Edit by line range, so models stop scripting edits](60-edit-line-ranges.md) | **60.1 wording implemented 2026-12-02**; 60.2 line-range `edit` is **planning only** | User answers the open questions in §5 and approves 60.2 |
 | 58 | [Projects on another machine over SSH](58-ssh-remote-projects.md) | **Planning only** (user, 2026-11-30): remote Core over SSH, proxied by the local Core; credentials stay local | User answers the open questions in §9 and approves the plan |
