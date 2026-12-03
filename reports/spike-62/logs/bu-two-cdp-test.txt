@@ -1,0 +1,9 @@
+A tab FAILED False http://127.0.0.1:8791/ping.html?from=A
+B tab FAILED False http://127.0.0.1:8791/ping.html?from=B
+A again FAILED False http://127.0.0.1:8791/ping.html?from=A
+B again FAILED False http://127.0.0.1:8791/ping.html?from=B
+B concurrent FAILED False B run http://127.0.0.1:8791/ping.html?from=B
+A concurrent result (False, 'A start http://127.0.0.1:8791/ping.html?from=A\nA later http://127.0.0.1:8791/ping.html?from=B\n')
+A reread FAILED False A reread http://127.0.0.1:8791/ping.html?from=A
+A ext FAILED False {"attr": "content-loaded", "loop": "pong from loopback"}
+B ext FAILED False {"attr": "content-loaded", "loop": "pong from loopback"}

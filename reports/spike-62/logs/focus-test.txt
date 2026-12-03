@@ -1,0 +1,285 @@
+{
+ "case": "direct-baseline",
+ "before": "ghostty",
+ "launched_front": "Google Chrome for Testing",
+ "after": "Google Chrome for Testing",
+ "targets": [
+  [
+   "service_worker",
+   "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js"
+  ],
+  [
+   "page",
+   "chrome://newtab/"
+  ]
+ ],
+ "window": {
+  "windowId": 1674065124,
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "normal"
+  }
+ },
+ "minimize": {},
+ "bounds_after": {
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "minimized"
+  }
+ },
+ "front_after_cdp": "Google Chrome for Testing"
+}
+{
+ "case": "direct-offscreen",
+ "before": "ghostty",
+ "launched_front": "Google Chrome for Testing",
+ "after": "Google Chrome for Testing",
+ "targets": [
+  [
+   "service_worker",
+   "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js"
+  ],
+  [
+   "page",
+   "chrome://newtab/"
+  ]
+ ],
+ "window": {
+  "windowId": 1820555170,
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "normal"
+  }
+ },
+ "minimize": {},
+ "bounds_after": {
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "minimized"
+  }
+ },
+ "front_after_cdp": "Google Chrome for Testing"
+}
+{
+ "case": "direct-nostartup",
+ "before": "ghostty",
+ "launched_front": "ghostty",
+ "after": "Google Chrome for Testing",
+ "targets": [
+  [
+   "service_worker",
+   "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js"
+  ]
+ ],
+ "created": "B94F8AC5CDAE38F5C906E45C222847B3",
+ "window": {
+  "windowId": 1011851748,
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "normal"
+  }
+ },
+ "minimize": {},
+ "bounds_after": {
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "minimized"
+  }
+ },
+ "front_after_cdp": "Google Chrome for Testing"
+}
+{
+ "case": "direct-silent",
+ "before": "ghostty",
+ "launched_front": "ghostty",
+ "after": "ghostty",
+ "targets": [
+  [
+   "service_worker",
+   "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js"
+  ]
+ ],
+ "front_after_cdp": "ghostty"
+}
+{
+ "case": "open-g",
+ "before": "ghostty",
+ "launched_front": "ghostty",
+ "after": "ghostty",
+ "targets": [
+  [
+   "service_worker",
+   "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js"
+  ],
+  [
+   "page",
+   "chrome://newtab/"
+  ]
+ ],
+ "window": {
+  "windowId": 2036703897,
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "normal"
+  }
+ },
+ "minimize": {},
+ "bounds_after": {
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "minimized"
+  }
+ },
+ "front_after_cdp": "ghostty"
+}
+{
+ "case": "open-g-offscreen",
+ "before": "ghostty",
+ "launched_front": "ghostty",
+ "after": "ghostty",
+ "targets": [
+  [
+   "service_worker",
+   "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js"
+  ],
+  [
+   "page",
+   "chrome://newtab/"
+  ]
+ ],
+ "window": {
+  "windowId": 1541765739,
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "normal"
+  }
+ },
+ "minimize": {},
+ "bounds_after": {
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "minimized"
+  }
+ },
+ "front_after_cdp": "ghostty"
+}
+{
+ "case": "open-g-nostartup",
+ "before": "ghostty",
+ "launched_front": "ghostty",
+ "after": "ghostty",
+ "targets": [
+  [
+   "service_worker",
+   "chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"
+  ],
+  [
+   "service_worker",
+   "chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js"
+  ]
+ ],
+ "created": "78D2828567AA6A1FF0EB5FF93532DAA6",
+ "window": {
+  "windowId": 557846478,
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "normal"
+  }
+ },
+ "minimize": {},
+ "bounds_after": {
+  "bounds": {
+   "left": 88,
+   "top": 55,
+   "width": 1697,
+   "height": 1576,
+   "windowState": "minimized"
+  }
+ },
+ "front_after_cdp": "ghostty"
+}

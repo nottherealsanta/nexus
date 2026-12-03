@@ -1,0 +1,9 @@
+FAILED False
+page http://127.0.0.1:8791/ping.html?click=1 focus False
+before focus emu click 0
+before focus emu after click 0
+enable {}
+focused now True
+after focus emu click 1
+typed hello-emu
+
