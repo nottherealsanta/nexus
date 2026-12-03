@@ -7,7 +7,7 @@ API deny, file absent, fresh-process resume, usage recorded); the TUI and NSH ap
 long arguments, and the denial card's full `Needs attention` error now wraps in both. Mobile and a daemon restart are
 not verified.
 Written 2026-11-04; moved from the repo root `ZMX_plan.md` to `plans/zmx-design.md` on 2026-11-11. The current
-status table and the remaining work are in [06-zmx.md](06-zmx.md); tick items here and add a line to
+status table and the remaining work are in [06-zmx.md](done/06-zmx.md); tick items here and add a line to
 [landed.md](landed.md) as they land. Keep "not verified" honest.
 
 The legacy stream-json parser follows nexus01 and the 1.5.0 fixtures. The ACP worker follows ACP v1, the 1.5.14 probe
@@ -684,6 +684,6 @@ recorded. No personal-home migration was run.
 | # | Decision | Default |
 | --- | --- | --- |
 | D3 | Claude Code by PTY only, or also evaluate `claude -p` stream-json? | PTY as in nexus01; measure in M0 and revisit only with evidence |
-| D5 | Confirm dropping the `opencode-antigravity-auth` route from PLAN.md section 10 | **Confirmed 2026-11-16:** dropped. Read of the README ([NoeFabris/opencode-antigravity-auth](https://github.com/NoeFabris/opencode-antigravity-auth), 708 commits, v2.1.2): it signs in with "Google OAuth (Antigravity)" (`opencode auth login google`), keeps the user's Google accounts and quota state, and calls Antigravity's models itself; the README says "Unofficial plugin. Google may restrict accounts using third-party clients." That is credential reuse by a third-party client, which section 1 rules out and which the Antigravity terms (section 6, `plans/06-zmx.md`) name as a breach. ZMX runs the unmodified `agy` under the user's own sign-in and reads no credentials. |
+| D5 | Confirm dropping the `opencode-antigravity-auth` route from PLAN.md section 10 | **Confirmed 2026-11-16:** dropped. Read of the README ([NoeFabris/opencode-antigravity-auth](https://github.com/NoeFabris/opencode-antigravity-auth), 708 commits, v2.1.2): it signs in with "Google OAuth (Antigravity)" (`opencode auth login google`), keeps the user's Google accounts and quota state, and calls Antigravity's models itself; the README says "Unofficial plugin. Google may restrict accounts using third-party clients." That is credential reuse by a third-party client, which section 1 rules out and which the Antigravity terms (section 6, `plans/done/06-zmx.md`) name as a breach. ZMX runs the unmodified `agy` under the user's own sign-in and reads no credentials. |
 | D7 | Default permission for `allow` sessions: `auto`, or something stricter? | Claude Code: `auto`, disclosed. New Antigravity ACP children: `auto` on `allow`, `default` on `ask`; no cards in `auto`, and no bypass. Resumed children follow the policy too, switching only between `default` and `auto` (2026-11-23) |
 | D9 | Antigravity transport and approval flow? | **ACP v1; Antigravity only; existing approval cards; per-call allow/deny; exact tool+argument session grants; old stream-json histories readable but not continuable (user, 2026-11-23).** Nexus E2E passed through the approval API (deny, file absent, fresh-process resume, usage recorded); visual clients and a daemon restart remain unverified |

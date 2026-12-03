@@ -51,3 +51,13 @@ This product includes Monaspace Argon, for rasterizing diagram labels.
   Copyright:  Copyright (c) 2023, GitHub https://github.com/githubnext/monaspace
               with Reserved Font Name "Monaspace"
   License:    SIL Open Font License, Version 1.1 (fonts/Monaspace-LICENSE.txt)
+
+This product includes Noto Emoji, the monochrome fallback for labels that
+contain emoji.
+
+  Source:     https://github.com/googlefonts/noto-emoji
+              distributed by Google Fonts at
+              https://github.com/google/fonts/tree/main/ofl/notoemoji
+  File:       fonts/NotoEmoji-Variable.ttf
+  Copyright:  Copyright 2013 Google LLC
+  License:    SIL Open Font License, Version 1.1 (fonts/NotoEmoji-OFL.txt)

@@ -127,6 +127,16 @@ sounds is the per-client switch; it is on by default. The TUI plays them through
 `rodio` in `nexus-tui/src/dictation.rs`; NSH uses Web Audio oscillators in
 `nexus-nsh/src/cues.ts`.
 
+## Dictation keyboard behavior
+
+In both clients, a keypress in the composer stops active dictation and leaves the
+transcript in the editable draft. This includes navigation keys that don't change
+the text. Typed text still applies; Enter and Esc stop without sending. A keypress
+keeps the latest live preview, or uses the final transcript if no preview has
+arrived yet. Pasting text also takes over from dictation. Use the **Send** button
+to finish transcription and submit it in one step, or **Stop** to keep the final
+transcript as a draft. The Ctrl+Space hold shortcut continues to work on release.
+
 ## Transcript provenance
 
 When Nexus inserts a nonempty final dictation result, both clients prepend
@@ -237,8 +247,7 @@ prepares the model before capture, playing a repeating tone while a cold model l
 `nexus-tui/src/audio_capture.rs` primitives to downmix and resample to 16 kHz mono PCM16. It
 plays start and stop cues, shows a blinking red square only during capture, and sends
 paced `?partial=1` previews (at least 0.4 s of new audio apart) that appear inside the
-composer at the cursor where recording began. Enter stops and sends; Esc stops and keeps the
-words (Esc while transcribing discards them); typing stops the capture and the key applies.
+composer at the cursor where recording began. See [Dictation keyboard behavior](#dictation-keyboard-behavior).
 Cues use the default output device, trying its supported formats if its default format fails;
 if the device cannot be opened, a warning appears and dictation still works. Set
 `NEXUS_VOICE_SOUNDS=off` to silence TUI cues. To exercise the actual output device, run
@@ -265,10 +274,12 @@ errors show as toasts. Real playback against Core is not yet checked in a browse
 A mic button in the composer and `voice.dictate` (`nexus-nsh/src/dictation.ts`,
 `dictation-logic.ts`, `voice-state.ts`) capture with `getUserMedia` (AudioWorklet, with a
 ScriptProcessor fallback), encode a 16 kHz mono PCM16 WAV in the page and post it through
-the same-origin API path. Live previews are paced like the TUI's. Enter or Stop inserts the
-final transcript as editable draft text without sending; Esc cancels. A missing model asks
-for consent before the download and shows progress in the composer. Before capture, the
-client prepares the model, playing a gentle repeating tone while a cold model loads; rising
+the same-origin API path. Live previews are paced like the TUI's and include audio from
+the start of the recording. The composer wraps long lines and preserves paragraph breaks.
+The Stop button matches Send's size; the controls and keyboard follow the shared
+[dictation behavior](#dictation-keyboard-behavior). A missing model asks for consent
+before the download and shows progress in the composer. Before capture, the client
+prepares the model, playing a gentle repeating tone while a cold model loads; rising
 and falling tones mark capture starting and stopping. A denied microphone is
 a toast. Not yet checked in a browser.
 

@@ -25,6 +25,9 @@ tabs update when a session's title changes, including changes from another clien
 When a parent has finished its own turn but a subagent is still running, its sidebar and tab keep the running
 spinner and its composer keeps the working row and animated activity bar. Waiting for user input takes precedence;
 reduced motion keeps the indicators still.
+The Sessions sidebar sorts each of its active and archived sections by the time of the latest user message, newest
+first. Before the first user message it uses the session's creation time. Agent replies, structured notices, and
+metadata updates do not move rows.
 
 | Kind | Shows |
 | --- | --- |
@@ -49,8 +52,8 @@ The inspector stays its own web page.
   zones (left, right, top, bottom split; centre moves into the group). Dividers resize. Esc cancels. The TUI uses the
   mouse in Ghostty as well as the keyboard actions.
 - **Close** closes the active tab. The last tab of a group removes the group and its space goes to the sibling.
-  In the TUI, middle-click closes the pointed tab, using the same confirmations; NSH does not handle middle-click
-  (client-specific difference approved 2026-11-17).
+  In both clients, middle-click closes the pointed tab (the × or the tab itself), using the same confirmations; on
+  the New session tab it closes the tab and keeps its draft, as its × does.
 - **Limits:** a split that would leave a pane below the minimum (TUI about 20 × 5 cells) is refused with a toast saying why.
 
 ## Terminals and unsaved files
@@ -70,9 +73,10 @@ its own terminal list arrives (the previous project's list never prunes them; bo
 viewed session is not added to the layout being restored. A tab closed by the user stays closed after a restart.
 A new-session draft has no worktree of its own, so it stays in the layout it was opened from; it never loads the main
 checkout's layout, whose focused session would otherwise replace the draft at once (both clients).
-Opening **New session** keeps that tab available when switching back to an existing session, even before typing.
-Returning to a session tab restores its timeline and its own composer draft immediately; returning to **New session**
-restores the new-session draft (both clients).
+**New session** only opens as a tab when requested with **+** or another New session action. It stays available when
+switching tabs, even before typing. Close it with **×** or the usual close-tab command; reopening restores the draft.
+When a session is created from the draft, its session tab takes over. An empty workspace can still show the composer
+without adding a tab.
 The viewed session chose the worktree, so a restored layout brings that session's tab forward rather than opening
 its own saved focused tab: a session of another worktree would swap the layout back, and the two would alternate
 (both clients).

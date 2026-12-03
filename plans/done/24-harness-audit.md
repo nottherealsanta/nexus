@@ -24,6 +24,6 @@ ZMX work is preserved; no personal daemon restart or deployment is part of this 
   Tiny-cell snapshot overhead measured (~7 ms warm median); no broad speed claim.
 - [x] Final whole-Core rerun recorded: **1400 passed, 1 skipped, 4 failures** confined
   to concurrent ZMX worker expectations/launch events; those files are left untouched.
-  This is not an all-green whole-tree gate. [Exact report](../reports/harness-audit-2026-11-10.md).
+  This is not an all-green whole-tree gate. [Exact report](../../reports/harness-audit-2026-11-10.md).
 - [ ] Observe larger-heap checkpoint overhead and longer real workflows before changing
   the current eight-kernel resource cap or claiming general performance gains.

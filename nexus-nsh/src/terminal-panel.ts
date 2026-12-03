@@ -1,6 +1,6 @@
 import { platform, signal } from "nsh";
 import { ApiError, newKey } from "./core/transport";
-import { terminals, terminalStream, type TerminalResource } from "./core/terminal";
+import { openTerminalStream, terminals, type TerminalResource } from "./core/terminal";
 import { confirmDialog, currentProject, model, toast, viewed } from "./store";
 export const terminalAvailable = (platform.os === "web" || platform.os === "macos" || platform.os === "windows" || platform.os === "linux") && platform.desktop && platform.idiom !== "terminal";
 
@@ -39,6 +39,7 @@ const globals = {controlled: terminalControlled, notice: terminalNotice, error: 
 class Ctl {
   attachment: string | null = null;
   abort: AbortController | null = null;
+  streamReady = false;
   inputAbort: AbortController | null = null;
   generation = 0; seq = 0; inputSeq = 0;
   inputs: Promise<void> = Promise.resolve();
@@ -108,7 +109,7 @@ export function closeTerminalPanel() {
 export function disconnectTerminal(id = terminalSelected()) { const c = id ? ctls.get(id) : null; if (c) detach(c); }
 function detach(c: Ctl) {
   const aid = c.attachment;
-  c.generation++; c.controlBusy = false; c.resizeBusy = false; c.abort?.abort(); c.abort = null; c.attachment = null; c.inputAbort?.abort(); c.inputAbort = null;
+  c.generation++; c.controlBusy = false; c.resizeBusy = false; c.abort?.abort(); c.abort = null; c.attachment = null; c.streamReady = false; c.inputAbort?.abort(); c.inputAbort = null;
   c.put("controlled", false); c.send({type:"writable", value:false});
   if (aid) void terminals.detach(c.id, aid).catch(() => {});
 }
@@ -117,13 +118,13 @@ export function detachTerminal(id: string) { const c = ctls.get(id); if (c) deta
 /** A terminal that is gone: forget its controller. */
 export function forgetTerminal(id: string) { const c = ctls.get(id); if (!c) return; detach(c); ctls.delete(id); if (terminalSelected() === id) focusTerminal(null); }
 /** Is a terminal attached (its pane is live)? */
-export const terminalAttached = (id: string) => !!ctls.get(id)?.attachment;
+export const terminalAttached = (id: string) => !!ctls.get(id)?.streamReady;
 
 /** Attach a terminal for its pane unless it already is, take control when it runs, and make it the selected one. */
 export async function showTerminal(id: string, select = true) {
   const c = ctl(id);
   if (select) focusTerminal(id);
-  if (c.attachment) return;
+  if (c.abort) return;
   await attach(c);
 }
 /** Select a terminal and attach it afresh (replay from Core). */
@@ -142,23 +143,33 @@ async function attach(c: Ctl) {
   const item = itemOf(id);
   c.send({type:"reset", rows:item?.rows, cols:item?.cols});
   const gen = c.generation;
+  const abort = c.abort = new AbortController();
   try {
     const a = await terminals.attach(id, client);
     if (gen !== c.generation) { void terminals.detach(id, a.attachment_id).catch(() => {}); return; }
-    c.attachment = a.attachment_id; c.abort = new AbortController(); c.inputAbort = new AbortController();
-    void stream(c, a.attachment_id, gen, c.abort.signal);
+    c.attachment = a.attachment_id; c.inputAbort = new AbortController();
+    const opening = connectStream(c, a.attachment_id, null, abort.signal);
+    void stream(c, opening, gen, abort.signal);
+    try { await opening; } catch { return; } // The stream loop handles errors and resynchronization.
+    if (gen !== c.generation || c.attachment !== a.attachment_id) return;
     if (itemOf(id)?.status === "running" || item?.status === "running") await controlTerminal("acquire", id);
     if (gen === c.generation && terminalSelected() === id) c.send({type:"focus"});
-  } catch (e) { if (gen === c.generation) c.fail(e); }
+  } catch (e) { if (gen === c.generation) { c.abort = null; c.fail(e); } }
 }
-async function stream(c: Ctl, first: string, gen: number, signal: AbortSignal) {
+async function connectStream(c: Ctl, aid: string, after: number | null, signal: AbortSignal) {
+  const frames = await openTerminalStream(c.id, aid, after, signal);
+  // Core only grants control once GET /stream has accepted this attachment.
+  if (!signal.aborted && c.attachment === aid) c.streamReady = true;
+  return frames;
+}
+async function stream(c: Ctl, opening: ReturnType<typeof connectStream>, gen: number, signal: AbortSignal) {
   const id = c.id;
-  let aid = first;
-  let after: number | null = null;
   let uncertainWrite = false;
   while (gen === c.generation && !signal.aborted) {
     try {
-      for await (const frame of terminalStream(id, aid, after, signal)) {
+      const frames = await opening;
+      if (signal.aborted || gen !== c.generation) return;
+      for await (const frame of frames) {
         if (gen !== c.generation) return;
         if (frame.type === "gap") {
           if (!validDimensions(frame.rows, frame.cols)) throw new Error("Invalid terminal dimensions.");
@@ -187,7 +198,9 @@ async function stream(c: Ctl, first: string, gen: number, signal: AbortSignal) {
       }
     } catch (e) { if (signal.aborted || gen !== c.generation) return; c.fail(e); }
     if (signal.aborted || gen !== c.generation) return;
-    c.put("controlled", false); c.attachment = null; c.controlBusy = false; c.resizeBusy = false; c.inputAbort?.abort(); c.inputAbort = null; c.send({type:"writable",value:false});
+    const aid = c.attachment;
+    c.put("controlled", false); c.attachment = null; c.streamReady = false; c.controlBusy = false; c.resizeBusy = false; c.inputAbort?.abort(); c.inputAbort = null; c.send({type:"writable",value:false});
+    if (aid) void terminals.detach(id, aid).catch(() => {});
     if (uncertainWrite) { c.seq = 0; c.send({type:"reset"}); uncertainWrite = false; }
     c.put("notice", "Terminal disconnected; resynchronizing. Take control again to type.");
     await new Promise<void>(resolve => setTimeout(resolve, 500));
@@ -195,8 +208,9 @@ async function stream(c: Ctl, first: string, gen: number, signal: AbortSignal) {
     try {
       const next = await terminals.attach(id, client);
       if (signal.aborted || gen !== c.generation) { void terminals.detach(id, next.attachment_id).catch(() => {}); return; }
-      aid = next.attachment_id; c.attachment = aid; c.inputAbort = new AbortController(); c.inputSeq = 0; after = c.seq || null;
-    } catch (e) { c.fail(e); return; }
+      c.attachment = next.attachment_id; c.inputAbort = new AbortController(); c.inputSeq = 0;
+      opening = connectStream(c, next.attachment_id, c.seq || null, signal);
+    } catch (e) { if (gen === c.generation) { c.abort = null; c.fail(e); } return; }
   }
 }
 /** Create a terminal in the viewed session's directory (or the project's). The layout opens its tab; the pane attaches. */
@@ -232,7 +246,7 @@ export async function terminateTerminal(id = terminalSelected()) {
 }
 export async function controlTerminal(action: "acquire" | "release", id = terminalSelected()) {
   if (!id) return;
-  const c = ctl(id), aid = c.attachment; if (!aid || c.controlBusy) return;
+  const c = ctl(id), aid = c.attachment; if (!aid || !c.streamReady || c.controlBusy) return;
   if (c.queuedInput) { c.put("error", "Wait for terminal input to be acknowledged"); return; }
   c.controlBusy = true;
   try {

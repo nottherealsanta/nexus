@@ -8,6 +8,43 @@ const reply = (body: unknown) => new Response(JSON.stringify(body), {status:200}
 const tick = () => new Promise(r => setTimeout(r, 25));
 
 describe("terminal controller", () => {
+  test("waits for stream acceptance before acquiring control, even with no output", async () => {
+    setApiBase("http://nexus.test"); currentProject.set("p"); terminalItems.set([resource]);
+    const original = globalThis.fetch;
+    let acceptStream!: () => void;
+    let streamAccepted = false;
+    let controlCalls = 0;
+    globalThis.fetch = async (url, init) => {
+      const path = String(url);
+      if (path.endsWith("/attach")) return reply({attachment_id:"delayed"});
+      if (path.includes("/stream?")) return new Promise<Response>(resolve => {
+        acceptStream = () => {
+          streamAccepted = true;
+          resolve(new Response(new ReadableStream({start(controller) {
+            init?.signal?.addEventListener("abort", () => controller.close(), {once:true});
+          }})));
+        };
+      });
+      if (path.endsWith("/control")) {
+        controlCalls++;
+        return streamAccepted ? reply({...resource,controller:"test"})
+          : new Response(JSON.stringify({error:"attachment stream is not connected"}), {status:409});
+      }
+      return reply({});
+    };
+    try {
+      const selecting = selectTerminal("t"); await tick();
+      expect(controlCalls).toBe(0);
+      await controlTerminal("acquire");
+      expect(controlCalls).toBe(0);
+      expect(terminalControlled()).toBe(false);
+      acceptStream(); await selecting;
+      expect(controlCalls).toBe(1);
+      expect(terminalControlled()).toBe(true);
+      expect(terminalError()).toBe("");
+    } finally { closeTerminalPanel(); globalThis.fetch = original; }
+  });
+
   test("new terminal acquires control even when a list refresh omits its metadata", async () => {
     setApiBase("http://nexus.test"); currentProject.set("p"); terminalItems.set([]);
     const original = globalThis.fetch;

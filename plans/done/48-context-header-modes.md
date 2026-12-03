@@ -12,7 +12,7 @@ Decisions (user, 2026-11-17):
 - **The worktree is a nudge, not something Core forces.** With the switch on, the model's context gets a visible
   instruction to create a new worktree and move into it before working. The model does this with its own control
   tools (`worktree`, `change_session_directory`) and chooses the branch name. Core never creates the worktree. This
-  is the Manager's mechanism ([manager-design.md](../docs/manager-design.md) D3), and both now share it.
+  is the Manager's mechanism ([manager-design.md](../../docs/manager-design.md) D3), and both now share it.
   (This replaces the first draft of this plan, in which Core created the worktree before the session.)
 - **Outside Git, the worktree row is hidden.** It is not shown as disabled.
 - **Switching stays possible, but only through slash commands.** A fixed header and its detail dialogs are read-only.
@@ -26,7 +26,7 @@ Follow-up (2026-12-02): Worktree sits above total with its semibold label aligne
 
 Weight refinement (2026-12-02): the user asked for a less-bold context header. All section labels, Worktree and total now use medium weight in NSH and regular (non-bold) terminal text in TUI, in both draft and fixed headers. Colors, alignment and interactions are unchanged. Five focused TUI checks and six NSH context-mode tests pass; lighter-weight screenshots inspected in NSH (browser capture) and TUI (`/tmp/context-header-lighter.png`).
 
-Desktop/web, TUI and NSH in the same change ([parity skill](../.agents/skills/nexus-ui-parity/SKILL.md)). Mobile has no
+Desktop/web, TUI and NSH in the same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)). Mobile has no
 context header, so only the slash commands reach it (mobile already gets every command, approved 2026-11-09).
 
 ## Today
@@ -38,9 +38,9 @@ context header, so only the slash commands reach it (mobile already gets every c
 - **Header after the first message.** The same box, built from timeline lines. TUI hit targets are at render.rs
   ~4640–4660 (`line.context_items` → `ContextToggle`). NSH: `RowView` → `StartingContext` with
   `toggleSessionInventory` (`nexus-nsh/src/ui/timeline.tsx` ~979). Both still switch skills and MCP, through a PATCH
-  of `disabled_tools` ([tools.md](../docs/tools.md#skills-and-the-skill-tool)).
+  of `disabled_tools` ([tools.md](../../docs/tools.md#skills-and-the-skill-tool)).
 - **Workspace tools.** A new session has only `expose_workspace_tools`. `worktree` and `change_session_directory`
-  appear once the model calls it ([tools.md](../docs/tools.md#workspace-control-tools-on-demand)).
+  appear once the model calls it ([tools.md](../../docs/tools.md#workspace-control-tools-on-demand)).
 - **Manager.** `start_session(worktree=true)` writes the worktree instruction into the first user message text.
 - **No `/skills` or `/mcp` command** in either client.
 
@@ -85,7 +85,7 @@ context header, so only the slash commands reach it (mobile already gets every c
 ### Clients: fixed mode
 
 - [x] Fixed starts at the first send, during `You · Sending…`
-  ([first-prompt](../reports/first-prompt/README.md)), and stays fixed after `session.created`. On a create failure,
+  ([first-prompt](../../reports/first-prompt/README.md)), and stays fixed after `session.created`. On a create failure,
   the header goes back to draft along with the restored draft.
 - [x] No panel background: TUI clears with the timeline background instead of `PANEL`. NSH drops `bg-card` for a
   `fixed` variant. Padding and widths stay the same, so nothing jumps.
@@ -144,5 +144,5 @@ Tests: `tests/test_workspace.py` (plan 48 block), `tests/test_manager_authority.
 3. **No extra re-read of instructions.** The frozen system prompt and AGENTS.md come from the main checkout, where
    the session starts. When the model moves, the `change_session_directory` announcement already gives it the old
    and new paths, the branch and repository, and the worktree's own `# Instructions file` section, read from the new
-   directory. It also says that later calls resolve from there ([tools.md](../docs/tools.md#change_session_directory-directory)).
+   directory. It also says that later calls resolve from there ([tools.md](../../docs/tools.md#change_session_directory-directory)).
    The docs say this; no new mechanism is needed.

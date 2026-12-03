@@ -4,7 +4,7 @@
 TUI GPT-Live call with delegated tools worked on 2026-11-04. The verification items below did not run. They are no
 longer the Manager's exit gate. They stay as an unscheduled checklist so nothing is lost. Pick one up only when the
 user asks, or when a bug points at it. New Manager work lives in its own sections:
-[27 Manager inspector](../27-manager-inspector.md) and [28 Manager indicator and voice](../28-manager-indicator.md).
+[27 Manager inspector](../27-manager-inspector.md) and [28 Manager indicator and voice](28-manager-indicator.md).
 
 ## Unscheduled verification (was the exit gate)
 
@@ -28,4 +28,7 @@ user asks, or when a bug points at it. New Manager work lives in its own section
   `Mermaid diagrams` session in both clients, dark and light; rerun `scenarios.test.tsx` and `mermaid.test.ts` after the lazy
   `nativeModule("nexus/native")` change and the TUI's `cargo test` after the direct-raster change; keep the Ondine pin
   (`b19aa90`) deliberate (an update reruns tests and screenshots; cold CI builds need network for the git dependency).
+  12-03: added emoji labels to the shared fixture and compared its light-mode NSH web screenshot with the TUI
+  dump frame. The shared raster tests cover emoji fallback; the TUI tests cover clipping with the Kitty protocol
+  selected. The reported live terminal and other protocols have not been verified.
 - [ ] Docs and ledger kept current; tick M0–M6 in `docs/manager-design.md`.

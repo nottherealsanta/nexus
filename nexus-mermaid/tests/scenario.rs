@@ -34,15 +34,15 @@ fn scenario_fences_compile_and_mindmap_falls_back() {
         .as_str()
         .unwrap();
     let fences = fences(text);
-    assert_eq!(fences.len(), 3, "{fences:?}");
+    assert_eq!(fences.len(), 4, "{fences:?}");
     assert!(fences.iter().all(|(language, _)| language == "mermaid"));
 
-    for (_, source) in &fences[..2] {
+    for (_, source) in &fences[..3] {
         let diagram = svg::render(source, &Options::default()).unwrap();
         assert!(!diagram.svg.is_empty());
         assert!(!diagram.svg.contains("href="));
         assert!(!diagram.svg.contains("<image"));
     }
-    let mindmap = svg::render(&fences[2].1, &Options::default()).unwrap_err();
+    let mindmap = svg::render(&fences[3].1, &Options::default()).unwrap_err();
     assert!(matches!(mindmap, Error::Unsupported { .. }), "{mindmap:?}");
 }

@@ -27,7 +27,7 @@ export const TEXT_INDENT = "pl-4";
 export const TURN_INSET = "px-4";
 export const USER_BAND_INSET = "px-4";
 /** The activity row's chevron slot starts on the shared turn text edge. */
-export const ACTIVITY_CHEVRON = "w-4 shrink-0 -ml-1 mr-1 items-center";
+export const ACTIVITY_CHEVRON = "w-4 shrink-0 -ml-0.5 mr-1 items-center";
 
 /** Every activity-row icon (tool verbs, thought, chevrons) is drawn at one size, so the rail reads evenly. */
 export const ACTIVITY_ICON_SIZE = 12;

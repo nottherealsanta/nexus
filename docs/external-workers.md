@@ -21,9 +21,9 @@ review those requests on the **existing Nexus approval cards** (see [Approvals](
 not answer sign-in or trust. An authentication failure ends the turn as `needs_attention` with the instruction the user
 must run; other unsupported ACP client requests are refused. Design, milestones and open questions:
 [plans/zmx-design.md](../plans/zmx-design.md), status in
-[plans/06-zmx.md](../plans/06-zmx.md).
+[plans/done/06-zmx.md](../plans/done/06-zmx.md).
 
-**Vendor terms are not verified** (text read 11-12, see [plans/06-zmx.md](../plans/06-zmx.md)). This plan has not established that driving a subscription CLI this way is permitted
+**Vendor terms are not verified** (text read 11-12, see [plans/done/06-zmx.md](../plans/done/06-zmx.md)). This plan has not established that driving a subscription CLI this way is permitted
 by Anthropic's or Google's terms. The Settings note says so; the switch stays off until the user turns it on.
 
 ## Switching it on
@@ -61,7 +61,7 @@ passed in the TUI and NSH. The **approval/prompt card** matched for a short `rea
 command after both clients were changed to wrap a parameter value to three rows (`reports/acp-approval-parity-2026-11-23/`).
 The **denial card** now puts the full `Needs attention` error in wrapped text under the title in both clients, and the
 shared scenario asserts the full text (`reports/zmx-attention-parity-2026-11-23/`). Mobile was not checked; it and the
-daemon restart stay open in [plans/06-zmx.md](../plans/06-zmx.md).
+daemon restart stay open in [plans/done/06-zmx.md](../plans/done/06-zmx.md).
 
 ## Providers, models and routing
 
@@ -328,7 +328,7 @@ uv run pytest -q tests/test_zmx_acp.py tests/test_zmx_antigravity_acp.py \
 ```
 
 All use fake executables and scratch homes; no model call. On 2026-11-23 the six external-worker test files listed in
-`plans/06-zmx.md` passed **194 tests** offline. The separate live Nexus E2E is described above (approval API, deny, file
+`plans/done/06-zmx.md` passed **194 tests** offline. The separate live Nexus E2E is described above (approval API, deny, file
 absent, same session after a fresh-process resume, usage recorded). It is not a daemon-restart test. The TUI/NSH
 approval-card check is in `reports/acp-approval-parity-2026-11-23/`; the denial-card attention check is in
 `reports/zmx-attention-parity-2026-11-23/`. The shared `zmx-acp-denial` scenario asserts the full attention text in

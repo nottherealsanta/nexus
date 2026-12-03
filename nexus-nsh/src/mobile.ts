@@ -66,7 +66,7 @@ const DESKTOP_IDS = new Set([
   "project.status.inactive", "project.remove", "project.add",
   "timeline.detail_cycle", "turn.fold_toggle", "turn.fold_all_but_last", "turn.unfold_all", "composer.attach", "composer.mention", "tools.configure", "skills.configure", "skills.learn",
   "mcp.configure", "manager.open_session", "manager.context", "search.start",
-  // The Automations list and its run filter are not approved for the phone (plans/56-automations.md).
+  // The Automations list and its run filter are not approved for the phone (plans/done/56-automations.md).
   "automations.open", "sessions.automation_filter",
 ]);
 export const PHONE_UNAVAILABLE = "Not available on a phone: use Nexus on a desktop or the web.";

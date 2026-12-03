@@ -4,10 +4,10 @@ import type { MicrophoneModule } from "nexus/native";
 import { openRecorder } from "./audio-capture";
 import type { CaptureRecorder } from "./audio-capture";
 import { hasMicrophoneCapture, rmsLevel } from "./audio-capture-logic";
-import { MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, PREVIEW_WINDOW_SECONDS, pcmSamples, previewDue, recordingToWav, transitionDictation } from "./dictation-logic";
+import { MAX_RECORDING_SECONDS, MIN_RECORDING_SECONDS, pcmSamples, previewDue, recordingToWav, transitionDictation } from "./dictation-logic";
 import type { DictationEvent, DictationPhase } from "./dictation-logic";
 import { confirmDialog, toast } from "./store";
-import { dictationLevel, dictationPhase, dictationPreview, dictationTarget, voiceDownloadProgress } from "./voice-state";
+import { dictationLevel, dictationPhase, dictationPlain, dictationPreview, dictationTarget, voiceDownloadProgress } from "./voice-state";
 
 // A static `nexus/native` import makes every test that imports the commands
 // (even for a pure helper) load the native module outside the app bundle. Look
@@ -42,6 +42,7 @@ type Capture = {
   cancelled: boolean;
   previewWarningShown: boolean;
   stopPromise?: Promise<void>;
+  finishPromise?: Promise<boolean>;
   finalController?: AbortController;
   native?: NativeCapture;
 };
@@ -69,27 +70,6 @@ export function microphoneAvailable(): boolean {
 
 function environment(): { navigator?: NavigatorLike } {
   return globalThis as unknown as { navigator?: NavigatorLike };
-}
-
-function sampleCount(samples: readonly Float32Array[]): number {
-  return samples.reduce((sum, chunk) => sum + chunk.length, 0);
-}
-
-function tail(samples: readonly Float32Array[], length: number): Float32Array {
-  const count = Math.min(sampleCount(samples), length);
-  const out = new Float32Array(count);
-  let skip = sampleCount(samples) - count;
-  let offset = 0;
-  for (const chunk of samples) {
-    if (skip >= chunk.length) { skip -= chunk.length; continue; }
-    const start = skip;
-    skip = 0;
-    const take = Math.min(chunk.length - start, count - offset);
-    out.set(chunk.subarray(start, start + take), offset);
-    offset += take;
-    if (offset >= count) break;
-  }
-  return out;
 }
 
 function allSamples(samples: readonly Float32Array[], count: number): Float32Array {
@@ -135,8 +115,8 @@ function maybePreview(current: Capture) {
   if (!previewDue(current.sampleCount, current.previousPreviewCount, current.sampleRate, false)) return;
   const boundary = current.sampleCount;
   current.previousPreviewCount = boundary;
-  const maxWindow = Math.ceil(PREVIEW_WINDOW_SECONDS * current.sampleRate);
-  const samples = tail(current.chunks, maxWindow);
+  // Match the TUI: a preview covers the draft from the start, not a rolling tail.
+  const samples = allSamples(current.chunks, boundary);
   const wav = recordingToWav(samples, current.sampleRate);
   const task = transcribe(wav, true).then((text) => {
     if (current.active && capture === current && current.generation === generation) dictationPreview.set(text.trim());
@@ -352,9 +332,10 @@ async function waitForDownload(insert: (text: string) => void, expectedGeneratio
 }
 
 /** Check STT availability, request download consent if needed, then begin microphone capture. */
-export function startDictation(insert: (text: string) => void, target: string | null = null) {
+export function startDictation(insert: (text: string) => void, target: string | null = null, plain = false) {
   if (dictationPhase() !== "idle") return;
   dictationTarget.set(target);
+  dictationPlain.set(plain);
   const expectedGeneration = ++generation;
   move("start");
   dictationPreview.set("");
@@ -402,10 +383,16 @@ function formatModelSize(bytes: number): string {
   return `About ${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(bytes / 1_000_000)} MB`;
 }
 
-/** Stop capture, send a final transcription request, and append only editable composer text. */
-export async function stopDictation() {
+/** Stop capture and resolve true only after the final transcript was inserted. */
+export function stopDictation(): Promise<boolean> {
   const current = capture;
-  if (!current || dictationPhase() !== "recording") return;
+  if (!current) return Promise.resolve(false);
+  if (current.finishPromise) return current.finishPromise;
+  if (dictationPhase() !== "recording") return Promise.resolve(false);
+  return current.finishPromise = finishDictation(current);
+}
+
+async function finishDictation(current: Capture): Promise<boolean> {
   move("stop");
   current.active = false;
   let wav: Uint8Array | null = null;
@@ -430,7 +417,7 @@ export async function stopDictation() {
         dictationLevel.set(0);
         toast("error", error instanceof Error ? error.message : String(error));
       }
-      return;
+      return false;
     }
   } else {
     await stopRecorder(current);
@@ -439,14 +426,14 @@ export async function stopDictation() {
     if (duration >= MIN_RECORDING_SECONDS) wav = recordingToWav(allSamples(current.chunks, current.sampleCount), current.sampleRate);
   }
   if (previewInFlight) await previewInFlight.catch(() => {});
-  if (current.cancelled || current.generation !== generation || dictationPhase() !== "stopping") return;
+  if (current.cancelled || current.generation !== generation || dictationPhase() !== "stopping") return false;
   if (duration < MIN_RECORDING_SECONDS || !wav) {
     move("finish");
     capture = null;
     dictationPreview.set("");
     dictationLevel.set(0);
     toast("info", "Record at least 0.2 seconds of audio to dictate.");
-    return;
+    return false;
   }
   const controller = new AbortController();
   current.finalController = controller;
@@ -461,8 +448,9 @@ export async function stopDictation() {
         await sleep(500 * (attempt + 1));
       }
     }
-    if (!current.cancelled && current.generation === generation && transcript.trim()) current.insert(transcript);
-    else if (!current.cancelled && current.generation === generation) toast("info", "No speech was recognized.");
+    if (current.cancelled || current.generation !== generation) return false;
+    if (transcript.trim()) { current.insert(transcript); return true; }
+    toast("info", "No speech was recognized.");
   } catch (error) {
     if (!current.cancelled && current.generation === generation) toast("error", error instanceof ApiError ? error.message : String(error));
   } finally {
@@ -473,6 +461,7 @@ export async function stopDictation() {
       dictationLevel.set(0);
     }
   }
+  return false;
 }
 
 /** Esc cancels the recording and its pending preview/final result; it never sends text. */

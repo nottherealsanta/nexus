@@ -94,7 +94,7 @@ describe("timeline reading column", () => {
     expect(TEXT_INSET).toBe("px-4");
     expect(TURN_INSET).toBe("px-4");
     expect(USER_BAND_INSET).toBe("px-4");
-    expect(ACTIVITY_CHEVRON).toBe("w-4 shrink-0 -ml-1 mr-1 items-center");
+    expect(ACTIVITY_CHEVRON).toBe("w-4 shrink-0 -ml-0.5 mr-1 items-center");
   });
 
   test("the new-session starting context renders in the timeline's shared column and card", async () => {
@@ -144,10 +144,14 @@ describe("timeline reading column", () => {
     expect(app.texts().some((t) => t.includes(long.title))).toBe(true);
   });
 
-  test("a narrow window keeps the group strip with its fixed-width New session tab", async () => {
+  test("a narrow window keeps the group strip and only opens New session on request", async () => {
     const app = await open("./App.tsx", { network: network([], null), width: 640, height: 384, platform: "web" });
     await app.waitFor("id:group-strip-g1");
+    expect(app.shows("id:new-session-tab")).toBe(false);
+    await app.press("id:new-session-tab-add");
     await app.waitFor("id:new-session-tab");
+    await app.press("id:new-session-tab-close");
+    expect(app.shows("id:new-session-tab")).toBe(false);
     expect(app.shows("id:narrow-workspace-title")).toBe(false);
     expect(app.shows("id:send")).toBe(true);
   });

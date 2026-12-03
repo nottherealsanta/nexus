@@ -2,7 +2,7 @@
 
 Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
-Fork subagents are implemented in Core, TUI and NSH; completed work is recorded under [Landed](landed.md).
+Fork subagents are implemented in Core, TUI and NSH; completed work is recorded under [Landed](../landed.md).
 
 - [x] **Visual verification (2026-11-16).** Paired TUI/NSH captures in `reports/10-fork/` (`tui-child-sidebar-{dark,light}.png`,
   `nsh-child-inherited-open-{dark,light}.png`, `nsh-parent-forks-expanded-{dark,light}.png`), from `visual_core.py`.

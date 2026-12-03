@@ -103,8 +103,9 @@ from `providers.make(provider_id, SIGN_INS[provider_id]())`.
 
 ## No default model
 
-There is no default model and no provider fallback. A new root session starts with the model the user last
-selected ([daemon.md](daemon.md#model-selection)); with none remembered it has none, and clients show "Select
+There is no product-wide default model and no provider fallback. Unless a model is given for the new session, a new root
+session uses the model last selected for its agent, then the agent's configured model, then the last model selected anywhere
+([daemon.md](daemon.md#model-selection)). If none applies, clients show "Select
 a model" in the composer's model slot (accent colour; a session stored without a model shows its newest request's model instead). The TUI opens its model picker by itself, once per launch, when the catalog arrives with models and
 the new-session view has none; dismissing it keeps the composer's "Select a model". Providers carry no suggested model either; pickers list the catalog.
 

@@ -96,7 +96,7 @@ type RowKind =
     }
   | {
       key: string; kind: "child"; childId?: string; agent: string; title: string; state: "running" | "done" | "idle";
-      background: boolean; meta: string; outcome: string;
+      background: boolean; stale: boolean; meta: string; liveSince?: number; outcome: string;
     }
   | { key: string; kind: "diag"; text: string; label: string; detail?: string; tone: Tone; count?: number }
   | { key: string; kind: "pending"; text: string }
@@ -684,6 +684,19 @@ function buildStableRows(): Row[] {
   const busy = viewed()?.status === "busy";
   const metas = turnMeta(sel.messages, sel.turns, sel.scratch, busy);
   const sid = sel.sessionId;
+  // Child session id -> the last `message_session` call that re-rendered its card (TUI parity).
+  const followups = new Map<string, string>();
+  for (const msg of sel.messages) {
+    if (msg.role !== "assistant") continue;
+    for (const p of msg.parts) {
+      if (p.type === "tool_call" && p.name === "message_session") {
+        try {
+          const a = JSON.parse(p.arguments ?? "{}");
+          if (typeof a.session === "string" && p.id) followups.set(a.session, p.id);
+        } catch {}
+      }
+    }
+  }
   const rows: { t: number; r: Row[] }[] = [];
 
   // Starting context, before the first turn.
@@ -761,20 +774,22 @@ function buildStableRows(): Row[] {
             const follow = p.name === "message_session";
             const child = follow ? model.sessions.get(a.session) : [...model.sessions.values()].find((c) => c.parent_id === sid && c.parent_call_id === id);
             const res = results.get(id);
+            const latest = child ? followups.get(child.id) : undefined;
+            const stale = child ? (follow ? latest !== id : latest !== undefined) : false;
             const waits = child ? [...model.approvals.values(), ...model.questions.values()].some((w) => w.session_id === child.id) : false;
-            const running = child ? model.running.has(child.id) || child.status === "busy" : false;
+            const running = !stale && (child ? model.running.has(child.id) || child.status === "busy" : false);
             const background = follow || a.wait === false || res?.output?.startsWith("Started sub agent ") === true;
             // A background start returns at once with a start notice, not the outcome: the row follows the child until it stops.
             const done = res && !(background && running && !res.is_error) ? res : undefined;
             const failure = done?.is_error ? (firstLine(done.output ?? "").split("failed:").at(-1) ?? "").trim() : "";
-            const end = running ? Date.now() / 1000 : child?.updated ?? 0;
-            const meta = child ? [child.worker?.label, childModel(child), child.created > 0 ? fmtDuration(end - child.created) : ""].filter(Boolean).join(" · ") : "";
+            const liveSince = running && child && child.created > 0 ? child.created : undefined;
+            const meta = child ? [child.worker?.label, childModel(child), !running && child.created > 0 ? fmtDuration(child.updated - child.created) : ""].filter(Boolean).join(" · ") : "";
             const key = `child:${id}`;
             const title = (follow ? "" : a.title || firstLine(a.prompt ?? "")) || child?.title || "";
             out.push({
               key, kind: "child", childId: child?.id, agent: child?.fork || a.agent === "fork" ? "fork" : child?.agent ?? a.agent ?? "child",
               title: title.length > 48 ? `${title.slice(0, 47)}…` : title,
-              state: running && !waits && !done ? "running" : done ? "done" : "idle", background: background && !follow, meta,
+              state: running && !waits && !done ? "running" : done ? "done" : "idle", background: background && !follow, stale, meta, liveSince,
               outcome: done?.is_error ? (failure ? `failed ${failure.length > 60 ? `${failure.slice(0, 59)}…` : failure}` : "failed") : waits && !done ? "waiting for input" : "",
             });
           } else {
@@ -1176,26 +1191,34 @@ function RowView(p: { r: () => Row; sid: string; peer?: () => void }) {
         </If>
         <If when={r().kind === "child"}>
           {() => {
-            const c = r() as Extract<Row, { kind: "child" }>;
+            // The row is live: the child and its result arrive after the card, so every field (and the press) reads
+            // the current row rather than the one this branch mounted with.
+            const c = () => r() as Extract<Row, { kind: "child" }>;
+            // Only the visible metadata subscribes to the clock, not the stable timeline rows.
+            const meta = computed(() => {
+              const { meta, liveSince } = c();
+              if (liveSince === undefined) return meta;
+              tick();
+              return [meta, fmtDuration(Date.now() / 1000 - liveSince)].filter(Boolean).join(" · ");
+            });
             if (phone) {
-              const cr = () => r() as Extract<Row, { kind: "child" }>;
-              return <PhoneChildRow agent={() => cr().agent} title={() => cr().title} state={() => cr().state} outcome={() => cr().outcome ?? ""}
-                meta={() => cr().meta ?? ""} background={() => !!cr().background} childId={() => cr().childId} onOpen={() => { const id = cr().childId; if (id) void selectSession(id); }} />;
+              return <PhoneChildRow agent={() => c().agent} title={() => c().title} state={() => c().state} outcome={() => c().outcome ?? ""}
+                meta={meta} background={() => !!c().background} childId={() => c().childId} onOpen={() => { const id = c().childId; if (id) void selectSession(id); }} />;
             }
             return (
-              <View class={TURN_INSET}><Button onPress={() => c.childId && void selectSession(c.childId)} disabled={!c.childId} testID="child-card" accessibilityLabel={`${c.agent} ${c.title}`}
+              <View class={`py-1.5 ${TURN_INSET}`}><Button onPress={() => { const id = c().childId; if (id) void selectSession(id); }} disabled={!c().childId} testID="child-card" accessibilityLabel={`${c().agent} ${c().title}`}
                 class={`items-start rounded-(--radius) -ml-1 pl-1 pr-4 py-0.5 hover:bg-accent ${FOCUS}`}>
                 <View class="flex-row items-center max-w-full">
                   <View class={ACTIVITY_CHEVRON}>
-                    <If when={c.state === "running"}><Status kind="running" /></If>
-                    <If when={c.state === "done"}><Text class={`${TS.base} ${agentColor(c.agent)}`}>⣿</Text></If>
+                    <If when={c().state === "running"}><Status kind="running" /></If>
+                    <If when={c().state === "done"}><Text class={`${TS.base} ${c().stale ? "text-muted-foreground" : agentColor(c().agent)}`}>⣿</Text></If>
                   </View>
-                  <Text class={`shrink-0 ${TOOL_TEXT} font-medium ${agentColor(c.agent)}`}>{capitalize(c.agent)}</Text>
-                  <Text style={{ numberOfLines: 1 }} class={`ml-2 shrink min-w-0 ${TOOL_TEXT} text-foreground-secondary`}>{c.title}</Text>
-                  <If when={c.background}><Text class="ml-2 shrink-0 rounded-(--radius) bg-sidebar px-1.5 text-[12px] leading-[18px] font-mono tabular-nums text-foreground-secondary">Background</Text></If>
+                  <Text class={`shrink-0 ${TOOL_TEXT} font-medium ${c().stale ? "text-muted-foreground" : agentColor(c().agent)}`}>{capitalize(c().agent)}</Text>
+                  <Text style={{ numberOfLines: 1 }} class={`ml-2 shrink min-w-0 ${TOOL_TEXT} ${c().stale ? "text-muted-foreground" : "text-foreground-secondary"}`}>{c().title}</Text>
+                  <If when={c().background}><Text class="ml-2 shrink-0 rounded-(--radius) bg-sidebar px-1.5 text-[12px] leading-[18px] font-mono tabular-nums text-foreground-secondary">Background</Text></If>
                 </View>
-                <If when={!!c.meta}><Text testID="child-meta" class={`${TOOL_TEXT} text-muted-foreground tabular-nums pl-4`}>{c.meta}</Text></If>
-                <If when={!!c.outcome}><Text testID="child-outcome" class={`${TOOL_TEXT} text-muted-foreground tabular-nums pl-4`}>{c.outcome}</Text></If>
+                <If when={!!meta()}><View class="pl-[18px]"><Text testID="child-meta" class={`${TOOL_TEXT} text-muted-foreground tabular-nums`}>{meta()}</Text></View></If>
+                <If when={!!c().outcome}><View class="pl-[18px]"><Text testID="child-outcome" class={`${TOOL_TEXT} text-muted-foreground tabular-nums`}>{c().outcome}</Text></View></If>
               </Button></View>
             );
           }}
@@ -1451,7 +1474,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
   return (
     <If when={r().folded} else={
       <View>
-      <View class={`group/band w-full relative ${phone ? "bg-phone-user rounded-(--radius-card) px-3.5 py-2.5" : `bg-band border border-border/60 rounded-(--radius-card) py-2.5 ${USER_BAND_INSET}`}`} testID="msg-user"
+      <View class={`group/band w-full relative ${phone ? "bg-phone-user rounded-(--radius-card) px-3.5 py-2.5" : `bg-band py-2.5 ${USER_BAND_INSET}`}`} testID="msg-user"
         onFocus={() => focusedBand.set(r().key)} onBlur={() => { if (focusedBand() === r().key) focusedBand.set(null); }}
         onLongPress={phone ? () => revealedBand.update((key) => key === r().key ? null : r().key) : undefined}
         accessible={phone ? revealedBand() !== r().key : undefined}
@@ -1568,7 +1591,7 @@ function StickyBar(p: { rows: () => Row[]; firstVisible: () => { sid: string; ke
           <View class="absolute left-0 right-0 top-0 items-start" style={{ pointerEvents: "box-none" }} testID="sticky-user">
             <TimelineColumn>
               <Button onPress={() => p.scrollTo(band.key)} accessibilityLabel={`Scroll to message ${band.n}: ${firstLine(band.text)}`} testID="sticky-user-button"
-                class={`relative w-full flex-row items-center gap-3 bg-band border-x border-b border-border/70 rounded-b-(--radius-card) ${hit("min-h-7")} hover:bg-accent ${USER_BAND_INSET} ${FOCUS}`}>
+                class={`relative w-full flex-row items-center gap-3 bg-band ${hit("min-h-7")} hover:bg-accent ${USER_BAND_INSET} ${FOCUS}`}>
                 <View class="absolute left-0 top-0 bottom-0 w-0.5 bg-border-strong" />
                 <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${TS.base} text-foreground-secondary`}>{firstLine(band.text)}</Text>
                 <Text class={`${META} shrink-0`}>{`↑ #${band.n}`}</Text>

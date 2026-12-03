@@ -18,6 +18,8 @@ export interface Session {
   parent_id: string | null; children?: string[]; model?: string | null; model_source?: string;
   effort?: string | null; tools?: string[]; disabled_tools?: string[]; skills?: SessionSkill[]; mcp?: SessionMcp[]; permission?: string;
   status?: string; revision: number; created: number; updated: number; archived?: boolean;
+  /** The newest saved user message, for the sidebar's recency; absent or null when there is none. */
+  last_user_message_at?: number | null;
   continued_from?: string | null; continued_to?: string | null;
   /** A handoff summary is being written: no new messages until the new session opens. */
   handing_off?: boolean;

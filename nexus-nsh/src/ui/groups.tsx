@@ -15,18 +15,15 @@ import { TerminalPane } from "./terminal";
 import { byId, keyLabel, run } from "../commands";
 import { attention as attentionGlyph, statusGlyphs } from "../gen/theme";
 import { uiText } from "../gen/manifest";
-import { config, currentProject, draft, isNarrow, m, model, rootOf, touch, viewed } from "../store";
+import { config, isNarrow, m, model, rootOf, touch, viewed } from "../store";
 import { textCellPoints, workspaceTabCells } from "./geometry";
 import { terminalItems } from "../terminal-panel";
 import { dividers, dropZone, tabKey, zoneRect, type Rect, type Tab, type Zone } from "../layout";
 import {
-  bodyOf, canJoinDown, canJoinRight, closeTabAt, dropOnBody, dropOnStrip, focusedGroupId, focusGroup, groupIds, groupOf, hiddenGroups, layout, layoutDrag, layoutNow,
+  bodyOf, canJoinDown, canJoinRight, closeNewTab, closeTabAt, dropOnBody, dropOnStrip, focusedGroupId, focusGroup, groupIds, groupOf, hiddenGroups, layout, layoutDrag, layoutNow,
   layoutSize, newTabShown, newTabOpen, newTerminalTab, activateTab, registerStrip, resizeDivider, sessionOwner, shownRects, splitFocused, joinFocused, tabDirty, tabTitle, collapsedNow, layoutEnabled,
-  groupMenuFor, pointerMods, pressMods, trackMods, type DragTarget,
+  groupMenuFor, middleClose, pointerMods, pressMods, trackMods, type DragTarget,
 } from "../layout-state";
-
-/** A new session with text typed in it keeps its tab while another session is viewed. */
-const newDraftHasText = () => ((draft()[`new:${currentProject() ?? ""}`] ?? "").trim().length > 0);
 
 /** A group's tab strip height, in points (the existing tab box, h-8). */
 export const STRIP_H = 32;
@@ -114,6 +111,7 @@ function GroupTab(p: { group: string; tab: Tab; width: number }) {
       class={`group/tab flex-row min-w-0 overflow-hidden ${tabBox()} ${active() ? "bg-background" : "hover:bg-accent"} ${focusedGroupActive() && multiple() ? "border-b-2 border-primary" : ""}`}
     >
       <View role="button" focusable {...pan.panHandlers} panActivation={{ activeOffsetX: 6, activeOffsetY: 6 }} {...pressMods}
+        onMouseUp={(e: any) => middleClose(e, () => closeTabAt(p.group, k))}
         onPress={press} accessibilityState={{ selected: active() }} accessibilityLabel={`${viewedSession() && active() ? "Rename" : "Open"} ${title()}${status().label ? `, ${status().label}` : ""}`}
         testID={tab.kind === "session" ? `session-tab-${tab.id}` : `tab-${k}`}
         class={`flex-row min-w-0 flex-1 items-center gap-1.5 px-2.5 ${tabHeight()} ${FOCUS}`}
@@ -131,7 +129,7 @@ function GroupTab(p: { group: string; tab: Tab; width: number }) {
             class={`${TS.base} ${active() ? "font-medium text-foreground" : "text-muted-foreground"}`}>{title()}</Text>
         </View>
       </View>
-      <Button onPress={() => closeTabAt(p.group, k)} accessibilityLabel={`Close ${title()} tab`} testID={`tab-close-${id}`}
+      <Button onPress={() => closeTabAt(p.group, k)} onMouseUp={(e: any) => middleClose(e, () => closeTabAt(p.group, k))} accessibilityLabel={`Close ${title()} tab`} testID={`tab-close-${id}`}
         class={`w-6 shrink-0 items-center justify-center ${tabHeight()} text-muted-foreground hover:text-foreground ${FOCUS}`}>
         <Icon name="x" size={14} class="tint-muted-foreground" />
       </Button>
@@ -217,10 +215,15 @@ function GroupStrip(p: { id: string; width: () => number }) {
                 <GroupTab group={p.id} tab={t()} width={tabW()} />
               </View>}
             </Each>
-            <If when={(newTabShown() || newTabOpen() || newDraftHasText()) && p.id === focusedGroupId()}>
-              <Button selected={newTabShown()} onPress={() => run("session.new")} accessibilityLabel="New session" testID="new-session-tab" style={{ width: tabW() }} class={`${tabBox()} ${newTabShown() ? "bg-background" : "hover:bg-accent"} px-2.5 ${FOCUS}`}>
-                <Text style={{ numberOfLines: 1 }} class={`min-w-0 flex-1 ${TS.base} font-medium ${newTabShown() ? "text-foreground" : "text-muted-foreground"}`}>New session</Text>
-              </Button>
+            <If when={newTabOpen() && p.id === focusedGroupId()}>
+              <View style={{ width: tabW() }} class={`${tabBox()} ${newTabShown() ? "bg-background" : "hover:bg-accent"}`}>
+                <Button selected={newTabShown()} onPress={() => run("session.new")} onMouseUp={(e: any) => middleClose(e, closeNewTab)} accessibilityLabel="New session" testID="new-session-tab" class={`flex-1 min-w-0 ${tabHeight()} justify-center px-2.5 ${FOCUS}`}>
+                  <Text style={{ numberOfLines: 1 }} class={`min-w-0 ${TS.base} font-medium ${newTabShown() ? "text-foreground" : "text-muted-foreground"}`}>New session</Text>
+                </Button>
+                <Button onPress={closeNewTab} onMouseUp={(e: any) => middleClose(e, closeNewTab)} accessibilityLabel="Close New session tab" testID="new-session-tab-close" class={`w-6 shrink-0 items-center justify-center ${tabHeight()} text-muted-foreground hover:text-foreground ${FOCUS}`}>
+                  <Icon name="x" size={14} class="tint-muted-foreground" />
+                </Button>
+              </View>
             </If>
             <If when={p.id === focusedGroupId()}>
               <Button onPress={() => run("session.new")} accessibilityLabel="New session" testID="new-session-tab-add" class={`shrink-0 items-center justify-center rounded-(--radius) ${isNarrow() ? "size-10" : "size-8"} text-muted-foreground hover:bg-accent ${FOCUS}`}>

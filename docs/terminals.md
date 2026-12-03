@@ -28,7 +28,7 @@ Rename, Take/Release control and Copy output. Controls show descriptive
 hover tooltips in both clients; text actions use square brackets, including
 `[Take control]` / `[Release control]` when terminal-safe lock glyphs are unavailable.
 Taking or releasing control is always explicit.
-Opening or creating a terminal tab takes control if available and focuses its screen;
+Opening or creating a terminal tab waits for Core to accept its stream, then takes control if available and focuses its screen;
 otherwise a read-only banner offers **Take control**. There is no hiding or detaching by closing: closing a terminal
 tab terminates it. Closing a terminal that is running a command first asks
 `Close running terminal?` with **Close terminal** and **Cancel**. An idle shell (nothing

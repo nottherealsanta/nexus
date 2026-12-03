@@ -204,9 +204,9 @@ before adding them.
 - **Per file:** `notify:` overrides it (`agent` default, `failures`, `off`).
 - **Where:** in-app notice and toast, terminal/system notification, and the notification sound.
 - **Runs never have the tool to start an automation.** An automation always requires a person's approval.
-- **The phone waits** for its overhaul ([57](57-phone-overhaul.md)), dated later.
+- **The phone waits** for its overhaul ([57](../57-phone-overhaul.md)), dated later.
 
 ## Open
 
 - The general notifications overhaul (the user's, not scheduled).
-- Phone parts: [57](57-phone-overhaul.md).
+- Phone parts: [57](../57-phone-overhaul.md).

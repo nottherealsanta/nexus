@@ -992,6 +992,11 @@ The TUI now calls `nexus_mermaid::raster::render_png` directly for non-text diag
 the SVG first and rejected any output without a `<text` node, which would have fallen back to source for a
 label-less diagram while NSH drew it. Both clients now take the same path.
 
+The shared raster includes a bundled monochrome emoji fallback, so labels with supported emoji
+do not depend on system fonts and copying a diagram still returns the exact Mermaid source.
+The TUI draws partially visible images with half-block cells sampled from the same PNG. Clipping a
+native image-protocol stream as if it were text can discard the image upload or paint beyond the viewport.
+
 **Toolchain and safety facts.** Stable here is Rust 1.99.1. `cargo +1.95.0 test --features svg` fails with
 upstream's explicit `compiler@0.0.0 requires rustc 1.97.0`. The TUI now enables `raster`, declares
 `rust-version = "1.97"` and links resvg; `nexus-mermaid` keeps its 1.85 default for a text-only caller, but

@@ -33,6 +33,10 @@ pub const MAX_SCALE: f32 = 3.0;
 
 const FONT_REGULAR: &[u8] = include_bytes!("../fonts/MonaspaceArgon-Regular.otf");
 const FONT_BOLD: &[u8] = include_bytes!("../fonts/MonaspaceArgon-Bold.otf");
+// Monaspace has no emoji, so labels with emoji would otherwise draw `.notdef`
+// boxes. Noto Emoji is the monochrome fallback: outlines in the label's own
+// colour, no platform font lookup and no colour-bitmap renderer.
+const FONT_EMOJI: &[u8] = include_bytes!("../fonts/NotoEmoji-Variable.ttf");
 
 /// The space a client has for a diagram, in CSS pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -261,6 +265,7 @@ fn fonts() -> Arc<fontdb::Database> {
             let mut database = fontdb::Database::new();
             database.load_font_data(FONT_REGULAR.to_vec());
             database.load_font_data(FONT_BOLD.to_vec());
+            database.load_font_data(FONT_EMOJI.to_vec());
             Arc::new(database)
         })
         .clone()
@@ -535,5 +540,89 @@ mod tests {
             matches!(error, RasterError::Compile(SvgError::UnsafeTheme { .. })),
             "{error:?}"
         );
+    }
+
+    #[test]
+    fn emoji_labels_keep_their_text_and_draw_fallback_outlines() {
+        const EMOJI: [&str; 5] = ["🌙", "🦉", "🐭", "🧀", "🌱"];
+        let source = "flowchart TD\n  A[🌙 Owl 🦉] --> B[Mouse 🐭 Cheese 🧀 Sprout 🌱]\n";
+        let diagram = svg::render(source, &Options::default()).unwrap();
+        // Ondine leaves the label text alone; the missing glyphs are a font
+        // problem in the raster, not a compiler substitution.
+        for emoji in EMOJI {
+            assert!(diagram.svg.contains(emoji), "Ondine dropped {emoji}");
+        }
+
+        let themed = svg::resolve_theme(&diagram.svg, &theme()).unwrap();
+        let tree = usvg::Tree::from_str(
+            &themed,
+            &usvg::Options {
+                fontdb: fonts(),
+                ..usvg::Options::default()
+            },
+        )
+        .unwrap();
+
+        fn count_paths(group: &usvg::Group) -> usize {
+            group
+                .children()
+                .iter()
+                .map(|node| match node {
+                    usvg::Node::Path(_) => 1,
+                    usvg::Node::Group(group) => count_paths(group),
+                    _ => 0,
+                })
+                .sum()
+        }
+
+        fn collect(
+            tree: &usvg::Tree,
+            group: &usvg::Group,
+            seen: &mut std::collections::BTreeMap<String, (Vec<String>, u16)>,
+            paths: &mut usize,
+        ) {
+            for node in group.children() {
+                match node {
+                    usvg::Node::Text(text) => {
+                        *paths += count_paths(text.flattened());
+                        for span in text.layouted() {
+                            for glyph in &span.positioned_glyphs {
+                                if !EMOJI.contains(&glyph.text.as_str()) {
+                                    continue;
+                                }
+                                let face = tree.fontdb().face(glyph.font).expect("a glyph font");
+                                seen.insert(
+                                    glyph.text.clone(),
+                                    (
+                                        face.families
+                                            .iter()
+                                            .map(|(name, _)| name.clone())
+                                            .collect(),
+                                        glyph.id.0,
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                    usvg::Node::Group(group) => collect(tree, group, seen, paths),
+                    _ => {}
+                }
+            }
+        }
+
+        let mut seen = std::collections::BTreeMap::new();
+        let mut paths = 0;
+        collect(&tree, tree.root(), &mut seen, &mut paths);
+        for emoji in EMOJI {
+            let (families, glyph) = seen
+                .get(emoji)
+                .unwrap_or_else(|| panic!("no glyph for {emoji}"));
+            assert!(
+                families.iter().any(|family| family == "Noto Emoji"),
+                "{emoji} was not drawn by the fallback: {families:?}"
+            );
+            assert_ne!(*glyph, 0, "{emoji} fell back to .notdef (the tofu box)");
+        }
+        assert!(paths > 0, "the labels were flattened to no paths");
     }
 }

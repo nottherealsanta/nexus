@@ -2,7 +2,7 @@
 
 User request (2026-11-17): "create a detailed plan to turn more and more of the core into rust, and better design, so
 we don't face things like this". *This* is a session that felt slow to open, and the worry that Python is the cause.
-After discussion the user chose (2026-11-17, [decisions](decisions.md)): **get the performance in Python by fixing the
+After discussion the user chose (2026-11-17, [decisions](../decisions.md)): **get the performance in Python by fixing the
 design; use PyO3 only where a profile shows CPU-bound work that Python cannot do fast enough.** Moving the server,
 state machine or agent into Rust is deferred, not planned (see [Deferred](#deferred-a-rust-core)).
 
@@ -14,7 +14,7 @@ Both clients now skip completion checks on wire diagnostics and walk ancestry on
 exercise a tree with active descendants, unrelated archived sessions and a burst of 1,000 wire events. Live post-fix timing
 still needs a relaunched client.
 
-Timing landed today (`nexus perf`, [docs/api.md § Performance](../docs/api.md#performance)). From the TUI's
+Timing landed today (`nexus perf`, [docs/api.md § Performance](../../docs/api.md#performance)). From the TUI's
 `~/.nexus/logs/tui-perf.jsonl` the same afternoon (the daemon was not yet restarted, so Core-side numbers are missing):
 
 | Observation | Value | Reading |
@@ -57,7 +57,7 @@ Why Python is enough for most of it, and where it is not:
 
 - [x] For the v0.15 Core gate, move blocking Git, file seeding and terminal store initialization out of async tests,
   and block live models.dev downloads in the offline suite. The 100 ms watchdog is unchanged; hosted results and
-  remaining stall evidence are tracked in the [release handoff](../reports/release-0.15.0-validation.md).
+  remaining stall evidence are tracked in the [release handoff](../../reports/release-0.15.0-validation.md).
 - [x] The watchdog samples the blocked stack and excludes garbage-collection time. A local survey showed full
   collections of up to 50 ms landing in random steps late in the run; hosted errors moved between tests each run.
 - [x] Use hosted stall samples to move MCP cold imports and transport construction, and the worker API tests' database
@@ -184,7 +184,7 @@ safe in one change. Instead the store becomes thread-correct first and call site
   Tests in `tests/test_store_threads.py`. Not verified on the live daemon (needs a restart).
   Small offline streaming bench: no stalls, loop p95 0.5 ms / max 38.4 ms, `/api/bash` p95 0.4 ms and `/api/kernel`
   p95 0.1 ms. Focused regressions: 216 passed; full Core: 2,390 passed, 21 skipped; Ruff passed. Evidence and remaining scope:
-  [loop hygiene report](../reports/core-loop-hygiene-2026-11-28.md).
+  [loop hygiene report](../../reports/core-loop-hygiene-2026-11-28.md).
 - [x] Loop-side reads no longer wait for the writer's lock (11-28, after the restart). Live `nexus perf` showed five
   stalls of 129-2,164 ms, and every one with a stack was a small synchronous read on the loop waiting for the store
   lock: `projects()` in the 2 s config watcher, `runtime.project()` in `project_prompts`, and `mutation()` in the

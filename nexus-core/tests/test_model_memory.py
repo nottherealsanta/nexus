@@ -111,6 +111,33 @@ async def test_a_remembered_model_is_replaced_by_the_next_selection(env):
     assert (await client2.get("/api/model/last")).json()["model"] == "scripted/picked"
 
 
+async def test_explicit_choice_for_configured_agent_survives_other_choices_and_restart(env):
+    make, workspace = env
+    _, client = await make("scripted/last")
+    session = (await client.post("/api/session", json={"directory": str(workspace), "agent": "pinned"})).json()
+    assert session["model"] == "scripted/pin"
+    switched = await client.post(f"/api/session/{session['id']}/model", json={"model": "scripted/picked"})
+    assert switched.status_code == 200
+    await client.post("/api/session", json={"project": session["project_id"], "agent": "build", "model": "scripted/other"})
+
+    _, restarted = await make()
+    new = (await restarted.post("/api/session", json={"project": session["project_id"], "agent": "pinned"})).json()
+    assert (new["model"], new["model_source"]) == ("scripted/picked", "session")
+    assert (await restarted.get("/api/model/last")).json() == {"model": "scripted/other", "source": "last"}
+
+
+async def test_changing_child_model_does_not_overwrite_root_model_memory(env):
+    make, workspace = env
+    _, client = await make()
+    parent = (await client.post("/api/session", json={"directory": str(workspace), "model": "scripted/picked"})).json()
+    child = (await client.post("/api/session", json={"parent": parent["id"], "agent": "build"})).json()
+    for method, suffix in [("POST", "/model"), ("PATCH", "")]:
+        changed = await client.request(method, f"/api/session/{child['id']}{suffix}", json={"model": "scripted/child"})
+        assert changed.status_code == 200 and changed.json()["model"] == "scripted/child"
+        assert (await client.get("/api/model/last", params={"agent": "build"})).json() == {
+            "model": "scripted/picked", "source": "agent"}
+
+
 async def test_subagent_inherits_the_parent_model(env):
     make, workspace = env
     rt, _ = await make()

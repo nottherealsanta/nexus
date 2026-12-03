@@ -201,20 +201,21 @@ metadata, so release and development versions follow the package version.
 
 Nexus has no default model. It remembers the user's selections in the `preference` table: `model.last` (the last model
 selected anywhere) and `model.agent.<agent>` (the last selected for that agent in any project; likewise `effort.last` and `effort.agent.<agent>` for the reasoning effort). A selection
-is a model chosen with `POST /api/session` (`model`), `POST /api/session/{id}/model` or `PATCH` on a root session; a
-subagent's model, a handoff continuation and an inherited model are not selections.
+is a model chosen with `POST /api/session` (`model`), `POST /api/session/{id}/model` or `PATCH` on a root session. A
+subagent's model, a Manager launch, a handoff continuation and an inherited model do not update this preference.
 
 A new root session resolves its model in this order and **stores** it, so the session keeps it for life:
 
 1. the `model` in the request;
-2. the agent's own `model` (kept as `model_source: "agent"` until the session switches away from that agent);
-3. the model last selected for this agent, in any project;
+2. the model last selected for this agent, in any project;
+3. the agent's own configured `model` (reported as `model_source: "agent"` until the session switches away from that agent);
 4. the model last selected anywhere;
 5. none: the session is created with `model: ""`, and `POST .../prompt` and `.../continue` return 400
    "no model selected; choose one first".
 
-`GET /api/model/last?agent=` returns steps 3 to 5 for a draft. Nothing replaces a remembered model that has become unavailable (a
-provider signed out, a model gone): clients show the state and ask for another choice.
+`GET /api/model/last?agent=` reads the remembered choices (steps 2, 4 and 5). `POST /api/draft/context` resolves the
+same model as session creation. Nothing replaces a remembered model that has become unavailable (a provider signed out,
+a model gone): clients show the state and ask for another choice.
 
 Switching agents never changes a session's model. A session that was running its agent's pinned model stores it first.
 A subagent without an explicit model, a configured `[agents.models]` pool (with a connected provider) or a
@@ -518,7 +519,9 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   handoff brief (or answers about the project) and start a fresh child with that.
   No threshold is fixed, since windows differ by model.
 - **`wait: false` (default for new `session` tool definitions).** The tool returns
-  after launch, so multiple independent children can run concurrently. Older
+  after launch, so multiple independent children can run concurrently. In TUI and
+  NSH, the parent timeline card updates as the child's details arrive, and its
+  spinner keeps running after the launch acknowledgement while the child works. Older
   sessions with a frozen tool definition keep the blocking default until the
   definition is refreshed by switching agents. When the child finishes, its
   answer goes to the parent (`session.notified`): it is added before the

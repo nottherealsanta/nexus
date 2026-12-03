@@ -84,16 +84,16 @@ function GitTab() {
     <Text class={`${TS.base} font-medium text-foreground px-2 pb-2`}>Git</Text>
     <If when={!!gitPage()?.error}><Text class={`${T.sec} px-2`}>{gitPage()?.error}</Text></If>
     <If when={!!data()}>
-      <Text class={`${TS.base} px-2 pb-2`} testID="git-branch">{`${folderName()} · ${data()?.branch ?? ""}`}</Text>
+      <Text class={`${T.base} px-2 pb-2`} testID="git-branch">{`${folderName()} · ${data()?.branch ?? ""}`}</Text>
       <If when={changes().length === 0}><Text class={`${T.meta} px-2`} testID="git-empty">{uiText("git.empty")}</Text></If>
       <If when={changes().length > 0}>
-        <Text class={`${TS.base} px-2`} testID="git-summary">{uiText(summary().files === 1 ? "git.summary.one" : "git.summary.many", { files: summary().files, added: summary().added, removed: summary().removed })}</Text>
+        <Text class={`${T.base} px-2`} testID="git-summary">{uiText(summary().files === 1 ? "git.summary.one" : "git.summary.many", { files: summary().files, added: summary().added, removed: summary().removed })}</Text>
         <Text class={`${T.meta} px-2 pb-2`} testID="git-groups">{uiText("git.groups", { staged: summary().staged, unstaged: summary().unstaged, untracked: summary().untracked })}</Text>
         <Each of={gitFolders(changes())} key={(f) => f.name}>{(folder) => <View>
-          <Button testID={`git-folder-${folder().name}`} accessibilityLabel={uiText("git.folder", { name: folder().name, count: folder().files.length })} onPress={() => toggleGitFolder(folder().name)} class={`flex-row gap-2 px-2 h-7 rounded-(--radius) hover:bg-accent ${FOCUS}`}><Text class={T.meta}>{gitOpen().has(folder().name) ? "▾" : "▸"}</Text><Text class={TS.base}>{folder().name}</Text><Text class={T.meta}>{`${folder().files.length}`}</Text></Button>
+          <Button testID={`git-folder-${folder().name}`} accessibilityLabel={uiText("git.folder", { name: folder().name, count: folder().files.length })} onPress={() => toggleGitFolder(folder().name)} class={`flex-row gap-2 px-2 h-7 rounded-(--radius) hover:bg-accent ${FOCUS}`}><Text class={T.meta}>{gitOpen().has(folder().name) ? "▾" : "▸"}</Text><Text class={T.sec}>{folder().name}</Text><Text class={T.meta}>{`${folder().files.length}`}</Text></Button>
           <If when={gitOpen().has(folder().name)}>
-            <Each of={gitGroups} key={(g) => g}>{(group) => <Each of={folder().files.filter((c) => inGitGroup(c, group()))} key={(c) => c.path}>{(change) => <View {...trackMods}><ContextMenu onOpenChange={({ open }) => { if (open) selectedGitFile.set({ path: change().path, group: group() }); }} popupClass="min-w-[188px] rounded-(--radius-card) bg-popover p-1 shadow-lg" trigger={<Button testID={`git-${group().toLowerCase()}-${change().path}`} onPress={() => { selectedGitFile.set({ path: change().path, group: group() }); openDiffTab(sideClick()); }} class={`flex-row gap-2 pl-5 pr-2 h-7 rounded-(--radius) hover:bg-accent ${FOCUS}`}><Text class={T.meta}>{group() === "Staged" ? change().status[0] : group() === "Untracked" ? "?" : change().status[1]}</Text><Text class={TS.base}>{change().path}</Text></Button>}>
-              <Each of={commands.filter((c) => ["git.stage", "git.unstage", "git.discard"].includes(c.id) && c.placement.includes("row_menu"))} key={(c) => c.id}>{(cmd) => <MenuItem onSelect={() => void run(cmd().id)} disabled={!availability(cmd()).ok} class="rounded-(--radius) px-2 py-1.5 hover:bg-accent"><Text class={TS.base}>{cmd().title}</Text></MenuItem>}</Each>
+            <Each of={gitGroups} key={(g) => g}>{(group) => <Each of={folder().files.filter((c) => inGitGroup(c, group()))} key={(c) => c.path}>{(change) => <View {...trackMods}><ContextMenu onOpenChange={({ open }) => { if (open) selectedGitFile.set({ path: change().path, group: group() }); }} popupClass="min-w-[188px] rounded-(--radius-card) bg-popover p-1 shadow-lg" trigger={<Button testID={`git-${group().toLowerCase()}-${change().path}`} onPress={() => { selectedGitFile.set({ path: change().path, group: group() }); openDiffTab(sideClick()); }} class={`flex-row gap-2 pl-5 pr-2 h-7 rounded-(--radius) hover:bg-accent ${FOCUS}`}><Text class={T.meta}>{group() === "Staged" ? change().status[0] : group() === "Untracked" ? "?" : change().status[1]}</Text><Text class={T.sec}>{change().path}</Text></Button>}>
+              <Each of={commands.filter((c) => ["git.stage", "git.unstage", "git.discard"].includes(c.id) && c.placement.includes("row_menu"))} key={(c) => c.id}>{(cmd) => <MenuItem onSelect={() => void run(cmd().id)} disabled={!availability(cmd()).ok} class="rounded-(--radius) px-2 py-1.5 hover:bg-accent"><Text class={T.base}>{cmd().title}</Text></MenuItem>}</Each>
             </ContextMenu></View>}</Each>}</Each>
           </If>
         </View>}</Each>
@@ -323,7 +323,7 @@ function rowItems(): Item[] {
 /** The session list as shown, for the keyboard flow's cursor. */
 export function rowSessions(): Session[] {
   m();
-  const all = model.sessionsRecent().filter((s) => !s.parent_id);
+  const all = model.sessionsByUserMessage().filter((s) => !s.parent_id);
   const p = currentProject();
   const rows = all.filter((s) => ((scopeAll() && (phone || !railShown() || !!sessionQuery().trim())) || !p || s.project_id === p) && (archivedFilter() || !s.archived) && automationRunListed(s));
   if (phone) return rows.sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
@@ -502,7 +502,7 @@ function SessionRow(p: { s: () => Session }) {
             <If when={!phone}><View class="w-4 items-center justify-center">
               <If when={att()}><AttentionMark kind="waiting" /></If>
               <If when={!att() && sessionRunning(s())}><Status kind="running" /></If>
-              <If when={!att() && !sessionRunning(s())}><Icon name="session" size={14} class="tint-muted-foreground" /></If>
+              <If when={!att() && !sessionRunning(s())}><View testID={`session-idle-icon-${s().id}`}><Icon name="sessions" size={14} class="tint-muted-foreground" /></View></If>
             </View></If>
             <If when={phone && !!att()}><AttentionMark kind="waiting" /></If>
             <If when={phone && !att() && sessionRunning(s())}><Status kind="running" /></If>
@@ -514,7 +514,10 @@ function SessionRow(p: { s: () => Session }) {
               <If when={phone}><Text class={T.meta}>{` · ${relTime(s().updated, (tick(), Date.now()))}`}</Text></If>
               <If when={snippetOf(s().id)}>{(t) => <Text style={{ numberOfLines: 1 }} testID={`session-snippet-${s().id}`} class={`${T.meta} flex-1 min-w-0`}>{`· ${t()}`}</Text>}</If>
               <View class="flex-1" />
-              <If when={!phone}><Text class={`${T.meta} shrink-0 ${touch ? "opacity-0" : "group-hover/row:opacity-0"}`} testID={`session-meta-${s().id}`}>{`${relTime(s().updated, (tick(), Date.now()))}${n() > 0 ? ` · ${n()} ↳` : ""}`}</Text></If>
+              <If when={!phone}><View class={`flex-row items-center shrink-0 ${touch ? "opacity-0" : "group-hover/row:opacity-0"}`} testID={`session-meta-${s().id}`}>
+                <Text class={T.meta}>{relTime(s().updated, (tick(), Date.now()))}</Text>
+                <If when={n() > 0}><Text class={T.meta}>{` · ${n()}`}</Text><View class="ml-1" testID={`session-children-icon-${s().id}`}><Icon name="session" size={12} class="tint-muted-foreground" /></View></If>
+              </View></If>
             </View>
           <If when={!phone && !s().archived}><Button onPress={() => { focusedSidebarRow.set(ref()); void selectSession(s().id).then(() => run("session.archive")); }}
             accessibilityLabel={`Archive ${s().title || "Untitled"}`} testID={`row-archive-${s().id}`}

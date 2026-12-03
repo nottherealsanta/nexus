@@ -4,7 +4,7 @@ User request (2026-11-23): "let's have firecrawl-local be part of nexus for scra
 other features". Chosen with the user the same day: **one tool** `firecrawl {action: scrape|map|crawl}`, **public addresses
 only**. The user's guess that it is "just one binary" was right: `apps/local` in the Firecrawl repo is `firecrawl-local`,
 one Rust binary (crate `firecrawl-local` 0.1.1, AGPL-3.0). The Docker stack in the self-hosting guide (API, workers,
-Playwright, Redis, RabbitMQ, Postgres) is not used. Behaviour is in [tools.md](../docs/tools.md#firecrawl).
+Playwright, Redis, RabbitMQ, Postgres) is not used. Behaviour is in [tools.md](../../docs/tools.md#firecrawl).
 
 ## Changed release source (user, 2026-11-24)
 
@@ -41,7 +41,7 @@ licence, version and external source.
   edited together; the manifest note regenerated into `nexus-nsh/src/gen/manifest.ts`).
 - [x] 14 tests with a stand-in server (`tests/test_firecrawl.py`); Core suite and `cargo test` pass.
 - [x] Report Firecrawl startup diagnostics and remove reverse DNS from the stand-in HTTP server's bind path; 16 focused
-  tests pass on local macOS. Hosted confirmation is tracked in the [0.15.0 handoff](../reports/release-0.15.0-validation.md).
+  tests pass on local macOS. Hosted confirmation is tracked in the [0.15.0 handoff](../../reports/release-0.15.0-validation.md).
 - [x] Live run of the crates.io build: example.com scrape, crawl and map; an arXiv PDF as Markdown; docs.firecrawl.dev map;
   `127.0.0.1`, `localhost` refused; a 404 reported as an error; no process left behind.
 - [x] External release install (2026-11-24): `install.sh` downloads the pinned asset and that release's `SHA256SUMS` for

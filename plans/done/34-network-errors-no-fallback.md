@@ -75,12 +75,12 @@ any response event (the loop only retries then).
   same way, so a parent stops resuming such a child. That is not this fix: the model is still switched, and
   `~/.nexus/config.toml` still lists `copilot/gpt-6.1-terra` as a `build` fallback.)
 - [ ] **Visible state:** while waiting, show "Waiting for network · retrying in Ns" (new `waiting_network` phase on
-  `RetryScheduled`) in the session status strip ([21](done/21-session-status.md)) and on the parent's child card, in both
+  `RetryScheduled`) in the session status strip ([21](21-session-status.md)) and on the parent's child card, in both
   clients. Today's `retry_scheduled` events don't say they are network waits. Nothing is added to model context.
   Inspector Timing shows the waiting span.
 - [ ] Parent `wait: true` / child-notice paths: a child that is waiting is still running, not failed. Make sure no
   parent-side timeout reports it as failed.
-- [x] Deferred: retry at once on a connectivity change instead of waiting out the backoff; tracked in [backlog 9.16](09-backlog.md#916-reliability-and-safety-old-12).
+- [x] Deferred: retry at once on a connectivity change instead of waiting out the backoff; tracked in [backlog 9.16](../09-backlog.md#916-reliability-and-safety-old-12).
 - [x] **Tests:** replay the 11-11 sequence with a fake provider raising `httpx.ConnectTimeout` / `ConnectError` /
   `ReadError` / `RemoteProtocolError` for longer than the old 60 s budget (fake clock). Expect no `ModelFallback`, no
   `retry_exhausted`, success on the same model once the fake recovers, and an unchanged session model. HTTP 500/401

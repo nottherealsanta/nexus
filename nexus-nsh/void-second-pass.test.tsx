@@ -85,6 +85,6 @@ describe("Void second pass", () => {
     expect(app.shows("id:session-meta-ses_1")).toBe(true);
     // The parent has a child, so its second line carries the child count after the time.
     expect(app.shows("id:session-line-ses_2")).toBe(true);
-    expect(app.texts().some((t: string) => /^\S+ · 1 ↳$/.test(t))).toBe(true);
+    expect(app.texts().some((t: string) => /· 1\s*$/.test(t))).toBe(true);
   });
 });

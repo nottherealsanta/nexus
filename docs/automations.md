@@ -2,7 +2,7 @@
 
 An automation is a file that tells Nexus to check something on a schedule and to start an agent session only when the
 check finds something. For example: every 30 minutes, ask a Jira MCP server for tickets assigned to me, and when there
-is a new one, start a `build` session to triage it. Plan: [plans/56-automations.md](../plans/56-automations.md). Code:
+is a new one, start a `build` session to triage it. Plan: [plans/done/56-automations.md](../plans/done/56-automations.md). Code:
 `nexus-core/nexus/automations/`.
 
 ## Files

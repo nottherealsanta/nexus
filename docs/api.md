@@ -130,7 +130,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/provider/{id}/login` | `{method?, api_key?}` | 202 while a browser, device, CLI or local flow runs; 200 `{status: "connected"}` for an accepted key. 409 if that provider is already signing in. 400 for a method the provider does not list. A `browser` flow listens on the daemon's `127.0.0.1:1455` and publishes its URL; the client opens it |
 | DELETE | `/api/provider/{id}/login` | | 204; cancels a pending flow and signs out |
 | GET | `/api/model` | `?provider=` | `{source, models: [ModelInfo + ref]}` for connected providers; external-worker models add `zmx: true` (the compatibility flag) and are offered only in subagent pools |
-| GET | `/api/model/last` | `?agent=` | `{model, source}`: the model a new session for this agent starts with: `agent` (last selected for it, in any project), `last` (last selected anywhere) or `none` with `""` ([daemon.md](daemon.md#model-selection)) |
+| GET | `/api/model/last` | `?agent=` | `{model, source}`: remembered choice, not the agent-file model. `agent` (last selected for it, in any project), `last` (last selected anywhere) or `none` with `""` ([daemon.md](daemon.md#model-selection)) |
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}` |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
@@ -273,6 +273,7 @@ Configuration patch paths and polling behavior are described in [config.md](conf
  "directory_changed": false, "directory_change": null,  // or {from, to, status: "pending", source}
  "permission": "ask", "status": "idle", "revision": 1,  // revision increments on mutation
  "created": 1793…, "updated": 1793…,
+ "last_user_message_at": 1793…,                    // latest persisted user message timestamp (null when none; excludes structured notices)
  "archived": false,                                // archive is separate from busy/idle status
  "snapshot": {"version": 2, "origin": "created", "created": 1793…, "directory": "/abs/path",
               "agent": {"name": "build", "source": "project", "path": "…/build.md", "fingerprint": "sha256:…"},
@@ -446,7 +447,7 @@ straddles the boundary appears in both responses and a client replaces by id), `
 **Budgets.** The bundle is bounded by its limits, not by history length. The test suite builds a large session
 (thousands of turns) and fails when `/open` (200 messages), an older page (100 messages with `turns=1`) or the
 `summary` form of `/context` grows past 1 MB, 512 KB and 1 KB respectively (R4 in
-[plan 50](../plans/50-rust-core.md)); `GET /api/snapshot` and the session lists have their own bounded sizes.
+[plan 50](../plans/done/50-rust-core.md)); `GET /api/snapshot` and the session lists have their own bounded sizes.
 
 ### Archive and session lists
 
@@ -751,7 +752,7 @@ watermark:
 ```jsonc
 {
   "watermark": {"generation": "log_…", "head": 4200, "floor": 0, "head_cursor": "log_…:4200"},
-  "projects": [Project], "sessions": [raw session rows],  // each also carries `status` and `worker`
+  "projects": [Project], "sessions": [raw session rows],  // each also carries `status`, `worker` and `last_user_message_at`
   "running": [turn], "approvals": [pending approval], "questions": [pending question],
   "selected": {"session_id": "ses_…", "messages": [Message], "messages_limit": 200,
                "messages_more": false, "oldest_seq": 1}

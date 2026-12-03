@@ -36,6 +36,7 @@ for (const scheme of ["dark", "light"]) for (const [label, w, h] of sizes) {
   // 1. empty workspace on a real `nexus daemon start`
   { const { ctx, p } = await open(browser, REAL, w, h, scheme); await shot(p, "01-empty-workspace", tag); if (w < 820) { await openDrawerLeft(p, w); await shot(p, "01b-empty-drawer", tag); } await ctx.close(); }
   const { ctx, p } = await open(browser, SCRIPTED, w, h, scheme);
+  if (await tid(p, "onboarding-skip").isVisible()) await tid(p, "onboarding-skip").click();
   await openDrawerLeft(p, w);
   if (w >= 500) await tid(p, `rail-project-${ids.projectA}`).click();
   else await tid(p, "chip-all-projects").click();
