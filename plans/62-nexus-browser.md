@@ -88,56 +88,72 @@ Nexus, multiple displays/Spaces, Linux/Windows, long-running occlusion.
 
 ### 62.2 Nexus Chromium download
 
-- [ ] Pinned Chrome for Testing build per platform, installed under `$NEXUS10_HOME/browser/chromium/`; persistent profile
+- [x] Pinned Chrome for Testing build per platform, installed under `$NEXUS10_HOME/browser/chromium/`; persistent profile
   under `$NEXUS10_HOME/browser/profile/`; the extension under `$NEXUS10_HOME/browser/extension/`. Never in session
   storage.
-- [ ] `nexus browser init` plus a consented download with progress in Settings > Browser in the TUI and NSH (voice
+- [x] `nexus browser init` plus a consented download with progress in Settings > Browser in the TUI and NSH (voice
   pattern), `GET /api/browser` reporting install state. Without it, fall back to today's system browser discovery.
-- [ ] Settings > Browser: **Clear browser data** (the profile is now persistent and shared by sessions).
-- [ ] Ledger row: Nexus now downloads a browser (reverses "install from the OS, never download").
+  Core and the API are landed; the Settings rows are a later builder's (Core-only scope for this step).
+- [ ] Settings > Browser: **Clear browser data** (the profile is now persistent and shared by sessions). The API
+  (`POST /api/browser/clear`) is landed; the Settings control is later.
+- [x] Ledger row: Nexus now downloads a browser (reverses "install from the OS, never download").
 
 ### 62.3 Two browsers and per-session Chrome permission
 
-- [ ] Tool schemas gain declared, fixed arguments: `browser: "nexus" | "chrome"` (default `nexus`) and `reason`
+- [x] Tool schemas gain declared, fixed arguments: `browser: "nexus" | "chrome"` (default `nexus`) and `reason`
   (required for `chrome`). Definitions never change after a call; eligibility is checked at execution (AGENTS.md
   prefix rule).
-- [ ] A `chrome` call without a grant always asks, even in an `allow` session. The card shows the reason; answers are
+- [x] (Core; Settings toggle is the clients' builder) A `chrome` call without a grant always asks, even in an `allow` session. The card shows the reason; answers are
   Allow for this session / Deny. Global **Always allow your Chrome** in Settings > Browser (TUI and NSH). Phone and TUI answer it
   through the existing approval card.
-- [ ] `BrowserService` holds up to two connections; tabs are owned by (session, browser), several per session.
+- [x] `BrowserService` holds up to two connections; tabs are owned by (session, browser), several per session.
   `/api/browser/tabs` reports which browser each tab is in and its owner (or none).
-- [ ] A session can take over any tab (a tool argument naming the tab, or picking from the tab list); ownership moves
+- [x] A session can take over any tab (a tool argument naming the tab, or picking from the tab list); ownership moves
   to it and the previous owner's timeline gets a notice. Refused with a clear error while the owning session has a
   turn running. Unowned tabs are left alone by the extension.
-- [ ] Config migration from `use_my_chrome`; ledger row.
+- [x] Config migration from `use_my_chrome`; ledger row.
+
+Landed in Core and the clients 2026-12-03: [tools.md](../docs/tools.md#browser-tools),
+[ledger](../docs/porting-ledger.md). The approval's `title` is the card heading and its `reason` the summary line above
+the arguments in the TUI, NSH desktop/web and the phone's compact card. NSH desktop/web also shows the session header's
+browser chip (Nexus browser / Your Chrome with Revoke, live from `browser.session`); the TUI has none (approved
+difference, [ledger](../docs/porting-ledger.md)). Known gaps: takeover only sees a tab id written literally in a
+`switch_tab(...)` call; the first `new_tab` into the blank startup tab of a browser is not counted as a new target, so
+that tab is not owned (62.2 behaviour; changed in 62.4: a blank page a call navigates is now owned by that session).
 
 ### 62.4 Show browser and the agent overlay
 
-- [ ] Window state: headed and minimised on a display host, headless otherwise. `POST /api/browser/show` restores and
-  focuses the window (optionally beside a given screen rect). Disabled with an explanation when Core is on another
+- [x] (Core, 2026-12-03) Window state: headed and minimised on a display host, headless otherwise. `POST /api/browser/show`
+  `{tab?}` restores and focuses the window and activates the tab, `POST /api/browser/hide` minimises it, `browser.window`
+  event (409 headless, 503 not running). Not done: "beside a given screen rect". Disabled with an explanation when Core is on another
   machine ("the browser is on <host>").
-- [ ] Extension overlay in the Nexus browser: the agent's cursor and click ripple, a label with the session and step.
-- [ ] NSH desktop/web: a browser chip in the session header showing which browsers the session uses (Nexus, or your
-  Chrome in a warning colour with Revoke) and **Show browser** / **Bring to front**. Timeline browser steps show their
-  screenshots (check what is shown today first).
+- [x] (Core + extension, 2026-12-03) Extension overlay in the Nexus browser: the agent's cursor and click ripple, a label with the session and
+  working/idle (the step text is not shown). Verified in Chrome for Testing: `reports/62.4/`.
+- [x] (2026-12-03) NSH desktop/web: the session header's browser chip shows which browsers the session uses and offers
+  **Show browser** (`POST /api/browser/show` with the session's most recent Nexus tab), **Hide** while the window is
+  `normal`, and **Bring to front** for its Chrome tab, disabled with an explanation when headless or stopped, live from
+  `browser.window`/`browser.tabs`. The tooltip names Core's machine when it is remote. Timeline browser steps already
+  show their result screenshots.
 
 ### 62.5 Point and comment
 
-- [ ] Extension inspect mode: hover highlights an element, click opens a comment box; several pins can be sent together;
+- [x] (2026-12-03) Extension inspect mode: hover highlights an element, click opens a comment box; several pins can be sent together;
   a dragged rectangle marks a region.
-- [ ] Sent as one user message to the session that owns the tab: the comment, a short selector, role, visible text,
+- [x] (Core, 2026-12-03; clients 2026-12-03) Sent as one user message to the session that owns the tab: the comment, a short selector, role, visible text,
   URL and a cropped image. Labelled `via Browser` (generalise the `via Manager` origin; the prompt endpoint takes an
   origin). It is in the model's context and the timeline like any user message.
-- [ ] Extension → Core authentication: Core writes a per-launch token into the extension's config inside the Nexus
+- [x] (2026-12-03) Extension → Core authentication: Core writes a per-launch token into the extension's config inside the Nexus
   profile; loopback only.
 
 ### 62.6 Take control
 
-- [ ] **Take control** (extension banner and NSH chip): the user drives the page; the agent's browser calls wait,
-  shown in the timeline as waiting for the user (so every client, including the phone, sees it).
-- [ ] The agent can ask for control back; the banner and NSH show the request. **Hand back** resumes the waiting call
-  and tells the agent what changed (URL, title, a screenshot).
-- [ ] Idle timeout: after one minute with no user input in the controlled tab, control returns to the agent
+- [x] (Core + extension, 2026-12-03; clients 2026-12-03) **Take control** (extension banner and NSH chip): the user drives the page; the agent's browser calls wait,
+  shown in the timeline as waiting for the user (so every client, including the phone, sees it). NSH's chip offers
+  Take control (after Show browser) and says You have control with Hand back; the TUI and phone answer the same card.
+- [x] (Core + extension, 2026-12-03; clients 2026-12-03; the notice has URL and title, no screenshot) The agent can ask for control back; the banner and NSH show the request. **Hand back** resumes the waiting call
+  and tells the agent what changed (URL, title, a screenshot). The card with `grantable: false` has no Allow for
+  session, and says Hand back / Keep control in the TUI, NSH desktop and the phone.
+- [x] (Core + extension, 2026-12-03) Idle timeout: after one minute with no user input in the controlled tab, control returns to the agent
   automatically, with a notice in the timeline and the banner.
 
 ## 5. Open questions

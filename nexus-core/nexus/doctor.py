@@ -124,14 +124,16 @@ def check_firecrawl() -> Row:
 
 
 def check_browser() -> Row:
-    """What browser_exec and browser_screenshot need: uvx and a browser (and Google Chrome with use_my_chrome)."""
+    """What browser_exec and browser_screenshot need: uvx and a browser for Nexus's own, and Google Chrome for `browser: "chrome"`."""
     from . import browser
-    needed = browser.requirements(bool(ConfigFile().read()["values"]["browser"]["use_my_chrome"]))
+    always = bool(ConfigFile().read()["values"]["browser"]["always_allow_chrome"])
+    needed = browser.requirements(always)
     if needed["problems"]:
         return _row("browser", "warn", "; ".join(needed["problems"]))
-    found = needed["chrome"] if needed["mode"] == "chrome" else needed["browser"]
-    mode = "your Chrome profile (remote debugging must be on)" if needed["mode"] == "chrome" else "own profile"
-    return _row("browser", "ok", f"{found['name']} ({found['path']}), {mode}; uvx {needed['uvx']}")
+    chrome = (f"your Chrome ({needed['chrome']['path']}) " + ("always allowed" if always else "per session")
+              + ", remote debugging must be on") if needed["chrome"] else "your Chrome not installed"
+    return _row("browser", "ok", f"{needed['browser']['name']} ({needed['browser']['path']}), own profile; {chrome}; "
+                                 f"uvx {needed['uvx']}")
 
 
 def check_mcp(found: dict[str, Any] | None) -> Row:

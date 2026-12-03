@@ -1,6 +1,8 @@
 """Browser tools: browser_exec and browser_screenshot as ordinary tools, their process and the browser setting."""
+import asyncio
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -43,7 +45,7 @@ async def test_the_two_tools_are_offered_directly_and_start_the_process_lazily(e
     sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
     tools = await _tools(client, sid)
     assert [n for n in tools if n.startswith(("browser_", "expose_browser"))] == ["browser_exec", "browser_screenshot"]
-    assert not rt.browser.connections  # nothing starts before the first call
+    assert not rt.browser.nexus.connections  # nothing starts before the first call
 
     results = await _run(rt, client, provider, sid, [
         [ToolCall("c1", "browser_exec", json.dumps({"code": "x = 41\nprint(x + 1, FLAG)"}))],
@@ -58,7 +60,7 @@ async def test_the_two_tools_are_offered_directly_and_start_the_process_lazily(e
     artifacts = (await client.get(f"/api/session/{sid}/artifact")).json()
     assert any(a["source"] == "mcp:browser-use/browser_screenshot" for a in artifacts)
     await rt.shutdown()
-    assert not rt.browser.connections
+    assert not rt.browser.nexus.connections
 
 
 async def test_login_and_feedback_are_not_offered_even_though_upstream_has_them(env):
@@ -71,21 +73,22 @@ async def test_login_and_feedback_are_not_offered_even_though_upstream_has_them(
     await rt.shutdown()
 
 
-async def test_the_setting_picks_the_users_chrome_and_a_change_restarts_the_process(env):
-    rt, client, provider, workspace, _ = env
-    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+async def test_the_legacy_setting_migrates_to_always_allow_and_is_not_settable(env):
+    rt, client, _, _, home = env
     config = (await client.get("/api/config")).json()
-    assert config["values"]["browser"]["use_my_chrome"] is False
-    first = await _run(rt, client, provider, sid, [
-        [ToolCall("c1", "browser_exec", json.dumps({"code": "print(FLAG)"}))], [Text("ok")]])
-    assert "--mcp" in first[0] and "--cli-mcp" not in first[0]
+    assert config["values"]["browser"] == {"always_allow_chrome": False, "show_window": False}
     patched = await client.patch("/api/config", json={"expected_revision": config["revision"],
-                                                      "set": {"browser.use_my_chrome": True}, "unset": []})
+                                                      "set": {"browser.always_allow_chrome": True}, "unset": []})
     assert patched.status_code == 200, patched.text
-    results = await _run(rt, client, provider, sid, [
-        [ToolCall("c2", "browser_exec", json.dumps({"code": "print(FLAG)"}))], [Text("ok")]])
-    assert "--cli-mcp" in results[-1]
-    assert "[Nexus notice: browser restarted]" in results[-1]
+    assert (await client.get("/api/config")).json()["values"]["browser"]["always_allow_chrome"] is True
+    from nexus.config import ConfigFile
+    (home / "config.toml").write_text("[browser]\nuse_my_chrome = true\n")
+    read = ConfigFile().read()
+    assert read["values"]["browser"]["always_allow_chrome"] is True and not read["errors"]
+    (home / "config.toml").write_text("[browser]\nuse_my_chrome = true\nalways_allow_chrome = false\n")
+    assert ConfigFile().read()["values"]["browser"]["always_allow_chrome"] is False  # an explicit new key wins
+    (home / "config.toml").write_text("[browser]\nuse_my_chrome = false\n")
+    assert ConfigFile().read()["values"]["browser"]["always_allow_chrome"] is False
     await rt.shutdown()
 
 
@@ -96,7 +99,7 @@ async def test_every_session_shares_one_browser_process(env):
     for sid, code in ((a, "shared = 1\nprint('a')"), (b, "print(shared)")):
         out = await _run(rt, client, provider, sid, [
             [ToolCall("c", "browser_exec", json.dumps({"code": code}))], [Text("ok")]])
-    assert len(rt.browser.connections) == 1
+    assert len(rt.browser.nexus.connections) == 1
     assert "browser restarted" not in out[-1] and "1" in out[-1]
     await rt.shutdown()
 
@@ -143,7 +146,7 @@ async def test_after_a_daemon_restart_the_first_call_says_the_browser_restarted(
     await _run(rt, client, provider, sid, [
         [ToolCall("c1", "browser_exec", json.dumps({"code": "print(1)"}))], [Text("ok")]])
     await rt.browser.close()
-    rt.browser.started.clear()  # as in a new daemon: only the stored history says the browser ran
+    rt.browser.nexus.started.clear()  # as in a new daemon: only the stored history says the browser ran
     results = await _run(rt, client, provider, sid, [
         [ToolCall("c2", "browser_exec", json.dumps({"code": "print(2)"}))], [Text("ok")]])
     assert "[Nexus notice: browser restarted]" in results[-1]
@@ -153,12 +156,13 @@ async def test_after_a_daemon_restart_the_first_call_says_the_browser_restarted(
 def test_definitions_are_nexus_own_and_name_only_the_two_tools():
     assert browser_control.BROWSER_TOOLS == ("browser_exec", "browser_screenshot")
     text = json.dumps([browser_control.definition(n) for n in browser_control.BROWSER_TOOLS])
-    assert "start_remote_daemon" not in text and "browser_login" not in text and "Settings" in text
+    assert "start_remote_daemon" not in text and "browser_login" not in text and "chrome" in text
 
 
 def _bare_machine(monkeypatch, tmp_path, *, uvx=False, chrome=False):
     """No browser anywhere browser-use looks, optionally uvx and a Google Chrome in a fake /Applications."""
     apps = tmp_path / "Applications"
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
     monkeypatch.setattr(browser_control.sys, "platform", "darwin")
     monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(tmp_path / "pw"))
     monkeypatch.setattr(browser_control.Path, "home", staticmethod(lambda: tmp_path / "home"))
@@ -196,36 +200,36 @@ def test_requirements_find_chrome_and_a_playwright_chromium(monkeypatch, tmp_pat
     chromium.parent.mkdir(parents=True)
     chromium.write_text("")
     (tmp_path / "Applications").rename(tmp_path / "gone")
-    needed = browser_control.requirements(True)
+    needed = browser_control.requirements()
     assert needed["ok"] and needed["browser"]["name"] == "Chromium (Playwright cache)"
-    assert any("Google Chrome is not installed" in p for p in needed["problems"])  # mode chrome needs Chrome itself
+    assert needed["chrome"] is None and not needed["problems"]  # Google Chrome is optional: only `chrome` calls need it
 
 
 async def test_a_call_says_what_is_missing_instead_of_a_failed_start(env, monkeypatch, tmp_path):
     rt, client, provider, workspace, _ = env
-    rt.browser.check = True  # as with the real browser-use command
-    monkeypatch.setattr(browser_control, "requirements", lambda mine: {
+    rt.browser.nexus.check = True  # as with the real browser-use command
+    monkeypatch.setattr(browser_control, "requirements", lambda mine=False: {
         "ok": False, "problems": ["no Chrome, Chromium or Edge was found: install Google Chrome"]})
     sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
     results = await _run(rt, client, provider, sid, [
         [ToolCall("c1", "browser_exec", json.dumps({"code": "print(1)"}))], [Text("ok")]])
     assert "cannot start" in results[0] and "install Google Chrome" in results[0]
-    assert not rt.browser.connections
+    assert not rt.browser.nexus.connections
     await rt.shutdown()
 
 
 async def test_api_and_doctor_report_the_requirements(env, monkeypatch):
     rt, client, _, _, _ = env
     from nexus import doctor
-    await _set(client, use_my_chrome=True)
-    monkeypatch.setattr(browser_control, "requirements", lambda mine: {
-        "ok": True, "mode": "chrome" if mine else "own", "uvx": "/bin/uvx", "problems": [], "note": "n",
+    await _set(client, always_allow_chrome=True)
+    monkeypatch.setattr(browser_control, "requirements", lambda mine=False: {
+        "ok": True, "mode": "chrome" if mine else "own", "always_allow_chrome": mine, "uvx": "/bin/uvx", "problems": [], "note": "n",
         "browser": {"name": "Google Chrome", "path": "/c"}, "chrome": {"name": "Google Chrome", "path": "/c"}, "package": browser_control.PACKAGE})
     body = (await client.get("/api/browser")).json()
     assert body["ok"] and body["mode"] == "chrome" and body["browser"]["name"] == "Google Chrome"
     row = doctor.check_browser()
-    assert row["status"] == "ok" and "your Chrome profile" in row["detail"] and "/bin/uvx" in row["detail"]
-    monkeypatch.setattr(browser_control, "requirements", lambda mine: {"ok": False, "mode": "own", "problems": ["no uvx"]})
+    assert row["status"] == "ok" and "always allowed" in row["detail"] and "/bin/uvx" in row["detail"]
+    monkeypatch.setattr(browser_control, "requirements", lambda mine=False: {"ok": False, "mode": "own", "problems": ["no uvx"]})
     assert doctor.check_browser() == {"name": "browser", "status": "warn", "detail": "no uvx"}
     await rt.shutdown()
 
@@ -243,9 +247,8 @@ async def test_screenshots_never_exceed_the_image_size_limit(given, sent):
             seen.append(arguments)
             return "ok"
 
-    service = browser_control.BrowserService(lambda *a: None, lambda: False)
+    service = browser_control.BrowserService(lambda *a: None).nexus
     service.connections[browser_control.SHARED] = Conn()
-    service.flags[browser_control.SHARED] = browser_control.OWN_FLAG
     service.windows[browser_control.SHARED] = False
     await service.call("s", "browser_screenshot", given)
     assert seen[0]["max_dim"] == sent
@@ -276,7 +279,7 @@ async def test_default_is_own_chromium_headless_and_show_window_is_headed(env):
     rt, client, _, _, _ = env
     sid = await _session(env)
     values = (await client.get("/api/config")).json()["values"]["browser"]
-    assert values == {"use_my_chrome": False, "show_window": False}
+    assert values == {"always_allow_chrome": False, "show_window": False}
     out = await _go(env, sid, "print(FLAG, 'headless=' + HEADLESS)")
     assert "--mcp headless=1" in out
     await _set(client, show_window=True)
@@ -287,29 +290,22 @@ async def test_default_is_own_chromium_headless_and_show_window_is_headed(env):
     await rt.shutdown()
 
 
-async def test_the_fallback_chromium_of_cli_mcp_is_headless_too(env):
-    rt, client, _, _, _ = env
-    await _set(client, use_my_chrome=True)
-    assert "--cli-mcp headless=1" in await _go(env, await _session(env), "print(FLAG, 'headless=' + HEADLESS)")
-    await rt.shutdown()
-
-
 async def test_a_session_owns_only_the_tabs_it_opened_and_they_close_when_it_is_deleted(env):
     rt, client, _, _, _ = env
     a, b = await _session(env), await _session(env)
     await _go(env, a, "new_tab('tabA1'); new_tab('tabA2')")
     await _go(env, b, "new_tab('tabB1')")
-    assert len(rt.browser.owned[a]) == 2 and len(rt.browser.owned[b]) == 1
+    assert len(rt.browser.nexus.owned[a]) == 2 and len(rt.browser.nexus.owned[b]) == 1
     assert (await client.delete(f"/api/session/{a}")).status_code in (200, 204)
     out = await _go(env, b, "print(TABS)")
-    assert "user-tab" in out and next(iter(rt.browser.owned[b])) in out and not rt.browser.owned.get(a)
+    assert "user-tab" in out and next(iter(rt.browser.nexus.owned[b])) in out and not rt.browser.nexus.owned.get(a)
     assert out.count("tab-") == 1
     await rt.shutdown()
 
 
 async def test_idle_session_tabs_close_after_ten_minutes_and_the_process_quits_then_relaunches(env):
     rt, _, _, _, _ = env
-    service = rt.browser
+    service = rt.browser.nexus
     now = [1000.0]
     service.clock = lambda: now[0]
     a, b = await _session(env), await _session(env)
@@ -338,7 +334,7 @@ async def test_concurrent_sessions_get_their_own_tabs(env):
     sids = [await _session(env) for _ in range(3)]
     await asyncio.gather(*(rt.browser.call(sid, "browser_exec", {"code": f"new_tab('t{i}'); import time; time.sleep(0.05); new_tab('u{i}')"})
                            for i, sid in enumerate(sids)))
-    tabs = [rt.browser.owned[sid] for sid in sids]
+    tabs = [rt.browser.nexus.owned[sid] for sid in sids]
     assert all(len(t) == 2 for t in tabs) and len(set().union(*tabs)) == 6
     await rt.shutdown()
 
@@ -348,7 +344,7 @@ async def test_closing_the_service_closes_the_agents_tabs_but_not_the_users(env)
     sid = await _session(env)
     await _go(env, sid, "new_tab('x')")
     seen = []
-    conn = rt.browser.connections[browser_control.SHARED]
+    conn = rt.browser.nexus.connections[browser_control.SHARED]
     original = conn.call
 
     async def spy(tool, arguments):
@@ -392,7 +388,7 @@ async def _tabs(client):
 async def test_tab_list_never_starts_the_browser_and_lists_owned_tabs_with_title_url_and_mode(env):
     rt, client, _, _, _ = env
     assert (await client.get("/api/browser/tabs")).json() == {"tabs": []}
-    assert not rt.browser.connections  # listing is not a reason to launch
+    assert not rt.browser.nexus.connections  # listing is not a reason to launch
     sid = await _session(env)
     await _go(env, sid, "new_tab('https://a.example/')")
     tabs = await _tabs(client)
@@ -408,10 +404,10 @@ async def test_tab_list_never_starts_the_browser_and_lists_owned_tabs_with_title
 async def test_tab_events_fire_on_open_navigate_close_and_quit(env):
     rt, client, _, _, _ = env
     events = []
-    rt.browser.publish = lambda kind, data, sid: events.append((kind, data, sid))
+    rt.browser.nexus.publish = lambda kind, data, sid: events.append((kind, data, sid))
     sid = await _session(env)
     await _go(env, sid, "new_tab('https://a.example/')")
-    assert ("browser.tabs", {"session": sid}, sid) in events
+    assert ("browser.tabs", {"session": sid, "browser": "nexus"}, sid) in events
     events.clear()
     await _go(env, sid, "print('nothing changes')")
     assert not [e for e in events if e[0] == "browser.tabs"]
@@ -424,7 +420,7 @@ async def test_tab_events_fire_on_open_navigate_close_and_quit(env):
     await _go(env, sid, "new_tab('https://c.example/')")
     events.clear()
     await rt.browser.stop()
-    assert ("browser.tabs", {"session": sid}, sid) in events
+    assert ("browser.tabs", {"session": sid, "browser": "nexus"}, sid) in events
     await rt.shutdown()
 
 
@@ -459,14 +455,14 @@ async def test_front_needs_a_visible_browser(env):
 
 
 async def test_front_works_for_the_users_chrome(env):
-    rt, client, _, _, _ = env
-    await _set(client, use_my_chrome=True)
+    rt, client, provider, _, _ = env
     sid = await _session(env)
-    await _go(env, sid, "new_tab('https://a.example/')")
-    rt.browser.kind = "chrome"
-    tab = (await _tabs(client))[0]["id"]
-    assert (await _tabs(client))[0]["mode"] == "chrome"
-    assert (await client.post(f"/api/browser/tabs/{tab}/front")).status_code == 204
+    await _set(client, always_allow_chrome=True)
+    await _run(rt, client, provider, sid, [[ToolCall("c", "browser_exec", json.dumps(
+        {"code": "new_tab('https://a.example/')", "browser": "chrome", "reason": "check"}))], [Text("ok")]])
+    tab = (await _tabs(client))[0]
+    assert tab["mode"] == "chrome" and tab["browser"] == "chrome"
+    assert (await client.post(f"/api/browser/tabs/{tab['id']}/front")).status_code == 204
     await rt.shutdown()
 
 
@@ -475,13 +471,13 @@ async def test_screenshot_captures_that_tab_without_activating_anything_or_count
     sid = await _session(env)
     await _go(env, sid, "new_tab('https://a.example/')")
     tab = (await _tabs(client))[0]["id"]
-    seen = dict(rt.browser.last_used), rt.browser.last_any
-    rt.browser.clock = lambda: 10**9  # any activity bookkeeping would show
+    seen = dict(rt.browser.nexus.last_used), rt.browser.nexus.last_any
+    rt.browser.nexus.clock = lambda: 10**9  # any activity bookkeeping would show
     shot = await client.get(f"/api/browser/tabs/{tab}/screenshot")
     assert shot.status_code == 200 and shot.headers["content-type"] in ("image/png", "image/jpeg")
     assert shot.content.startswith(b"\x89PNG") and tab.encode() in shot.content  # that target's own session
-    assert (dict(rt.browser.last_used), rt.browser.last_any) == seen
-    rt.browser.clock = __import__("time").monotonic
+    assert (dict(rt.browser.nexus.last_used), rt.browser.nexus.last_any) == seen
+    rt.browser.nexus.clock = __import__("time").monotonic
     out = await _go(env, sid, "print(ACTIVATED, ATTACHED)")
     assert "ACTIVATED" not in out and "[] [" in out and tab in out
     assert (await client.get("/api/browser/tabs/user-tab/screenshot")).status_code == 404
@@ -505,4 +501,333 @@ async def test_the_agents_namespace_and_results_are_unchanged_by_nexus_snippets(
     sid = await _session(env)
     out = await _go(env, sid, "new_tab('https://a.example/')\nprint(sorted(k for k in globals() if k.startswith('_nexus')))")
     assert "[]" in out
+    await rt.shutdown()
+
+
+# -- 62.3: two browsers in one session, per-session Chrome permission, tab takeover --------------------------
+
+def _call(code="print(FLAG)", **extra):
+    return json.dumps({"code": code, **extra})
+
+
+async def _ask(rt, sid, args, tool="browser_exec"):
+    """Run the approval of a call and return (task, the pending request or None)."""
+    task = asyncio.create_task(rt._approve(sid, ToolCall("c", tool, json.dumps(args)), args))
+    for _ in range(100):
+        if rt.pending_approvals(sid) or task.done():
+            break
+        await asyncio.sleep(0.01)
+    pending = rt.pending_approvals(sid)
+    return task, (pending[0] if pending else None)
+
+
+async def test_definitions_are_fixed_and_declare_browser_and_reason(env):
+    rt, client, provider, _, _ = env
+    sid = await _session(env)
+    before = json.dumps(rt.store.snapshot(sid)["tool_definitions"], sort_keys=True)
+    exec_props = browser_control.definition("browser_exec")["parameters"]["properties"]
+    shot_props = browser_control.definition("browser_screenshot")["parameters"]["properties"]
+    for props in (exec_props, shot_props):
+        assert props["browser"]["enum"] == ["nexus", "chrome"] and props["browser"]["default"] == "nexus"
+        assert "reason" in props
+    assert "reason" not in browser_control.definition("browser_exec")["parameters"]["required"]
+    assert "needs a `reason`" in browser_control.definition("browser_exec")["description"]
+    await _set(client, always_allow_chrome=True)
+    await _run(rt, client, provider, sid, [
+        [ToolCall("c1", "browser_exec", _call(browser="chrome", reason="x"))],
+        [ToolCall("c2", "browser_exec", _call(browser="chrome"))],  # refused for its missing reason
+        [ToolCall("c3", "browser_screenshot", json.dumps({"browser": "chrome", "reason": "y"}))],
+        [Text("ok")]])
+    assert json.dumps(rt.store.snapshot(sid)["tool_definitions"], sort_keys=True) == before
+    await rt.shutdown()
+
+
+async def test_chrome_needs_a_reason_and_a_known_browser(env):
+    rt, client, provider, _, _ = env
+    sid = await _session(env)
+    for args in ({"code": "1", "browser": "chrome"}, {"code": "1", "browser": "chrome", "reason": "  "},
+                 {"code": "1", "browser": "chrome", "reason": 3}):
+        with pytest.raises(runtime_module.ToolError, match="needs a `reason`"):
+            await rt._approve(sid, ToolCall("c", "browser_exec", json.dumps(args)), args)
+    with pytest.raises(runtime_module.ToolError, match="nexus"):
+        await rt._approve(sid, ToolCall("c", "browser_exec", "{}"), {"code": "1", "browser": "firefox"})
+    assert not rt.pending_approvals(sid) and not rt.browser.nexus.connections and not rt.browser.chrome.connections
+    results = await _run(rt, client, provider, sid, [[ToolCall("c1", "browser_exec", _call(browser="chrome"))], [Text("ok")]])
+    assert "needs a `reason`" in results[0] and not rt.browser.chrome.connections
+    await rt.shutdown()
+
+
+async def test_chrome_always_asks_even_in_an_allow_session_and_shows_the_reason(env):
+    rt, _, _, _, _ = env
+    sid = await _session(env)
+    assert rt.session(sid).permission == "allow"
+    nexus = {"code": "1"}
+    assert await asyncio.wait_for(rt._approve(sid, ToolCall("c", "browser_exec", "{}"), nexus), 1) is True  # no prompt
+    rt.grants.setdefault(sid, set()).add("browser_exec")  # a generic grant never covers Chrome
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "check my inbox"})
+    assert pending is not None, "a Chrome call must ask"
+    assert pending["grant"] == "browser:chrome" and pending["tool"] == "browser_exec"
+    assert pending["title"] == "Use your Chrome" and pending["reason"] == "check my inbox" and pending["browser"] == "chrome"
+    assert next(iter(pending["args"])) == "reason" and pending["args"]["code"] == "1"
+    rt.reply(sid, pending["id"], True)  # allow once
+    assert await asyncio.wait_for(task, 1) is True
+    assert "browser:chrome" not in rt.session_grants(sid)
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "again"})
+    assert pending is not None  # once means once
+    rt.reply(sid, pending["id"], False)
+    assert await asyncio.wait_for(task, 1) is False
+    await rt.shutdown()
+
+
+async def test_a_denied_chrome_call_is_a_tool_error_and_never_starts_chrome(env):
+    rt, client, provider, _, _ = env
+    sid = await _session(env)
+    results = await _run(rt, client, provider, sid, [
+        [ToolCall("c1", "browser_exec", _call(browser="chrome", reason="read mail"))], [Text("ok")]], permission=False)
+    assert "declined" in results[0] and not rt.browser.chrome.connections
+    await rt.shutdown()
+
+
+async def test_allow_for_session_grants_chrome_only_for_this_session(env):
+    rt, _, _, _, _ = env
+    a, b = await _session(env), await _session(env)
+    rt.update_session(a, permission="ask")
+    chrome = {"code": "1", "browser": "chrome", "reason": "r"}
+    task, pending = await _ask(rt, a, chrome)
+    rt.reply(a, pending["id"], True, scope="session")
+    assert await task is True
+    assert rt.session_grants(a) == ["browser:chrome"]
+    assert await asyncio.wait_for(rt._approve(a, ToolCall("c", "browser_exec", "{}"), chrome), 1) is True  # no new ask
+    assert rt.chrome_allowed(a) and not rt.chrome_allowed(b)
+    # it grants nothing else: a Nexus call and other tools still ask in an `ask` session
+    task, pending = await _ask(rt, a, {"code": "1"})
+    assert pending is not None and pending["grant"] == "browser_exec"
+    rt.reply(a, pending["id"], False)
+    await task
+    task, pending = await _ask(rt, a, {"command": "ls"}, tool="bash")
+    assert pending is not None
+    rt.reply(a, pending["id"], False)
+    await task
+    # and allowing a Nexus call never grants Chrome
+    task, pending = await _ask(rt, b, {"code": "1"})
+    assert pending is None and await task is True  # allow session: Nexus needs no permission
+    rt.update_session(b, permission="ask")
+    task, pending = await _ask(rt, b, {"code": "1"})
+    rt.reply(b, pending["id"], True, scope="session")
+    await task
+    assert rt.session_grants(b) == ["browser_exec"] and not rt.chrome_allowed(b)
+    task, pending = await _ask(rt, b, chrome)
+    assert pending is not None
+    rt.reply(b, pending["id"], False)
+    await task
+    await rt.shutdown()
+
+
+async def test_always_allow_skips_the_question(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await _set(client, always_allow_chrome=True)
+    args = {"code": "1", "browser": "chrome", "reason": "r"}
+    assert await asyncio.wait_for(rt._approve(sid, ToolCall("c", "browser_exec", "{}"), args), 1) is True
+    assert not rt.pending_approvals(sid)
+    await _set(client, always_allow_chrome=False)
+    task, pending = await _ask(rt, sid, args)
+    assert pending is not None
+    rt.reply(sid, pending["id"], False)
+    await task
+    await rt.shutdown()
+
+
+async def test_a_deny_rule_beats_the_chrome_grant(env):
+    rt, _, _, _, home = env
+    (home / "config.toml").write_text('[tools.permission]\nbrowser_exec = "deny"\n')
+    sid = await _session(env)
+    rt.grants[sid] = {"browser:chrome"}
+    with pytest.raises(runtime_module.ToolError, match="refused"):
+        await rt._approve(sid, ToolCall("c", "browser_exec", "{}"), {"code": "1", "browser": "chrome", "reason": "r"})
+    await rt.shutdown()
+
+
+async def test_session_browser_state_revoke_and_events(env):
+    rt, client, provider, _, _ = env
+    sid = await _session(env)
+    events = []
+    rt.bus.publish_orig = rt.bus.publish
+    rt.bus.publish = lambda kind, data, **kw: (events.append((kind, data)), rt.bus.publish_orig(kind, data, **kw))[1]
+    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": [], "chrome_granted": False}
+    await _run(rt, client, provider, sid, [[ToolCall("c1", "browser_exec", _call())], [Text("ok")]])
+    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus"], "chrome_granted": False}
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "r"})
+    rt.reply(sid, pending["id"], True, scope="session")
+    await task
+    await _run(rt, client, provider, sid, [[ToolCall("c2", "browser_exec", _call(browser="chrome", reason="r"))], [Text("ok")]])
+    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus", "chrome"], "chrome_granted": True}
+    assert ("browser.session", {"session_id": sid, "browsers": ["nexus", "chrome"], "chrome_granted": True}) in events
+    assert (await client.delete(f"/api/session/{sid}/browser/chrome")).status_code == 204
+    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus", "chrome"], "chrome_granted": False}
+    assert events[-1] == ("browser.session", {"session_id": sid, "browsers": ["nexus", "chrome"], "chrome_granted": False})
+    assert rt.browser.chrome.connections  # revoking closes nothing
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "r"})
+    assert pending is not None  # the next call asks again
+    rt.reply(sid, pending["id"], False)
+    await task
+    assert (await client.delete("/api/session/nope/browser/chrome")).status_code == 404
+    await rt.shutdown()
+
+
+async def test_calls_route_to_their_own_browser_and_keep_separate_namespaces(env):
+    rt, client, provider, _, _ = env
+    sid = await _session(env)
+    await _set(client, always_allow_chrome=True)
+    out = await _run(rt, client, provider, sid, [
+        [ToolCall("c1", "browser_exec", _call("x = 'N'\nprint(FLAG)"))],
+        [ToolCall("c2", "browser_exec", _call("x = 'C'\nprint(FLAG)", browser="chrome", reason="r"))],
+        [ToolCall("c3", "browser_exec", _call("print(x, FLAG)", browser="nexus"))],
+        [ToolCall("c4", "browser_exec", _call("print(x, FLAG)", browser="chrome", reason="r"))],
+        [ToolCall("c5", "browser_screenshot", json.dumps({"browser": "chrome", "reason": "r"}))],
+        [Text("ok")]])
+    assert "--mcp" in out[0] and "--cli-mcp" not in out[0]
+    assert "--cli-mcp" in out[1]
+    assert "N --mcp" in out[2] and "C --cli-mcp" in out[3]
+    assert "image" in out[4]
+    assert "browser restarted" not in "".join(out)  # the second browser's first start is not a restart
+    assert rt.browser.nexus.connections and rt.browser.chrome.connections
+    await rt.shutdown()
+
+
+async def test_both_browsers_run_at_the_same_time_without_cross_talk(env):
+    rt, _, _, _, _ = env
+    sid = await _session(env)
+    code = "import time\ntime.sleep(0.6)\nprint('flag', FLAG)"
+    started = time.monotonic()
+    nexus, chrome = await asyncio.gather(
+        rt.browser.call(sid, "browser_exec", {"code": code}),
+        rt.browser.call(sid, "browser_exec", {"code": code, "browser": "chrome", "reason": "r"}))
+    assert time.monotonic() - started < 1.5  # in parallel: each browser has its own process and lock
+    assert "flag --mcp" in _text(nexus[0]) and "flag --cli-mcp" in _text(chrome[0])
+    assert rt.browser.nexus.lock is not rt.browser.chrome.lock
+    await rt.shutdown()
+
+
+def _text(result):
+    return "".join(getattr(b, "text", "") for b in result.content)
+
+
+async def test_tabs_are_owned_per_session_and_browser_and_listed_with_both(env):
+    rt, client, _, _, _ = env
+    sid, other = await _session(env), await _session(env)
+    await _set(client, always_allow_chrome=True)
+    await rt.browser.call(sid, "browser_exec", {"code": "new_tab('n1'); new_tab('n2')"})
+    await rt.browser.call(sid, "browser_exec", {"code": "new_tab('c1')", "browser": "chrome", "reason": "r"})
+    await rt.browser.call(other, "browser_exec", {"code": "new_tab('n3')"})
+    tabs = await _tabs(client)
+    by = {(t["session"], t["browser"]): [x for x in tabs if x["session"] == t["session"] and x["browser"] == t["browser"]] for t in tabs}
+    assert len(by[(sid, "nexus")]) == 2 and len(by[(sid, "chrome")]) == 1 and len(by[(other, "nexus")]) == 1
+    assert {t["mode"] for t in by[(sid, "chrome")]} == {"chrome"} and {t["mode"] for t in by[(sid, "nexus")]} == {"own"}
+    await rt.browser.release([sid])
+    assert [t["session"] for t in await _tabs(client)] == [other]
+    await rt.shutdown()
+
+
+class _Turn:
+    def done(self):
+        return False
+
+
+async def test_takeover_moves_an_idle_sessions_tab_and_tells_it(env):
+    rt, client, _, _, _ = env
+    a, b = await _session(env), await _session(env)
+    await rt.browser.call(a, "browser_exec", {"code": "new_tab('https://a.example/')"})
+    tab = next(iter(rt.browser.nexus.owned[a]))
+    await rt.browser.call(b, "browser_exec", {"code": f"switch_tab('{tab}')\nprint(PINNED)"})
+    assert tab in rt.browser.nexus.owned[b] and not rt.browser.nexus.owned[a]
+    notes = [str(m) for m in (await client.get(f"/api/session/{a}/message")).json()]
+    assert any("browser tab taken over" in n and "https://a.example/" in n for n in notes)
+    assert [t["session"] for t in await _tabs(client)] == [b]
+    # the tab opened by a still closes with its new owner
+    await client.delete(f"/api/session/{b}")
+    assert not rt.browser.nexus.owned.get(b) and tab not in rt.browser.nexus.info
+    await rt.shutdown()
+
+
+async def test_takeover_is_refused_while_the_owner_has_a_turn_running(env):
+    rt, client, _, _, _ = env
+    a, b = await _session(env), await _session(env)
+    await rt.browser.call(a, "browser_exec", {"code": "new_tab('https://a.example/')"})
+    tab = next(iter(rt.browser.nexus.owned[a]))
+    rt.turns[a] = _Turn()
+    try:
+        results = await _run(rt, client, env[2], b, [[ToolCall("c", "browser_exec", _call(f"switch_tab('{tab}')\nprint('pinned')"))], [Text("ok")]])
+    finally:
+        rt.turns.pop(a)
+    assert "working right now" in results[0] and "pinned" not in results[0].replace("working", "")
+    assert tab in rt.browser.nexus.owned[a] and not rt.browser.nexus.owned.get(b)
+    assert not [m for m in (await client.get(f"/api/session/{a}/message")).json() if "taken over" in str(m)]
+    await rt.shutdown()
+
+
+async def test_an_unowned_tab_is_adopted_and_stays_open_when_the_session_ends(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await rt.browser.call(sid, "browser_exec", {"code": "switch_tab('user-tab')"})
+    assert rt.browser.nexus.owned[sid] == {"user-tab"}
+    assert [t["id"] for t in await _tabs(client)] == ["user-tab"]
+    await rt.browser.release([sid])
+    out, _ = await rt.browser.call(await _session(env), "browser_exec", {"code": "print(TABS)"})
+    assert "user-tab" in _text(out)  # the user's own tab was never closed
+    await rt.shutdown()
+
+
+# -- follow-ups: no silent fallback for Chrome, run-time takeover guard, no tab marker ------------------------
+
+async def test_chrome_never_falls_back_to_browser_uses_own_chromium(env):
+    rt, client, provider, _, _ = env
+    sid = await _session(env)
+    await _set(client, always_allow_chrome=True)
+    own = "Browser: this server's own Chromium on a temp profile, not your Chrome (your Chrome has remote debugging off)."
+    rt.browser.chrome.extra_env = {"FIXTURE_NOTE": own}
+    out = await _run(rt, client, provider, sid, [
+        [ToolCall("c1", "browser_exec", _call("print('RAN')", browser="chrome", reason="r"))],
+        [ToolCall("c2", "browser_screenshot", json.dumps({"browser": "chrome", "reason": "r"}))],
+        [ToolCall("c3", "browser_exec", _call("print('N', FLAG)"))], [Text("ok")]])
+    for text in out[:2]:
+        assert "remote debugging" in text and "chrome://inspect/#remote-debugging" in text and 'browser: \\"nexus\\"' in text.replace('"nexus"', '\\"nexus\\"') or "nexus" in text
+        assert "RAN" not in text
+    assert "N --mcp" in out[2]  # the Nexus browser is unaffected
+    assert not rt.browser.chrome.connections and not rt.browser.chrome.owned  # nothing was kept in the fallback
+    rt.browser.chrome.extra_env = {}  # remote debugging is on now: the next call goes through
+    ok = await _run(rt, client, provider, sid, [[ToolCall("c4", "browser_exec", _call(browser="chrome", reason="r"))], [Text("ok")]])
+    assert "--cli-mcp" in ok[-1]
+    await rt.shutdown()
+
+
+async def test_both_processes_turn_the_tab_marker_off(env):
+    rt, _, _, _, _ = env
+    sid = await _session(env)
+    for process in rt.browser.processes.values():
+        await process._connection(sid)
+        assert process.connections[browser_control.SHARED].config.env["BH_TAB_MARKER"] == "0"
+    await rt.shutdown()
+
+
+async def test_takeover_guard_works_for_an_id_found_at_run_time(env):
+    rt, client, _, _, _ = env
+    a, b = await _session(env), await _session(env)
+    await rt.browser.call(a, "browser_exec", {"code": "new_tab('https://a.example/')"})
+    tab = next(iter(rt.browser.nexus.owned[a]))
+    pick = "t = [x['targetId'] for x in list_tabs() if x['url'] == 'https://a.example/'][0]\nswitch_tab(t)\nprint('pinned', t)"
+    rt.turns[a] = _Turn()
+    try:
+        results = await _run(rt, client, env[2], b, [[ToolCall("c", "browser_exec", _call(pick))], [Text("ok")]])
+    finally:
+        rt.turns.pop(a)
+    assert "working right now" in results[0] and "pinned" not in results[0].replace("working", "")
+    assert tab in rt.browser.nexus.owned[a] and not rt.browser.nexus.owned.get(b)
+    out, _ = await rt.browser.call(b, "browser_exec", {"code": pick})  # the owner is idle now
+    assert "pinned " + tab in _text(out)
+    assert tab in rt.browser.nexus.owned[b] and not rt.browser.nexus.owned[a]
+    assert any("taken over" in str(m) for m in (await client.get(f"/api/session/{a}/message")).json())
+    # an unowned tab found at run time is adopted
+    out, _ = await rt.browser.call(b, "browser_exec", {"code": "switch_tab(list_tabs()[0]['targetId'])"})
+    assert "user-tab" in rt.browser.nexus.owned[b]
     await rt.shutdown()

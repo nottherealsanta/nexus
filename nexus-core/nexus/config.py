@@ -35,7 +35,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "usage": {"refresh_minutes": 10},
     "ui": {"detail": "medium", "time_format": "24h", "reduced_motion": False, "favorite_models": [], "onboarded": False},
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
-    "browser": {"use_my_chrome": False, "show_window": False},
+    "browser": {"always_allow_chrome": False, "show_window": False},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
     "voice": {"stt_model": "moondream/parakeet-redux"},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
@@ -85,11 +85,11 @@ SCHEMA: dict[str, dict[str, Any]] = {
                                 "batch: auto when a file names none; empty uses context.title_models in turn"},
     "web.search_url": {"type": "string", "description": "SearXNG /search endpoint for web_search"},
     "web.fetch_timeout_s": {"type": "number", "minimum": 1, "maximum": 60},
-    "browser.use_my_chrome": {"type": "boolean", "description": "off (default): browser_exec and browser_screenshot use browser-use's own Chromium "
-                              "on a temporary profile; on: they drive your already open Chrome (its tabs and sign-ins) when "
-                              "Chrome's remote debugging is on. Read at every browser call"},
-    "browser.show_window": {"type": "boolean", "description": "off (default): Nexus's own Chromium runs headless, with no window; "
-                            "on: it opens a window. Read at every browser call"},
+    "browser.always_allow_chrome": {"type": "boolean", "description": "off (default): a browser_exec or browser_screenshot call with "
+                              "browser=chrome asks the user, with its reason, once per session; on: your Chrome (its tabs and sign-ins, "
+                              "when Chrome's remote debugging is on) is allowed in every session without asking. Read at every call"},
+    "browser.show_window": {"type": "boolean", "description": "off (default): the Nexus browser is launched headed and minimised on a display host "
+                            "(headless on a displayless one); on: the window is restored at launch. Read at every browser call"},
     "mcp.full_definitions": {"type": "boolean", "description": "new sessions put every MCP tool's full definition in the context; "
                              "off lists names and descriptions (or only servers past max_listed_tools) and the model uses mcp_tool_search"},
     "mcp.max_listed_tools": {"type": "integer", "minimum": 1, "maximum": 1000,
@@ -289,7 +289,8 @@ class ConfigFile:
             if not isinstance(table, dict):
                 errors.append(f"{section}: expected a table")
                 continue
-            for unknown in table.keys() - keys.keys() - ({"servers"} if section == "mcp" else set()):
+            legacy = {"use_my_chrome"} if section == "browser" else set()  # migrated below, not an error
+            for unknown in table.keys() - keys.keys() - legacy - ({"servers"} if section == "mcp" else set()):
                 errors.append(f"{section}.{unknown}: unknown setting")
             for key in keys:
                 if key in table:
@@ -306,6 +307,9 @@ class ConfigFile:
                         values[section][key] = value.unwrap() if hasattr(value, "unwrap") else value
                     else:
                         errors.append(f"{section}.{key}: invalid value")
+        browser = doc.get("browser")
+        if isinstance(browser, dict) and "always_allow_chrome" not in browser and browser.get("use_my_chrome") is True:
+            values["browser"]["always_allow_chrome"] = True  # 62.3: the old either/or switch is now the global allow
         # `[workers]` is canonical; `[zmx]` is its alias. A key written in the canonical table wins, and the
         # alias projection keeps older clients seeing the value they understand.
         doc_workers = doc.get("workers") if isinstance(doc.get("workers"), dict) else {}

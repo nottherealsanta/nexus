@@ -240,7 +240,8 @@ event times. Status: running (`tool_start` without `tool_end`), done, error
 | X20 | Separate notice: UI hides vs model never saw | API ready | model-side clip is in the result text (`[… clipped N of TOTAL characters …]`, `[… line clipped at 2000 …]`) | UI preview cap is X18; keep the two labels distinct |
 | X21 | Raw toggle: exact arguments JSON and result text as sent | API ready | `ToolCall.arguments` (exact text), `ToolResult.output`; `wire_request` for the full body | |
 | X22 | "Open in inspector" from a tool line | API ready | `/inspector#…&session=…&level=` | Gap: no anchor for a single call; link opens the session at a level |
-| X23 | `browser_exec` / `browser_screenshot` | API ready | tool call/result (screenshot as image artifact); E: `browser.failed`; setting `[browser] use_my_chrome` (Settings > Browser) | `Browser` / `Screenshot` rows with the web glyph in both clients |
+| X23 | `browser_exec` / `browser_screenshot` | API ready | tool call/result (screenshot as image artifact); E: `browser.failed`; setting `[browser] always_allow_chrome` (Settings > Browser) | `Browser` / `Screenshot` rows with the web glyph in both clients |
+| X24 | Nexus Chromium download (consented, ~200 MB, live progress) and Clear browser data | API ready | `GET /api/browser` (`install`), `POST /api/browser/install`, E: `browser.install`; `POST /api/browser/clear` (409 while a browser call runs) | Settings > Browser rows in both clients; desktop and web only, not on the phone |
 
 ## 7. Child sessions
 

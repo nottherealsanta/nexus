@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import copy
 import hashlib
 import json
@@ -383,8 +384,12 @@ class Runtime:
         self.mcp_logins = Logins(lambda kind, data: self.bus.publish(kind, data))
         self.browser = browser_control.BrowserService(
             lambda kind, data, session_id: self.bus.publish(kind, data, session_id=session_id),
-            lambda: bool(ConfigFile().read()["values"]["browser"]["use_my_chrome"]),
-            show_window=lambda: bool(ConfigFile().read()["values"]["browser"]["show_window"]))
+            show_window=lambda: bool(ConfigFile().read()["values"]["browser"]["show_window"]),
+            busy=lambda sid: sid in self.turns,
+            forward_notice=self._forward_notice,
+            title_of=self._session_title)
+        self.browser.on_release = self._control_released
+        self.browser.control_wants = lambda sid: any(r.get("control") for r in self.pending_approvals(sid))
         self.inboxes: dict[str, list[str | Notice]] = {}  # session id -> notices waiting for its next model call
         self.notify: dict[str, str] = {}  # child id -> parent id, for children started with wait: false
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
@@ -1810,21 +1815,111 @@ class Runtime:
         self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
         return text
 
-    async def _browser_call(self, session_id: str, tool: str, args: dict[str, Any]) -> str | ToolOutput:
+    # -- take control (plan 62.6) ----------------------------------------------------------------------------------
+
+    def control_browser(self, target: str, action: str, source: str = "api") -> dict[str, Any]:
+        """The user takes (`take`) or hands back (`release`) a Nexus-browser page. `source` is `api` (a client) or
+        `extension`; a hand back answers the waiting "Hand the browser back?" card as allowed."""
+        if action not in ("take", "release"):
+            raise ValueError("action must be take or release")
+        sid = self.browser.nexus._owner_of(target)
+        if sid is None:
+            if self.browser.chrome._owner_of(target) is not None:
+                raise Conflict("only the Nexus browser can be taken over, not your Chrome")
+            raise NotFound(f"no session owns tab {target}")
+        if action == "take":
+            return self.browser.take(target)
+        self.browser.release_control(target, source)
+        return {"target": target, "session": sid, **self.browser.control_json(target)}
+
+    def _control_released(self, session_id: str, targets: list[str], reason: str) -> None:
+        """Control went back to the agent: a waiting card is answered as allowed (once nothing is held)."""
+        if self.browser.user_controlled(session_id):
+            return
+        for approval_id, (sid, future, request) in list(self.approvals.items()):
+            if sid == session_id and request.get("control") and not future.done():
+                request["handback"] = reason
+                self.reply(sid, approval_id, True, via="browser" if reason in ("extension", "idle") else None)
+
+    async def _await_browser_control(self, session_id: str, call_id: str | None, tool: str,
+                                     args: dict[str, Any]) -> str | None:
+        """While the user controls a Nexus-browser page of this session, its browser calls wait here behind a
+        "Hand the browser back?" card (Allow hands back, Deny keeps control and fails the call). Returns the notice
+        the result starts with when the call had to wait."""
+        from . import browser_ext
+        waited, reason, target = False, "user", ""
+        while True:
+            held = self.browser.user_controlled(session_id)
+            if not held:
+                break
+            waited, target = True, held[0]
+            tab = (self.browser.nexus.info.get(target) or ("", ""))
+            title = browser_ext._line(tab[0] or tab[1] or "a tab", 80)
+            agent = self.session(session_id).agent or "The agent"
+            approval_id = new_id("per")
+            shown = {k: v for k, v in args.items() if k not in (browser_control.BROWSER_ARG, browser_control.REASON_ARG)}
+            request = {"id": approval_id, "session_id": session_id, "tool": tool, "call_id": call_id, "args": shown,
+                       "grant": browser_control.CONTROL_GRANT, "grantable": False,
+                       "title": "Hand the browser back?", "reason": f"{agent} wants to continue in {title}",
+                       "browser": browser_control.NEXUS, "control": {"target": target, "tab": title}}
+            future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+            self.approvals[approval_id] = (session_id, future, request)
+            self.bus.publish("permission.asked", request, session_id=session_id)
+            self.browser.ext.poke()  # the extension's banner now says the agent wants control back
+            try:
+                allowed = await future
+            finally:
+                removed = self.approvals.pop(approval_id, None)
+                answered = future.done() and not future.cancelled()
+                if not future.done():
+                    future.cancel()
+                if removed is not None and not answered:
+                    self.bus.publish("permission.replied", {
+                        "id": approval_id, "session_id": session_id, "allow": False,
+                        "outcome": "cancelled", "reason": "the turn ended before this approval was answered",
+                    }, session_id=session_id)
+                self.browser.ext.poke()
+            if not allowed:
+                raise ToolError("the user is still using the browser (they kept control), so this call did not run. "
+                                "Ask them in chat to hand it back, or try again later.")
+            reason = request.get("handback") or "user"
+            self.browser.release_session_control(session_id, "handback")
+        if not waited:
+            return None
+        where = ""
+        with contextlib.suppress(Exception):
+            for entry in await self.browser.tabs():
+                if entry["id"] == target:
+                    where = f"; now at {browser_ext._line(entry['url'], 300)} (\"{browser_ext._line(entry['title'], 120)}\")"
+        had = "the user had the browser and was idle, so control returned to you" if reason == "idle" else "the user had the browser"
+        return f"[Nexus notice: {had}{where}]"
+
+    async def _browser_call(self, session_id: str, tool: str, args: dict[str, Any],
+                            call_id: str | None = None) -> str | ToolOutput:
         from .mcp import bridge as mcp_bridge
         save, media = self._media_saver(session_id, f"{browser_control.SERVER}/{tool}")
+        before = self.browser.uses(session_id)
+        control_notice = None
+        if (args.get(browser_control.BROWSER_ARG) or browser_control.NEXUS) == browser_control.NEXUS:
+            control_notice = await self._await_browser_control(session_id, call_id, tool, args)
         try:
-            result, notice = await self.browser.call(session_id, tool, args,
-                                                     used_before=lambda: self._used_browser(session_id))
+            result, notice = await self.browser.call(
+                session_id, tool, args, used_before=lambda browser: self._used_browser(session_id, browser))
+        except (browser_control.TabBusy, browser_control.ChromeUnreachable) as exc:
+            raise ToolError(str(exc)) from exc
         except mcp_files.McpUnavailable as exc:
             raise ToolError(mcp_bridge.fence(browser_control.scrub(str(exc)), server=browser_control.SERVER, kind="tool-error", limit=2000,
                                             source=browser_control.FENCE_SOURCE)
                             + "\nThe next browser call starts browser-use again, with no tabs or variables.") from exc
+        if self.browser.uses(session_id) != before:
+            self._publish_browser(session_id)
         text, is_error = mcp_bridge.convert_result(result, server=browser_control.SERVER, tool=tool, save=save,
                                                     source=browser_control.FENCE_SOURCE)
         text = browser_control.scrub(text)
         if notice:
             text = f"{notice}\n{text}"
+        if control_notice:
+            text = f"{control_notice}\n{text}"
         if is_error:
             raise ToolError(text)
         return ToolOutput(text, tuple(media)) if media else text
@@ -2978,7 +3073,7 @@ class Runtime:
 
         def browser_runner(tool: str) -> Callable[[dict[str, Any], ToolContext], Awaitable[str | ToolOutput]]:
             async def run_browser(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutput:
-                return await self._browser_call(session.id, tool, args)
+                return await self._browser_call(session.id, tool, args, ctx.call_id)
             return run_browser
 
         bound: dict[str, Any] = {mcp_files.MCP_SEARCH: run_mcp_search, mcp_files.MCP_CALL: run_mcp_call,
@@ -3166,13 +3261,19 @@ class Runtime:
             raise ToolError(text)
         return ToolOutput(text, tuple(media)) if media else text
 
-    def _used_browser(self, session_id: str) -> bool:
-        """Whether a browser tool call of this session already has a result (so its process ran before)."""
+    def _used_browser(self, session_id: str, browser: str = browser_control.NEXUS) -> bool:
+        """Whether a call of this session to that browser already has a result (so its process ran before)."""
         calls: set[str] = set()
         for stored in self.store.messages(session_id):
             for part in stored.message.parts:
                 if isinstance(part, ToolCall) and part.name in browser_control.BROWSER_TOOLS:
-                    calls.add(part.id)
+                    try:
+                        args = json.loads(part.arguments) if isinstance(part.arguments, str) else part.arguments
+                    except ValueError:
+                        args = None
+                    if ((args.get(browser_control.BROWSER_ARG) if isinstance(args, dict) else None)
+                            or browser_control.NEXUS) == browser:
+                        calls.add(part.id)
                 elif isinstance(part, ToolResult) and part.call_id in calls:
                     return True
         return False
@@ -4268,11 +4369,63 @@ class Runtime:
         creating, changing, resuming or running an automation, and a file write into an automations folder."""
         if tool == agent_files.AUTOMATION_TOOL:
             return args.get("action") in automation_tool.ASKING_ACTIONS
+        if tool in browser_control.BROWSER_TOOLS:
+            return self._wants_chrome(args) and not self.chrome_allowed(session.id)
         if tool not in ("write", "edit", "patch"):
             return False
         keys = permissions.call_keys(tool, args, session.directory) or []
         projects = [p.path for p in self.store.projects()]
         return any(automation_files.in_automation_folder(Path(session.directory) / key, projects) for key in keys)
+
+    @staticmethod
+    def _wants_chrome(args: dict[str, Any]) -> bool:
+        return args.get(browser_control.BROWSER_ARG) == browser_control.CHROME
+
+    def chrome_allowed(self, session_id: str) -> bool:
+        """The session may use the user's Chrome: a session grant, or `[browser] always_allow_chrome`."""
+        return (browser_control.CHROME_GRANT in self.grants.get(session_id, ())
+                or bool(ConfigFile().read()["values"]["browser"]["always_allow_chrome"]))
+
+    def browser_state(self, session_id: str) -> dict[str, Any]:
+        """The browsers this session's calls went to (this daemon, or its history), and whether it holds a Chrome grant."""
+        used = set(self.browser.uses(session_id))
+        if browser_control.CHROME not in used:
+            for stored in self.store.messages(session_id):
+                if any(isinstance(part, ToolCall) and part.name in browser_control.BROWSER_TOOLS
+                       and f'"{browser_control.BROWSER_ARG}"' in str(part.arguments) and '"chrome"' in str(part.arguments)
+                       for part in stored.message.parts):
+                    used.add(browser_control.CHROME)
+                    break
+        return {"browsers": [b for b in browser_control.BROWSERS if b in used or b == browser_control.NEXUS and self._used_browser(session_id)],
+                "chrome_granted": browser_control.CHROME_GRANT in self.grants.get(session_id, ())}
+
+    def _session_title(self, session_id: str) -> str:
+        session = self.store.session(session_id)
+        return session.title if session is not None else ""
+
+    def browser_comment(self, body: Any) -> dict[str, Any]:
+        """A point-and-comment post from the Nexus extension (plan 62.5): one user message, origin `browser`, to the
+        session that owns the page, queued like any input while its turn runs."""
+        from . import browser_ext
+        target, text, images = browser_ext.comment_message(body)
+        sid = self.browser.owner_of_target(target)
+        if sid is None:
+            raise NotFound("no session owns that tab")
+        busy = sid in self.turns
+        result = self.prompt(sid, text, images=images or None, mode="queue" if busy else "send", via=browser_ext.ORIGIN)
+        return {"session_id": sid, **result}
+
+    def _publish_browser(self, session_id: str) -> None:
+        self.bus.publish("browser.session", {"session_id": session_id, **self.browser_state(session_id)}, session_id=session_id)
+
+    def revoke_chrome(self, session_id: str) -> bool:
+        """Drop the session's Chrome grant (closes nothing). Whether there was one."""
+        self.session(session_id)
+        had = browser_control.CHROME_GRANT in self.grants.get(session_id, set())
+        self.grants.get(session_id, set()).discard(browser_control.CHROME_GRANT)
+        if had:
+            self._publish_browser(session_id)
+        return had
 
     async def _approve(self, session_id: str, call: ToolCall, args: dict[str, Any]) -> bool:
         try:
@@ -4319,6 +4472,16 @@ class Runtime:
             if session.fork and not quiet:
                 raise ToolError(f"refused: a fork is read-only, and {text or 'this MCP tool'} is not marked "
                                 "read-only. Report what you would call, and the session that forked you calls it.")
+        chrome = False
+        if call.name in browser_control.BROWSER_TOOLS:
+            which = args.get(browser_control.BROWSER_ARG, browser_control.NEXUS)
+            if which not in browser_control.BROWSERS:
+                raise ToolError(f"browser must be \"nexus\" or \"chrome\", not {which!r}")
+            chrome = which == browser_control.CHROME
+            reason = args.get(browser_control.REASON_ARG)
+            if chrome and not (isinstance(reason, str) and reason.strip()):
+                raise ToolError("browser \"chrome\" needs a `reason` (why the user's own Chrome is needed); "
+                                "the user reads it when approving. Nexus's own browser needs none.")
         always_ask = self._always_asks(session, call.name, args)
         if call.name == agent_files.AUTOMATION_TOOL and not always_ask:
             quiet = True  # list, get, pause and delete need no approval
@@ -4339,6 +4502,8 @@ class Runtime:
             # rule cannot say which one the user meant. Fall through to the
             # session's own permission, an exact target grant, or an approval.
             verdict = None
+        if chrome and not always_ask:
+            return True  # this session holds the Chrome grant (or Always allow is on); a deny rule already raised above
         asked_by_rule = verdict is not None and verdict.action == "ask"
         if not always_ask and not asked_by_rule and (verdict is not None or quiet or session.permission == "allow"):
             return True
@@ -4349,6 +4514,12 @@ class Runtime:
         approval_id = new_id("per")
         request = {"id": approval_id, "session_id": session_id, "tool": call.name, "call_id": call.id, "args": args,
                    "grant": grant}
+        if chrome:
+            # The reason leads the args (a compact card shows the first value); `title` names the card.
+            shown = {browser_control.REASON_ARG: str(args[browser_control.REASON_ARG]).strip(),
+                     **{k: v for k, v in args.items() if k != browser_control.REASON_ARG}}
+            request.update(args=shown, title="Use your Chrome", reason=shown[browser_control.REASON_ARG],
+                           browser=browser_control.CHROME)
         if verdict is not None:
             request["rule"] = verdict.rule
         future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
@@ -4470,13 +4641,18 @@ class Runtime:
         if tool == "bash":
             command = args.get("command")
             return "bash: " + command if isinstance(command, str) else "bash"
+        if tool in browser_control.BROWSER_TOOLS and args.get(browser_control.BROWSER_ARG) == browser_control.CHROME:
+            return browser_control.CHROME_GRANT  # Chrome only: never covers the Nexus browser or any other tool
         return name
 
     def session_grants(self, session_id: str) -> list[str]:
         return sorted(self.grants.get(session_id, ()))
 
     def clear_grants(self, session_id: str) -> None:
+        had = browser_control.CHROME_GRANT in self.grants.get(session_id, ())
         self.grants.pop(session_id, None)
+        if had:
+            self._publish_browser(session_id)
         self.bus.publish("permission.grants_cleared", {"session_id": session_id}, session_id=session_id)
 
     def reply(self, session_id: str, approval_id: str, allow: bool, *, scope: str = "once", note: str = "",
@@ -4492,6 +4668,8 @@ class Runtime:
             raise ValueError("scope must be 'once' or 'session'")
         if scope == "session" and not allow:
             raise ValueError("only an allow can be for the session")
+        if scope == "session" and entry[2].get("grantable") is False:
+            raise ValueError("this answer cannot be remembered for the session")
         note = note.strip()
         if note and allow:
             raise ValueError("a note goes with a deny")
@@ -4505,6 +4683,8 @@ class Runtime:
             event["scope"] = "session"
             event["grant"] = entry[2]["grant"]
             self.grants.setdefault(session_id, set()).add(entry[2]["grant"])
+            if entry[2]["grant"] == browser_control.CHROME_GRANT:
+                self._publish_browser(session_id)
         if note:
             event["note"] = note
             entry[2]["note"] = note

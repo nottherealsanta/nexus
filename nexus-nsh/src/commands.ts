@@ -29,7 +29,7 @@ import { appendPlain, appendTranscript, keepDictationPreview } from "./dictation
 import { dictationPhase, dictationPlain, dictationPreview, dictationTarget } from "./voice-state";
 import { toggleManagerDropdown, toggleManagerAudio, toggleManagerMute, cancelListening, cancelTurn, closeField, dismissCard, managerEscapeRule, managerSlash, managerTerm, minimise, openField, openManagerContext, openManagerSession, sendListening, scrollDetails, startQuietly, stopCall, stopSpeech, submitField, talk } from "./core/manager";
 import { refreshSearchService, searchStartReason, startSearchService } from "./search-service";
-import { refreshBrowserStatus } from "./browser-status";
+import { askBrowserClear, askBrowserDownload, refreshBrowserStatus } from "./browser-status";
 import { onboardingOpen, onboardingStep, openOnboarding, previousStep } from "./onboarding";
 import { closeInspector, inspectSession, inspector, inspectorCommand } from "./inspector";
 import { focusSessionSearch, rowSessions } from "./ui/sidebar";
@@ -992,6 +992,8 @@ on("manager.field_close", () => closeField());
 on("manager.card_mic", () => talk(), true);
 on("manager.card_dismiss", () => dismissCard());
 on("search.start", () => startSearchService(), true);
+on("browser.download", () => askBrowserDownload(), true);
+on("browser.clear", () => askBrowserClear(), true);
 on("voice.download_stt", () => askVoiceDownload("stt"), true);
 on("voice.remove_stt", () => askVoiceRemove("stt"), true);
 on("voice.download_tts", () => askVoiceDownload("tts"), true);

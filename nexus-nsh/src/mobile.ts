@@ -65,7 +65,7 @@ const DESKTOP_IDS = new Set([
   "project.overview", "project.move_up", "project.move_down", "project.status.current", "project.status.passive",
   "project.status.inactive", "project.remove", "project.add",
   "timeline.detail_cycle", "turn.fold_toggle", "turn.fold_all_but_last", "turn.unfold_all", "composer.attach", "composer.mention", "tools.configure", "skills.configure", "skills.learn",
-  "mcp.configure", "manager.open_session", "manager.context", "search.start",
+  "mcp.configure", "manager.open_session", "manager.context", "search.start", "browser.download", "browser.clear",
   // The Automations list and its run filter are not approved for the phone (plans/done/56-automations.md).
   "automations.open", "sessions.automation_filter",
 ]);
@@ -122,11 +122,16 @@ export function phoneActivityStatus(g: { waiting: boolean; running: boolean }): 
 
 const str = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : JSON.stringify(v));
 
-/** One line for the compact approval card: the command, path or first argument the tool wants, without the diff. */
-export function compactApproval(a: { tool: string; args?: Record<string, unknown> | null }): string {
+/** One line for the compact approval card: Core's reason, else the command, path or first argument the tool wants, without the diff. */
+export function compactApproval(a: { tool: string; args?: Record<string, unknown> | null; reason?: string | null }): string {
   const args = a.args ?? {};
   const pick = (...keys: string[]) => { for (const k of keys) { const v = str(args[k]).trim(); if (v) return v; } return ""; };
-  let line = "";
+  let line = str(a.reason).trim() || pick("reason");
+  if (line) {
+    const one = line.split("\n").filter((l) => l.trim())[0] ?? "";
+    const lines = line.split("\n").filter((l) => l.trim()).length;
+    return lines > 1 ? `${one} …` : one;
+  }
   if (a.tool === "bash") line = pick("command", "cmd");
   else if (a.tool === "patch") line = (str(args.patch).match(/^\*\*\* (?:Update|Add|Delete) File: (.+)$/m)?.[1] ?? "").trim() || pick("path");
   else line = pick("path", "file_path", "url", "query", "name");

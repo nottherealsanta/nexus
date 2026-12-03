@@ -4,7 +4,7 @@ import { manifest } from "./src/gen/manifest";
 
 const project = { id: "prj_1", path: "/work/demo", name: "demo", created: 1, updated: 2, revision: 1 };
 const connected = 'event: server.connected\ndata: {"generation":"log_t","head":0,"head_cursor":"log_t:0","floor":0}\n\n';
-const config = { revision: "t", values: { defaults: { permission: "allow" }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: false }, browser: { use_my_chrome: false } }, defaults: {}, schema: {}, errors: [] };
+const config = { revision: "t", values: { defaults: { permission: "allow" }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: false }, browser: { always_allow_chrome: false } }, defaults: {}, schema: {}, errors: [] };
 const network = {
   "GET */__nexus/host": { body: { host: "test", canStart: false } },
   "GET */api/info": { body: { name: "nexus", version: "0.10.0.dev0", pid: 1, home: "/work/home" } },

@@ -185,8 +185,14 @@ still applies). Nested code calls go through the same approval
 callback. Permission rules (`[tools.permission]` and the agent's `permission:`, [tools.md](tools.md#permission-rules)) are checked first: a `deny` becomes an error result the model sees, an `ask` waits even in an `allow` session, and an `allow` skips the wait. For the other tools (including background `bash`) it approves when the
 session's permission is `allow` (the default for new sessions); otherwise it
 publishes `permission.asked` and waits for a client's reply. The CLI answers with `allow <tool>? [y/N]`; `--yes`
-sets the session to `allow`. `ask` has its own `question.asked` wait, not an
+sets the session to `allow`. A `browser_exec` or `browser_screenshot` call with `browser: "chrome"` (your real Chrome) always asks, also in an `allow` session and over any other grant, unless the session holds the `browser:chrome` grant or `[browser] always_allow_chrome` is on; with no `reason` it is an error before any prompt ([tools.md](tools.md#browser-tools)). `ask` has its own `question.asked` wait, not an
 approval.
+
+A Nexus-browser call also waits for the user's approval while the user has taken control of one of the session's
+pages ([tools.md](tools.md#browser-tools), plan 62.6): the same `permission.asked`/`permission.replied` pair, with
+`title: "Hand the browser back?"`, `grantable: false` (no session grant; `scope: "session"` is a 400) and no permission
+rule or `allow` mode that skips it. It is answered by the card, by the extension's Hand back, by a client's `release`,
+or by the idle timeout; cancelling the turn cancels it like any approval.
 
 ## Stop reasons
 

@@ -230,24 +230,142 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
-| `browser_exec` | `code` | Run Python that drives the browser (`new_tab`, `goto_url`, `page_info`, `click_at_xy`, `type_text`, `js`, `cdp`, …); the namespace persists |
-| `browser_screenshot` | `full?`, `max_dim?` | The current page as an image (saved as an artifact and sent to the model). No side exceeds 1800 px: `max_dim` defaults to 1800 and larger values are clamped, because Anthropic rejects images over 2000 px once a request has more than 20 |
+| `browser_exec` | `code`, `browser?`, `reason?` | Run Python that drives the browser (`new_tab`, `goto_url`, `page_info`, `click_at_xy`, `type_text`, `js`, `cdp`, …); the namespace persists, one per browser |
+| `browser_screenshot` | `full?`, `max_dim?`, `browser?`, `reason?` | The current page as an image (saved as an artifact and sent to the model). No side exceeds 1800 px: `max_dim` defaults to 1800 and larger values are clamped, because Anthropic rejects images over 2000 px once a request has more than 20 |
 
-- **Which browser.** By default (**Settings > Browser**, `[browser] use_my_chrome = false`)
-  Core starts `browser-use --mcp`: its own Chromium on a temporary profile, never your
-  Chrome. With **Use my Chrome profile** on it starts `browser-use --cli-mcp`, which
-  drives your already open Chrome, with its tabs and sign-ins, once Chrome's remote
-  debugging is on (`chrome://inspect/#remote-debugging`), and falls back to its own
-  Chromium otherwise. Nexus's own Chromium (including that fallback) is **headless**, with
-  no window, unless **Show browser window** (`[browser] show_window = true`) is on. Both
-  settings are read at every browser call: a change replaces the running process on its
-  next call. A `browser_exec` result names the browser in use. Headless goes through
-  `nexus/browser_launch.py`, run as `uvx --from 'browser-use[cli]==1.0.2' python
-  browser_launch.py <flag>` with `NEXUS_BROWSER_HEADLESS=1|0`: browser-use 1.0.2 has no
-  flag or variable for headless (`BROWSER_USE_HEADLESS` is ignored), so the launcher
-  defaults `Browser(headless=...)` and then runs the stock CLI, which keeps the choice
-  independent of browser-use's internals beyond the `Browser` constructor. It also
-  disables browser-use's automatic Playwright Chromium download.
+`browser` is `"nexus"` (default) or `"chrome"`; `reason` is required when it is `"chrome"`. Both are declared in the
+frozen definitions from the start: the schemas never change in a session, and whether a `chrome` call is allowed is
+checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
+
+- **Two browsers in one session** (plan 62.3). `nexus` is Nexus's own browser and needs no permission.
+  `chrome` is the user's real Chrome, with its tabs and sign-ins, reached through Chrome's remote debugging
+  (`chrome://inspect/#remote-debugging`; `browser-use --cli-mcp`). **It never falls back:** when browser-use
+  reports it could not reach Chrome (remote debugging off) and would use its own temporary Chromium instead, the
+  call fails before running anything, with an error telling the agent the user must enable remote debugging at
+  `chrome://inspect/#remote-debugging` and that `browser: "nexus"` can be used instead; the Chrome process is
+  stopped so the next call tries again. Each browser has its own browser-use
+  process (two browsers in one process cross-talk), its own lock, namespace, idle reaping and restart notice, and
+  its own CDP daemon name (`BU_NAME=nexus-nexus` / `nexus-chrome`; without it both processes would share one
+  daemon and so one browser). Calls run in parallel across the two browsers and one at a time within each.
+- **Chrome permission.** A `chrome` call with no non-blank `reason` is a tool error. Otherwise it **always asks**
+  unless the session holds a Chrome grant or `[browser] always_allow_chrome` is on: also in an `allow` session
+  and whatever grants (even `browser_exec`) the session holds. A deny rule still wins. The card is the ordinary
+  approval ([loop.md](loop.md#approval)); `permission.asked` carries `tool` (`browser_exec` or
+  `browser_screenshot`), `args` (the reason first, then the model's own), `title: "Use your Chrome"`, `reason`,
+  `browser: "chrome"` and `grant: "browser:chrome"`. "Allow for this session" grants `browser:chrome` only: in
+  memory, lost on restart, never covering the Nexus browser or any other tool, and allowing a Nexus call never
+  grants Chrome. A denial is a tool error ("the user declined this tool call"). `GET /api/session/{id}/browser`
+  reports the browsers the session used and whether it holds the grant; `DELETE …/browser/chrome` revokes it
+  (it closes nothing, and the next `chrome` call asks again); `browser.session` tells clients it changed.
+- **Which Nexus browser.** Core launches it itself. On a display host it is headed and its first window
+  is created in the background and minimised, so launching it does not steal focus; on a
+  displayless host it runs `--headless=new`. It is **Nexus Chromium**, a pinned
+  Chrome for Testing build (`nexus/browser_install.py`) on the persistent profile
+  `$NEXUS10_HOME/browser/profile/`, with the packaged Nexus extension loaded from
+  `$NEXUS10_HOME/browser/extension/`. browser-use then attaches over CDP with
+  `BU_CDP_URL` and `--cli-mcp`. Without an install Nexus launches a system
+  Chrome/Chromium/Edge with the same flags (branded Chrome may ignore `--load-extension`,
+  so only Nexus Chromium reports `extension: true`).
+  **Show browser window** (`[browser] show_window = true`) restores the window at launch
+  instead of minimising it; it is read at every browser call and a change replaces the running Nexus
+  browser on its next call. A `browser_exec` result names the browser
+  in use. Nexus enables `Emulation.setFocusEmulationEnabled` on every page so clicks and
+  typing reach a minimised window. The launcher wrapper `nexus/browser_launch.py`, run as
+  `uvx --from 'browser-use[cli]==1.0.2' python browser_launch.py <flag>`, also defaults
+  `Browser(headless=...)` from `NEXUS_BROWSER_HEADLESS=1|0` and disables browser-use's
+  automatic Playwright Chromium download. `[browser] use_my_chrome` is gone as a mode switch; a config file
+  that has it `true` reads as `always_allow_chrome = true` ([config.md](config.md#browser)).
+- **Tab ownership and takeover.** Tabs are owned by (session, browser); a session may own several, in both.
+  A tab a session opens is its own. `switch_tab(id)` with the tab id written in the call's code takes a tab over:
+  a tab no session owns (yours, or one left behind) is adopted at once; a tab another session owns moves to the
+  caller only while that session has no turn running, otherwise the call is refused before anything runs
+  ("belongs to another session that is working right now"). The previous owner's timeline gets a short user
+  notice, `[Nexus notice: browser tab taken over] …`, which is in its context too. Adopted tabs that nobody
+  opened through Nexus are never closed by Nexus; tabs Nexus saw a session open close with whichever session owns
+  them when it ends. Detection runs inside `browser_exec`: before each call Core sets, in the browser-use
+  namespace, the tab ids owned by other sessions that have a turn running, and its wrapper around `switch_tab`
+  (installed once; the agent sees the same `switch_tab`, and no `_nexus*` name is added) raises a clear error for
+  them, whatever way the id was found (`list_tabs()`, a variable). The wrapper also records the ids it pinned;
+  after the call Core turns them into ownership. A literal id in the code is refused even earlier, before the
+  call runs. `switch_tab` is the only pinning helper wrapped. Both browsers' tab titles are the page's own:
+  `BH_TAB_MARKER=0` is set for both processes (browser-use's `🐴` prefix is off). browser-use's `new_tab` reuses a
+  blank page (its own, or the browser's startup page); a blank page a call turned into a page is owned by that
+  session (the startup page is never closed).
+- **The Nexus extension: overlay, show browser, point and comment** (plans 62.4 and 62.5; Nexus browser only: your
+  Chrome does not have the extension and is never touched). On a page a session owns, the extension's content script
+  (closed shadow DOM under a fixed `pointer-events: none` host, so it takes no part in layout and never intercepts
+  the agent's clicks) shows a small label, `Agent · <session title> · working|idle` (`working` while that session has
+  a turn running or a browser call in flight), an animated agent cursor and a click ripple at the agent's click and
+  typing positions. Unowned pages show nothing. Channel and tokens: Core writes `config.json` (`{core, token}`, mode
+  0600; Core's *loopback* URL and a random per-launch **extension token**, never the main API token) into the copied
+  extension at each launch; the service worker keeps a WebSocket to `/api/browser/ext/connect` (hello frame with the
+  token, `ping` every 20 s which also keeps the MV3 worker alive, reconnect with backoff and a 30 s alarm), and
+  receives `{type: "state", targets: {<targetId>: {session, title, working}}, control: null}` (`control` is reserved
+  for 62.6). Core pushes only changes (a 1 s check, plus at once on tab and call changes). The extension routes
+  accept that token only (and only from loopback); the main token is refused there and the extension token is
+  refused everywhere else; the token dies with the browser. **Tab to target mapping:** the extension asks the
+  browser itself, `chrome.debugger.getTargets()` (which lists `{id: <CDP targetId>, tabId}` without attaching, so
+  Chrome shows no "is debugging this browser" bar), and matches those ids with the owned targets Core pushed. A page
+  cannot influence this (it cannot call extension APIs, never sees the token, and the content script is told its
+  state by tab id from the worker), so it cannot claim another session's tab; Core also checks that a comment's
+  target is owned by some session. **Agent cursor signals:** the same GUARD snippet that already wraps `switch_tab`
+  also wraps (once, Nexus browser with the extension only) `click_at_xy`, `scroll`, `type_text`, `press_key`,
+  `fill_input`, `dispatch_key` and `upload_file` in the agent's namespace: each first `js()`-dispatches a
+  `nexus-agent` event (`{k: click|scroll|type|key|fill, x?, y?, sel?, key?}` as a JSON string) on the page's window,
+  inside the same `browser_exec` call (one more CDP evaluate, never another browser-use call; still 3 calls per
+  exec), then runs the real helper. No `_nexus*` name is left in the namespace; `fn.__wrapped__` is the original. A
+  page can also dispatch that event, which only draws a cursor. `browser_exec` code that calls browser-use's own
+  `capture_screenshot()` can still contain the overlay. **Screenshots:** Core hides the overlay around
+  `browser_screenshot` over its own CDP connection (the same event, `hide` then `show`; no browser-use call), so
+  the agent's screenshot does not show it. A tab preview (`GET …/screenshot`) and `capture_screenshot()` in code may
+  show it. An action in the first call that opens a page is not drawn (the page is owned after the call).
+  **Show browser:** `POST /api/browser/show {tab?}` restores and focuses the Nexus window and activates that owned
+  tab (without `tab`, the last used session's tab), `POST /api/browser/hide` minimises it; both use Core's own CDP
+  connection, never start the browser (503) and are 409 when headless; each change publishes `browser.window`.
+  Chrome answers a window-state change late (seconds when the app is in the background), so Core checks the real
+  state before failing; expect up to ~5 s.
+  **Point and comment:** the toolbar action or the label's `✎ Comment` button turns on inspect mode: hover
+  highlights an element, a click pins it and opens a comment row (several pins), a drag marks a region, Send or
+  Cancel (Esc). Only real (trusted) mouse events count and the page does not receive the clicks. Each pin has a short
+  unique CSS selector, ARIA role, accessible name or visible text (truncated), its box and the comment. The service
+  worker captures the visible tab (`captureVisibleTab`, only when it is the window's active tab), crops to the union
+  of the pins plus a margin (scaled by the device pixel ratio, at most 1600 px a side) and posts it. Core turns it
+  into **one user message** on the owning session through the normal prompt path, `origin: "browser"` (clients label
+  it `via Browser`), queued like any input while a turn runs: `Browser comment on <url> ("<title>"):` then one line
+  per pin, `<n>. <selector> — <role> "<text>" at x,y w×h: <comment>` (a region: `<n>. region at x,y w×h: <comment>`),
+  and the crop as `[Image A]`. What the model receives is exactly what the timeline shows. Page-supplied text is one
+  short quoted line (whitespace collapsed, quotes softened, truncated) but is still untrusted page data; the url and
+  title come from the browser's own tab, not the page.
+- **Take control** (plan 62.6; Nexus browser only). Each owned page has a controller, `agent` or `user`. The user takes
+  it with the label's **Take control** button in the extension or `POST /api/browser/tabs/{id}/control
+  {action: "take"|"release"}`; a banner at the top of the page then reads **You have control · Hand back**. While the
+  user controls any Nexus page owned by session S, S's Nexus `browser_exec` and `browser_screenshot` calls (not your
+  Chrome's, not other sessions') wait before they run, behind an ordinary approval card (`permission.asked`, so every
+  client, the phone included, shows it): `title: "Hand the browser back?"`, `reason: "<agent> wants to continue in
+  <tab title>"`, `tool`, `call_id`, `args` (the call's own), `browser: "nexus"`, `grant: "browser:control"`,
+  `grantable: false` (an answer is never remembered for the session; "Allow for session" is a 400) and
+  `control: {target, tab}`. **Allow hands the browser back** (all of S's controlled pages) and the call runs; **Deny**
+  keeps control and the call fails with a tool error: the user is still using the browser, ask in chat or try later.
+  The extension banner then says **Agent wants control back · Hand back**; its Hand back (or `release` from a client)
+  answers the same card as allowed. **Idle:** the extension reports the user's real input in the controlled page (at
+  most once a second, never the agent's); after 60 s without any, control returns to the agent by itself (a waiting
+  card is answered as allowed, `permission.replied` with `origin: "browser"`), the banner counts down for the last 15 s
+  (`CONTROL_IDLE`, `CONTROL_COUNTDOWN` in `browser.py`; both are attributes of `BrowserService` for tests). A closed
+  or reassigned page is released too. **After a hand back**, a call that had waited starts its result with `[Nexus
+  notice: the user had the browser; now at <url> ("<title>")]` (idle: `… the user had the browser and was idle, so
+  control returned to you; now at …`). Agent actions never run while the user controls: besides the pre-call wait,
+  the wrapped helpers (`click_at_xy`, `type_text`, …) raise if the page's content script cancels their `nexus-agent`
+  event, which it does while the user controls that tab (a control change in the middle of a call). A click on the
+  label within 1.5 s of an agent action counts as the agent's and is ignored.
+- **Installing Nexus Chromium.** It is an explicit, consented download: `nexus browser
+  init`, or the Settings > Browser download (`POST /api/browser/install`, progress as
+  `browser.install`). Core downloads the pinned version for this platform into
+  `$NEXUS10_HOME/browser/chromium/<version>/`, verifies the GCS object's size and
+  `md5Hash`, and renames it into place only after both match. A failed attempt is
+  `broken`, keeps a `.failed` marker and cleans its temporary files. The extension
+  ships inside the Core package and is copied to
+  `$NEXUS10_HOME/browser/extension/` at launch, refreshed when its contents change. A
+  browser tool call never downloads anything.
 - **Cleanup.** Core records the page targets (tabs) each session's `browser_exec` calls
   create (the target list before and after each call, one call at a time, so concurrent
   sessions are attributed exactly). A session's tabs close when it is deleted or archived,
@@ -255,12 +373,14 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
   did not see a session open (yours, or a blank tab browser-use reuses) is never closed,
   and your Chrome is never quit. With no browser call from any session for 10 minutes,
   Core closes remaining agent tabs and quits the browser-use process; quitting also ends
-  Nexus's own Chromium (checked: no processes remain). The next call starts it again and
-  its result begins `[Nexus notice: browser restarted]`.
-- **Tabs in the resources view.** The tabs sessions own are listed by `GET /api/browser/tabs`
+  the Chromium process Core started (Nexus Chromium or the fallback); each browser's process idles out on its
+  own. The next call starts
+  it again and its result begins `[Nexus notice: browser restarted]`.
+- **Tabs in the resources view.** The tabs sessions own, in both browsers (`browser` and `mode` say which), are listed by `GET /api/browser/tabs`
   (the Kernels and shells indicator and modal in both desktop clients), with a refreshing
   preview from `GET /api/browser/tabs/{id}/screenshot`, `DELETE` to close and `POST …/front`
-  to bring one forward (only in your Chrome or with Show browser window on). The preview uses
+  to bring one forward (in your Chrome, or by restoring the window of the browser Core
+  launched). The preview uses
   `Page.captureScreenshot` on that tab's own CDP session, so it never activates or focuses the
   tab or window, and it is a user-only view: the agent's tool output, the timeline and the
   system prompt are unchanged. These requests share the browser lock with agent calls but are
@@ -269,13 +389,15 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
   own snippets run inside functions, so they add nothing to the agent's namespace.
 - **What it needs.** `uvx` (from uv, which the Nexus install sets up; Core also looks
   beside `uv` and in `~/.local/bin`, so a daemon started without uv on `PATH` still
-  finds it) and a browser browser-use can launch: Google Chrome, Chromium, Microsoft
-  Edge or Chrome Canary installed from your OS (`brew install --cask google-chrome` on
-  macOS, your distribution's package on Linux), or a Playwright Chromium already in its
-  cache. **Nexus never downloads or installs a browser**, never suggests it, and
-  scrubs `browser-use install` from browser-use's own errors before the model reads them.
-  A Snap Chromium does not count. Nobody needs
-  Chrome's remote debugging for the default mode. `browser.requirements` checks this
+  finds it) and a browser: Nexus Chromium when installed, otherwise Google Chrome,
+  Chromium, Microsoft Edge or Chrome Canary installed from your OS
+  (`brew install --cask google-chrome` on macOS, your distribution's package on Linux),
+  or a Playwright Chromium already in its cache. When neither exists the error points
+  to `nexus browser init` / Settings > Browser. Nexus downloads only Nexus Chromium and
+  only on that explicit consent; a browser tool call never starts a download. It still
+  never suggests `browser-use install`, and scrubs it from browser-use's own errors
+  before the model reads them. A Snap Chromium does not count. Only a `chrome`
+  call needs Chrome's remote debugging. `browser.requirements` checks this
   the way browser-use 1.0.2 looks, without starting anything; it feeds
   `GET /api/browser`, the `browser` row of `nexus doctor`, and the **Browser tools**
   status row in Settings > Browser (TUI and NSH: `ready` or `not ready`, the browser

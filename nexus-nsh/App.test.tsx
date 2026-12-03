@@ -353,8 +353,8 @@ describe("shell", () => {
     expect(patched).toEqual([]);
   });
 
-  test("Browser settings: Use my Chrome profile is off by default and patches Core, like the TUI", async () => {
-    const config = (on: boolean) => ({ body: { revision: "rev1", values: { browser: { use_my_chrome: on }, defaults: { model: "", effort: "", agent: "", permission: "allow" }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: false } }, defaults: {}, schema: {}, errors: [] } });
+  test("Browser settings: Always allow your Chrome is off by default and patches Core, like the TUI", async () => {
+    const config = (on: boolean) => ({ body: { revision: "rev1", values: { browser: { always_allow_chrome: on }, defaults: { model: "", effort: "", agent: "", permission: "allow" }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: false } }, defaults: {}, schema: {}, errors: [] } });
     const app = await open("./App.tsx", {
       network: {
         ...core(), "GET */api/config": config(false), "PATCH */api/config": config(true),
@@ -366,19 +366,19 @@ describe("shell", () => {
     await app.waitFor("id:rail-project-prj_1");
     await app.press("id:rail-settings");
     await app.press("id:section-browser");
-    await app.waitFor("id:setting-browser.use_my_chrome");
-    expect(app.texts().includes("Use my Chrome profile")).toBe(true);
-    expect(app.texts().some((t) => t.includes("temporary profile"))).toBe(true);
+    await app.waitFor("id:setting-browser.always_allow_chrome");
+    expect(app.texts().includes("Always allow your Chrome")).toBe(true);
+    expect(app.texts().some((t) => t.includes("without asking each session"))).toBe(true);
     await app.waitFor("id:browser-status");
     await app.waitFor("text:not ready");
     expect(app.texts().some((t) => t.startsWith("no Chrome or Chromium found") && t.includes("install Google Chrome"))).toBe(true);
     expect(app.texts().some((t) => t.includes("your Chrome profile is never touched"))).toBe(true);
     const asked = () => app.requests().filter((r) => r.method === "GET" && r.url.includes("/api/browser")).length;
     const before = asked();
-    await app.press("label:Use my Chrome profile: on");
+    await app.press("label:Always allow your Chrome: on");
     await app.waitUntil(() => app.requests().some((r) => r.method === "PATCH" && r.url.includes("/api/config")));
     const patch = app.requests().find((r) => r.method === "PATCH" && r.url.includes("/api/config"))!;
-    expect(JSON.parse(patch.body!).set).toEqual({ "browser.use_my_chrome": true });
+    expect(JSON.parse(patch.body!).set).toEqual({ "browser.always_allow_chrome": true });
     await app.waitUntil(() => asked() > before);  // the mode changed: the status is asked again
   });
 
@@ -393,8 +393,8 @@ describe("shell", () => {
     await app.press("id:section-browser");
     await app.waitFor("id:setting-browser.show_window");
     const t = app.texts();
-    expect(t.indexOf("Use my Chrome profile")).toBeGreaterThanOrEqual(0);
-    expect(t.indexOf("Show browser window")).toBeGreaterThan(t.indexOf("Use my Chrome profile"));
+    expect(t.indexOf("Always allow your Chrome")).toBeGreaterThanOrEqual(0);
+    expect(t.indexOf("Show browser window")).toBeGreaterThan(t.indexOf("Always allow your Chrome"));
     await app.press("label:Show browser window: on");
     await app.waitUntil(() => app.requests().some((r) => r.method === "PATCH" && r.url.includes("/api/config")));
     const patch = app.requests().find((r) => r.method === "PATCH" && r.url.includes("/api/config"))!;

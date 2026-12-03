@@ -5,7 +5,9 @@ import { Icon, IconButton, Status, FOCUS, TS } from "./kit";
 import { RAIL_PX, SidebarTabs, leftSidebarWidth } from "./sidebar";
 import { byId, keyLabel, run, rightIsOpen, rightWidthHint, waitItems } from "../commands";
 import { attention as attentionGlyph } from "../gen/theme";
-import { agentCatalog, centre, config, connection, coreUrl, drawer, isNarrow, leftOpen, m, model, modelCatalog, native, railShown, unread, viewed, rootOf, width } from "../store";
+import { agentCatalog, browserTabs, centre, config, connection, coreUrl, drawer, isNarrow, leftOpen, loadResources, m, model, modelCatalog, native, railShown, revokeChrome, unread, viewed, rootOf, width } from "../store";
+import { browserWindow } from "../browser-window";
+import { bringBrowserTabFront, coreHostElsewhere, hideBrowserWindow, setBrowserControl, showBrowserWindow } from "../browser-status";
 import { agentLabel } from "../agent-color";
 import { ManagerHeaderIndicator, headerRightWidth, managerHeaderIndicatorVisible } from "./manager/stage";
 import { call } from "../core/manager";
@@ -151,6 +153,122 @@ export function SessionHeading() {
   );
 }
 
+/** The chip's tooltip text, on the popover surface like the header's other tooltips. */
+const chipTip = (text: string) => <Text class={`${TS.base} text-popover-foreground bg-popover rounded-(--radius) px-2 py-1`}>{text}</Text>;
+
+/**
+ * The session's browsers, as the browser-use call last reported them. A session that has used none shows no chip.
+ * The chip is NSH desktop/web only: plan 62 keeps the TUI without a browser surface (user-approved difference).
+ * Show browser/Hide drive the Nexus window (62.4); Take control/Hand back move the page between the user and the
+ * agent (62.6); Bring to front is the Chrome equivalent.
+ */
+function BrowserChip() {
+  const info = () => { m(); const id = viewed()?.id; return id ? model.browserSessions.get(id) : undefined; };
+  const usesNexus = () => !!info()?.browsers.includes("nexus");
+  const chrome = () => { const b = info(); return !!b && (b.chrome_granted || b.browsers.includes("chrome")); };
+  const shown = () => centre() === "session" && !!viewed() && (!!info()?.browsers.length || !!info()?.chrome_granted);
+  // The full names make way for the neighbouring header controls (Manager, Record) on a narrower window.
+  const compact = () => width() < 1100;
+  const tabs = () => { m(); const id = viewed()?.id; return id ? browserTabs().filter((t: any) => t.session === id) : []; };
+  const nexusTab = () => tabs().filter((t: any) => t.browser === "nexus").at(-1);
+  const chromeTab = () => tabs().filter((t: any) => t.browser === "chrome").at(-1);
+  /** The session tab the user controls, if any. */
+  const controlledTab = () => tabs().filter((t: any) => t.browser === "nexus" && t.control?.controller === "user").at(-1);
+  const controlled = () => !!controlledTab();
+  const busy = signal<"" | "show" | "hide" | "front" | "take" | "handback">("");
+  const elsewhere = () => coreHostElsewhere();
+  const remoteNote = () => elsewhere() ? ` It opens on Core's machine (${elsewhere()}).` : "";
+  /** Why Show browser cannot run, or undefined. Core refuses a headless or stopped window itself too. */
+  const nexusReason = () => browserWindow() === "headless" ? "The browser runs headless on Core's machine"
+    : browserWindow() === "stopped" ? "The Nexus browser is not running" : undefined;
+  const chromeReason = () => chromeTab() ? undefined : "No Chrome tab is open for this session";
+  const takeReason = () => nexusReason() ?? (nexusTab() ? undefined : "No Nexus tab is open for this session");
+  const show = async () => {
+    if (nexusReason() || busy()) return;
+    busy.set("show");
+    try { await showBrowserWindow(nexusTab()?.id); } finally { busy.set(""); }
+  };
+  const hide = async () => {
+    if (busy()) return;
+    busy.set("hide");
+    try { await hideBrowserWindow(); } finally { busy.set(""); }
+  };
+  const front = async () => {
+    const tab = chromeTab();
+    if (!tab || busy()) return;
+    busy.set("front");
+    try { await bringBrowserTabFront(tab.id); } finally { busy.set(""); }
+  };
+  const take = async () => {
+    const tab = nexusTab();
+    if (!tab || takeReason() || busy()) return;
+    busy.set("take");
+    try {
+      // A minimised window cannot be driven: restore and activate the tab first.
+      await showBrowserWindow(tab.id);
+      await setBrowserControl(tab.id, "take");
+      void loadResources();
+    } finally { busy.set(""); }
+  };
+  const handBack = async () => {
+    const tab = controlledTab();
+    if (!tab || busy()) return;
+    busy.set("handback");
+    try { await setBrowserControl(tab.id, "release"); void loadResources(); } finally { busy.set(""); }
+  };
+  return (
+    <If when={shown()}>
+      <View class="flex-row items-center gap-1 pr-1 shrink-0" testID="browser-chip">
+        <If when={usesNexus()}>
+          <Text testID={controlled() ? "browser-chip-control" : "browser-chip-nexus"} class={`shrink-0 ${TS.base} ${controlled() ? "text-info font-semibold" : "text-muted-foreground"}`}>{controlled() ? "You have control" : compact() ? "Nexus" : "Nexus browser"}</Text>
+          <If when={controlled()} else={<>
+            <Button onPress={() => void show()} disabled={!!nexusReason() || !!busy()} testID="browser-chip-show"
+              accessibilityLabel={`Show browser${nexusReason() ? `: ${nexusReason()}` : ""}`}
+              tooltip={chipTip(`${nexusReason() ?? "Show browser"}${remoteNote()}`)}
+              class={`shrink-0 items-center justify-center rounded-(--radius) px-2 h-7 text-muted-foreground hover:bg-accent disabled:opacity-50 ${FOCUS}`}>
+              <Text style={{ numberOfLines: 1, textOverflow: "ellipsis" }} class={`${TS.base} font-medium`}>{busy() === "show" ? "Showing…" : compact() ? "Show" : "Show browser"}</Text>
+            </Button>
+            <If when={browserWindow() === "normal"}>
+              <Button onPress={() => void hide()} disabled={!!busy()} testID="browser-chip-hide"
+                accessibilityLabel="Hide the Nexus browser" tooltip={chipTip(`Hide${remoteNote()}`)}
+                class={`shrink-0 items-center justify-center rounded-(--radius) px-2 h-7 text-muted-foreground hover:bg-accent disabled:opacity-50 ${FOCUS}`}>
+                <Text class={`${TS.base} font-medium`}>{busy() === "hide" ? "Hiding…" : "Hide"}</Text>
+              </Button>
+            </If>
+            <Button onPress={() => void take()} disabled={!!takeReason() || !!busy()} testID="browser-chip-take"
+              accessibilityLabel={`Take control${takeReason() ? `: ${takeReason()}` : ""}`}
+              tooltip={chipTip(`${takeReason() ?? "Take control of the page (and show the browser)"}${remoteNote()}`)}
+              class={`shrink-0 items-center justify-center rounded-(--radius) px-2 h-7 text-muted-foreground hover:bg-accent disabled:opacity-50 ${FOCUS}`}>
+              <Text style={{ numberOfLines: 1, textOverflow: "ellipsis" }} class={`${TS.base} font-medium`}>{busy() === "take" ? "Taking…" : compact() ? "Control" : "Take control"}</Text>
+            </Button>
+          </>}>
+            <Button onPress={() => void handBack()} disabled={!!busy()} testID="browser-chip-handback"
+              accessibilityLabel="Hand the browser back" tooltip={chipTip(`Hand back${remoteNote()}`)}
+              class={`shrink-0 items-center justify-center rounded-(--radius) px-2 h-7 text-info hover:bg-accent disabled:opacity-50 ${FOCUS}`}>
+              <Text class={`${TS.base} font-medium`}>{busy() === "handback" ? "Handing back…" : "Hand back"}</Text>
+            </Button>
+          </If>
+        </If>
+        <If when={chrome()}>
+          <Text testID="browser-chip-chrome" class={`shrink-0 ${TS.base} text-warning`}>{compact() ? "Chrome" : "Your Chrome"}</Text>
+          <Button onPress={() => void front()} disabled={!!chromeReason() || !!busy()} testID="browser-chip-front"
+            accessibilityLabel={`Bring to front${chromeReason() ? `: ${chromeReason()}` : ""}`}
+            tooltip={chipTip(`${chromeReason() ?? "Bring to front"}${remoteNote()}`)}
+            class={`shrink-0 items-center justify-center rounded-(--radius) px-2 h-7 text-warning hover:bg-accent disabled:opacity-50 ${FOCUS}`}>
+            <Text style={{ numberOfLines: 1, textOverflow: "ellipsis" }} class={`${TS.base} font-medium`}>{busy() === "front" ? "Opening…" : compact() ? "Front" : "Bring to front"}</Text>
+          </Button>
+          <If when={!!info()?.chrome_granted}>
+            <Button onPress={() => { const id = viewed()?.id; if (id) void revokeChrome(id); }} accessibilityLabel="Revoke Chrome for this session" testID="browser-revoke"
+              class={`shrink-0 items-center justify-center rounded-(--radius) px-2 h-7 text-warning hover:bg-accent ${FOCUS}`}>
+              <Text class={`${TS.base} font-medium`}>Revoke</Text>
+            </Button>
+          </If>
+        </If>
+      </View>
+    </If>
+  );
+}
+
 export function Header() {
   const conn = () => connection();
   const leftDocked = () => !isNarrow() && leftOpen();
@@ -172,6 +290,7 @@ export function Header() {
         <View class="flex-1 min-w-0 flex-row items-center gap-2">
           <View class="flex-1 min-w-0" testID="workspace-tabs" />
           <View class="flex-row items-center gap-2 shrink-0">
+            <BrowserChip />
             <If when={conn().kind === "live" && !!viewed() && (m(), waitItems().length > 0)}>
               <View class="flex-row items-center gap-1 pr-1" testID="header-waiting">
                 <Status kind="waiting" word={false} />

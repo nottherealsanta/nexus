@@ -128,7 +128,7 @@ function PhoneSessionRow(p: { s: () => Session; pane: SessionsPaneProps; section
           </View>
           <View class={`flex-row items-center gap-1.5 ${att() !== "waiting" && !busy() && !sub() && !s().archived && !kids() ? "" : "min-h-5"}`} testID={`session-line-${s().id}`}>
             <If when={att() === "waiting"}>
-              <Text testID={`session-needs-${s().id}`} class={`${T.secondary} text-warning`}>{ask() ? `Wants to run ${ask()!.tool}` : "Needs your input"}</Text>
+              <Text testID={`session-needs-${s().id}`} class={`${T.secondary} text-warning`}>{ask() ? (ask()!.control ? "Wants the browser back" : `Wants to run ${ask()!.tool}`) : "Needs your input"}</Text>
             </If>
             <If when={att() !== "waiting" && busy()}>
               <Text class={`${T.secondary} text-info`}>Working</Text>
@@ -149,9 +149,9 @@ function PhoneSessionRow(p: { s: () => Session; pane: SessionsPaneProps; section
                 <Text class={`${T.label} text-foreground`}>Open</Text>
               </Button>
               <Button onPress={() => { const a = ask(); if (!a || allowing()) return; allowing.set(true); void reply(a, true).finally(() => allowing.set(false)); }} disabled={allowing()}
-                accessibilityLabel={`Allow once: ${compactApproval(ask()!)}`} testID={`session-allow-${s().id}`}
+                accessibilityLabel={`${ask()?.control ? "Hand back" : "Allow once"}: ${compactApproval(ask()!)}`} testID={`session-allow-${s().id}`}
                 class={`flex-1 min-h-10 items-center justify-center rounded-(--radius) bg-foreground active:opacity-80 disabled:opacity-50 ${FOCUS}`}>
-                <Text class={`${T.label} font-semibold text-background`}>Allow once</Text>
+                <Text class={`${T.label} font-semibold text-background`}>{ask()?.control ? "Hand back" : "Allow once"}</Text>
               </Button>
             </View>
           </>}</If>

@@ -273,7 +273,19 @@ first user message. Its `worktree_request` state is carried by `session.created`
 `browser.failed` and `browser.tools_changed` (the browser tools' process) are session-scoped and carry the same payloads as their
 `mcp.*` counterparts.
 
-`browser.tabs` (`{session}`, session-scoped) says the tabs a session's browser tools own changed: one opened or closed (a call, a close from the resources view, the 10-minute idle close, or the process quitting), or one of its tabs changed URL or title after a call. Clients reload `GET /api/browser/tabs`.
+`browser.tabs` (`{session, browser}`, session-scoped; `browser` is `nexus` or `chrome`) says the tabs a session's browser tools own changed: one opened or closed (a call, a close from the resources view, the 10-minute idle close, a tab taken over by another session (both sessions get one), or the process quitting), or one of its tabs changed URL or title after a call. Clients reload `GET /api/browser/tabs`.
+
+`browser.control` (`{target, session, controller, since}`, session-scoped) says who controls a Nexus-browser page: `controller` is `user` (with `since`, wall-clock seconds) after the user took it, `agent` (`since: null`) after it was handed back, timed out (60 s idle), or the page closed. While the user controls a page, the owning session's browser calls wait behind a `permission.asked` card with `title: "Hand the browser back?"`, `reason`, `grant: "browser:control"`, `grantable: false` and `control: {target, tab}`; its `permission.replied` is `allowed` on any hand back (with `origin: "browser"` when the extension or the idle timeout did it) and `denied` when the user keeps control. Clients render it as the ordinary approval card (Allow = hand back); they may hide "Allow for session", which is refused for it. Reload `GET /api/browser/tabs` (each entry has `control`) for the current state.
+
+`browser.window` (`{browser: "nexus", window, extension}`; global, not session-scoped) says the Nexus browser's window changed: `window` is `stopped`, `minimized`, `normal` or `headless`. Published when the browser launches or quits and on `POST /api/browser/show` / `hide`. The window can also be minimised or restored by hand in the browser, which Core does not see; clients reload `GET /api/browser` for the current value.
+
+A user message with `origin: "browser"` (a point-and-comment from the extension, [tools.md](tools.md#browser-tools)) arrives as an ordinary `message` event, or as `input.added` first while the session's turn runs, with `origin: "browser"` at the message level; clients label it `via Browser`. The extension's own channel (`/api/browser/ext/…`) is not part of the event stream.
+
+`browser.session` (`{session_id, browsers, chrome_granted}`, session-scoped) says which browsers the session has used (`nexus`, `chrome`, in that order) or whether it holds the Chrome grant changed: it first used a browser, an "Allow for this session" answer granted Chrome, or the grant was revoked (`DELETE /api/session/{id}/browser/chrome` or `DELETE …/grant`). Same shape as `GET /api/session/{id}/browser` plus `session_id`.
+
+`permission.asked` for a `chrome` browser call also carries `title: "Use your Chrome"`, `reason`, `browser: "chrome"` and `grant: "browser:chrome"`; its `args` lead with `reason`.
+
+`browser.install` (`{state, bytes, total, error?}`, global) reports the consented Nexus Chromium download: `state` is `downloading`, `ready` or `broken`; `bytes`/`total` are download progress and `error` explains a failure. The same state is in `GET /api/browser` under `install` ([tools.md](tools.md#browser-tools)).
 
 `session.escalated` records a child's `escalate` call: `{needed, why, parent_id}`.
 

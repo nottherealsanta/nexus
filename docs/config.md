@@ -218,20 +218,28 @@ Core never starts it on its own.
 
 ## `[browser]`
 
-`use_my_chrome` (default `false`; Settings > Browser > Use my Chrome profile) picks the
-browser the `browser_exec` and `browser_screenshot` tools drive. Off: browser-use's own
-Chromium on a temporary profile, never your Chrome. On: your already open Chrome, with its
-tabs and sign-ins (for example a LinkedIn login), once Chrome's remote debugging is on.
-`show_window` (default `false`; Settings > Browser > Show browser window): off, Nexus's own
-Chromium (also the fallback when your Chrome cannot be attached) runs headless; on, it opens
-a window. All sessions share one browser process, so only one browser is ever launched. Core
-reads both at every browser call, and a change replaces the running browser at its next call.
-A session's tabs close when it ends or idles for 10 minutes, and the process quits after 10
-minutes of no browser use ([tools.md](tools.md#browser-tools)). Nexus never downloads a
-browser: install Google Chrome or Chromium from your OS. Settings > Browser also shows whether
-the browser tools can run on this machine (`GET /api/browser`); with `use_my_chrome` on, Google
-Chrome must be installed, and Chrome's remote debugging switch, which Nexus cannot read, must
-be on.
+`always_allow_chrome` (default `false`; Settings > Browser > Always allow your Chrome) lets every
+session use your real Chrome (`browser: "chrome"` in `browser_exec` and `browser_screenshot`),
+with its tabs and sign-ins, once Chrome's remote debugging is on, without asking. Off: such a call
+asks, with its reason, once per session ([tools.md](tools.md#browser-tools)). Nexus's own browser
+(`browser: "nexus"`, the default) needs no permission: Nexus Chromium (installed on consent with
+`nexus browser init` or Settings > Browser) when present, otherwise a system Chrome, Chromium
+or Edge launched with the same flags, on the persistent Nexus profile. **Migration:** the old
+`use_my_chrome` is no longer a setting or a mode switch; a file with `use_my_chrome = true` and no
+`always_allow_chrome` reads as `always_allow_chrome = true` (the file is not rewritten, and the old key is
+ignored without an error). Set it with `PATCH /api/config`
+`{"expected_revision": <revision>, "set": {"browser.always_allow_chrome": true}, "unset": []}`. `show_window` (default
+`false`; Settings > Browser > Show browser window): off, the Nexus browser is headed and
+minimised on a display host (headless on a displayless one); on, the window is restored at
+launch. All sessions share one Nexus browser process (and one Chrome process), so only one of each is ever
+launched. Core reads both settings at every browser call; a `show_window` change replaces the running Nexus
+browser at its next call.
+A session's tabs close when it ends or idles for 10 minutes, and the browser process quits
+after 10 minutes of no browser use ([tools.md](tools.md#browser-tools)). Nexus downloads only
+Nexus Chromium, and only on explicit consent; a browser tool call never downloads anything.
+Settings > Browser also shows whether the browser tools can run on this machine
+(`GET /api/browser`); a `chrome` call also needs Google Chrome installed and Chrome's
+remote debugging switch, which Nexus cannot read, on.
 
 ## `[voice]` and `[speech]`
 

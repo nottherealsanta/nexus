@@ -1240,6 +1240,8 @@ def main(argv: list[str] | None = None) -> int:
     voice.add_argument("action", choices=["init", "status"], help="init installs the voice runtime; status shows the models")
     fire = sub.add_parser("firecrawl", help="the optional local Firecrawl behind the firecrawl tool")
     fire.add_argument("action", choices=["init", "status"], help="init builds and installs firecrawl-local with cargo; status shows whether it is installed")
+    browser_cmd = sub.add_parser("browser", help="Nexus Chromium, the browser the agent tools drive")
+    browser_cmd.add_argument("action", choices=["init", "status"], help="init downloads and verifies the pinned browser; status shows whether it is installed")
     search = sub.add_parser("search", help="the local SearXNG behind web_search")
     search.add_argument("action", choices=["status", "start"])
     pair = sub.add_parser("pair", help="print the address, token and a QR code a phone uses to connect to this Core")
@@ -1365,6 +1367,13 @@ def main(argv: list[str] | None = None) -> int:
                 return firecrawl.init()
             found = firecrawl.status()
             print(f"firecrawl-local: {found['state']}" + (f" ({found['version']} at {found['path']})" if found["state"] == "ready" else f" - {found['detail']}"))
+        elif args.command == "browser":
+            from . import browser_install
+            if args.action == "init":
+                return browser_install.init()
+            found = browser_install.status()
+            print(f"Nexus Chromium {browser_install.VERSION}: {found['state']}"
+                  + (f" ({found['path']})" if found["state"] == "ready" else f" - {found.get('error') or found.get('path')}"))
         elif args.command == "search":
             from . import searchservice
             if args.action == "status":
