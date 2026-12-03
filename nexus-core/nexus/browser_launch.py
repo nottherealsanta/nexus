@@ -30,8 +30,8 @@ def main() -> int | None:
         Browser.__init__ = init
     from browser_use.mcp import cli_mcp
 
-    def no_install() -> float:  # Nexus never downloads a browser: browser-use would run `playwright install chromium`
-        raise RuntimeError("no Chrome or Chromium is installed; install Google Chrome or Chromium from your OS")
+    def no_install() -> float:  # Nexus downloads only Nexus Chromium, and only on explicit consent (`nexus browser init`)
+        raise RuntimeError("no browser is available; run `nexus browser init` or install Google Chrome or Chromium from your OS")
 
     cli_mcp._install_chromium = no_install
     sys.argv = ["browser-use", *sys.argv[1:]]

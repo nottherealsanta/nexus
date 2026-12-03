@@ -26,6 +26,7 @@ import { END_SLOP, followsAfterScroll, mayFollowQueued } from "../scroll-follow"
 import { adjacentUser, railLabel, railLayout, railScrubTop, revealTop, rowGeometry, type RailLayout } from "../turn-rail";
 import { closedFenceSources, mermaidImage, mermaidText, toneClass } from "../mermaid";
 import { WORDS } from "../manager";
+import { originLabel } from "../origin";
 import { Modal, ModalTitle, modalBodyHeight } from "./modal";
 import { PhoneActivityRow, PhoneChildRow } from "./mobile/activity";
 import "../../fonts/MonaspaceArgon-Regular.otf";
@@ -1467,7 +1468,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
   const fold = () => toggleFold(r().turnKey);
   const copy = () => copyText(r().text, "Copied message");
   const glyph = () => turnGlyph(r().status);
-  const meta = () => [...deliveryTags(r().delivery), ...(r().origin === "manager" ? [WORDS.via] : []), ...(r().origin === "automation" ? ["via Automation"] : []), `#${r().n}`, r().time].filter(Boolean).join(" · ");
+  const meta = () => [...deliveryTags(r().delivery), ...(originLabel(r().origin) ? [originLabel(r().origin)!] : []), `#${r().n}`, r().time].filter(Boolean).join(" · ");
   const big = () => r().text.length > 4096 || r().text.split("\n").length > 40;
   const full = () => open(`user:${r().key}`, false);
   const body = () => big() && !full() ? r().text.split("\n").slice(0, 6).join("\n") : r().text;

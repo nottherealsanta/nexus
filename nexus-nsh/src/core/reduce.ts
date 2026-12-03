@@ -88,6 +88,8 @@ export class Model {
   unreadSessions = new Set<string>();
   approvals = new Map<string, Approval>();
   questions = new Map<string, Question>();
+  /** Which browsers each session has used and whether it holds the Chrome grant (`GET …/browser`, `browser.session`). */
+  browserSessions = new Map<string, { browsers: string[]; chrome_granted: boolean }>();
   streaming = new Map<string, Streaming>();
   partials = new Map<string, LivePartial>();
   selected: SelectedView | null = null;
@@ -430,6 +432,11 @@ export class Model {
       case "permission.replied": this.approvals.delete(d.id); break;
       case "question.asked": this.questions.set(d.id, d as Question); break;
       case "question.replied": this.questions.delete(d.id); break;
+      case "browser.session": {
+        const id = d.session_id || sid;
+        if (id) this.browserSessions.set(id, { browsers: Array.isArray(d.browsers) ? d.browsers : [], chrome_granted: !!d.chrome_granted });
+        break;
+      }
       default: break; // wire/tool/diagnostic events only land in the session's views
     }
   }
@@ -440,6 +447,7 @@ export class Model {
     this.unreadSessions.delete(id);
     for (const [k, a] of this.approvals) if (a.session_id === id) this.approvals.delete(k);
     for (const [k, q] of this.questions) if (q.session_id === id) this.questions.delete(k);
+    this.browserSessions.delete(id);
     this.cached = this.cached.filter((v) => v.sessionId !== id);
     if (this.selected?.sessionId === id) { this.selected = null; this.selectedDeleted = id; }
   }

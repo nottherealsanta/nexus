@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Nexus",
+  "version": "0.2.0",
+  "description": "Nexus browser extension: the agent overlay and point-and-comment on pages a Nexus session owns.",
+  "permissions": ["tabs", "debugger", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Nexus: point and comment"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -38,8 +38,19 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/extension | user tools for `?project=` or `?directory=` (global and project) and file problems |
 | GET | /api/voice | offline voice model status |
 | GET | /api/search/service | state of the local SearXNG behind `web_search` |
-| GET | /api/browser | what the browser tools need here: `uvx`, a browser, and the mode (`[browser] use_my_chrome`) |
-| GET | /api/browser/tabs | the tabs sessions own: `{tabs: [{id, session, title, url, mode}]}`; never starts the browser |
+| GET | /api/browser | what the browser tools need here: `uvx`, a browser, `chrome` (Google Chrome if installed), `always_allow_chrome`, the Nexus Chromium install, window and profile (`mode` is deprecated) |
+| GET | /api/session/{id}/browser | `{browsers: ["nexus"\|"chrome", …], chrome_granted}`: the browsers this session used, and whether it holds a Chrome grant |
+| DELETE | /api/session/{id}/browser/chrome | revoke the session's Chrome grant → 204 (closes nothing; the next `chrome` call asks again) |
+| POST | /api/browser/install | consented Nexus Chromium download → 202; progress is `browser.install`; 409 while installing |
+| POST | /api/browser/clear | stop the Nexus browser and delete its persistent profile → 204; 409 while a browser call runs |
+| POST | /api/browser/show | `{tab?}`: restore and focus the Nexus window and bring that owned tab forward → 204; 409 when headless, 404 unowned tab, 503 when the browser is not running (never starts it); publishes `browser.window` |
+| POST | /api/browser/hide | minimise the Nexus window → 204 (409 headless, 503 not running); publishes `browser.window` |
+| WS | /api/browser/ext/connect | the Nexus extension's live channel: first frame `{type: "hello", token}` with the per-launch extension token (never the main token), then `{type: "state", targets, control}` out, `ping`/`pong`; loopback only |
+| POST | /api/browser/ext/comment | the extension's point-and-comment post (extension token only) → one `origin: "browser"` user message in the tab's session; 404 unowned tab |
+| POST | /api/browser/ext/control | `{target, action: take\|release}` from the extension (extension token only): the user takes or hands back that tab |
+| POST | /api/browser/tabs/{id}/control | `{action: "take"\|"release"}`: the user takes control of an owned Nexus-browser tab, or hands it back → `{target, session, controller, since}`; 404 unowned (409 for a tab in your Chrome) |
+| GET | /api/browser/ext/state | the state the extension is pushed (extension token only) |
+| GET | /api/browser/tabs | the tabs sessions own, in both browsers: `{tabs: [{id, session, browser, title, url, mode}]}`; never starts a browser |
 | DELETE | /api/browser/tabs/{id} | close a session-owned tab → 204 (404 if none owns it) |
 | POST | /api/browser/tabs/{id}/front | bring the tab forward → 204; 409 when headless |
 | GET | /api/browser/tabs/{id}/screenshot | the tab as `image/jpeg` or `image/png` (≤ 1280 wide), no focus change; 503 if it times out |
@@ -215,6 +226,8 @@ def _body_limit(request: Request) -> int:
         return MAX_RECORDER_JSON
     if request.method == "PUT" and request.url.path.endswith("/file"):
         return MAX_FILE_BODY_BYTES
+    if request.url.path == "/api/browser/ext/comment":
+        return MAX_PROMPT_BYTES
     return MAX_PROMPT_BYTES if request.url.path.endswith("/prompt") else MAX_BODY_BYTES
 
 IDEMPOTENCY_MAX = 128
@@ -646,6 +659,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         login_tasks[provider] = asyncio.create_task(run())
         return JSONResponse(dict(state), status_code=202)
 
+    runtime.browser.ext.core_url = url
     perf = Perf()
     perf.watch_lock("store lock", runtime._store._lock)
 
@@ -1073,8 +1087,112 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def browser_status(request: Request) -> Response:
         from . import browser as browser_control
-        use_my_chrome = bool(ConfigFile().read()["values"]["browser"]["use_my_chrome"])
-        return JSONResponse(await asyncio.to_thread(browser_control.requirements, use_my_chrome))
+        from . import browser_install
+        always_allow = bool(ConfigFile().read()["values"]["browser"]["always_allow_chrome"])
+        body = await asyncio.to_thread(browser_control.requirements, always_allow)
+        body["install"] = browser_install.status()
+        try:
+            body["profile"] = str(browser_install.profile_dir())
+        except Exception:  # noqa: BLE001 - an unclaimed home reports no profile
+            body["profile"] = None
+        body["window"] = runtime.browser.window()
+        body["extension"] = runtime.browser.extension
+        body["extension_connected"] = runtime.browser.ext.connected
+        return JSONResponse(body)
+
+    async def session_browser(request: Request) -> Response:
+        sid = p(request, "id")
+        runtime.session(sid)
+        return JSONResponse(runtime.browser_state(sid))
+
+    async def session_browser_chrome(request: Request) -> Response:
+        runtime.revoke_chrome(p(request, "id"))
+        return Response(status_code=204)
+
+    async def browser_install(request: Request) -> Response:
+        from . import browser_install as installer
+        try:
+            result = installer.start(lambda data: runtime.bus.publish("browser.install", data))
+        except installer.Busy as exc:
+            return _error(409, str(exc))
+        return JSONResponse(result, status_code=202)
+
+    async def browser_clear(request: Request) -> Response:
+        from . import browser as browser_control
+        try:
+            await runtime.browser.clear_profile()
+        except browser_control.BrowserBusy as exc:
+            return _error(409, str(exc))
+        return Response(status_code=204)
+
+    async def browser_show(request: Request) -> Response:
+        from . import browser as browser_control
+        body = await _body(request)
+        tab = body.get("tab")
+        if tab is not None and not isinstance(tab, str):
+            raise TypeError("tab must be a CDP target id")
+        try:
+            await runtime.browser.show(tab)
+        except browser_control.TabNotFound as exc:
+            return _error(404, str(exc))
+        except browser_control.TabHidden as exc:
+            return _error(409, str(exc))
+        except (browser_control.BrowserNotRunning, browser_control.TabUnavailable) as exc:
+            return _error(503, str(exc))
+        return Response(status_code=204)
+
+    async def browser_hide(request: Request) -> Response:
+        from . import browser as browser_control
+        try:
+            await runtime.browser.hide()
+        except browser_control.TabHidden as exc:
+            return _error(409, str(exc))
+        except (browser_control.BrowserNotRunning, browser_control.TabUnavailable) as exc:
+            return _error(503, str(exc))
+        return Response(status_code=204)
+
+    # The extension routes take the per-launch extension token and nothing else: not the main token, and only from
+    # loopback. They are not wrapped by `route`, whose check is the main token's.
+    def ext_route(handler: Handler) -> Handler:
+        from . import browser_ext
+
+        async def inner(request: Request) -> Response:
+            if not browser_ext.is_loopback(request.client.host if request.client else None):
+                return _error(403, "the extension channel is loopback only")
+            if not runtime.browser.ext.authorized(request.headers.get("authorization", "").removeprefix("Bearer ")):
+                return _error(401, "missing or wrong extension token")
+            try:
+                return await handler(request)
+            except (NotFound, InputNotFound) as exc:
+                return _error(404, str(exc))
+            except (Busy, InputBusy, Conflict) as exc:
+                return _error(409, str(exc))
+            except (ValueError, KeyError, TypeError) as exc:
+                return _error(400, str(exc))
+        return inner
+
+    async def browser_tab_control(request: Request) -> Response:
+        body = await _body(request)
+        action = body.get("action")
+        if action not in ("take", "release"):
+            raise ValueError("action must be 'take' or 'release'")
+        return JSONResponse(runtime.control_browser(p(request, "id"), action, "api"))
+
+    async def browser_ext_control(request: Request) -> Response:
+        body = await _body(request)
+        target, action = body.get("target"), body.get("action")
+        if not isinstance(target, str) or action not in ("take", "release"):
+            raise ValueError("target must be a string and action 'take' or 'release'")
+        return JSONResponse(runtime.control_browser(target, action, "extension"))
+
+    async def browser_ext_comment(request: Request) -> Response:
+        return JSONResponse(runtime.browser_comment(await _body(request)), status_code=202)
+
+    async def browser_ext_state(request: Request) -> Response:
+        return JSONResponse(runtime.browser.ext.snapshot())
+
+    async def browser_ext_connect(websocket: WebSocket) -> None:
+        await runtime.browser.ext.serve(websocket)
 
     async def browser_tabs(request: Request) -> Response:
         return JSONResponse({"tabs": await runtime.browser.tabs()})
@@ -2447,9 +2565,20 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/voice/speak/stop", route(voice_speak_stop), methods=["POST"]),
         Route("/api/search/service", route(search_service_status)),
         Route("/api/browser", route(browser_status)),
+        Route("/api/session/{id}/browser", route(session_browser)),
+        Route("/api/session/{id}/browser/chrome", route(session_browser_chrome), methods=["DELETE"]),
+        Route("/api/browser/install", route(browser_install), methods=["POST"]),
+        Route("/api/browser/clear", route(browser_clear), methods=["POST"]),
+        Route("/api/browser/show", route(browser_show), methods=["POST"]),
+        Route("/api/browser/hide", route(browser_hide), methods=["POST"]),
+        Route("/api/browser/ext/comment", ext_route(browser_ext_comment), methods=["POST"]),
+        Route("/api/browser/ext/state", ext_route(browser_ext_state)),
+        Route("/api/browser/ext/control", ext_route(browser_ext_control), methods=["POST"]),
+        WebSocketRoute("/api/browser/ext/connect", browser_ext_connect),
         Route("/api/browser/tabs", route(browser_tabs)),
         Route("/api/browser/tabs/{id}", route(browser_tab), methods=["DELETE"]),
         Route("/api/browser/tabs/{id}/front", route(browser_tab_front), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/control", route(browser_tab_control), methods=["POST"]),
         Route("/api/browser/tabs/{id}/screenshot", route(browser_tab_screenshot)),
         Route("/api/search/service/start", route(search_service_start), methods=["POST"]),
         Route("/api/services", route(services_status)),

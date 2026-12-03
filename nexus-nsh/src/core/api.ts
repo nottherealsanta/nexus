@@ -44,7 +44,17 @@ export interface SubagentNotice {
   state: "finished" | "failed" | "interrupted"; known: boolean;
 }
 export interface Message { id: string; session_id: string; seq: number; created: number; role: "user" | "assistant" | "tool"; delivery?: "steer" | "queued" | "handoff" | null; /** `"manager"` when the Manager sent it on the user's words. */ origin?: string | null; parts: Part[]; /** Structured notices Core attached (never sent to the model). */ notices?: NoticeMeta[] }
-export interface Approval { id: string; session_id: string; tool: string; call_id: string; args: Record<string, unknown> }
+export interface Approval {
+  id: string; session_id: string; tool: string; call_id: string; args: Record<string, unknown>;
+  /** A card heading supplied by Core (for example `Use your Chrome`), instead of `Allow {tool}?`. */
+  title?: string | null;
+  /** Why the tool asks, shown above its arguments (for example the Chrome reason). */
+  reason?: string | null;
+  /** False when Core refuses a session grant for this card (`scope: "session"` → 400). */
+  grantable?: boolean | null;
+  /** A browser take-control card: the tab whose hand-back it asks for (plan 62.6). */
+  control?: { target: string; tab?: string } | null;
+}
 export interface QuestionOption { id: string; label: string; preview?: string }
 export interface QuestionItem { id: string; question: string; options: QuestionOption[]; multiple: boolean; allow_free_text: boolean }
 export interface Question { id: string; session_id: string; call_id: string; created: number; questions: QuestionItem[] }

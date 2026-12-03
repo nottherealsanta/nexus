@@ -33,6 +33,7 @@ import { createSpaceHold } from "../space-hold";
 import { dictationPhase, dictationPlain, dictationPreview, dictationTarget, voiceDownloadProgress } from "../voice-state";
 import { PhoneApprovalChoices } from "./mobile/approval";
 import { fileCandidates, fileMenu } from "../file-completion";
+import { originLabel } from "../origin";
 
 // Composer (DESIGN_PLAN D11, I5): a card on the panel surface, pill selectors, the context meter,
 // the completion layer floating over the timeline from its top edge and the project strip below. On a phone the card
@@ -1013,11 +1014,12 @@ function WorkingRow() {
   );
 }
 
-/** A queued item's one-line label: its first text line, or a collapsed paste's marker. */
+/** A queued item's one-line label: who queued it when not the user, then its first text line or a paste's marker. */
 function pendingLabel(item: any): string {
   const part = item?.parts?.find((p: any) => p.type === "text");
-  if (!part) return "[image]";
-  return part.collapsed === true ? pasteLabel(part.text ?? "") : (part.text ?? "").split("\n")[0];
+  const text = !part ? "[image]" : part.collapsed === true ? pasteLabel(part.text ?? "") : (part.text ?? "").split("\n")[0];
+  const via = originLabel(item?.origin);
+  return via ? `${via} · ${text}` : text;
 }
 
 function PendingStack() {
@@ -1459,11 +1461,24 @@ const WAIT_TABLE_ROWS = 6;
 export const WAIT_VALUE_ROWS = 3;
 const DIFF_ARGS = { edit: ["patch", "old_string", "new_string", "old", "new", "lines"], patch: ["patch", "old_string", "new_string", "old", "new", "lines"], write: ["content"] } as Record<string, string[]>;
 
-/** The parameter table (at most six rows; each value stays whole for the card to wrap to `WAIT_VALUE_ROWS`; the diff's own arguments are left out) and, for edit, write and patch, the diff lines capped at 12 rows. */
+/** Why the approval asks: Core's `reason`, or the `reason` argument when a caller put it there. */
+export function approvalReason(a: Approval): string {
+  const fromArgs = typeof a.args?.reason === "string" ? a.args.reason : "";
+  return (a.reason || fromArgs || "").trim();
+}
+
+/** The card's heading: Core's `title` when it supplied one, else the tool's question. */
+export function approvalHeading(a: Approval, phone: boolean): string {
+  const title = (a.title || "").trim();
+  if (title) return title;
+  return phone && a.tool === "bash" ? "Run this command?" : `Allow ${a.tool}?`;
+}
+
+/** The parameter table (at most six rows; each value stays whole for the card to wrap to `WAIT_VALUE_ROWS`; the diff's own arguments and the reason are left out) and, for edit, write and patch, the diff lines capped at 12 rows. */
 export function approvalParts(a: Approval): { table: [string, string][]; diff: ToolDetailLine[]; more: number } {
   const diffAll = DIFF_ARGS[a.tool] ? diffItems(detailOf(a.tool, JSON.stringify(a.args ?? {}), undefined, false)) : [];
   const skip = diffAll.length ? DIFF_ARGS[a.tool] : [];
-  const args = a.args && typeof a.args === "object" ? Object.entries(a.args).filter(([k]) => !skip.includes(k)).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)) : []; // sorted like the TUI (serde_json maps)
+  const args = a.args && typeof a.args === "object" ? Object.entries(a.args).filter(([k]) => k !== "reason" && !skip.includes(k)).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)) : []; // sorted like the TUI (serde_json maps)
   const table = args.map(([k, v]): [string, string] => {
     const text = typeof v === "string" ? v : JSON.stringify(v);
     const lines = text.split("\n");
@@ -1500,7 +1515,7 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
     const bind = (id: string, fn: () => void) => { const key = k(id); if (key && /(cmd|ctrl|alt|mod)\+/.test(key)) map[key] = fn; };
     if (p.count > 1) { bind("waiting.next", () => run("waiting.next")); bind("waiting.prev", () => run("waiting.prev")); }
     const a = approval(), q = question();
-    if (a && live()) { bind("waiting.deny", () => void reply(a, false)); bind("waiting.allow_session", () => void reply(a, true, { session: true })); bind("waiting.deny_note", () => denyWithNote(a)); }
+    if (a && live()) { bind("waiting.deny", () => void reply(a, false)); if (a.grantable !== false) bind("waiting.allow_session", () => void reply(a, true, { session: true })); bind("waiting.deny_note", () => denyWithNote(a)); }
     if (a && live()) {
       const move = (d: number) => {
         const list = approvalChoices(a);
@@ -1585,7 +1600,7 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
           <View class="flex-row items-center gap-2 min-h-6">
             <Text class={`${phone ? "text-[11px] leading-6" : "text-[16px] leading-6"} ${multi() ? "text-multi" : phone ? "text-warning" : "text-primary"}`}>◆</Text>
             <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${T.title} font-semibold text-foreground`} testID="waiting-title">
-              {approval() ? (phone && approval()!.tool === "bash" ? "Run this command?" : `Allow ${approval()!.tool}?`) : "Nexus asks"}
+              {approval() ? approvalHeading(approval()!, phone) : "Nexus asks"}
             </Text>
             <If when={phone && !!approval()}><Text class={T.meta} testID="waiting-tool">{approval()?.tool ?? ""}</Text></If>
             <If when={p.count > 1}>
@@ -1612,12 +1627,18 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
 }
 
 type Choice = { id: string; title: string; cmd: string; run?: () => void; why?: string };
-const approvalChoices = (a: Approval): Choice[] => [
-  { id: "allow-once", title: "Allow once", cmd: "waiting.allow_once", run: () => void reply(a, true) },
-  { id: "allow-session", title: "Allow for session", cmd: "waiting.allow_session", run: () => void reply(a, true, { session: true }) },
-  { id: "deny", title: "Deny", cmd: "waiting.deny", run: () => void reply(a, false) },
-  { id: "deny-note", title: "Deny with a note", cmd: "waiting.deny_note", run: () => denyWithNote(a) },
-];
+/** The card's offered choices. A non-grantable card (the hand-back card) has no session allow; a
+ * take-control card labels allow as Hand back and deny as Keep control. */
+const approvalChoices = (a: Approval): Choice[] => {
+  const control = !!a.control;
+  const grantable = a.grantable !== false;
+  return [
+    { id: "allow-once", title: control ? "Hand back" : "Allow once", cmd: "waiting.allow_once", run: () => void reply(a, true) },
+    ...(grantable ? [{ id: "allow-session", title: "Allow for session", cmd: "waiting.allow_session", run: () => void reply(a, true, { session: true }) }] : []),
+    { id: "deny", title: control ? "Keep control" : "Deny", cmd: "waiting.deny", run: () => void reply(a, false) },
+    { id: "deny-note", title: control ? "Keep control with a note" : "Deny with a note", cmd: "waiting.deny_note", run: () => denyWithNote(a) },
+  ];
+};
 /** The selected choice of the approval card (`▸`); arrows move it over the offered choices. */
 const choice = signal(0);
 /** The wait whose options `choice` indexes (module-level, so a remounted card keeps its highlight). */
@@ -1632,9 +1653,14 @@ function ApprovalBody(p: { a: Approval }) {
   const labelRoom = () => Math.min(144, Math.max(64, Math.ceil(Math.max(0, ...parts().table.map((r) => r[0].length)) * 7.4)));
   return (
     <View class="gap-2.5">
+      {/* Why the tool asks (the Chrome reason), above its arguments; the phone's compact block carries it. */}
+      <If when={!phone && !!approvalReason(a)}>
+        <Text testID="waiting-reason" style={{ userSelect: "text" }} class={`${T.base} text-foreground`}>{approvalReason(a)}</Text>
+      </If>
       {/* A phone shows a compact card: the command or path, not the parameter table or the diff. */}
       <If when={phone}>
         <PhoneApprovalChoices id={a.id} command={compactApproval(a)} busy={busyWait()} live={live()}
+          grantable={a.grantable !== false} control={!!a.control}
           onAllowOnce={() => void reply(a, true)} onAllowSession={() => void reply(a, true, { session: true })}
           onDeny={() => denyFromComposer(a)} />
       </If>
@@ -1769,7 +1795,7 @@ function QuestionBody(p: { q: Question }) {
       </If>
       <If when={reviewing()} else={
         <View class="gap-1.5">
-          <Text class="text-[16px] leading-6 font-medium text-foreground">{current().question}</Text>
+          <Text class="text-[16px] leading-6 font-normal text-foreground">{current().question}</Text>
           <If when={current().multiple && current().options.length > 0}>
             <Text class={`${T.meta} text-muted-foreground`} testID="question-multi-note">
               {ticked() ? `Select all that apply · ${ticked()} ticked` : "Select all that apply"}
@@ -1825,7 +1851,7 @@ function QuestionBody(p: { q: Question }) {
           <Each of={q.questions} key={(x) => x.id}>
             {(qq, i) => (
               <View class="gap-0.5">
-                <Text class="text-[16px] leading-6 font-medium text-foreground">{`${i() + 1}. ${qq().question}`}</Text>
+                <Text class="text-[16px] leading-6 font-normal text-foreground">{`${i() + 1}. ${qq().question}`}</Text>
                 <Text testID={`question-review-${qq().id}`} class={`${T.sec} text-muted-foreground`}>{answerLabel(qq(), answerOf(qq())) || "not answered"}</Text>
               </View>
             )}

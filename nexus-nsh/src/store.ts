@@ -12,6 +12,8 @@ import { ApiError, apiBase, localCore, request, setApiBase } from "./core/transp
 import { ClientView, ViewReporter, sameClientView } from "./core/view";
 import { emptyGlobalToastState, globalEventToast } from "./skills-mcp";
 import { receiveVoiceProgress } from "./voice-state";
+import { receiveBrowserInstall } from "./browser-status";
+import { receiveBrowserWindow, refreshBrowserWindow } from "./browser-window";
 import { managerHooks } from "./core/manager-hooks";
 import { inspectorHooks } from "./core/inspector-hooks";
 import { playNotificationCue } from "./cues";
@@ -216,6 +218,36 @@ export async function loadResources(): Promise<void> {
     resourcesInFlight = false;
   }
 }
+
+const browserSessionsInFlight = new Set<string>();
+/** Read which browsers a session has used and whether it holds the Chrome grant; `browser.session` keeps it live. */
+export async function loadBrowserSession(id: string | null | undefined = model.selected?.sessionId): Promise<void> {
+  if (!id || browserSessionsInFlight.has(id)) return;
+  browserSessionsInFlight.add(id);
+  try {
+    const b = await request<{ browsers: string[]; chrome_granted: boolean }>("GET", `/api/session/${id}/browser`);
+    model.browserSessions.set(id, { browsers: Array.isArray(b.browsers) ? b.browsers : [], chrome_granted: !!b.chrome_granted });
+    bump();
+    void refreshBrowserWindow();
+  } catch {
+    // An older Core has no per-session browser state; the header shows no chip.
+  } finally {
+    browserSessionsInFlight.delete(id);
+  }
+}
+
+/** Revoke a session's Chrome grant (`DELETE …/browser/chrome`); the `browser.session` event confirms it. */
+export async function revokeChrome(id: string): Promise<void> {
+  try {
+    await request("DELETE", `/api/session/${id}/browser/chrome`);
+    const held = model.browserSessions.get(id);
+    if (held) { model.browserSessions.set(id, { ...held, chrome_granted: false }); bump(); }
+  } catch (e) {
+    toast("error", e instanceof Error ? e.message : String(e));
+    void loadBrowserSession(id);
+  }
+}
+
 export function rootSessionId(id: string): string | null {
   let session = model.sessions.get(id);
   for (let i = 0; session && i < model.sessions.size; i++) {
@@ -839,7 +871,7 @@ const host: SyncHost = {
   changed() { finishFirstPrompt(); bump(); reconcileSelection(); autoLoadOlder(); },
   streamed() { bumpStream(); },
   inspectorEvent(e) { inspectorHooks.event?.(e); receiveBtw(e); },
-  snapshotApplied() { pendingTurns.update((all) => Object.fromEntries(Object.entries(all).filter(([, p]) => !p.accepted || p.queued))); inspectorHooks.invalidate?.(); splashReach(2); reconcileSelection(); void loadConfig().catch(() => {}); void loadResources(); },
+  snapshotApplied() { pendingTurns.update((all) => Object.fromEntries(Object.entries(all).filter(([, p]) => !p.accepted || p.queued))); inspectorHooks.invalidate?.(); splashReach(2); reconcileSelection(); void loadConfig().catch(() => {}); void loadResources(); void loadBrowserSession(); },
   configChanged() { void loadConfig().catch(() => {}); },
   resourcesChanged() { void loadResources(); },
   settingsEvent(e) {
@@ -866,6 +898,8 @@ const host: SyncHost = {
   eventSeen(e) { settlePending(e.type, e.session_id ?? undefined, e.data); },
   globalEvent(e) {
     if (e.type === "voice.progress") receiveVoiceProgress(e.data);
+    else if (e.type === "browser.install") receiveBrowserInstall(e.data);
+    else if (e.type === "browser.window") receiveBrowserWindow(e.data);
     else if (e.type.startsWith("manager.")) managerHooks.event?.(e);
     else if (e.type.startsWith("recorder.")) recorderHooks.event?.(e);
     else if (e.type.startsWith("automation.")) automationHooks.event?.(e);
@@ -1379,6 +1413,7 @@ export async function selectSession(id: string) {
   bump();
   sessionOpened.update((n) => n + 1);
   loadSessionWorktrees(id);
+  void loadBrowserSession(id);
   if (isNarrow()) drawer.set(null);
   // The history in one request (session row, starting context, newest messages and their turns); no global snapshot needed.
   try {

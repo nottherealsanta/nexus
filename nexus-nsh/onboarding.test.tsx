@@ -174,8 +174,8 @@ describe("Onboarding", () => {
     await app.waitFor("id:onboarding-step-browser");
     await app.waitFor("text:not ready");
     const shown = app.texts().join("\n");
-    expect(shown).toContain("doesn't download one");
-    expect(shown).toContain("Use my Chrome profile");
+    expect(shown).toContain("only when you choose");
+    expect(shown).toContain("Always allow your Chrome");
     expect(shown).toContain("install Google Chrome");
     expect(shown).not.toContain("browser-use install");
     status = { ...status, ok: true, browser: { name: "Google Chrome", path: "/c" }, problems: [] };

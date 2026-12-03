@@ -7,25 +7,29 @@ tools browser-use 1.0.2 offers (`browser_login`, `browser_feedback`) are not
 offered to the model.
 
 The process is upstream browser-use, pinned (`PACKAGE`), started with `uvx` and
-spoken to over stdio. Nexus owns its lifetime: one process shared by every
-session (so only one browser is ever launched), started by the first browser call
+spoken to over stdio. Nexus owns its lifetime: one process per browser shared by every
+session (so only one of each is ever launched), started by the first browser call
 of any session (never at session start), closed when the daemon stops and quit after
 `IDLE_SECONDS` with no browser call from any session (the next call starts it again). A process that died, or
 one started in another browser mode or window setting, is replaced by the next call, whose result then says
-the browser state is gone. Tabs: Nexus records the tabs each session's `browser_exec` calls open and closes
-them when the session is deleted or archived or has made no browser call for `IDLE_SECONDS`; it never closes
-a tab it did not see a session open, and never quits the user's Chrome.
+the browser state is gone. Tabs: Nexus records the tabs each session's `browser_exec` calls open (owned per
+session and browser) and closes them when the session is deleted or archived or has made no browser call for
+`IDLE_SECONDS`; it never closes a tab it did not see a session open (a tab adopted with `switch_tab` is owned but
+not closed), and never quits the user's Chrome. `switch_tab(id)` with a literal id takes a tab over from another
+session only while that session has no turn running (`TabBusy` otherwise), and tells the previous owner.
 stderr goes to `~/.nexus/logs/browser/shared.log`, never into context. What
 the tools return is untrusted page data and is fenced like MCP output.
 
-Which browser: with `[browser] use_my_chrome` on Nexus starts
-`browser-use --cli-mcp`, which drives the user's already open Chrome, with its tabs
-and sign-ins, when Chrome's remote debugging is on, and otherwise falls back to its
-own Chromium. By default (`use_my_chrome` off) Nexus starts `browser-use --mcp`: its own Chromium on a
-temporary profile, never the user's Chrome. Its own Chromium (including the `--cli-mcp` fallback) is headless
-unless `browser.show_window` is on. Both settings are read at every call; a change takes effect on the next call.
-Headless goes through `browser_launch.py`, a small wrapper that defaults `Browser(headless=...)`, because
-browser-use 1.0.2 has no flag or environment variable for it.
+Two browsers (plan 62.3), each with its own `BrowserProcess`: `nexus` (the default, no permission: Core launches
+Nexus Chromium, a pinned Chrome for Testing downloaded by `nexus browser init` or the consented Settings > Browser
+download, on the persistent Nexus profile with the packaged extension; without an install a system
+Chrome/Chromium/Edge; headed and minimised on a display host, headless on a displayless one, and browser-use attaches
+over CDP with `BU_CDP_URL` and `--cli-mcp`) and `chrome` (`browser-use --cli-mcp` against the user's open Chrome when
+its remote debugging is on). A call's `browser` argument routes it; the runtime approves `chrome` before it gets
+here. One process per browser, because overlapping calls in one browser-use process cross-talk, and one `BU_NAME`
+(CDP daemon) per browser, because two processes sharing a name share a daemon and so a browser. `browser.show_window`
+restores the Nexus window at launch instead. The launcher wrapper (`browser_launch.py`) also defaults
+`Browser(headless=...)`, because browser-use 1.0.2 has no flag or environment variable for it.
 
 The definitions are Nexus's own, frozen here, so they never change within a
 session. The tools follow the session's permission setting and the permission
@@ -36,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import math
 import os
 import re
 import shutil
@@ -45,6 +50,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from . import browser_ext, browser_install, browser_launcher
 from .llmhub.types import ToolSpec
 from .mcp.config import ServerConfig
 from .mcp.manager import Connection, McpUnavailable
@@ -54,7 +60,7 @@ from .tools.base import Tool, ToolContext, ToolError
 PACKAGE = "browser-use[cli]==1.0.2"
 LAUNCHER = str(Path(__file__).with_name("browser_launch.py"))  # sets headless, then runs browser-use's own CLI
 COMMAND = ("uvx", "--from", PACKAGE, "python", LAUNCHER)  # + OWN_FLAG or CHROME_FLAG
-OWN_FLAG = "--mcp"  # its own Chromium on a temporary profile
+OWN_FLAG = "--mcp"  # own mode: Core launches the browser and browser-use attaches over CDP (test stand-ins get this flag)
 CHROME_FLAG = "--cli-mcp"  # the user's Chrome when remote debugging is on
 SERVER = "browser-use"  # the name in fences and artifact sources
 FENCE_SOURCE = "the browser tools (browser-use, driving a web page)"
@@ -69,6 +75,83 @@ SHOT_WIDTH = 1280
 LIST_TABS = ("def _nexus_tabs():\n    import json\n    print('" + TAB_MARK + "' + json.dumps([[t['targetId'], t.get('title', ''), "
              "t.get('url', '')] for t in cdp('Target.getTargets')['targetInfos'] if t['type'] == 'page']))\n"
              "_nexus_tabs()\ndel _nexus_tabs")
+PINS_MARK = "NEXUS-PINS "
+# Wraps the namespace's `switch_tab` once (the only state is attributes on the wrapper, so no `_nexus*` name is left in
+# the agent's namespace): it refuses ids in `_nexus_blocked` (tabs of other sessions that are working, set before
+# each call) and records the ids it pinned, which Core reads after the call and turns into ownership.
+GUARD = """def _nexus_guard():
+    g = globals()
+    fn = g.get('switch_tab')
+    if fn is None:
+        return
+    if not getattr(fn, '_nexus', False):
+        orig = fn
+        def switch_tab(*a, **k):
+            t = a[0] if a else next((v for v in k.values() if isinstance(v, str)), None)
+            if t in switch_tab._nexus_blocked:
+                raise RuntimeError('tab ' + str(t) + ' belongs to another session that is working right now; '
+                                   'use another tab (new_tab) or try again when it is idle')
+            out = orig(*a, **k)
+            switch_tab._nexus_pins.append(t)
+            return out
+        switch_tab._nexus = True
+        switch_tab._nexus_pins = []
+        g['switch_tab'] = fn = switch_tab
+    fn._nexus_blocked = set({blocked!r})
+_nexus_guard()
+del _nexus_guard
+"""
+# The agent overlay (plan 62.4), Nexus browser only: the namespace's pointer and typing helpers are wrapped (once) so each
+# one first dispatches a `nexus-agent` event on the page's window, which the extension's content script turns into the
+# agent cursor and click ripple. It runs inside the same browser_exec call (one more CDP evaluate, never another
+# browser-use call) and leaves no global: the wrappers replace the helpers' own names. `fill_input` and the others that
+# call helpers internally are wrapped too, because the helpers call each other through browser-use's module, not here.
+POINTER = """def _nexus_pointer():
+    g = globals()
+    js = g.get('js')
+    if js is None:
+        return
+    def wrap(name, kind):
+        fn = g.get(name)
+        if fn is None or getattr(fn, '_nexus', False):
+            return
+        def act(*a, **k):
+            refused = False
+            try:
+                import json
+                d = {'k': kind}
+                if kind in ('click', 'scroll'):
+                    d['x'] = float(a[0] if a else k['x'])
+                    d['y'] = float(a[1] if len(a) > 1 else k['y'])
+                elif kind == 'fill':
+                    sel = a[0] if a else k.get('selector')
+                    d['sel'] = sel[:300] if isinstance(sel, str) else None
+                elif kind == 'key':
+                    key = a[0] if a else k.get('key')
+                    d['key'] = str(key)[:20]
+                # the content script cancels the event while the user has control of this tab (plan 62.6)
+                refused = js("window.dispatchEvent(new CustomEvent('nexus-agent',{cancelable:true,detail:" + json.dumps(json.dumps(d)) + "}))") is False
+            except Exception:
+                pass
+            if refused:
+                raise RuntimeError('the user took control of this browser tab, so the action was not run; ask in chat or try again later')
+            return fn(*a, **k)
+        act._nexus = True
+        act.__name__ = getattr(fn, '__name__', name)
+        act.__doc__ = getattr(fn, '__doc__', None)
+        act.__wrapped__ = fn
+        g[name] = act
+    for name, kind in (('click_at_xy', 'click'), ('scroll', 'scroll'), ('type_text', 'type'), ('press_key', 'key'),
+                       ('fill_input', 'fill'), ('dispatch_key', 'fill'), ('upload_file', 'fill')):
+        wrap(name, kind)
+_nexus_pointer()
+del _nexus_pointer
+"""
+# Page.captureScreenshot shows extension DOM, so Core hides the overlay around `browser_screenshot` with its own CDP
+# connection (never a browser-use call): the same event, `hide` then `show`.
+OVERLAY_EVENT = "window.dispatchEvent(new CustomEvent('nexus-agent',{detail:'{\"k\":\"%s\"}'}))"
+PINS = ("def _nexus_pins():\n    import json\n    fn = globals().get('switch_tab')\n    pins = list(getattr(fn, '_nexus_pins', []))\n"
+        "    if pins:\n        fn._nexus_pins.clear()\n    print('" + PINS_MARK + "' + json.dumps(pins))\n_nexus_pins()\ndel _nexus_pins\n")
 CLOSE_TABS = ("def _nexus_close():\n    for t in {ids!r}:\n        try:\n            cdp('Target.closeTarget', targetId=t)\n"
               "        except Exception:\n            pass\n    print('closed')\n_nexus_close()\ndel _nexus_close")
 FRONT_TAB = "def _nexus_front():\n    cdp('Target.activateTarget', targetId={id!r})\n_nexus_front()\ndel _nexus_front"
@@ -114,10 +197,38 @@ class TabHidden(Exception):
 class TabUnavailable(Exception):
     """The browser could not answer in time."""
 
+
+class BrowserNotRunning(Exception):
+    """The Nexus browser is not running (show and hide never start it)."""
+
+
+class TabBusy(Exception):
+    """The tab's owning session has a turn running, so it cannot be taken over now."""
+
+
+class ChromeUnreachable(Exception):
+    """The user's Chrome could not be attached (remote debugging is off), so browser-use fell back to its own Chromium."""
+
+
+class BrowserBusy(Exception):
+    """A browser call is running, so the profile cannot be cleared."""
+
 EXEC, SCREENSHOT = "browser_exec", "browser_screenshot"
 BROWSER_TOOLS = (EXEC, SCREENSHOT)
 # Anthropic rejects any image over 2000 px a side once a request holds more than 20 images.
 SCREENSHOT_MAX_DIM = 1800
+
+CONTROL_IDLE = 60.0
+CONTROL_COUNTDOWN = 15.0
+NEXUS, CHROME = "nexus", "chrome"
+BROWSERS = (NEXUS, CHROME)
+BROWSER_ARG, REASON_ARG = "browser", "reason"
+CONTROL_GRANT = "browser:control"  # the "Hand the browser back?" card: never grantable for the session
+CHROME_GRANT = "browser:chrome"  # the session grant key and the approval's tool name for the user's Chrome
+BROWSER_PROP = {"type": "string", "enum": list(BROWSERS), "default": NEXUS,
+                "description": "nexus (default): Nexus's own browser, no permission. chrome: the user's real Chrome, "
+                               "needs `reason` and the user's approval"}
+REASON_PROP = {"type": "string", "description": "Required when browser is chrome: why the user's own Chrome is needed; the user reads it"}
 
 _DEFINITIONS: dict[str, dict[str, Any]] = {
     EXEC: {
@@ -127,17 +238,24 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
             "click_at_xy(x, y), type_text(text), js(code), cdp(method, ...), wait_for_load(), list_tabs() are "
             "pre-imported. The namespace persists across calls in this session. Returns whatever the code prints "
             "(prints from threads it starts are not returned: collect their results and print them in the code "
-            "itself). First navigation should be new_tab(url). The browser is shared by all sessions and is the user's own open Chrome "
-            "unless they turned that off in Settings (then a Chromium with a temporary profile); a result says which. Use it for pages "
-            "that need JavaScript, forms, clicks or a visual check; use web_fetch or web_search for plain reading."
+            "itself). First navigation should be new_tab(url). Which browser: `browser: \"nexus\"` (default) is "
+            "Nexus's own browser on its persistent profile, no permission needed; `browser: \"chrome\"` is the user's real "
+            "Chrome with their tabs and sign-ins, and needs a `reason` (shown to the user, who must approve it, once per "
+            "session). A session may use both; each keeps its own tabs and namespace. switch_tab(id) to a tab another "
+            "session owns takes it over, unless that session is working. Use it for pages that need JavaScript, forms, "
+            "clicks or a visual check; use web_fetch or web_search for plain reading."
         ),
-        "parameters": {"type": "object", "properties": {"code": {"type": "string", "description": "Python code to execute"}},
-                       "required": ["code"]},
+        "parameters": {"type": "object", "properties": {
+            "code": {"type": "string", "description": "Python code to execute"},
+            BROWSER_ARG: BROWSER_PROP, REASON_ARG: REASON_PROP}, "required": ["code"]},
     },
     SCREENSHOT: {
         "name": SCREENSHOT,
-        "description": "Capture the current browser page and return it as an image. Prefer this over capture_screenshot() in browser_exec.",
+        "description": ("Capture the current browser page and return it as an image. Prefer this over capture_screenshot() in "
+                        "browser_exec. `browser` and `reason` work as in browser_exec: `chrome` (the user's real Chrome) "
+                        "needs a `reason` and the user's approval."),
         "parameters": {"type": "object", "properties": {
+            BROWSER_ARG: BROWSER_PROP, REASON_ARG: REASON_PROP,
             "full": {"type": "boolean", "description": "Capture beyond the viewport (full page)", "default": False},
             "max_dim": {"type": "integer", "minimum": 1, "maximum": SCREENSHOT_MAX_DIM,
                         "description": f"Downscale so no side exceeds this many pixels (default and limit {SCREENSHOT_MAX_DIM})"}}},
@@ -164,12 +282,12 @@ RESTART_NOTICE = ("[Nexus notice: browser restarted] browser-use was not running
 
 
 def install_hint() -> str:
-    """How to get a browser: from the OS. Nexus never downloads or installs one, and never tells the model to."""
-    if sys.platform == "darwin":
-        return "install Google Chrome (`brew install --cask google-chrome`) or Chromium (`brew install --cask chromium`)"
-    if sys.platform == "win32":
-        return "install Google Chrome or Microsoft Edge"
-    return "install Google Chrome or Chromium with your distribution's package manager (not a Snap package)"
+    """How to get a browser: Nexus Chromium on consent, or a system one. Nexus never installs silently."""
+    fallback = ("install Google Chrome (`brew install --cask google-chrome`) or Chromium (`brew install --cask chromium`)"
+                if sys.platform == "darwin" else
+                "install Google Chrome or Microsoft Edge" if sys.platform == "win32" else
+                "install Google Chrome or Chromium with your distribution's package manager (not a Snap package)")
+    return f"run `nexus browser init` or open Settings > Browser to download Nexus Chromium, or {fallback}"
 
 
 _UPSTREAM_INSTALL = re.compile(r"(?:,? or run |,? or )?`[^`]*browser-use install[^`]*`(?: \(Playwright's Chromium\))?|browser-use install", re.IGNORECASE)
@@ -177,7 +295,7 @@ _UPSTREAM_INSTALL = re.compile(r"(?:,? or run |,? or )?`[^`]*browser-use install
 
 def scrub(text: str) -> str:
     """browser-use's own errors suggest `browser-use install` (a Playwright Chromium download): never show that."""
-    return _UPSTREAM_INSTALL.sub(" (install Google Chrome or Chromium from your OS)", text)
+    return _UPSTREAM_INSTALL.sub(" (run `nexus browser init` or install Google Chrome or Chromium from your OS)", text)
 
 
 def find_uvx() -> str | None:
@@ -238,34 +356,37 @@ def find_browser(*, chrome_only: bool = False) -> dict[str, str] | None:
     return None
 
 
-def requirements(use_my_chrome: bool) -> dict[str, Any]:
-    """What the browser tools need on this machine: `uvx` and a browser; with `use_my_chrome`, Google Chrome.
+def requirements(always_allow_chrome: bool = False) -> dict[str, Any]:
+    """What the browser tools need on this machine: `uvx` and a browser for Nexus's own, and Google Chrome for
+    `browser: "chrome"` (optional: only that choice needs it).
 
-    `ok` is false when a browser call would fail to start. `problems` say how to fix each gap. Chrome's remote
-    debugging switch cannot be read from outside Chrome, so `note` only reminds of it.
+    `ok` is false when a Nexus browser call would fail to start. `problems` say how to fix each gap. Chrome's remote
+    debugging switch cannot be read from outside Chrome, so `note` only reminds of it. `mode` is deprecated and kept
+    for older clients: "chrome" when `always_allow_chrome` is on, else "own".
     """
-    uvx, browser = find_uvx(), find_browser()
-    chrome = find_browser(chrome_only=True) if use_my_chrome else None
+    uvx, nexus, system = find_uvx(), browser_install.binary(), find_browser()
+    browser = {"name": "Nexus Chromium", "path": str(nexus)} if nexus is not None else system
+    chrome = find_browser(chrome_only=True)
     problems = []
     if uvx is None:
         problems.append("uvx was not found (it comes with uv, which the Nexus install sets up): install uv from "
                         "https://docs.astral.sh/uv/ and restart the daemon")
     if browser is None:
-        problems.append(f"no Chrome, Chromium or Edge was found: {install_hint()}")
-    if use_my_chrome and chrome is None:
-        problems.append("Use my Chrome profile is on, but Google Chrome is not installed; the browser tools fall back "
-                        "to their own Chromium")
+        problems.append(f"no Chrome, Chromium or Edge was found and Nexus Chromium is not installed: {install_hint()}")
     return {
         "ok": uvx is not None and browser is not None,
-        "mode": "chrome" if use_my_chrome else "own",
+        "mode": "chrome" if always_allow_chrome else "own",
         "uvx": uvx, "browser": browser, "chrome": chrome, "package": PACKAGE, "problems": problems,
-        "note": ("Your Chrome is used only while its remote debugging is on (chrome://inspect/#remote-debugging); "
-                 "Nexus cannot check that switch." if use_my_chrome else
-                 "The browser tools use their own profile; your Chrome profile is never touched."),
+        "always_allow_chrome": always_allow_chrome,
+        "note": ("Nexus Chromium uses its own persistent profile; your Chrome profile is never touched. Your Chrome is "
+                 "used only when a session is allowed to (per session, or Always allow) and its remote debugging is on "
+                 "(chrome://inspect/#remote-debugging); Nexus cannot check that switch."),
     }
 
 
-SHARED = "shared"  # the one process every session's browser calls use, so only one browser is ever launched
+SHARED = "shared"  # the key of a process's one connection (each browser has its own process, so one entry each)
+SWITCH = re.compile(r"\bswitch_tab\s*\(")
+QUOTED = re.compile(r"""['"]([^'"\s]+)['"]""")
 
 
 def log_path(name: str = SHARED) -> Any:
@@ -276,55 +397,104 @@ def _output(result: Any) -> str:
     return "\n".join(getattr(block, "text", "") or "" for block in (getattr(result, "content", None) or [])[:1])
 
 
-class BrowserService:
-    """One browser-use process for the whole daemon, started by the first browser call of any session."""
+class BrowserProcess:
+    """One browser and its own browser-use process (started by the first call that needs it): `nexus` (Core
+    launches Nexus Chromium and browser-use attaches over CDP) or `chrome` (`--cli-mcp`, the user's Chrome). Two
+    browsers need two processes because overlapping calls in one browser-use process cross-talk (spike 62).
+    Each has its own lock, idle reaping, restart notice and tab ownership."""
 
-    def __init__(self, publish: Callable[[str, dict[str, Any], str], Any], use_my_chrome: Callable[[], bool],
-                 command: tuple[str, ...] = COMMAND, show_window: Callable[[], bool] = lambda: False):
+    def __init__(self, name: str, publish: Callable[[str, dict[str, Any], str], Any],
+                 command: tuple[str, ...] = COMMAND, show_window: Callable[[], bool] = lambda: False,
+                 busy: Callable[[str], bool] = lambda sid: False,
+                 forward_notice: Callable[[str, str], Any] = lambda sid, text: None):
+        self.name = name
+        self.flag = OWN_FLAG if name == NEXUS else CHROME_FLAG
         self.publish = publish
-        self.use_my_chrome = use_my_chrome
         self.show_window = show_window
+        self.extra_env: dict[str, str] = {}  # added to browser-use's environment (dev/test: point `--cli-mcp` at a stand-in Chrome)
+        self.busy = busy  # session -> whether it has a turn running
+        self.forward_notice = forward_notice  # (session, text): tell a session's timeline something happened to its tab
         self.command = command
         self.connections: dict[str, Connection] = {}
-        self.flags: dict[str, str] = {}  # session -> the flag its process was started with
-        self.windows: dict[str, bool] = {}  # session -> whether it was started headed
+        self.windows: dict[str, bool] = {}  # whether the process was started headed
         self.check: bool | None = None  # None: check uvx and a browser only for the real command (not a test stand-in)
         self.started: set[str] = set()  # sessions whose process has run once in this daemon
         self.idle_seconds = IDLE_SECONDS
         self.interval = 30.0  # how often the idle check runs
         self.clock: Callable[[], float] = time.monotonic
-        self.owned: dict[str, set[str]] = {}  # session -> CDP targets its browser_exec calls opened
+        self.owned: dict[str, set[str]] = {}  # session -> CDP targets it owns (opened by it, or taken over)
+        self.opened: set[str] = set()  # targets a session opened: only these are closed when their owner ends
         self.info: dict[str, tuple[str, str]] = {}  # target -> (title, url), as of the last look
-        self.kind = "own"  # the browser in use: "own" Chromium or the user's "chrome" (the --cli-mcp fallback is own)
-        self.last_used: dict[str, float] = {}  # session -> its last browser call
+        self.kind = "own" if name == NEXUS else "chrome"  # chrome: becomes "own" if --cli-mcp fell back to its own Chromium
+        self.launched: browser_launcher.Launched | None = None  # the browser Core started itself (nexus only)
+        self.window_state = "stopped"  # stopped | minimized | normal | headless
+        self.extension = False  # the Nexus extension is loaded (Nexus Chromium only)
+        self.last_used: dict[str, float] = {}  # session -> its last call
         self.last_any = 0.0
+        self.active: dict[str, int] = {}  # session -> browser calls of it running now (the overlay says "working")
+        self.changed: Callable[[], None] = lambda: None  # something the extension shows changed (tabs, a call began or ended)
+        self.extension_config: Callable[[], dict[str, str] | None] = lambda: None  # written into the extension at launch
+        self.stopped: Callable[[], None] = lambda: None  # the browser went away: the extension token stops working
         self.lock = asyncio.Lock()  # one browser_exec at a time, so a call's new tabs belong to exactly its session
         self._reaper: asyncio.Task[None] | None = None
 
     def _checking(self) -> bool:
         return self.command == COMMAND if self.check is None else self.check
 
-    def _connection(self, session_id: str, flag: str, headed: bool = False) -> Connection:
+    async def _connection(self, session_id: str, headed: bool = False) -> Connection:
         conn = self.connections.get(SHARED)
         if conn is None:
             command = (find_uvx() or self.command[0]) if self._checking() else self.command[0]
+            use_flag = self.flag
+            # BU_NAME names browser-use's CDP daemon: without a name per browser both processes share one daemon
+            # (and so one browser), which is the spike-62 cross-talk across processes instead of within one.
+            env = {"BH_TAB_MARKER": "0", "NEXUS_BROWSER_HEADLESS": "0" if headed else "1", "BU_NAME": f"nexus-{self.name}", **self.extra_env}
+            if self._checking() and self.name == NEXUS:
+                await self._launch_own(headed)
+            if self.launched is not None:
+                use_flag = CHROME_FLAG  # browser-use attaches to the browser Core started
+                env["BU_CDP_URL"] = self.launched.cdp_url
+                env["NEXUS_BROWSER_HEADLESS"] = "0" if not self.launched.headless else "1"
             config = ServerConfig(name=SERVER, transport="stdio", command=command,
-                                  args=(*self.command[1:], flag), env={"NEXUS_BROWSER_HEADLESS": "0" if headed else "1"},
+                                  args=(*self.command[1:], use_flag), env=env,
                                   connect_timeout=CONNECT_TIMEOUT, call_timeout=CALL_TIMEOUT)
 
             def publish(kind: str, data: dict[str, Any]) -> None:
-                self.publish(kind.replace("mcp.", "browser.", 1), data, session_id)
-            log = log_path()
+                self.publish(kind.replace("mcp.", "browser.", 1), {**data, "browser": self.name}, session_id)
+            log = log_path(SHARED if self.name == NEXUS else self.name)
             log.parent.mkdir(parents=True, exist_ok=True)
             conn = self.connections[SHARED] = Connection(config, publish, log_file=log)
-            self.flags[SHARED] = flag
             self.windows[SHARED] = headed
+            if self.name == CHROME:
+                self.kind = "chrome"  # until browser-use says it fell back
         return conn
 
-    async def _targets(self, conn: Any) -> tuple[dict[str, tuple[str, str]] | None, list[Any]]:
-        """The page targets now open (id -> (title, url)), and any extra result blocks (browser-use's browser note)."""
+    async def _launch_own(self, restore: bool) -> None:
+        """Start Nexus Chromium (or a system fallback) and leave browser-use to attach over CDP."""
         try:
-            result = await conn.call(EXEC, {"code": LIST_TABS})
+            self.launched = await browser_launcher.launch(restore=restore, extension_config=self.extension_config())
+        except browser_launcher.LaunchError as exc:
+            raise McpUnavailable(f"the browser tools cannot start: {exc}") from exc
+        self.window_state = self.launched.window
+        self.extension = self.launched.extension
+        self._window_changed()
+
+    def _window_changed(self) -> None:
+        self.publish("browser.window", {"browser": self.name, "window": self.window_state, "extension": self.extension}, None)  # type: ignore[arg-type]
+
+    async def _targets(self, conn: Any, blocked: list[str] | None = None, pins: bool = False, pointer: bool = False
+                       ) -> tuple[dict[str, tuple[str, str]] | None, list[Any]]:
+        """The page targets now open (id -> (title, url)), and any extra result blocks (browser-use's browser note).
+        With `blocked`, first sets the tabs `switch_tab` must refuse; with `pins`, also reads (into `self.pinned`)
+        the tabs `switch_tab` pinned since the last look."""
+        code = ((GUARD.format(blocked=blocked) + (POINTER if pointer else "")) if blocked is not None else "") \
+            + LIST_TABS + ("\n" + PINS if pins else "")
+        self.pinned: list[str] = []
+        try:
+            result = await conn.call(EXEC, {"code": code})
+            pin_line = next((ln for ln in _output(result).splitlines() if ln.startswith(PINS_MARK)), None)
+            if pin_line:
+                self.pinned = [t for t in json.loads(pin_line[len(PINS_MARK):]) if isinstance(t, str)]
             line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
             extra = list(getattr(result, "content", None) or [])[1:]
             self._note_kind(extra)
@@ -334,6 +504,8 @@ class BrowserService:
             return None, []
 
     def _note_kind(self, blocks: list[Any]) -> None:
+        if self.name == NEXUS:
+            return  # Core started this browser; browser-use's note describes the CDP attach
         for block in blocks:
             text = getattr(block, "text", "") or ""
             if "own Chromium" in text:
@@ -341,9 +513,54 @@ class BrowserService:
             elif "your own Chrome" in text or "BU_CDP" in text:
                 self.kind = "chrome"
 
+    def _unreachable(self) -> None:
+        """A `chrome` call never runs in browser-use's own fallback Chromium: it fails with how to fix it."""
+        if self.name == CHROME and self.kind == "own":
+            raise ChromeUnreachable(
+                "your Chrome is not reachable: the user must enable Chrome's remote debugging (open "
+                "chrome://inspect/#remote-debugging and tick \"Allow remote debugging for this browser instance\"). "
+                "Nothing was run. Ask the user to do that, or use browser: \"nexus\" instead (Nexus's own browser).")
+
     def _announce(self, sessions: Any) -> None:
         for sid in sorted(set(sessions)):
-            self.publish("browser.tabs", {"session": sid}, sid)
+            self.publish("browser.tabs", {"session": sid, "browser": self.name}, sid)
+        self.changed()
+
+    def _owner_of(self, tab_id: str) -> str | None:
+        return next((sid for sid, tabs in self.owned.items() if tab_id in tabs), None)
+
+    def _blocked(self, session_id: str) -> list[str]:
+        """Tabs `switch_tab` must refuse for this session: owned by another session that has a turn running."""
+        return sorted(t for sid, tabs in self.owned.items() if sid != session_id and self.busy(sid) for t in tabs)
+
+    def _takeover(self, session_id: str, tabs: list[str], present: dict[str, tuple[str, str]]) -> list[str]:
+        """The tabs `switch_tab` pinned during a call. A tab no session owns is adopted; one another session owns
+        moves to this one (that session was idle when the call started; it gets a notice). Returns the sessions
+        whose tabs changed."""
+        changed: list[str] = []
+        for tab in dict.fromkeys(t for t in tabs if t in present):
+            owner = self._owner_of(tab)
+            if owner == session_id:
+                continue
+            if owner is not None:
+                self.owned[owner].discard(tab)
+                changed.append(owner)
+                self.forward_notice(owner, f"[Nexus notice: browser tab taken over] Another session took over your "
+                                           f"{self.name} browser tab {present[tab][1] or tab}.")
+            self.owned.setdefault(session_id, set()).add(tab)
+            changed.append(session_id)
+        return changed
+
+    def _refuse_literal(self, session_id: str, code: str, present: dict[str, tuple[str, str]] | None) -> None:
+        """A clearer, earlier refusal for `switch_tab('<id>')` written out in the code; the run-time guard in the
+        namespace covers ids found any other way."""
+        if present is None or not SWITCH.search(code):
+            return
+        blocked = set(self._blocked(session_id))
+        for tab in dict.fromkeys(QUOTED.findall(code)):
+            if tab in present and tab in blocked:
+                raise TabBusy(f"tab {tab} belongs to another session that is working right now; "
+                              "use another tab (new_tab) or try again when it is idle")
 
     async def call(self, session_id: str, tool: str, arguments: dict[str, Any],
                    *, used_before: Callable[[], bool] = lambda: False) -> tuple[Any, str | None]:
@@ -351,39 +568,60 @@ class BrowserService:
         daemon restarted after this session used the browser) does so at once, without the MCP backoff, and
         returns `RESTART_NOTICE`. `used_before()` says whether the session called a browser tool in an earlier
         daemon; it is asked only when a process starts."""
+        arguments = {k: v for k, v in arguments.items() if k not in (BROWSER_ARG, REASON_ARG)}
         if tool == SCREENSHOT:
             requested = arguments.get("max_dim")
             if isinstance(requested, bool) or not isinstance(requested, int) or not 0 < requested <= SCREENSHOT_MAX_DIM:
                 arguments = {**arguments, "max_dim": SCREENSHOT_MAX_DIM}
-        flag = CHROME_FLAG if self.use_my_chrome() else OWN_FLAG
-        headed = bool(self.show_window())
+        headed = bool(self.show_window()) if self.name == NEXUS else False
         conn = self.connections.get(SHARED)
-        if conn is not None and (conn.state == "failed" or self.flags.get(SHARED) != flag
-                                 or self.windows.get(SHARED) != headed):
+        if conn is not None and (conn.state == "failed" or (self.name == NEXUS and self.windows.get(SHARED) != headed)
+                                 or (self.launched is not None and not self.launched.alive())):
             await self.stop()
             conn = None
         fresh = conn is None or conn.state != "connected"
         if fresh and self._checking():
-            needed = requirements(flag == CHROME_FLAG)
-            if not needed["ok"]:  # say why plainly, rather than a failed process start
+            needed = requirements()
+            if not needed["ok"] and self.name == NEXUS or (self.name == CHROME and needed["uvx"] is None):
                 raise McpUnavailable("the browser tools cannot start: " + "; ".join(needed["problems"]))
+            if self.name == CHROME and needed["chrome"] is None:
+                raise McpUnavailable("the browser tools cannot start: your Chrome is requested but Google Chrome is not installed")
         again = fresh and (session_id in self.started or used_before())
-        conn = self._connection(session_id, flag, headed)
+        conn = await self._connection(session_id, headed)
         self._touch(session_id)
         self._ensure_reaper()
+        self.active[session_id] = self.active.get(session_id, 0) + 1
+        self.changed()
         try:
             if tool == EXEC:
                 async with self.lock:
-                    before, extra = await self._targets(conn)
+                    before, extra = await self._targets(conn, self._blocked(session_id), pointer=self.extension)
+                    self._unreachable()
+                    self._refuse_literal(session_id, str(arguments.get("code", "")), before)
                     try:
                         result = await conn.call(tool, arguments)
                     finally:
-                        after, more = await self._targets(conn)
+                        after, more = await self._targets(conn, pins=True)
                         if after is not None:
+                            moved = self._takeover(session_id, self.pinned, after)
+                            if moved:
+                                self._announce(moved)
                             was = {sid: {t: self.info.get(t) for t in tabs} for sid, tabs in self.owned.items()}
-                            self.owned.setdefault(session_id, set()).update(set(after) - set(before) if before is not None else ())
+                            new = set(after) - set(before) if before is not None else set()
+                            self.owned.setdefault(session_id, set()).update(new)
+                            self.opened |= new
+                            # browser-use's new_tab reuses a blank page (its own, made when it attached, or the browser's
+                            # startup page): a blank page this call made a page is the session's.
+                            startup = self.launched.target if self.launched is not None else None
+                            for tab, (_, url) in after.items():
+                                if (before and tab in before and self._owner_of(tab) is None
+                                        and before[tab][1] in ("", "about:blank") and url not in ("", "about:blank")):
+                                    self.owned.setdefault(session_id, set()).add(tab)
+                                    if tab != startup:  # the browser's own startup page is never closed
+                                        self.opened.add(tab)
                             for tabs in self.owned.values():
                                 tabs &= set(after)
+                            self.opened &= set(after)
                             self.info.update(after)
                             self.info = {t: v for t, v in self.info.items() if t in after}
                             self._announce(sid for sid in {*was, *self.owned}
@@ -391,11 +629,36 @@ class BrowserService:
                     if extra + more and hasattr(result, "content"):
                         result.content = [*result.content, *extra, *more]
             else:
-                result = await conn.call(tool, arguments)
+                async with self.lock:
+                    if self.name == CHROME and fresh:
+                        await self._targets(conn)  # browser-use's note says whether it reached the user's Chrome
+                        self._unreachable()
+                    hidden = await self._overlay(sorted(self.owned.get(session_id, ())), True) if tool == SCREENSHOT else False
+                    try:
+                        result = await conn.call(tool, arguments)
+                    finally:
+                        if hidden:
+                            await self._overlay(sorted(self.owned.get(session_id, ())), False)
+        except ChromeUnreachable:
+            await self.stop()  # nothing of ours is in the fallback browser; the next call tries Chrome again
+            raise
         finally:
             self._touch(session_id)
+            self.active[session_id] = self.active.get(session_id, 1) - 1
+            if self.active[session_id] <= 0:
+                del self.active[session_id]
+            self.changed()
         self.started.add(session_id)
         return result, RESTART_NOTICE if again else None
+
+    async def _overlay(self, targets: list[str], hidden: bool) -> bool:
+        """Hide (or show again) the agent overlay on these pages, on Core's own CDP connection. True when it ran."""
+        if not targets or self.launched is None or not self.extension:
+            return False
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(self.launched.overlay(targets, OVERLAY_EVENT % ("hide" if hidden else "show")), 3)
+            return True
+        return False
 
     def _touch(self, session_id: str) -> None:
         self.last_used[session_id] = self.last_any = self.clock()
@@ -403,9 +666,11 @@ class BrowserService:
     async def _close_tabs(self, session_ids: list[str]) -> None:
         """Close the tabs these sessions opened, and only those. Best effort: the browser may already be gone."""
         had = [sid for sid in session_ids if self.owned.get(sid)]
-        ids = [t for sid in session_ids for t in sorted(self.owned.pop(sid, ()))]
-        for t in ids:
+        gone = [t for sid in session_ids for t in sorted(self.owned.pop(sid, ()))]
+        ids = [t for t in gone if t in self.opened]  # a tab the session only adopted (the user's own) stays open
+        for t in gone:
             self.info.pop(t, None)
+            self.opened.discard(t)
         conn = self.connections.get(SHARED)
         if ids and conn is not None and conn.state == "connected":
             with contextlib.suppress(Exception):
@@ -440,18 +705,40 @@ class BrowserService:
                 await self.reap()
 
     async def stop(self) -> None:
-        """Close what the sessions opened, then quit the process (and with it Nexus's own Chromium)."""
+        """Close what the sessions opened, then quit the process (and with it the browser Core started)."""
         await self._close_tabs(list(self.owned))
         conn = self.connections.pop(SHARED, None)
-        self.flags.pop(SHARED, None)
         self.windows.pop(SHARED, None)
         had = [sid for sid, tabs in self.owned.items() if tabs]
         self.owned.clear()
+        self.opened.clear()
         self.info.clear()
         self._announce(had)
         if conn is not None:
             conn.retire()
             await conn.close()
+        launched, self.launched = self.launched, None
+        was = self.window_state
+        self.window_state = "stopped"
+        self.extension = False
+        if self.name == NEXUS:
+            self.stopped()
+            if was != "stopped":
+                self._window_changed()
+        if self.name == CHROME:
+            self.kind = "chrome"
+        if launched is not None:
+            await launched.close()
+
+    def window(self) -> str:
+        return self.window_state
+
+    async def clear_profile(self) -> None:
+        """Stop the Nexus browser and delete the shared profile. Refused while a browser call runs."""
+        if self.lock.locked():
+            raise BrowserBusy("a browser call is running")
+        await self.stop()
+        await asyncio.to_thread(browser_launcher.clear_profile)
 
     async def close(self) -> None:
         reaper, self._reaper = self._reaper, None
@@ -472,7 +759,9 @@ class BrowserService:
         return conn if conn is not None and conn.state == "connected" else None
 
     def _hidden(self) -> bool:
-        return self.kind == "own" and not self.show_window()
+        if self.launched is not None:
+            return self.launched.headless
+        return self.name == NEXUS and not self.show_window()
 
     async def _internal(self, conn: Any, code: str, timeout: float) -> Any:
         """One short call of Nexus's own, in the agent's turn order (the shared lock), not as agent activity."""
@@ -488,7 +777,7 @@ class BrowserService:
         self._note_kind(list(getattr(result, "content", None) or [])[1:])
         return result
 
-    async def tabs(self) -> list[dict[str, str]]:
+    async def tabs(self) -> list[dict[str, Any]]:
         """Every tab a session owns, with its title and url. Never starts the process; a busy browser answers
         from the last look."""
         conn = self._running()
@@ -500,7 +789,7 @@ class BrowserService:
                 line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
                 if line:
                     self.info.update({t[0]: (str(t[1]), str(t[2])) for t in json.loads(line[len(TAB_MARK):])})
-        return [{"id": tab, "session": sid, "title": self.info.get(tab, ("", ""))[0],
+        return [{"id": tab, "session": sid, "browser": self.name, "title": self.info.get(tab, ("", ""))[0],
                  "url": self.info.get(tab, ("", ""))[1], "mode": self.kind}
                 for sid, tabs in self.owned.items() for tab in sorted(tabs)]
 
@@ -508,6 +797,7 @@ class BrowserService:
         sid = self._owner(tab_id)
         self.owned[sid].discard(tab_id)
         self.info.pop(tab_id, None)
+        self.opened.discard(tab_id)
         conn = self._running()
         if conn is not None:
             with contextlib.suppress(TabUnavailable):
@@ -518,6 +808,10 @@ class BrowserService:
         self._owner(tab_id)
         if self._hidden():
             raise TabHidden("the browser is hidden; turn on Show browser window")
+        if self.launched is not None:
+            with contextlib.suppress(browser_launcher.LaunchError):
+                await self.launched.show()
+                self.window_state = self.launched.window
         conn = self._running()
         if conn is None:
             raise TabUnavailable("the browser is not running")
@@ -542,3 +836,224 @@ class BrowserService:
             with contextlib.suppress(OSError):
                 Path(path).unlink()
         return data, "image/jpeg" if kind == "jpeg" else "image/png"
+
+
+class BrowserService:
+    """The two browsers a session can use, routed by the call's `browser` argument. Nexus's own never needs
+    permission; the user's Chrome is approved by the runtime before a call gets here. Tabs are owned by
+    (session, browser); `tabs()` lists both."""
+
+    def __init__(self, publish: Callable[[str, dict[str, Any], str], Any],
+                 show_window: Callable[[], bool] = lambda: False, command: tuple[str, ...] = COMMAND,
+                 busy: Callable[[str], bool] = lambda sid: False,
+                 forward_notice: Callable[[str, str], Any] = lambda sid, text: None,
+                 title_of: Callable[[str], str] = lambda sid: ""):
+        self.publish = publish
+        self.busy = busy
+        self.title_of = title_of
+        self.processes = {name: BrowserProcess(name, publish, command, show_window, busy, forward_notice)
+                          for name in BROWSERS}
+        self.nexus, self.chrome = self.processes[NEXUS], self.processes[CHROME]
+        self.control: dict[str, dict[str, Any]] = {}  # target -> {since (wall), input (monotonic), session}: pages the user controls
+        self.control_idle = CONTROL_IDLE  # seconds without user input before control returns to the agent
+        self.control_countdown = CONTROL_COUNTDOWN  # the banner counts down for this many seconds before that
+        self.control_interval = 1.0
+        self.on_release: Callable[[str, list[str], str], None] = lambda sid, targets, reason: None
+        self.control_wants: Callable[[str], bool] = lambda sid: False  # whether the session waits for the user to hand back
+        self._control_task: asyncio.Task[None] | None = None
+        self.ext = browser_ext.ExtensionHub(self._ext_state)
+        self.ext.on_input = self.touch
+        self.nexus.extension_config = self.ext.new_launch
+        self.nexus.changed = self.ext.poke
+        self.nexus.stopped = self.ext.revoke
+        self.used: dict[str, set[str]] = {}  # session -> the browsers its calls went to (this daemon)
+
+    @property
+    def command(self) -> tuple[str, ...]:
+        return self.nexus.command
+
+    @command.setter
+    def command(self, value: tuple[str, ...]) -> None:  # a test stand-in for browser-use, for both processes
+        for process in self.processes.values():
+            process.command = value
+
+    def process(self, browser: str) -> BrowserProcess:
+        try:
+            return self.processes[browser]
+        except KeyError:
+            raise ValueError(f"browser must be one of {', '.join(BROWSERS)}") from None
+
+    @property
+    def extension(self) -> bool:
+        return self.nexus.extension
+
+    def _ext_state(self) -> dict[str, Any]:
+        """What the extension shows: each owned page of the Nexus browser, its session, title and whether it is working."""
+        process = self.nexus
+        return {"targets": {tab: {"session": sid, "title": str(self.title_of(sid) or ""),
+                                  "working": bool(self.busy(sid)) or sid in process.active,
+                                  "control": self._control_view(tab, sid)}
+                            for sid, tabs in process.owned.items() for tab in sorted(tabs)}}
+
+    def owner_of_target(self, target: str) -> str | None:
+        """The session that owns this page of the Nexus browser (the only browser with the extension)."""
+        return self.nexus._owner_of(target)
+
+    def _launched(self) -> browser_launcher.Launched:
+        launched = self.nexus.launched
+        if launched is None or not launched.alive():
+            raise BrowserNotRunning("the Nexus browser is not running")
+        if launched.headless:
+            raise TabHidden("the browser is hidden; turn on Show browser window")
+        return launched
+
+    async def show(self, tab: str | None = None) -> str:
+        """Restore and focus the Nexus window and bring `tab` (or the last used owned tab) forward; never starts it."""
+        launched = self._launched()
+        if tab is not None and self.nexus._owner_of(tab) is None:
+            raise TabNotFound(f"no session owns tab {tab}")
+        if tab is None and self.nexus.last_used:
+            last = max(self.nexus.last_used, key=self.nexus.last_used.__getitem__)
+            tab = next(iter(sorted(self.nexus.owned.get(last, ()))), None)
+        try:
+            await launched.show(tab)
+        except Exception as exc:
+            raise TabUnavailable(f"the browser did not answer: {exc}") from exc
+        self.nexus.window_state = launched.window
+        self.nexus._window_changed()
+        return launched.window
+
+    async def hide(self) -> str:
+        """Minimise the Nexus window."""
+        launched = self._launched()
+        try:
+            await launched.hide()
+        except Exception as exc:
+            raise TabUnavailable(f"the browser did not answer: {exc}") from exc
+        self.nexus.window_state = launched.window
+        self.nexus._window_changed()
+        return launched.window
+
+    def window(self) -> str:
+        return self.nexus.window()
+
+    def uses(self, session_id: str) -> list[str]:
+        return [b for b in BROWSERS if b in self.used.get(session_id, ())]
+
+    async def call(self, session_id: str, tool: str, arguments: dict[str, Any],
+                   *, used_before: Callable[[str], bool] = lambda browser: False) -> tuple[Any, str | None]:
+        browser = arguments.get(BROWSER_ARG) or NEXUS
+        process = self.process(browser)
+        self.used.setdefault(session_id, set()).add(browser)
+        return await process.call(session_id, tool, arguments, used_before=lambda: used_before(browser))
+
+    async def tabs(self) -> list[dict[str, Any]]:
+        found = await asyncio.gather(*(p.tabs() for p in self.processes.values()))
+        return [{**tab, "control": self.control_json(tab["id"]) if tab["browser"] == NEXUS else None}
+                for tabs in found for tab in tabs]
+
+    # -- take control (plan 62.6): the user drives a Nexus-browser tab ---------------------------------------------
+
+    def control_json(self, target: str) -> dict[str, Any]:
+        held = self.control.get(target)
+        return {"controller": "user" if held else "agent", "since": held["since"] if held else None}
+
+    def _publish_control(self, target: str, session_id: str) -> None:
+        self.publish("browser.control", {"target": target, "session": session_id, **self.control_json(target)}, session_id)
+        self.ext.poke()
+
+    def take(self, target: str) -> dict[str, Any]:
+        """The user takes control of this owned Nexus-browser page: the owning session's browser calls wait."""
+        sid = self.nexus._owner_of(target)
+        if sid is None:
+            raise TabNotFound(f"no session owns tab {target}")
+        if target not in self.control:
+            self.control[target] = {"since": time.time(), "input": self.nexus.clock(), "session": sid}
+            self._publish_control(target, sid)
+            self._ensure_control_loop()
+        else:
+            self.touch(target)
+        return {"target": target, "session": sid, **self.control_json(target)}
+
+    def release_control(self, target: str, reason: str = "user") -> bool:
+        """Control of this page returns to the agent (`reason`: user, idle, closed, handback)."""
+        held = self.control.pop(target, None)
+        if held is None:
+            return False
+        sid = self.nexus._owner_of(target) or str(held["session"])
+        self._publish_control(target, sid)
+        self.on_release(sid, [target], reason)
+        return True
+
+    def release_session_control(self, session_id: str, reason: str) -> list[str]:
+        gone = [t for t in sorted(self.control) if self.control[t]["session"] == session_id]
+        for target in gone:
+            self.release_control(target, reason)
+        return gone
+
+    def touch(self, target: str) -> None:
+        """The user did something in the controlled page (the extension reports it, throttled)."""
+        if target in self.control:
+            self.control[target]["input"] = self.nexus.clock()
+
+    def user_controlled(self, session_id: str) -> list[str]:
+        """The pages of this session the user controls now (a page that closed or changed owner is released)."""
+        for target in [t for t in self.control if self.nexus._owner_of(t) is None]:
+            self.release_control(target, "closed")
+        return sorted(t for t in self.control if self.nexus._owner_of(t) == session_id)
+
+    def _control_view(self, target: str, owner: str) -> dict[str, Any]:
+        held = self.control.get(target)
+        if not held:
+            return {"controller": "agent", "wants": False, "countdown": None, "since": None}
+        left = self.control_idle - (self.nexus.clock() - held["input"])
+        return {"controller": "user", "since": held["since"], "wants": bool(self.control_wants(owner)),
+                "countdown": max(0, math.ceil(left)) if left <= self.control_countdown else None}
+
+    def _ensure_control_loop(self) -> None:
+        if self._control_task is None or self._control_task.done():
+            self._control_task = asyncio.get_running_loop().create_task(self._control_loop(), name="browser-control")
+
+    async def _control_loop(self) -> None:
+        while self.control:
+            await asyncio.sleep(self.control_interval)
+            now = self.nexus.clock()
+            for target, held in list(self.control.items()):
+                if self.nexus._owner_of(target) is None:
+                    self.release_control(target, "closed")
+                elif now - held["input"] >= self.control_idle:
+                    self.release_control(target, "idle")
+            self.ext.poke()
+
+    def _holder(self, tab_id: str) -> BrowserProcess:
+        for process in self.processes.values():
+            if process._owner_of(tab_id) is not None:
+                return process
+        raise TabNotFound(f"no session owns tab {tab_id}")
+
+    async def close_tab(self, tab_id: str) -> None:
+        await self._holder(tab_id).close_tab(tab_id)
+
+    async def front(self, tab_id: str) -> None:
+        await self._holder(tab_id).front(tab_id)
+
+    async def screenshot(self, tab_id: str) -> tuple[bytes, str]:
+        return await self._holder(tab_id).screenshot(tab_id)
+
+    async def release(self, session_ids: list[str]) -> None:
+        for sid in session_ids:
+            self.used.pop(sid, None)
+        await asyncio.gather(*(p.release(session_ids) for p in self.processes.values()))
+
+    async def clear_profile(self) -> None:
+        await self.nexus.clear_profile()
+
+    async def stop(self) -> None:
+        await asyncio.gather(*(p.stop() for p in self.processes.values()))
+
+    async def close(self) -> None:
+        task, self._control_task = self._control_task, None
+        if task is not None:
+            task.cancel()
+        await asyncio.gather(*(p.close() for p in self.processes.values()))
+        await self.ext.close()

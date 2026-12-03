@@ -55,19 +55,57 @@ def navigate(tab, url):
     INFO[tab] = (f"Title of {url}", url)
 
 
-namespace: dict = {"FLAG": sys.argv[-1], "HEADLESS": HEADLESS, "new_tab": new_tab, "cdp": cdp, "TABS": TABS, "ACTIVATED": ACTIVATED, "ATTACHED": ATTACHED, "navigate": navigate,
+PINNED: list[str] = []
+
+
+def switch_tab(tab):
+    PINNED.append(tab)
+
+
+def list_tabs():
+    return [{"targetId": t, "title": INFO.get(t, ("", ""))[0], "url": INFO.get(t, ("", ""))[1]} for t in TABS]
+
+
+JS_CALLS: list[str] = []  # what js() evaluated: the agent overlay's `nexus-agent` events show up here
+CLICKS: list[tuple] = []
+
+
+REFUSE: list[bool] = []  # non-empty: the page cancels `nexus-agent` events (the user has control)
+
+
+def js(expression, target_id=None):
+    JS_CALLS.append(expression)
+    if REFUSE and "nexus-agent" in expression:
+        return False
+
+
+def click_at_xy(x, y, button="left", clicks=1):
+    """The real helper: CDP mouse events."""
+    CLICKS.append((x, y))
+
+
+def type_text(text):
+    CLICKS.append(("type", text))
+
+
+namespace: dict = {"REFUSE": REFUSE, "js": js, "click_at_xy": click_at_xy, "type_text": type_text, "JS_CALLS": JS_CALLS, "CLICKS": CLICKS, "list_tabs": list_tabs, "switch_tab": switch_tab, "PINNED": PINNED, "FLAG": sys.argv[-1], "HEADLESS": HEADLESS, "new_tab": new_tab, "cdp": cdp, "TABS": TABS, "ACTIVATED": ACTIVATED, "ATTACHED": ATTACHED, "navigate": navigate,
                    "slow": lambda t: globals().__setitem__("SLOW", t),
                    "page_info": lambda: {"url": "https://example.com/", "title": "Example Domain"}}
 
 
 @server.tool()
-def browser_exec(code: str) -> str:
+def browser_exec(code: str) -> str | list[TextContent]:
     """Run Python; the namespace persists."""
     import contextlib
     import io
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        exec(code, namespace)  # noqa: S102 - test fixture
+        try:
+            exec(code, namespace)  # noqa: S102 - test fixture
+        except Exception as exc:  # noqa: BLE001 - browser-use prints the exception into its output
+            print(f"{type(exc).__name__}: {exc}")
+    if os.environ.get("FIXTURE_NOTE"):  # browser-use's trailing note about which browser it reached
+        return [TextContent(type="text", text=out.getvalue()), TextContent(type="text", text=os.environ["FIXTURE_NOTE"])]
     return out.getvalue()
 
 

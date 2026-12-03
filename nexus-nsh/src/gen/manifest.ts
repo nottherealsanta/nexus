@@ -740,13 +740,38 @@ export const manifest = {
     "note": "How the agent's browser tools open and drive a browser.",
     "row": [
      {
-      "id": "browser.use_my_chrome",
-      "label": "Use my Chrome profile",
+      "id": "browser.chromium",
+      "label": "Nexus Chromium",
+      "kind": "info",
+      "scope": "core",
+      "clients": "both",
+      "note": "Nexus's own Chromium for the agent's browser tools: about 200 MB, downloaded only when you choose, to Core's machine. Until then the tools can use a Chrome, Chromium or Edge already installed there."
+     },
+     {
+      "id": "browser.download",
+      "label": "Download Nexus Chromium",
+      "kind": "action",
+      "scope": "core",
+      "clients": "both",
+      "command": "browser.download",
+      "note": "Asks for consent, then downloads Nexus Chromium (about 200 MB) with live progress. Retry here if it is broken."
+     },
+     {
+      "id": "browser.status",
+      "label": "Browser tools",
+      "kind": "info",
+      "scope": "core",
+      "clients": "both",
+      "note": "Whether the browser tools can run here, and which browser they will use. They need uvx and Nexus Chromium (or a Chrome, Chromium or Edge installed on Core's machine)."
+     },
+     {
+      "id": "browser.always_allow_chrome",
+      "label": "Always allow your Chrome",
       "kind": "toggle",
       "scope": "core",
       "clients": "both",
       "default": false,
-      "note": "Off (default): the browser tools use Nexus's own Chromium on a temporary profile. On: they drive your already open Chrome, with its tabs and sign-ins (for example a LinkedIn login), once Chrome's remote debugging is on (chrome://inspect/#remote-debugging); all sessions share it, and it falls back to Nexus's Chromium if it cannot attach. Applies on the next browser call."
+      "note": "On: agents may use your real Chrome, with your sign-ins, without asking each session. Off (default): they must ask, with a reason, before using it. Applies on the next browser call."
      },
      {
       "id": "browser.show_window",
@@ -755,15 +780,16 @@ export const manifest = {
       "scope": "core",
       "clients": "both",
       "default": false,
-      "note": "Off (default): Nexus's own browser runs without a window. On: its window is visible. Applies on the next browser call."
+      "note": "Restore the Nexus browser window at launch. Off (default): it starts minimized or hidden. Applies on the next browser call."
      },
      {
-      "id": "browser.status",
-      "label": "Browser tools",
-      "kind": "info",
+      "id": "browser.clear",
+      "label": "Clear browser data",
+      "kind": "action",
       "scope": "core",
       "clients": "both",
-      "note": "Whether the browser tools can run here, and which browser they will use. They need uvx and Chrome, Chromium or Edge installed on Core's machine; Nexus never downloads a browser."
+      "command": "browser.clear",
+      "note": "Deletes the Nexus browser's sign-ins, cookies and history after you confirm. It cannot run while a browser call is running."
      }
     ]
    },
@@ -1102,11 +1128,11 @@ export const manifest = {
     "kind": "browser",
     "title": "Browser",
     "lines": [
-     "Nexus uses your installed Chrome or Chromium and doesn't download one. It runs on the machine running Nexus Core.",
-     "By default the agent's browser runs hidden on its own temporary profile. You can turn on \"Use my Chrome profile\" in Settings for tasks that need your logins.",
-     "If no browser is found, install Google Chrome (or Chromium or Edge) on that machine, then press Retry. You can continue without it."
+     "The agent's browser runs on the machine running Nexus Core, in Nexus Chromium or an installed Chrome, Chromium or Edge.",
+     "Nexus downloads Nexus Chromium (about 200 MB) only when you choose, in Settings > Browser or with nexus browser init. Agents ask before using your own Chrome, unless you turn on \"Always allow your Chrome\".",
+     "If no browser is found, download Nexus Chromium or install Chrome, then press Retry. You can continue without it."
     ],
-    "tip": "Retry only checks again. Nexus never installs a browser for you."
+    "tip": "Retry only checks again. Nothing is downloaded until you choose."
    },
    {
     "id": "timeline",
@@ -4054,6 +4080,32 @@ export const manifest = {
     "palette"
    ],
    "note": "POST /api/search/service/start: starts the local SearXNG container in the background; GET /api/search/service reports progress and the last error."
+  },
+  {
+   "id": "browser.download",
+   "title": "Download Nexus Chromium",
+   "category": "tools",
+   "when": [
+    "always"
+   ],
+   "unavailable_reason": "The browser is managed by Core.",
+   "placement": [
+    "palette"
+   ],
+   "note": "Asks for consent (about 200 MB), then POST /api/browser/install; progress is browser.install."
+  },
+  {
+   "id": "browser.clear",
+   "title": "Clear browser data",
+   "category": "tools",
+   "when": [
+    "always"
+   ],
+   "unavailable_reason": "The browser is managed by Core.",
+   "placement": [
+    "palette"
+   ],
+   "note": "Confirms, then POST /api/browser/clear; deletes the Nexus browser profile (sign-ins, cookies)."
   },
   {
    "id": "voice.download_stt",

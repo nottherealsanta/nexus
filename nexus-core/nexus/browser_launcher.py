@@ -1,0 +1,261 @@
+"""Launch the browser Core drives: Nexus Chromium, or an installed system browser as a fallback.
+
+Chrome for Testing still honours `--load-extension`; branded Chrome may not, so only a
+Nexus Chromium reports the extension as loaded. On a display host the browser is headed
+and its first window is created with `Target.createTarget {background: true}` and then
+minimised, so launching it does not steal focus. On a displayless host it runs
+`--headless=new` instead. Core reads `DevToolsActivePort`, enables focus emulation for
+every page (CDP drops clicks and keys in a minimised window without it), and hands
+`BU_CDP_URL` to browser-use, which then drives the browser over CDP.
+
+Display detection is deliberately simple: macOS has a display unless this is an SSH
+session; Linux needs `DISPLAY` or `WAYLAND_DISPLAY`; Windows always has one.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+from . import browser_install
+from .browser_cdp import CDP, CDPError
+
+DEVTOOLS_TIMEOUT = 30.0
+START_URL = "about:blank"
+
+
+class LaunchError(Exception):
+    """The browser could not be launched or attached."""
+
+
+def has_display() -> bool:
+    if sys.platform == "darwin":
+        return not os.environ.get("SSH_CONNECTION")
+    if sys.platform == "win32":
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def headless() -> bool:
+    return not has_display()
+
+
+def launch_args(binary: Path, profile: Path, extension: Path | None, *, headless: bool) -> list[str]:
+    """The flags from the 62.1 spike; the binary itself is the command and added by the caller."""
+    args = [
+        f"--user-data-dir={profile}",
+        "--remote-debugging-port=0",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--no-startup-window",
+        "--disable-background-timer-throttling",
+        "--disable-renderer-backgrounding",
+        "--disable-backgrounding-occluded-windows",
+        "--use-mock-keychain",
+    ]
+    if extension is not None:
+        args += [f"--load-extension={extension}", f"--disable-extensions-except={extension}"]
+    if headless:
+        args += ["--headless=new", "--window-size=1440,900"]
+    return args
+
+
+def find_browser() -> tuple[str | None, Path | None, bool]:
+    """`(name, path, is_nexus)`: Nexus Chromium, else the browser browser-use would find."""
+    nexus = browser_install.binary()
+    if nexus is not None:
+        return "Nexus Chromium", nexus, True
+    from .browser import find_browser as system_browser
+    found = system_browser()
+    if found is not None:
+        return found["name"], Path(found["path"]), False
+    return None, None, False
+
+
+def log_path() -> Path:
+    from .paths import home
+    return home() / "logs" / "browser" / "chromium.log"
+
+
+class Launched:
+    """The Chromium process and the CDP connection Core keeps for window management."""
+
+    def __init__(self, process: asyncio.subprocess.Process, cdp: CDP, port: int, target: str,
+                 binary: Path, name: str, extension: bool, window: str, headless: bool) -> None:
+        self.process = process
+        self.cdp = cdp
+        self.port = port
+        self.target = target
+        self.binary = binary
+        self.name = name
+        self.extension = extension
+        self.window = window
+        self.headless = headless
+
+    @property
+    def cdp_url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def alive(self) -> bool:
+        return self.process.returncode is None
+
+    async def _bounds(self, target: str, state: str) -> None:
+        """Set the window state. Chrome answers `Browser.setWindowBounds` for a state change only once the window
+        reports it, which can take seconds (or longer when the app is in the background), so a late answer is
+        checked against the window's real state instead of being an error."""
+        window = await self.cdp.send("Browser.getWindowForTarget", {"targetId": target}, timeout=6)
+        try:
+            await self.cdp.send("Browser.setWindowBounds",
+                                {"windowId": window["windowId"], "bounds": {"windowState": state}}, timeout=2.5)
+            return
+        except TimeoutError:
+            pass
+        for _ in range(8):
+            bounds = await self.cdp.send("Browser.getWindowBounds", {"windowId": window["windowId"]}, timeout=2)
+            if bounds.get("bounds", {}).get("windowState") == state:
+                return
+            await asyncio.sleep(0.5)
+        raise TimeoutError(f"the window did not become {state}")
+
+    async def show(self, tab: str | None = None) -> None:
+        """Restore and focus the window and bring `tab` (default: the startup page) forward."""
+        if self.headless:
+            return
+        target = tab or self.target
+        await self._bounds(target, "normal")
+        with contextlib.suppress(TimeoutError):  # the window is restored; a late answer here changes nothing
+            await self.cdp.send("Target.activateTarget", {"targetId": target}, timeout=4)
+        self.window = "normal"
+
+    async def hide(self) -> None:
+        """Minimise the window."""
+        if self.headless:
+            return
+        await self._bounds(self.target, "minimized")
+        self.window = "minimized"
+
+    async def overlay(self, targets: list[str], expression: str) -> None:
+        """Evaluate `expression` in each page on Core's own connection (the agent overlay's hide/show; nothing of the
+        agent's: no browser-use call, no focus change)."""
+        for target in targets:
+            try:
+                session = (await self.cdp.send("Target.attachToTarget", {"targetId": target, "flatten": True},
+                                               timeout=2))["sessionId"]
+            except Exception:  # noqa: BLE001, S112 - the page is gone
+                continue
+            try:
+                await self.cdp.send("Runtime.evaluate", {"expression": expression}, session_id=session, timeout=2)
+            finally:
+                with contextlib.suppress(Exception):
+                    await self.cdp.send("Target.detachFromTarget", {"sessionId": session}, timeout=2)
+
+    async def close(self) -> None:
+        if self.cdp is not None:
+            with contextlib.suppress(Exception):
+                await self.cdp.send("Browser.close", timeout=5)
+            # Let Chrome exit on its own so it flushes the profile (localStorage and friends).
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.process.wait(), 10)
+            with contextlib.suppress(Exception):
+                await self.cdp.close()
+        await _stop_process(self.process)
+
+
+async def _stop_process(process: asyncio.subprocess.Process) -> None:
+    if process.returncode is not None:
+        return
+    with contextlib.suppress(ProcessLookupError):
+        process.terminate()
+    try:
+        await asyncio.wait_for(process.wait(), 5)
+    except TimeoutError:
+        with contextlib.suppress(ProcessLookupError):
+            process.kill()
+        with contextlib.suppress(ProcessLookupError):
+            await process.wait()
+
+
+async def _wait_devtools(profile: Path, process: asyncio.subprocess.Process) -> tuple[int, str]:
+    active = profile / "DevToolsActivePort"
+    deadline = time.monotonic() + DEVTOOLS_TIMEOUT
+    while time.monotonic() < deadline:
+        if process.returncode is not None:
+            raise LaunchError(f"the browser exited with code {process.returncode} before it was ready")
+        try:
+            lines = active.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        if len(lines) >= 2 and lines[0].strip().isdigit():
+            port = int(lines[0].strip())
+            return port, f"ws://127.0.0.1:{port}{lines[1].strip()}"
+        await asyncio.sleep(0.1)
+    raise LaunchError(f"the browser did not open its debugging port within {DEVTOOLS_TIMEOUT:.0f}s")
+
+
+async def launch(*, restore: bool = False, extension_config: dict[str, str] | None = None) -> Launched:
+    """Start the browser, create its first page in the background and minimise it unless `restore`."""
+    name, binary, nexus = find_browser()
+    if binary is None:
+        raise LaunchError("Nexus Chromium is not installed and no system browser was found; run "
+                          "`nexus browser init` or open Settings > Browser")
+    profile = browser_install.profile_dir()
+    profile.mkdir(parents=True, exist_ok=True)
+    extension = browser_install.ensure_extension()
+    if extension is not None and extension_config:
+        write_extension_config(extension, extension_config)
+    heading = headless()
+    args = launch_args(binary, profile, extension, headless=heading)
+    log = log_path()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        (profile / "DevToolsActivePort").unlink()
+    with log.open("ab") as sink:
+        kwargs: dict[str, Any] = {}
+        if os.name != "nt":
+            kwargs["start_new_session"] = True
+        process = await asyncio.create_subprocess_exec(
+            str(binary), *args, stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, **kwargs)
+    cdp: CDP | None = None
+    try:
+        port, ws = await _wait_devtools(profile, process)
+        cdp = await CDP.connect(ws)
+        await cdp.enable_focus_on_new_pages()
+        target = (await cdp.send("Target.createTarget", {"url": START_URL, "background": True}))["targetId"]
+        window = "headless" if heading else ("normal" if restore else "minimized")
+        if not heading and not restore:
+            with contextlib.suppress(CDPError):
+                bounds = await cdp.send("Browser.getWindowForTarget", {"targetId": target})
+                await cdp.send("Browser.setWindowBounds",
+                               {"windowId": bounds["windowId"], "bounds": {"windowState": "minimized"}})
+        await cdp.focus(target)
+        return Launched(process, cdp, port, target, binary, name, nexus and extension is not None,
+                        window, heading)
+    except Exception as exc:
+        if cdp is not None:
+            with contextlib.suppress(Exception):
+                await cdp.close()
+        await _stop_process(process)
+        if isinstance(exc, LaunchError):
+            raise
+        raise LaunchError(f"the browser could not be attached: {exc}") from exc
+
+
+def write_extension_config(extension: Path, config: dict[str, str]) -> None:
+    """`config.json` in the copied extension: Core's loopback URL and this launch's token (mode 0600)."""
+    path = extension / "config.json"
+    with contextlib.suppress(OSError):
+        path.unlink()
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        json.dump(config, handle)
+
+
+def clear_profile() -> None:
+    """Delete the persistent Nexus profile (the caller has stopped the browser first)."""
+    shutil.rmtree(browser_install.profile_dir(), ignore_errors=True)

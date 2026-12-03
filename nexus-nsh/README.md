@@ -75,7 +75,8 @@ waiting takes priority over running, and rows show an attention or running indic
 In a phone conversation, a left-edge swipe or Back returns to the full Sessions tab (there is no drawer). The phone project
 picker offers All projects as well as individual projects; an individual selection sets the new-session project.
 Phone approval cards use a compact command preview and larger two-column choices while retaining allow once,
-allow for the session, deny, and deny with a note.
+allow for the session, deny, and deny with a note. A `grantable: false` card hides Always allow; the browser
+hand-back card says **Hand back** and **Keep control**, and the Sessions row's quick action and note follow it.
 Phone Settings groups its mobile sections into drill-in pages and shows the saved Core address and current
 connection state. The connection card opens manual setup, which includes LAN/Tailscale and trusted-network guidance;
 QR pairing and latency monitoring are not yet available.
@@ -194,7 +195,7 @@ icon-only back chevron whose accessible name is "Back to Sessions", as a messagi
   hint for the gesture. Long messages keep their Show full control. The phone has no sticky user-message bar.
 - **Reading:** assistant prose and the user's messages use the bundled Google Sans (16/23 and 16/22, tighter paragraph
   and bubble spacing). Fenced code, inline code, commands, tool arguments and output stay Monospace.
-- **Approvals** show the command in a compact block, `Allow once` and `Always allow` (this session) as two big
+- **Approvals** show the command in a compact block (a Core `title` becomes the card heading and its `reason` the compact line, e.g. `Use your Chrome` with the reason), `Allow once` and `Always allow` (this session) as two big
   buttons, then "Tell it what to do instead" with `Deny` (the text goes to the model with the refusal). All targets are
   at least 44 px; the shell pads by `keyboardFrame()` so the keyboard never covers the card or composer, carries the
   home-indicator inset itself while the tab bar is hidden, and the bars pad by `safeArea()`. Questions keep the compact
@@ -357,12 +358,13 @@ reads (`GET …/context`) run one at a time per session; requests made meanwhile
 coalesce into one more read.
 
 The waiting card (D14) is docked above the composer in the timeline's reading column: a 2 px accent
-edge whose border stops before the card's corners curve (purple for a multi-select question), `◆ Allow bash?` (`Nexus asks` for a question), `waiting on you · 0:42` counted from
-when the client first saw the request, the parameter table (at most six rows; each value wraps
+edge whose border stops before the card's corners curve (purple for a multi-select question), `◆ Allow bash?` (`Nexus asks` for a question; a Core `title` such as the Chrome call's `Use your Chrome` replaces it), `waiting on you · 0:42` counted from
+when the client first saw the request, an approval's Core `reason` as the summary line above its arguments (left out of the table), the parameter table (at most six rows; each value wraps
 to at most three rows, then ends in `…`), for edit, write and patch the unified diff
 capped at 12 rows with `N more rows`, and a key-chip choice list: allow once, allow
-for session (`scope: "session"`), deny, and deny with a note
-(the note is the composer's text; empty, it says so). Single-choice questions show a bare `•` for the selected option, without square brackets; multi-select questions keep checkboxes. On desktop and web a question takes the composer's slot (plan 47): the card and
+for session (`scope: "session"`), deny, and deny with a note. A card with `grantable: false` omits allow for
+session; the browser hand-back card names the ends **Hand back** and **Keep control** (and **Keep control with a note**).
+The note is the composer's text; empty, it says so. Single-choice questions show a bare `•` for the selected option, without square brackets; multi-select questions keep checkboxes. On desktop and web a question takes the composer's slot (plan 47): the card and
 the composer's input are one dock under one rail, and the input is the answer's `Add context…` line (`Type your
 answer…` for a question without options). Options have the keys first: Up/Down move, a single choice follows the
 highlight, and Space or Enter goes on (`space/enter send`, `next` or `review`); a multi-select ticks with Space and
@@ -402,7 +404,22 @@ and a long title ellipsises inside its tab.
 Hovering a title too wide for its tab scrolls it to its end inside a fixed title
 region and resets when the pointer leaves, so the status mark and the separate
 `×` slot never move or get overwritten; reduced motion leaves it still, with the
-full title in a tooltip and its accessible name. Below the tabs the page keeps exactly one heading row: a root
+full title in a tooltip and its accessible name. Once the viewed session has used a browser, the header's centre-right
+shows a browser chip from `GET /api/session/{id}/browser` (kept live by `browser.session`). A session that has used the
+Nexus browser gets `Nexus browser` in the muted colour with **Show browser** — `POST /api/browser/show` with its most
+recent Nexus tab from `GET /api/browser/tabs` — and **Hide** while the window is `normal` (`POST /api/browser/hide`).
+Show is disabled with a tooltip when the window is `headless` ("The browser runs headless on Core's machine") or
+`stopped` ("The Nexus browser is not running"), and Core's 409/503 is shown as a toast. The window state is live from
+`browser.window` and refreshed with `GET /api/browser`. A session that used or was granted your Chrome gets `Your Chrome`
+in the warning colour with **Bring to front** for its Chrome tab (`POST /api/browser/tabs/{id}/front`) and `Revoke`
+(`DELETE /api/session/{id}/browser/chrome`) while the grant is held; a session may show both browser groups. When Core is
+on another machine (the native app's Core address or the web page's origin is not loopback) the tooltip says the window
+opens there. Below 1100 px the names and actions shorten to `Nexus` / `Chrome`, `Show` / `Front` so the header's other
+controls keep their place. The chip is desktop and web only; phone and TUI have none (plan 62, user-approved difference).
+For a Nexus tab, **Take control** (`POST /api/browser/tabs/{id}/control {action: "take"}`) first restores and activates
+the tab with Show browser; while the user holds it the chip says **You have control** and offers **Hand back**
+(`{action: "release"}`). Both are live from `browser.control` (the tab list is reloaded), and Take control is disabled
+with the same headless/stopped explanation. The phone only answers the hand-back card. Below the tabs the page keeps exactly one heading row: a root
 session leaves it blank (the full title is already its tab), while a viewed
 subagent shows its title on the left and right-aligned `agent · model · provider
 · effort` metadata, shifted right by a full-height muted-grey back strip at the
@@ -469,6 +486,7 @@ Pending steer and queued messages sit above the input. Queued rows reveal `penci
 narrow windows keep them below the line); the order is edit, move up, move down, remove. Up is disabled on
 the first queued row and down on the last, counting only queued rows, and each icon runs the same move as
 the keyboard. Steer rows keep their keyboard behaviour and carry no row-action icons or Steer text button.
+An input Core reports with an `origin` (a browser extension comment) starts with its `via Browser` label.
 Removing asks first; edit restores the message into an empty draft.
 The unheld card has no heading. While a turn is busy, the empty composer explains Enter to steer and Tab to queue.
 Up from an empty composer selects the last pending row: Up/Down select, Enter edits, Backspace asks to remove,
@@ -490,6 +508,8 @@ switches for the session (or the draft). Test: `context-modes.test.tsx`. Skills 
 `Skills [N]` heading remains. At any count the heading opens the Skills list. Tools, Skills, MCP and Kernels and shells share one list modal: each entry is a switch (where the list has switches), a fold chevron, its name and facts, and one description line cut off with an ellipsis. ↑/↓ move, Enter or a click opens the entry's details under it (schema, `SKILL.md`, server facts, or a kernel's variables / a shell's full command, session, directory, output and timeout) and closes them again, Space flips the switch, and Esc closes the list.
 
 The `/resources` command ("Kernels, shells and browser tabs") also lists **Browser tabs** the agent opened in the viewed session tree (`GET /api/browser/tabs`, filtered like kernels and shells; the `browser.tabs` event reloads the list). The location strip shows `N tabs` after the shell count (absent at zero) and a click opens the modal filtered to them. Each entry shows its title and URL; Enter or a click expands the URL, session and browser plus a screenshot preview (`GET /api/browser/tabs/{id}/screenshot`, an image under the details), refreshed about every 2 s only while it is expanded and the modal is open. `x` closes the selected tab and `f` brings it to the front; Core refuses the front call while its own browser is hidden and its message ("turn on Show browser window") is shown as is.
+
+Settings > Browser shows **Nexus Chromium** (Not installed / Downloading 45% · 90 of 200 MB / Installed <version> / Broken: <error>) with a Download Nexus Chromium row that asks first (about 200 MB, `POST /api/browser/install`, live progress from the `browser.install` event), the Browser tools status, **Always allow your Chrome** (`browser.always_allow_chrome`), Show browser window (restore the window at launch) and **Clear browser data** (confirms, then `POST /api/browser/clear`; a 409 while a browser call runs is shown). Desktop only: the phone Settings has none of these rows.
 The shared list is `src/ui/entry-list.tsx`. For a skill the details are the full description,
 complete `SKILL.md` and other file/folder names; an inline skill name opens the list with that
 skill open. Entries not available at session start are dimmed and say

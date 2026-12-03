@@ -14,7 +14,7 @@ import { request } from "../core/transport";
 import { voiceInfoLines, voiceActionReason } from "../voice-settings";
 import { voiceStatus } from "../voice-state";
 import { refreshSearchService, searchService, searchStartReason, searchStatusLines } from "../search-service";
-import { browserStatusLines, refreshBrowserStatus } from "../browser-status";
+import { browserChromiumLine, browserDownloadReason, browserStatusLines, refreshBrowserStatus } from "../browser-status";
 import { MANAGER_ROWS, managerControl } from "./manager/settings";
 import { McpPage, loadMcp, mcpDetail, mcpServers } from "./mcp-settings";
 import { agentEfforts, catalogEfforts, effortLabel, effortRowLabel, effortText, openEffortPicker, writeAgentEffort } from "../effort";
@@ -87,7 +87,7 @@ async function refreshCatalog() {
 }
 
 /** Rows whose behaviour this increment really implements. Everything else is shown disabled with a reason. */
-const WIRED = new Set(["appearance.sidebar", "appearance.details", "appearance.session_scope", "appearance.show_archived", "dictation.push_to_talk", "appearance.theme", "appearance.animations", "appearance.timeline_detail", "appearance.time_format", "appearance.scrollbar", "appearance.turn_rail", "notifications.sound", "about.inspector", "about.onboarding", "agents.default_root", "tools.default_permission", "agents.default_effort", "tools.defaults", "tools.search_status", "tools.search_start", "mcp.full_definitions", "browser.use_my_chrome", "browser.show_window", "browser.status", "mcp.max_listed_tools", "workers.claude_backend", "workers.antigravity", "context.handoff_percent", "context.title_models", "keybindings.list", "about.versions", "about.daemon", "dictation.stt_model", "dictation.stt_download", "dictation.stt_remove", "dictation.tts_model", "dictation.tts_download", "dictation.tts_remove", ...MANAGER_ROWS]);
+const WIRED = new Set(["appearance.sidebar", "appearance.details", "appearance.session_scope", "appearance.show_archived", "dictation.push_to_talk", "appearance.theme", "appearance.animations", "appearance.timeline_detail", "appearance.time_format", "appearance.scrollbar", "appearance.turn_rail", "notifications.sound", "about.inspector", "about.onboarding", "agents.default_root", "tools.default_permission", "agents.default_effort", "tools.defaults", "tools.search_status", "tools.search_start", "mcp.full_definitions", "browser.always_allow_chrome", "browser.show_window", "browser.status", "browser.chromium", "browser.download", "browser.clear", "mcp.max_listed_tools", "workers.claude_backend", "workers.antigravity", "context.handoff_percent", "context.title_models", "keybindings.list", "about.versions", "about.daemon", "dictation.stt_model", "dictation.stt_download", "dictation.stt_remove", "dictation.tts_model", "dictation.tts_download", "dictation.tts_remove", ...MANAGER_ROWS]);
 
 function voiceTarget(id: string): VoiceTarget | null {
   if (id.startsWith("dictation.stt_")) return "stt";
@@ -558,6 +558,21 @@ function control(r: Row): JSX.Element {
       </View>
     );
   }
+  if (r.id === "browser.chromium") {
+    return (
+      <View testID="browser-chromium" class={`gap-1 ${isNarrow() ? "items-start" : "items-end"}`}>
+        <Text style={{ userSelect: "text", numberOfLines: 3 }} class={`${TS.base} text-foreground-secondary`}>{browserChromiumLine()}</Text>
+      </View>
+    );
+  }
+  if (r.id === "browser.download") {
+    const reason = !live() ? "Core is not connected: the view is read-only." : browserDownloadReason();
+    return <Btn onFocus={() => focusSetting(r.id)} label={r.label} onPress={() => void run(r.command!)} disabled={!!reason} reason={reason} testID={`setting-${r.id}-action`} />;
+  }
+  if (r.id === "browser.clear") {
+    const reason = !live() ? "Core is not connected: the view is read-only." : undefined;
+    return <Btn onFocus={() => focusSetting(r.id)} label={r.label} onPress={() => void run(r.command!)} disabled={!!reason} reason={reason} testID={`setting-${r.id}-action`} />;
+  }
   if (r.id === "browser.status") {
     return (
       <View testID="browser-status" class={`gap-1 ${isNarrow() ? "items-start" : "items-end"}`}>
@@ -595,7 +610,7 @@ function control(r: Row): JSX.Element {
   if (r.id === "appearance.animations") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["on", "off"]} value={config()?.values?.ui?.reduced_motion ? "off" : "on"} onPick={(v) => void patchConfig("ui.reduced_motion", v === "off")} />;
   if (r.id === "appearance.time_format") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["24h", "12h", "system"]} value={timeFormat()} onPick={(v) => void patchConfig("ui.time_format", v)} />;
   if (r.id === "notifications.sound") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={notificationSoundsOn() ? "on" : "off"} onPick={(v) => setNotificationSounds(v === "on")} />;
-  if (r.id === "browser.use_my_chrome") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={config()?.values?.browser?.use_my_chrome ? "on" : "off"} onPick={(v) => void patchConfig("browser.use_my_chrome", v === "on").then(refreshBrowserStatus)} />;
+  if (r.id === "browser.always_allow_chrome") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={config()?.values?.browser?.always_allow_chrome ? "on" : "off"} onPick={(v) => void patchConfig("browser.always_allow_chrome", v === "on").then(refreshBrowserStatus)} />;
   if (r.id === "browser.show_window") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={config()?.values?.browser?.show_window ? "on" : "off"} onPick={(v) => void patchConfig("browser.show_window", v === "on")} />;
   if (r.id === "mcp.full_definitions") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "on"]} value={config()?.values?.mcp?.full_definitions ? "on" : "off"} onPick={(v) => void patchConfig("mcp.full_definitions", v === "on")} />;
   if (r.id === "workers.antigravity") return <Seg id={r.id} onFocus={() => focusSetting(r.id)} label={r.label} options={["off", "ACP"]} value={config()?.values?.workers?.antigravity ? "ACP" : "off"} onPick={(v) => void patchConfig("workers.antigravity", v === "ACP")} />;
