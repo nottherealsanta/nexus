@@ -150,7 +150,7 @@ async def test_workspace_tools_are_hidden_until_exposed_and_then_callable(env):
 
     context = await _context(env.client, sid)
     names = [t["name"] for t in context["tools"]]
-    assert names == TASK_TOOLS + ["expose_workspace_tools"]
+    assert names == TASK_TOOLS + ["expose_workspace_tools", "message_session"]
     assert "`expose_workspace_tools`" not in context["instructions"]
     assert "`change_session_directory`" not in context["instructions"]
     assert "`worktree`" not in context["instructions"]

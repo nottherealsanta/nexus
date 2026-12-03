@@ -53,7 +53,7 @@ including cursors whose rows remain in another interleaved session.
   and `PUT /api/project/{id}/file` allows 8 MiB so a 1 MiB UTF-8 file fits after JSON escaping
   (the file itself is still limited to 1 MiB). `POST /api/voice/transcribe` is a raw WAV,
   not JSON, up to 120 seconds ([voice.md](voice.md#speech-to-text)).
-- **Compression.** A response of 500 bytes or more is gzipped when the client sends
+- **Compression.** A response of 500 bytes or more is gzipped (level 1: far cheaper than the default 9, a few percent larger) when the client sends
   `Accept-Encoding: gzip`. The event stream (`text/event-stream`) and audio responses are never compressed. Browsers and
   iOS's `NSURLSession` ask for and decode gzip on their own, so a phone on LTE
   transfers a few times fewer bytes.
@@ -234,7 +234,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/btw` | child session id | `{session, head, inherited, calls, running, error, messages, partial, events}`: reconnect checkpoint for a side run. Messages exclude the inherited prefix; events are compact tool/nested-call progress. 400 for a non-btw session |
 | POST | `/api/session/{id}/handoff` | `{}` | 201 `{from, to, reason, session, summary}`. Writes a summary with one tool-free request, then starts a new root session of the same agent, model, directory and switches whose first message (`delivery: "handoff"`) is that summary; `continued_from` links back. Like any new root session it reloads the global and project MCP configuration and connects enabled project servers; explicit MCP switches carry over, but servers that were only automatically switched off after a failed connect are retried. The new session then starts a turn at once, as `/continue` does, so the agent works from the summary without waiting for a message (`session.handoff_failed` on the new session if that start was refused). The old session is not changed, but takes no new messages while the summary is written (`handing_off`; both clients show a braille-wave "Compacting · a new session opens soon" row and lock the composer). 409 busy/archived/already handing off, 400 child or empty session |
 | POST | `/api/draft/context` | session-creation fields | the first request a new session would send, with nothing stored ([Configuration](#configuration-provider-login-and-context-budget)) |
-| GET | `/api/session/{id}/context` | `?summary=1` | the provider request body plus `used`, `window`, `exact` context budget; with `summary` only `{used, window, exact, totals}` (and `context_complete` for an external worker child); `totals` is the session's whole-lifetime `{input, cached, output, reasoning, requests, cost}` from the spend ledger, `cost` being `{input, cached, output, total}` in USD at the models.dev base rates, or `null` when a model used has no price. A few bytes instead of the whole request (about 500 KB on a long session) |
+| GET | `/api/session/{id}/context` | `?summary=1` | the provider request body plus `used`, `window`, `exact` context budget; with `summary` only `{used, window, exact, totals}` (and `context_complete` for an external worker child); `totals` is the session's whole-lifetime `{input, cached, output, reasoning, requests, cost}` from the spend ledger, `cost` being `{input, cached, output, total}` in USD at the models.dev base rates, or `null` when a model used has no price. A few bytes instead of the whole request (about 500 KB on a long session). When the newest request's measured input applies (`exact`), `used` is that number and the request body is not built at all; only the character estimate (no measurement yet) builds it |
 | GET | `/api/session/{id}/snapshot` | | the full frozen session snapshot (agent, prompt, tools, instruction file, child catalog) |
 | GET | `/api/session/{id}/export` | `?format=markdown\|json&scope=session\|tree` | a read-only Markdown transcript or JSON document; see [Session export](#session-export) |
 | GET | `/api/session/{id}/permission` | | pending approvals |
@@ -1563,6 +1563,11 @@ the event-loop thread used while it was open. A request may carry
 `x-nexus-trace: <id>` (up to 64 characters); Core echoes it and keeps it with
 the timing. Requests at least `NEXUS_PERF_SLOW_MS` (default 250) are logged to
 `logs/daemon.log` as `slow request …`.
+
+The sessions list reads each stored snapshot's `version` (not its text) and re-parses only snapshots whose version
+changed (`Store.snapshots_shared`). `/session/{id}/children` stays per-session: a few children cost ~0.4 ms, the
+batched path's full link scan ~2.3 ms. Response bodies of 128 KiB and more are gzipped off the loop by Starlette;
+smaller ones take <0.6 ms inline.
 
 A watcher wakes every 100 ms and records how late it woke. Lateness of 100 ms or
 more is a stall: something ran on the event loop without yielding (SQLite work

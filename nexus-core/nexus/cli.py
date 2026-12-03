@@ -20,7 +20,6 @@ the session's model and agent.
 from __future__ import annotations
 
 import argparse
-import asyncio
 import codecs
 import contextlib
 import io
@@ -37,16 +36,79 @@ import webbrowser
 from pathlib import Path
 from typing import Any, TextIO
 
-import httpx
-
 from . import daemon
-from .client import ApiError, Client
-from .llmhub import catalog
-from .llmhub.auth import SIGN_INS, AuthError, CredentialError
-from .llmhub.hub import connected
-from .llmhub.providers import PROVIDERS
 from .migrate import MigrationError
 from .paths import HomeNotMigrated
+
+
+class _LazyAsyncio:
+    """`asyncio`, imported on first use: ~14 ms the commands that never run a loop (`--help`, `config`) skip."""
+
+    def __getattr__(self, name: str) -> Any:
+        import asyncio as real
+
+        return getattr(real, name)
+
+
+asyncio = _LazyAsyncio()
+
+# httpx, the client and the provider registry cost ~40 ms to import; main() binds these globals only for the
+# commands that use them (`_load_net`, `_load_hub`), so `--help`, `daemon`, `db` and friends skip them.
+
+
+def _load_net() -> None:
+    global httpx, Client, ApiError
+    if "Client" not in globals():
+        import httpx as _httpx
+
+        from .client import ApiError as _ApiError
+        from .client import Client as _Client
+        httpx, Client, ApiError = _httpx, _Client, _ApiError
+
+
+def _load_hub() -> None:
+    global catalog, SIGN_INS, AuthError, CredentialError, connected, PROVIDERS
+    if "PROVIDERS" not in globals():
+        from .llmhub import catalog as _catalog
+        from .llmhub.auth import SIGN_INS as _sign_ins
+        from .llmhub.auth import AuthError as _auth_error
+        from .llmhub.auth import CredentialError as _credential_error
+        from .llmhub.hub import connected as _connected
+        from .llmhub.providers import PROVIDERS as _providers
+        catalog, SIGN_INS, AuthError, CredentialError = _catalog, _sign_ins, _auth_error, _credential_error
+        connected, PROVIDERS = _connected, _providers
+
+
+class _ProviderChoices:
+    """argparse `choices` that import the provider registry only when a value is checked or listed."""
+
+    def __iter__(self):
+        _load_hub()
+        return iter(list(PROVIDERS))
+
+    def __contains__(self, value: object) -> bool:
+        _load_hub()
+        return value in PROVIDERS
+
+    def __len__(self) -> int:
+        _load_hub()
+        return len(PROVIDERS)
+
+
+def __getattr__(name: str) -> Any:
+    if name in ("httpx", "Client", "ApiError"):
+        _load_net()
+    elif name in ("catalog", "SIGN_INS", "AuthError", "CredentialError", "connected", "PROVIDERS"):
+        _load_hub()
+    else:
+        raise AttributeError(name)
+    return globals()[name]
+
+
+def _expected_errors() -> tuple[type[BaseException], ...]:
+    _load_net()
+    _load_hub()
+    return (AuthError, CredentialError, ApiError, HomeNotMigrated, MigrationError, ValueError, TypeError, OSError)
 
 DISPLAY_RESULT_LINES = 40
 WIRE_TYPES = {"wire_request", "wire_response", "wire_event"}
@@ -247,6 +309,7 @@ async def _stream_turn(client: Client, session_id: str, renderer: Renderer, star
     Ctrl-C interrupts the turn (and its children) and abandons a question prompt
     without submitting an answer.
     """
+    _load_net()
     loop = asyncio.get_running_loop()
     answering = threading.Event()
     input_readers: dict[str, threading.Event] = {}
@@ -375,6 +438,7 @@ async def _stream_turn(client: Client, session_id: str, renderer: Renderer, star
 
 async def _send(client: Client, session_id: str, text: str, renderer: Renderer) -> None:
     """Prompt, then render the events of this session and its children."""
+    _load_net()
     key = Client.new_idempotency_key()
     await _stream_turn(
         client, session_id, renderer, label="prompt",
@@ -385,6 +449,7 @@ async def _send(client: Client, session_id: str, text: str, renderer: Renderer) 
 
 async def _continue(client: Client, session_id: str, renderer: Renderer) -> None:
     """Continue from the stored context; the daemon adds no user message."""
+    _load_net()
     key = Client.new_idempotency_key()
     await _stream_turn(
         client, session_id, renderer, label="continuation",
@@ -438,6 +503,7 @@ def _option_tokens(line: str, question: dict[str, Any]) -> list[str] | None:
 async def _question(client: Client, session_id: str, request: dict[str, Any], renderer: Renderer,
                     cancelled: threading.Event) -> None:
     """Show one `question.asked` request and submit the answers through Core."""
+    _load_net()
     renderer._break()
     renderer._print(f"{BOLD}? The agent asks{RESET} {DIM}{request['id']} · call {request.get('call_id') or '-'}{RESET}")
     answers: list[dict[str, Any]] = []
@@ -506,6 +572,7 @@ async def _abandon_question(client: Client, session_id: str, renderer: Renderer)
 
 async def _ask(client: Client, session_id: str, request: dict[str, Any], renderer: Renderer,
                cancelled: threading.Event) -> None:
+    _load_net()
     renderer._break()
     answer = await _read_answer(f"  {YELLOW}allow {request['tool']}? [y/N] {RESET}", cancelled)
     if cancelled.is_set():
@@ -521,6 +588,7 @@ async def _ask(client: Client, session_id: str, request: dict[str, Any], rendere
 
 
 async def _run(args: argparse.Namespace, renderer: Renderer) -> None:
+    _load_net()
     client = Client.connect()
     try:
         session = await _open_session(client, args)
@@ -565,6 +633,7 @@ async def _chat_line(client: Client, session: dict[str, Any], text: str,
 
 
 async def _chat(args: argparse.Namespace, renderer: Renderer) -> None:
+    _load_net()
     client = Client.connect()
     try:
         session = await _open_session(client, args)
@@ -631,6 +700,7 @@ def render_card(card: dict[str, Any]) -> list[str]:
 
 
 async def _manager(args: argparse.Namespace) -> None:
+    _load_net()
     client = Client.connect()
     try:
         if args.action == "episodes":
@@ -746,6 +816,7 @@ async def _agent_list(client: Client, directory: str, *, child: bool | None = No
 
 
 async def _agent(args: argparse.Namespace) -> None:
+    _load_net()
     client = Client.connect()
     try:
         directory = str(Path(args.workspace).resolve())
@@ -779,6 +850,7 @@ def _agents_reinit() -> None:
 
 
 async def _project(args: argparse.Namespace) -> None:
+    _load_net()
     client = Client.connect()
     try:
         if args.action == "open":
@@ -812,6 +884,7 @@ def _mcp_row_line(row: dict[str, Any]) -> str:
 
 async def _mcp(args: argparse.Namespace) -> None:
     """Manage MCP servers through the daemon, so a running Core sees the change at once and holds the sign-in."""
+    _load_net()
     client = Client.connect()
     try:
         project = None
@@ -883,6 +956,7 @@ async def _mcp(args: argparse.Namespace) -> None:
 
 
 async def _session(args: argparse.Namespace) -> None:
+    _load_net()
     client = Client.connect()
     try:
         if args.action == "list":
@@ -994,6 +1068,7 @@ async def _export(client: Client, args: argparse.Namespace) -> None:
 
 async def _perf(args: argparse.Namespace) -> int:
     """Core's /api/debug/perf next to the TUI's logs/tui-perf.jsonl (docs/api.md#performance)."""
+    _load_net()
     from . import perf
     from .paths import home
 
@@ -1017,6 +1092,7 @@ async def _perf(args: argparse.Namespace) -> int:
 
 async def _workspace(args: argparse.Namespace) -> None:
     """Workspace controls through the API: activation, a directory move, worktrees."""
+    _load_net()
     client = Client.connect()
     try:
         sid = args.session
@@ -1199,16 +1275,16 @@ def main(argv: list[str] | None = None) -> int:
     config.add_argument("path")
 
     login = sub.add_parser("login", help="sign in to a provider")
-    login.add_argument("provider", choices=list(PROVIDERS))
+    login.add_argument("provider", choices=_ProviderChoices())
     login.add_argument("--method", help="browser | device | api_key (default: the provider's first)")
     login.add_argument("--device", action="store_true", help="shorthand for --method device")
     logout = sub.add_parser("logout", help="forget a provider's stored credentials")
-    logout.add_argument("provider", choices=list(PROVIDERS))
+    logout.add_argument("provider", choices=_ProviderChoices())
     sub.add_parser("status", help="which providers are connected")
     migrate = sub.add_parser("migrate", help="make ~/.nexus Nexus 0.10's home: move old Nexus aside, adopt ~/.nexus10")
     migrate.add_argument("--yes", action="store_true", help="do not ask for confirmation")
     models = sub.add_parser("models", help="models available on connected providers (models.dev)")
-    models.add_argument("provider", nargs="?", choices=list(PROVIDERS))
+    models.add_argument("provider", nargs="?", choices=_ProviderChoices())
     models.add_argument("--all", action="store_true", help="also list providers that are not connected")
     models.add_argument("--refresh", action="store_true", help="download the catalog now")
 
@@ -1321,6 +1397,10 @@ def main(argv: list[str] | None = None) -> int:
     db.add_argument("--path", type=Path, help="database path; defaults to the Nexus home database")
     args = parser.parse_args(argv)
 
+    if args.command in ("login", "logout", "status", "models"):
+        _load_hub()
+    if args.command not in ("db", "config", "migrate", "daemon", "serve", "doctor", "voice", "tui"):
+        _load_net()
     try:
         if args.command == "db":
             from .db_maintenance import compact_database
@@ -1456,7 +1536,9 @@ def main(argv: list[str] | None = None) -> int:
                 wire_file = stack.enter_context(open(args.wire_file, "a")) if args.wire_file else None
                 renderer = Renderer(wire=args.wire, wire_file=wire_file)
                 asyncio.run(_chat(args, renderer) if args.command == "chat" else _run(args, renderer))
-    except (AuthError, CredentialError, ApiError, HomeNotMigrated, MigrationError, ValueError, TypeError, OSError) as exc:
+    except Exception as exc:
+        if not isinstance(exc, _expected_errors()):
+            raise
         print(f"{RED}{exc}{RESET}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

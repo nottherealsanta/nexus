@@ -336,6 +336,7 @@ def _missing_audio_codecs() -> str | None:
     return None
 
 
+@pytest.mark.slow("real aiortc loopback: ~12 s of ICE/SDP setup; scheduled first under xdist")
 async def test_two_real_peers_exchange_audio_in_process():
     missing = _missing_audio_codecs()
     if missing:

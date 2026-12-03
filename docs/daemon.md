@@ -162,7 +162,8 @@ metadata, so release and development versions follow the package version.
   `turn_request`, `turn_tool`, `turn_attempt`, `session_usage`, `mutation`,
   `preference`, `log`, `event_body` and `storage_metrics`.
   `session_snapshot` is
-  the JSON configuration frozen for one session; `event` is the durable event
+  the JSON configuration frozen for one session (its `version` column changes on every write, so the sessions
+  list reuses a parsed snapshot without reading it again; Core is the only writer); `event` is the durable event
   log, in publish order (see [Durable event log](#durable-event-log)); `log`
   holds that database's log generation, retention floor and head high-water
   mark; `event_body` holds content-addressed, compressed wire bodies and
@@ -772,7 +773,9 @@ a crash but not announced are announced once; pre-recovery history is marked so
 it is never republished.
 The bus still commits an event before publishing it; the message row records the
 event id afterwards, and that link is what startup reconciles when it is
-missing. Older databases without the execution tables open
+missing. Each session's missing links are resolved from one read of its own
+`message.added` events, so startup does not scan the event log once per message.
+Older databases without the execution tables open
 normally. If such a session's last saved message ends in tool calls and it has no
 turn row, recovery treats it as a pre-upgrade interrupted turn: it creates one
 labelled legacy turn, closes the calls as **unknown** (it does not say they did
