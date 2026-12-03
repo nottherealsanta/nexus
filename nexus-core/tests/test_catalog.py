@@ -61,6 +61,125 @@ def test_cache_file_is_parsed_once_until_it_changes(tmp_path, monkeypatch):
     assert third is not first and third == {"openai": {"models": {}}}
 
 
+def test_load_reuses_the_cache_until_it_changes_or_is_refreshed(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import os
+
+    from nexus.llmhub import catalog
+
+    path = tmp_path / "models.dev.json"
+    path.write_text(json.dumps(CATALOG))
+    monkeypatch.setattr(catalog, "cache_path", lambda: path)
+    monkeypatch.setattr(catalog, "_download_failure", None)
+    downloads = []
+
+    async def download():
+        downloads.append(True)
+        return {"openai": {"models": {}}}
+
+    monkeypatch.setattr(catalog, "_download", download)
+    first, source = asyncio.run(catalog.load())
+    assert source.startswith("cache") and first == CATALOG and downloads == []
+
+    path.write_text(json.dumps({"openai": {"models": {"new": {}}}}))
+    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 1_000_000))
+    second, _ = asyncio.run(catalog.load())
+    assert second == {"openai": {"models": {"new": {}}}} and downloads == []
+
+    third, source = asyncio.run(catalog.load(refresh=True))
+    assert source.startswith("models.dev") and third == {"openai": {"models": {}}} and downloads == [True]
+    fourth, _ = asyncio.run(catalog.load())
+    assert fourth is third and downloads == [True]
+
+
+def test_failed_download_is_negatively_cached(tmp_path, monkeypatch):
+    import asyncio
+
+    from nexus.llmhub import catalog
+
+    monkeypatch.setattr(catalog, "cache_path", lambda: tmp_path / "missing.json")
+    monkeypatch.setattr(catalog, "_download_failure", None)
+    downloads = []
+
+    async def offline():
+        downloads.append(True)
+        raise OSError("offline")
+
+    monkeypatch.setattr(catalog, "_download", offline)
+    for _ in range(3):
+        with pytest.raises(OSError, match="unreachable and there is no cache"):
+            asyncio.run(catalog.load())
+    assert downloads == [True]
+
+    # An explicit refresh is allowed to try again even inside the memo window.
+    with pytest.raises(OSError, match="unreachable and there is no cache"):
+        asyncio.run(catalog.load(refresh=True))
+    assert downloads == [True, True]
+
+
+def test_failed_download_serves_stale_cache_without_retrying(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import os
+    import time
+
+    from nexus.llmhub import catalog
+
+    path = tmp_path / "models.dev.json"
+    path.write_text(json.dumps(CATALOG))
+    old = time.time() - catalog.TTL_S - 60
+    os.utime(path, (old, old))
+    monkeypatch.setattr(catalog, "cache_path", lambda: path)
+    monkeypatch.setattr(catalog, "_download_failure", None)
+    downloads = []
+
+    async def offline():
+        downloads.append(True)
+        raise OSError("offline")
+
+    monkeypatch.setattr(catalog, "_download", offline)
+    first, source = asyncio.run(catalog.load())
+    second, again = asyncio.run(catalog.load())
+    assert first is second and first == CATALOG
+    assert source.startswith("stale cache") and again == source
+    assert downloads == [True]
+
+
+def test_image_input_is_memoized_until_the_cache_changes(tmp_path, monkeypatch):
+    import asyncio
+    import json
+    import os
+
+    from nexus.llmhub import catalog
+
+    data = {"openai": {"models": {"gpt-vision": {
+        "tool_call": True,
+        "modalities": {"input": ["text", "image"], "output": ["text"]},
+    }}}}
+    path = tmp_path / "models.dev.json"
+    path.write_text(json.dumps(data))
+    monkeypatch.setattr(catalog, "cache_path", lambda: path)
+    monkeypatch.setattr(catalog, "_vision_revision", catalog._VISION_UNSET)
+    monkeypatch.setattr(catalog, "_vision", {})
+    loads = []
+
+    async def load():
+        loads.append(True)
+        return data, "cache (0 min old)"
+
+    monkeypatch.setattr(catalog, "load", load)
+    assert asyncio.run(catalog.image_input("openai/gpt-vision")) is True
+    assert asyncio.run(catalog.image_input("openai/gpt-vision")) is True
+    assert loads == [True]
+    assert asyncio.run(catalog.image_input("openai/unknown")) is True
+    assert loads == [True, True]
+
+    os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 1_000_000))
+    assert asyncio.run(catalog.image_input("openai/gpt-vision")) is True
+    assert loads == [True, True, True]
+
+
 def test_ledger_totals_price_a_session_from_models_dev():
     from nexus.llmhub.catalog import ledger_totals
 

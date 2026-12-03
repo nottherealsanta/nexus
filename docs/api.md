@@ -53,7 +53,7 @@ including cursors whose rows remain in another interleaved session.
   and `PUT /api/project/{id}/file` allows 8 MiB so a 1 MiB UTF-8 file fits after JSON escaping
   (the file itself is still limited to 1 MiB). `POST /api/voice/transcribe` is a raw WAV,
   not JSON, up to 120 seconds ([voice.md](voice.md#speech-to-text)).
-- **Compression.** A response of 500 bytes or more is gzipped when the client sends
+- **Compression.** A response of 500 bytes or more is gzipped (level 1: far cheaper than the default 9, a few percent larger) when the client sends
   `Accept-Encoding: gzip`. The event stream (`text/event-stream`) and audio responses are never compressed. Browsers and
   iOS's `NSURLSession` ask for and decode gzip on their own, so a phone on LTE
   transfers a few times fewer bytes.

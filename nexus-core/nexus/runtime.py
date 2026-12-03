@@ -682,7 +682,14 @@ class Runtime:
         self.bus.publish("session.worker", worker, session_id=session_id)
         self.bus.publish("session.updated", self.session_json(session), session_id=session_id)
 
-    def session_json(self, s: Session) -> dict[str, Any]:
+    def sessions_json(self, sessions: list[Session]) -> list[dict[str, Any]]:
+        """`session_json` for many sessions with the per-session lookups batched; same output."""
+        children, continued = self.store.session_links()
+        texts = self.store.snapshot_texts([s.id for s in sessions if s.kind != "manager"])
+        batch = {"children": children, "continued": continued, "texts": texts, "resolved": {}}
+        return [self.session_json(s, batch) for s in sessions]
+
+    def session_json(self, s: Session, batch: dict[str, Any] | None = None) -> dict[str, Any]:
         """`model`/`effort` are what the next turn uses; `*_source` says where they came from."""
         if s.kind == "manager":
             return self.manager.session_json(s)
@@ -692,16 +699,18 @@ class Runtime:
         skills: list[dict[str, Any]] = []
         servers: list[dict[str, Any]] = []
         starting = s.directory
+        disabled = s.disabled()
         try:
-            snapshot = self.snapshot_for(s)
+            text = batch["texts"].get(s.id) if batch else None
+            snapshot = self.store.parse_snapshot_shared(s.id, text) if text is not None else self.snapshot_for(s)
             agent = snapshot["agent"]
             model, model_source = self.resolve_model(s, agent)
             effort, effort_source = self.resolve_effort(s, snapshot, model)
-            tools = self.effective_tool_names(snapshot, s)
+            tools = self.effective_tool_names(snapshot, s, disabled)
             snapshot_info = snapshots.summary(snapshot)
             starting = snapshot.get("directory", s.directory)
             state = snapshot.get("workspace") or {}
-            skills, servers = self._switches(snapshot, s.disabled())
+            skills, servers = self._switches(snapshot, disabled)
             worktree_request = self._worktree_request(s, snapshot)
         except ValueError as exc:
             snapshot_info = {"error": str(exc)}
@@ -719,20 +728,20 @@ class Runtime:
             "automation": self.automations.session_tag(s.id) if s.launched_by == "automation" else None,
             "fork": s.fork_info(),
             "worker": worker,
-            "children": [c.id for c in self.store.children(s.id)],
+            "children": list(batch["children"].get(s.id, ())) if batch else [c.id for c in self.store.children(s.id)],
             "model": model, "model_source": model_source, "effort": effort, "effort_source": effort_source,
-            "tools": tools, "disabled_tools": sorted(s.disabled()), "snapshot": snapshot_info,
+            "tools": tools, "disabled_tools": sorted(disabled), "snapshot": snapshot_info,
             "skills": skills, "mcp": servers,
             "workspace": {"entry": bool(state.get("entry")), "active": bool(state.get("activated"))},
             "starting_directory": starting,
             "worktree_request": worktree_request,
-            "directory_changed": str(Path(s.directory).resolve()) != starting,
+            "directory_changed": self._resolved(s.directory, batch) != starting,
             "directory_change": ({"from": pending["from"], "to": pending["to"], "status": "pending",
                                   "source": pending["source"]} if pending else None),
-            "permission": s.permission, "status": "busy" if self._session_busy(s) else "idle",
+            "permission": s.permission, "status": "busy" if self._session_busy(s, batch) else "idle",
             "handing_off": s.id in self.handoffs,
             "archived": bool(s.archived), "revision": s.revision, "continued_from": s.continued_from,
-            "continued_to": self.store.continuation_of(s.id),
+            "continued_to": batch["continued"].get(s.id) if batch else self.store.continuation_of(s.id),
             "created": s.created, "updated": s.updated,
             "last_user_message_at": s.last_user_message_at,
             # A child's spend, for its card in the parent; no ledger query for root sessions.
@@ -752,8 +761,21 @@ class Runtime:
         ended = any(t["status"] != "running" for t in self.store.turns_for_session(s.id))
         return out | {"state": "not_entered" if ended else "requested"}
 
-    def _session_busy(self, session: Session) -> bool:
-        return session.id in self.turns or any(c.id in self.turns for c in self.store.children(session.id))
+    @staticmethod
+    def _resolved(directory: str, batch: dict[str, Any] | None) -> str:
+        if batch is None:
+            return str(Path(directory).resolve())
+        cache = batch["resolved"]
+        if directory not in cache:
+            cache[directory] = str(Path(directory).resolve())
+        return cache[directory]
+
+    def _session_busy(self, session: Session, batch: dict[str, Any] | None = None) -> bool:
+        if session.id in self.turns:
+            return True
+        if batch is not None:
+            return any(c in self.turns for c in batch["children"].get(session.id, ()))
+        return any(c.id in self.turns for c in self.store.children(session.id))
 
     def _spent_tokens(self, session_id: str) -> int:
         models = self.store.session_usage(session_id)["models"].values()
@@ -1005,10 +1027,10 @@ class Runtime:
         return names
 
     @staticmethod
-    def effective_tool_names(snapshot: dict[str, Any], session: Session) -> list[str]:
+    def effective_tool_names(snapshot: dict[str, Any], session: Session, disabled: set[str] | None = None) -> list[str]:
         """Enabled tools in request order, from the snapshot's grants and the session's switches."""
         return Runtime.enabled_names(
-            snapshot["granted_tools"], snapshot["control"], session.disabled(), Runtime.is_child(session),
+            snapshot["granted_tools"], snapshot["control"], session.disabled() if disabled is None else disabled, Runtime.is_child(session),
             snapshot.get("workspace"), snapshot.get("messaging"), bool(snapshot.get("escalation")),
             snapshot.get("automation"))
 
@@ -2356,13 +2378,7 @@ class Runtime:
         says so, and silently hiding an image from a model that could read it is worse."""
         if ref.partition("/")[0] in ("claude-code", "agy"):
             return False
-        try:
-            provider, model_id = split_ref(ref)
-            data, _ = await catalog.load()
-            info = next((item for item in catalog.models_for(data, provider) if item.id == model_id), None)
-        except (OSError, ValueError, TypeError, KeyError):
-            return True
-        return True if info is None else info.image_input
+        return await catalog.image_input(ref)
 
     def _data_url(self, sha: str, mime: str) -> str:
         """An artifact as a data URL. Every request repeats the history's images, so the encoded string is kept

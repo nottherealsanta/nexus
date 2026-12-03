@@ -761,25 +761,33 @@ def test_paged_late_retry_dedup_survives_cache_eviction(tmp_path: Path) -> None:
 
 
 def test_exports_stream_with_bounded_memory(tmp_path: Path) -> None:
-    log, _recording = make_log(tmp_path)
-    log.append(pairs(7200))
+    # Memory that is O(1) is shown by the peak not growing with the export: a 3x larger log peaks the same.
+    def export_peak(name: str, count: int) -> tuple[int, int, str | None, str | None]:
+        root = tmp_path / name
+        root.mkdir()
+        log, _recording = make_log(root)
+        log.append(pairs(count))
+        tracemalloc.start()
+        total = 0
+        first = last = None
+        try:
+            for fragment in log.export_txt():
+                total += len(fragment)
+                if first is None:
+                    first = fragment
+                last = fragment
+            _current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        return peak, total, first, last
 
-    tracemalloc.start()
-    total = 0
-    first = None
-    last = None
-    for fragment in log.export_txt():
-        total += len(fragment)
-        if first is None:
-            first = fragment
-        last = fragment
-    _current, peak = tracemalloc.get_traced_memory()
-    tracemalloc.stop()
-
+    small_peak, small_total, _, _ = export_peak("export-small", 500)
+    peak, total, first, last = export_peak("export-large", 1500)
     assert first == "word0"
-    assert last == "word7199"
-    assert total > 7200
+    assert last == "word1499"
+    assert total > 1500 and total > 2.5 * small_total
     assert peak < 4_000_000, f"export peak {peak} bytes"
+    assert peak < small_peak * 1.2 + 65_536, f"export peak grew with the log: {small_peak} -> {peak} bytes"
 
     small_root = tmp_path / "small"
     small_root.mkdir()

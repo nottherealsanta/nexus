@@ -29,6 +29,9 @@ from .providers import PROVIDERS
 CATALOG_URL = "https://models.dev/api.json"
 TTL_S = 24 * 3600
 MAX_BYTES = 64 * 1024 * 1024
+# A failed download is remembered for this long, so a turn with many catalog
+# lookups (and every GET /context) does not retry an unreachable models.dev.
+DOWNLOAD_RETRY_S = 5 * 60
 NOT_AGENT_MODELS = ("realtime", "audio", "transcribe", "tts", "search-preview", "embedding")
 
 
@@ -78,37 +81,126 @@ async def _download() -> dict[str, Any]:
 # The parsed cache file, keyed by path, mtime and size. Parsing the multi-MB file
 # takes hundreds of milliseconds, so it runs on a thread, and context, draft context and
 # image checks all read it; callers treat the returned catalog as read-only.
-_parsed: tuple[tuple[str, int, int], dict[str, Any]] | None = None
+_parsed: tuple[tuple[str, int | None, int | None], dict[str, Any]] | None = None
+
+
+def _identity(path: Path) -> tuple[str, int | None, int | None]:
+    """The cache file's version; a missing file has its own key so a later one invalidates."""
+    try:
+        st = path.stat()
+    except OSError:
+        return (str(path), None, None)
+    return (str(path), st.st_mtime_ns, st.st_size)
 
 
 def _read_cache(path: Path) -> dict[str, Any]:
     global _parsed
-    st = path.stat()
-    key = (str(path), st.st_mtime_ns, st.st_size)
+    key = _identity(path)
     if _parsed is None or _parsed[0] != key:
         _parsed = (key, json.loads(path.read_bytes()))
     return _parsed[1]
 
 
+def _remember(path: Path, data: dict[str, Any]) -> None:
+    """Cache the data we just downloaded, before it is read back from disk."""
+    global _parsed
+    _parsed = (_identity(path), data)
+
+
+# A recent download failure: (cache identity, expiry on the monotonic clock, error).
+_download_failure: tuple[tuple[str, int | None, int | None], float, BaseException] | None = None
+
+
+def _recent_failure(key: tuple[str, int | None, int | None]) -> BaseException | None:
+    global _download_failure
+    if _download_failure is None:
+        return None
+    failed_key, deadline, error = _download_failure
+    if failed_key != key or time.monotonic() >= deadline:
+        _download_failure = None  # a changed cache or an expiry may try again
+        return None
+    return error
+
+
+def _note_failure(key: tuple[str, int | None, int | None], error: BaseException) -> None:
+    global _download_failure
+    _download_failure = (key, time.monotonic() + DOWNLOAD_RETRY_S, error)
+
+
+# One download per event loop: concurrent lookups wait for the first instead of
+# each starting their own (the loop changes only in tests, which run in sequence).
+_lock: asyncio.Lock | None = None
+_lock_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _loop_lock() -> asyncio.Lock:
+    global _lock, _lock_loop
+    loop = asyncio.get_running_loop()
+    if _lock is None or _lock_loop is not loop:
+        _lock, _lock_loop = asyncio.Lock(), loop
+    return _lock
+
+
+async def _fallback(path: Path, age: float | None, error: BaseException) -> tuple[dict[str, Any], str]:
+    if age is None:
+        raise OSError(f"models.dev is unreachable and there is no cache: {error}") from error
+    return await asyncio.to_thread(_read_cache, path), f"stale cache ({int(age // 3600)} h old; download failed: {error})"
+
+
 async def load(*, refresh: bool = False) -> tuple[dict[str, Any], str]:
     path = cache_path()
-    age = time.time() - path.stat().st_mtime if path.exists() else None
+    key = _identity(path)
+    try:
+        age: float | None = time.time() - path.stat().st_mtime
+    except OSError:
+        age = None
     if not refresh and age is not None and age < TTL_S:
+        if _parsed is not None and _parsed[0] == key:
+            return _parsed[1], f"cache ({int(age // 60)} min old)"
         try:
             return await asyncio.to_thread(_read_cache, path), f"cache ({int(age // 60)} min old)"
         except ValueError:
             age = None  # corrupt cache: download instead
+
+    if not refresh and (error := _recent_failure(key)) is not None:
+        return await _fallback(path, age, error)
+
+    async with _loop_lock():
+        if not refresh:
+            # Another task may have refreshed the file while this one waited.
+            key = _identity(path)
+            try:
+                age = time.time() - path.stat().st_mtime
+            except OSError:
+                age = None
+            if age is not None and age < TTL_S:
+                if _parsed is not None and _parsed[0] == key:
+                    return _parsed[1], f"cache ({int(age // 60)} min old)"
+                try:
+                    return await asyncio.to_thread(_read_cache, path), f"cache ({int(age // 60)} min old)"
+                except ValueError:
+                    age = None
+            if (error := _recent_failure(key)) is not None:
+                return await _fallback(path, age, error)
+        try:
+            data = await _download()
+        except (OSError, ValueError, TypeError, httpx.HTTPError) as exc:
+            _note_failure(key, exc)
+            return await _fallback(path, age, exc)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        await asyncio.to_thread(lambda: temp.write_text(json.dumps(data)))
+        os.replace(temp, path)
+        _remember(path, data)
+        return data, "models.dev (downloaded now)"
+
+
+async def warm() -> None:
+    """Load the catalog off the turn path; a startup hook may run this as a background task."""
     try:
-        data = await _download()
-    except (OSError, ValueError, TypeError, httpx.HTTPError) as exc:
-        if age is None:
-            raise OSError(f"models.dev is unreachable and there is no cache: {exc}") from exc
-        return await asyncio.to_thread(_read_cache, path), f"stale cache ({int(age // 3600)} h old; download failed: {exc})"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_suffix(".tmp")
-    await asyncio.to_thread(lambda: temp.write_text(json.dumps(data)))
-    os.replace(temp, path)
-    return data, "models.dev (downloaded now)"
+        await load()
+    except (OSError, ValueError, TypeError, httpx.HTTPError):
+        pass
 
 
 def _efforts(entry: dict[str, Any]) -> tuple[str, ...]:
@@ -185,6 +277,38 @@ def models_for(catalog: dict[str, Any], provider_id: str) -> list[ModelInfo]:
         )
     out.sort(key=lambda m: (m.released or "", m.id), reverse=True)
     return out
+
+
+_VISION_UNSET = object()
+_vision_revision: Any = _VISION_UNSET
+_vision: dict[str, bool] = {}
+
+
+async def image_input(ref: str) -> bool:
+    """Whether the catalog says this model takes images, memoized until the cache file changes.
+
+    Unknown models count as yes: a provider that refuses says so, and silently hiding an image
+    from a model that could read it is worse.
+    """
+    global _vision_revision
+    revision = _identity(cache_path())
+    if revision != _vision_revision:
+        _vision_revision = revision
+        _vision.clear()
+    if ref in _vision:
+        return _vision[ref]
+    try:
+        from .hub import split_ref
+
+        provider, model_id = split_ref(ref)
+        data, _ = await load()
+        info = next((item for item in models_for(data, provider) if item.id == model_id), None)
+    except (OSError, ValueError, TypeError, KeyError):
+        result = True
+    else:
+        result = True if info is None else info.image_input
+    _vision[ref] = result
+    return result
 
 
 async def discover_ollama(base_url: str, *, client: httpx.AsyncClient | None = None) -> list[ModelInfo]:
