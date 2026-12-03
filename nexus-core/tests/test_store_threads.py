@@ -419,6 +419,26 @@ async def test_context_body_and_draft_estimates_run_off_the_loop(scripted, monke
     assert threads and loop_thread not in threads
 
 
+async def test_summary_context_skips_the_body_and_matches_the_full_budget(scripted, monkeypatch):
+    from test_archive import _create
+
+    rt, client, provider, workspace = scripted
+    session = await _create(client, workspace)
+    sid = session["id"]
+    keys = ("used", "window", "exact", "context_complete")
+    calls = []
+    body = provider.body
+    monkeypatch.setattr(provider, "body", lambda request: calls.append(1) or body(request))
+    for measured in (None, 4321):  # estimated, then measured by the newest request
+        monkeypatch.setattr(rt, "measured_input", lambda *_a, _m=measured: _m)
+        calls.clear()
+        quick = await rt.context_usage(sid, summary=True)
+        built = len(calls)
+        full = await rt.context_usage(sid)
+        assert {k: quick[k] for k in keys if k in quick} == {k: full[k] for k in keys if k in full}
+        assert (built == 0) == (measured is not None)
+
+
 async def test_large_wire_compression_does_not_block_loop_publishers(env, monkeypatch):
     from nexus import payloads
 

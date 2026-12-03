@@ -2493,8 +2493,12 @@ class Runtime:
         return {"session_id": session_id, "cache_lost": bool(reasons) and bool(cached), "reasons": reasons,
                 "cached_tokens": cached, "input_tokens": row["input_tokens"] if row else None}
 
-    async def context_usage(self, session_id: str) -> dict[str, Any]:
+    async def context_usage(self, session_id: str, *, summary: bool = False) -> dict[str, Any]:
         """`context()` plus `used`, `window` and `exact` (PLAN A3).
+
+        With `summary` the caller keeps only `used`, `window`, `exact` and `context_complete`. When the newest
+        request's measured input applies (`exact`), `used` is that number and the body is never built; otherwise
+        the body is built as usual because the estimate is a size of the whole serialized request.
 
         The request body (the whole history, images prepared for the provider) is built on a reader thread: on the
         loop it stalled every client for up to seconds. The Manager's agent is built on the loop, as for its turns.
@@ -2509,6 +2513,14 @@ class Runtime:
             return session, self.store.snapshot(session_id) is not None
 
         session, has_snapshot = await self.read_session(session_id, state)
+        if summary and session.kind != "manager" and has_snapshot:
+            def quick() -> tuple[str, int | None]:
+                model = self.session_json(self.session(session_id))["model"]
+                return model, self.measured_input(session_id, model)
+
+            model, measured = await self.read_session(session_id, quick)
+            if measured is not None and model.partition("/")[0] not in ("claude-code", "agy"):
+                return {"used": measured, "window": await self.window_for(model), "exact": True}
         if session.kind == "manager":
             body, model, measured = view()
         else:

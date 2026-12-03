@@ -2117,8 +2117,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def context(request: Request) -> Response:
         sid = p(request, "id")
-        data = await runtime.context_usage(sid)
-        if request.query_params.get("summary") in ("1", "true"):  # the figures only, not the request body
+        summary = request.query_params.get("summary") in ("1", "true")
+        data = await runtime.context_usage(sid, summary=summary)
+        if summary:  # the figures only, not the request body
             data = {k: data[k] for k in ("used", "window", "exact", "context_complete") if k in data}
             ledger = await runtime.read_session(sid, lambda: runtime.store.session_usage(sid))
             data["totals"] = await session_totals(ledger)
