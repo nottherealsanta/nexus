@@ -1,7 +1,7 @@
 """Command line for Nexus Core.
 
 Local commands (no daemon): `login`, `logout`, `status`, `models`, `serve`,
-`daemon start|stop|status`.
+`daemon start|stop|restart|status`.
 
 `manager` is a typed chat with the Manager (docs/manager-design.md; docs/manager.md): it holds the call like a client,
 prints the Manager's sentences and cards, and answers navigation requests as a client with no screen.
@@ -1237,6 +1237,10 @@ def _daemon(action: str) -> None:
                   f"({host}); only on a trusted LAN or Tailscale network")
     elif action == "stop":
         print("stopped" if daemon.stop() else "not running")
+    elif action == "restart":
+        daemon.stop()
+        found = daemon.start()
+        print(f"restarted; running at {found['url']} (pid {found['pid']})")
     else:
         found = daemon.discover()
         if found:
@@ -1323,8 +1327,8 @@ def main(argv: list[str] | None = None) -> int:
     pair = sub.add_parser("pair", help="print the address, token and a QR code a phone uses to connect to this Core")
     pair.add_argument("--no-qr", action="store_true", help="print the link without the QR code")
     pair.add_argument("--json", action="store_true", help="print the addresses and links as JSON")
-    dmn = sub.add_parser("daemon", help="start, stop or check the background daemon")
-    dmn.add_argument("action", choices=["start", "stop", "status"])
+    dmn = sub.add_parser("daemon", help="start, stop, restart or check the background daemon")
+    dmn.add_argument("action", choices=["start", "stop", "restart", "status"])
 
     project = sub.add_parser("project", help="projects (a project is a directory)")
     project.add_argument("action", choices=["list", "open"])

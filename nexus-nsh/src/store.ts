@@ -106,6 +106,8 @@ export function settlePending(type: string, sid: string | undefined, data: any) 
 /** Flush `/continue` calls queued while Core was not connected. Set by commands.ts. */
 export const flushQueuedContinues = { fn: (() => {}) as () => void };
 export const info = signal<Info | null>(null);
+/** Core's running code differs from the code on disk (`/api/info` `stale`). */
+export const coreStale = signal(false);
 /** The sticky user-message bar is on screen (desktop/web); toasts sit below it. */
 export const stickyShown = signal(false);
 export const userHome = signal("");
@@ -866,7 +868,8 @@ const host: SyncHost = {
       splashDismiss();
     }
   },
-  setInfo(i, c) { info.set(i); compat.set(c); splashReach(1); },
+  setInfo(i, c) { info.set(i); compat.set(c); coreStale.set(!!i.stale); splashReach(1); },
+  setStale(stale) { coreStale.set(stale); },
   addBanner(b) { banners.update((l) => [...l.filter((x) => x.kind !== b.kind), b]); },
   changed() { finishFirstPrompt(); bump(); reconcileSelection(); autoLoadOlder(); },
   streamed() { bumpStream(); },

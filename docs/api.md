@@ -119,7 +119,8 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | DELETE | `/api/kernel/{id}` | | 204; 409 while busy |
 | GET | `/api/config` | | `{revision, values, defaults, schema, errors, workers_unavailable}` for the initial settings; `workers_unavailable` is why external workers cannot run on this machine (non-POSIX), else null. `zmx_unavailable` is the older key with the same value |
 | PATCH | `/api/config` | `{expected_revision, set, unset}` | updated config in the GET shape, including `workers_unavailable`/`zmx_unavailable` because clients replace their config object from this response; stale revision is 409 |
-| GET | `/api/info` | | `{name, version, api_version: {major, minor}, code, pid, home, url, log: {generation, head, head_cursor, floor, floor_cursor}, retention, retention_status, retry, idempotency}` |
+| GET | `/api/info` | | `{name, version, api_version: {major, minor}, code, code_disk, stale, pid, home, url, log: {generation, head, head_cursor, floor, floor_cursor}, retention, retention_status, retry, idempotency}`: `code` is the hash of the Python modules this daemon loaded, `code_disk` is the checkout's hash now, and `stale` says they differ |
+| POST | `/api/restart` | `{force?}` | 202 `{restarting: true, interrupted}` and the daemon replaces itself with the code on disk; 409 `turns_running` with `turns` while a turn runs and `force` is not true |
 | GET | `/api/debug/perf` | | request timings per route, slow requests, event-loop stalls and what was in flight; see [Performance](#performance) |
 | GET | `/api/snapshot` | `?session=`, `?message_limit=` | projects, sessions, running turns, pending waits, optional bounded session view and an event watermark |
 | GET | `/api/search` | `?q=`, `?project=`, `?archived=exclude\|only\|include`, `?limit=` (1..100, default 30) | `{query, hits: [{session_id, kind: "title", "user" or "final_answer", message_id, snippet, rank, session}]}`: one hit per session, best first ([Search](#search-k5)) |
@@ -263,6 +264,13 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/inspector` | | the session inspector page ([inspector.md](inspector.md)); static, no token needed to load it |
 
 Configuration patch paths and polling behavior are described in [config.md](config.md).
+
+`POST /api/restart` answers before the daemon stops. It spawns a detached
+`nexus daemon restart` for the same home and port, so the replacement answers
+again shortly; clients reconnect through their normal loop and resync on the new
+pid. Without `force`, a running turn is a 409 rather than a silent interruption.
+`GET /api/info` computes `code_disk` per request through
+`doctor.source_fingerprint`, which is cached by each file's mtime and size.
 
 ### Objects
 

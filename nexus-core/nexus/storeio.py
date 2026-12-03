@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
+import os
 import sqlite3
 import threading
 from collections.abc import Callable, Iterator
@@ -48,7 +49,8 @@ class Rows:
 
     def __init__(self, cursor: sqlite3.Cursor) -> None:
         self.description = cursor.description
-        self._rows = cursor.fetchall() if cursor.description is not None else []
+        # Always drain: a pragma such as incremental_vacuum has no column description yet yields a row per step.
+        self._rows = cursor.fetchall()
         self._pos = 0
         self.rowcount = cursor.rowcount
         self.lastrowid = cursor.lastrowid
@@ -196,23 +198,38 @@ class WalCheckpointer:
     def __init__(self, path: Any, *, interval: float = 1.0) -> None:
         self._path = path
         self._interval = interval
+        # Set by retention while idle: a WAL larger than this is truncated (never blocking writers for long).
+        self.truncate_above: int | None = None
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="store-checkpoint", daemon=True)
         self._thread.start()
 
     def _run(self) -> None:
         try:
-            conn = sqlite3.connect(self._path)
+            conn = sqlite3.connect(self._path, timeout=0.05)  # a TRUNCATE waits at most ~50 ms, else is skipped
         except sqlite3.Error:
             return
         try:
             while not self._stop.wait(self._interval):
                 try:
                     conn.execute("pragma wal_checkpoint(passive)").fetchall()
+                    limit = self.truncate_above
+                    if limit is not None and self._wal_bytes() > limit:
+                        conn.execute("pragma wal_checkpoint(truncate)").fetchall()
                 except sqlite3.Error:
                     continue
+            try:  # clean shutdown: leave an empty WAL (skipped if a reader or writer is still busy)
+                conn.execute("pragma wal_checkpoint(truncate)").fetchall()
+            except sqlite3.Error:
+                pass
         finally:
             conn.close()
+
+    def _wal_bytes(self) -> int:
+        try:
+            return os.path.getsize(f"{self._path}-wal")
+        except OSError:
+            return 0
 
     def stop(self) -> None:
         self._stop.set()

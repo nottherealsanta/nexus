@@ -111,6 +111,8 @@ export interface Snapshot {
 export interface Info {
   name?: string; version?: string; pid?: number; home?: string; url?: string;
   api_version?: unknown; log?: { generation: string; head: number };
+  /** The checkout's fingerprint now and whether Core's running code differs from it. */
+  code?: string; code_disk?: string; stale?: boolean;
 }
 
 export const CLIENT_VERSION = "0.10.0";

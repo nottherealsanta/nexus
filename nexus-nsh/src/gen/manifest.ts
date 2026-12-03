@@ -67,6 +67,7 @@ export const manifest = {
    "terminal.controlled",
    "connection.lost",
    "connection.no_daemon",
+   "core.stale",
    "provider.signed_in",
    "has_notifications",
    "text_edit.active",
@@ -1550,6 +1551,20 @@ export const manifest = {
     "palette",
     "banner"
    ]
+  },
+  {
+   "id": "app.restart_core",
+   "title": "Restart Core",
+   "category": "connection",
+   "when": [
+    "core.stale"
+   ],
+   "unavailable_reason": "Core is running the code on disk.",
+   "placement": [
+    "palette",
+    "banner"
+   ],
+   "note": "The running daemon's code differs from the checkout. Restarting it interrupts running turns after confirmation; clients reconnect and resync by themselves."
   },
   {
    "id": "app.onboarding",

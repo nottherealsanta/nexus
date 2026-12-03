@@ -128,6 +128,39 @@ def test_polling_reuses_the_runtime_probes_until_a_start(home_dir, monkeypatch):
     assert calls == {"runtime": 2, "exists": 2}
 
 
+@pytest.mark.parametrize("answer", [True, False])
+def test_answer_probe_shared_and_cached(home_dir, monkeypatch, answer):
+    monkeypatch.setattr(searchservice, "PROBE_TTL_S", 5.0)
+    monkeypatch.setattr(searchservice, "_runtime", lambda: None)
+    calls = []
+
+    def probe(url):
+        calls.append(url)
+        time.sleep(0.1)
+        return answer
+
+    monkeypatch.setattr(searchservice, "_answers", probe)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        rows = list(pool.map(lambda _: searchservice.status(), range(8)))
+    assert len(calls) == 1
+    assert all(row["state"] == ("running" if answer else "unavailable") for row in rows)
+    searchservice.forget_probes()
+    searchservice.status()
+    assert len(calls) == 2
+
+
+def test_local_answer_connect_timeout(monkeypatch):
+    timeouts = []
+
+    def get(*args, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        raise searchservice.httpx.ConnectTimeout("unreachable")
+
+    monkeypatch.setattr(searchservice.httpx, "get", get)
+    assert not searchservice._answers("http://127.0.0.1:18765/search")
+    assert timeouts[0].connect == 0.4
+
+
 def test_services_shape_and_runtime(home_dir, monkeypatch):
     monkeypatch.setattr(searchservice, "_answers", lambda url: False)
     monkeypatch.setattr(searchservice, "_runtime", lambda: "docker")

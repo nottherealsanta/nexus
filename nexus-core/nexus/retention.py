@@ -69,6 +69,11 @@ class Settings:
     session_idle_seconds: float = 86400
     reclaim_threshold_bytes: int = 8 * MIB
     reclaim_pages: int = 1000
+    # First pass waits this long after start so launch is not contended; the pass loops in chunks of
+    # `chunk_rows` rows so no single store call holds the writer lock for long.
+    startup_delay_seconds: float = 5.0
+    chunk_rows: int = 200
+    wal_truncate_bytes: int = 32 * MIB
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -96,6 +101,9 @@ class Settings:
             session_idle_seconds=number("NEXUS10_SESSION_EVENT_IDLE_SECONDS", 86400),
             reclaim_threshold_bytes=int(number("NEXUS10_RECLAIM_THRESHOLD_BYTES", 8 * MIB)),
             reclaim_pages=int(number("NEXUS10_RECLAIM_PAGES", 1000)),
+            startup_delay_seconds=number("NEXUS10_RETENTION_STARTUP_DELAY_SECONDS", 5.0),
+            chunk_rows=int(number("NEXUS10_RETENTION_CHUNK_ROWS", 200, floor=1)),
+            wal_truncate_bytes=int(number("NEXUS10_WAL_TRUNCATE_BYTES", 32 * MIB)),
             announce_seconds=number("NEXUS10_RETENTION_ANNOUNCE_SECONDS", 60, floor=0),
         )
 
@@ -188,17 +196,31 @@ class Retention:
         turn_links = store.backfill_wire_turn_ids(limit=min(500, settings.batch_size))
         tool_outputs = store.dedupe_tool_outputs(limit=min(TOOL_OUTPUT_BATCH, settings.batch_size))
         images = store.externalize_message_images(limit=IMAGE_MESSAGE_BATCH)
-        scheduled = store.schedule_wire_expiry(
-            success_seconds=settings.wire_success_seconds,
-            failure_seconds=settings.wire_failure_seconds,
-            debug_seconds=settings.wire_debug_seconds,
-            limit=settings.batch_size,
-        )
+        chunk = min(settings.chunk_rows, settings.batch_size)
+        scheduled = {"scheduled": 0, "unlinked": 0}
+        for _ in range(max(1, settings.batch_size // chunk)):
+            one = store.schedule_wire_expiry(
+                success_seconds=settings.wire_success_seconds,
+                failure_seconds=settings.wire_failure_seconds,
+                debug_seconds=settings.wire_debug_seconds,
+                limit=chunk,
+            )
+            scheduled["scheduled"] += one["scheduled"]
+            scheduled["unlinked"] += one["unlinked"]
+            if one["scheduled"] < chunk and one["unlinked"] < chunk:
+                break
         protected = store.protected_sessions()
         protected |= extra_protected
-        wire = store.expire_wire_payloads(
-            now=now, byte_budget=settings.wire_bytes, protect_sessions=protected,
-            batch_size=settings.batch_size)
+        wire = {"expired": 0, "expired_bytes": 0, "wire_bytes": 0, "over_budget": False,
+                "blocked": False, "batches": 0}
+        for _ in range(max(1, settings.batch_size // chunk)):
+            one = store.expire_wire_payloads(
+                now=now, byte_budget=settings.wire_bytes, protect_sessions=protected, batch_size=chunk)
+            for key in ("expired", "expired_bytes", "batches"):
+                wire[key] += one[key]
+            wire.update(wire_bytes=one["wire_bytes"], over_budget=one["over_budget"], blocked=one["blocked"])
+            if one["expired"] < chunk:
+                break
         if not wire["over_budget"]:
             store._pressure_notified = False
 
@@ -264,10 +286,18 @@ class Retention:
         }
         return summary, deliveries
 
+    def _wal_idle(self, idle: bool) -> None:
+        mark = getattr(self.runtime.store, "set_wal_truncate", None)
+        if mark is not None:
+            mark(self.settings.wal_truncate_bytes if idle else None)
+
     async def run_forever(self) -> None:
+        if self.settings.startup_delay_seconds > 0:
+            await asyncio.sleep(self.settings.startup_delay_seconds)
         while True:
             try:
                 while True:
+                    self._wal_idle(False)
                     summary = await self.run_once_async()
                     self.last_error = None
                     if not summary["worked"]:
@@ -288,6 +318,7 @@ class Retention:
                 self.last_error = f"{type(exc).__name__}: {exc}"
                 log.exception("retention pass failed")
             self._wake.clear()
+            self._wal_idle(True)
             try:
                 await asyncio.wait_for(self._wake.wait(), timeout=self.settings.interval_seconds)
             except TimeoutError:

@@ -41,7 +41,7 @@ terms = [
   "layout.has_left", "layout.has_right", "layout.has_up", "layout.has_down",
   "terminal.open", "terminal.selected", "terminal.focused", "terminal.controlled",
   # connection and accounts
-  "connection.lost", "connection.no_daemon", "provider.signed_in",
+  "connection.lost", "connection.no_daemon", "core.stale", "provider.signed_in",
   "has_notifications", "text_edit.active", "view.settings", "view.onboarding",
   # a question's context line has the keys (plan 47): Esc goes back to its options
   "waiting.question_field",
@@ -1265,6 +1265,15 @@ category = "connection"
 when = ["connection.no_daemon"]
 unavailable_reason = "A Core daemon is already running."
 placement = ["palette", "banner"]
+
+[[command]]
+id = "app.restart_core"
+title = "Restart Core"
+category = "connection"
+when = ["core.stale"]
+unavailable_reason = "Core is running the code on disk."
+placement = ["palette", "banner"]
+note = "The running daemon's code differs from the checkout. Restarting it interrupts running turns after confirmation; clients reconnect and resync by themselves."
 
 [[command]]
 id = "app.onboarding"

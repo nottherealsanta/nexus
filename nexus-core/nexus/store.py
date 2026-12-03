@@ -443,6 +443,10 @@ create table if not exists manager_audit (
 LIFECYCLE_TYPES_SQL = ("'bash.started', 'bash.finished', 'permission.asked', 'permission.replied',"
                       " 'question.asked', 'question.replied'")
 DEFERRED_INDEXES = (
+    # Only a hint for user-message lookups; no query names it, so reads stay correct (just unaided) until built.
+    ("message_user_created",
+     ("create index if not exists message_user_created on message(session_id, created)"
+      " where role = 'user' and notices is null")),
     ("event_wire_expiry",
      ("create index if not exists event_wire_expiry on event(expires, id)"
       " where payload_state = 'full' and payload_bytes >= 0"
@@ -931,11 +935,16 @@ class Store:
 
     def ensure_payload_indexes(self, *, limit: int = 1) -> dict[str, Any]:
         """Build at most `limit` deferred partial indexes; progress is durable."""
-        row = self.db.execute("select indexes_ready from storage_metrics where id = 1").fetchone()
-        if row is not None and row[0]:
-            return {"built": 0, "ready": True, "remaining": 0}
+        # Always check the catalog (a few rows): an index added to DEFERRED_INDEXES by a newer build must still
+        # be built on a database already marked ready.
         existing = {item["name"] for item in self.db.execute(
             "select name from sqlite_master where type = 'index'")}
+        if all(name in existing for name, _ in DEFERRED_INDEXES):
+            self.db.execute("update storage_metrics set indexes_ready = 1 where id = 1 and indexes_ready = 0")
+            self.db.commit()
+            return {"built": 0, "ready": True, "remaining": 0}
+        self.db.execute("update storage_metrics set indexes_ready = 0 where id = 1 and indexes_ready = 1")
+        self.db.commit()
         built = 0
         for name, ddl in DEFERRED_INDEXES:
             if name in existing:
@@ -1111,6 +1120,12 @@ class Store:
                     (new_generation(), time.time(), highest))
             row = self.db.execute("select generation from log where id = 1").fetchone()
         return row["generation"]
+
+    def set_wal_truncate(self, threshold: int | None) -> None:
+        """Maintenance is idle (threshold bytes) or busy (None): the checkpointer truncates a WAL above it."""
+        threads = getattr(self, "_threads", None)
+        if threads is not None:
+            threads.checkpointer.truncate_above = threshold
 
     def close(self) -> None:
         if not self._is_reader and hasattr(self, "_threads"):
@@ -2008,7 +2023,10 @@ class Store:
             # Publish the smaller page count into the main file when readers
             # allow it; PASSIVE never waits for readers to release snapshots.
             self.db.execute("pragma wal_checkpoint(passive)").fetchall()
-        return {**plan, "performed": bool(pages), "after": self.storage_inventory()}
+        after = self.storage_inventory()
+        # Progress, not mere attempt: an unchanged freelist (pages pinned, nothing reclaimable) is not work.
+        return {**plan, "performed": bool(pages) and after["freelist_pages"] < before["freelist_pages"],
+                "after": after}
 
     def prune_turns(self, *, now: float, age_seconds: float, keep_per_session: int = 200) -> dict[str, int]:
         """Remove old terminal execution rows, keeping recovery evidence and recent turns."""

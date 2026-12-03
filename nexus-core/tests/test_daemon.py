@@ -119,3 +119,11 @@ def test_start_waits_for_a_registered_daemon_that_is_still_starting(home_dir, mo
     finally:
         child.kill()
         child.wait()
+
+
+def test_restart_stops_the_old_daemon_then_starts_the_code_on_disk(home_dir, monkeypatch):
+    calls = []
+    monkeypatch.setattr(daemon, "stop", lambda: calls.append("stop") or True)
+    monkeypatch.setattr(daemon, "start", lambda: calls.append("start") or {"url": "http://test", "pid": 7})
+    assert daemon.restart()["pid"] == 7
+    assert calls == ["stop", "start"]

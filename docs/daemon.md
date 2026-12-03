@@ -43,6 +43,7 @@ orchestrate on Opus at low each return to their own setting.
 | `nexus serve [--port N]` | Runs the daemon in the foreground. |
 | `nexus daemon start` | Starts it in the background if none answers, then waits until it does (15 s at most). It does not spawn a second daemon while one is registered and still starting, and names the process when an unregistered one already holds the port. |
 | `nexus daemon stop` | Sends SIGTERM to the pid in `daemon.json`, even when the daemon no longer answers; SIGKILL follows it if a live event stream holds the process past the grace period. |
+| `nexus daemon restart` | Stops the registered daemon (when there is one) and starts the code on disk, waiting until it answers; `POST /api/restart` uses the same command. |
 | `nexus daemon status` | Prints the URL, pid and log path. |
 | `nexus search status\|start` | Prints the local SearXNG's state and container runtime, or starts it (`--wait` waits until it answers). The first start pulls its image. |
 | `nexus pair` | Prints how a phone connects to the running Core: its Tailscale and LAN addresses, the token (none when Core serves the network anonymously), the `nexus://pair?url=…&token=…&name=…` link and a terminal QR code of the best address (`--no-qr`, `--json`). No relay service; it refuses a loopback-only Core and says to restart with `NEXUS_HOST=0.0.0.0`. |
@@ -267,7 +268,15 @@ SQLite work must not run on the event loop. The store has **one write connection
   `Bus.publish_threadsafe(loop, ...)` to commit synchronously and schedule delivery on the owning loop; durable
   events remain replayable if that loop is already closed.
 - **Retention.** `Retention.run_once_async` runs the whole pass on the writer thread (`run_once` is the same pass on
-  the calling thread, for tests); the announcements it committed are delivered on the loop afterwards.
+  the calling thread, for tests); the announcements it committed are delivered on the loop afterwards. The loop first waits
+  `startup_delay_seconds` (5 s) so launch is not contended, and long steps (wire-expiry scheduling and expiry) run in
+  chunks of `chunk_rows` (200) rows, each its own store call, so turn writes interleave. Reclaiming free pages counts as
+  work only when the freelist actually shrank, so once the backlog is gone a pass reports `worked: false` and the loop
+  sleeps for the normal interval. While idle it tells the checkpointer (`Store.set_wal_truncate`) to run
+  `wal_checkpoint(truncate)` when the WAL exceeds `wal_truncate_bytes` (32 MiB); it waits at most ~50 ms for
+  readers/writers and otherwise skips. The checkpointer also truncates at clean shutdown. The deferred indexes
+  (`DEFERRED_INDEXES`, now including `message_user_created`) are built by maintenance, one per pass, and are re-checked
+  on every pass, so an index added by a newer build is built on an already-migrated database; no query names them.
 - **The turn loop.** `Runtime._run` handles each loop event (message saves, request/attempt/tool rows, partial
   checkpoints, `note_wire`, and the durable publish) with `await store.w...` and `apublish`; live-only deltas stay
   synchronous `publish` (no storage), and deltas with no checkpoint due are handled inline rather than scheduling
@@ -860,10 +869,15 @@ unarchive command.
 - **Retries and replay.** Provider attempts are bounded and visible; clients can
   replay keyed mutations and reconnect from a durable cursor. An ambiguous
   external Git effect is still unknown, not transactional.
-- **Daemon code.** Clients check `api_version` before they send anything else.
-  They do not compare source. `nexus doctor` does: `/api/info` `code` is a hash
-  of `nexus/**/*.py`, and a mismatch with the checkout is a failure. Run
-  `nexus daemon stop` after changing core.
+- **Daemon code.** Every `/api/info` reports `code` (the modules this daemon
+  loaded), `code_disk` (the checkout's hash now, through the mtime/size-cached
+  `doctor.source_fingerprint`) and `stale`. The TUI and NSH desktop/web show a
+  "Core is running old code" banner with Restart until it clears; the phone
+  omits it. Restart calls `POST /api/restart`, which refuses with 409
+  `turns_running` unless the client confirms interrupting the running turns,
+  then replaces the daemon and lets clients reconnect and resync. Nothing
+  restarts Core on its own. `nexus doctor` reports the same mismatch and
+  `nexus daemon restart` is the terminal form.
 
 ## Kernels
 

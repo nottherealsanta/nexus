@@ -109,8 +109,64 @@ async def test_info_reports_the_api_contract_clients_check(setup):
     assert info["version"] == version("nexus10")
     assert set(info) >= {"version", "pid", "home", "url", "log", "retention", "retention_status",
                          "retry", "idempotency"}
+    # A daemon started from this checkout runs the code on disk.
+    assert info["code_disk"] == info["code"] and info["stale"] is False
     assert info["retention"]["wire_success_seconds"] == 3600
     assert info["retention_status"]["storage"]["events"] >= 0
+
+
+async def test_info_reports_code_changed_on_disk_as_stale(tmp_path, monkeypatch):
+    from nexus import server as server_module
+
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    fingerprint = ["a" * 16]
+    monkeypatch.setattr(server_module, "source_fingerprint", lambda: fingerprint[0])
+    store = Store(tmp_path / "stale.db")
+    try:
+        app = build_app(make_runtime(remembering(store, "scripted/m")), token="", url="http://test")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            fresh = (await client.get("/api/info")).json()
+            assert (fresh["code"], fresh["code_disk"], fresh["stale"]) == ("a" * 16, "a" * 16, False)
+            fingerprint[0] = "b" * 16
+            stale = (await client.get("/api/info")).json()
+            assert (stale["code"], stale["code_disk"], stale["stale"]) == ("a" * 16, "b" * 16, True)
+            fingerprint[0] = "a" * 16
+            assert (await client.get("/api/info")).json()["stale"] is False
+    finally:
+        store.close()
+
+
+async def test_restart_refuses_running_turns_then_forces_them(setup, monkeypatch):
+    from nexus import daemon
+
+    rt, client, _, workspace = setup
+    spawned = []
+    monkeypatch.setattr(daemon, "spawn_restart", lambda: spawned.append(True))
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    rt.store.start_turn(sid)
+
+    refused = await client.post("/api/restart", json={})
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "turns_running" and refused.json()["turns"] == 1
+    assert spawned == []
+
+    accepted = await client.post("/api/restart", json={"force": True})
+    assert accepted.status_code == 202
+    assert accepted.json() == {"restarting": True, "interrupted": 1}
+    await asyncio.sleep(0.3)
+    assert spawned == [True]
+
+
+async def test_restart_with_no_turns_spawns_the_replacement(setup, monkeypatch):
+    from nexus import daemon
+
+    _, client, _, _ = setup
+    spawned = []
+    monkeypatch.setattr(daemon, "spawn_restart", lambda: spawned.append(True))
+    accepted = await client.post("/api/restart")
+    assert accepted.status_code == 202
+    await asyncio.sleep(0.3)
+    assert spawned == [True]
 
 
 async def test_json_responses_are_gzipped_when_the_client_accepts_it(setup):

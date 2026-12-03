@@ -97,7 +97,7 @@ Terms are evaluated by each client from Core state plus view state.
 | `focus.*` | The named item has keyboard focus or hover/selection (`turn`, `tool`, `user_message`, `assistant_block`, `code_block`, `file`, `project`, `session_row`, `child_card`, `git_file`). |
 | `panel.file`, `panel.diff`, `view.settings`, `editor.dirty` | The right-hand panel shows a file or a diff; the settings view; editor state. |
 | `overlay.open`, `dialog.open`, `alert.open`, `drawer.open`, `layout.narrow`, `text_edit.active` | Transient UI state; `text_edit.active` is an inline text field other than the composer. |
-| `connection.lost`, `connection.no_daemon` | Event stream dropped; no daemon found. |
+| `connection.lost`, `connection.no_daemon`, `core.stale` | Event stream dropped; no daemon found; Core runs code other than the checkout's. |
 | `provider.signed_in`, `has_notifications` | At least one provider signed in; the notifications drawer is not empty. |
 
 `session.idle`, `session.busy` and `session.interrupted` are about the viewed
