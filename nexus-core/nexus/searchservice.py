@@ -88,7 +88,8 @@ def _host_port(url: str) -> int | None:
 def _answers(url: str) -> bool:
     """The URL answers a JSON search: a 200 alone could be an error page or another service."""
     try:
-        response = httpx.get(url, params={"q": "nexus", "format": "json"}, timeout=3)
+        response = httpx.get(url, params={"q": "nexus", "format": "json"},
+                             timeout=httpx.Timeout(3.0, connect=0.4 if _local(url) else 3.0))
         if response.status_code != 200:
             return False
         payload = response.json()
@@ -146,8 +147,16 @@ def status(info: dict[str, Any] | None = None) -> dict[str, Any]:
     `detail` explains an unavailable service or a failed start. This never starts or launches anything.
     """
     url = _url()
-    if _answers(url):
-        _clear_start()
+    kind = _runtime()
+    exists = False
+    if kind and _local(url) and _host_port(url) is not None and SETTINGS.is_file():
+        info = info or _probed("runtime", runtime_status)
+        if kind != "docker" or info["state"] == "ready":
+            exists = _probed(f"exists:{kind}", lambda: _exists(kind))
+    if _probed(f"answers:{url}", lambda: _answers(url)):
+        with _lock:
+            global _starting, _step, _error
+            _starting, _step, _error = False, None, None
         return {"state": "running", "url": url, "runtime": None, "detail": None}
     if not _local(url):
         return {"state": "unavailable", "url": url, "runtime": None,
@@ -158,14 +167,13 @@ def status(info: dict[str, Any] | None = None) -> dict[str, Any]:
     if not SETTINGS.is_file():
         return {"state": "unavailable", "url": url, "runtime": None,
                 "detail": "the packaged SearXNG settings are missing from this install; reinstall Nexus"}
-    kind = _runtime()
     if kind is None:
         return {"state": "unavailable", "url": url, "runtime": None,
                 "detail": "neither Apple container nor Docker is installed"}
     info = info or _probed("runtime", runtime_status)
     if kind == "docker" and info["state"] != "ready":
         return {"state": "unavailable", "url": url, "runtime": kind, "detail": info["detail"]}
-    state = "stopped" if _probed(f"exists:{kind}", lambda: _exists(kind)) else "absent"
+    state = "stopped" if exists else "absent"
     return _overlay({"state": state, "url": url, "runtime": kind, "detail": None})
 
 

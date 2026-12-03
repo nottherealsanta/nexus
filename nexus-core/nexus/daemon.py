@@ -266,3 +266,40 @@ def stop() -> bool:
         with suppress(OSError):
             info_path().unlink()
     return True
+
+
+def restart() -> dict[str, Any]:
+    """Stop the registered daemon (if any) and start the code on disk."""
+    stop()
+    # The old process may have unlinked `daemon.json` just before closing its
+    # listener, so wait for the port rather than mistaking it for a stranger.
+    deadline = time.time() + STOP_TIMEOUT_S
+    while _listening(_port(), _host()) and time.time() < deadline:
+        time.sleep(0.1)
+    return start()
+
+
+_restart_spawned = False
+
+
+def spawn_restart() -> None:
+    """Start a detached `nexus daemon restart` for this home, from the running interpreter.
+
+    The daemon calls this after answering `POST /api/restart`: the child waits
+    for this process to exit (its `stop`), then starts the code on disk. It runs
+    in its own session, so the SIGTERM that ends this daemon never reaches it.
+    """
+    global _restart_spawned
+    if _restart_spawned:
+        return
+    _restart_spawned = True
+    log_path().parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(log_path(), "a") as log:
+        subprocess.Popen(
+            [sys.executable, "-m", "nexus", "daemon", "restart"],
+            stdin=subprocess.DEVNULL,
+            stdout=log,
+            stderr=log,
+            start_new_session=True,
+            cwd=str(home()),
+        )

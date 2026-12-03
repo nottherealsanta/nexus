@@ -54,6 +54,27 @@ async def timed(client, path: str) -> float:
 SLOW = 0.8
 
 
+async def test_pending_inputs_read_off_loop(env, monkeypatch):
+    rt, _, client, session = env
+    original = rt.inputs.list
+    entered = threading.Event()
+    threads = []
+
+    def slow(*args, **kwargs):
+        threads.append(threading.get_ident())
+        entered.set()
+        time.sleep(SLOW)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(rt.inputs, "list", slow)
+    request = asyncio.create_task(client.get(f"/api/session/{session.id}/input"))
+    assert await asyncio.to_thread(entered.wait, 2)
+    assert await timed(client, "/api/info") < SLOW / 2
+    response = await request
+    assert response.json() == {"inputs": [], "held": False}
+    assert threads and threads[0] != threading.get_ident()
+
+
 async def test_a_slow_read_does_not_hold_other_requests(env, monkeypatch):
     _, store, client, session = env
     store.append_message(session.id, user("hello"))

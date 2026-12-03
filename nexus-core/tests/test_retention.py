@@ -746,7 +746,7 @@ async def test_impossible_budget_cannot_busy_spin_or_flood_log_retention(tmp_pat
     retention = Retention(runtime, Settings(
         event_age_seconds=10**9, event_bytes=0, turn_age_seconds=10**9,
         mutation_lifetime=10**9, batch_size=2, event_batches=4, interval_seconds=0.2,
-        catchup_delay_seconds=0.01, announce_seconds=60))
+        catchup_delay_seconds=0.01, announce_seconds=60, startup_delay_seconds=0))
     retention.start()
     await asyncio.sleep(0.35)
     await retention.stop()
@@ -834,4 +834,98 @@ def test_inventory_event_bytes_match_serialized_rows_and_bodies_are_deduplicated
         "select coalesce(sum(stored_bytes), 0) from event_body").fetchone()[0]
     assert inventory["stored_event_bytes"] == sum(
         row["stored_bytes"] for row in store.db.execute("select stored_bytes from event"))
+    store.close()
+
+
+def test_reclaim_without_progress_is_not_work(tmp_path, monkeypatch):
+    store, _ = _store(tmp_path)
+    inventory = store.storage_inventory()
+    monkeypatch.setattr(store, "storage_inventory", lambda: {**inventory, "auto_vacuum": 2, "free_bytes": 4096,
+                                                              "freelist_pages": 1})
+    result = store.reclaim_space(dry_run=False, max_pages=10)
+    assert result["performed"] is False
+    store.close()
+
+
+async def test_retention_goes_idle_when_nothing_progresses(tmp_path):
+    import asyncio
+
+    from nexus.retention import Retention, Settings
+
+    store, bus = _store(tmp_path)
+
+    class FakeRuntime:
+        def __init__(self):
+            self.turns: dict = {}
+            self.questions: dict = {}
+
+    runtime = FakeRuntime()
+    runtime.store, runtime.bus = store, bus
+    store.ensure_payload_indexes(limit=10)
+    retention = Retention(runtime, Settings(catchup_delay_seconds=0.01, interval_seconds=30,
+                                            startup_delay_seconds=0, reclaim_threshold_bytes=0))
+    runs = []
+    original = retention.run_once_async
+
+    async def counted():
+        runs.append(1)
+        return await original()
+
+    retention.run_once_async = counted
+    retention.start()
+    await asyncio.sleep(0.5)
+    await retention.stop()
+    assert len(runs) <= 2
+    assert retention.last_summary["worked"] is False
+    store.close()
+
+
+def test_message_user_created_is_deferred_and_built_by_maintenance(tmp_path):
+    def has_index(store):
+        return store.db.execute(
+            "select 1 from sqlite_master where name = 'message_user_created'").fetchone() is not None
+
+    store, _ = _store(tmp_path)
+    store.db.execute("drop index message_user_created")
+    store.db.commit()
+    store.close()
+    store, _ = _store(tmp_path)  # reopening an existing database must not rebuild it inline
+    assert not has_index(store)
+    store.ensure_payload_indexes(limit=1)
+    store.ensure_payload_indexes(limit=1)
+    store.ensure_payload_indexes(limit=1)
+    store.ensure_payload_indexes(limit=1)
+    assert store.ensure_payload_indexes(limit=1)["ready"] is True
+    assert has_index(store)
+    store.close()
+
+
+def test_a_database_marked_ready_still_gets_a_newly_deferred_index(tmp_path):
+    store, _ = _store(tmp_path)
+    while not store.ensure_payload_indexes(limit=1)["ready"]:
+        pass
+    store.db.execute("drop index message_user_created")
+    store.db.commit()
+    assert store.ensure_payload_indexes(limit=1)["built"] == 1
+    assert store.storage_inventory()["indexes_ready"] is True
+    store.close()
+
+
+def test_idle_checkpointer_truncates_a_large_wal(tmp_path):
+    import time
+
+    store, _ = _store(tmp_path)
+    _session(store, tmp_path)
+    wal = tmp_path / "nexus.db-wal"
+    with store.db:
+        store.db.executemany(
+            "insert into event (session_id, seq, time, type, data) values (NULL, ?, 1, 'probe', ?)",
+            [(i, "x" * 2000) for i in range(500)])
+    assert wal.stat().st_size > 100_000
+    store._threads.checkpointer._interval = 0.05
+    store.set_wal_truncate(10_000)
+    deadline = time.monotonic() + 5
+    while wal.stat().st_size > 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert wal.stat().st_size == 0
     store.close()

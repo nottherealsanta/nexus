@@ -9,7 +9,7 @@ import { Clipboard, computed, effect, keymap, openUrl, platform } from "nsh";
 import { manifest } from "./gen/manifest";
 import {
   fileDirty, openFileWithSystem, fileFindOpen, fileSource, markdownFile, openFile, reloadFile, saveFile,
-  firstPrompts, pendingInputs, contextDetail, subagentDone, imagePreview, annotating, addProjectOpen, alertDetail, usageDialog, archivedFilter, automationFilter, banners, bump, centre, confirmDialog, connection, currentProject, dismissToast, drawer,
+  firstPrompts, pendingInputs, contextDetail, subagentDone, imagePreview, annotating, addProjectOpen, alertDetail, usageDialog, archivedFilter, automationFilter, banners, bump, centre, confirmDialog, connection, coreStale, currentProject, dismissToast, drawer,
   agentCatalog, beginOwnSkillInstall, config, currentWorktree, draft, draftModelRef, failOwnSkillInstall, finishOwnSkillInstall, isNarrow, leftOpen, leftTab, railShown, learnChecklist, live, loadComposerData, loadInputs, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, loadStartingInventory, m, model, notifications, openedTabs, paletteOpen, previousCentre, renaming, rightOpen,
   composerFocused, questionLine, promptHistory, flowProject, flowSession, flowStage, phonePage, projectsOverview, focusedSidebarRow, focusedTool, railDrag, picker, rootOf, savePrefs, scopeAll, scrolledUp, selectProject, selectSession, sessionDraft, setTimelineDetail, settingsEdit, settingsNavFocused, settingsPage, settingsSearchActive, settingsQuery, settingsSection, providerDetail, sidebarRowMenu, sidebarRowMenuAt, switcherOpen, switcherQuery, sync, timelineDetail, toast, toasts, toolOutputAll, unread, viewed, visibleTabIds, waitIndex, resourcesOpen, resourcesKind, loadResources, worktreeInfoOpen, recorderOpen, recorderQuitPrompt,
 } from "./store";
@@ -161,6 +161,7 @@ function evalTerm(t: string): boolean {
     case "text_edit.active": return textEdit.active();
     case "connection.lost": return ["reconnecting", "offline", "auth_failed"].includes(connection().kind);
     case "connection.no_daemon": { const c = connection(); return c.kind === "offline" && c.noDaemon; }
+    case "core.stale": return coreStale() && connection().kind === "live";
     case "recorder.active": return recorderIsActive();
     case "recorder.owner": return recorderOwnsCapture();
     case "recorder.modal": return recorderOpen();
@@ -738,6 +739,31 @@ on("app.open_inspector", () => inspectSession());
 for (const c of commands) if (c.id.startsWith("inspector.")) on(c.id, () => { if (inspector()) inspectorCommand(c.id); });
 on("app.reconnect", () => sync.retryNow());
 on("app.start_daemon", async () => { try { await fetch(`${apiBase()}/__nexus/start`, { method: "POST" }); } catch {} sync.retryNow(); });
+on("app.restart_core", () => {
+  const restart = async (force: boolean) => {
+    await request("POST", "/api/restart", { body: { force } });
+    toast("info", force ? "Restarting Core; running turns are interrupted" : "Restarting Core");
+  };
+  const running = model.running.size;
+  if (running === 0) {
+    // Core is authoritative: if a turn started meanwhile, its 409 asks here.
+    restart(false).catch((e) => {
+      if (e instanceof ApiError && e.code === "turns_running") askRestart(Number((e.body as any)?.turns ?? 1));
+      else toast("error", `Core restart failed: ${e instanceof ApiError ? e.message : String(e)}`);
+    });
+    return;
+  }
+  askRestart(running);
+  function askRestart(turns: number) {
+    confirmDialog.set({
+      title: "Restart Core",
+      body: `Core is running old code.\nRestarting interrupts ${turns} running turn${turns === 1 ? "" : "s"}. They will not resume automatically.`,
+      confirm: "Restart",
+      destructive: true,
+      run: () => restart(true),
+    });
+  }
+});
 on("notifications.open", () => { drawer.set("notifications"); unread.set(0); });
 on("notifications.mark_all_read", () => { notifications.set([]); unread.set(0); });
 on("recorder.open", () => openRecorder());

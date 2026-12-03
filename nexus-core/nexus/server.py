@@ -487,7 +487,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     from .provider_usage import UsageCache
 
     usage_cache = UsageCache(runtime.store.db, lambda: config.read()["values"]["usage"]["refresh_minutes"])
-    code_fingerprint = source_fingerprint()  # what `nexus doctor` compares with the checkout
+    code_fingerprint = source_fingerprint()  # the code this process runs; `nexus doctor` compares it with the checkout
+
+    def code_on_disk() -> str:
+        """The checkout's fingerprint now (cached by mtime/size in `doctor.source_fingerprint`)."""
+        try:
+            return source_fingerprint()
+        except OSError:
+            # A file vanished or changed while being read: say nothing until the next ask.
+            return code_fingerprint
     config_lock = asyncio.Lock()
     config_revision = config.read()["revision"]
     client_views = ClientViews()
@@ -779,10 +787,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def info(request: Request) -> Response:
         generation = runtime.store.log_generation()
+        disk = code_on_disk()
         head, floor, retention_status = await runtime.read(
             lambda: (runtime.store.log_head(), runtime.store.log_floor(), runtime.retention.metrics()))
         return JSONResponse({
             "name": "nexus", "version": VERSION, "api_version": API_VERSION, "code": code_fingerprint,
+            "code_disk": disk, "stale": disk != code_fingerprint,
             "pid": os.getpid(), "home": str(home()), "url": url,
             "log": {"generation": generation, "head": head, "head_cursor": format_cursor(generation, head),
                     "floor": floor,
@@ -796,6 +806,29 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             "idempotency": {"header": "Idempotency-Key", "max_length": IDEMPOTENCY_MAX,
                             "lifetime_seconds": runtime.mutation_lifetime},
         })
+
+    async def restart(request: Request) -> Response:
+        """Replace this daemon with the code on disk, after the client confirms running turns.
+
+        The answer goes out first; `daemon.spawn_restart` then SIGTERMs this
+        process and starts a fresh background daemon on the same home and port.
+        Clients reconnect by themselves and resync on the new pid.
+        """
+        from . import daemon
+
+        body: dict[str, Any] = {}
+        with suppress(ValueError, TypeError):
+            body = await request.json()
+        force = bool(body.get("force"))
+        running = await runtime.read(runtime.store.running_turns)
+        if running and not force:
+            raise Conflict(
+                f"{len(running)} turn{'s are' if len(running) != 1 else ' is'} running; restarting interrupts "
+                f"{'them' if len(running) != 1 else 'it'}",
+                code="turns_running", payload={"turns": len(running)},
+            )
+        asyncio.get_running_loop().call_later(0.2, daemon.spawn_restart)
+        return JSONResponse({"restarting": True, "interrupted": len(running)}, status_code=202)
 
     def sign_in(provider: str) -> dict[str, Any]:
         """How a client connects this provider: its methods and, for a pasted key,
@@ -2150,8 +2183,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def session_inputs(request: Request) -> Response:
         sid = p(request, "id")
-        runtime.session(sid)
-        return JSONResponse({"inputs": runtime.inputs.list(sid), "held": runtime.inputs.held(sid)})
+        return JSONResponse(await runtime.read_session(
+            sid, lambda: {"inputs": runtime.inputs.list(sid), "held": runtime.inputs.held(sid)}))
 
     async def session_input(request: Request) -> Response:
         sid, iid = p(request, "id"), p(request, "iid")
@@ -2164,7 +2197,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 runtime.bus.publish("input.held", {"session_id": sid, "held": False}, session_id=sid)
             return JSONResponse(item)
         body = await _body(request)
-        item = runtime.inputs.get(sid, iid)
+        item = await runtime.read_session(sid, lambda: runtime.inputs.get(sid, iid))
         parts = None
         if "text" in body:
             text = body["text"]
@@ -2187,7 +2220,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise TypeError("before must be an input id")
         item = runtime.inputs.move(sid, p(request, "iid"), body["before"])
         runtime.bus.publish("input.updated", item, session_id=sid)
-        return JSONResponse({"input": item, "inputs": runtime.inputs.list(sid)})
+        return JSONResponse({"input": item, "inputs": await runtime.read_session(sid, lambda: runtime.inputs.list(sid))})
 
     async def next_input(request: Request) -> Response:
         return JSONResponse(runtime.release_input(p(request, "id")), status_code=202)
@@ -2540,6 +2573,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     routes = [
         Route("/inspector", inspector),
         Route("/api/info", route(info)),
+        Route("/api/restart", route(restart), methods=["POST"]),
         Route("/api/debug/perf", route(perf_report)),
         Route("/api/config", route(config_api), methods=["GET", "PATCH"]),
         Route("/api/question", route(all_questions)),

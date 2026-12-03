@@ -3,7 +3,7 @@ import { Button } from "nsh/base";
 import { Btn, Icon, IconButton, Spinner, T, TS, FOCUS } from "./kit";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
 import { run, availability, byId, copyText, escape, otherWaits } from "../commands";
-import { alertDetail, banners, compat, connection, dismissedBanners, dismissToast, info, isNarrow, m, model, native, openAlert, selectSession, phone, splitAlert, stickyShown, tick, TOAST_VISIBLE, toasts } from "../store";
+import { alertDetail, banners, compat, connection, coreStale, dismissedBanners, dismissToast, info, isNarrow, m, model, native, openAlert, selectSession, phone, splitAlert, stickyShown, tick, TOAST_VISIBLE, toasts } from "../store";
 import type { Toast } from "../store";
 import { clockTime } from "../time";
 import { statusGlyphs } from "../gen/theme";
@@ -53,6 +53,10 @@ export function currentAlerts(): Alert[] {
     if (b.kind === "newer_core") out.push({ key, level: "warning", text: `Core has a newer API (${b.core}) than this client`, sub: "Some features may be missing. Update NSH.", actions: [], dismissible: true });
     if (b.kind === "daemon_restarted") out.push({ key, level: "warning", text: "Core restarted: state was resynced", sub: "Turns that were running show as interrupted.", actions: [], dismissible: true });
     if (b.kind === "resynced") out.push({ key, level: "info", text: "Resynced with Core", sub: b.why, actions: [], dismissible: true });
+  }
+  // Mobile leaves the notice out (it is a cut-down client); desktop and web show it until Core restarts.
+  if (!phone && coreStale() && c.kind === "live") {
+    out.push({ key: "core-stale", level: "warning", text: "Core is running old code", sub: "Restart to load the changes on disk.", actions: [{ label: "Restart", cmd: "app.restart_core" }], dismissible: false });
   }
   const others = (m(), otherWaits());
   if (others.length > 0) out.push({ key: "other-waits", level: "info", text: `${others.length} other session${others.length === 1 ? "" : "s"} waiting for input`, actions: [{ label: "go", cmd: "waiting.go_to" }], dismissible: false });

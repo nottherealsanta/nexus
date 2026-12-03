@@ -26,6 +26,8 @@ export interface SyncHost {
   model: Model;
   setConnection(c: ConnectionState): void;
   setInfo(i: Info, c: Compat): void;
+  /** Core's running code differs from the checkout (`/api/info` `stale`). */
+  setStale?(stale: boolean): void;
   addBanner(b: Banner): void;
   changed(): void;
   /** A text or reasoning delta: only the live timeline rows change. */
@@ -74,6 +76,7 @@ export class Sync {
   private everLive = false;
   private startedOnce = false;
   private incompatibleKey = "";
+  private staleTimer: ReturnType<typeof setInterval> | null = null;
   /** The stream id of the last `server.connected` (null from a Core that issues none). */
   private lastStreamId: string | null = null;
   /** The first stream has connected, so the next one can tell whether it is a new stream. */
@@ -85,8 +88,26 @@ export class Sync {
 
   constructor(private host: SyncHost, private pollMs = 2000) {}
 
-  start() { this.stopped = false; void this.loop(++this.epoch); }
-  stop() { this.stopped = true; this.epoch++; this.abort?.abort(); this.wake?.(); }
+  start() {
+    this.stopped = false;
+    void this.loop(++this.epoch);
+    // The handshake only reads `/api/info` on a connection; code can change while the stream stays up.
+    if (!this.staleTimer) this.staleTimer = setInterval(() => void this.pollStale(), 10_000);
+  }
+  stop() {
+    this.stopped = true;
+    this.epoch++;
+    this.abort?.abort();
+    this.wake?.();
+    if (this.staleTimer) { clearInterval(this.staleTimer); this.staleTimer = null; }
+  }
+  private async pollStale() {
+    if (!this.everLive) return;
+    try {
+      const info = await request<Info>("GET", "/api/info");
+      this.host.setStale?.(!!info.stale);
+    } catch { /* the connection banners already say Core is unreachable */ }
+  }
   /** Point at a different Core (or reconnect once it is configured): drop the old loop and start over. */
   restart() {
     this.stop();
@@ -160,6 +181,7 @@ export class Sync {
     const info = await request<Info>("GET", "/api/info");
     const compat = checkCompat(parseApiVersion(info.api_version));
     h.setInfo(info, compat);
+    h.setStale?.(!!info.stale);
     if (compat.kind === "incompatible") {
       const key = `${info.pid}:${compat.core.major}.${compat.core.minor}`;
       this.incompatibleKey = key;
