@@ -654,6 +654,37 @@ async def test_project_file_open_hands_a_confined_regular_file_to_the_system(set
     assert (await client.post(url, params={"path": "pic.png"}, headers={"x-forwarded-for": "1.2.3.4"})).status_code == 400
 
 
+async def test_project_file_open_reveal_shows_files_folders_and_the_root(setup, monkeypatch):
+    _, client, _, workspace = setup
+    (workspace / "a.txt").write_text("x", encoding="utf-8")
+    (workspace / "dir").mkdir()
+    launched = []
+    monkeypatch.setattr("nexus.files.subprocess.Popen", lambda args, **kw: launched.append(args))
+    monkeypatch.setattr("nexus.files.sys.platform", "darwin")
+    project = (await client.post("/api/project", json={"path": str(workspace)})).json()
+    url = f"/api/project/{project['id']}/file/open"
+    root = str(workspace.resolve())
+    done = await client.post(url, params={"path": "a.txt", "reveal": "1"})
+    assert done.status_code == 200 and done.json() == {"revealed": root + "/a.txt"}
+    assert launched.pop() == ["open", "-R", root + "/a.txt"]
+    assert (await client.post(url, params={"path": "dir", "reveal": "1"})).status_code == 200
+    assert launched.pop() == ["open", "-R", root + "/dir"]
+    assert (await client.post(url, params={"path": "", "reveal": "1"})).json() == {"revealed": root}
+    assert launched.pop() == ["open", root]
+    monkeypatch.setattr("nexus.files.sys.platform", "linux")
+    await client.post(url, params={"path": "a.txt", "reveal": "1"})
+    assert launched.pop() == ["xdg-open", root]
+    await client.post(url, params={"path": "dir", "reveal": "1"})
+    assert launched.pop() == ["xdg-open", root + "/dir"]
+    monkeypatch.setattr("nexus.files.sys.platform", "win32")
+    await client.post(url, params={"path": "a.txt", "reveal": "1"})
+    assert launched.pop() == ["explorer", f"/select,{root}/a.txt"]
+    for path in ("../x", "/etc/passwd", "missing"):
+        assert (await client.post(url, params={"path": path, "reveal": "1"})).status_code in (400, 404)
+    assert not launched
+    assert (await client.post(url, params={"reveal": "1"}, headers={"x-forwarded-for": "1.2.3.4"})).status_code == 400
+
+
 async def test_project_listing_git_names_and_special_files(setup):
     _, client, _, workspace = setup
     process = await asyncio.create_subprocess_exec("git", "init", "-q", str(workspace))

@@ -2,7 +2,8 @@
 // its spinner, background badge, model/time metadata, become clickable and settle to done (TUI parity).
 import { describe, expect, test } from "nsh/test";
 import { open } from "./open-bundle";
-import { spinner as spinnerFrames } from "./src/gen/theme";
+import { spinner } from "./src/gen/theme";
+const spinnerFrames: readonly string[] = spinner.subagent;
 
 const network = { "GET */api/*": { body: {} } };
 

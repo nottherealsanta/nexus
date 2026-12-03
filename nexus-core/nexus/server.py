@@ -1804,16 +1804,18 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise (_missing(exc) or exc) from exc
 
     async def project_file_open(request: Request) -> Response:
-        """Open a workspace file with the system's default application, on the machine Core runs on."""
+        """Open a workspace file with the system's default application, or with `reveal=1` show a file, folder or the root in the file manager, on the machine Core runs on."""
         from nexus import files
         peer = request.client
         if peer is None or not _loopback(peer.host) or _proxied(request.headers):
             raise ValueError("Open with system only works from the machine Core runs on")
+        reveal = request.query_params.get("reveal", "").lower() in ("1", "true")
+        action = files.reveal_in_file_manager if reveal else files.open_with_system
         try:
-            path = await asyncio.to_thread(files.open_with_system, file_root(request), request.query_params.get("path", ""))
+            path = await asyncio.to_thread(action, file_root(request), request.query_params.get("path", ""))
         except ValueError as exc:
             raise (_missing(exc) or exc) from exc
-        return JSONResponse({"opened": path})
+        return JSONResponse({"revealed" if reveal else "opened": path})
 
     async def project_file_write(request: Request) -> Response:
         """K10: the built-in editor's save. `expected_revision` is the `revision` a read returned, or "new"."""

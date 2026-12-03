@@ -357,7 +357,7 @@ export const usageGlyphs = {
     "ascii": "#"
   }
 } as const;
-export const spinner = ["\u28fe", "\u28fd", "\u28fb", "\u28bf", "\u287f", "\u28df", "\u28ef", "\u28f7"];
+export const spinner = {"unicode": ["\u280b", "\u2819", "\u2839", "\u2838", "\u283c", "\u2834", "\u2826", "\u2827", "\u2807", "\u280f"], "shell": ["\u2804", "\u2806", "\u2807", "\u280b", "\u2819", "\u2838", "\u2830", "\u2820", "\u2830", "\u2838", "\u2819", "\u280b", "\u2807", "\u2806"], "subagent": ["\u28fe", "\u28fd", "\u28fb", "\u28bf", "\u287f", "\u28df", "\u28ef", "\u28f7"], "ascii": ["|", "/", "-", "\\"]} as const;
 export const managerColors = {"light": {"listening": "#23687f", "thinking": "#6743ae", "speaking": "#a84e16", "idle": "#7f868d"}, "dark": {"listening": "#69b7d5", "thinking": "#a78bfa", "speaking": "#e8a46e", "idle": "#6f757c"}} as const;
 export const shimmerMotion = {"cycle_frames": 12, "frame_ms": 125, "reach": 3.0, "crest": 0.5} as const;
 export const motionDurations = {"flash_ms": 750, "scrollbar_visible_ms": 1000, "scrollbar_fade_ms": 400} as const;

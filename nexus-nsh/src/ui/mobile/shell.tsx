@@ -15,6 +15,7 @@ import { currentProject, m, model, phonePage, tick, viewed } from "../../store";
 import { fmtDuration } from "../timeline";
 import { PhoneSettings } from "./settings";
 import { PhoneSheets } from "./sheets";
+import { PhoneFiles, closeFiles, filesView, openFiles } from "./files";
 import { goBack, phoneParent, rowSheet, settingsDrill } from "./state";
 
 /** A large title for the Manager and Settings tabs, as an iOS navigation bar. */
@@ -79,6 +80,7 @@ function ConversationHeader() {
         </View>
       </View>
       <If when={keyboardFrame().height > 0}><IconButton icon="chevron-down" onPress={() => Keyboard.dismiss()} label="Dismiss keyboard" testID="phone-dismiss-keyboard" /></If>
+      <IconButton icon="files" label="Files" testID="phone-files-button" disabled={!s()} onPress={() => { Keyboard.dismiss(); openFiles(); }} />
       <IconButton icon="more" label="Session actions" testID="phone-session-menu" disabled={!s()} onPress={() => { const v = s(); if (v) rowSheet.set({ id: v.id, renaming: false }); }} />
     </View>
   );
@@ -107,12 +109,15 @@ export function PhoneShell() {
     if (onManager && !untracked(dropdownOpen)) showManagerPanel();
     if (!onManager && untracked(dropdownOpen)) closeManagerDropdown();
   });
+  // The Files surface belongs to one open conversation: leaving it, or opening another session, closes it.
+  let filesFor: string | undefined;
+  effect(() => { m(); const id = viewed()?.id; const page = phonePage(); if (page !== "conversation" || id !== filesFor) closeFiles(); filesFor = id; });
   const managerDot = () => phonePage() !== "manager" && (card() !== null || consent() !== null);
   const conversation = () => phonePage() === "conversation";
   // Sessions waiting on you, as the Sessions tab's badge.
   const needsYou = () => { m(); return [...model.sessions.values()].filter((x) => !x.parent_id && !x.archived && attention(x.id) === "waiting").length; };
   return <View class="flex-1 min-h-0" testID="phone-shell" style={{ paddingBottom: phoneShellBottomInset(phonePage(), keyboardFrame().height, safeArea().bottom), paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
-    <If when={conversation()}><ConversationHeader /></If>
+    <If when={conversation() && !filesView()}><ConversationHeader /></If>
     <If when={phonePage() === "manager"}><TabTitle title="Manager" /></If>
     <If when={phonePage() === "settings" && settingsDrill() === null}><TabTitle title="Settings" /></If>
     <View class="flex-1 min-h-0">
@@ -122,7 +127,8 @@ export function PhoneShell() {
       <If when={conversation()}>
         <View class="flex-1 min-h-0" testID="phone-conversation"><Centre /></View>
       </If>
-      <If when={conversation()}><EdgeSwipe /></If>
+      <If when={conversation() && !filesView()}><EdgeSwipe /></If>
+      <If when={conversation() && !!filesView()}><PhoneFiles /></If>
       <Drawers />
     </View>
     <If when={phoneTabBarVisible(phonePage())}>

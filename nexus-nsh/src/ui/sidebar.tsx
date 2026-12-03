@@ -10,7 +10,7 @@ import { reserveTone, usagePreview } from "../usage-format";
 import { usageSnapshot, railDrag, archivedFilter, automationRunListed, centre, connection, currentProject, drawer, leftOpen, railShown, focusedSidebarRow, flowProject, flowSession, flowStage, info, isNarrow, leftTab, m, model, scopeAll, selectProject, selectSession, sidebarRowMenu, sidebarRowMenuAt, tick, live, touch, viewed, savePrefs, SidebarRowTarget, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, worktreeForDirectory, currentWorktree, phone, phonePage, width } from "../store";
 import { Project, Session } from "../core/api";
 import { request } from "../core/transport";
-import { fileTree, filesExpanded, loadFiles, openFile, toggleFileDir, selectedFileEntry, gitPage, loadGitPage, selectedGitFile, gitOpen, toggleGitFolder, gitSummary, gitFolders, gitGroups, inGitGroup } from "../store";
+import { revealFileLocation, fileTree, filesExpanded, loadFiles, openFile, toggleFileDir, selectedFileEntry, gitPage, loadGitPage, selectedGitFile, gitOpen, toggleGitFolder, gitSummary, gitFolders, gitGroups, inGitGroup } from "../store";
 import { fileRows } from "../file-tree";
 import { openDiffTab, openFileTab, openSessionTab, sideClick, trackMods } from "../layout-state";
 import { icons, IconName } from "../icons";
@@ -612,8 +612,12 @@ function FilesTab() {
           </ContextMenu>
           </View>
         }</Each>
+        <ContextMenu popupClass="min-w-[188px] rounded-(--radius-card) bg-popover p-1 shadow-lg" trigger={<View testID="files-blank" class="min-h-[70vh] flex-1" />}>
+          <Each of={FILES_BLANK_MENU.map((id) => commands.find((c) => c.id === id)!)} key={(c) => c.id}>{(cmd) => <MenuItem testID={`files-blank-${cmd().id}`} onSelect={() => { selectedFileEntry.set(null); if (cmd().id === "files.open_location") void revealFileLocation(""); else void run(cmd().id); }} disabled={!availability(cmd()).ok} class="rounded-(--radius) px-2 py-1.5 hover:bg-accent"><Text class={TS.base}>{cmd().title}</Text></MenuItem>}</Each>
+        </ContextMenu>
       </View>}
     </If>
   </Scroll>;
 }
+const FILES_BLANK_MENU = ["files.open_location", "files.new_file", "files.new_folder"];
 void Input; void Scroll; void abbrev; void icons; void fold; void newSession; void toggleLeft; void connection; void live; void viewed;

@@ -13,6 +13,7 @@
     },
     "clipboard": true,
     "openUrl": { "schemes": ["https", "http"] },
+    "share": true,
     "notifications": true,
     "network": {
       "hosts": [
@@ -22,7 +23,11 @@
     "fs": {
       "read": [
         "${homeDir}/.nexus",
-        "${homeDir}/.nexus10"
+        "${homeDir}/.nexus10",
+        "${dataDir}/share"
+      ],
+      "write": [
+        "${dataDir}/share"
       ]
     }
   }

@@ -82,6 +82,9 @@ connection state. The connection card opens manual setup, which includes LAN/Tai
 QR pairing and latency monitoring are not yet available.
 On phones the shell reserves space for the software keyboard, and the conversation header offers Back to
 Sessions and, while the keyboard is visible, Dismiss keyboard. Returning to a conversation keeps its draft.
+The phone composer inserts a newline on Return; Send submits, and long-pressing Send while busy offers queue or
+interrupt and send. The selector row is three quiet pills, no chevrons: the agent's first three letters, the model (all the remaining
+width, truncating in the middle) and a short effort (min, low, med, hi, xhi, max, off, def).
 Narrow desktop/web headers show one flexible title instead of a fixed-width tab
 strip and add button, matching the Rust TUI's narrow header. Session switching and
 creation remain available through the sidebar and shortcuts.
@@ -165,6 +168,17 @@ See [Voice](../docs/voice.md#transcript-provenance).
 On iOS and native phones, Sessions, Manager and Settings are the three root tabs, in that order (`src/ui/mobile/`,
 phone only; desktop and web are unchanged). A conversation is one page: it hides the tab bar and leads with an
 icon-only back chevron whose accessible name is "Back to Sessions", as a messaging app does.
+
+The conversation header has a **Files** button (user, 2026-12-03; `src/ui/mobile/files.tsx`, `files-logic.ts`): a read-only
+browser of the session's own directory (`GET /api/project/{id}/files?path=&session=`, one level at a time, folders first),
+with the current path as the title; a folder drills in, Back goes up a level and from the root to the session. A search field
+uses `GET /api/project/{id}/files/search?q=&limit=&session=` and lists matching paths. Files the session changed (successful
+`edit`, `write` and `patch` calls, from `files-logic.ts`) carry a small dot, as do the folders holding them. A tap opens the
+read-only monospace viewer (`GET /api/project/{id}/file?path=&session=`, so a worktree session reads its own workspace);
+binary, over-1 MiB, deleted or out-of-workspace files show a message. Large files draw 400 lines at a time (Show more).
+**Share** writes the content to `${dataDir}/share/<name>` (`fs/promises`) and calls `Share.show({ files: [path] })`: the share
+sheet gets the file itself, not text. nsh.json grants `share` and `fs` read/write on `${dataDir}/share`. No create, rename,
+delete or edit; tool group rows stay non-expandable.
 
 - **Sessions** is the project switcher as the title (name and a chevron: a sheet of projects and "All projects"; the choice
   both filters the list and is the project new sessions go to), a search field and sections *Needs you* (with a count),
@@ -397,6 +411,8 @@ the current-project selection, session rows, search fields, prose tables and mod
 square, like the TUI's cell grid; only circular status dots, spinners, image remove controls
 and meters keep their shape. A box rule runs a hairline along a box's straight
 sides; a filled box needs no border. Drag the right edge of the docked left sidebar to resize it between 180 and 480 px (initially 264 px). Drag a divider between groups to resize them (each pane keeps at least 200 × 120 px). The reading column fills the available centre width up to 946 px and is centred beyond that. The new-session starting-context card uses the same reading column, insets and card as the timeline's starting context, so the layout does not move when the session starts; the timeline shows its starting-context sections directly without a summary header.
+
+Running marks use a small ring on desktop, web and phone; subagents retain the TUI's four-row braille spinner. Reduced motion holds the running mark still.
 In a Git checkout, the draft's medium-weight **Worktree** label aligns with the other context headings above **total**. Its graphical track-and-thumb switch replaces the Unicode circle; the details button still opens the worktree notice. Totals read `total ~13,425 · 1.3%`, without `tok` or `of the window`, in both draft and fixed headers.
 Over the docked left sidebar its left slot holds the 32 px toggle and
 the Sessions and Files icons (they follow the sidebar's open state; narrow, they
@@ -609,7 +625,7 @@ opens a find bar (plain text, a case toggle, previous/next and the match count) 
 Esc closes the bar; it never closes the file tab. Assistant prose links open HTTP(S) targets in
 the browser and workspace file targets in a file tab. Line fragments and `:line` suffixes do
 not navigate to that line. On phones, file tabs remain unavailable. Links in Markdown previews,
-new-session prose and context details open in the browser. A file row's context menu and the palette offer Open with system app (the OS default application on Core's machine); opening a file Core refuses as non-text (415 `not_text`) closes its tab and does the same.
+new-session prose and context details open in the browser. A file row's context menu and the palette offer Open with system app (the OS default application on Core's machine); opening a file Core refuses as non-text (415 `not_text`) closes its tab and does the same. Every Files row menu also has Open location (shows the file or folder in the system file manager on Core's machine, loopback only), and right-clicking the empty area under the rows opens a menu with Open location (the workspace root), New file and New folder (created at the root).
 
 The left Git tab (plan 40) shows the active worktree only (the open session's, else the main checkout): a
 `folder · branch` line, then `N files changed · +A −D` and `S staged · U unstaged · T untracked`, then the changes

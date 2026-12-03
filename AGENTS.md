@@ -39,7 +39,14 @@ for deliberate changes from old Nexus.
   "what to do instead" is the composer; a left-edge swipe in a conversation goes back to Sessions (no drawer); opening
   the Manager tab does not start the Manager or its voice. Approved (2026-11-24): subagents are visible on the phone: a
   subagent is a card in the parent's timeline (agent, task, status, model and time) that opens the child session,
-  whose header names its parent and whose Back returns there; a root's Sessions row counts its subagents.
+  whose header names its parent and whose Back returns there; a root's Sessions row counts its subagents. Approved
+  (2026-12-03): on the phone, Return in the composer inserts a newline (only Send sends); the composer shows the
+  reasoning effort, and the model name truncates in the middle; a session's header has a Files button listing the
+  files that session touched, which open in a read-only viewer with a Share action (iOS share sheet with the file
+  itself). Approved (2026-12-03, later): the Files button browses all of the session's workspace files read-only
+  (folders, search, the session's changed files marked), with the same viewer and Share; still no editor or file
+  operations. On the phone the composer shows the agent as its first 3 letters, no chevrons, the model name, and the
+  effort abbreviated.
 - One timeline: the "timeline" (or "context line"), which is what the user sees
   as a session in the UIs, reflects the agent's context. Everything the model
   receives is shown in order, and the UI shows nothing the model does not have.
