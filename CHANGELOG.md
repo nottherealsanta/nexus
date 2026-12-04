@@ -15,6 +15,29 @@
 - Let users provide custom free-text answers to every `ask` question in the Core API, TUI, and NSH.
 - Running `nexus` or `nexus tui` opens the terminal client directly, passing through command-line flags.
 
+## [0.22.0](https://github.com/nottherealsanta/nexus/compare/v0.21.0...v0.22.0) (2026-12-04)
+
+
+### Features
+
+* **core:** automations — scheduled, condition-gated agent runs (plan 56) ([3687d51](https://github.com/nottherealsanta/nexus/commit/3687d51c5c87416b025166f2e198b1585edeb943))
+* **nsh:** theme, type scale and composer polish ([7e41eae](https://github.com/nottherealsanta/nexus/commit/7e41eaefff749bff744822f05d750a9c3fb47028))
+* **prompts:** file edits must use the editing tools, not the shell (plan 60.1); plan 60 line-range edits ([cf308ff](https://github.com/nottherealsanta/nexus/commit/cf308fff141fad860195b28c1de453a7493c244d))
+* **ui:** one list modal for Tools, Skills, MCP and Kernels and shells ([6c088dd](https://github.com/nottherealsanta/nexus/commit/6c088dd5c22f7151cdaa9a7c6ce0fc925996d101))
+
+
+### Bug fixes
+
+* **nsh:** capitalize unmapped tool names in activity rows (Skill) ([e1a5ecd](https://github.com/nottherealsanta/nexus/commit/e1a5ecdff22012ca46f04bab5819a5926666e816))
+
+
+### Performance
+
+* **core:** keep turn bookkeeping, context bodies and wire compression off the loop; fit Claude Direct images ([5023a6c](https://github.com/nottherealsanta/nexus/commit/5023a6cc1626eee040737423c3c067d86416ec3d))
+* **core:** loop-side reads no longer wait for the store's write lock ([6d9b216](https://github.com/nottherealsanta/nexus/commit/6d9b2160fa3b85f7fa9fec3ed60f1c379dedf4a7))
+* **core:** store tool output once; cache search-service status probes ([d01fde6](https://github.com/nottherealsanta/nexus/commit/d01fde6d86404059b0b6a6b5b922c0f43c63ea71))
+* store user images once, by reference (API 1.7) ([69f907e](https://github.com/nottherealsanta/nexus/commit/69f907e216fcfafeb9ebf18dd6452ca6ad27436b))
+
 ## [0.21.0](https://github.com/nottherealsanta/nexus/compare/v0.20.0...v0.21.0) (2026-11-28)
 
 
