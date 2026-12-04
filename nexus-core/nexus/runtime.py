@@ -4205,6 +4205,7 @@ class Runtime:
             self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None)
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
+            await self.browser.turn_ended(session_id)
             self.turns.pop(session_id, None)
             # A reserved input whose first message did not commit remains pending.
             if input_id:
@@ -4234,7 +4235,6 @@ class Runtime:
             self.close_questions({session_id}, "the turn ended without an answer")
             leftover = self.inboxes.pop(session_id, [])
             watcher = self.notify.get(session_id)  # a message sent as the turn ended starts another turn
-            await self.browser.turn_ended(session_id)
             self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
             queued = self.inputs.list(session_id, "queue") if not self.inputs.held(session_id) else []
             if queued and self.store.session(session_id) is not None:

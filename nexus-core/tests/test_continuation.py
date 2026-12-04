@@ -89,6 +89,26 @@ async def _idle(rt, session_id):
     raise AssertionError(f"still running: {list(rt.turns)}")
 
 
+async def test_turn_remains_active_until_browser_cleanup_finishes(env, monkeypatch):
+    rt, client, provider, workspace = env
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def cleanup(session_id):
+        started.set()
+        await release.wait()
+
+    monkeypatch.setattr(rt.browser, "turn_ended", cleanup)
+    provider.script = [[Text("done")]]
+    session = await _create(client, workspace)
+    sid = session["id"]
+    assert (await client.post(f"/api/session/{sid}/prompt", json={"text": "go"})).status_code == 202
+    await asyncio.wait_for(started.wait(), 5)
+    assert sid in rt.turns
+    release.set()
+    await _idle(rt, sid)
+    assert (await client.get(f"/api/session/{sid}")).json()["status"] == "idle"
+
+
 async def _create(client, workspace, **fields):
     response = await client.post("/api/session", json={"directory": str(workspace), **fields})
     assert response.status_code == 200, response.text
