@@ -2181,7 +2181,7 @@ export function Timeline() {
               <Button onPress={() => run("session.jump_latest")} accessibilityLabel={`Jump to latest, ${below()} new`} testID="jump-latest" class={`flex-row items-center gap-2 rounded-(--radius) bg-popover px-3 ${isNarrow() ? "min-h-11" : "min-h-8"} shadow-md hover:bg-accent ${FOCUS}`}>
                 <Text class={`${TS.base} text-foreground-secondary`}>↓</Text>
                 <Text class={`${TS.base} text-popover-foreground`}>{below() > 0 ? `${below()} new` : "latest"}</Text>
-                <Text class={META}>{`· ${keyLabel(byId.get("session.jump_latest")!) ?? "end"}`}</Text>
+                <If when={!phone}><Text class={META}>{`· ${keyLabel(byId.get("session.jump_latest")!) ?? "end"}`}</Text></If>
               </Button>
             </View>
           </TimelineColumn>
