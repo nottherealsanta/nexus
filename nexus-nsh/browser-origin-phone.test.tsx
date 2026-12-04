@@ -43,6 +43,20 @@ function network(extra: Record<string, unknown> = {}) {
 }
 
 describe("plan 62.5 via Browser on the phone", () => {
+  test("labelled parts are inline and not expandable", async () => {
+    const labelled = { ...comment, parts: [
+      { type: "text", text: "what is this? " },
+      { type: "text", text: "hidden selector details", collapsed: true, label: "element: p#mwWg" },
+      { type: "text", text: " next" },
+    ] };
+    const app = await open("./App.tsx", { network: network({ "GET */api/session/ses_1/message*": { body: [labelled] } }), width: 390, height: 844, platform: "ios", storage: { "nexus.core": "http://nexus.invalid:4747" } });
+    await app.waitFor("id:splash", { state: "gone" });
+    await app.press("id:session-ses_1");
+    await app.waitFor("id:msg-user");
+    expect(app.texts().join("\n")).toContain("what is this? [element: p#mwWg] next");
+    expect(app.texts().join("\n")).not.toContain("hidden selector details");
+    expect(app.shows("id:user-chip-1-1")).toBe(false);
+  });
   test("a browser comment says via Browser after a long press", async () => {
     const app = await open("./App.tsx", {
       network: network(),

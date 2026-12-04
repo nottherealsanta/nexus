@@ -160,7 +160,7 @@ inserts its words as plain text with no note; a later recording of 10 seconds or
 more adds it then. The same note stays in the sent context and model input. Empty
 or cancelled dictation does not mark a draft. A keypress in the composer stops
 recording and keeps the transcript in the editable draft. Typed text still applies;
-Enter and Esc stop without sending. The **Send** button finishes transcription and
+Esc stops without sending. Enter and the **Send** button finish transcription and
 submits it; **Stop** finishes it without sending. Live previews wrap and preserve line breaks without
 dropping the beginning of the recording. OS keyboard dictation cannot be identified automatically.
 See [Voice](../docs/voice.md#transcript-provenance).
@@ -562,7 +562,7 @@ nine shown as `*`. A project with
 no counts shows a muted rule below its initials instead. Hover or
 focus spells out all four counts with the project name;
 clicking restores the project's last selected session in this client, or its newest
-unarchived root session, or the new-session view when empty; pressing the project already open toggles its Sessions sidebar. The switcher (`⌘K`) leads each session row with its state glyph (running spinner, attention/error/unread dot or idle dot), then the title, with the age or message match at the right. A `+` under the projects adds one, and `+` and Settings are pinned together at the rail's foot below the projects, each 39 px square inside the rail's 1 px border, with no gap between them or below Settings. The sidebar lists the current project's sessions only, with three actions (`New session`, `Search sessions`, `Show archived`) pinned above the list under a rule, even when the list is empty. On phone, New session remains available from the phone session controls and the archive filter stays with the scope chips. Show archived lists archived sessions after the active ones, with a rule between the two.
+unarchived root session, or the new-session view when empty; pressing the project already open toggles its Sessions sidebar. The switcher (`⌘K`) leads each session row with its state glyph (running spinner, attention/error/unread dot or idle dot), then the title, with the age or message match at the right. A `+` under the projects adds one, and `+` and Settings are pinned together at the rail's foot below the projects, each 39 px square inside the rail's 1 px border, with no gap between them or below Settings. The sidebar lists the current project's sessions only, with `New session` and `Search sessions` pinned above the list and `Show archived` pinned at the bottom, even when the list is empty. On phone, New session remains available from the phone session controls and the archive filter stays with the scope chips. Show archived lists archived sessions after the active ones, with a rule between the two.
 You can type and send in an archived session: **Resume archived session** warns
 that a large uncached context may be slower and cost more, and that code kernels
 restart fresh. Cancel keeps the draft; Resume unarchives the whole tree before

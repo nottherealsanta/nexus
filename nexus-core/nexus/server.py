@@ -38,10 +38,10 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/extension | user tools for `?project=` or `?directory=` (global and project) and file problems |
 | GET | /api/voice | offline voice model status |
 | GET | /api/search/service | state of the local SearXNG behind `web_search` |
-| GET | /api/browser | what the browser tools need here: `uvx`, a browser, `chrome` (Google Chrome if installed), `always_allow_chrome`, the Nexus Chromium install, window and profile (`mode` is deprecated) |
+| GET | /api/browser | what the browser tools need here: `uvx`, a browser, `chrome` (Google Chrome if installed), `always_allow_chrome`, the Nexus Browser install, window and profile (`mode` is deprecated) |
 | GET | /api/session/{id}/browser | `{browsers: ["nexus"\|"chrome", …], chrome_granted}`: the browsers this session used, and whether it holds a Chrome grant |
 | DELETE | /api/session/{id}/browser/chrome | revoke the session's Chrome grant → 204 (closes nothing; the next `chrome` call asks again) |
-| POST | /api/browser/install | consented Nexus Chromium download → 202; progress is `browser.install`; 409 while installing |
+| POST | /api/browser/install | consented Nexus Browser download → 202; progress is `browser.install`; 409 while installing |
 | POST | /api/browser/clear | stop the Nexus browser and delete its persistent profile → 204; 409 while a browser call runs |
 | POST | /api/browser/show | `{tab?}`: restore and focus the Nexus window and bring that owned tab forward → 204; 409 when headless, 404 unowned tab, 503 when the browser is not running (never starts it); publishes `browser.window` |
 | POST | /api/browser/hide | minimise the Nexus window → 204 (409 headless, 503 not running); publishes `browser.window` |
@@ -220,7 +220,7 @@ def _version(name: str) -> tuple[int, ...]:
 
 
 def _body_limit(request: Request) -> int:
-    if request.url.path == "/api/voice/transcribe":
+    if request.url.path in ("/api/voice/transcribe", "/api/browser/ext/transcribe"):
         return MAX_WAV_BYTES
     if _is_recorder_path(request.url.path):
         return MAX_RECORDER_JSON
@@ -1220,6 +1220,41 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def browser_ext_comment(request: Request) -> Response:
         return JSONResponse(runtime.browser_comment(await _body(request)), status_code=202)
+
+    async def browser_ext_transcribe(request: Request) -> Response:
+        raw = await request.body()
+        if len(raw) > MAX_WAV_BYTES:
+            return _error(400, "audio exceeds the 120 second limit")
+        partial = request.query_params.get("partial")
+        if partial not in (None, "0", "1"):
+            return _error(400, "partial must be 0 or 1")
+        try:
+            parse_wav(raw)
+        except VoiceAudioError as exc:
+            return _error(400, str(exc))
+        try:
+            ready = await voice.readiness()
+            if ready == "voice_dependency_missing":
+                try:
+                    await asyncio.to_thread(voice.store.verified_paths)
+                except FileNotFoundError:
+                    ready = "voice_model_not_cached"
+            if ready == "voice_model_not_cached":
+                return JSONResponse({"code": "no_model", "error": "Voice needs the speech model: Settings > Voice"},
+                                    status_code=503)
+            if ready is not None:
+                return JSONResponse({"code": "failed"}, status_code=500)
+            result = await voice.transcribe(raw, partial=partial == "1")
+        except VoiceError as exc:
+            if exc.code == "voice_busy":
+                return JSONResponse({"code": "busy"}, status_code=409)
+            if exc.code == "voice_model_not_cached":
+                return JSONResponse({"code": "no_model", "error": "Voice needs the speech model: Settings > Voice"},
+                                    status_code=503)
+            return JSONResponse({"code": "failed"}, status_code=500)
+        except Exception:  # noqa: BLE001 - no internal errors or audio in the extension response
+            return JSONResponse({"code": "failed"}, status_code=500)
+        return JSONResponse({"text": result.text})
 
     async def browser_ext_state(request: Request) -> Response:
         return JSONResponse(runtime.browser.ext.snapshot())
@@ -2612,6 +2647,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/show", route(browser_show), methods=["POST"]),
         Route("/api/browser/hide", route(browser_hide), methods=["POST"]),
         Route("/api/browser/ext/comment", ext_route(browser_ext_comment), methods=["POST"]),
+        Route("/api/browser/ext/transcribe", ext_route(browser_ext_transcribe), methods=["POST"]),
         Route("/api/browser/ext/state", ext_route(browser_ext_state)),
         Route("/api/browser/ext/control", ext_route(browser_ext_control), methods=["POST"]),
         WebSocketRoute("/api/browser/ext/connect", browser_ext_connect),

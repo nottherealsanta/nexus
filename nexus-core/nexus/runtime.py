@@ -3698,10 +3698,11 @@ class Runtime:
             self.bus.publish("session.status", {"status": "busy"}, session_id=session.parent_id)
         return turn
 
-    def prompt(self, session_id: str, text: str, *, images: list[dict[str, Any]] | None = None, pastes: list[dict[str, Any]] | None = None, mutation: dict[str, Any] | None = None, mode: str = "send", typed: bool = False,
+    def prompt(self, session_id: str, text: str, *, images: list[dict[str, Any]] | None = None, pastes: list[dict[str, Any]] | None = None, parts: list[Text] | None = None, mutation: dict[str, Any] | None = None, mode: str = "send", typed: bool = False,
                via: str | None = None, notices: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
         """Start a turn with `text`, or queue/steer it. `via` is who typed it when that was not the user at a client
-        (`"manager"`); it is stored on the message so clients can label it."""
+        (`"manager"`); it is stored on the message so clients can label it. `parts` supplies ready-made text parts
+        (an internal caller such as the browser comment path); it replaces `text`/`pastes` and keeps its labels."""
         session = self.session(session_id)
         if mode not in ("send", "steer", "queue"):
             raise ValueError("mode must be send, steer or queue")
@@ -3721,13 +3722,19 @@ class Runtime:
         from .images import image_parts
         from .pastes import paste_parts
 
-        parts = image_parts(images)
-        text_parts = paste_parts(text, pastes)
-        if not text.strip() and not parts:
+        image_part_list = image_parts(images)
+        if parts is not None:
+            if not isinstance(parts, (list, tuple)) or not all(isinstance(part, Text) for part in parts):
+                raise ValueError("parts must be text parts")
+            text_parts = tuple(parts)
+        else:
+            text_parts = paste_parts(text, pastes)
+        has_text = parts is not None or bool(text)
+        if not (has_text and any(part.text.strip() for part in text_parts)) and not image_part_list:
             raise ValueError("text or images must not be empty")
         if busy or mode != "send":
-            labelled = tuple(part for index, image in enumerate(parts) for part in (Text(f"[Image {chr(ord('A') + index)}]"), image))
-            message = Message("user", ((text_parts if text else ()) + labelled))
+            labelled = tuple(part for index, image in enumerate(image_part_list) for part in (Text(f"[Image {chr(ord('A') + index)}]"), image))
+            message = Message("user", ((text_parts if has_text else ()) + labelled))
             item = self.inputs.add(session_id, mode, message_to_json(message)["parts"], mutation, origin=via)
             self.bus.publish("input.added", item, session_id=session_id)
             if not busy:
@@ -3735,16 +3742,17 @@ class Runtime:
                 self._start_input(session_id, item)
             return {"input_id": item["id"], "mode": mode, "state": "pending"}
         if session.title == "New session":
-            full = "".join(part.text for part in text_parts) if text else ""
+            title_parts = [part for part in text_parts if not part.collapsed] if parts is not None else text_parts
+            full = "".join(part.text for part in title_parts) if has_text else ""
             quick = " ".join(full.split())[:TITLE_CHARS] or "Image"
             self.update_session(session_id, title=quick)
             if full.strip() and self.background_requests:
                 self.background.add(task := asyncio.ensure_future(self._retitle(session_id, full, quick)))
                 task.add_done_callback(self.background.discard)
-        labelled_parts = tuple(part for index, image in enumerate(parts) for part in (
+        labelled_parts = tuple(part for index, image in enumerate(image_part_list) for part in (
             Text(f"[Image {chr(ord('A') + index)}]"), image,
         ))
-        structured = bool(parts) or any(part.collapsed for part in text_parts)
+        structured = parts is not None or bool(image_part_list) or any(part.collapsed for part in text_parts)
         turn = self._begin_turn(session, user_text=Message("user", (*text_parts, *labelled_parts)) if structured else text,
                                 origin="prompt", mutation=mutation, via=via, notices=notices)
         if typed:
@@ -4439,15 +4447,38 @@ class Runtime:
 
     def browser_comment(self, body: Any) -> dict[str, Any]:
         """A point-and-comment post from the Nexus extension (plan 62.5): one user message, origin `browser`, to the
-        session that owns the page, queued like any input while its turn runs."""
+        root of the tree that owns the page, queued like any input while its turn runs."""
         from . import browser_ext
-        target, text, images = browser_ext.comment_message(body)
-        sid = self.browser.owner_of_target(target)
-        if sid is None:
+        target, parts, images = browser_ext.comment_message(body)
+        owner = self.browser.owner_of_target(target)
+        if owner is None:
             raise NotFound("no session owns that tab")
+        sid = self._comment_receiver(owner)
+        if sid != owner:
+            _, parts, images = browser_ext.comment_message(body, owner_title=self._session_title(owner))
         busy = sid in self.turns
-        result = self.prompt(sid, text, images=images or None, mode="queue" if busy else "send", via=browser_ext.ORIGIN)
+        result = self.prompt(sid, "", parts=parts, images=images or None, mode="queue" if busy else "send",
+                             via=browser_ext.ORIGIN)
         return {"session_id": sid, **result}
+
+    def _comment_receiver(self, owner: str) -> str:
+        """The topmost existing ancestor of a tab's owner, so a sub agent's page comment reaches the session the user
+        talks to. An archived ancestor is skipped in favour of the next live one (the owner if none is live); a missing
+        parent or a cycle stops the walk at the last session that exists."""
+        chain: list[Session] = []
+        seen: set[str] = set()
+        current: str | None = owner
+        while current is not None and current not in seen:
+            session = self.store.session(current)
+            if session is None:
+                break
+            seen.add(current)
+            chain.append(session)
+            current = session.parent_id
+        for session in reversed(chain):
+            if not session.archived:
+                return session.id
+        return owner
 
     def _publish_browser(self, session_id: str) -> None:
         self.bus.publish("browser.session", {"session_id": session_id, **self.browser_state(session_id)}, session_id=session_id)

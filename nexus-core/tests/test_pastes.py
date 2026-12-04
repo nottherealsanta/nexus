@@ -54,6 +54,23 @@ def test_collapsed_text_round_trips_and_keeps_the_full_text_for_providers():
     ]
 
 
+def test_label_is_emitted_only_when_set_and_round_trips():
+    message = Message("user", (
+        Text("plain"),
+        Text("full element info", collapsed=True, label="element: p#a"),
+    ))
+    encoded = message_to_json(message)
+    assert encoded["parts"][0] == {"type": "text", "text": "plain", "origin": None, "raw": None}
+    assert encoded["parts"][1] == {
+        "type": "text", "text": "full element info", "origin": None, "raw": None,
+        "collapsed": True, "label": "element: p#a",
+    }
+    assert message_from_json(encoded) == message
+    assert chat_messages(Request("m", "", (message,)), origin="copilot") == [{
+        "role": "user", "content": "plainfull element info",
+    }]
+
+
 @pytest.mark.parametrize("pastes", [
     {},
     [None],

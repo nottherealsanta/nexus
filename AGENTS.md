@@ -4,6 +4,9 @@ This repository (`main`, Nexus 0.10) rebuilds Nexus from the provider wire up. *
 first** for outstanding work (one file per item); see [docs/porting-ledger.md](docs/porting-ledger.md)
 for deliberate changes from old Nexus.
 
+- After every substantial change, automatically commit and push the change to the current branch: `main` when
+  working on `main`, or the active branch when working on another branch or in a worktree. Do not include unrelated
+  changes in the commit; report any commit or push failure.
 - Old Nexus is reference only: branch `nexus01` (also tag `v0.7.2`), checked out at `~/repos/nexus-old`
   (`git worktree add ~/repos/nexus-old nexus01`). Copy
   code from it deliberately, and add a row in docs/porting-ledger.md when you change a

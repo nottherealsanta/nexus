@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Nexus Browser theme",
+  "version": "1.0",
+  "description": "Deep indigo frame with a light toolbar, so the agent's browser is not mistaken for yours.",
+  "theme": {
+    "colors": {
+      "frame": [49, 27, 110],
+      "frame_inactive": [74, 58, 128],
+      "frame_incognito": [49, 27, 110],
+      "frame_incognito_inactive": [74, 58, 128],
+      "toolbar": [245, 243, 255],
+      "tab_text": [49, 27, 110],
+      "tab_background_text": [226, 220, 248],
+      "bookmark_text": [49, 27, 110],
+      "ntp_background": [245, 243, 255],
+      "ntp_text": [49, 27, 110],
+      "button_background": [245, 243, 255],
+      "omnibox_background": [255, 255, 255],
+      "omnibox_text": [30, 20, 70]
+    },
+    "tints": {
+      "buttons": [0.69, 0.4, 0.45]
+    }
+  }
+}

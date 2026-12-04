@@ -41,10 +41,14 @@ const FONT_EMOJI: &[u8] = include_bytes!("../fonts/NotoEmoji-Variable.ttf");
 /// The space a client has for a diagram, in CSS pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RasterOptions {
-    /// The available width.
+    /// The available width in CSS pixels.
     pub width: u32,
-    /// The available height. A tall diagram is scaled down to fit both.
+    /// The available height in CSS pixels. A tall diagram is scaled down to
+    /// fit both.
     pub max_height: u32,
+    /// Device pixels per CSS pixel. A retina client sets 2 so the image is
+    /// rasterized at the resolution it is displayed at, not upscaled.
+    pub pixel_ratio: f32,
     /// The smallest scale at which labels are still legible. Below it the
     /// caller shows the source.
     pub min_scale: f32,
@@ -55,6 +59,7 @@ impl Default for RasterOptions {
         Self {
             width: 640,
             max_height: 4096,
+            pixel_ratio: 1.0,
             min_scale: 0.5,
         }
     }
@@ -281,6 +286,11 @@ pub fn render_png(
 ) -> Result<Raster, RasterError> {
     let width = options.width.clamp(16, MAX_SIDE);
     let max_height = options.max_height.clamp(16, MAX_SIDE);
+    let ratio = if options.pixel_ratio.is_finite() {
+        options.pixel_ratio.clamp(1.0, 4.0)
+    } else {
+        1.0
+    };
     let floor = options.min_scale.clamp(0.05, 1.0);
 
     let diagram = svg::render(
@@ -296,11 +306,19 @@ pub fn render_png(
     raster_theme.font = "Monaspace Argon".into();
     let themed = svg::resolve_theme(&diagram.svg, &raster_theme)?;
 
-    catch_unwind(AssertUnwindSafe(|| draw(&themed, width, max_height, floor)))
-        .map_err(|_| RasterError::Panicked)?
+    catch_unwind(AssertUnwindSafe(|| {
+        draw(&themed, width, max_height, ratio, floor)
+    }))
+    .map_err(|_| RasterError::Panicked)?
 }
 
-fn draw(themed: &str, width: u32, max_height: u32, floor: f32) -> Result<Raster, RasterError> {
+fn draw(
+    themed: &str,
+    width: u32,
+    max_height: u32,
+    ratio: f32,
+    floor: f32,
+) -> Result<Raster, RasterError> {
     let database = fonts();
     if database.faces().next().is_none() {
         return Err(RasterError::Font);
@@ -321,26 +339,33 @@ fn draw(themed: &str, width: u32, max_height: u32, floor: f32) -> Result<Raster,
         return Err(RasterError::Draw("the SVG has no area".into()));
     }
 
-    let mut scale = (f64::from(width) / source_width)
-        .min(f64::from(max_height) / source_height)
-        .min(f64::from(MAX_SCALE)) as f32;
-    if scale < floor {
+    // The layout box and the legibility floor are in CSS pixels; `scale` is
+    // device pixels per source pixel, so the ratio multiplies both.
+    let ratio = f64::from(ratio);
+    let mut scale = (f64::from(width) * ratio / source_width)
+        .min(f64::from(max_height) * ratio / source_height)
+        .min(f64::from(MAX_SCALE) * ratio) as f32;
+    if f64::from(scale) / ratio < f64::from(floor) {
         return Err(RasterError::TooSmall { scale, floor });
     }
 
-    let mut pixel_width = (source_width * f64::from(scale)).ceil().max(1.0) as u32;
-    let mut pixel_height = (source_height * f64::from(scale)).ceil().max(1.0) as u32;
-    if pixel_width > MAX_SIDE || pixel_height > MAX_SIDE {
-        return Err(RasterError::TooLarge("side"));
-    }
-    // Shrink until the pixel budget holds, keeping the aspect.
-    while u64::from(pixel_width) * u64::from(pixel_height) > u64::from(MAX_PIXELS) {
+    let sizes = |scale: f32| {
+        (
+            (source_width * f64::from(scale)).ceil().max(1.0) as u32,
+            (source_height * f64::from(scale)).ceil().max(1.0) as u32,
+        )
+    };
+    let (mut pixel_width, mut pixel_height) = sizes(scale);
+    // Shrink until the side and pixel budgets hold, keeping the aspect.
+    while pixel_width > MAX_SIDE
+        || pixel_height > MAX_SIDE
+        || u64::from(pixel_width) * u64::from(pixel_height) > u64::from(MAX_PIXELS)
+    {
         scale *= 0.9;
-        pixel_width = (source_width * f64::from(scale)).ceil().max(1.0) as u32;
-        pixel_height = (source_height * f64::from(scale)).ceil().max(1.0) as u32;
-    }
-    if scale < floor {
-        return Err(RasterError::TooSmall { scale, floor });
+        if f64::from(scale) / ratio < f64::from(floor) {
+            return Err(RasterError::TooSmall { scale, floor });
+        }
+        (pixel_width, pixel_height) = sizes(scale);
     }
 
     let Some(mut pixmap) = resvg::tiny_skia::Pixmap::new(pixel_width, pixel_height) else {
@@ -372,8 +397,8 @@ fn draw(themed: &str, width: u32, max_height: u32, floor: f32) -> Result<Raster,
         png,
         width: pixel_width,
         height: pixel_height,
-        css_width: source_width * f64::from(scale),
-        css_height: source_height * f64::from(scale),
+        css_width: source_width * f64::from(scale) / ratio,
+        css_height: source_height * f64::from(scale) / ratio,
     })
 }
 
@@ -407,6 +432,7 @@ mod tests {
             &RasterOptions {
                 width: 640,
                 max_height: 2048,
+                pixel_ratio: 1.0,
                 min_scale: 0.5,
             },
         )
@@ -451,6 +477,22 @@ mod tests {
     }
 
     #[test]
+    fn a_retina_ratio_rasterizes_more_pixels_at_the_same_css_size() {
+        let options = |pixel_ratio| RasterOptions {
+            width: 640,
+            max_height: 2048,
+            pixel_ratio,
+            min_scale: 0.5,
+        };
+        let one = render_png(FLOW, &theme(), &options(1.0)).unwrap();
+        let two = render_png(FLOW, &theme(), &options(2.0)).unwrap();
+        assert!((two.css_width - one.css_width).abs() <= 1.0);
+        assert!((two.css_height - one.css_height).abs() <= 1.0);
+        assert!(two.width >= one.width * 2 - 2, "{} vs {}", two.width, one.width);
+        assert!(two.height >= one.height * 2 - 2);
+    }
+
+    #[test]
     fn a_too_narrow_column_is_refused_for_the_source_fallback() {
         let error = render_png(
             FLOW,
@@ -458,6 +500,7 @@ mod tests {
             &RasterOptions {
                 width: 24,
                 max_height: 2048,
+                pixel_ratio: 1.0,
                 min_scale: 0.5,
             },
         )

@@ -173,15 +173,28 @@ test("stops and keeps active composer dictation when an ordinary key is pressed"
   await app.waitUntil(() => prompts().length === 1);
   expect(app.value("id:composer-input")).toBe("");
 
-  await app.type("id:composer-input", ks.draft);
-  await app.waitUntil(() => app.value("id:composer-input") === ks.draft);
-  await app.paste("id:composer-input", { text: "[start voice]" });
+});
+
+test("Enter finishes active dictation and sends the final transcript once", async () => {
+  const voice = scenario.sendWhileRecording;
+  const app = await open("./VoiceTranscriptFixture.tsx", { network: {
+    ...network,
+    "GET */api/voice": { body: { stt: { state: "loaded" } } },
+    "POST */api/voice/stt/prepare": { body: {} },
+    "POST */api/voice/transcribe?partial=1": { body: { text: voice.preview } },
+    "POST */api/voice/transcribe": { body: { text: voice.transcript }, delay: 500 },
+  }, width: 1280, height: 768, platform: "web", colorScheme: "dark" });
+  await app.waitFor("id:session-ses_1");
+  await app.press("id:session-ses_1");
+  await app.press("id:dictation-start");
   await app.waitFor("id:dictation-preview");
   await app.keyboard.press("enter");
-  await app.waitFor("id:dictation-start");
-  expect(app.shows("id:dictation-preview")).toBe(false);
-  expect(app.value("id:composer-input")).toBe(ks.result);
-  expect(prompts().length).toBe(1);
+  const prompts = () => app.requests().filter((r) => r.url.endsWith("/prompt"));
+  expect(prompts().length).toBe(0);
+  await app.waitUntil(() => prompts().length === 1);
+  const body = typeof prompts()[0].body === "string" ? JSON.parse(prompts()[0].body as string) : prompts()[0].body;
+  expect(body.text).toBe(voice.shortMessage);
+  await app.waitUntil(() => app.value("id:composer-input") === "");
 });
 
 test("a short recording's kept preview has no voice notice", async () => {
@@ -199,7 +212,7 @@ test("a short recording's kept preview has no voice notice", async () => {
   expect(app.value("id:composer-input")).toBe(scenario.keyStop.shortResult);
 });
 
-test("Enter before preview finishes finalizes without sending", async () => {
+test("Enter before a preview arrives sends the final transcript", async () => {
   const voice = scenario.sendWhileRecording;
   const app = await open("./VoiceTranscriptFixture.tsx", { network: {
     ...network,
@@ -215,8 +228,10 @@ test("Enter before preview finishes finalizes without sending", async () => {
   await app.waitFor("id:dictation-stop");
   await app.waitUntil(() => app.requests().some((r) => r.url.includes("/api/voice/transcribe?partial=1")));
   await app.keyboard.press("enter");
-  await app.waitUntil(() => app.value("id:composer-input") === voice.shortMessage, { timeout: 8000 });
-  expect(app.requests().filter((r) => r.url.endsWith("/prompt")).length).toBe(0);
+  await app.waitUntil(() => app.requests().some((r) => r.url.endsWith("/prompt")), { timeout: 8000 });
+  const sent = app.requests().filter((r) => r.url.endsWith("/prompt"));
+  expect(sent.length).toBe(1);
+  expect((typeof sent[0].body === "string" ? JSON.parse(sent[0].body) : sent[0].body).text).toBe(voice.shortMessage);
 });
 
 test("early typing before preview finishes finalizes in anchor order and keeps second key", async () => {

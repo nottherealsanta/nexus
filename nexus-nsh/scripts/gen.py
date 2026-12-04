@@ -105,18 +105,19 @@ def css(mode: str) -> dict[str, str]:
 
 
 def diagram(mode: str) -> dict[str, object]:
-    """The Ondine raster palette, from the same tokens as the TUI's."""
+    """The Ondine raster palette: `[<mode>.diagram]` plus the agent series."""
     t = flat(mode)
+    d = theme["diagram"][mode]
     return {
-        "background": t["surface.canvas"],
-        "foreground": t["text.primary"],
-        "muted": t["text.muted"],
-        "line": t["border.strong"],
-        "border": t["border.strong"],
-        "surface": t["surface.panel"],
-        "surface_alt": t["surface.raised"],
-        "accent": t["interactive.accent"],
-        "critical": t["status.error"],
+        "background": d["background"],
+        "foreground": d["foreground"],
+        "muted": d["muted"],
+        "line": d["line"],
+        "border": d["border"],
+        "surface": d["surface"],
+        "surface_alt": d["surface_alt"],
+        "accent": d["accent"],
+        "critical": d["critical"],
         "font": "Monaspace Argon",
         "stroke": "2",
         "radius": "0",

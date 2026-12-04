@@ -32,7 +32,7 @@ export interface Session {
   automation?: { id: string; name: string; firing_id: string; stopped: string | null } | null;
   [k: string]: unknown;
 }
-export interface Part { type: string; text?: string; summary?: string; id?: string; name?: string; arguments?: string; call_id?: string; output?: string; is_error?: boolean; [k: string]: unknown }
+export interface Part { type: string; text?: string; collapsed?: boolean; label?: string; summary?: string; id?: string; name?: string; arguments?: string; call_id?: string; output?: string; is_error?: boolean; [k: string]: unknown }
 /** Structured Core metadata about a notice; the message text is exactly what the model received. */
 export interface NoticeMeta {
   kind: string; state?: string; session_id?: string; agent?: string; title?: string;

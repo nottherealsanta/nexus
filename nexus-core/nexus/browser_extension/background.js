@@ -15,6 +15,8 @@ let ready = false;
 let state = { targets: {}, control: null };
 let waiters = [];
 const sent = new Map(); // tabId -> JSON of the last view delivered to that tab's content script
+const voiceTabs = new Map(); // voice id -> tabId, so offscreen replies reach the right page
+let offscreenPromise = null;
 
 async function loadConfig() {
   try {
@@ -113,6 +115,37 @@ async function broadcast() {
   for (const id of [...sent.keys()]) if (!alive.has(id)) sent.delete(id);
 }
 
+function ensureOffscreen() {
+  if (offscreenPromise) return offscreenPromise;
+  offscreenPromise = (async () => {
+    if (chrome.offscreen.hasDocument && await chrome.offscreen.hasDocument()) return;
+    try {
+      await chrome.offscreen.createDocument({
+        url: 'offscreen.html',
+        reasons: ['USER_MEDIA'],
+        justification: 'Record push-to-talk voice comments for the browser extension',
+      });
+    } catch (e) {
+      if (!String(e).includes('single')) throw e;
+    }
+  })().finally(() => { offscreenPromise = null; });
+  return offscreenPromise;
+}
+
+function closeOffscreen() {
+  chrome.offscreen.closeDocument().catch(() => {});
+}
+
+function routeVoice(msg) {
+  const tabId = msg && typeof msg.id === 'string' ? voiceTabs.get(msg.id) : undefined;
+  if (tabId == null) return;
+  chrome.tabs.sendMessage(tabId, msg).catch(() => {});
+  if (msg.type === 'voice-final' || msg.type === 'voice-error' || msg.type === 'voice-cancelled') {
+    voiceTabs.delete(msg.id);
+    if (!voiceTabs.size) closeOffscreen();
+  }
+}
+
 function waitReady(ms) {
   if (ready) return Promise.resolve();
   return new Promise((resolve) => {
@@ -129,10 +162,13 @@ function b64(buffer) {
 }
 
 // The visible tab, cropped to the union of the pins (plus a margin), at most 1600 px on a side.
-async function captureCrop(tab, pins, vw, vh) {
+// `onCaptured` fires as soon as the pixels are fixed, so the content script can put its overlay back
+// while the slower decode/crop/encode work continues.
+async function captureCrop(tab, pins, vw, vh, onCaptured) {
   const current = await chrome.tabs.get(tab.id);
   if (!current.active) throw new Error('not the visible tab'); // captureVisibleTab shows the window's active tab only
   const shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
+  onCaptured();
   const bitmap = await createImageBitmap(await (await fetch(shot)).blob());
   const sx = bitmap.width / vw;
   const sy = bitmap.height / vh;
@@ -150,22 +186,33 @@ async function captureCrop(tab, pins, vw, vh) {
   const scale = Math.min(1, 1600 / Math.max(w, h));
   const canvas = new OffscreenCanvas(Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)));
   canvas.getContext('2d').drawImage(bitmap, x0 * sx, y0 * sy, w, h, 0, 0, canvas.width, canvas.height);
-  let blob = await canvas.convertToBlob({ type: 'image/png' });
-  if (blob.size > 6 * 1024 * 1024) blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  let blob = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  if (blob.type !== 'image/jpeg') blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.85 });
+  if (blob.size > 6 * 1024 * 1024) blob = await canvas.convertToBlob({ type: blob.type, quality: 0.8 });
   return { mime: blob.type, data: b64(await blob.arrayBuffer()) };
 }
 
 async function sendComment(msg, sender) {
   const tab = sender.tab;
+  let captured = false;
+  const notifyCaptured = () => {
+    if (captured) return;
+    captured = true;
+    chrome.tabs.sendMessage(tab.id, { type: 'comment-captured', id: msg.id }).catch(() => {});
+  };
   const map = await tabTargets();
   const target = map.get(tab.id);
-  if (!target || !state.targets[target]) return { ok: false, error: 'This tab does not belong to a Nexus session.' };
+  if (!target || !state.targets[target]) {
+    notifyCaptured(); // put the bar back: there is nothing to capture
+    return { ok: false, error: 'This tab does not belong to a Nexus session.' };
+  }
   if (!cfg) await loadConfig();
   const pins = Array.isArray(msg.pins) ? msg.pins.slice(0, 20) : [];
   let image = null;
   try {
-    image = await captureCrop(tab, pins, msg.vw, msg.vh);
+    image = await captureCrop(tab, pins, msg.vw, msg.vh, notifyCaptured);
   } catch (_) {} // an unreadable tab (minimised, protected): the text still goes
+  notifyCaptured(); // capture never started: still restore the UI before the POST
   const res = await fetch(cfg.core + '/api/browser/ext/comment', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.token },
@@ -193,7 +240,9 @@ async function setControl(action, sender) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
-  if (sender.id !== chrome.runtime.id || !sender.tab || !msg) return false;
+  if (!msg) return false;
+  if (sender.url && sender.url.endsWith('/offscreen.html')) { routeVoice(msg); return false; }
+  if (sender.id !== chrome.runtime.id || !sender.tab) return false;
   if (msg.type === 'control' && (msg.action === 'take' || msg.action === 'release')) {
     setControl(msg.action, sender).then(respond, () => respond({ ok: false }));
     return true;
@@ -203,6 +252,46 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
       const target = map.get(sender.tab.id);
       if (target && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', target }));
     });
+    return false;
+  }
+  if (msg.type === 'inspect-start') { // Core may reset page-size emulation an earlier agent left behind
+    tabTargets().then((map) => {
+      const target = map.get(sender.tab.id);
+      if (target && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'inspect', target }));
+    });
+    return false;
+  }
+  if (msg.type === 'voice-start' || msg.type === 'voice-stop' || msg.type === 'voice-cancel') {
+    const id = typeof msg.id === 'string' ? msg.id.slice(0, 128) : '';
+    if (!id) return false;
+    voiceTabs.set(id, sender.tab.id);
+    if (msg.type === 'voice-start') {
+      tabTargets().then(async (map) => {
+        const target = map.get(sender.tab.id);
+        if (!target || !state.targets[target]) {
+          chrome.tabs.sendMessage(sender.tab.id, { type: 'voice-error', id, error: 'Voice is only available on an agent tab.', code: 'failed' }).catch(() => {});
+          voiceTabs.delete(id);
+          return;
+        }
+        try {
+          await ensureOffscreen();
+          await chrome.runtime.sendMessage({ type: 'voice-start', id });
+        } catch (_) {
+          chrome.tabs.sendMessage(sender.tab.id, { type: 'voice-error', id, error: "Voice isn't available", code: 'unavailable' }).catch(() => {});
+          voiceTabs.delete(id);
+        }
+      });
+    } else {
+      chrome.runtime.sendMessage({ type: msg.type, id }).catch(() => {});
+      if (msg.type === 'voice-cancel') {
+        setTimeout(() => {
+          if (voiceTabs.get(id) === sender.tab.id) {
+            voiceTabs.delete(id);
+            if (!voiceTabs.size) closeOffscreen();
+          }
+        }, 800);
+      }
+    }
     return false;
   }
   if (msg.type === 'hello') {
@@ -218,6 +307,14 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
 
 chrome.action.onClicked.addListener((tab) => {
   chrome.tabs.sendMessage(tab.id, { type: 'inspect', toggle: true }).catch(() => {});
+});
+chrome.commands.onCommand.addListener((command) => {
+  if (command !== 'toggle-inspect') return;
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const tab = tabs && tabs[0];
+    if (!tab || tab.id == null) return;
+    chrome.tabs.sendMessage(tab.id, { type: 'inspect', toggle: true }).catch(() => {});
+  });
 });
 chrome.tabs.onRemoved.addListener((id) => sent.delete(id));
 chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'loading') sent.delete(id); });

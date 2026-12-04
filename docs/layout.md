@@ -28,6 +28,7 @@ reduced motion keeps the indicators still.
 The Sessions sidebar sorts each of its active and archived sections by the time of the latest user message, newest
 first. Before the first user message it uses the session's creation time. Agent replies, structured notices, and
 metadata updates do not move rows.
+New session and Search sessions stay above the list; Show archived stays pinned to the bottom of the sidebar.
 
 | Kind | Shows |
 | --- | --- |

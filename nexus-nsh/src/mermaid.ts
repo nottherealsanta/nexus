@@ -1,7 +1,7 @@
 // The shared Mermaid presentation: the same text rows and PNG the TUI draws.
 // The native module owns compilation and rasterization; this file only caches
 // the results and resolves the palette for the current appearance.
-import { colorScheme, nativeModule } from "nsh";
+import { colorScheme, nativeModule, pixelRatio } from "nsh";
 import type { MermaidModule } from "nexus/native";
 import { diagramPalettes } from "./gen/theme";
 import { closedFenceSources, toneClass } from "./mermaid-logic";
@@ -44,10 +44,13 @@ export function mermaidText(source: string, columns: number): MermaidTextRow[] |
   return remember(textCache, key, rows);
 }
 
-/** The shared PNG, at the width the measured column has. */
+/** The shared PNG, at the measured column's CSS width and the screen's pixel ratio. */
 export function mermaidImage(source: string, columns: number, maxHeight?: number): MermaidImage | null {
   const mode = colorScheme() === "light" ? "light" : "dark";
-  const key = `${maxHeight ?? 1280}:${mode}:${columns}:${source}`;
+  const ratio = Math.min(4, Math.max(1, pixelRatio() || 1));
+  const cssWidth = columns * 7.75;
+  const cssMaxHeight = maxHeight ?? columns * 40;
+  const key = `${Math.round(cssMaxHeight)}:${ratio}:${mode}:${columns}:${source}`;
   if (imageCache.has(key)) return imageCache.get(key)!;
   let image: MermaidImage | null = null;
   try {
@@ -68,15 +71,14 @@ export function mermaidImage(source: string, columns: number, maxHeight?: number
       titleWeight: palette.title_weight,
       series: palette.series,
     };
-    const raster = mermaid().renderPng(source, columns * 10, columns * 40, theme);
+    // The native raster multiplies the CSS box by `ratio`, so the PNG has one
+    // pixel per device pixel and is never upscaled on a retina display.
+    const raster = mermaid().renderPng(source, Math.round(cssWidth), Math.round(cssMaxHeight), ratio, theme);
     if (raster && raster.png?.length) {
-      // The raster is laid out for 10x20 cells; the client sets text at 12.5px
-      // with a 20px line, so scale it to the measured column.
-      const scale = (columns * 7.75) / (columns * 10);
       image = {
         url: `data:image/png;base64,${base64(raster.png)}`,
-        width: Math.ceil(raster.cssWidth * scale),
-        height: Math.ceil(raster.cssHeight * scale),
+        width: Math.ceil(raster.cssWidth),
+        height: Math.ceil(raster.cssHeight),
       };
     }
   } catch {

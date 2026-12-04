@@ -2,6 +2,10 @@
 
 One line per landed item, newest first. Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
+- **Session sidebar actions (12-04).** TUI and NSH keep New session and Search sessions above the list and pin Show archived to the bottom.
+
+- **Enter sends live dictation (12-04).** In both desktop clients, Enter finishes transcription and sends the final words in one step; Esc and Stop still keep a draft. Phone Return remains a newline.
+
 - **TUI file selection in the editor and read-only source (12-03, [plan 9.2](09-backlog.md#92-file-explorer-editor-and-git-page-old-41)).** In the normally opened editor, drag selects, Ctrl+A selects the whole file, Ctrl+C copies through OSC 52, and the selection background is visible in dark mode. The read-only source has the same selection model (never line numbers or the gutter), with Esc or a click clearing it. Both show `ctrl+a select all · ctrl+c copy` on the bottom row while Find is closed. NSH keeps native browser selection, so there is no client difference and no ledger row. Covered by unit and shell tests plus real scratch-Core captures.
 
 - **Inline model, agent and effort pickers (12-03).** The TUI and NSH both open these choices in the composer's completion overlay, with `/model <filter>`, `/agent <filter>` and `/effort <filter>` argument completion; chips and palette commands open the same list, with favourite stars and Ctrl+F in both clients.

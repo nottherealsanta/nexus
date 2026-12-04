@@ -3,13 +3,22 @@
   "name": "Nexus",
   "version": "0.2.0",
   "description": "Nexus browser extension: the agent overlay and point-and-comment on pages a Nexus session owns.",
-  "permissions": ["tabs", "debugger", "alarms"],
+  "permissions": ["tabs", "debugger", "alarms", "offscreen"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_title": "Nexus: point and comment"
+  },
+  "commands": {
+    "toggle-inspect": {
+      "suggested_key": {
+        "default": "Alt+Shift+C",
+        "mac": "Alt+Shift+C"
+      },
+      "description": "Start or stop commenting on this Nexus agent tab"
+    }
   },
   "content_scripts": [
     {

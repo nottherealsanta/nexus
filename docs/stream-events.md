@@ -194,6 +194,10 @@ Storage and the HTTP API use this encoding.
   becomes `step_start`, `Message` becomes `message`).
 * A `text` part that came from a collapsed paste also has `"collapsed": true`;
   its `text` is still the full pasted content, and providers send it unchanged.
+* A collapsed `text` part may have a short `label` (emitted only when set) for
+  clients to display as an inline `[label]` chip; its `text` remains the exact
+  model-facing content, so providers still receive only `text`. Ordinary text's
+  shape is unchanged.
 
 ```json
 {"type": "tool_call", "id": "call_1", "name": "read", "arguments": "{\"path\":\"a.txt\"}", "origin": "codex", "raw": {"type": "function_call", "call_id": "call_1"}}
@@ -285,7 +289,7 @@ A user message with `origin: "browser"` (a point-and-comment from the extension,
 
 `permission.asked` for a `chrome` browser call also carries `title: "Use your Chrome"`, `reason`, `browser: "chrome"` and `grant: "browser:chrome"`; its `args` lead with `reason`.
 
-`browser.install` (`{state, bytes, total, error?}`, global) reports the consented Nexus Chromium download: `state` is `downloading`, `ready` or `broken`; `bytes`/`total` are download progress and `error` explains a failure. The same state is in `GET /api/browser` under `install` ([tools.md](tools.md#browser-tools)).
+`browser.install` (`{state, bytes, total, error?}`, global) reports the consented Nexus Browser download: `state` is `downloading`, `ready` or `broken`; `bytes`/`total` are download progress and `error` explains a failure. The same state is in `GET /api/browser` under `install` ([tools.md](tools.md#browser-tools)).
 
 `session.escalated` records a child's `escalate` call: `{needed, why, parent_id}`.
 

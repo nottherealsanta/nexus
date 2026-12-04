@@ -33,6 +33,8 @@ def to_json(value: Any) -> Any:
         out = {"type": "text", "text": value.text, "origin": value.origin, "raw": value.raw}
         if value.collapsed:
             out["collapsed"] = True
+        if value.label is not None:
+            out["label"] = value.label
         return out
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
         name = _NAMES.get(type(value)) or snake(type(value).__name__)

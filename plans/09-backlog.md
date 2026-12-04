@@ -44,7 +44,7 @@ numbered section above when it is started.
 - [ ] **OSC 7501 program status** in a supporting terminal: reconnect, suspension and several sessions at once
   ([docs/development.md](../docs/development.md#terminal-program-status)).
 - [ ] **Audio:** completion and input-needed cues through a real audio device in the TUI and a browser;
-  dictation loading/start/stop cues and microphone behavior (including keyboard stop-and-keep and explicit Send during recording) in both clients; STT microphone capture, a real
+  dictation loading/start/stop cues and microphone behavior (including keyboard stop-and-keep, and Enter or Send during recording) in both clients; STT microphone capture, a real
   Parakeet download and transcription, and the opt-in `nexus/voice/benchmark.py` (speed, RAM).
 - [ ] **Static-only UI changes from 11-03 need a runtime pass:** sticky header isolation, square NSH surfaces and
   the 48 px rail, the shared tab widths, collapsed-paste preview and NSH's Ctrl+X leader. Screenshots of both

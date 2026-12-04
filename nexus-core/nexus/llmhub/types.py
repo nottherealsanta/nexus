@@ -26,6 +26,9 @@ class Text:
     # The user pasted this text and the clients show a marker instead of it.
     # Providers still receive `text`; the flag is for clients and storage only.
     collapsed: bool = False
+    # A short client label for a collapsed part (for example a browser element
+    # chip); providers still receive just `text`, so this is storage/UI only.
+    label: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

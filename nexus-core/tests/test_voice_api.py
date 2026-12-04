@@ -108,6 +108,37 @@ async def test_transcribe_returns_editable_text_and_never_sends_it(setup) -> Non
 
 
 @pytest.mark.asyncio
+async def test_extension_transcribe_contract(setup, monkeypatch) -> None:
+    rt, client, voice, engine = setup
+    rt.browser.ext.token = "extension-token"
+    url = "/api/browser/ext/transcribe"
+    headers = {"authorization": "Bearer extension-token"}
+    client._transport.client = ("192.0.2.1", 1234)
+    assert (await client.post(url, headers=headers, content=silence(0.3))).status_code == 403
+    client._transport.client = ("127.0.0.1", 1234)
+    assert (await client.post(url, content=silence(0.3))).status_code == 401
+    assert (await client.post(url, headers=headers, content=b"bad")).status_code == 400
+
+    def missing():
+        raise FileNotFoundError
+
+    original = voice.store.verified_paths
+    monkeypatch.setattr(voice.store, "verified_paths", missing)
+    response = await client.post(url, headers=headers, content=silence(0.3))
+    assert response.status_code == 503
+    assert response.json() == {"code": "no_model", "error": "Voice needs the speech model: Settings > Voice"}
+    monkeypatch.setattr(voice.store, "verified_paths", original)
+    engine.gate = asyncio.Event()
+    final = asyncio.create_task(client.post(url, headers=headers, content=silence(0.3)))
+    await engine.started.wait()
+    response = await client.post(url + "?partial=1", headers=headers, content=silence(0.3))
+    assert response.status_code == 409 and response.json() == {"code": "busy"}
+    engine.gate.set()
+    response = await final
+    assert response.status_code == 200 and response.json() == {"text": "editable transcript"}
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("body", [b"", b"not wav"])
 async def test_transcribe_rejects_bad_wav_as_json(setup, body) -> None:
     _, client, voice, _ = setup

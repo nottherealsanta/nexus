@@ -66,7 +66,7 @@ type Row = RowKind & { inherited?: boolean };
 type RowKind =
   | { key: string; kind: "footer"; segments: { text: string }[]; copy: string; copyAll: string; error?: string; interrupted: boolean }
   | {
-      key: string; kind: "user"; delivery?: string | null; origin?: string | null; images?: { name: string; data_url?: string; artifact?: string; mime?: string }[]; pastes?: { marker: string; text: string }[]; n: number; time: string; text: string; turnKey: string; folded: boolean;
+      key: string; kind: "user"; delivery?: string | null; origin?: string | null; images?: { name: string; data_url?: string; artifact?: string; mime?: string }[]; pastes?: { marker: string; text: string }[]; inline?: { text: string; label?: string }[]; n: number; time: string; text: string; turnKey: string; folded: boolean;
       tools: number; duration: string; status: TurnStatus;
     }
   | {
@@ -351,13 +351,19 @@ function childModel(child: any): string {
 }
 /** Thinking seconds per assistant message: only when one completed request produced that message. */
 function text(m: Message): string {
-  const parts = m.parts.filter((p, i) => p.type === "text" && !(m.role === "user" && p.collapsed === true) && !(m.role === "user" && /^\[Image [A-Z]\]$/.test(p.text ?? "") && m.parts[i + 1]?.type === "image")).map((p) => p.text ?? "");
+  const labelled = m.parts.some((p) => p.type === "text" && p.collapsed && p.label !== undefined);
+  const parts = m.parts.filter((p, i) => p.type === "text" && !(m.role === "user" && p.collapsed === true && p.label === undefined) && !(m.role === "user" && !labelled && /^\[Image [A-Z]\]$/.test(p.text ?? "") && m.parts[i + 1]?.type === "image")).map((p) => m.role === "user" && p.collapsed && p.label !== undefined ? `[${p.label}]` : p.text ?? "");
   // A user prompt's text parts are the pieces around its pastes and images, not paragraphs.
   return parts.join(m.role === "user" ? "" : "\n");
 }
 /** The collapsed pastes of a user message, as clickable markers. */
 function pastesOf(m: Message): { marker: string; text: string }[] {
-  return m.parts.filter((p) => p.type === "text" && p.collapsed === true).map((p) => ({ marker: pasteLabel(p.text ?? ""), text: p.text ?? "" }));
+  return m.parts.filter((p) => p.type === "text" && p.collapsed === true && p.label === undefined).map((p) => ({ marker: pasteLabel(p.text ?? ""), text: p.text ?? "" }));
+}
+
+function inlineParts(m: Message): { text: string; label?: string }[] {
+  const labelled = m.parts.some((p) => p.type === "text" && p.collapsed && p.label !== undefined);
+  return m.parts.flatMap((p, i) => p.type !== "text" || (p.collapsed && p.label === undefined) || (!labelled && /^\[Image [A-Z]\]$/.test(p.text ?? "") && m.parts[i + 1]?.type === "image") ? [] : [{ text: p.text ?? "", ...(p.collapsed && p.label !== undefined ? { label: p.label } : {}) }]);
 }
 
 /** `kind: message`, or the message alone (first letter capitalized) when it already says the kind. */
@@ -752,7 +758,7 @@ function buildStableRows(): Row[] {
         const folded = closedTurns()[key] ?? false;
         foldedTurn = folded;
         out.push({
-          key: msg.id, kind: "user", delivery: msg.delivery, origin: msg.origin, images: msg.parts.filter((p) => p.type === "image") as any, pastes: pastesOf(msg), n: n + 1, time: clock(msg.created), text: body, turnKey: key, folded,
+          key: msg.id, kind: "user", delivery: msg.delivery, origin: msg.origin, images: msg.parts.filter((p) => p.type === "image") as any, pastes: pastesOf(msg), inline: inlineParts(msg), n: n + 1, time: clock(msg.created), text: body, turnKey: key, folded,
           tools: meta?.tools ?? 0, duration: meta ? fmtDuration(meta.endTime - meta.startTime) : "",
           status: meta ? statusOf(meta) : "running",
         });
@@ -1462,6 +1468,22 @@ function HandoffCard(p: { r: () => Extract<Row, { kind: "handoff" }>; sid: strin
   );
 }
 
+function UserImages(p: { r: () => Extract<Row, { kind: "user" }> }) {
+  const r = p.r;
+  return <If when={!!r().images?.length}>
+    <View class="flex-row flex-wrap gap-2 pb-2" testID="user-images">
+      <Each of={r().images ?? []} key={(i) => i.data_url ?? i.artifact ?? i.name}>
+        {(i, n) => <View class="gap-1 w-24 shrink-0">
+          <Text style={{ numberOfLines: 1 }} class={`${T.meta} px-0.5`}>{i().name}</Text>
+          <Button onPress={() => { const src = imageSrc(i()); if (src) imagePreview.set({ name: i().name, src }); }} accessibilityLabel={`Open ${i().name}`} testID={`user-image-${r().n}-${n()}`} class={`w-24 h-24 items-center justify-center border border-border-strong overflow-hidden ${FOCUS}`}>
+            <If when={!!imageSrc(i())}><Image class="w-24 h-24" src={imageSrc(i())!} style={{ width: 96, height: 96, objectFit: "cover" }} accessibilityLabel={i().name} /></If>
+          </Button>
+        </View>}
+      </Each>
+    </View>
+  </If>;
+}
+
 /** A user message: the reading column's raised card (folded: one line). Its header is the turn's header. */
 function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
   const r = p.r;
@@ -1471,7 +1493,6 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
   const meta = () => [...deliveryTags(r().delivery), ...(originLabel(r().origin) ? [originLabel(r().origin)!] : []), `#${r().n}`, r().time].filter(Boolean).join(" · ");
   const big = () => r().text.length > 4096 || r().text.split("\n").length > 40;
   const full = () => open(`user:${r().key}`, false);
-  const body = () => big() && !full() ? r().text.split("\n").slice(0, 6).join("\n") : r().text;
   return (
     <If when={r().folded} else={
       <View>
@@ -1483,23 +1504,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
         accessibilityHint={phone ? (revealedBand() === r().key ? "Long press again to hide message details" : "Long press for message time, copy and fold") : undefined}>
         {/* The TUI's band rail stays visible; focus only changes its colour. */}
         <If when={!phone}><View class={`absolute left-0 top-0 bottom-0 w-0.5 ${focusedBand() === r().key ? "bg-primary" : "bg-border-strong"}`} /></If>
-        <If when={!!r().images?.length}>
-          <View class="flex-row flex-wrap gap-2 pb-2" testID="user-images">
-            <Each of={r().images ?? []} key={(i) => i.data_url ?? i.artifact ?? i.name}>
-              {(i, n) => <View class="gap-1 w-24 shrink-0">
-                <Text style={{ numberOfLines: 1 }} class={`${T.meta} px-0.5`}>{i().name}</Text>
-                {/* A stored image (API 1.7) is fetched by its artifact; the frame shows empty until it arrives. */}
-                <Button onPress={() => { const src = imageSrc(i()); if (src) imagePreview.set({ name: i().name, src }); }}
-                  accessibilityLabel={`Open ${i().name}`} testID={`user-image-${r().n}-${n()}`}
-                  class={`w-24 h-24 items-center justify-center border border-border-strong overflow-hidden ${FOCUS}`}>
-                  <If when={!!imageSrc(i())}>
-                    <Image class="w-24 h-24" src={imageSrc(i())!} style={{ width: 96, height: 96, objectFit: "cover" }} accessibilityLabel={i().name} />
-                  </If>
-                </Button>
-              </View>}
-            </Each>
-          </View>
-        </If>
+        <If when={!(r().inline ?? []).some((part) => part.label !== undefined)}><UserImages r={r} /></If>
         <If when={!!r().pastes?.length}>
           <View class="flex-row flex-wrap gap-1.5 pb-2" testID="user-pastes">
             <Each of={r().pastes ?? []} key={(p) => p.marker}>
@@ -1513,7 +1518,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
         </If>
         <View class="flex-row items-start gap-3">
           <View class="flex-1 min-w-0">
-            <Text testID={`user-text-${r().n}`} style={{ userSelect: phone ? "none" : "text", ...(big() && !full() ? { numberOfLines: 6 } : {}), ...(phone ? { fontSize: 16, lineHeight: 24, fontWeight: 500 } : {}) }} class={phone ? `${T.prose} font-medium` : "text-[16px] leading-6 text-foreground"}>{body()}</Text>
+            <Text testID={`user-text-${r().n}`} style={{ userSelect: phone ? "none" : "text", ...(big() && !full() ? { numberOfLines: 6 } : {}), ...(phone ? { fontSize: 16, lineHeight: 24, fontWeight: 500 } : {}) }} class={phone ? `${T.prose} font-medium` : "text-[16px] leading-6 text-foreground"}>{phone ? r().text : (r().inline ?? []).map((part, i) => part.label === undefined ? part.text : <Button onPress={() => contextDetail.set({ title: part.label!, detail: part.text })} accessibilityLabel={`Open ${part.label}`} testID={`user-chip-${r().n}-${i}`} class={`rounded-(--radius) bg-accent px-1 ${FOCUS}`}><Text class="font-mono text-[14px] text-foreground">{`[${part.label}]`}</Text></Button>)}</Text>
             {/* A phone hides the stamp and actions behind a long press; a tablet keeps them visible. */}
             <If when={phone}>
               <If when={revealedBand() === r().key}>
@@ -1541,6 +1546,7 @@ function UserBand(p: { r: () => Extract<Row, { kind: "user" }> }) {
             </View>
           </If>
         </View>
+        <If when={(r().inline ?? []).some((part) => part.label !== undefined)}><UserImages r={r} /></If>
         <If when={big()}>
           <Button onPress={() => toggle(`user:${r().key}`, false)} testID={`user-full-${r().n}`} class={`items-start pt-2 ${FOCUS}`}>
             <Text class={META}>{full() ? "▾ collapse message" : "▸ show full message (sent whole)"}</Text>

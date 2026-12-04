@@ -41,6 +41,21 @@ def _call(rt, sid, tool="browser_exec", **args):
     return asyncio.create_task(rt._browser_call(sid, tool, {"code": "print('ran')"} if tool == "browser_exec" else args, "call_1"))
 
 
+async def _settle_reset(rt):
+    for _ in range(300):
+        tasks = list(rt.browser._reset_tasks)
+        if not tasks:
+            return
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+async def _emulate(rt, sid, width=1440, height=900):
+    return await rt._browser_call(sid, "browser_exec", {"code": (
+        "switch_tab(TABS[-1])\n"
+        f"cdp('Emulation.setDeviceMetricsOverride', width={width}, height={height}, deviceScaleFactor=1, mobile=False)\n"
+        "print(EMULATION)")})
+
+
 async def test_take_and_release_publish_events_and_show_in_tabs(env):
     rt, client, sid, tab, events = await _setup(env)
     assert [t["control"] for t in (await client.get("/api/browser/tabs")).json()["tabs"]] == [{"controller": "agent", "since": None}]
@@ -57,6 +72,34 @@ async def test_take_and_release_publish_events_and_show_in_tabs(env):
     assert released == {"target": tab, "session": sid, "controller": "agent", "since": None}
     assert events[-1] == ("browser.control", {"target": tab, "session": sid, "controller": "agent", "since": None}, sid)
     assert (await client.post(f"/api/browser/tabs/{tab}/control", json={"action": "release"})).status_code == 200  # idempotent
+    await rt.shutdown()
+
+
+async def test_take_control_clears_the_agents_page_size_override(env):
+    rt, client, sid, tab, events = await _setup(env)
+    assert "1440" in await _emulate(rt, sid)
+    rt.browser.take(tab)
+    await _settle_reset(rt)
+    rt.browser.release_control(tab, "user")
+    out = await rt._browser_call(sid, "browser_exec", {
+        "code": "print(CLEARED)\nprint(EMULATION)\nprint(js('window.innerWidth'))"})
+    assert "[Nexus notice: page size reset]" in out
+    assert "'current'" in out and "{}" in out and "1000" in out
+    await rt.shutdown()
+
+
+async def test_inspect_socket_clears_the_agents_page_size_override(env):
+    rt, client, sid, tab, events = await _setup(env)
+    assert "1440" in await _emulate(rt, sid)
+    rt.browser.ext.token = EXT
+    ws = FakeSocket([{"type": "hello", "token": EXT}, {"type": "inspect", "target": tab},
+                     {"type": "inspect", "target": "not-owned"}, {"type": "inspect", "target": 5}])
+    task = asyncio.create_task(rt.browser.ext.serve(ws))
+    await _settle_reset(rt)
+    ws.incoming.put_nowait(RuntimeError("gone"))
+    await asyncio.wait_for(task, 2)
+    out = await rt._browser_call(sid, "browser_exec", {"code": "print(CLEARED)\nprint(EMULATION)"})
+    assert "[Nexus notice: page size reset]" in out and "'current'" in out and "{}" in out
     await rt.shutdown()
 
 
