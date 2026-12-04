@@ -246,6 +246,19 @@ When a call opens or navigates a page while the window is minimised, its result 
 never when the window is visible or headless), so sessions whose tool description was frozen before this helper
 existed learn it too.
 
+- **Phone and device emulation is a separate hidden browser.** The visible Nexus browser always stays desktop. Device
+  metrics, touch, emulated media and safe-area overrides set on it are cleared after every `browser_exec` call; when a
+  call did set one, its result ends with `[Nexus notice: device emulation reset] …` and names the phone helper. For a
+  phone layout use `new_phone_tab(url, device="iphone"|"android", width=?, height=?, scale=?)` (iPhone 390×844 @3,
+  Android 412×915 @2.625; width/height override the preset). It launches a second headless Chromium lazily on its own
+  temporary profile (never the persistent Nexus profile, no extension, never shown), opens the page there and points
+  the same helpers (`js`, `click_at_xy`, `type_text`, `page_info`, `cdp`, `browser_screenshot`, …) at that tab; the
+  choice persists per session across calls. `use_phone()` returns to it, `use_desktop_browser()` returns to the visible
+  browser, and `close_phone()` closes the hidden browser. Core also closes it when the session's turn or the session
+  ends, and after `PHONE_IDLE_SECONDS` without a browser call (10 minutes), so its Chromium, browser-use daemon and
+  profile never leak. Phone tabs are not owned tabs and never appear in `/api/browser/tabs`, the resources view, Show
+  or Bring to front.
+
 - **Two browsers in one session** (plan 62.3). `nexus` is Nexus's own browser and needs no permission.
   `chrome` is the user's real Chrome, with its tabs and sign-ins, reached through Chrome's remote debugging
   (`chrome://inspect/#remote-debugging`; `browser-use --cli-mcp`). **It never falls back:** when browser-use

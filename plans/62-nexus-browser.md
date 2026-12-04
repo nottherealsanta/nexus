@@ -161,6 +161,22 @@ that tab is not owned (62.2 behaviour; changed in 62.4: a blank page a call navi
 - [x] (Core + extension, 2026-12-03) Idle timeout: after one minute with no user input in the controlled tab, control returns to the agent
   automatically, with a notice in the timeline and the banner.
 
+### 62.7 Phone/device emulation in a hidden browser
+
+- [x] (Core, 2026-12-04) `new_phone_tab(url, device="iphone"|"android", width?, height?, scale?)` in `browser_exec` opens
+  the page in a separate headless Chromium, launched lazily on its own temporary profile (no persistent profile, no
+  extension, never shown). Presets: iPhone 390×844 @3, Android 412×915 @2.625. A second browser-harness daemon is routed
+  to that browser, so the existing helpers (`js`, `click_at_xy`, `type_text`, `page_info`, `cdp`,
+  `browser_screenshot`, …) drive the phone tab once it is current. `use_phone()`, `use_desktop_browser()` and
+  `close_phone()` switch/close it. The visible Nexus browser always stays desktop: device metrics, touch, emulated media
+  and safe-area overrides set on visible tabs are cleared after every `browser_exec`, with a result notice pointing at
+  the phone helper. Phone browsers are closed on `close_phone()`, the session's turn end, session deletion/archive and
+  after 10 idle minutes; their Chromium process, daemon and temporary profile are removed. Phone tabs are not owned and
+  never appear in `/api/browser/tabs`, the resources view, Show or Bring to front.
+- [x] (Core, 2026-12-04) Verified with a real Nexus Browser launch in a scratch home: `new_phone_tab` reported iPhone
+  390×844 @3, `js('window.innerWidth')` was 390 on the phone tab and unchanged (1825) on the visible tab, and
+  `close_phone()` exited the phone Chromium (return code 0) and dropped it from the session.
+
 ## 5. Open questions
 
 None at present.

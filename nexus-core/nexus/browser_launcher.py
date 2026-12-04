@@ -74,6 +74,45 @@ def launch_args(binary: Path, profile: Path, extension: Path | None, *, headless
     return args
 
 
+async def launch_phone(profile: Path | None = None) -> tuple[Launched, Path]:
+    """A separate headless Chromium on its own temporary profile, for phone device emulation.
+
+    It never loads the Nexus extension or the user's persistent profile, and its window is never shown."""
+    name, binary, _ = await asyncio.to_thread(find_browser)
+    if binary is None:
+        raise LaunchError("Nexus Browser is not installed and no system browser was found; run "
+                          "`nexus browser init` or open Settings > Browser")
+    profile = profile or Path(tempfile.mkdtemp(prefix="nexus-phone-"))
+    profile.mkdir(parents=True, exist_ok=True)
+    args = launch_args(binary, profile, None, headless=True)
+    log = log_path().with_name("phone.log")
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with contextlib.suppress(OSError):
+        (profile / "DevToolsActivePort").unlink()
+    with log.open("ab") as sink:
+        kwargs: dict[str, Any] = {}
+        if os.name != "nt":
+            kwargs["start_new_session"] = True
+        process = await asyncio.create_subprocess_exec(
+            str(binary), *args, stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, **kwargs)
+    cdp: CDP | None = None
+    try:
+        port, ws = await _wait_devtools(profile, process)
+        cdp = await CDP.connect(ws)
+        await cdp.enable_focus_on_new_pages()
+        target = (await cdp.send("Target.createTarget", {"url": START_URL, "background": True}))["targetId"]
+        await cdp.focus(target)
+        return Launched(process, cdp, port, target, binary, name, False, "headless", True), profile
+    except Exception as exc:
+        if cdp is not None:
+            with contextlib.suppress(Exception):
+                await cdp.close()
+        await _stop_process(process)
+        if isinstance(exc, LaunchError):
+            raise
+        raise LaunchError(f"the phone browser could not be attached: {exc}") from exc
+
+
 def extension_id(extension: Path) -> str:
     manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
     key = manifest.get("key")
