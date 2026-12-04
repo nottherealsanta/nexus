@@ -98,6 +98,7 @@ describe("skills and MCP", () => {
     await app.keyboard.press("enter");
     await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.endsWith("/api/skill/install")));
     const install = app.requests().find((r) => r.method === "POST" && r.url.endsWith("/api/skill/install"))!;
+    if (install.body == null) throw new Error("skill install request has no body");
     expect(JSON.parse(install.body)).toEqual({
       fetch_id: "fetch-1", skills: ["alpha"], scope: "project", project: "prj_1", overwrite: false, session: "ses_1",
     });
@@ -1424,7 +1425,7 @@ describe("Core-backed settings values", () => {
   });
 
   test("built-in agents offer Customize and Reset to built-in and show copy state", async () => {
-    const agents = [
+    const agents: { name: string; mode: string; source: string; description: string; builtin: boolean; customized: boolean; outdated: boolean; custom_path: string | null; subagent?: { pool: string[]; fallbacks: string[]; effective: { model: string; source: string } } }[] = [
       { name: "orchestrate", mode: "primary", source: "builtin", description: "Orchestrates", builtin: true, customized: false, outdated: false, custom_path: null },
       { name: "build", mode: "all", source: "builtin", description: "Builds", builtin: true, customized: true, outdated: false, custom_path: "/home/tester/.nexus/agents/build.md", subagent: { pool: [], fallbacks: [], effective: { model: "", source: "parent" } } },
       { name: "scout", mode: "subagent", source: "builtin", description: "Scouts", builtin: true, customized: true, outdated: true, custom_path: "/home/tester/.nexus/agents/scout.md", subagent: { pool: [], fallbacks: [], effective: { model: "", source: "parent" } } },

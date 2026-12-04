@@ -89,7 +89,7 @@ function App() {
   startApp();
   installPwa((id) => void selectSession(id));
   bindKeys();
-  installManager({ available: microphoneAvailable, start: startDictation, stop: stopDictation, cancel: cancelDictation });
+  installManager({ available: microphoneAvailable, start: startDictation, stop: async () => { await stopDictation(); }, cancel: cancelDictation });
   effect(() => { rightWidthHint.w = windowSize().width; });
   effect(() => { syncView(); });
   installFileWatch();

@@ -10,7 +10,7 @@ function fixture() {
   let seq = 0;
   const event = (type: string, session_id: string | undefined, data: object = {}) => {
     const id = ++seq;
-    model.applyEvent({ id, type, session_id, data, time: id, cursor: `log_t:${id}` });
+    model.applyEvent({ id, type, session_id: session_id ?? null, data, time: id, cursor: `log_t:${id}` });
   };
   const session = (id: string, project = "p1", parent: string | null = null, call: string | null = null, status = "idle") =>
     event("session.created", id, { id, project_id: project, parent_id: parent, parent_call_id: call, status, title: id });
