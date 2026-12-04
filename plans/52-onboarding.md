@@ -45,6 +45,7 @@ teach the basics of Nexus like a game tutorial.
 
 ## Not verified
 
+- [ ] Follow-up 2026-12-04: add a remembered Session model row to both clients, guard no-model sends in both clients and Core, and fix the no-model draft context state. The TUI's launch-time model picker has been removed to match NSH; the rest remains open.
 - [ ] NSH's Web search step. The manifest has the step, and NSH can still draw its text, but NSH does not yet query the
   service, start it or offer Retry (the TUI does). What a real first start shows while the image downloads is untested.
 - A real sign-in from inside the tour (the provider step opens the same modal as Settings; only the opening is tested).
