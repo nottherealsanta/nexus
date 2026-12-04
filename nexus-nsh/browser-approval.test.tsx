@@ -54,6 +54,35 @@ describe("plan 62.3 browser approval cards", () => {
     const shown = app.texts().join("\n");
     expect(shown.indexOf("find the cheapest flight")).toBeLessThan(shown.indexOf("open united.com"));
   });
+
+  test("a Chrome approval receives the keyboard and y allows once", async () => {
+    const app = await openDesktop({ "POST */api/session/ses_1/permission/per_1": { body: {} } });
+    await app.wait(150);
+    await app.keyboard.press("y");
+    await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.includes("/permission/per_1")));
+    const post = app.requests().find((r) => r.method === "POST" && r.url.includes("/permission/per_1"))!;
+    expect(JSON.parse(post.body as string)).toEqual({ reply: "allow" });
+  });
+
+  test("arrows and Enter choose a Chrome approval action", async () => {
+    const app = await openDesktop({ "POST */api/session/ses_1/permission/per_1": { body: {} } });
+    await app.wait(150);
+    await app.keyboard.press("down");
+    await app.keyboard.press("down");
+    await app.keyboard.press("enter");
+    await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.includes("/permission/per_1")));
+    const post = app.requests().find((r) => r.method === "POST" && r.url.includes("/permission/per_1"))!;
+    expect(JSON.parse(post.body as string)).toEqual({ reply: "deny" });
+  });
+
+  test("typing in the composer does not activate an approval shortcut", async () => {
+    const app = await openDesktop({ "POST */api/session/ses_1/permission/per_1": { body: {} } });
+    await app.wait(150);
+    await app.type("id:composer-input", "note");
+    await app.keyboard.press("y");
+    await app.waitUntil(() => app.value("id:composer-input") === "notey");
+    expect(app.requests().some((r) => r.method === "POST" && r.url.includes("/permission/per_1"))).toBe(false);
+  });
 });
 
 describe("plan 62.3 browser chip", () => {

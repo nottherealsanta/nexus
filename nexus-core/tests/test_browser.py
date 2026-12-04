@@ -1047,6 +1047,20 @@ async def test_chrome_never_falls_back_to_browser_uses_own_chromium(env):
     await rt.shutdown()
 
 
+async def test_chrome_fallback_reports_the_actual_connection_reason(env):
+    rt, client, provider, _, _ = env
+    sid = await _session(env)
+    await _set(client, always_allow_chrome=True)
+    rt.browser.chrome.extra_env = {"FIXTURE_NOTE": "Browser: this server's own Chromium on a temp profile, not your Chrome (discovery file is inaccessible)."}
+    out = await _run(rt, client, provider, sid, [
+        [ToolCall("c", "browser_exec", _call("print('RAN')", browser="chrome", reason="r"))], [Text("ok")]])
+    assert "discovery file is inaccessible" in out[0]
+    assert "must enable" not in out[0]
+    assert "RAN" not in out[0]
+    assert not rt.browser.chrome.connections
+    await rt.shutdown()
+
+
 async def test_both_processes_turn_the_tab_marker_off(env):
     rt, _, _, _, _ = env
     sid = await _session(env)

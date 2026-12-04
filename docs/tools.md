@@ -262,9 +262,9 @@ existed learn it too.
 - **Two browsers in one session** (plan 62.3). `nexus` is Nexus's own browser and needs no permission.
   `chrome` is the user's real Chrome, with its tabs and sign-ins, reached through Chrome's remote debugging
   (`chrome://inspect/#remote-debugging`; `browser-use --cli-mcp`). **It never falls back:** when browser-use
-  reports it could not reach Chrome (remote debugging off) and would use its own temporary Chromium instead, the
-  call fails before running anything, with an error telling the agent the user must enable remote debugging at
-  `chrome://inspect/#remote-debugging` and that `browser: "nexus"` can be used instead; the Chrome process is
+  reports it could not reach Chrome and would use its own temporary Chromium instead, the
+  call fails before running anything, preserving the browser-use connection note and suggesting remote-debugging,
+  approval-prompt and profile-access checks, or `browser: "nexus"` instead; the Chrome process is
   stopped so the next call tries again. Each browser has its own browser-use
   process (two browsers in one process cross-talk), its own lock, namespace, idle reaping and restart notice, and
   its own CDP daemon name (`BU_NAME=nexus-nexus` / `nexus-chrome`; without it both processes would share one

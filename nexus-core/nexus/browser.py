@@ -725,6 +725,7 @@ class BrowserProcess:
         self.info: dict[str, tuple[str, str]] = {}  # target -> (title, url), as of the last look
         self.minimized_hinted: set[str] = set()  # targets that showed the minimised-window hint once
         self.kind = "own" if name == NEXUS else "chrome"  # chrome: becomes "own" if --cli-mcp fell back to its own Chromium
+        self.chrome_failure = ""
         self.launched: browser_launcher.Launched | None = None  # the browser Core started itself (nexus only)
         self.window_state = "stopped"  # stopped | minimized | normal | headless
         self.extension = False  # the Nexus extension is loaded (Nexus Browser only)
@@ -768,6 +769,7 @@ class BrowserProcess:
             self.windows[SHARED] = headed
             if self.name == CHROME:
                 self.kind = "chrome"  # until browser-use says it fell back
+                self.chrome_failure = ""
         return conn
 
     async def _launch_own(self, restore: bool) -> None:
@@ -819,6 +821,7 @@ class BrowserProcess:
             text = getattr(block, "text", "") or ""
             if "own Chromium" in text:
                 self.kind = "own"
+                self.chrome_failure = " ".join(text.split())[:1000]
             elif "your own Chrome" in text or "BU_CDP" in text:
                 self.kind = "chrome"
 
@@ -826,9 +829,11 @@ class BrowserProcess:
         """A `chrome` call never runs in browser-use's own fallback Chromium: it fails with how to fix it."""
         if self.name == CHROME and self.kind == "own":
             raise ChromeUnreachable(
-                "your Chrome is not reachable: the user must enable Chrome's remote debugging (open "
-                "chrome://inspect/#remote-debugging and tick \"Allow remote debugging for this browser instance\"). "
-                "Nothing was run. Ask the user to do that, or use browser: \"nexus\" instead (Nexus's own browser).")
+                "your Chrome could not be attached; nothing was run. "
+                f"Browser connection reported: {self.chrome_failure or 'no further details'}. "
+                "Check Chrome's remote debugging at chrome://inspect/#remote-debugging and any Chrome approval prompt; "
+                "an inaccessible browser profile or a connection problem can also prevent discovery. "
+                "Retry, or use browser: \"nexus\" instead (Nexus's own browser).")
 
     def _announce(self, sessions: Any) -> None:
         for sid in sorted(set(sessions)):
