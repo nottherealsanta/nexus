@@ -233,7 +233,7 @@ export function SessionRail() {
             <View class="gap-1 rounded-(--radius) bg-raised px-3 py-2" testID="rail-usage-popup">
               <Text class={`${TS.base} font-semibold text-foreground`}>Provider usage</Text>
               <If when={usagePreview(usageSnapshot()?.providers ?? []).length} else={<Text class={`${TS.base} text-muted-foreground`}>{usageSnapshot() ? "No usage reported" : "Reading provider usage…"}</Text>}>
-                <Each of={usagePreview(usageSnapshot()?.providers ?? [])} key={(l: { id: string }) => l.id}>{(l) => (
+                <Each of={usagePreview(usageSnapshot()?.providers ?? [])} key={(l: ReturnType<typeof usagePreview>[number]) => l.id}>{(l) => (
                   <View class="flex-row gap-3" testID={`rail-usage-${l().id}`}>
                     <Text class={`${TS.base} text-foreground`}>{l().label}</Text>
                     <View class="flex-row">

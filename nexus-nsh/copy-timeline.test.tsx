@@ -22,7 +22,7 @@ describe("turn and table copy", () => {
     await app.waitUntil(() => app.clipboard() === reply);
     await app.hover("id:turn-footer");
     await app.press("id:turn-copy-all");
-    await app.waitUntil(() => app.clipboard().includes("## Tool: read"));
+    await app.waitUntil(() => app.clipboard()?.includes("## Tool: read") ?? false);
     expect(app.clipboard()).toBe('## User\n\nPlease inspect\n\n## Assistant\n\nBefore\n\n## Tool: read\n\n### Arguments\n\n```\n{"path":"a"}\n```\n\n### Output\n\n```\ncontents\n```\n\n## Assistant\n\n' + reply);
   });
 

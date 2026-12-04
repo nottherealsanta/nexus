@@ -7,7 +7,7 @@ import { dictationPhase, dictationPreview, dictationSeconds, dictationTarget } f
 import scenario from "../interface/scenarios/voice-transcript.json";
 
 // The real capture and transcription flow, with synthetic PCM instead of a device.
-Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+Object.defineProperty(Reflect.get(globalThis, "navigator"), "mediaDevices", { configurable: true, value: {
   getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
 } });
 Object.defineProperty(globalThis, "AudioContext", { configurable: true, value: class {

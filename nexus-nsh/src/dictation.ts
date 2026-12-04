@@ -12,11 +12,12 @@ import { dictationLevel, dictationPhase, dictationPlain, dictationPreview, dicta
 // A static `nexus/native` import makes every test that imports the commands
 // (even for a pure helper) load the native module outside the app bundle. Look
 // it up at call time instead; the app registers it on every target.
-let nativeMic: MicrophoneModule | null | undefined;
-function microphone(): MicrophoneModule | null {
+type StreamingMicrophone = Pick<MicrophoneModule, "available" | "start" | "stop" | "cancel" | "level"> & { readPcm?: () => Uint8Array };
+let nativeMic: StreamingMicrophone | null | undefined;
+function microphone(): StreamingMicrophone | null {
   if (nativeMic !== undefined) return nativeMic;
   try {
-    nativeMic = nativeModule<{ Microphone: MicrophoneModule }>("nexus/native").Microphone ?? null;
+    nativeMic = nativeModule<{ Microphone: StreamingMicrophone }>("nexus/native").Microphone ?? null;
   } catch {
     nativeMic = null;
   }
@@ -28,7 +29,6 @@ type VoiceStatus = { stt: VoiceModel; tts?: unknown };
 
 type NavigatorLike = { mediaDevices?: { getUserMedia?: unknown } };
 type NativeCapture = { started: number; timer: ReturnType<typeof setInterval> };
-type StreamingMicrophone = MicrophoneModule & { readPcm?: () => Uint8Array };
 
 type Capture = {
   generation: number;
@@ -197,7 +197,7 @@ function beginCapture(insert: (text: string, seconds: number) => void, expectedG
         if (loadingCue) clearInterval(loadingCue);
       }
       if (generation !== expectedGeneration || dictationPhase() !== "requesting") return;
-      const mic = microphone() as StreamingMicrophone | null;
+      const mic = microphone();
       if (!hasMicrophoneCapture(environment().navigator) && mic?.available()) {
         await mic.start();
         if (generation !== expectedGeneration || dictationPhase() !== "requesting") {
@@ -403,7 +403,7 @@ async function finishDictation(current: Capture): Promise<boolean> {
     clearInterval(current.native.timer);
     duration = Math.min(MAX_RECORDING_SECONDS, (Date.now() - current.native.started) / 1000);
     try {
-      const mic = microphone() as StreamingMicrophone | null;
+      const mic = microphone();
       if (!mic) throw new Error("Microphone capture is not available in this client");
       const bytes = await mic.stop();
       if (mic.readPcm) {
