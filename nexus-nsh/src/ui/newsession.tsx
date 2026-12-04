@@ -7,7 +7,7 @@ import { Button, TextView } from "nsh/base";
 import { Btn, FOCUS, PROSE, T, TS } from "./kit";
 import { run, toggleDraftInventory, toggleDraftWorktree, toggleSessionInventory } from "../commands";
 import {
-  type ContextEntry, contextDetail, config, currentProject, draftLastAnswer, draftLastToolNames, draftModelRef, draftWorktreeOffer, info, pendingFirstPrompt, phone, rememberedModel, draftPlanContext, loadComposerData, loadDraftContext, loadStartingInventory, m, model, modelCatalog, sessionDraft, userHome, viewed,
+  type ContextEntry, reloadHooks, contextDetail, config, currentProject, draftLastAnswer, draftLastToolNames, draftModelRef, draftWorktreeOffer, info, pendingFirstPrompt, phone, rememberedModel, draftPlanContext, loadComposerData, loadDraftContext, loadStartingInventory, m, model, modelCatalog, sessionDraft, userHome, viewed,
 } from "../store";
 import { request } from "../core/transport";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
@@ -462,6 +462,8 @@ export function StartingContext(p: { sections: CtxSection[]; total: number; esti
 const prompts = signal<Record<string, string>>({});
 const files = signal<Record<string, { bytes: number; line: string } | null>>({});
 const asked = new Set<string>();
+/** Reload window: forget the agent prompts and AGENTS.md lines read from Core. */
+reloadHooks.push(() => { asked.clear(); prompts.set({}); files.set({}); });
 
 function ensure(project: string, agent: string) {
   const pk = `p|${project}|${agent}`;
