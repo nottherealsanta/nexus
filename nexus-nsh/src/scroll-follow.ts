@@ -8,6 +8,11 @@ export function mayFollowQueued(queuedSession: string, currentSession: string, f
   return following && queuedSession === currentSession;
 }
 
+// Streaming adds empty space after the last row; it is not unseen content.
+export function timelineEndGap(contentH: number, y: number, viewH: number, slack: number): number {
+  return Math.max(0, contentH - slack - y - viewH);
+}
+
 export function followsAfterScroll(m: {
   y: number;
   lastY: number;
@@ -15,11 +20,12 @@ export function followsAfterScroll(m: {
   following: boolean;
   contentH: number;
   viewH: number;
+  resumeGap?: number;
 }): boolean {
   const up = m.y < m.lastY - 0.5;
   const down = m.y > m.lastY + 0.5;
   if (up && m.gap > 0.5) return false;
-  if (down && m.gap <= END_SLOP) return true;
+  if (down && (m.resumeGap ?? m.gap) <= END_SLOP) return true;
   // Content shorter than the view is always at its end.
   if (m.contentH <= m.viewH) return true;
   return m.following;
