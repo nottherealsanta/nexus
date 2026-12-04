@@ -1,7 +1,7 @@
 // The phone client's shell (plans/05 sections 5.1 and 5.2): Sessions, Manager and Settings tabs, a conversation with a
 // compact header, a back control to Sessions and a left drawer of sessions. NSH phone idiom only; AGENTS.md "Mobile is a
 // cut-down client".
-import { Keyboard, PanResponder, Text, View, effect, keyboardFrame, safeArea, untracked, windowSize } from "nsh";
+import { Keyboard, PanResponder, Text, View, effect, safeArea, untracked, windowSize } from "nsh";
 import { Button } from "nsh/base";
 import { Icon, IconButton, FOCUS, T, TS, Spinner } from "../kit";
 import { Centre } from "../centre";
@@ -10,6 +10,8 @@ import { ManagerTab, ManagerWave, managerHeaderIndicatorVisible } from "../manag
 import { Drawers } from "../overlays";
 import { card, closeManagerDropdown, consent, dropdownOpen, showManagerPanel } from "../../core/manager";
 import { PHONE_TABS, phoneShellBottomInset, phoneStatus, phoneTabBarVisible } from "../../mobile";
+import { phoneKeyboardHeight } from "../../mobile-viewport";
+import { PWA } from "../../gen/pwa";
 import { attention } from "../sidebar";
 import { currentProject, listRev, m, model, phonePage, tick, viewed } from "../../store";
 import { fmtDuration } from "../timeline";
@@ -79,7 +81,7 @@ function ConversationHeader() {
           </If>
         </View>
       </View>
-      <If when={keyboardFrame().height > 0}><IconButton icon="chevron-down" onPress={() => Keyboard.dismiss()} label="Dismiss keyboard" testID="phone-dismiss-keyboard" /></If>
+      <If when={phoneKeyboardHeight() > 0}><IconButton icon="chevron-down" onPress={() => Keyboard.dismiss()} label="Dismiss keyboard" testID="phone-dismiss-keyboard" /></If>
       <IconButton icon="files" label="Files" testID="phone-files-button" disabled={!s()} onPress={() => { Keyboard.dismiss(); openFiles(); }} />
       <IconButton icon="more" label="Session actions" testID="phone-session-menu" disabled={!s()} onPress={() => { const v = s(); if (v) rowSheet.set({ id: v.id, renaming: false }); }} />
     </View>
@@ -116,7 +118,7 @@ export function PhoneShell() {
   const conversation = () => phonePage() === "conversation";
   // Sessions waiting on you, as the Sessions tab's badge.
   const needsYou = () => { listRev(); return [...model.sessions.values()].filter((x) => !x.parent_id && !x.archived && attention(x.id) === "waiting").length; };
-  return <View class="flex-1 min-h-0" testID="phone-shell" style={{ paddingBottom: phoneShellBottomInset(phonePage(), keyboardFrame().height, safeArea().bottom), paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
+  return <View class="flex-1 min-h-0" testID="phone-shell" style={{ paddingBottom: phoneShellBottomInset(phonePage(), phoneKeyboardHeight(), safeArea().bottom), paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
     <If when={conversation() && !filesView()}><ConversationHeader /></If>
     <If when={phonePage() === "manager"}><TabTitle title="Manager" /></If>
     <If when={phonePage() === "settings" && settingsDrill() === null}><TabTitle title="Settings" /></If>
@@ -132,19 +134,26 @@ export function PhoneShell() {
       <Drawers />
     </View>
     <If when={phoneTabBarVisible(phonePage())}>
-      <View class="flex-row items-stretch px-1 bg-background border-t border-border" style={{ paddingTop: 6, paddingBottom: keyboardFrame().height > 0 ? 0 : safeArea().bottom }} testID="phone-tabs">
-        <Each of={PHONE_TABS} key={(tab) => tab.id}>
-          {(tab) => <Button onPress={() => { Keyboard.dismiss(); phonePage.set(tab().id); }} selected={phonePage() === tab().id} accessibilityLabel={tab().id === "sessions" && needsYou() > 0 ? `${tab().label}, ${needsYou()} waiting on you` : tab().label} testID={`phone-tab-${tab().id}`} class={`relative flex-1 items-center justify-center gap-0.5 min-h-14 rounded-(--radius) active:bg-row-selected ${FOCUS}`}>
-            <Icon name={tab().icon} size={24} class={phonePage() === tab().id ? "tint-foreground" : "tint-muted-foreground"} />
-            <Text class={`font-sans text-[11px] leading-[13px] ${phonePage() === tab().id ? "text-foreground font-semibold" : "text-muted-foreground font-medium"}`}>{tab().label}</Text>
-            <If when={tab().id === "sessions" && needsYou() > 0}>
-              <View testID="phone-tab-sessions-badge" accessible={false} class="absolute top-1 min-w-[18px] h-[18px] px-1 rounded-full bg-warning items-center justify-center" style={{ marginLeft: 26 }}>
-                <Text class="font-sans text-[11px] leading-[14px] font-bold text-background tabular-nums">{String(needsYou())}</Text>
-              </View>
-            </If>
-            <If when={tab().id === "manager" && managerDot()}><View testID="phone-tab-manager-dot" class="absolute top-2 size-2 rounded-full bg-warning" style={{ marginLeft: 22 }} /></If>
-          </Button>}
-        </Each>
+      <View class="bg-background" testID="phone-tab-bar">
+        <View class="flex-row items-stretch px-1 bg-background border-t border-border" style={{ paddingTop: 6, paddingBottom: PWA || phoneKeyboardHeight() > 0 ? 0 : safeArea().bottom }} testID="phone-tabs">
+          <Each of={PHONE_TABS} key={(tab) => tab.id}>
+            {(tab) => <Button onPress={() => { Keyboard.dismiss(); phonePage.set(tab().id); }} selected={phonePage() === tab().id} accessibilityLabel={tab().id === "sessions" && needsYou() > 0 ? `${tab().label}, ${needsYou()} waiting on you` : tab().label} testID={`phone-tab-${tab().id}`} class={`relative flex-1 items-center justify-center gap-0.5 min-h-14 rounded-(--radius) active:bg-row-selected ${FOCUS}`}>
+              <Icon name={tab().icon} size={24} class={phonePage() === tab().id ? "tint-foreground" : "tint-muted-foreground"} />
+              <Text class={`font-sans text-[11px] leading-[13px] ${phonePage() === tab().id ? "text-foreground font-semibold" : "text-muted-foreground font-medium"}`}>{tab().label}</Text>
+              <If when={tab().id === "sessions" && needsYou() > 0}>
+                <View testID="phone-tab-sessions-badge" accessible={false} class="absolute top-1 min-w-[18px] h-[18px] px-1 rounded-full bg-warning items-center justify-center" style={{ marginLeft: 26 }}>
+                  <Text class="font-sans text-[11px] leading-[14px] font-bold text-background tabular-nums">{String(needsYou())}</Text>
+                </View>
+              </If>
+              <If when={tab().id === "manager" && managerDot()}><View testID="phone-tab-manager-dot" class="absolute top-2 size-2 rounded-full bg-warning" style={{ marginLeft: 22 }} /></If>
+            </Button>}
+          </Each>
+        </View>
+        {/* A separate spacer rather than the row's padding: the PWA's full-height root plus iOS safe-area insets otherwise
+            leaves the tab row padded 0 at the bottom. Same background, so it reads as the home-indicator inset. */}
+        <If when={PWA && phoneKeyboardHeight() === 0}>
+          <View class="bg-background" style={{ height: safeArea().bottom }} testID="phone-tab-safe" accessible={false} />
+        </If>
       </View>
     </If>
     <PhoneSheets />

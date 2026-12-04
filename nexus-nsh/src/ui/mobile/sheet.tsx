@@ -1,7 +1,8 @@
 import type { JSX } from "nsh";
-import { Text, View, keyboardFrame, safeArea } from "nsh";
+import { Text, View, safeArea } from "nsh";
 import { Button } from "nsh/base";
 import { FOCUS, TS, T } from "../kit";
+import { phoneKeyboardHeight } from "../../mobile-viewport";
 
 /**
  * A bottom sheet over the phone shell: a scrim that closes it, and a raised panel with a grab bar, safe-area padding
@@ -12,7 +13,7 @@ export function BottomSheet(p: { label: string; testID: string; onClose: () => v
     <View class="absolute inset-0 justify-end" testID={p.testID} role="none" style={{ zIndex: 50 }}>
       <View onPress={p.onClose} accessibilityLabel="Close" focusable={false} class="absolute inset-0 bg-black/55" testID={`${p.testID}-scrim`} />
       <View accessibilityLabel={p.label} class="rounded-t-(--radius-card) bg-popover px-4 pt-2 gap-1"
-        style={{ paddingBottom: Math.max(safeArea().bottom, 12) + keyboardFrame().height, boxShadow: "0 -12px 40px rgb(0 0 0 / 0.4)" }}>
+        style={{ paddingBottom: Math.max(safeArea().bottom, 12) + phoneKeyboardHeight(), boxShadow: "0 -12px 40px rgb(0 0 0 / 0.4)" }}>
         <View class="items-center pb-2"><View class="h-1 w-9 rounded-full bg-border-strong" accessible={false} /></View>
         {p.children}
       </View>

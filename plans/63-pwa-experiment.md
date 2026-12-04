@@ -92,6 +92,23 @@ parameter at startup. Local `os-notify` notifications are suppressed in PWA mode
 - Not verified: a real iPhone install, iOS Web Push delivery, Tailscale serve (deliberately not run by the agent),
   and native-vs-PWA side-by-side checks.
 
+## 2026-12-04 follow-up: iOS standalone viewport
+
+The real iPhone PWA stopped about the status-bar height above the screen bottom (white band under the tab bar). The
+cause is the iOS standalone + `black-translucent` layout viewport: `innerHeight`/`100vh` come out short by the top
+safe-area inset while the web view fills the screen, and NSH sizes its root from the element box. `pwa-assets.mjs` now
+sizes `html`/`body`/`#app` from `screen` (the long side in portrait, the short side in landscape) and overrides
+`innerHeight` so NSH's safe-area math sees the full screen. The phone shell adds the bottom inset below the tab bar as
+a separate spacer in PWA mode, because the flex layout otherwise clips the row's padding. The app cannot read the
+page's `innerHeight`/`visualViewport` (it runs in NSH's JS sandbox), so `phoneKeyboardHeight` records the phantom
+at-rest keyboard height and zeroes only that; real keyboard heights pass through unchanged, keeping the composer above
+the keyboard. The service-worker shell version is bumped to `nexus-pwa-v2`.
+
+Verified in Chrome with a simulated standalone screen (390×844, layout viewport 797, safe area 47/34): root and tab bar
+reach 844, the 34 pt inset sits below the tab bar, no phantom keyboard, and a simulated keyboard (visual viewport 500)
+puts the composer's bottom at 500. Rotation (844×390, safe left/right 47) sizes the root to 390. Real-device checks
+still needed. Captures: `reports/pwa-2026-12-04/`.
+
 ## Open questions
 
 - Keep this as an experiment, or make it the supported mobile web client? If it becomes supported, the native app's

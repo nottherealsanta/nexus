@@ -49,7 +49,7 @@ fs.writeFileSync(path.join(appDir, "manifest.webmanifest"), JSON.stringify(manif
 
 const sw = `// Nexus phone PWA service worker (plans/63-pwa-experiment.md).
 // /api/* is the Core event stream and every Core request: never intercepted, never cached.
-const SHELL = "nexus-pwa-v1";
+const SHELL = "nexus-pwa-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(["./", "./manifest.webmanifest"])).catch(() => {}).then(() => self.skipWaiting()));
@@ -117,6 +117,33 @@ html = html.replace(/<meta name="theme-color"[^>]*>\n?/g, "");
 html = html.replace(/<link rel="manifest"[^>]*>\n?/g, "");
 html = html.replace(/<link rel="apple-touch-icon"[^>]*>\n?/g, "");
 html = html.replace(/(<meta name="viewport" content="[^"]*)"/, (all, head) => `${head.includes("viewport-fit=cover") ? head : `${head}, viewport-fit=cover`}"`);
+// iOS standalone (black-translucent, viewport-fit=cover) gives the page a layout viewport and `innerHeight` that are
+// short by the status-bar height, while the web view itself fills the screen. The inline script sizes #app and
+// innerHeight from the screen (orientation chooses the screen's long or short side), so NSH's safe-area math and the
+// app root see the full screen. `innerHeight` only affects NSH's safe-area reading; the app's keyboard handling uses
+// the visual viewport, which stays correct.
+const standalone = `
+(function(){
+  if(navigator.standalone!==true)return;
+  var root=document.documentElement;
+  var original=window.innerHeight;
+  function fullHeight(){
+    var portrait=matchMedia("(orientation: portrait)").matches;
+    var a=screen.width||0,b=screen.height||0;
+    var h=portrait?Math.max(a,b):Math.min(a,b);
+    return Math.round(h>0?h:original);
+  }
+  function apply(){
+    root.classList.add("nexus-pwa-standalone");
+    root.style.setProperty("--nexus-pwa-height",fullHeight()+"px");
+  }
+  try{Object.defineProperty(window,"innerHeight",{configurable:true,get:fullHeight});}catch(e){}
+  apply();
+  addEventListener("resize",apply);
+  addEventListener("orientationchange",apply);
+  document.addEventListener("DOMContentLoaded",apply);
+})();`;
+
 const head = [
   `<link rel="manifest" href="manifest.webmanifest">`,
   `<link rel="apple-touch-icon" href="icons/pwa-180.png">`,
@@ -126,7 +153,8 @@ const head = [
   `<meta name="mobile-web-app-capable" content="yes">`,
   `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`,
   `<meta name="apple-mobile-web-app-title" content="Nexus">`,
-  `<style>html,body{height:100%}@supports (height:100dvh){html,body{height:100dvh}}input,textarea,select{font-size:16px !important}</style>`,
+  `<style>html,body{height:100%}@supports (height:100dvh){html,body{height:100dvh}}html.nexus-pwa-standalone,html.nexus-pwa-standalone body{height:var(--nexus-pwa-height,100%)}html.nexus-pwa-standalone #app{position:fixed;top:0;left:0;right:0;bottom:auto;height:var(--nexus-pwa-height,100%)}input,textarea,select{font-size:16px !important}</style>`,
+  `<script>${standalone}</script>`,
   `<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{})</script>`,
 ].join("\n");
 html = html.replace("</head>", `${head}\n</head>`);
