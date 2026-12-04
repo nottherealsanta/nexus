@@ -1000,10 +1000,13 @@
       voiceEmptyTimer = setTimeout(() => { if (!voice) hideVoice(); }, 2200);
       return;
     }
+    // The transcript lands in the textarea for review; the user edits it and sends with Enter or Send.
     setVoiceText(final);
     voice = null;
     hideVoice();
-    sendVoicePin(v.pin);
+    if (els.popInput && popPin === v.pin) {
+      try { els.popInput.focus({ preventScroll: true }); } catch (_) {}
+    }
   }
 
   function handleVoiceError(id, error, code) {
@@ -1280,27 +1283,6 @@
     const draft = { pins: pins.slice(), popPin, data };
     stopInspect(); // close the popover and pins now; the capture and POST continue below
     sendData(data, draft);
-  }
-
-  function sendVoicePin(pin) {
-    if (!pin || !pins.includes(pin)) return;
-    const data = commentData([pin]);
-    if (!data.length) return;
-    const draft = { pins: [pin], popPin: pin, data };
-    if (pin.box) pin.box.style.visibility = 'hidden';
-    if (popPin === pin) closePopover();
-    const options = {
-      onSuccess: () => { if (pins.includes(pin)) removePin(pin); },
-      onFail: () => {
-        if (pin.box) pin.box.style.visibility = '';
-        if (inspect && pins.includes(pin)) openPopover(pin);
-      },
-      retry: () => {
-        if (inspect && pins.includes(pin)) sendVoicePin(pin);
-        else sendData(draft.data, draft, options);
-      },
-    };
-    sendData(data, draft, options);
   }
 
   function sendData(data, draft, opts = {}) {
