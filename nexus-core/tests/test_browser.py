@@ -2,7 +2,6 @@
 import asyncio
 import json
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -942,15 +941,22 @@ async def test_calls_route_to_their_own_browser_and_keep_separate_namespaces(env
 
 
 async def test_both_browsers_run_at_the_same_time_without_cross_talk(env):
-    rt, _, _, _, _ = env
+    rt, _, _, _, home = env
     sid = await _session(env)
-    code = "import time\ntime.sleep(0.6)\nprint('flag', FLAG)"
-    started = time.monotonic()
+    code = (
+        "import time\nfrom pathlib import Path\n"
+        f"home = Path({str(home)!r})\n"
+        "mine = home / FLAG\nother = home / ('--cli-mcp' if FLAG == '--mcp' else '--mcp')\n"
+        "mine.touch()\n"
+        "deadline = time.monotonic() + 10\n"
+        "while not other.exists() and time.monotonic() < deadline: time.sleep(0.01)\n"
+        "print('flag', FLAG, 'overlap', other.exists())"
+    )
     nexus, chrome = await asyncio.gather(
         rt.browser.call(sid, "browser_exec", {"code": code}),
         rt.browser.call(sid, "browser_exec", {"code": code, "browser": "chrome", "reason": "r"}))
-    assert time.monotonic() - started < 1.5  # in parallel: each browser has its own process and lock
-    assert "flag --mcp" in _text(nexus[0]) and "flag --cli-mcp" in _text(chrome[0])
+    assert "flag --mcp overlap True" in _text(nexus[0])
+    assert "flag --cli-mcp overlap True" in _text(chrome[0])
     assert rt.browser.nexus.lock is not rt.browser.chrome.lock
     await rt.shutdown()
 
