@@ -362,7 +362,8 @@ existed learn it too.
   with an autofocused textarea: Enter sends, Shift+Enter adds a line, Esc cancels, Send submits all pins (the label
   says `Send N comments` for several) and the × removes that pin. In comment mode, holding Space records a voice
   comment in the extension's offscreen document (the page never gets the mic): the popover shows **Listening…** with
-  live partials, release shows **Transcribing…** and sends just that pin; a quick Space tap in the textarea types a
+  live partials, release shows **Transcribing…** and puts the transcript in the textarea (appended to any draft) without sending,
+  so the user reviews or edits it and sends with Enter or Send; a quick Space tap in the textarea types a
   space, Esc cancels and keeps the pin, an empty final shows **Didn't catch that**, and errors keep the draft. The
   recorder posts cumulative mono 16 kHz PCM16 WAVs every ~600 ms to `/api/browser/ext/transcribe?partial=1` and the
   final WAV without it; `503 no_model`, mic denial and a missing route become toasts. The popover footer carries the
