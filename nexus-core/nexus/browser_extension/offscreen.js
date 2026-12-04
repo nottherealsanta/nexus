@@ -16,7 +16,7 @@ async function config() {
 
 async function transcribe(wav, partial) {
   let c;
-  try { c = await config(); } catch (_) { throw { code: 'unavailable', message: "Voice isn't available" }; }
+  try { c = await config(); } catch (_) { throw { code: 'unavailable', message: "Voice isn't available: extension config missing" }; }
   const url = c.core.replace(/\/$/, '') + '/api/browser/ext/transcribe' + (partial ? '?partial=1' : '');
   let res;
   try {
@@ -24,7 +24,7 @@ async function transcribe(wav, partial) {
   } catch (_) {
     throw { code: 'failed', message: 'Voice transcription failed' };
   }
-  if (res.status === 404) throw { code: 'unavailable', message: "Voice isn't available" };
+  if (res.status === 404) throw { code: 'unavailable', message: "Voice isn't available: Core has no voice route" };
   if (res.status === 409) return { busy: true };
   if (res.status === 503) {
     let body = {};
@@ -184,9 +184,9 @@ function resample(input, inputRate, outputRate) {
   return output;
 }
 
-chrome.runtime.onMessage.addListener((msg) => {
+chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
   if (!msg || typeof msg.id !== 'string') return;
-  if (msg.type === 'voice-start') start(msg.id);
+  if (msg.type === 'voice-start') { start(msg.id); respond({ ok: true }); }
   else if (msg.type === 'voice-stop') stop(msg.id);
   else if (msg.type === 'voice-cancel') cancel(msg.id);
 });

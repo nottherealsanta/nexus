@@ -357,9 +357,9 @@
     els.title.textContent = inspecting ? 'Click an element or drag a region' : s.title;
     els.dot.style.display = inspecting ? 'none' : '';
     els.dot.title = wants ? 'The agent wants control back' : mine ? 'You are in control' : (s.working ? 'The agent is working' : 'The agent is idle');
-    els.status.style.display = mine ? 'none' : '';
+    els.status.style.display = mine || inspecting ? 'none' : '';
     els.status.textContent = inspecting
-      ? 'Hold Space to talk'
+      ? ''
       : wants ? (s.countdown != null ? `back in ${s.countdown}s` : 'waiting') : (s.working ? 'working' : 'idle');
     els.btn.style.display = inspecting || mine || wants ? 'none' : '';
     els.take.style.display = inspecting || mine || wants ? 'none' : '';
@@ -651,7 +651,7 @@
     els.popInput.placeholder = 'What about this?';
     els.popInput.spellcheck = false;
     const foot = el('div', 'pop-foot');
-    const hint = el('span', 'pop-hint', 'Enter sends · Shift+Enter newline');
+    const hint = el('span', 'pop-hint', 'Enter sends · Shift+Enter newline · Hold Space to talk');
     els.popSend = el('button', 'pop-send', 'Send');
     els.popSend.type = 'button';
     els.popSend.disabled = true;
@@ -897,8 +897,8 @@
     const id = (crypto.randomUUID && crypto.randomUUID()) || `v-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     voice = { id, pin, base: pin.comment || '', phase: 'starting', acked: false, timer: 0, finalTimer: 0 };
     showVoice('listening', 'Listening…');
-    voice.timer = setTimeout(() => voiceUnavailable(id), 1500);
-    chrome.runtime.sendMessage({ type: 'voice-start', id }).catch(() => voiceUnavailable(id));
+    voice.timer = setTimeout(() => voiceUnavailable(id), 8000);
+    chrome.runtime.sendMessage({ type: 'voice-start', id }).catch(() => voiceUnavailable(id, "Voice isn't available: the Nexus extension did not respond"));
   }
 
   function stopVoice() {
@@ -929,7 +929,7 @@
     }
   }
 
-  function voiceUnavailable(id) {
+  function voiceUnavailable(id, detail) {
     if (!voice || voice.id !== id) return;
     const v = voice;
     voice = null;
@@ -942,7 +942,7 @@
       els.popInput.value = v.base;
       refreshSend();
     }
-    toast("Voice isn't available", { bad: true, ttl: 5000 });
+    toast(detail || "Voice isn't available: the microphone did not start", { bad: true, ttl: 5000 });
   }
 
   function voiceError(id, error, code) {
