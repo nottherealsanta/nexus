@@ -252,7 +252,7 @@ async def _run(rt, client, provider, sid, replies, text="go", permission=None):
         if permission is not None and rt.approvals:
             for approval_id in list(rt.approvals):
                 await client.post(f"/api/session/{sid}/permission/{approval_id}", json={"reply": "allow" if permission else "deny"})
-        return not rt.turns
+        return sid not in rt.turns
 
     await until(finished, "turn and its tool calls to finish")
     return [str(m) for m in (await client.get(f"/api/session/{sid}/message")).json() if m["role"] == "tool"]
