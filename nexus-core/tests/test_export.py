@@ -14,6 +14,7 @@ import httpx
 import pytest
 from conftest import remembering
 from starlette.requests import ClientDisconnect
+from waiting import until
 
 from nexus import runtime as runtime_module
 from nexus.cli import _export
@@ -364,12 +365,8 @@ async def test_running_session_exports_durable_partial_state(env):
     session = await _create(client, workspace)
     sid = session["id"]
     assert (await client.post(f"/api/session/{sid}/prompt", json={"text": "slow turn"})).status_code == 202
-    for _ in range(200):
-        kinds = [event["type"] for event in env.store.events(sid, limit=100)]
-        if "step_start" in kinds and sid in rt.turns:
-            break
-        await asyncio.sleep(0.01)
-    assert rt.turns and "step_start" in [e["type"] for e in env.store.events(sid, limit=100)]
+    await until(lambda: provider.requests, "provider to reach the gate")
+    assert sid in rt.turns and "step_start" in [e["type"] for e in env.store.events(sid, limit=100)]
     # The turn is now parked on the provider gate, so no writer can race this comparison.
 
     before = _database_rows(env.store)
