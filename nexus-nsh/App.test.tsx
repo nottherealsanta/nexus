@@ -419,6 +419,26 @@ describe("shell", () => {
     await app.waitUntil(() => !app.shows("id:settings"));
   });
 
+  test("Reload window rebuilds the client from Core and keeps the selection and drafts", async () => {
+    const app = await open("./App.tsx", { network: core(), width: 1024, height: 768, platform: "web" });
+    await app.waitFor("id:rail-project-prj_1");
+    await app.press("text:Refactor loader");
+    await app.waitFor("id:composer-input");
+    await app.type("id:composer-input", "unsent words");
+    const count = (path: string) => app.requests().filter((r) => r.method === "GET" && r.url.includes(path)).length;
+    const infos = count("/api/info"), snaps = count("/api/snapshot");
+    await app.keyboard.press(`${mod}+shift+r`);
+    await app.waitUntil(() => count("/api/snapshot") > snaps && count("/api/info") > infos);
+    await app.waitFor("id:composer-input");
+    await app.waitFor("text:Refactor loader");
+    expect(app.requests().filter((r) => r.url.includes("/api/event")).length).toBeGreaterThan(1);
+    expect(app.value("id:composer-input")).toBe("unsent words");
+    // The command is in the palette.
+    await app.keyboard.press(`${mod}+p`);
+    await app.type("id:palette-input", "Reload window");
+    await app.waitFor("text:/Reload window/");
+  });
+
   test("model and agent pickers are fed by Core, not hard-coded lists", async () => {
     const app = await open("./App.tsx", { network: core(), width: 1024, height: 768, platform: "web" });
     await app.waitFor("id:rail-project-prj_1");

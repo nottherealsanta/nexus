@@ -1498,3 +1498,47 @@ export function selectProject(id: string) {
   if (first) void selectSession(first.id);
   else { model.select(null); centre.set("new_session"); bump(); }
 }
+
+/** True while "Reload window" has the root unmounted; App renders the tree again when it clears. */
+export const reloading = signal(false);
+
+/**
+ * Reload window: throw away client-side state, rebuild it from Core (fresh /api/info, snapshot, selected history,
+ * a new event stream) and re-render the whole tree. Preferences, layout, the selection, open tabs, open files
+ * and composer drafts survive; caches, timelines and pending UI state do not.
+ */
+export async function reloadWindow() {
+  if (reloading()) return;
+  reloading.set(true);
+  sync.stop();
+  const selected = model.selected?.sessionId ?? null;
+  model.reset(selected);
+  if (changedTimer !== null) { clearTimeout(changedTimer); changedTimer = null; }
+  changedSelected = changedLists = false;
+  viewSent = null;
+  modelsAsked = false;
+  agentCache.clear();
+  agentRequests.clear();
+  worktreeDirectories.clear();
+  inputSeq.clear();
+  inventorySeq++;
+  for (const [s, v] of [
+    [connection, { kind: "connecting" }], [pendingTurns, {}], [pendingFailed, {}], [timingLog, []], [info, null], [coreStale, false],
+    [modelCatalog, []], [catalogSource, ""], [config, null], [learnChecklist, null], [startingInventory, null], [pendingInputs, {}],
+    [promptHistory, { project: "", entries: [] }], [contextBudget, {}], [agentCatalog, { project: null, agents: [] }],
+    [sessionWorktrees, {}], [projectWorktrees, {}], [kernels, []], [bashJobs, []], [browserTabs, []], [resourcesError, null],
+    [compat, { kind: "unreported" }], [banners, []], [dismissedBanners, []], [toasts, []], [notifications, []], [unread, 0],
+    [contextDetail, null], [subagentDone, null], [imagePreview, null], [annotating, null], [alertDetail, null],
+    [usageSnapshot, null], [usageDialog, null], [fileTree, { project: null, dirs: {} }], [gitPage, null], [gitDiffs, {}],
+    [timelineOpen, {}], [toolOutputAll, {}], [scrolledUp, false], [picker, null], [inlinePicker, null], [confirmDialog, null],
+    [paletteOpen, false], [switcherOpen, false], [projectsOverview, null], [firstPrompts, {}], [draftContext, null],
+  ] as [{ set(v: any): void }, unknown][]) s.set(v);
+  rev.update((n) => n + 1);
+  listRev.update((n) => n + 1);
+  streamRev.update((n) => n + 1);
+  // Let the emptied tree render, then mount it fresh so component-local state resets too.
+  await new Promise<void>((r) => setTimeout(r, 0));
+  reloading.set(false);
+  sync.restart();
+  loadComposerData();
+}

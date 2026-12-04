@@ -1,4 +1,4 @@
-import { flushQueuedContinues, pendingTurns, setPending, setPendingFailed, timingMark, loadFiles, loadOlderMessages, phone, rememberNewSession, selectedFileEntry, fileOperation, filesExpanded, selectedGitFile, loadGitPage, gitInput } from "./store";
+import { reloadWindow, flushQueuedContinues, pendingTurns, setPending, setPendingFailed, timingMark, loadFiles, loadOlderMessages, phone, rememberNewSession, selectedFileEntry, fileOperation, filesExpanded, selectedGitFile, loadGitPage, gitInput } from "./store";
 import { PHONE_UNAVAILABLE, desktopOnly } from "./mobile";
 import { btw, closeBtw, startBtw } from "./btw";
 import { usageSnapshot, type UsageProvider } from "./store";
@@ -740,6 +740,7 @@ on("app.open_inspector", () => inspectSession());
 // The inspector's own keys (key_context "inspector") act on the open modal only.
 for (const c of commands) if (c.id.startsWith("inspector.")) on(c.id, () => { if (inspector()) inspectorCommand(c.id); });
 on("app.reconnect", () => sync.retryNow());
+on("app.reload_window", () => void reloadWindow());
 on("app.start_daemon", async () => { try { await fetch(`${apiBase()}/__nexus/start`, { method: "POST" }); } catch {} sync.retryNow(); });
 on("app.restart_core", () => {
   const restart = async (force: boolean) => {

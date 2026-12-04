@@ -1540,6 +1540,23 @@ export const manifest = {
    ]
   },
   {
+   "id": "app.reload_window",
+   "title": "Reload window",
+   "category": "app",
+   "slash": "reload",
+   "keys": {
+    "tui": "ctrl+shift+r",
+    "nsh": "cmd+shift+r"
+   },
+   "key_context": "global",
+   "when": [
+    "always"
+   ],
+   "placement": [
+    "palette"
+   ]
+  },
+  {
    "id": "app.start_daemon",
    "title": "Start Nexus Core",
    "category": "connection",

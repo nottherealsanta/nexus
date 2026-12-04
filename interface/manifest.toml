@@ -1259,6 +1259,16 @@ unavailable_reason = "Core is connected."
 placement = ["palette", "banner"]
 
 [[command]]
+id = "app.reload_window"
+title = "Reload window"
+category = "app"
+slash = "reload"
+keys = { tui = "ctrl+shift+r", nsh = "cmd+shift+r" }
+key_context = "global"
+when = ["always"]
+placement = ["palette"]
+
+[[command]]
 id = "app.start_daemon"
 title = "Start Nexus Core"
 category = "connection"
