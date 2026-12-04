@@ -250,6 +250,7 @@ async def test_auto_handoff_after_a_turn_that_fills_the_window(env, monkeypatch)
     assert rt.store.messages(new.id)[0].delivery == "handoff"
     await _until(lambda: [m.message.role for m in rt.store.messages(new.id)] == ["user", "assistant"],
                  "the new session did not start from the summary")
+    await _until(lambda: new.id not in rt.turns, "the handoff turn did not finish")
 
     provider.input_tokens = 40  # under the threshold: no further handoff from the new session
     await _turn(rt, client, new.id)
