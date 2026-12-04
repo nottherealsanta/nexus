@@ -783,6 +783,15 @@ class Runtime:
             return any(c in self.turns for c in batch["children"].get(session.id, ()))
         return any(c.id in self.turns for c in self.store.children(session.id))
 
+    def session_busy(self, session_id: str) -> bool:
+        """Whether this session, or one of its children, is running a turn.
+
+        Public so the push watcher can mirror the client's "root finished" rule
+        without reaching into the turn table.
+        """
+        session = self.store.session(session_id)
+        return bool(session is not None and self._session_busy(session))
+
     def _spent_tokens(self, session_id: str) -> int:
         models = self.store.session_usage(session_id)["models"].values()
         return sum(m["input"] + m["output"] for m in models)

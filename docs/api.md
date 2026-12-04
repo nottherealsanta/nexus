@@ -63,6 +63,48 @@ including cursors whose rows remain in another interleaved session.
   413 (voice audio over 120 s), 422 (a voice request that cannot run, with `code`)
   or 502 (a provider, auth or one-shot failure).
 
+## Web Push (experimental PWA)
+
+Core can send Web Push notifications to the NSH phone UI installed from Safari
+(Add to Home Screen), including while the PWA is closed. These routes use the same
+authenticated `/api/*` surface; the NSH Node host proxies them to Core with its
+bearer token. Code: `nexus-core/nexus/push.py`.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| GET | `/api/push/vapid` | | `{"publicKey": "..."}`: the base64url uncompressed P-256 public key (no padding), ready to pass as `applicationServerKey` to `PushManager.subscribe` |
+| POST | `/api/push/subscriptions` | the browser's `PushSubscription.toJSON()`: `{"endpoint", "keys": {"p256dh", "auth"}}` | 204; added or replaced by `endpoint` (idempotent). Extra fields such as `expirationTime` are ignored |
+| DELETE | `/api/push/subscriptions` | `{"endpoint": "..."}` | 204; an unknown endpoint is a no-op |
+| POST | `/api/push/test` | | `{"sent": n, "failed": m}`: a test notification to every stored subscription |
+
+A subscription needs a non-empty `endpoint` and both `keys`; anything else is a
+400. The `GET` response has `Cache-Control: no-store`.
+
+The push payload is JSON, encrypted with `aes128gcm` (what Apple requires):
+
+```json
+{"title": "Fix the tests", "body": "rm -rf build", "sessionId": "ses_…",
+ "tag": "permission:ses_…", "kind": "permission"}
+```
+
+`kind` is `permission`, `question`, `finished` or `test`; `sessionId` is null
+only for a test. The service worker shows `title` and `body`, collapses
+notifications with the same `tag`, and opens the session on click.
+
+Triggers mirror the native client's notifications (`nexus-nsh/src/os-notify.ts`,
+`core/sync.ts`): a root session going from busy to idle (`finished`, one
+notification for the root when its last turn or child finishes), a new
+`permission.asked` (the session title, and the reason/command/path asked about),
+and a new `question.asked` (the session title, and the first question). Sending
+is asynchronous and best effort: it never blocks or fails a turn, a push
+service's 404/410 drops that subscription, and other failures are logged.
+
+The VAPID keypair is generated once at `$NEXUS10_HOME/push/vapid.json` (0600);
+subscriptions are kept in `$NEXUS10_HOME/push/subscriptions.json` (0600). See
+[daemon.md](daemon.md#web-push). Override the VAPID `sub` contact with
+`NEXUS_PUSH_SUBJECT` (default `mailto:nexus@example.com`; Apple's push service
+accepts a real-looking `mailto:` or `https:` URL).
+
 ## Terminal resource API
 
 The terminal-specific HTTP and streaming contract is in [terminals.md](terminals.md).

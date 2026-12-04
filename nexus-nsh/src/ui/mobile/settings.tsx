@@ -9,6 +9,8 @@ import type { SettingsSection } from "../settings";
 import { coreEditing } from "../connect";
 import { connection, config, info, notificationSoundsOn, themeChoice, providerLogins } from "../../store";
 import { healthSummary, hostLabel, traceBars, transportOf } from "../../mobile";
+import { PWA } from "../../gen/pwa";
+import { disablePush, enablePush, isStandalone, pwaNotificationControl, pwaSupported, pushMessage, pushPhase, refreshPush, sendTestPush } from "../../pwa";
 import { coreAddress, latency, probeLatency, settingsDrill } from "./state";
 
 const GROUPS: { id: string; title?: string; sections: string[] }[] = [
@@ -101,6 +103,53 @@ function GroupRow(p: { s: SettingsSection; last: boolean }) {
   );
 }
 
+/** Web Push is a user-gesture flow (iOS) and only works from a home-screen web app: one row per action. */
+function PushRow(p: { label: string; testID: string; note?: string; last?: boolean; disabled?: boolean; onPress: () => void }) {
+  return (
+    <Button onPress={p.onPress} testID={p.testID} accessibilityLabel={p.label} disabled={p.disabled}
+      class={`relative flex-row items-center gap-2 px-4 min-h-[50px] active:bg-phone-control ${FOCUS}`}>
+      <View class="flex-1 min-w-0">
+        <Text class={`${TS.body} text-foreground`}>{p.label}</Text>
+        <If when={!!p.note}><Text class={T.meta}>{p.note!}</Text></If>
+      </View>
+      <Icon name="chevron-right" size={16} class="tint-muted-foreground" />
+      {!p.last ? <View class="absolute left-4 right-0 bottom-0 h-px bg-border" accessible={false} /> : null}
+    </Button>
+  );
+}
+
+/** The PWA build's notification control (plans/63): enable, test and disable Web Push from Core. */
+function PushGroup() {
+  effect(() => { void refreshPush(); });
+  const control = () => pwaNotificationControl(PWA, isStandalone(), pwaSupported());
+  const phase = () => pushPhase();
+  const status = () => phase() === "on" ? "On for this device"
+    : phase() === "denied" ? "Blocked in iOS Settings"
+    : phase() === "working" ? "Working…"
+    : phase() === "install" ? "Not installed"
+    : phase() === "unsupported" ? "Not available in this browser"
+    : phase() === "error" ? "Something went wrong"
+    : "Off";
+  const on = () => phase() === "on";
+  return (
+    <Group title="Notifications">
+      <View class="px-4 py-3 gap-1" testID="phone-push-card">
+        <Text class={`${TS.body} text-foreground`}>Push notifications</Text>
+        <Text class={T.meta} testID="phone-push-status">{status()}</Text>
+        <If when={!!control().hint}><Text class={T.meta} testID="phone-push-hint">{control().hint!}</Text></If>
+        <If when={!!pushMessage()}><Text class={T.meta} testID="phone-push-message">{pushMessage()!}</Text></If>
+      </View>
+      <If when={!on() && control().canEnable}>
+        <PushRow label="Enable notifications" testID="phone-push-enable" disabled={phase() === "working"} onPress={() => void enablePush()} last />
+      </If>
+      <If when={on()}>
+        <PushRow label="Send test notification" testID="phone-push-test" onPress={() => void sendTestPush()} />
+        <PushRow label="Turn off notifications" testID="phone-push-disable" onPress={() => void disablePush()} last />
+      </If>
+    </Group>
+  );
+}
+
 function DrillPage(p: { sec: SettingsSection }) {
   const rows = () => (p.sec.row ?? []).filter((r) => r.clients !== "tui" || r.id === "appearance.timeline_detail");
   return (
@@ -134,6 +183,7 @@ export function PhoneSettings() {
         <Scroll class="flex-1 min-h-0" testID="phone-settings-list">
           <View class="px-4 pt-3 pb-6 gap-6 w-full">
             <ConnectionCard />
+            <If when={PWA}><PushGroup /></If>
             <Each of={secs()} key={(g) => g.id}>
               {(g) => <Group title={g().title}><Each of={g().list} key={(s) => s.id}>{(s) => <GroupRow s={s()} last={g().list[g().list.length - 1].id === s().id} />}</Each></Group>}
             </Each>

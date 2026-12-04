@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { PHONE_TABS, activityCountsText, compactApproval, connectProblem, desktopOnly, healthSummary, mobileSettings, parsePairing, phoneActivityStatus, phoneRow, phoneShellBottomInset, phoneStatus, phoneTabBarVisible, mobileClient, projectDot, pushSample, rememberCore, sessionSections, traceBars, transportOf, phoneSessionGroups } from "./src/mobile";
+import { PHONE_TABS, activityCountsText, compactApproval, connectProblem, desktopOnly, healthSummary, mobileSettings, parsePairing, phoneActivityStatus, phoneRow, phoneShellBottomInset, phoneStatus, phoneTabBarVisible, mobileClient, projectDot, pwaPhone, pushSample, rememberCore, sessionSections, traceBars, transportOf, phoneSessionGroups } from "./src/mobile";
 import { manifest } from "./src/gen/manifest";
 
 describe("mobile client rules", () => {
@@ -9,6 +9,10 @@ describe("mobile client rules", () => {
     expect(mobileClient(true, "ios", "tablet")).toBe(false);
     expect(mobileClient(true, "macos", "desktop")).toBe(false);
     expect(mobileClient(false, "web", "phone")).toBe(false);
+    // The installable phone client is the one web build that is the phone client by construction (plans/63).
+    expect(pwaPhone("web", true)).toBe(true);
+    expect(pwaPhone("web", false)).toBe(false);
+    expect(pwaPhone("ios", true)).toBe(false);
   });
   test("offers only its three tabs and applicable settings", () => {
     expect(PHONE_TABS.map((tab) => tab.id)).toEqual(["sessions", "manager", "settings"]);

@@ -47,14 +47,14 @@ before(async () => {
 after(() => { finishVoiceStream?.(); host?.kill(); daemon?.close(); fs.rmSync(home, { recursive: true, force: true }); });
 
 /** Send a raw HTTP/1.1 request (no client-side normalization) and return the status. */
-function raw(target, headers = {}) {
+function raw(target, headers = {}, host = `127.0.0.1:${port}`) {
   return new Promise((resolve, reject) => {
     const sock = net.connect(port, "127.0.0.1");
     let data = "";
     sock.on("data", (c) => { data += c; });
     sock.on("end", () => resolve(Number(data.split(" ")[1])));
     sock.on("error", reject);
-    const lines = [`GET ${target} HTTP/1.1`, `Host: 127.0.0.1:${port}`, "Connection: close", ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`)];
+    const lines = [`GET ${target} HTTP/1.1`, `Host: ${host}`, "Connection: close", ...Object.entries(headers).map(([k, v]) => `${k}: ${v}`)];
     sock.write(lines.join("\r\n") + "\r\n\r\n");
   });
 }
@@ -128,5 +128,44 @@ test("an anonymous Core (NEXUS_HOST) is proxied without an Authorization header"
   } finally {
     anonHost.kill();
     fs.rmSync(anonHome, { recursive: true, force: true });
+  }
+});
+
+test("PWA mode serves the service worker and manifest for the installed app, and accepts the configured host", async () => {
+  const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), "nsh-pwa-static-"));
+  fs.writeFileSync(path.join(staticDir, "index.html"), "<!doctype html><title>Nexus</title>");
+  fs.writeFileSync(path.join(staticDir, "sw.js"), "self.addEventListener('install', () => {});\n");
+  fs.writeFileSync(path.join(staticDir, "manifest.webmanifest"), "{}\n");
+  const probe = net.createServer();
+  const pwaPort = await listen(probe);
+  await new Promise((r) => probe.close(r));
+  const pwaHost = spawn(process.execPath, [path.join(here, "serve.mjs"), "--port", String(pwaPort), "--static", staticDir, "--pwa", "--allow-host", "nexus.example.ts.net:8443"], {
+    env: { ...process.env, NEXUS10_HOME: home, NEXUS_NSH_NO_START: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    await new Promise((r) => pwaHost.stdout.once("data", r));
+    const sw = await fetch(`http://127.0.0.1:${pwaPort}/sw.js`);
+    assert.equal(sw.status, 200);
+    assert.equal(sw.headers.get("content-type"), "text/javascript");
+    assert.equal(sw.headers.get("service-worker-allowed"), "/");
+    assert.equal(sw.headers.get("cache-control"), "no-cache");
+    const manifest = await fetch(`http://127.0.0.1:${pwaPort}/manifest.webmanifest`);
+    assert.equal(manifest.status, 200);
+    assert.equal(manifest.headers.get("content-type"), "application/manifest+json");
+    assert.equal(manifest.headers.get("cache-control"), "no-cache");
+    // The Tailscale proxy forwards its own name; anything not configured stays refused.
+    const allowed = await new Promise((resolve, reject) => {
+      const sock = net.connect(pwaPort, "127.0.0.1");
+      let data = "";
+      sock.on("data", (c) => { data += c; });
+      sock.on("end", () => resolve(Number(data.split(" ")[1])));
+      sock.on("error", reject);
+      sock.write(`GET / HTTP/1.1\r\nHost: nexus.example.ts.net:8443\r\nConnection: close\r\n\r\n`);
+    });
+    assert.equal(allowed, 200);
+  } finally {
+    pwaHost.kill();
+    fs.rmSync(staticDir, { recursive: true, force: true });
   }
 });

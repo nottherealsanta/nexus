@@ -2,7 +2,7 @@
 // (GET /files), a path search (GET /files/search), a dot on what this session changed (files-logic.ts). No create, rename,
 // delete or edit. A tap reads one through Core's file API from the session's own
 // workspace (`?session=`, so a worktree session reads its worktree), and Share hands the file itself to the iOS share sheet.
-import { Scroll, Share, Text, View, effect, safeArea, signal } from "nsh";
+import { Scroll, Share, Text, View, effect, platform, safeArea, signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { mkdir, writeFile } from "fs/promises";
 import { ApiError, request } from "../../core/transport";
@@ -58,6 +58,11 @@ async function read(file: TouchedFile) {
 /** Write the file under the app's data directory with its own name, and hand that file (not text) to the share sheet. */
 async function share(path: string, content: string) {
   try {
+    // A browser has no app data directory to write a file into; share the text through the system sheet instead.
+    if (platform.os === "web") {
+      await Share.show({ title: shareName(path), text: content });
+      return;
+    }
     const dir = `${process.dataDir}/share`;
     await mkdir(dir, { recursive: true });
     const target = `${dir}/${shareName(path)}`;

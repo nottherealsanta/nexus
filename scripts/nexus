@@ -7,6 +7,8 @@
 #   nexus build [--debug]     sync Core, build the TUI (release) and the NSH web app
 #                             (after `nexus voice init`, syncs keep the voice extra)
 #   nexus web [flags]         serve the NSH web app and open it
+#   nexus pwa [flags]         serve the experimental installable phone client over Tailscale
+#   nexus pwa stop            remove the Tailscale HTTPS serve configuration
 #   nexus dev web [flags]     run the hot-reloading web app and open it
 #   nexus macos [flags]       run the NSH app in a macOS window
 #   nexus gpui                experimental GPUI host for the same NSH app
@@ -276,6 +278,74 @@ web() {
   (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs ${args[@]+"${args[@]}"})
 }
 
+### The experimental installable phone client (plans/63-pwa-experiment.md): the NSH web build with the phone shell
+### and a service worker, served on loopback and reached from the iPhone through Tailscale HTTPS.
+tailscale_cli() {
+  if [ -n "${NEXUS_TAILSCALE:-}" ]; then printf '%s\n' "$NEXUS_TAILSCALE"; return 0; fi
+  if command -v tailscale >/dev/null 2>&1; then command -v tailscale; return 0; fi
+  local candidate
+  for candidate in "/Applications/Tailscale.app/Contents/MacOS/Tailscale" "/Applications/Tailscale.app/Contents/MacOS/tailscale"; do
+    if [ -x "$candidate" ]; then printf '%s\n' "$candidate"; return 0; fi
+  done
+  return 1
+}
+
+tailnet_name() {
+  "$1" status --json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const n=JSON.parse(s)?.Self?.DNSName||"";process.stdout.write(n.replace(/\.$/,""))}catch{}})'
+}
+
+pwa_fresh() {
+  local index="$NSH/dist-pwa/Nexus/index.html"
+  [ -f "$index" ] || return 1
+  grep -q "export const PWA = true" "$NSH/src/gen/pwa.ts" 2>/dev/null || return 1
+  local inputs=("$NSH/src" "$NSH/App.tsx" "$NSH/scripts" "$NSH/package.json" "$NSH/theme-void.toml" \
+    "$ROOT/interface/manifest.toml" "$ROOT/interface/theme.toml")
+  [ -z "$(find "${inputs[@]}" -newer "$index" -print -quit 2>/dev/null)" ]
+}
+
+pwa() {
+  ensure_home
+  ensure_uv
+  ensure_npm
+  local port="${NEXUS_PWA_PORT:-4830}" use_tailscale=1
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --port) shift; port="${1:?--port needs a value}" ;;
+      --no-tailscale) use_tailscale=0 ;;
+      *) die "pwa: unknown argument $1" ;;
+    esac
+    shift
+  done
+  if ! pwa_fresh; then
+    ensure_nsh
+    printf '› building the phone PWA (dist-pwa)\n'
+    (cd "$NSH" && npm run build:pwa)
+  fi
+  # The host starts Core itself if needed, and re-reads daemon.json on restart (as `nexus web`).
+  core daemon start >/dev/null || true
+  local name='' ts=''
+  if [ "$use_tailscale" = 1 ]; then
+    ts="$(tailscale_cli)" || die "pwa: the Tailscale CLI was not found (set NEXUS_TAILSCALE to its path)"
+    name="$(tailnet_name "$ts")"
+    [ -n "$name" ] || die "pwa: could not read this Tailscale node name (tailscale status --json)"
+    "$ts" serve --bg --https=8443 "http://127.0.0.1:$port" || die "pwa: tailscale serve failed"
+    printf '› iPhone: https://%s:8443\n' "$name"
+    printf '› Anyone on the tailnet who reaches that URL gets full Core API access. Remove it with: nexus pwa stop\n'
+  else
+    printf '› PWA: http://127.0.0.1:%s (tailscale serve skipped)\n' "$port"
+  fi
+  local args=(--pwa --port "$port" --static dist-pwa/Nexus)
+  [ -z "$name" ] || args+=(--allow-host "$name" --allow-host "$name:8443")
+  (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs ${args[@]+"${args[@]}"})
+}
+
+pwa_stop() {
+  local ts
+  ts="$(tailscale_cli)" || die "pwa stop: the Tailscale CLI was not found (set NEXUS_TAILSCALE to its path)"
+  "$ts" serve --https=8443 off || die "pwa stop: tailscale serve could not remove the HTTPS configuration"
+  printf '› removed the Tailscale HTTPS serve configuration for port 8443\n'
+}
+
 dev_web() (
   ensure_home
   ensure_uv
@@ -430,6 +500,7 @@ case "${1:-}" in
   once)                shift; tui --once "$@" ;;
   build|b)             shift; build_all "$@" ;;
   web|w)               shift; web "$@" ;;
+  pwa)                 shift; if [ "${1:-}" = "stop" ]; then shift; pwa_stop "$@"; else pwa "$@"; fi ;;
   nsh)                 die "nexus nsh tui is retired; use nexus tui (archive/nsh-terminal-backend preserves the old target)" ;;
   macos)               shift; native macos "$@" ;;
   gpui)                shift; gpui "$@" ;;
