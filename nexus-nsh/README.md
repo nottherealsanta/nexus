@@ -491,14 +491,17 @@ lists from the same empty-query pool as the TUI. Tab or Enter accepts a file or 
 sending; a directory keeps completion open. Enter runs a slash command, and Esc closes. Ctrl+X arms the
 manifest's leader aliases for three seconds: then M, N, O/B, G, S, L, T, R, V,
 Shift+N or ? runs model, new session, sessions, agent, settings, sidebar, effort,
-reconnect, dictation, notifications or shortcuts. Before a session exists, the agent/model/effort pickers and slash commands
+reconnect, dictation, notifications or shortcuts. Before a session exists, the agent/model/effort lists and slash commands
 set draft creation fields. Once the session is created, its explicit model choice is remembered for future
-sessions with that agent, across projects. Timeline detail is a saved NSH preference. The
-agent, model and effort pickers carry the TUI's search field (fuzzy filtering),
-↑↓ navigation and Enter to choose. The model picker shows favorite stars in a
-dedicated column to the left of aligned model names, puts each provider and
-`current` at the row's end, and shows the highlighted model's ref, context and
-efforts beneath the list.
+sessions with that agent, across projects. Timeline detail is a saved NSH preference. The agent, model and
+effort selectors open an inline list in the composer's completion overlay (the same layer as `/` and `@`):
+a chip or palette command opens it on the current draft, where typing filters without changing that draft
+(the query shows in the header and Backspace edits it), and `/model <filter>`, `/agent <filter>` and
+`/effort <filter>` show the same list filtered by the argument. ↑/↓ move, Tab or Enter chooses, and Esc
+closes with the draft untouched; accepting an argument command removes that command text. Filtering is
+fuzzy, as in the TUI, and the model list keeps Ctrl+F to toggle a favourite. It shows favorite stars in a
+dedicated column to the left of aligned model names, puts each provider and `current` at the row's end,
+and shows the selected row's ref, context and efforts as compact secondary text beneath the list.
 Pending steer and queued messages sit above the input. Queued rows reveal `pencil`, `arrow-up`,
 `arrow-down` and `x` at their right edge on hover or keyboard focus (a tap reveals them on touch, and
 narrow windows keep them below the line); the order is edit, move up, move down, remove. Up is disabled on

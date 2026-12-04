@@ -294,17 +294,17 @@ describe("shell", () => {
       await app.press("id:send");
     };
     await slash("/agent");
-    await app.waitFor("id:picker");
-    expect(app.shows("text:plan")).toBe(false);
-    await app.press("id:pick-1");
+    await app.waitFor("id:completion-review");
+    expect(app.shows("id:completion-plan")).toBe(false);
+    await app.press("id:completion-review");
     await app.waitFor("text:Review");
     expect(app.texts().some((text) => text.startsWith("The new session will use"))).toBe(false);
     await slash("/model");
-    await app.waitFor("id:picker");
-    await app.press("id:pick-0");
+    await app.waitFor("id:completion-codex/gpt-5");
+    await app.press("id:completion-codex/gpt-5");
     await slash("/effort");
-    await app.waitFor("id:picker");
-    await app.press("id:pick-2");
+    await app.waitFor("id:completion-high");
+    await app.press("id:completion-high");
     await app.type("id:composer-input", "hello");
     await app.press("id:send");
     await app.waitUntil(() => app.requests().some((r) => r.method === "POST" && r.url.endsWith("/api/session")));
@@ -422,11 +422,12 @@ describe("shell", () => {
   test("model and agent pickers are fed by Core, not hard-coded lists", async () => {
     const app = await open("./App.tsx", { network: core(), width: 1024, height: 768, platform: "web" });
     await app.waitFor("id:rail-project-prj_1");
+    await app.waitFor("id:composer-input");
     await app.keyboard.press(`${mod}+shift+m`);
-    await app.waitFor("id:picker");
-    expect(app.texts().some((t) => t.includes("Nothing to choose from"))).toBe(true);
-    await app.keyboard.press("escape");           // rule 1: overlay closes
+    await app.waitFor("text:Nothing to choose from.");
     expect(app.shows("id:picker")).toBe(false);
+    await app.keyboard.press("escape");           // rule 1: overlay closes
+    expect(app.shows("id:completion")).toBe(false);
     await app.keyboard.press(`${mod}+,`);
     await app.waitFor("id:settings");
   });
@@ -784,8 +785,8 @@ describe("context, composer and footer parity", () => {
 
     await app.type("id:composer-input", "/effort");
     await app.press("id:send");
-    await app.waitFor("id:picker");
-    await app.press("id:pick-1");
+    await app.waitFor("id:completion-medium");
+    await app.press("id:completion-medium");
     await app.waitFor("text:medium");
     expect(app.texts().some((text) => text.startsWith("The new session will use"))).toBe(false);
     // The re-plan is in flight: effort is not context, so the counts stay put.
