@@ -6,7 +6,7 @@ import { signal } from "nsh";
 import { compactApproval, sessionSections, projectDot, subagentsText } from "../../mobile";
 import { reply } from "../composer";
 import type { Approval } from "../../core/api";
-import { archivedFilter, automationRunListed, currentProject, m, model, scopeAll, selectSession, tick } from "../../store";
+import { archivedFilter, automationRunListed, currentProject, listRev, m, model, scopeAll, selectSession, tick } from "../../store";
 import type { Session } from "../../core/api";
 import { projectLabel, projectSheet, refreshSessions, rowSheet, leaveDrawer } from "./state";
 import { run } from "../../commands";
@@ -31,7 +31,7 @@ const projectName = (id: string) => model.projects.get(id)?.name ?? "";
 
 /** The sessions as the phone lists them: roots of the chosen project (or all), the archive filter and the search applied. */
 function visible(p: SessionsPaneProps): Session[] {
-  m();
+  listRev();
   const proj = currentProject();
   return model.sessionsRecent().filter((s) => !s.parent_id
     && (scopeAll() || !proj || s.project_id === proj)
@@ -41,10 +41,10 @@ function visible(p: SessionsPaneProps): Session[] {
 }
 
 function items(p: SessionsPaneProps): Item[] {
-  m();
+  listRev();
   const secs = sessionSections(visible(p), {
     waiting: (id) => p.attention(id) === "waiting",
-    running: (id) => model.tree(id).some((x) => model.running.has(x)) || model.sessions.get(id)?.status === "busy",
+    running: (id) => model.isBusy(id),
   });
   // A section's rows sit in one rounded card: the first and last row round the card's corners and carry its edges.
   return secs.flatMap((s) => [
@@ -77,7 +77,7 @@ function SectionHeader(p: { id: string; title: string; count: number }) {
 
 /** The approval a waiting session asks for (its own or a child's), for the row's quick Allow once. */
 function pendingApproval(id: string): Approval | undefined {
-  m();
+  listRev();
   const tree = new Set(model.tree(id));
   for (const a of model.approvals.values()) if (tree.has(a.session_id)) return a;
   return undefined;
@@ -85,7 +85,7 @@ function pendingApproval(id: string): Approval | undefined {
 
 function PhoneSessionRow(p: { s: () => Session; pane: SessionsPaneProps; section: string; first: boolean; last: boolean }) {
   const s = p.s;
-  const att = () => { m(); return p.pane.attention(s().id); };
+  const att = () => { listRev(); return p.pane.attention(s().id); };
   const busy = () => p.section === "running";
   // Search hits show the matching text; across all projects the row names its project; otherwise one line is enough.
   const sub = () => p.pane.snippetOf(s().id) ?? (scopeAll() ? projectName(s().project_id) : "");
@@ -93,7 +93,7 @@ function PhoneSessionRow(p: { s: () => Session; pane: SessionsPaneProps; section
   const allowing = signal(false);
   // Its subagents, as one quiet note on the row (user, 2026-11-24): how many, and how many are working.
   const kids = () => {
-    m();
+    listRev();
     const ids = model.tree(s().id).filter((x) => x !== s().id);
     const running = ids.filter((x) => model.running.has(x) || model.sessions.get(x)?.status === "busy").length;
     return subagentsText(ids.length, running);

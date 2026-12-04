@@ -42,10 +42,10 @@ seed();
 function ChildCardLiveFixture() {
   return (
     <View class="flex-1" testID="fixture-root">
-      <Text testID="fixture-child" onPress={() => { model.sessions.set("ses_child", child("busy") as any); bump(); }}>child</Text>
+      <Text testID="fixture-child" onPress={() => { model.sessions.set("ses_child", child("busy") as any); model.markChanged(); bump(); }}>child</Text>
       <Text testID="fixture-result" onPress={() => { model.selected!.messages = [...model.selected!.messages, result as any]; bump(); }}>result</Text>
       <Text testID="fixture-tick" onPress={() => tick.set(Date.now())}>tick</Text>
-      <Text testID="fixture-idle" onPress={() => { model.sessions.set("ses_child", child("idle") as any); bump(); }}>idle</Text>
+      <Text testID="fixture-idle" onPress={() => { model.sessions.set("ses_child", child("idle") as any); model.markChanged(); bump(); }}>idle</Text>
       <Text testID="fixture-selected">{m().selected?.sessionId ?? ""}</Text>
       <View class="flex-1"><Timeline /></View>
     </View>

@@ -59,6 +59,8 @@ numbered section above when it is started.
 
 **11-08 follow-up:** initial paired Git UI and one-mode editor are not release-complete. The twelve recorded TUI shell/editor failures are resolved; the full TUI suite passes (857 passed, 10 ignored). See [test cleanup](../reports/test-cleanup-2026-11-08.md). Matching source/Find captures were inspected in [editor parity](../reports/test-editor-parity/README.md); full interaction/performance/visual parity gates remain separate from automated-suite cleanup. Existing unapproved gaps remain open: TUI horizontal scrolling versus NSH soft wrapping, Find below versus above the source, header controls/status wording, and active-match distinction.
 
+**12-03:** the TUI file views now select text properly. In the normally opened editor, drag selects, Ctrl+A selects the whole file, Ctrl+C copies it through OSC 52, and the selected background is visible in dark mode. The read-only source has the same selection model (never the line numbers or gutter), with Esc or a click clearing it. Both show `ctrl+a select all · ctrl+c copy` on the bottom row (Find owns that row while open). Unit/shell coverage and real scratch-Core captures are in place. NSH keeps browser-native selection, so no client difference and no ledger row.
+
 Desktop and web only; never mobile. Decisions: the editor stays small (highlighting, undo/redo; no language servers or Vim mode); Git scope is worktrees, changes and branches with actions (no merge, stash, rebase, conflict UI or hunk staging); both are silent to the model; no new auth. Files and diffs open in a centred modal today; superseded 2026-11-13 by [45](done/45-tabs-and-splits.md) (everything is a tab, VS Code-style splits).
 
 - [~] TUI `FileEdit` now uses the vendored `CodeBuffer` and compiles; pointer/paste/find/replace, behavior tests and screenshot verification remain. Historical starting point (2026-11-04): `src/code_editor.rs`
@@ -280,6 +282,16 @@ Items about the phone/iOS build apply only to the three mobile tabs in section 5
 - [x] **Background shells and archive** (was TODO 3). Manual archive now refuses a tree with a live background job before changing state. Both clients show the Core error. A real background-job regression test passes (2026-11-07).
 - [ ] Review both clients side by side in light and dark; establish large-session performance budgets; test
   keyboard-only paths; decide the focus-ring colour.
+  - [~] **Large-session event cost (NSH, measured 2026-12-03).** Real Core, 658 sessions and five running turns:
+    the event stream carried 2340 events/45 s (52/s, 175 KB/s; 10 `wire_request` bodies of 584 KB average). Before
+    fixes, a 6x CPU-throttled web client spent 61.5% CPU with 20 long tasks (max 1.8 s, 17 frames over 100 ms) while
+    idle; blocking `/api/event` dropped it to 4.6%. Stage A (one derived build per model version, per-frame
+    `changed()` coalescing, live-only deltas routed to `streamRev`) gave 1x 3.3%, 4x 8.2%, 6x 12.6% (max 239 ms).
+    Stage B (selected-tree vs list revisions) gave 6x 4.7% with no long tasks. A 664-session storm of 15
+    `session.updated`/s with a 120-message timeline open was 94% CPU/20 long tasks at 6x; after A 72%/none; after B
+    38%/none, and the storm mutated 0 timeline/composer/header nodes (only the one changed list row). Remaining:
+    the list/rail rebuild per list event, the 30 Hz animation floor, `wire_request` payloads, and iOS/macOS remain
+    unmeasured.
 - [ ] Agent cards show the file path but cannot open it (the editor reads project files only; global and built-in
   agents live elsewhere).
 - [ ] Show the Claude limits in the timeline: a "buffered, no thinking" note for a Claude model and a clear image

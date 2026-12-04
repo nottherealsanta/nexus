@@ -333,7 +333,7 @@ export async function sendPrompt(rawText: string, images: import("./images").Dra
       // The POST reply is authoritative: keep the tab and its title from the start, instead of
       // falling back to "New session" until the session's event or detail read arrives.
       const previous = model.sessions.get(created.id);
-      if (!previous || (created.revision ?? 0) >= previous.revision) model.sessions.set(created.id, normalizeSession(created));
+      if (!previous || (created.revision ?? 0) >= previous.revision) { model.sessions.set(created.id, normalizeSession(created)); model.markChanged(); }
       firstPrompts.update((all) => ({ ...all, [project]: { ...all[project], session: created.id } }));
       forgetNewTab(project);
       void selectSession(created.id);
@@ -504,6 +504,7 @@ export async function toggleSessionInventory(kind: InventoryKind, name: string, 
         skills: latest.skills?.map((skill) => skill.name === name && kind === "skill" ? { ...skill, state: disabled.includes(key) ? "off" : "on" } : skill),
         mcp: latest.mcp?.map((server) => server.server === name && kind === "mcp" && server.state !== "unavailable" ? { ...server, state: disabled.includes(key) ? "off" : "on" } : server),
       });
+      model.markChanged();
       bump();
     }
   } catch (e) {
@@ -1166,6 +1167,7 @@ async function applyAgent(name: string) {
       // Apply the committed response as well as SSE, so another shortcut uses the new agent.
       if (updated?.id === s.id && (updated.revision ?? 0) >= (model.sessions.get(s.id)?.revision ?? 0)) {
         model.sessions.set(s.id, normalizeSession(updated));
+        model.markChanged();
         bump();
       }
       toast("success", "Agent changed from the next call");
