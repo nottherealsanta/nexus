@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from conftest import remembering
+from waiting import until
 
 from nexus import runtime as runtime_module
 from nexus.automations import files
@@ -392,10 +393,7 @@ async def test_overlap_skips_and_limits_stop_a_run_visibly(env, monkeypatch):
     await rt.automations.tick()
     clock.now += 3601
     await rt.automations.tick()
-    for _ in range(100):
-        if not rt.automations.inflight:
-            break
-        await asyncio.sleep(0.01)
+    await until(lambda: not rt.automations.inflight, "automation firing to finish")
     run_id = rt.automations.store.last_firing(aid)["sessions"][0]
     assert run_id in rt.turns
     clock.now += 50

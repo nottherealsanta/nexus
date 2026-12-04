@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 import pytest
 from conftest import remembering
+from waiting import until
 
 from nexus import runtime as runtime_module
 from nexus.llmhub.types import Done, PartDone, Text, ToolCall
@@ -190,7 +191,7 @@ async def test_config_change_closes_changed_servers_and_keeps_the_rest(tmp_path,
     assert manager.connections["b"].config.exclude == ("echo",)
     current.pop("a")
     manager.configure()
-    await asyncio.sleep(0.5)
+    await until(lambda: keep.state == "idle", "removed MCP server to close")
     assert "a" not in manager.connections and keep.state == "idle"
     await manager.close()
 
