@@ -237,6 +237,15 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
 frozen definitions from the start: the schemas never change in a session, and whether a `chrome` call is allowed is
 checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
 
+`browser_exec` also provides `show_browser()` and `hide_browser()` (Nexus browser only, installed with the namespace's
+other helpers): they restore or minimise the window on the current page, like `POST /api/browser/show` / `hide`, and
+are a clear no-op when the browser is headless. The tool description tells the agent to call `show_browser()` when the
+user asks to open, show or look at something, or would benefit from seeing it; otherwise it keeps working minimised.
+When a call opens or navigates a page while the window is minimised, its result ends with
+`[Nexus: the browser window is minimized; call show_browser() if the user wants to see this page]` (once per page,
+never when the window is visible or headless), so sessions whose tool description was frozen before this helper
+existed learn it too.
+
 - **Two browsers in one session** (plan 62.3). `nexus` is Nexus's own browser and needs no permission.
   `chrome` is the user's real Chrome, with its tabs and sign-ins, reached through Chrome's remote debugging
   (`chrome://inspect/#remote-debugging`; `browser-use --cli-mcp`). **It never falls back:** when browser-use
@@ -259,13 +268,20 @@ checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
   (it closes nothing, and the next `chrome` call asks again); `browser.session` tells clients it changed.
 - **Which Nexus browser.** Core launches it itself. On a display host it is headed and its first window
   is created in the background and minimised, so launching it does not steal focus; on a
-  displayless host it runs `--headless=new`. It is **Nexus Chromium**, a pinned
+  displayless host it runs `--headless=new`. It is **Nexus Browser**, a pinned
   Chrome for Testing build (`nexus/browser_install.py`) on the persistent profile
   `$NEXUS10_HOME/browser/profile/`, with the packaged Nexus extension loaded from
   `$NEXUS10_HOME/browser/extension/`. browser-use then attaches over CDP with
   `BU_CDP_URL` and `--cli-mcp`. Without an install Nexus launches a system
   Chrome/Chromium/Edge with the same flags (branded Chrome may ignore `--load-extension`,
-  so only Nexus Chromium reports `extension: true`).
+  so only Nexus Browser reports `extension: true`).
+  To look different from your Chrome it carries a packaged indigo-frame/light-toolbar theme
+  (`nexus/browser_theme/`, copied to `$NEXUS10_HOME/browser/theme/` and loaded as a second
+  `--load-extension`). On macOS Core also makes, once, a branded copy `Nexus Browser.app` beside the verified
+  download (renamed executable, `CFBundleName`/`DisplayName`, ad-hoc `codesign`, marker
+  `.nexus-browser-prepared`), so the Dock, menu bar, Cmd-Tab and Activity Monitor say "Nexus Browser". The
+  original app is never modified; any failure falls back to launching it. An existing install is prepared at
+  its next launch with no re-download. On Linux the window class is `NexusBrowser`; Windows keeps Chrome's name.
   **Show browser window** (`[browser] show_window = true`) restores the window at launch
   instead of minimising it; it is read at every browser call and a change replaces the running Nexus
   browser on its next call. A `browser_exec` result names the browser
@@ -290,13 +306,19 @@ checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
   call runs. `switch_tab` is the only pinning helper wrapped. Both browsers' tab titles are the page's own:
   `BH_TAB_MARKER=0` is set for both processes (browser-use's `🐴` prefix is off). browser-use's `new_tab` reuses a
   blank page (its own, or the browser's startup page); a blank page a call turned into a page is owned by that
-  session (the startup page is never closed).
+  session. Once a session owns a page, Core closes the unowned blank startup tab; it never closes an owned or real
+  tab, and if the last tab closes it recreates a blank one so the browser stays usable.
 - **The Nexus extension: overlay, show browser, point and comment** (plans 62.4 and 62.5; Nexus browser only: your
   Chrome does not have the extension and is never touched). On a page a session owns, the extension's content script
   (closed shadow DOM under a fixed `pointer-events: none` host, so it takes no part in layout and never intercepts
-  the agent's clicks) shows a small label, `Agent · <session title> · working|idle` (`working` while that session has
-  a turn running or a browser call in flight), an animated agent cursor and a click ripple at the agent's click and
-  typing positions. Unowned pages show nothing. Channel and tokens: Core writes `config.json` (`{core, token}`, mode
+  the agent's clicks) shows a compact floating bar, centred 8 px below the top edge: a small sparkle mark, a live
+  status dot (indigo with a soft pulse while the session has a turn running or a browser call in flight, grey when
+  idle), a "Nexus agent" label, a hairline divider, the muted session title (ellipsised) and the status word; its text
+  scales modestly (`clamp()`, 13 px to 15 px). While working it also draws a thin animated indigo glow around the
+  viewport edge. The bar switches to "You're in control" or "Agent wants control" (amber dot, countdown) with Hand
+  back, and to inspect mode ("Click an element or drag a region" with Done/Esc); state changes cross-fade and the width
+  animates. The pulse, glow and motion are static under `prefers-reduced-motion`. The overlay also draws the animated
+  agent cursor and a click ripple at the agent's click and typing positions. Unowned pages show nothing. Channel and tokens: Core writes `config.json` (`{core, token}`, mode
   0600; Core's *loopback* URL and a random per-launch **extension token**, never the main API token) into the copied
   extension at each launch; the service worker keeps a WebSocket to `/api/browser/ext/connect` (hello frame with the
   token, `ping` every 20 s which also keeps the MV3 worker alive, reconnect with backoff and a 30 s alarm), and
@@ -324,21 +346,46 @@ checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
   connection, never start the browser (503) and are 409 when headless; each change publishes `browser.window`.
   Chrome answers a window-state change late (seconds when the app is in the background), so Core checks the real
   state before failing; expect up to ~5 s.
-  **Point and comment:** the toolbar action or the label's `✎ Comment` button turns on inspect mode: hover
-  highlights an element, a click pins it and opens a comment row (several pins), a drag marks a region, Send or
-  Cancel (Esc). Only real (trusted) mouse events count and the page does not receive the clicks. Each pin has a short
-  unique CSS selector, ARIA role, accessible name or visible text (truncated), its box and the comment. The service
+  **Point and comment:** the toolbar action, the bar's `✎ Comment` button or the `toggle-inspect` command
+  (`Alt+Shift+C`; `⌥⇧C` on macOS) turns inspect mode on or off (the command is a no-op off a session's tab); the content
+  script tells the worker, which sends `{type: "inspect", target}` (the tab's CDP target) over its websocket so Core can
+  reset a page-size emulation an earlier agent left behind. Hover coalesces
+  to one hit test per animation frame and moves one persistent highlight box (140 ms `ease-out`, interruptible, with a
+  small role/name tag) between elements; a click pins the element and a drag marks a region. Each pin gets a numbered
+  badge on the element; clicking a badge reopens its editor. The editor is a popover anchored to that pin (below when
+  it fits, otherwise above or beside, always clamped about 12 px inside the viewport and following scroll and resize)
+  with an autofocused textarea: Enter sends, Shift+Enter adds a line, Esc cancels, Send submits all pins (the label
+  says `Send N comments` for several) and the × removes that pin. Only real (trusted) mouse events count and the page
+  does not receive the inspect clicks. Each pin has a short
+  unique CSS selector, ARIA role, accessible name or visible text (truncated), its box and the comment; an element
+  pin also carries a clipped `outerHTML` snippet (at most 300 characters in the extension, with `<script>`/`<style>`
+  content removed, input/textarea values and password-like fields dropped and whitespace collapsed). The service
   worker captures the visible tab (`captureVisibleTab`, only when it is the window's active tab), crops to the union
-  of the pins plus a margin (scaled by the device pixel ratio, at most 1600 px a side) and posts it. Core turns it
-  into **one user message** on the owning session through the normal prompt path, `origin: "browser"` (clients label
-  it `via Browser`), queued like any input while a turn runs: `Browser comment on <url> ("<title>"):` then one line
-  per pin, `<n>. <selector> — <role> "<text>" at x,y w×h: <comment>` (a region: `<n>. region at x,y w×h: <comment>`),
-  and the crop as `[Image A]`. What the model receives is exactly what the timeline shows. Page-supplied text is one
-  short quoted line (whitespace collapsed, quotes softened, truncated) but is still untrusted page data; the url and
-  title come from the browser's own tab, not the page.
+  of the pins plus a margin (scaled by the device pixel ratio, at most 1600 px a side) and posts it. Send closes the
+  popover and pins at once and shows an optimistic `Sent` toast while the worker captures one frame after hiding the
+  overlay and encodes the crop as JPEG quality 0.85 (WebP fallback); a failure restores the draft and shows an error
+  toast with Retry. Core turns it
+  into **one user message** on the root of the owning session's tree (walking `parent_id` to the topmost session that
+  exists; the sub agent keeps owning and driving the tab) through the normal prompt path, `origin: "browser"` (clients
+  label it `via Browser`), queued like any input while a turn runs.
+
+  The message is an ordered list of parts: a visible text part per pin with the user's comment, then that pin's
+  collapsed chip. The first text starts `Browser comment on <url> ("<title>"):` (or `… in <owner title>'s tab:` when
+  the receiver differs from the tab owner) followed by `\n<n>. <comment> `; an element chip's text is
+  `[element <n>: selector <selector> · role <role> · "<name>" · at x,y w×h\nhtml: <snippet>]` (the role, name and
+  html clauses are omitted when empty) with label `element: <selector>`, and a region chip is
+  `[region <n>: at x,y w×h]` with label `region x,y w×h` (labels are at most about 40 characters). The crop follows
+  as text `[Image A]` and the image. Clients show a chip as `[label]` and expand it to the exact text; the model
+  receives every part's text unchanged and in order, so what it reads is the concatenation of the parts (one-timeline
+  rule). Page-supplied text is one short line (whitespace collapsed, quotes softened, truncated) and the html snippet
+  is one line clipped to 400 characters by Core, but both are still untrusted page data; the url and title come from
+  the browser's own tab, not the page.
 - **Take control** (plan 62.6; Nexus browser only). Each owned page has a controller, `agent` or `user`. The user takes
-  it with the label's **Take control** button in the extension or `POST /api/browser/tabs/{id}/control
-  {action: "take"|"release"}`; a banner at the top of the page then reads **You have control · Hand back**. While the
+  it with the bar's **Take control** button in the extension or `POST /api/browser/tabs/{id}/control
+  {action: "take"|"release"}`; the same top bar then switches to **You have control · Hand back** (the agent state
+  and user control never show as two bars). Taking control also clears any device metrics, touch emulation or
+  emulated media an agent left on the page (in browser-use's own CDP session, so the clear really applies), and the
+  owning session's next browser call starts with `[Nexus notice: page size reset]`. While the
   user controls any Nexus page owned by session S, S's Nexus `browser_exec` and `browser_screenshot` calls (not your
   Chrome's, not other sessions') wait before they run, behind an ordinary approval card (`permission.asked`, so every
   client, the phone included, shows it): `title: "Hand the browser back?"`, `reason: "<agent> wants to continue in
@@ -346,18 +393,18 @@ checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
   `grantable: false` (an answer is never remembered for the session; "Allow for session" is a 400) and
   `control: {target, tab}`. **Allow hands the browser back** (all of S's controlled pages) and the call runs; **Deny**
   keeps control and the call fails with a tool error: the user is still using the browser, ask in chat or try later.
-  The extension banner then says **Agent wants control back · Hand back**; its Hand back (or `release` from a client)
+  The extension bar then says **Agent wants control back · Hand back**; its Hand back (or `release` from a client)
   answers the same card as allowed. **Idle:** the extension reports the user's real input in the controlled page (at
   most once a second, never the agent's); after 60 s without any, control returns to the agent by itself (a waiting
-  card is answered as allowed, `permission.replied` with `origin: "browser"`), the banner counts down for the last 15 s
+  card is answered as allowed, `permission.replied` with `origin: "browser"`), the bar counts down for the last 15 s
   (`CONTROL_IDLE`, `CONTROL_COUNTDOWN` in `browser.py`; both are attributes of `BrowserService` for tests). A closed
   or reassigned page is released too. **After a hand back**, a call that had waited starts its result with `[Nexus
   notice: the user had the browser; now at <url> ("<title>")]` (idle: `… the user had the browser and was idle, so
   control returned to you; now at …`). Agent actions never run while the user controls: besides the pre-call wait,
   the wrapped helpers (`click_at_xy`, `type_text`, …) raise if the page's content script cancels their `nexus-agent`
   event, which it does while the user controls that tab (a control change in the middle of a call). A click on the
-  label within 1.5 s of an agent action counts as the agent's and is ignored.
-- **Installing Nexus Chromium.** It is an explicit, consented download: `nexus browser
+  bar within 1.5 s of an agent action counts as the agent's and is ignored.
+- **Installing Nexus Browser.** It is an explicit, consented download: `nexus browser
   init`, or the Settings > Browser download (`POST /api/browser/install`, progress as
   `browser.install`). Core downloads the pinned version for this platform into
   `$NEXUS10_HOME/browser/chromium/<version>/`, verifies the GCS object's size and
@@ -370,10 +417,11 @@ checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
   create (the target list before and after each call, one call at a time, so concurrent
   sessions are attributed exactly). A session's tabs close when it is deleted or archived,
   or after `browser.IDLE_SECONDS` (10 minutes) with no browser call from it. A tab Core
-  did not see a session open (yours, or a blank tab browser-use reuses) is never closed,
-  and your Chrome is never quit. With no browser call from any session for 10 minutes,
+  did not see a session open (yours) is never closed; an unowned blank startup tab closes once a session owns a
+  page, and if the last tab closes Core recreates a blank one. Your Chrome is never quit. With no browser call from
+  any session for 10 minutes,
   Core closes remaining agent tabs and quits the browser-use process; quitting also ends
-  the Chromium process Core started (Nexus Chromium or the fallback); each browser's process idles out on its
+  the Chromium process Core started (Nexus Browser or the fallback); each browser's process idles out on its
   own. The next call starts
   it again and its result begins `[Nexus notice: browser restarted]`.
 - **Tabs in the resources view.** The tabs sessions own, in both browsers (`browser` and `mode` say which), are listed by `GET /api/browser/tabs`
@@ -389,11 +437,11 @@ checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
   own snippets run inside functions, so they add nothing to the agent's namespace.
 - **What it needs.** `uvx` (from uv, which the Nexus install sets up; Core also looks
   beside `uv` and in `~/.local/bin`, so a daemon started without uv on `PATH` still
-  finds it) and a browser: Nexus Chromium when installed, otherwise Google Chrome,
+  finds it) and a browser: Nexus Browser when installed, otherwise Google Chrome,
   Chromium, Microsoft Edge or Chrome Canary installed from your OS
   (`brew install --cask google-chrome` on macOS, your distribution's package on Linux),
   or a Playwright Chromium already in its cache. When neither exists the error points
-  to `nexus browser init` / Settings > Browser. Nexus downloads only Nexus Chromium and
+  to `nexus browser init` / Settings > Browser. Nexus downloads only Nexus Browser and
   only on that explicit consent; a browser tool call never starts a download. It still
   never suggests `browser-use install`, and scrubs it from browser-use's own errors
   before the model reads them. A Snap Chromium does not count. Only a `chrome`

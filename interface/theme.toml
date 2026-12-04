@@ -156,6 +156,33 @@ thinking  = "#6743ae"   # = agent.violet
 speaking  = "#a84e16"   # = interactive.accent
 idle      = "#7f868d"   # = text.faint
 
+# ---------------------------------------------------------------- diagrams
+# The shared Ondine PNG raster. Mirrors ondine.sh's own theme: the text colour
+# draws lines, borders and labels, node fills match the canvas, and the
+# alternate surface is Ondine's grey mix (20% foreground over background).
+# These are renderer inputs, not UI tokens, so they need no ANSI fallback.
+[diagram.dark]
+background  = "#0B0B0B"
+foreground  = "#ffffff"
+muted       = "#868c93"
+line        = "#ffffff"
+border      = "#ffffff"
+surface     = "#0B0B0B"
+surface_alt = "#333333"
+accent      = "#e8a46e"
+critical    = "#f27d8f"
+
+[diagram.light]
+background  = "#FCFCFC"
+foreground  = "#0D0D0D"
+muted       = "#5c636a"
+line        = "#0D0D0D"
+border      = "#0D0D0D"
+surface     = "#FCFCFC"
+surface_alt = "#cccccc"
+accent      = "#a84e16"
+critical    = "#c0283f"
+
 # Agent names are casefolded, then FNV-1a 32-bit selects a slot. Built-ins
 # are pinned; custom names select from the unpinned slots (violet, rose, gold).
 [agent_pins]

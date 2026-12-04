@@ -63,6 +63,104 @@ async def test_the_two_tools_are_offered_directly_and_start_the_process_lazily(e
     assert not rt.browser.nexus.connections
 
 
+async def test_show_and_hide_browser_helpers_restore_the_window_on_the_current_page(env):
+    rt, *_ = env
+    sid = await _session(env)
+    rt.browser.nexus._hidden = lambda: False
+    out = await rt._browser_call(sid, "browser_exec", {"code": (
+        "new_tab('https://shop.example/cart')\n"
+        "switch_tab(TABS[-1])\n"
+        "print(show_browser())\n"
+        "print(WINDOW_STATE)\n"
+        "print(ACTIVATED)\n"
+        "print(hide_browser())\n"
+        "print(WINDOW_STATE)")})
+    assert "The Nexus browser window is now visible on this page." in out
+    assert "['normal']" in out and "['minimized']" in out
+    assert "tab-1" in out and "The Nexus browser window is now minimised." in out
+    await rt.shutdown()
+
+
+async def test_show_browser_is_a_clear_no_op_when_headless(env):
+    rt, *_ = env
+    sid = await _session(env)
+    out = await rt._browser_call(sid, "browser_exec", {"code": "print(show_browser())\nprint(hide_browser())"})
+    assert "headless on this host, so there is no window to show" in out
+    assert "headless on this host, so there is no window to hide" in out
+    await rt.shutdown()
+
+
+async def test_a_new_page_on_a_minimized_window_hints_show_browser_once(env):
+    rt, *_ = env
+    sid = await _session(env)
+    rt.browser.nexus._hidden = lambda: False
+    rt.browser.nexus.window_state = "minimized"
+    out = await rt._browser_call(sid, "browser_exec", {"code": (
+        "tid = new_tab('https://shop.example/cart')\nswitch_tab(tid)\nprint('opened')")})
+    assert browser_control.MINIMIZED_HINT in out
+    again = await rt._browser_call(sid, "browser_exec", {
+        "code": "goto_url('https://shop.example/other')\nprint('went')"})
+    assert browser_control.MINIMIZED_HINT not in again  # the same page was already hinted
+    rt.browser.nexus.window_state = "normal"
+    visible = await rt._browser_call(sid, "browser_exec", {"code": (
+        "tid = new_tab('https://shop.example/third')\nswitch_tab(tid)\nprint('opened')")})
+    assert browser_control.MINIMIZED_HINT not in visible
+    await rt.shutdown()
+
+
+async def test_the_unowned_blank_startup_tab_closes_after_a_session_page_exists(env):
+    rt, *_ = env
+    sid = await _session(env)
+    await rt._browser_call(sid, "browser_exec", {
+        "code": "cdp('Target.createTarget', url='about:blank')\nprint('blank')"})
+    rt.browser.nexus.owned[sid].discard("tab-1")  # the browser's startup page is not owned by any session
+    rt.browser.nexus.opened.discard("tab-1")
+    before = await rt._browser_call(sid, "browser_exec", {
+        "code": "print([t for t in TABS if INFO[t][1] in ('', 'about:blank')])"})
+    assert "tab-1" in before
+    await rt._browser_call(sid, "browser_exec", {
+        "code": "tid = new_tab('https://shop.example/cart')\nswitch_tab(tid)\nprint('opened')"})
+    after = await rt._browser_call(sid, "browser_exec", {
+        "code": "print([t for t in TABS if INFO[t][1] in ('', 'about:blank')])"})
+    assert "[]" in after
+    await rt.shutdown()
+
+
+async def test_closing_the_last_tab_leaves_a_usable_blank_browser(env):
+    rt, *_ = env
+    sid = await _session(env)
+    await rt._browser_call(sid, "browser_exec", {
+        "code": "tid = new_tab('https://shop.example/cart')\nswitch_tab(tid)\nprint('opened')"})
+    [tab] = rt.browser.nexus.owned[sid]
+    await rt._browser_call(sid, "browser_exec", {
+        "code": "cdp('Target.closeTarget', targetId='user-tab')\nprint('closed the extra tab')"})
+    await rt.browser.close_tab(tab)
+    out = await rt._browser_call(sid, "browser_exec", {
+        "code": "print(TABS)\nprint([t for t in TABS if INFO[t][1] in ('', 'about:blank')])"})
+    assert "tab-" in out and "[]" not in out  # a blank tab was recreated
+    assert "alive" in await rt._browser_call(sid, "browser_exec", {"code": "print('alive')"})
+    await rt.shutdown()
+
+
+async def test_a_show_browser_helper_call_publishes_the_real_window_state(env):
+    from types import SimpleNamespace
+    rt, *_ = env
+    published = []
+    rt.bus.publish = lambda kind, data=None, session_id=None: published.append((kind, data, session_id))
+
+    class FakeCDP:
+        async def send(self, method, params, *, timeout=20.0):
+            return {"bounds": {"windowState": "normal"}}
+
+    rt.browser.nexus.launched = SimpleNamespace(headless=False, target="T1", cdp=FakeCDP())
+    rt.browser.nexus.window_state = "minimized"
+    await rt.browser.nexus._refresh_window()
+    assert rt.browser.nexus.window_state == "normal"
+    assert published == [("browser.window", {"browser": "nexus", "window": "normal", "extension": False}, None)]
+    rt.browser.nexus.launched = None
+    await rt.shutdown()
+
+
 async def test_login_and_feedback_are_not_offered_even_though_upstream_has_them(env):
     rt, client, provider, workspace, _ = env
     sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
@@ -189,6 +287,16 @@ def test_requirements_name_each_gap_and_its_fix(monkeypatch, tmp_path):
     assert needed["ok"] is False and needed["mode"] == "own"
     assert any("uvx was not found" in p for p in needed["problems"])
     assert any("brew install --cask google-chrome" in p for p in needed["problems"])
+
+
+def test_requirements_name_the_packaged_browser_nexus_browser(monkeypatch, tmp_path):
+    _bare_machine(monkeypatch, tmp_path, uvx=True)
+    installed = tmp_path / "browser" / "chrome"
+    installed.parent.mkdir(parents=True)
+    installed.write_text("")
+    monkeypatch.setattr(browser_control.browser_install, "binary", lambda *a, **k: installed)
+    needed = browser_control.requirements()
+    assert needed["ok"] and needed["browser"] == {"name": "Nexus Browser", "path": str(installed)}
 
 
 def test_requirements_find_chrome_and_a_playwright_chromium(monkeypatch, tmp_path):

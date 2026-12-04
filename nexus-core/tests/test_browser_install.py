@@ -1,4 +1,4 @@
-"""Nexus Chromium install, launch arguments, extension copy and the new browser API shapes."""
+"""Nexus Browser install, launch arguments, extension copy and the new browser API shapes."""
 import base64
 import hashlib
 import json
@@ -184,13 +184,13 @@ def env(tmp_path, monkeypatch):
 async def test_api_reports_install_window_profile_and_extension(env, monkeypatch):
     rt, client, home = env
     monkeypatch.setattr(browser_control, "requirements", lambda mine: {
-        "ok": True, "mode": "own", "uvx": "/bin/uvx", "browser": {"name": "Nexus Chromium", "path": "/c"},
+        "ok": True, "mode": "own", "uvx": "/bin/uvx", "browser": {"name": "Nexus Browser", "path": "/c"},
         "chrome": None, "package": browser_control.PACKAGE, "problems": [], "note": "n"})
     body = (await client.get("/api/browser")).json()
     assert body["install"]["state"] == "missing" and body["install"]["version"] == browser_install.VERSION
     assert body["window"] == "stopped" and body["extension"] is False
     assert body["profile"] == str(home / "browser" / "profile")
-    assert body["ok"] and body["browser"]["name"] == "Nexus Chromium"
+    assert body["ok"] and body["browser"]["name"] == "Nexus Browser"
     await rt.shutdown()
 
 
@@ -216,7 +216,7 @@ async def test_install_endpoint_is_409_while_already_installing(env, monkeypatch
     rt, client, _ = env
 
     def busy(publish):
-        raise browser_install.Busy("a Nexus Chromium download is already running")
+        raise browser_install.Busy("a Nexus Browser download is already running")
     monkeypatch.setattr(browser_install, "start", busy)
     response = await client.post("/api/browser/install")
     assert response.status_code == 409 and "already running" in response.json()["error"]
@@ -235,3 +235,22 @@ async def test_clear_stops_and_deletes_the_profile_but_not_while_a_call_runs(env
     cleared = await client.post("/api/browser/clear")
     assert cleared.status_code == 204 and not profile.exists()
     await rt.shutdown()
+
+
+def test_theme_is_copied_and_refreshed(scratch):
+    destination = browser_install.ensure_theme()
+    assert destination == browser_install.theme_dir()
+    assert "theme" in json.loads((destination / "manifest.json").read_text())
+    assert browser_install.ensure_theme() == destination
+
+
+def test_launch_args_load_the_theme_next_to_the_extension(tmp_path):
+    from nexus import browser_launcher
+    args = browser_launcher.launch_args(tmp_path / "chrome", tmp_path / "p", tmp_path / "ext",
+                                        headless=False, theme=tmp_path / "theme")
+    assert f"--load-extension={tmp_path / 'ext'},{tmp_path / 'theme'}" in args
+
+
+def test_prepare_app_is_a_noop_without_a_mac_app(scratch):
+    linux = browser_install.Build("linux64", "chrome-linux64.zip", ("chrome-linux64", "chrome"))
+    assert browser_install.prepare_app(VERSION, linux) is None

@@ -171,6 +171,17 @@ def main(path, overlay=None):
     if set(data["monochrome"]["roles"]) != set(data["roles"]):
         errors.append("monochrome.roles must list every role")
 
+    # Ondine diagram palettes are renderer inputs (no ANSI fallback), but every
+    # value must still be a literal hex colour.
+    palette = data.get("diagram", {})
+    for mode in meta["themes"]:
+        if mode not in palette:
+            errors.append(f"diagram.{mode}: missing")
+            continue
+        for name, value in palette[mode].items():
+            if not (len(value) == 7 and value[0] == "#"):
+                errors.append(f"diagram.{mode}.{name}: not #rrggbb")
+
     # Glyphs.
     st = data["glyphs"]["status"]
     if set(st) != set(STATUSES):

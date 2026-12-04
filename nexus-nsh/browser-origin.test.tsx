@@ -75,6 +75,41 @@ describe("plan 62.5 via Browser", () => {
     await app.screenshot("../reports/62.4/clients/nsh-desktop-via-browser.png");
   });
 
+  test("labelled parts stay inline and reveal their exact text", async () => {
+    const comment = { ...browserComment, parts: [
+      { type: "text", text: "1. what is this? " },
+      { type: "text", text: "selector: p#mwWg\nouterHTML: <p>Hello</p>", collapsed: true, label: "element: p#mwWg" },
+      { type: "text", text: "\n2. make this bigger " },
+      { type: "text", text: "box: 412,90 300×120", collapsed: true, label: "region 412,90 300×120" },
+    ] };
+    const app = await openDesktop({ "GET */api/session/ses_1/message*": { body: [comment] } });
+    await app.waitFor("id:user-chip-1-1");
+    expect(app.texts().join("\n")).not.toContain("selector: p#mwWg");
+    await app.screenshot("../reports/62.4/clients/nsh-inline-collapsed.png");
+    await app.press("id:user-chip-1-1");
+    await app.waitFor("id:context-detail-text");
+    expect(app.texts().join("\n")).toContain("element: p#mwWg");
+    expect(app.texts().join("\n")).not.toContain("Pasted text");
+    expect(app.texts().join("\n")).toContain("selector: p#mwWg\nouterHTML: <p>Hello</p>");
+    await app.screenshot("../reports/62.4/clients/nsh-inline-expanded.png");
+    await app.keyboard.press("Escape");
+    await app.waitFor("id:context-detail", { state: "gone" });
+  });
+
+  test("unlabelled collapsed pastes keep their existing viewer", async () => {
+    const comment = { ...browserComment, parts: [
+      { type: "text", text: "Summarise this:" },
+      { type: "text", text: "the full pasted text", collapsed: true },
+    ] };
+    const app = await openDesktop({ "GET */api/session/ses_1/message*": { body: [comment] } });
+    await app.waitFor("id:user-paste-1-0");
+    expect(app.texts().join("\n")).not.toContain("the full pasted text");
+    await app.press("id:user-paste-1-0");
+    await app.waitFor("id:context-detail-text");
+    expect(app.texts().join("\n")).toContain("Pasted text");
+    expect(app.texts().join("\n")).toContain("the full pasted text");
+  });
+
   test("a browser comment queued while the turn runs says via Browser on its pending row", async () => {
     const app = await openDesktop({
       "GET */api/session/ses_1/input": { body: { held: false, inputs: [{ id: "in_b", session_id: "ses_1", mode: "queue", origin: "browser", parts: [{ type: "text", text: "Browser comment on https://example.test" }] }] } },

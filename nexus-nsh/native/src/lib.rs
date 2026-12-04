@@ -186,12 +186,14 @@ impl Mermaid {
 
     /// Draws `source` as a PNG for a `width` x `max_height` CSS-pixel box.
     ///
-    /// Both targets use this artifact. The SVG path is exported for callers
-    /// that can draw it, but the shared PNG is what the timeline shows.
+    /// `pixel_ratio` is the device pixels per CSS pixel: pass the client's
+    /// screen ratio so a retina display gets a native-resolution image instead
+    /// of an upscaled one. Both targets use this artifact.
     pub fn render_png(
         source: String,
         width: u32,
         max_height: u32,
+        pixel_ratio: f64,
         theme: MermaidTheme,
     ) -> Result<MermaidPng, String> {
         let raster = nexus_mermaid::raster::render_png(
@@ -200,6 +202,7 @@ impl Mermaid {
             &nexus_mermaid::raster::RasterOptions {
                 width,
                 max_height,
+                pixel_ratio: pixel_ratio as f32,
                 ..nexus_mermaid::raster::RasterOptions::default()
             },
         )
@@ -387,6 +390,7 @@ mod tests {
             FLOW.into(),
             640,
             2048,
+            2.0,
             MermaidTheme {
                 background: "#18181b".into(),
                 foreground: "#e4e4e7".into(),
@@ -432,6 +436,7 @@ mod tests {
             FLOW.into(),
             640,
             2048,
+            1.0,
             MermaidTheme {
                 background: "#fff\" onload=\"alert(1)".into(),
                 ..MermaidTheme {

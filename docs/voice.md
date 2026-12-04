@@ -54,6 +54,8 @@ in the editable composer. `?partial=1` requests a live preview; if any inference
 is already running, Core immediately returns 409 `{error, code: "voice_busy"}`
 instead of queuing the preview. Invalid WAVs return a 4xx JSON `{error, code}`.
 
+The Nexus Browser extension captures its own audio and uses the extension-only `/api/browser/ext/transcribe` route; Core returns the transcript without posting a comment. At Nexus Browser launch, Core grants microphone access to that extension's origin in the browser profile, not to web origins.
+
 `POST /api/voice/stt/download` explicitly starts the pinned Hugging Face
 download and returns 202. `nexus voice init` can also download the model; a status check or
 transcription never downloads missing weights. Progress is published as the
@@ -129,12 +131,12 @@ sounds is the per-client switch; it is on by default. The TUI plays them through
 
 ## Dictation keyboard behavior
 
-In both clients, a keypress in the composer stops active dictation and leaves the
+In both desktop clients, a keypress in the composer stops active dictation and leaves the
 transcript in the editable draft. This includes navigation keys that don't change
-the text. Typed text still applies; Enter and Esc stop without sending. A keypress
+the text. Typed text still applies; Esc stops without sending. Enter finishes
+transcription and sends the final transcript, just like the **Send** button. A keypress
 keeps the latest live preview, or uses the final transcript if no preview has
-arrived yet. Pasting text also takes over from dictation. Use the **Send** button
-to finish transcription and submit it in one step, or **Stop** to keep the final
+arrived yet. Pasting text also takes over from dictation. Use **Stop** to keep the final
 transcript as a draft. The Ctrl+Space hold shortcut continues to work on release.
 
 ## Transcript provenance

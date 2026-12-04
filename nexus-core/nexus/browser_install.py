@@ -1,4 +1,4 @@
-"""Pinned Chrome for Testing ("Nexus Chromium"): install, verify, and the browser paths.
+"""Pinned Chrome for Testing ("Nexus Browser"): install, verify, and the browser paths.
 
 Nexus does not bundle a browser. `nexus browser init` (or the consented Settings >
 Browser download, `POST /api/browser/install`) fetches one pinned Chrome for Testing
@@ -23,9 +23,11 @@ import contextlib
 import hashlib
 import os
 import platform
+import plistlib
 import secrets
 import shutil
 import stat
+import subprocess
 import sys
 import time
 import zipfile
@@ -47,6 +49,10 @@ PROGRESS_BYTES = 1_000_000
 PROGRESS_SECONDS = 0.5
 
 PACKAGE_EXTENSION = Path(__file__).with_name("browser_extension")
+PACKAGE_THEME = Path(__file__).with_name("browser_theme")
+APP_NAME = "Nexus Browser"
+PREPARED_MARK = ".nexus-browser-prepared"  # beside the app: a file inside it would break the seal
+PREPARED_RECIPE = "1"
 
 Progress = Callable[[dict[str, Any]], Any]
 
@@ -108,12 +114,90 @@ def extension_dir() -> Path:
 
 
 def binary(version: str = VERSION, build_: Build | None = None) -> Path | None:
-    """The installed Nexus Chromium executable, or None."""
+    """The installed Nexus Browser executable, or None."""
     build_ = build_ or build()
     if build_ is None:
         return None
     path = install_dir(version) / Path(*build_.binary)
     return path if path.is_file() else None
+
+
+def _mac_app(build_: Build | None) -> Path | None:
+    """The original `.app` inside the extracted archive, relative to the install dir (macOS builds only)."""
+    if build_ is None or len(build_.binary) != 5 or not build_.binary[1].endswith(".app"):
+        return None
+    return Path(build_.binary[0]) / build_.binary[1]
+
+
+def prepared_binary(version: str = VERSION, build_: Build | None = None) -> Path | None:
+    """The branded copy's executable (macOS), or None when it has not been prepared."""
+    build_ = build_ or build()
+    app = _mac_app(build_)
+    if app is None:
+        return None
+    base = install_dir(version) / app.parent
+    path = base / f"{APP_NAME}.app" / "Contents" / "MacOS" / APP_NAME
+    mark = base / PREPARED_MARK
+    ok = path.is_file() and mark.is_file() and mark.read_text(encoding="utf-8").strip() == PREPARED_RECIPE
+    return path if ok else None
+
+
+def prepare_app(version: str = VERSION, build_: Build | None = None) -> Path | None:
+    """Make (once) a branded copy of the verified Chrome for Testing app and return its executable.
+
+    macOS shows the bundle's name in the Dock, menu bar, Cmd-Tab and Activity Monitor, so the copy is named
+    `Nexus Browser.app`, its Info.plist and executable are renamed, and it is ad-hoc re-signed (editing the plist
+    breaks the original signature). The downloaded app stays untouched, so the verified bytes are never altered
+    and a failed or interrupted preparation falls back to it. Other platforms return None.
+    """
+    build_ = build_ or build()
+    app = _mac_app(build_)
+    if app is None or sys.platform != "darwin":
+        return None
+    ready = prepared_binary(version, build_)
+    if ready is not None:
+        return ready
+    base = install_dir(version) / app.parent
+    source = install_dir(version) / app
+    if not source.is_dir():
+        return None
+    final = base / f"{APP_NAME}.app"
+    temporary = base / f".prepare-{secrets.token_hex(4)}.app"
+    try:
+        shutil.rmtree(temporary, ignore_errors=True)
+        if subprocess.run(["cp", "-cR", str(source), str(temporary)], capture_output=True, check=False).returncode != 0:
+            shutil.rmtree(temporary, ignore_errors=True)
+            shutil.copytree(source, temporary, symlinks=True)
+        contents = temporary / "Contents"
+        old_exe = contents / "MacOS" / build_.binary[4]
+        old_exe.rename(contents / "MacOS" / APP_NAME)
+        plist_path = contents / "Info.plist"
+        with plist_path.open("rb") as handle:
+            info = plistlib.load(handle)
+        info.update(CFBundleName=APP_NAME, CFBundleDisplayName=APP_NAME, CFBundleExecutable=APP_NAME)
+        info["CFBundleIdentifier"] = "app.nexus.browser"
+        with plist_path.open("wb") as handle:
+            plistlib.dump(info, handle)
+        signed = subprocess.run(["codesign", "--force", "--deep", "--sign", "-", str(temporary)],
+                                capture_output=True, text=True, check=False)
+        if signed.returncode != 0:
+            raise OSError(signed.stderr.strip() or "codesign failed")
+        (base / PREPARED_MARK).unlink(missing_ok=True)
+        shutil.rmtree(final, ignore_errors=True)
+        os.replace(temporary, final)
+        (base / PREPARED_MARK).write_text(PREPARED_RECIPE + "\n", encoding="utf-8")
+    except (OSError, plistlib.InvalidFileException, KeyError):
+        shutil.rmtree(temporary, ignore_errors=True)
+        return None
+    return prepared_binary(version, build_)
+
+
+def launch_binary(version: str = VERSION, build_: Build | None = None) -> Path | None:
+    """What Core launches: the branded copy when it can be made, else the verified original, else None."""
+    original = binary(version, build_)
+    if original is None:
+        return None
+    return prepare_app(version, build_) or original
 
 
 def download_url(version: str, build_: Build) -> str:
@@ -318,7 +402,7 @@ def start(publish: Progress | None = None) -> dict[str, Any]:
     """Begin the consented download; 202/409 behaviour belongs to the caller. Returns the new status."""
     live = _INSTALLER
     if live.active():
-        raise Busy("a Nexus Chromium download is already running")
+        raise Busy("a Nexus Browser download is already running")
     live.state, live.bytes, live.total, live.error = "downloading", 0, None, None
 
     async def runner() -> None:
@@ -342,10 +426,22 @@ def packaged_extension() -> Path | None:
     return PACKAGE_EXTENSION if (PACKAGE_EXTENSION / "manifest.json").is_file() else None
 
 
+def theme_dir() -> Path:
+    return root() / "theme"
+
+
 def ensure_extension() -> Path | None:
     """Copy the packaged extension to the Nexus home, refreshing it when its contents change."""
-    source = packaged_extension()
-    destination = extension_dir()
+    return _ensure_copy(packaged_extension(), extension_dir())
+
+
+def ensure_theme() -> Path | None:
+    """Copy the packaged Nexus theme (an unpacked theme extension) the same way."""
+    source = PACKAGE_THEME if (PACKAGE_THEME / "manifest.json").is_file() else None
+    return _ensure_copy(source, theme_dir())
+
+
+def _ensure_copy(source: Path | None, destination: Path) -> Path | None:
     try:
         if source is None:
             return destination if (destination / "manifest.json").is_file() else None
@@ -355,7 +451,7 @@ def ensure_extension() -> Path | None:
                 encoding="utf-8").strip() == digest:
             return destination
         destination.parent.mkdir(parents=True, exist_ok=True)
-        temporary = destination.parent / f".extension-{secrets.token_hex(4)}"
+        temporary = destination.parent / f".{destination.name}-{secrets.token_hex(4)}"
         shutil.copytree(source, temporary)
         (temporary / ".nexus-digest").write_text(digest + "\n", encoding="utf-8")
         if destination.exists():
@@ -367,7 +463,7 @@ def ensure_extension() -> Path | None:
 
 
 def init() -> int:
-    """`nexus browser init`: download and verify Nexus Chromium, printing progress."""
+    """`nexus browser init`: download and verify Nexus Browser, printing progress."""
     instance = Installer()
 
     def progress(data: dict[str, Any]) -> None:
@@ -375,22 +471,22 @@ def init() -> int:
         total = data.get("total")
         if state == "downloading":
             if total:
-                print(f"\r› Downloading Nexus Chromium {VERSION}: {received * 100 // total}% "
+                print(f"\r› Downloading Nexus Browser {VERSION}: {received * 100 // total}% "
                       f"({received / 1_000_000:.1f}/{total / 1_000_000:.1f} MB)", end="", flush=True)
             else:
-                print(f"\r› Downloading Nexus Chromium {VERSION}: {received / 1_000_000:.1f} MB",
+                print(f"\r› Downloading Nexus Browser {VERSION}: {received / 1_000_000:.1f} MB",
                       end="", flush=True)
         elif state == "ready":
             print()
         elif state == "broken":
-            print(f"\nNexus Chromium install failed: {data.get('error', 'unknown error')}", file=sys.stderr)
+            print(f"\nNexus Browser install failed: {data.get('error', 'unknown error')}", file=sys.stderr)
 
     try:
         asyncio.run(instance.run(progress))
     except Exception:  # noqa: BLE001 - `progress` already printed the reason
         return 1
     found = binary()
-    print(f"Nexus Chromium {VERSION} installed at {found}.")
+    print(f"Nexus Browser {VERSION} installed at {found}.")
     print("It starts with the first browser tool call, headed and minimised on a display host "
           "and headless on a displayless one; its profile and extension live under "
           f"{root()}.")

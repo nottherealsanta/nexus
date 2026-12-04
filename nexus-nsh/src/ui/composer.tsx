@@ -268,6 +268,7 @@ function EditableComposer() {
     if (!dictatingHere() || qMode()) return false;
     if (isPlainModifierKey(e.key)) return false;
     if (isCtrlSpaceEvent(e) || spaceHold.engaged()) return false;
+    if (!phone && /^(enter|return)$/i.test(e.key) && !e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt && !e.modifiers.platform) return false;
     return true;
   };
   const takeOverDictation = (target: string, before: string, edited: string, cursor?: number) => {
@@ -633,7 +634,7 @@ function EditableComposer() {
     const bind = (k: string, fn: () => void, passThrough: boolean) => {
       try { offs.push(keymap.bind(k, fn, { when: "always", passThrough })); } catch {}
     };
-    bind("enter", stop, false);
+    if (!phone) bind("enter", () => { void send(); }, false);
     bind("escape", stop, false);
     if (busy()) {
       bind("tab", stop, false);
@@ -885,7 +886,6 @@ function EditableComposer() {
                 return;
               }
               if (dictationPhase() !== "idle") {
-                if (dictatingHere() && !qMode()) { stopAndKeepComposerDictation(key()); return; }
                 void send();
                 return;
               }

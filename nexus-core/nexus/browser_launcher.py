@@ -1,7 +1,7 @@
-"""Launch the browser Core drives: Nexus Chromium, or an installed system browser as a fallback.
+"""Launch the browser Core drives: Nexus Browser, or an installed system browser as a fallback.
 
 Chrome for Testing still honours `--load-extension`; branded Chrome may not, so only a
-Nexus Chromium reports the extension as loaded. On a display host the browser is headed
+Nexus Browser reports the extension as loaded. On a display host the browser is headed
 and its first window is created with `Target.createTarget {background: true}` and then
 minimised, so launching it does not steal focus. On a displayless host it runs
 `--headless=new` instead. Core reads `DevToolsActivePort`, enables focus emulation for
@@ -14,11 +14,15 @@ session; Linux needs `DISPLAY` or `WAYLAND_DISPLAY`; Windows always has one.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import hashlib
 import json
 import os
 import shutil
+import socket
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -46,7 +50,8 @@ def headless() -> bool:
     return not has_display()
 
 
-def launch_args(binary: Path, profile: Path, extension: Path | None, *, headless: bool) -> list[str]:
+def launch_args(binary: Path, profile: Path, extension: Path | None, *, headless: bool,
+                theme: Path | None = None) -> list[str]:
     """The flags from the 62.1 spike; the binary itself is the command and added by the caller."""
     args = [
         f"--user-data-dir={profile}",
@@ -60,17 +65,61 @@ def launch_args(binary: Path, profile: Path, extension: Path | None, *, headless
         "--use-mock-keychain",
     ]
     if extension is not None:
-        args += [f"--load-extension={extension}", f"--disable-extensions-except={extension}"]
+        loaded = f"{extension},{theme}" if theme is not None else str(extension)
+        args += [f"--load-extension={loaded}", f"--disable-extensions-except={loaded}"]
+    if sys.platform.startswith("linux") and theme is not None:
+        args.append("--class=NexusBrowser")
     if headless:
         args += ["--headless=new", "--window-size=1440,900"]
     return args
 
 
+def extension_id(extension: Path) -> str:
+    manifest = json.loads((extension / "manifest.json").read_text(encoding="utf-8"))
+    key = manifest.get("key")
+    identity = base64.b64decode(key, validate=True) if key else str(extension.resolve()).encode("utf-8")
+    return "".join(chr(ord("a") + int(nibble, 16)) for nibble in hashlib.sha256(identity).hexdigest()[:32])
+
+
+def allow_extension_microphone(profile: Path, extension: Path) -> None:
+    """Merge the extension's mic grant before Chrome opens the profile."""
+    lock = profile / "SingletonLock"
+    if os.path.lexists(lock):
+        try:
+            host, separator, pid = os.readlink(lock).rpartition("-")
+            if not separator or host != socket.gethostname() or not pid.isdigit() or int(pid) <= 0:
+                raise LaunchError("the browser profile lock cannot be verified; close the browser before launching")
+            try:
+                os.kill(int(pid), 0)
+            except ProcessLookupError:
+                pass
+            else:
+                raise LaunchError("the browser profile is locked; close the browser before launching")
+        except OSError as exc:
+            raise LaunchError("the browser profile lock cannot be verified; close the browser before launching") from exc
+    path = profile / "Default" / "Preferences"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        preferences = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        settings = preferences.setdefault("profile", {}).setdefault("content_settings", {}).setdefault("exceptions", {})
+        mic = settings.setdefault("media_stream_mic", {})
+        mic[f"chrome-extension://{extension_id(extension)},*"] = {"setting": 1}
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump(preferences, handle)
+        try:
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raise LaunchError(f"could not configure extension microphone permission: {exc}") from exc
+
+
 def find_browser() -> tuple[str | None, Path | None, bool]:
-    """`(name, path, is_nexus)`: Nexus Chromium, else the browser browser-use would find."""
-    nexus = browser_install.binary()
+    """`(name, path, is_nexus)`: Nexus Browser, else the browser browser-use would find."""
+    nexus = browser_install.launch_binary()
     if nexus is not None:
-        return "Nexus Chromium", nexus, True
+        return "Nexus Browser", nexus, True
     from .browser import find_browser as system_browser
     found = system_browser()
     if found is not None:
@@ -200,17 +249,20 @@ async def _wait_devtools(profile: Path, process: asyncio.subprocess.Process) -> 
 
 async def launch(*, restore: bool = False, extension_config: dict[str, str] | None = None) -> Launched:
     """Start the browser, create its first page in the background and minimise it unless `restore`."""
-    name, binary, nexus = find_browser()
+    name, binary, nexus = await asyncio.to_thread(find_browser)
     if binary is None:
-        raise LaunchError("Nexus Chromium is not installed and no system browser was found; run "
+        raise LaunchError("Nexus Browser is not installed and no system browser was found; run "
                           "`nexus browser init` or open Settings > Browser")
     profile = browser_install.profile_dir()
     profile.mkdir(parents=True, exist_ok=True)
     extension = browser_install.ensure_extension()
     if extension is not None and extension_config:
         write_extension_config(extension, extension_config)
+    if nexus and extension is not None:
+        allow_extension_microphone(profile, extension)
+    theme = browser_install.ensure_theme() if nexus and extension is not None else None
     heading = headless()
-    args = launch_args(binary, profile, extension, headless=heading)
+    args = launch_args(binary, profile, extension, headless=heading, theme=theme)
     log = log_path()
     log.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
