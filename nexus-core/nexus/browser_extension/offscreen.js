@@ -184,7 +184,8 @@ function resample(input, inputRate, outputRate) {
   return output;
 }
 
-chrome.runtime.onMessage.addListener((msg, _sender, respond) => {
+chrome.runtime.onMessage.addListener((msg, sender, respond) => {
+  if (sender.tab) return; // pages' own voice messages go to the worker, which relays them
   if (!msg || typeof msg.id !== 'string') return;
   if (msg.type === 'voice-start') { start(msg.id); respond({ ok: true }); }
   else if (msg.type === 'voice-stop') stop(msg.id);

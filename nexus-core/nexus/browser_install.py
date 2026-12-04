@@ -21,6 +21,7 @@ import asyncio
 import base64
 import contextlib
 import hashlib
+import json
 import os
 import platform
 import plistlib
@@ -432,7 +433,26 @@ def theme_dir() -> Path:
 
 def ensure_extension() -> Path | None:
     """Copy the packaged extension to the Nexus home, refreshing it when its contents change."""
-    return _ensure_copy(packaged_extension(), extension_dir())
+    copy = _ensure_copy(packaged_extension(), extension_dir())
+    if copy is not None:
+        _stamp_version(copy)
+    return copy
+
+
+def _stamp_version(extension: Path) -> None:
+    """Make the manifest version follow the contents: Chrome keeps an unpacked extension's service worker script
+    cached in the profile and only refetches it when the version changes (a stale worker ignored `voice-start`)."""
+    marker, manifest = extension / ".nexus-digest", extension / "manifest.json"
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        build = int(marker.read_text(encoding="utf-8").strip()[:4], 16) + 1
+        base = ".".join(str(data.get("version", "0.0")).split(".")[:2])
+        stamped = f"{base}.{build}"
+        if data.get("version") != stamped:
+            data["version"] = stamped
+            manifest.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    except (OSError, ValueError):
+        pass
 
 
 def ensure_theme() -> Path | None:

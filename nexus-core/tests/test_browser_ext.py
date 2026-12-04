@@ -519,3 +519,14 @@ def test_voice_start_is_acknowledged_and_hint_lives_in_the_popover():
     assert "voiceUnavailable(id), 8000" in content
     assert "respond({ ok: true })" in (package / "offscreen.js").read_text()
     assert "ack.ok" in (package / "background.js").read_text()
+
+
+def test_the_copied_extension_version_follows_its_contents(env):
+    from nexus import browser_install
+    first = browser_install.ensure_extension()
+    one = json.loads((first / "manifest.json").read_text())["version"]
+    assert browser_install.ensure_extension() == first
+    assert json.loads((first / "manifest.json").read_text())["version"] == one
+    (first / ".nexus-digest").write_text("ffff\n")
+    browser_install._stamp_version(first)
+    assert json.loads((first / "manifest.json").read_text())["version"] != one
