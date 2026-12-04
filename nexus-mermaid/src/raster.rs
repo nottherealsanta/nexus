@@ -377,18 +377,12 @@ fn draw(
         &mut pixmap.as_mut(),
     );
 
-    let mut png = Vec::new();
-    {
-        let mut encoder = png::Encoder::new(&mut png, pixel_width, pixel_height);
-        encoder.set_color(png::ColorType::Rgba);
-        encoder.set_depth(png::BitDepth::Eight);
-        let mut writer = encoder
-            .write_header()
-            .map_err(|e| RasterError::Draw(e.to_string()))?;
-        writer
-            .write_image_data(pixmap.data())
-            .map_err(|e| RasterError::Draw(e.to_string()))?;
-    }
+    // `Pixmap::data()` is premultiplied alpha; a PNG holds straight alpha.
+    // Encoding it directly darkens every semi-transparent fill (subgraphs) and
+    // antialiased edge. `encode_png` demultiplies first.
+    let png = pixmap
+        .encode_png()
+        .map_err(|e| RasterError::Draw(e.to_string()))?;
     if png.len() > MAX_PNG_BYTES {
         return Err(RasterError::TooLarge("PNG"));
     }
@@ -566,6 +560,43 @@ mod tests {
                 .any(|p| p[0] > 180 && p[1] > 180 && p[2] > 180),
             "no light ink in {info:?}"
         );
+    }
+
+    #[test]
+    fn semi_transparent_fills_stay_straight_alpha() {
+        // A subgraph fill is `--ondine-surface-alt` at 50% opacity. Encoding
+        // tiny-skia's premultiplied pixels as straight-alpha PNG darkened it;
+        // at alpha ~128 the light grey must still be light, not its half.
+        let source = "flowchart TD\n  subgraph Group[Group]\n    A[Client] --> B[Core]\n  end\n";
+        let mut light = theme();
+        light.background = "#ffffff".into();
+        light.surface_alt = "#cccccc".into();
+        let raster = render_png(
+            source,
+            &light,
+            &RasterOptions {
+                width: 640,
+                max_height: 2048,
+                pixel_ratio: 1.0,
+                min_scale: 0.5,
+            },
+        )
+        .unwrap();
+        let decoder = png::Decoder::new(std::io::Cursor::new(&raster.png));
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        let info = reader.next_frame(&mut pixels).unwrap();
+        let channels = match info.color_type {
+            png::ColorType::Rgba => 4,
+            png::ColorType::Rgb => 3,
+            other => panic!("unexpected {other:?}"),
+        };
+        if channels == 4 {
+            let light_fill = pixels
+                .chunks(4)
+                .any(|p| (110..=140).contains(&p[3]) && p[0] > 180 && p[1] > 180 && p[2] > 180);
+            assert!(light_fill, "premultiplied fill leaked into the PNG");
+        }
     }
 
     #[test]

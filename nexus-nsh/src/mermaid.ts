@@ -45,12 +45,10 @@ export function mermaidText(source: string, columns: number): MermaidTextRow[] |
 }
 
 /** The shared PNG, at the measured column's CSS width and the screen's pixel ratio. */
-export function mermaidImage(source: string, columns: number, maxHeight?: number): MermaidImage | null {
+export function mermaidImage(source: string, columns: number): MermaidImage | null {
   const mode = colorScheme() === "light" ? "light" : "dark";
   const ratio = Math.min(4, Math.max(1, pixelRatio() || 1));
-  const cssWidth = columns * 7.75;
-  const cssMaxHeight = maxHeight ?? columns * 40;
-  const key = `${Math.round(cssMaxHeight)}:${ratio}:${mode}:${columns}:${source}`;
+  const key = `${ratio}:${mode}:${columns}:${source}`;
   if (imageCache.has(key)) return imageCache.get(key)!;
   let image: MermaidImage | null = null;
   try {
@@ -71,14 +69,15 @@ export function mermaidImage(source: string, columns: number, maxHeight?: number
       titleWeight: palette.title_weight,
       series: palette.series,
     };
-    // The native raster multiplies the CSS box by `ratio`, so the PNG has one
-    // pixel per device pixel and is never upscaled on a retina display.
-    const raster = mermaid().renderPng(source, Math.round(cssWidth), Math.round(cssMaxHeight), ratio, theme);
+    // The raster is laid out for 10x20 cells; the client sets text at 12.5px
+    // with a 20px line, so the picture is displayed at the measured column.
+    const raster = mermaid().renderPng(source, Math.round(columns * 10), Math.round(columns * 40), ratio, theme);
     if (raster && raster.png?.length) {
+      const scale = (columns * 7.75) / (columns * 10);
       image = {
         url: `data:image/png;base64,${base64(raster.png)}`,
-        width: Math.ceil(raster.cssWidth),
-        height: Math.ceil(raster.cssHeight),
+        width: Math.ceil(raster.cssWidth * scale),
+        height: Math.ceil(raster.cssHeight * scale),
       };
     }
   } catch {

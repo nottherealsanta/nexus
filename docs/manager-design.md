@@ -934,9 +934,10 @@ own, as a timeline feature. The stage reuses it in M2. It is useful without the 
 The user now requests [Ondine](https://github.com/wevm/ondine) instead of the prior renderer approach. Use
 Ondine as the shared Mermaid compiler, not a separate JavaScript Mermaid engine. Its MIT-licensed Rust
 compiler produces SVG, supports per-type features and has browser WASM modules. The inspected upstream
-revision is `b19aa90e2c76ce8e0d3b718d61c05c70e2b23a3d`; its compiler builds locally with flowchart and pie
-features. Upstream's compiler is an unpublished workspace crate named `compiler`, so the dependency is pinned
-by revision and license attribution is recorded in `nexus-mermaid/NOTICE`.
+revision is `51ba8db369fd8b355ba30fe517ce9e345c427a21` (bumped from `b19aa90e…` on 2026-12-04; only the
+xyChart renderer changed between them, and the compiler API is unchanged); its compiler builds locally with
+flowchart and pie features. Upstream's compiler is an unpublished workspace crate named `compiler`, so the
+dependency is pinned by revision and license attribution is recorded in `nexus-mermaid/NOTICE`.
 
 **Compiler, raster and client presentation landed (2026-11-03).** Both clients now draw the shared
 presentation. The user accepted a common PNG and allowed medium-specific mechanics (the TUI's terminal
@@ -956,19 +957,24 @@ image protocol, or half blocks where none is available) without a separate clien
 - The `raster` layer uses `resvg` 0.46.0 and the bundled Monaspace Argon regular/bold faces. It bounds the
   side, pixel count and PNG bytes, resolves no external images, refuses a diagram below a 0.5x legibility
   floor, and produces the same PNG on browser, macOS and iOS. A hand probe confirmed that labels render with
-  the bundled font. The TUI paints the PNG through its existing `ratatui-image` viewer (kitty/sixel/iTerm2,
-  or half blocks), and NSH draws the same PNG with `Image`.
+  the bundled font. `RasterOptions.pixel_ratio` lets a client rasterize at its device pixel ratio, so the
+  PNG has one pixel per device pixel and is never upscaled (retina NSH passes `pixelRatio()`; the TUI passes
+  2, and a 1x terminal downsamples). The theme mirrors ondine.sh: text-colour lines, borders and labels,
+  canvas-coloured node fills, and Ondine's 20% grey for subgraphs (`#cccccc` light, `#333333` dark), with
+  `stroke` 2 and `radius` 0. The TUI paints the PNG through its existing `ratatui-image` viewer
+  (kitty/sixel/iTerm2, or half blocks), and NSH draws the same PNG with `Image`.
 - NSH's native crate registers `Mermaid` on every target. `render(source, width)` compiles SVG,
   `renderText(source, width)` returns the shared pie/Gantt/timeline rows, and
-  `renderPng(source, width, maxHeight, theme)` rasterizes. The web build links resvg and produces the same
-  PNG as native; `wasm32-unknown-unknown` and `aarch64-apple-ios` builds were checked.
+  `renderPng(source, width, maxHeight, pixelRatio, theme)` rasterizes. The web build links resvg and
+  produces the same PNG as native; `wasm32-unknown-unknown` and `aarch64-apple-ios` builds were checked.
 - Both clients choose the same path: shared text rows for pie, Gantt and timeline; the shared PNG for every
   other supported diagram; the source fallback for unsupported, invalid, empty or too-wide diagrams. Each
   drawn diagram ends in the quiet `◇ mermaid · copy source` control, which copies the exact source. A fence
   is drawn only after it closes, so streaming never flashes a half-written diagram. The TUI keeps its
   box-art renderer for monochrome only.
-- Tests: 31 crate tests (limits, unsupported and invalid sources, link/image suppression, markup refusal,
-  theme validation with adversarial values and escaped insertion points, PNG determinism and legibility) plus
+- Tests: 37 crate tests (limits, unsupported and invalid sources, link/image suppression, markup refusal,
+  theme validation with adversarial values and escaped insertion points, PNG determinism and legibility,
+  and device-pixel-ratio sizing) plus
   `tests/scenario.rs`, which compiles the first two fences of `interface/scenarios/mermaid.json` and
   requires the mindmap fence to be unsupported. The NSH native crate has four tests. `tests/scenarios.rs` (TUI), `scenarios.test.tsx` (NSH)
   and `mermaid.test.ts` (closed fences and tones) cover the client halves. CI has a `mermaid` job for

@@ -1403,7 +1403,7 @@ export function MermaidFence(p: { block: TextViewCodeBlock; /** Scale the pictur
       onLayout={(b: any) => measured.set(b.bounds?.size?.width ?? b.size?.width ?? 0)}>
       {() => {
         const rows = mermaidText(p.block.code, columns());
-        const picture = rows ? null : mermaidImage(p.block.code, columns(), p.maxHeight);
+        const picture = rows ? null : mermaidImage(p.block.code, columns());
         if (!rows && !picture) return <CodeFence block={p.block} />;
         return (
           <View class={p.centered ? "items-center" : "w-full"}>
