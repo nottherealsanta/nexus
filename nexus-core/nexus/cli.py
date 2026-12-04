@@ -1273,6 +1273,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", action="version", version=f"nexus {_dist_version('nexus10')}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("tui", help="open the terminal client (also what plain `nexus` does); flags go to nexus-tui")
+    web = sub.add_parser("web", help="serve the installed NSH web client")
+    web.add_argument("--port", type=int, choices=range(1, 65536), metavar="PORT")
+    web.add_argument("--allow-host", action="append", default=[], metavar="HOST", help="allow an additional Host header (repeatable)")
+    web.add_argument("--open", action="store_true", help="open the browser")
 
     config = sub.add_parser("config", help="configuration utilities")
     config.add_argument("action", choices=["import-mcp"])
@@ -1403,9 +1407,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command in ("login", "logout", "status", "models"):
         _load_hub()
-    if args.command not in ("db", "config", "migrate", "daemon", "serve", "doctor", "voice", "tui"):
+    if args.command not in ("db", "config", "migrate", "daemon", "serve", "doctor", "voice", "tui", "web"):
         _load_net()
     try:
+        if args.command == "web":
+            from .web import run
+            return run(args.port, args.allow_host, args.open)
         if args.command == "db":
             from .db_maintenance import compact_database
             from .paths import home

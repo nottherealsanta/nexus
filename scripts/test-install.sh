@@ -104,6 +104,7 @@ grep -q 'retrying (2/3)' "$TMP/err" || { cat "$TMP/err"; fail "a retry was not a
 grep -q 'uv tool install .*'"$WHEEL" "$TMP/uv.log" || fail "the Core wheel was not installed"
 grep -q 'uv tool install --quiet ' "$TMP/uv.log" || fail "the Core install must use quiet output"
 grep -q 'nexus voice init' "$TMP/out" || fail "voice setup hint missing"
+grep -q 'nexus web' "$TMP/out" || fail "web client hint missing"
 grep -q 'download both models' "$TMP/out" || fail "voice model download hint missing"
 [ "$(cat "$TMP/daemon.log")" = 'daemon status' ] || fail "install started a stopped daemon"
 

@@ -69,7 +69,7 @@ function originHost(origin) {
 // DNS-rebinding and cross-site request guard: a page on another origin can send requests
 // to 127.0.0.1 but cannot read answers; refuse anything that is not this host's own page.
 function guard(req, res) {
-  if (!allowedHosts.has(req.headers.host ?? "")) return json(res, 403, { error: "bad host" }), false;
+  if (!allowedHosts.has(req.headers.host ?? "")) return json(res, 403, { error: `bad host ${JSON.stringify(req.headers.host ?? "")}; start with --allow-host ${req.headers.host ?? "<host>"}` }), false;
   // Only origin-form targets ("/path"); "//host/path" would parse as another host.
   if (!req.url?.startsWith("/") || req.url.startsWith("//")) return json(res, 400, { error: "bad request target" }), false;
   const origin = req.headers.origin;

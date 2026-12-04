@@ -253,7 +253,7 @@ Then, from any directory:
 | --- | --- |
 | `nexus` / `nexus tui` | Launch the TUI (starts Core with the repo's `uv run nexus`); runs the release binary (`--debug` for a debug build; debug redraws are about 10x slower). When no source of the build (the TUI crate, its path dependencies, the shared interface files) is newer than the binary it is exec'd directly, which skips `cargo run`'s ~300 ms check; otherwise cargo rebuilds first (`NEXUS_LAUNCHER_CARGO=1` always uses cargo). The TUI opens the directory you launched from as a project—selecting it when it is already registered—and shows its new-session screen (`NEXUS_TUI_LAUNCH_DIR`, set by the launcher) |
 | `nexus build` | `uv sync`, release TUI build (`--debug` for a debug build), NSH web build |
-| `nexus web` | Build the web app if needed, start Core, serve it on 4820 and open it (`--no-open`, `--port N`) |
+| `nexus web` | Repo launcher: build the web app if needed, start Core, serve it on 4820 and open it (`--no-open`, `--port N`). The installed CLI has its own `nexus web`, described below. |
 | `nexus pwa` | Experimental phone client: build the PWA bundle if stale, start Core, serve it on 4830, configure `tailscale serve --bg --https=8443`, and print the `https://<node>.ts.net:8443` URL. `--no-tailscale` serves `http://127.0.0.1:4830` only. `nexus pwa stop` removes the Tailscale HTTPS configuration. See [Phone PWA](#phone-pwa-experimental) |
 | `nexus dev web` | Start Core and the hot-reloading NSH web app, then open it through the API proxy; Ctrl-C stops both web servers (not Core). Use `--no-open`, `--port N` for the proxy, and `--dev-port N` for NSH (defaults 4820 and 8790). NSH's development host may also be reachable on the local network. |
 | `nexus macos` | Run the NSH app in a macOS (AppKit) window with hot reload (`nsh run App.tsx --target macos`; flags pass through). It needs the address of a Core on the network — see [the NSH README](../nexus-nsh/README.md#platform-notes) |
@@ -288,14 +288,17 @@ longer attaches the binary or its notice to a Nexus release. The separate public
 and a checksum mismatch (stop) offline.
 
 For a release with `nexus-web.tar.gz`, the installer puts the NSH web client and its same-origin host in
-`$PREFIX/share/nexus/web`. With Node 22 or newer and `nexus` on `PATH`, start the host and open `http://127.0.0.1:4820`:
+`$PREFIX/share/nexus/web`. Install Node.js 22 or newer (https://nodejs.org/ or nvm), then:
 
 ```sh
-web="${PREFIX:-$HOME/.local}/share/nexus/web"
-node "$web/serve.mjs" --static "$web/Nexus"
+nexus web --open
 ```
 
-The host can discover or start local Core. The release build pins NSH revision `3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359`, matching the native crate and CLI. The web build needs the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`). If the default compiler lacks it, the web wrapper uses rustup's compiler when its target is installed; an explicit `RUSTC` is left alone.
+This starts Core if needed and serves http://127.0.0.1:4820 in the foreground; Ctrl-C stops the host, not Core. `--port N` changes the port; `--allow-host NAME` is repeatable. Node is sought on PATH and in common nvm, Volta, fnm and Homebrew locations. For a custom install prefix, set `PREFIX` when running the command; alternatively `NEXUS_WEB_DIR` names the bundle directory itself. A checkout's repo launcher retains its own build-and-open behavior; the installed Python command serves the installed bundle.
+
+For an SSH tunnel, on the remote machine run `nexus web --port 4820`, and locally run `ssh -L 4820:127.0.0.1:4820 user@remote`, then open http://localhost:4820. If the local port differs, for example `ssh -L 14820:127.0.0.1:4820 user@remote`, start the remote host with `nexus web --port 4820 --allow-host localhost:14820` and open http://localhost:14820. Only allow trusted host names: the host check protects against DNS rebinding. `NEXUS_NSH_ALLOW_HOSTS` also accepts comma-separated host headers.
+
+The release build pins NSH revision `3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359`, matching the native crate and CLI. The web build needs the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`). If the default compiler lacks it, the web wrapper uses rustup's compiler when its target is installed; an explicit `RUSTC` is left alone.
 The release build pins the same NSH revision used in local validation;
 it type-checks the app, runs the host tests, and packages the built client and host together. The full browser suite
 is not a release gate.
