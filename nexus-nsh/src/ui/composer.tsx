@@ -1646,6 +1646,13 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
   const question = () => { m(); return model.questions.get(p.w().id); };
   const child = () => { const s = model.sessions.get(p.w().session_id); return s && s.id !== viewed()?.id ? s.title || "child" : ""; };
   const elapsed = () => { tick(); return Math.floor((Date.now() - since(p.w().id)) / 1000); };
+  let focusedApproval = "";
+  effect(() => {
+    const a = approval();
+    if (phone || !a || a.id === focusedApproval || term("overlay.open") || term("dialog.open")) return;
+    focusedApproval = a.id;
+    setTimeout(() => { if (approval()?.id === a.id && !term("overlay.open") && !term("dialog.open")) focusWaiting.fn(); }, 0);
+  });
   effect(() => {
     const id = setInterval(() => tick.set(Date.now()), 1000);
     return () => clearInterval(id);
@@ -1665,18 +1672,18 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
     const map: Record<string, () => void> = {};
     const bind = (id: string, fn: () => void) => { const key = k(id); if (key && /(cmd|ctrl|alt|mod)\+/.test(key)) map[key] = fn; };
     if (p.count > 1) { bind("waiting.next", () => run("waiting.next")); bind("waiting.prev", () => run("waiting.prev")); }
-    const a = approval(), q = question();
+    const a = !term("overlay.open") && !term("dialog.open") ? approval() : undefined, q = question();
     if (a && live()) { bind("waiting.deny", () => void reply(a, false)); if (a.grantable !== false) bind("waiting.allow_session", () => void reply(a, true, { session: true })); bind("waiting.deny_note", () => denyWithNote(a)); }
+    const approvalKeys: Record<string, () => void> = {};
     if (a && live()) {
       const move = (d: number) => {
         const list = approvalChoices(a);
         let i = choice();
         for (let n = 0; n < list.length; n++) { i = (i + d + list.length) % list.length; if (offered(list[i])) { choice.set(i); return; } }
       };
-      map["down"] = () => move(1);
-      map["up"] = () => move(-1);
-      // Enter belongs to the composer while it holds text.
-      map["enter"] = () => { if (!(draft()[draftKey()] ?? "").length) approvalChoices(a)[choice()]?.run?.(); };
+      approvalKeys["down"] = () => move(1);
+      approvalKeys["up"] = () => move(-1);
+      approvalKeys["enter"] = () => approvalChoices(a)[choice()]?.run?.();
     }
     if (q && live()) bind("waiting.submit_answers", () => submitAllQuestions(q));
     // Arrows move the highlighted option of the page in view; Enter confirms it (the free-text field keeps its own Enter).
@@ -1708,6 +1715,7 @@ function WaitBody(p: { w: () => { kind: "approval" | "question"; id: string; ses
     }
     const offs: (() => void)[] = [];
     const letter = (key: string, fn: () => void) => { try { offs.push(keymap.bind(key, fn, { when: "notEditing" })); } catch { /* the platform keeps this keystroke */ } };
+    for (const [key, fn] of Object.entries(approvalKeys)) letter(key, fn);
     if (a && live()) for (const row of approvalChoices(a)) { const key = byId.get(row.cmd)?.keys?.tui; if (key && row.run) letter(key, row.run); }
     // Number keys act on the page in view; the review page has no choices.
     const page = q ? askPageOf(q.id) : 0;

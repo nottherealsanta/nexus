@@ -1,5 +1,11 @@
 # 62 Nexus Chromium, the Nexus extension and per-session Chrome
 
+**2026-12-04 follow-up:** desktop approval cards now take keyboard focus on arrival and when opened, with the
+composer draft kept. Chrome fallback errors preserve browser-use's connection note instead of asserting that remote
+debugging is off. The reported real-Chrome attachment failure remains open: Chrome 158's `/json/version` 404 is
+expected for its default profile, and the investigating agent could not read `DevToolsActivePort`; whether Core has
+the same restriction and a successful real-Chrome attachment are not yet verified.
+
 **Planning only** (user, 2026-12-03). Supersedes the design direction of [9.21](09-backlog.md#921-integrated-browser-mvp-old-144-deferred)
 (frame stream into the clients). Nothing here is built.
 

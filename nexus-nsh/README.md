@@ -381,6 +381,8 @@ to at most three rows, then ends in `…`), for edit, write and patch the unifie
 capped at 12 rows with `N more rows`, and a key-chip choice list: allow once, allow
 for session (`scope: "session"`), deny, and deny with a note. A card with `grantable: false` omits allow for
 session; the browser hand-back card names the ends **Hand back** and **Keep control** (and **Keep control with a note**).
+On desktop and web a newly shown approval gets keyboard focus, unless a dialog is open: `y`, `a`, `n`, and `d`
+choose its actions, and Up/Down and Enter choose a row. The composer's draft is retained and can still be edited.
 The note is the composer's text; empty, it says so. Single-choice questions show a bare `•` for the selected option, without square brackets; multi-select questions keep checkboxes. On desktop and web a question takes the composer's slot (plan 47): the card and
 the composer's input are one dock under one rail, and the input is the answer's `Add context…` line (`Type your
 answer…` for a question without options). Options have the keys first: Up/Down move, a single choice follows the

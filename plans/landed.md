@@ -2,6 +2,8 @@
 
 One line per landed item, newest first. Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
+- **Approval keyboard focus (12-04, plan 62 follow-up).** TUI and NSH focus a visible approval on arrival/open, preserving the draft, so its shortcut keys and arrow/Enter choices work without a click. Chrome fallback reports browser-use's reason; real-Chrome attachment remains unverified.
+
 - **Reload window (12-04).** `app.reload_window` (`/reload`, palette, Cmd/Ctrl+Shift+R) in TUI and NSH (and mobile, palette/slash only): drops client state, refetches info, snapshot, history and a new event stream, and repaints; selection, layout, prefs and drafts survive.
 
 - **Mermaid looks like Ondine (12-04).** Mermaid diagrams in both clients use Ondine's own high-contrast theme (text-colour lines, borders and labels, canvas-coloured fills, light-grey subgraphs, 2px square strokes) from `interface/theme.toml`'s `[diagram]` palettes; Ondine is bumped to `51ba8db…`, and NSH rasterizes at the screen's device pixel ratio (the TUI at 2x) so retina output is not upscaled. See [plan 3](done/03-manager.md).
