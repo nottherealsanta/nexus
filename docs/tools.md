@@ -361,7 +361,11 @@ existed learn it too.
   live partials, release shows **Transcribing…** and sends just that pin; a quick Space tap in the textarea types a
   space, Esc cancels and keeps the pin, an empty final shows **Didn't catch that**, and errors keep the draft. The
   recorder posts cumulative mono 16 kHz PCM16 WAVs every ~600 ms to `/api/browser/ext/transcribe?partial=1` and the
-  final WAV without it; `503 no_model`, mic denial and a missing route become toasts. Only real (trusted) mouse events
+  final WAV without it; `503 no_model`, mic denial and a missing route become toasts. The popover footer carries the
+  hint `Enter sends · Shift+Enter newline · Hold Space to talk` (the top bar shows none). The worker waits for the
+  offscreen page to acknowledge `voice-start` and recreates and retries it (a page still closing from the last
+  recording used to swallow the start), the page waits up to 8 s for the recording ack, and each failure path has its own
+  toast (recorder page could not start / did not respond, extension did not respond, mic did not start). Only real (trusted) mouse events
   count and the page does not receive the inspect clicks. Each pin has a short
   unique CSS selector, ARIA role, accessible name or visible text (truncated), its box and the comment; an element
   pin also carries a clipped `outerHTML` snippet (at most 300 characters in the extension, with `<script>`/`<style>`

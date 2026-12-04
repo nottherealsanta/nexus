@@ -509,3 +509,13 @@ async def test_a_blank_page_the_agent_navigates_becomes_its_tab(env):
     await rt.browser.call(b, "browser_exec", {"code": f"navigate({blank!r}, 'https://shop.example/')"})
     assert rt.browser.nexus.owned[b] == {blank} and blank in rt.browser.nexus.opened
     await rt.shutdown()
+
+
+def test_voice_start_is_acknowledged_and_hint_lives_in_the_popover():
+    package = browser_ext.__file__ and __import__("pathlib").Path(browser_ext.__file__).parent / "browser_extension"
+    content = (package / "content.js").read_text()
+    assert "'Enter sends · Shift+Enter newline · Hold Space to talk'" in content
+    assert "'Hold Space to talk'" not in content
+    assert "voiceUnavailable(id), 8000" in content
+    assert "respond({ ok: true })" in (package / "offscreen.js").read_text()
+    assert "ack.ok" in (package / "background.js").read_text()

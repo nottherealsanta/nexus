@@ -273,11 +273,24 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
           voiceTabs.delete(id);
           return;
         }
+        let reason = 'offscreen';
         try {
-          await ensureOffscreen();
-          await chrome.runtime.sendMessage({ type: 'voice-start', id });
+          // The offscreen page may still be closing from the last recording or not yet listening:
+          // it acknowledges voice-start, and an unacknowledged start recreates it and retries.
+          for (let attempt = 0; attempt < 4; attempt++) {
+            reason = 'offscreen';
+            await ensureOffscreen();
+            reason = 'route';
+            let ack = null;
+            try { ack = await chrome.runtime.sendMessage({ type: 'voice-start', id }); } catch (_) {}
+            if (ack && ack.ok) return;
+            await new Promise((resolve) => setTimeout(resolve, 150));
+          }
+          throw new Error('no acknowledgement');
         } catch (_) {
-          chrome.tabs.sendMessage(sender.tab.id, { type: 'voice-error', id, error: "Voice isn't available", code: 'unavailable' }).catch(() => {});
+          const error = reason === 'offscreen' ? "Voice isn't available: the recorder page could not start"
+            : "Voice isn't available: the recorder page did not respond";
+          chrome.tabs.sendMessage(sender.tab.id, { type: 'voice-error', id, error, code: 'unavailable' }).catch(() => {});
           voiceTabs.delete(id);
         }
       });
