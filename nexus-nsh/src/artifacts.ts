@@ -6,6 +6,8 @@ import { requestDataUrl } from "./core/transport";
 /** id -> data URL, or null when the fetch failed (shown empty, not retried). */
 export const fetchedArtifacts = signal<Record<string, string | null>>({});
 const asked = new Set<string>();
+/** Reload window: fetched bytes are dropped and fetched again when a thumbnail shows them. */
+export function resetArtifacts() { asked.clear(); fetchedArtifacts.set({}); }
 
 /** The bytes to show an image part from: its own data URL, or its fetched artifact (undefined until it arrives). */
 export function imageSrc(part: { data_url?: string | null; artifact?: string | null }): string | undefined {

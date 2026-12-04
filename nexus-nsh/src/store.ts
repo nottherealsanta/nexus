@@ -21,6 +21,7 @@ import { playNotificationCue } from "./cues";
 import { listenNotificationPresses, notifySession } from "./os-notify";
 import { splashDismiss, splashFinish, splashReach, splashStart } from "./ui/splash";
 import { mcpEvent } from "./ui/mcp-settings";
+import { resetArtifacts } from "./artifacts";
 import { emptyTranscript } from "./recorder-view";
 import type { RecorderCoreInput, RecorderPage, RecorderRecentRecording, RecorderTranscriptState } from "./recorder-view";
 import type { RecorderSnapshot } from "./recorder";
@@ -1499,6 +1500,9 @@ export function selectProject(id: string) {
   else { model.select(null); centre.set("new_session"); bump(); }
 }
 
+/** Modules that cache Core data register a reset here (importing them from the store would be circular). */
+export const reloadHooks: (() => void)[] = [];
+
 /** True while "Reload window" has the root unmounted; App renders the tree again when it clears. */
 export const reloading = signal(false);
 
@@ -1522,6 +1526,8 @@ export async function reloadWindow() {
   worktreeDirectories.clear();
   inputSeq.clear();
   inventorySeq++;
+  resetArtifacts();
+  for (const hook of reloadHooks) hook();
   for (const [s, v] of [
     [connection, { kind: "connecting" }], [pendingTurns, {}], [pendingFailed, {}], [timingLog, []], [info, null], [coreStale, false],
     [modelCatalog, []], [catalogSource, ""], [config, null], [learnChecklist, null], [startingInventory, null], [pendingInputs, {}],
