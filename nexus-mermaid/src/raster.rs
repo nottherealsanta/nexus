@@ -482,7 +482,12 @@ mod tests {
         let two = render_png(FLOW, &theme(), &options(2.0)).unwrap();
         assert!((two.css_width - one.css_width).abs() <= 1.0);
         assert!((two.css_height - one.css_height).abs() <= 1.0);
-        assert!(two.width >= one.width * 2 - 2, "{} vs {}", two.width, one.width);
+        assert!(
+            two.width >= one.width * 2 - 2,
+            "{} vs {}",
+            two.width,
+            one.width
+        );
         assert!(two.height >= one.height * 2 - 2);
     }
 
