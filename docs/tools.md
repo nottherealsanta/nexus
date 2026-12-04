@@ -308,6 +308,10 @@ existed learn it too.
   blank page (its own, or the browser's startup page); a blank page a call turned into a page is owned by that
   session. Once a session owns a page, Core closes the unowned blank startup tab; it never closes an owned or real
   tab, and if the last tab closes it recreates a blank one so the browser stays usable.
+  Ownership is reconciled with `Target.getTargets` whenever the tab list is read and before Show or Bring to front:
+  a tab closed outside Nexus, or lost when browser-use restarted, is dropped and `browser.tabs` is published so clients
+  refresh. Show then uses another live tab of that session (else just restores the window), while Bring to front answers
+  `410` with "tab … is closed"; neither surfaces a raw CDP error.
 - **The Nexus extension: overlay, show browser, point and comment** (plans 62.4 and 62.5; Nexus browser only: your
   Chrome does not have the extension and is never touched). On a page a session owns, the extension's content script
   (closed shadow DOM under a fixed `pointer-events: none` host, so it takes no part in layout and never intercepts

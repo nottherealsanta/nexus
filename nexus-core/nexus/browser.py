@@ -328,6 +328,10 @@ class TabNotFound(Exception):
     """No session owns this tab."""
 
 
+class TabClosed(TabNotFound):
+    """The session owned this tab, but the page is no longer open in the browser."""
+
+
 class TabHidden(Exception):
     """The browser has no window to bring forward (headless)."""
 
@@ -990,6 +994,45 @@ class BrowserProcess:
         self._note_kind(list(getattr(result, "content", None) or [])[1:])
         return result
 
+    async def _live(self, conn: Any, timeout: float = 2.0) -> dict[str, tuple[str, str]] | None:
+        """The page targets open right now, or None when the browser did not answer."""
+        try:
+            result = await self._internal(conn, LIST_TABS, timeout)
+        except TabUnavailable:
+            return None
+        line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
+        if not line:
+            return None
+        try:
+            return {str(t[0]): (str(t[1]), str(t[2])) for t in json.loads(line[len(TAB_MARK):])}
+        except (IndexError, KeyError, TypeError, ValueError):
+            return None
+
+    def _reconcile(self, live: dict[str, tuple[str, str]]) -> list[str]:
+        """Drop owned targets that are no longer open (closed outside Nexus, or lost when browser-use restarted).
+        Returns the dropped ids and publishes `browser.tabs` for each session whose tabs changed."""
+        changed: list[str] = []
+        dead: list[str] = []
+        for sid, tabs in list(self.owned.items()):
+            gone = tabs - set(live)
+            if gone:
+                tabs -= gone
+                changed.append(sid)
+                dead.extend(sorted(gone))
+        for tab in dead:
+            self.info.pop(tab, None)
+            self.opened.discard(tab)
+            self.minimized_hinted.discard(tab)
+        if changed:
+            self._announce(changed)
+        return dead
+
+    def _newest(self, tabs: Any) -> str | None:
+        """The most recently seen of these targets (the tab list's own order), or None."""
+        order = {tab: i for i, tab in enumerate(self.info)}
+        ordered = sorted(tabs)
+        return max(ordered, key=lambda tab: order.get(tab, -1)) if ordered else None
+
     async def tabs(self) -> list[dict[str, Any]]:
         """Every tab a session owns, with its title and url. Never starts the process; a busy browser answers
         from the last look."""
@@ -997,11 +1040,11 @@ class BrowserProcess:
         if conn is None or not any(self.owned.values()):
             return []
         if not self.lock.locked():
-            with contextlib.suppress(TabUnavailable):
-                result = await self._internal(conn, LIST_TABS, 2.0)
-                line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
-                if line:
-                    self.info.update({t[0]: (str(t[1]), str(t[2])) for t in json.loads(line[len(TAB_MARK):])})
+            live = await self._live(conn)
+            if live is not None:
+                self._reconcile(live)
+                self.info.update(live)
+                self.info = {tab: value for tab, value in self.info.items() if tab in live}
         return [{"id": tab, "session": sid, "browser": self.name, "title": self.info.get(tab, ("", ""))[0],
                  "url": self.info.get(tab, ("", ""))[1], "mode": self.kind}
                 for sid, tabs in self.owned.items() for tab in sorted(tabs)]
@@ -1020,13 +1063,23 @@ class BrowserProcess:
 
     async def front(self, tab_id: str) -> None:
         self._owner(tab_id)
+        conn = self._running()
+        if conn is not None:
+            live = await self._live(conn)
+            if live is not None:
+                self._reconcile(live)
+        if self._owner_of(tab_id) is None:
+            raise TabClosed(f"tab {tab_id} is closed; it is no longer open in the browser")
         if self._hidden():
             raise TabHidden("the browser is hidden; turn on Show browser window")
         if self.launched is not None:
-            with contextlib.suppress(browser_launcher.LaunchError):
-                await self.launched.show()
+            try:
+                await self.launched.show(tab_id)
                 self.window_state = self.launched.window
-        conn = self._running()
+            except browser_launcher.LaunchError:
+                pass
+            except Exception as exc:  # a window that cannot be restored is not an internal error
+                raise TabUnavailable("the browser window could not come forward; the tab may have closed") from exc
         if conn is None:
             raise TabUnavailable("the browser is not running")
         await self._internal(conn, FRONT_TAB.format(id=tab_id), 5.0)
@@ -1127,17 +1180,31 @@ class BrowserService:
     async def show(self, tab: str | None = None) -> str:
         """Restore and focus the Nexus window and bring `tab` (or the last used owned tab) forward; never starts it."""
         launched = self._launched()
-        if tab is not None and self.nexus._owner_of(tab) is None:
+        process = self.nexus
+        owner = process._owner_of(tab) if tab is not None else None
+        if tab is not None and owner is None:
             raise TabNotFound(f"no session owns tab {tab}")
-        if tab is None and self.nexus.last_used:
-            last = max(self.nexus.last_used, key=self.nexus.last_used.__getitem__)
-            tab = next(iter(sorted(self.nexus.owned.get(last, ()))), None)
+        live = None
+        conn = process._running()
+        if conn is not None:
+            live = await process._live(conn)
+            if live is not None:
+                process._reconcile(live)
+        if tab is not None and process._owner_of(tab) is None:
+            # The tab closed outside Nexus (or was lost when browser-use restarted): use another live tab
+            # of the same session, most recent first, and otherwise just restore the window.
+            tab = process._newest(process.owned.get(owner or "", ()))
+        elif tab is None and process.last_used:
+            last = max(process.last_used, key=process.last_used.__getitem__)
+            tab = process._newest(process.owned.get(last, ()))
+        if tab is None and live:
+            tab = process._newest(live)  # no owned tab left: any live page restores the window
         try:
             await launched.show(tab)
         except Exception as exc:
-            raise TabUnavailable(f"the browser did not answer: {exc}") from exc
-        self.nexus.window_state = launched.window
-        self.nexus._window_changed()
+            raise TabUnavailable("the browser window could not come forward; the tab may have closed") from exc
+        process.window_state = launched.window
+        process._window_changed()
         return launched.window
 
     async def hide(self) -> str:

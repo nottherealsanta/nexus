@@ -177,10 +177,26 @@ class Launched:
         if self.headless:
             return
         target = tab or self.target
-        await self._bounds(target, "normal")
-        with contextlib.suppress(TimeoutError):  # the window is restored; a late answer here changes nothing
+        try:
+            await self._bounds(target, "normal")
+        except CDPError:
+            # The page this show named (or the startup page) closed. Restore on any page still open.
+            fallback = await self._live_page()
+            if fallback is None or fallback == target:
+                raise
+            target = fallback
+            await self._bounds(target, "normal")
+        with contextlib.suppress(TimeoutError, CDPError):  # the window is restored; a late answer changes nothing
             await self.cdp.send("Target.activateTarget", {"targetId": target}, timeout=4)
         self.window = "normal"
+
+    async def _live_page(self) -> str | None:
+        """The first open page target, or None if the browser did not answer."""
+        try:
+            infos = (await self.cdp.send("Target.getTargets", timeout=3)).get("targetInfos", [])
+        except Exception:  # noqa: BLE001 - the fallback is a convenience; show reports the original error
+            return None
+        return next((str(info["targetId"]) for info in infos if info.get("type") == "page"), None)
 
     async def hide(self) -> None:
         """Minimise the window."""

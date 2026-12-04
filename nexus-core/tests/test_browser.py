@@ -470,6 +470,32 @@ def test_launcher_defaults_headless_and_blocks_the_playwright_download():
     assert browser_control.COMMAND[-1] == browser_control.LAUNCHER and "python" in browser_control.COMMAND
 
 
+async def test_launched_show_restores_the_window_on_a_live_page_when_the_startup_page_is_gone():
+    from nexus import browser_launcher
+    from nexus.browser_cdp import CDPError
+
+    class FakeCDP:
+        def __init__(self):
+            self.calls = []
+
+        async def send(self, method, params=None, *, session_id=None, timeout=20.0):
+            self.calls.append((method, (params or {}).get("targetId")))
+            if method == "Browser.getWindowForTarget":
+                if params["targetId"] == "startup":
+                    raise CDPError("CDP: {'code': -32000, 'message': 'No target with given id'}")
+                return {"windowId": 1}
+            if method == "Target.getTargets":
+                return {"targetInfos": [{"targetId": "live", "type": "page"}]}
+            return {}
+
+    launched = browser_launcher.Launched(
+        process=None, cdp=FakeCDP(), port=1, target="startup", binary=Path("/browser"),
+        name="Nexus Browser", extension=False, window="minimized", headless=False)
+    await launched.show()
+    assert launched.window == "normal"
+    assert ("Target.activateTarget", "live") in launched.cdp.calls
+
+
 @pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
 def test_missing_browser_guidance_never_downloads_or_mentions_playwright(monkeypatch, tmp_path, platform):
     _bare_machine(monkeypatch, tmp_path)
@@ -571,6 +597,118 @@ async def test_front_works_for_the_users_chrome(env):
     tab = (await _tabs(client))[0]
     assert tab["mode"] == "chrome" and tab["browser"] == "chrome"
     assert (await client.post(f"/api/browser/tabs/{tab['id']}/front")).status_code == 204
+    await rt.shutdown()
+
+
+class _FakeLaunched:
+    """A launched Nexus window, without a real browser."""
+
+    def __init__(self, error: Exception | None = None):
+        self.headless, self.window, self.calls, self.target = False, "minimized", [], "startup"
+        self.cdp_url, self.extension, self.error = "http://127.0.0.1:1", False, error
+
+    def alive(self) -> bool:
+        return True
+
+    async def show(self, tab=None) -> None:
+        if self.error is not None:
+            raise self.error
+        self.calls.append(("show", tab))
+        self.window = "normal"
+
+    async def close(self) -> None:
+        pass
+
+
+async def _open_tab(env, sid, url):
+    await _go(env, sid, f"new_tab('{url}')")
+    return max(env[0].browser.nexus.owned[sid])
+
+
+async def test_show_drops_a_tab_closed_outside_nexus_and_falls_back_to_a_live_one(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await _open_tab(env, sid, "https://a.example/")
+    dead = await _open_tab(env, sid, "https://b.example/")
+    live = next(tab for tab in rt.browser.nexus.owned[sid] if tab != dead)
+    conn = rt.browser.nexus.connections[browser_control.SHARED]
+    # Closed outside Nexus, so no browser call refreshed the tab list and the stale id is still owned.
+    await conn.call("browser_exec", {"code": f"cdp('Target.closeTarget', targetId={dead!r})"})
+    assert dead in rt.browser.nexus.owned[sid]
+    seen = []
+    rt.browser.nexus.publish = lambda kind, data, sid: seen.append((kind, data, sid))
+    launched = rt.browser.nexus.launched = _FakeLaunched()
+    res = await client.post("/api/browser/show", json={"tab": dead})
+    assert res.status_code == 204
+    assert launched.calls == [("show", live)]
+    assert dead not in rt.browser.nexus.owned[sid] and live in rt.browser.nexus.owned[sid]
+    assert ("browser.tabs", {"session": sid, "browser": "nexus"}, sid) in seen
+    await rt.shutdown()
+
+
+async def test_show_after_a_browser_restart_drops_stale_ownership_and_just_shows_the_window(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    dead = await _open_tab(env, sid, "https://a.example/")
+    conn = rt.browser.nexus.connections[browser_control.SHARED]
+    await conn.call("browser_exec", {"code": (
+        "TABS[:] = ['user-tab', 'tab-9']\n"
+        "INFO['tab-9'] = ('New page', 'https://new.example/')\n"
+        "CURRENT[0] = 'tab-9'")})
+    assert dead in rt.browser.nexus.owned[sid]
+    seen = []
+    rt.browser.nexus.publish = lambda kind, data, sid: seen.append((kind, data, sid))
+    launched = rt.browser.nexus.launched = _FakeLaunched()
+    res = await client.post("/api/browser/show", json={"tab": dead})
+    assert res.status_code == 204
+    assert not rt.browser.nexus.owned[sid]
+    assert len(launched.calls) == 1 and launched.calls[0][1] in {"user-tab", "tab-9"}
+    assert ("browser.tabs", {"session": sid, "browser": "nexus"}, sid) in seen
+    await rt.shutdown()
+
+
+async def test_front_on_a_tab_closed_outside_nexus_is_a_clear_410_and_drops_it(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    await _open_tab(env, sid, "https://a.example/")
+    dead = await _open_tab(env, sid, "https://b.example/")
+    live = next(tab for tab in rt.browser.nexus.owned[sid] if tab != dead)
+    conn = rt.browser.nexus.connections[browser_control.SHARED]
+    await conn.call("browser_exec", {"code": f"cdp('Target.closeTarget', targetId={dead!r})"})
+    rt.browser.nexus.launched = _FakeLaunched()
+    res = await client.post(f"/api/browser/tabs/{dead}/front")
+    assert res.status_code == 410
+    assert "closed" in res.json()["error"] and "CDP" not in res.json()["error"]
+    assert dead not in rt.browser.nexus.owned[sid] and live in rt.browser.nexus.owned[sid]
+    await rt.shutdown()
+
+
+async def test_front_after_a_browser_restart_is_a_clear_410_and_drops_stale_ownership(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    dead = await _open_tab(env, sid, "https://a.example/")
+    conn = rt.browser.nexus.connections[browser_control.SHARED]
+    await conn.call("browser_exec", {"code": "TABS[:] = ['user-tab', 'tab-9']\nINFO['tab-9'] = ('New', 'https://new/')"})
+    rt.browser.nexus.launched = _FakeLaunched()
+    res = await client.post(f"/api/browser/tabs/{dead}/front")
+    assert res.status_code == 410 and "closed" in res.json()["error"]
+    assert not rt.browser.nexus.owned[sid]
+    await rt.shutdown()
+
+
+async def test_a_stale_window_target_never_makes_show_or_front_a_500(env):
+    from nexus.browser_cdp import CDPError
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    tab = await _open_tab(env, sid, "https://a.example/")
+    error = CDPError("CDP: {'code': -32000, 'message': 'No target with given id'}")
+    rt.browser.nexus.launched = _FakeLaunched(error)
+    front = await client.post(f"/api/browser/tabs/{tab}/front")
+    assert front.status_code == 503
+    assert "Internal Server Error" not in front.text and "CDP" not in front.json()["error"]
+    show = await client.post("/api/browser/show", json={"tab": tab})
+    assert show.status_code == 503
+    assert "Internal Server Error" not in show.text and "CDP" not in show.json()["error"]
     await rt.shutdown()
 
 
