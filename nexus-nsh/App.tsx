@@ -32,7 +32,7 @@ import { Splash, splashDone } from "./src/ui/splash";
 import { Onboarding } from "./src/ui/onboarding";
 import { onboardingOffered, openOnboarding, shouldOfferOnboarding } from "./src/onboarding";
 import { bindKeys, rightIsOpen, rightWidthHint } from "./src/commands";
-import { config, coreReady, coreUrl, listRev, m, model, selectSession, isNarrow, leftOpen, loadPrefs, native, phone, phonePage, railShown, startApp, syncView, themeChoice, viewed } from "./src/store";
+import { config, coreReady, coreUrl, listRev, m, model, selectSession, isNarrow, leftOpen, loadPrefs, native, phone, phonePage, railShown, reloading, startApp, syncView, themeChoice, viewed } from "./src/store";
 import { installPwa } from "./src/pwa";
 import { setColorScheme } from "nsh";
 // A value import, though nothing is read from it: `nsh package` links a native UI set into the web runtime only
@@ -105,7 +105,7 @@ function App() {
   const connect = () => (native && platform.os !== "macos" && (coreUrl() === null || coreEditing())) || (phone && coreEditing());
   return (
     <View class="flex-1 bg-background text-[16px] leading-6" testID="app">
-      <If when={booting()} else={<If when={connect()} else={<View class="flex-1 min-h-0">
+      <If when={reloading()} else={<If when={booting()} else={<If when={connect()} else={<View class="flex-1 min-h-0">
         <If when={phone} else={<>
         <Header />
         <View class="flex-1 min-h-0">
@@ -144,6 +144,8 @@ function App() {
         <ManagerContextModal />
       </View>}>
         <ConnectScreen />
+      </If>}>
+        <View class="flex-1 bg-background" />
       </If>}>
         <View class="flex-1 bg-background" />
       </If>

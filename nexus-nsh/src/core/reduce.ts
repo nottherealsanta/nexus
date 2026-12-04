@@ -138,6 +138,13 @@ export class Model {
   /** Invalidate the derived indexes after a change the reducer did not see. */
   markChanged() { this.version++; }
 
+  /** Forget everything Core told us (a client reload). `keepSelected` stays selected as an empty view until the snapshot fills it. */
+  reset(keepSelected: string | null = null) {
+    const fresh = new Model();
+    Object.assign(this, fresh);
+    if (keepSelected) this.select(keepSelected);
+  }
+
   cursor(): string | null { return this.generation ? formatCursor(this.generation, this.lastId) : null; }
 
   /** Show `id`: its cached view if one is held, else an empty one. The view left behind is cached. */
