@@ -90,6 +90,23 @@ metadata, so release and development versions follow the package version.
 - **Same code.** The background daemon runs `python -m nexus serve` with the
   same interpreter as the client that started it.
 
+## Web Push
+
+`nexus/push.py` keeps the experimental PWA's push state under
+`$NEXUS10_HOME/push/`:
+
+- `vapid.json` (0600): the single VAPID P-256 keypair, generated on first use.
+  `{private_key: <PEM>, public_key: <base64url uncompressed point>}`. The public
+  key is what `GET /api/push/vapid` returns (`applicationServerKey`).
+- `subscriptions.json` (0600): the browser subscriptions, one per endpoint,
+  each `{endpoint, keys: {p256dh, auth}}`.
+
+Both are written atomically through a temporary file in the same directory.
+The daemon watches its own event bus in `server.py` (not the turn loop) for a
+root session finishing and for `permission.asked` / `question.asked`, then
+sends on a background worker thread. The contract is in
+[api.md](api.md#web-push-experimental-pwa).
+
 ## Projects and sessions (`nexus/store.py`, `nexus/runtime.py`)
 
 - **Project.** A directory, unique by its resolved absolute path.

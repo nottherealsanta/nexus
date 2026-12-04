@@ -179,6 +179,7 @@ from .mcp import manager as mcp_manager
 from .oneshot import OneshotError
 from .paths import home
 from .perf import Perf
+from .push import PushService, SessionInfo
 from .recorder.host import RecorderHost
 from .recorder.scheduler import RecorderScheduler
 from .recorder_api import MAX_RECORDER_JSON
@@ -510,6 +511,36 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     from .file_watch import FileWatches
 
     file_watches = FileWatches(runtime.bus.publish)
+    push = PushService()
+
+    def push_session(session_id: str | None) -> SessionInfo | None:
+        """A session's title and its root's, for a push notification (a deleted session is simply absent)."""
+        if not session_id:
+            return None
+        session = runtime.store.session(session_id)
+        if session is None:
+            return None
+        root = session
+        seen: set[str] = set()
+        while root.parent_id and root.id not in seen:
+            seen.add(root.id)
+            parent = runtime.store.session(root.parent_id)
+            if parent is None:
+                break
+            root = parent
+        return SessionInfo(id=session.id, title=session.title, root_id=root.id, root_title=root.title)
+
+    def push_busy(root_id: str) -> bool:
+        return runtime.session_busy(root_id)
+
+    async def watch_push() -> None:
+        try:
+            async for event in runtime.bus.subscribe():
+                push.observe(event, session=push_session, busy=push_busy)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.getLogger(__name__).exception("push watcher stopped")
 
     async def config_api(request: Request) -> Response:
         nonlocal config_revision
@@ -2571,6 +2602,21 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             reason[:300] if reason else None)
         return Response(status_code=204)  # an unknown or late request id is ignored
 
+    async def push_vapid(request: Request) -> Response:
+        return JSONResponse({"publicKey": await asyncio.to_thread(push.public_key)},
+                            headers={"cache-control": "no-store"})
+
+    async def push_subscriptions(request: Request) -> Response:
+        body = await _body(request)
+        if request.method == "POST":
+            await asyncio.to_thread(push.subscribe, body)
+        else:
+            await asyncio.to_thread(push.unsubscribe, body)
+        return Response(status_code=204)
+
+    async def push_test(request: Request) -> Response:
+        return JSONResponse(await push.send_test())
+
     async def events(request: Request) -> Response:
         only = request.query_params.get("session") or None
         if only is not None:
@@ -2638,6 +2684,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/voice/{target}", route(voice_remove), methods=["DELETE"]),
         Route("/api/voice/speak", route(voice_speak), methods=["POST"]),
         Route("/api/voice/speak/stop", route(voice_speak_stop), methods=["POST"]),
+        Route("/api/push/vapid", route(push_vapid)),
+        Route("/api/push/subscriptions", route(push_subscriptions), methods=["POST", "DELETE"]),
+        Route("/api/push/test", route(push_test), methods=["POST"]),
         Route("/api/search/service", route(search_service_status)),
         Route("/api/browser", route(browser_status)),
         Route("/api/session/{id}/browser", route(session_browser)),
@@ -2781,6 +2830,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         usage_watcher = asyncio.create_task(usage_cache.run())
         perf_watcher = asyncio.create_task(perf.watch())
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
+        push_watcher = asyncio.create_task(watch_push())
         try:
             yield
         finally:
@@ -2792,8 +2842,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             usage_watcher.cancel()
             perf_watcher.cancel()
             catalog_warm.cancel()
+            push_watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await usage_watcher
+            with suppress(asyncio.CancelledError):
+                await push_watcher
+            await push.close()
             with suppress(asyncio.CancelledError):
                 await watcher
             # `recorder.close()` closes the scheduler first, so no recorder inference can still be queued when

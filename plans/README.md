@@ -33,6 +33,7 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 63 | [Phone PWA experiment](63-pwa-experiment.md) | **Experimental build 2026-12-04**: `NEXUS_PWA=1` phone shell, manifest/service worker, Core Web Push and `nexus pwa` over Tailscale | Try on a real iPhone; decide whether it becomes supported, then record the client differences |
 | 62 | [Nexus Chromium, the Nexus extension and per-session Chrome](62-nexus-browser.md) | **Implemented 2026-12-03** (62.1–62.6, Core, extension, TUI/NSH); supersedes 9.21's frame-stream direction | Real-hardware checks: headed window screenshots, your real Chrome via remote debugging, window placement beside Nexus, Linux/Windows; then move to done/ |
 | 61 | [Customize a built-in agent from Settings](61-customize-agents.md) | **Implemented 2026-12-03**: copy a built-in into `~/.nexus/agents` only on Customize; one-time startup cleanup of old copies; Settings → Agents in TUI and NSH | User tries it after `nexus restart`; then move to done/ |
 | 60 | [Edit by line range, so models stop scripting edits](60-edit-line-ranges.md) | **60.1 wording implemented 2026-12-02**; 60.2 line-range `edit` is **planning only** | User answers the open questions in §5 and approves 60.2 |

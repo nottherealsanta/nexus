@@ -3,6 +3,7 @@
 // /api/* to the Nexus Core daemon, adding the bearer token the browser cannot read.
 //
 //   node scripts/serve.mjs [--port 4820] [--static dist] [--upstream http://127.0.0.1:8790]
+//                          [--allow-host NAME] [--pwa]
 //
 // Discovery follows the TUI: <home>/daemon.json ({url, pid, token}), re-read on every
 // request so a daemon restart (new pid/token) is picked up without restarting this host.
@@ -14,9 +15,15 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
-const args = Object.fromEntries(
-  process.argv.slice(2).reduce((acc, a, i, all) => (a.startsWith("--") ? [...acc, [a.slice(2), all[i + 1] && !all[i + 1].startsWith("--") ? all[i + 1] : "1"]] : acc), []),
-);
+const args = {};
+const allowHostArgs = [];
+for (let i = 0; i < process.argv.length - 2; i++) {
+  const a = process.argv[i + 2];
+  if (!a.startsWith("--")) continue;
+  const value = process.argv[i + 3] && !process.argv[i + 3].startsWith("--") ? process.argv[++i + 2] : "1";
+  if (a === "--allow-host") allowHostArgs.push(value);
+  else args[a.slice(2)] = value;
+}
 const here = path.dirname(fileURLToPath(import.meta.url));
 const port = Number(args.port ?? process.env.NEXUS_NSH_PORT ?? 4820);
 const staticDir = path.resolve(here, "..", args.static ?? "dist/Nexus");
@@ -32,7 +39,13 @@ if ((nexusHome === defaultHome || nexusHome.startsWith(defaultHome + path.sep)) 
 }
 const coreCmd = (process.env.NEXUS_NSH_CORE_CMD ?? "nexus").split(" ");
 const noStart = !!process.env.NEXUS_NSH_NO_START;
-const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+// The installable phone client (plans/63) reaches this host through `tailscale serve`, which forwards the ts.net
+// name. Everything else stays on loopback; the host never binds beyond 127.0.0.1.
+const extraHosts = [...allowHostArgs, ...(process.env.NEXUS_NSH_ALLOW_HOSTS ?? "").split(",")].map((h) => h.trim()).filter(Boolean);
+const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, ...extraHosts]);
+// PWA mode serves the service worker and manifest with the headers an installed web app needs. Normal `nexus web`
+// does not set it, so its behaviour is unchanged.
+const pwa = !!args.pwa || process.env.NEXUS_NSH_PWA === "1";
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".bin": "application/octet-stream", ".nshc": "application/octet-stream", ".otf": "font/otf", ".ttf": "font/ttf", ".css": "text/css" };
 
@@ -118,7 +131,14 @@ function serveStatic(req, res) {
   fs.readFile(file, (err, buf) => {
     if (err) return json(res, 404, { error: "not found (run npm run build)" });
     const ext = path.extname(file);
-    res.writeHead(200, { "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": rel.endsWith("index.html") ? "no-cache" : "public, max-age=3600" });
+    const headers = { "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": rel.endsWith("index.html") ? "no-cache" : "public, max-age=3600" };
+    if (pwa && rel === "/sw.js") {
+      headers["service-worker-allowed"] = "/";
+      headers["cache-control"] = "no-cache";
+    } else if (pwa && rel === "/manifest.webmanifest") {
+      headers["cache-control"] = "no-cache";
+    }
+    res.writeHead(200, headers);
     res.end(buf);
   });
 }

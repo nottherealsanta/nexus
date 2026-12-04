@@ -11,6 +11,7 @@
     "gen": "uv run --project ../nexus-core --no-sync python scripts/gen.py",
     "check": "npm run gen && nsh check",
     "build": "npm run gen && node scripts/nsh-web.mjs package App.tsx --target web --out dist && node scripts/icons-web.mjs dist",
+    "build:pwa": "NEXUS_PWA=1 npm run gen && NEXUS_PWA=1 node scripts/nsh-web.mjs package App.tsx --target web --out dist-pwa && node scripts/icons-web.mjs dist-pwa && node scripts/pwa-assets.mjs dist-pwa",
     "serve": "node scripts/serve.mjs",
     "macos": "npm run gen && nsh package App.tsx --target macos && node scripts/native-info.mjs .nsh/out/Nexus.app --launch-macos",
     "macos:open": "npm run gen && nsh run App.tsx --target macos",

@@ -11,6 +11,11 @@ export function mobileClient(native: boolean, os: string, idiom: string): boolea
   return native && idiom === "phone";
 }
 
+/** The installable phone client (plans/63-pwa-experiment.md): the PWA build is the phone client even at desktop width. */
+export function pwaPhone(os: string, pwa: boolean): boolean {
+  return os === "web" && pwa;
+}
+
 /** The phone's tabs, in order. A session opens full screen above the Sessions tab. */
 export const PHONE_TABS = [
   { id: "sessions", label: "Sessions", icon: "sessions" },

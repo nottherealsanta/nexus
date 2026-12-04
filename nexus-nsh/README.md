@@ -672,6 +672,30 @@ proxy at `http://127.0.0.1:4820` so API requests still get daemon authentication
 The NSH development host reloads source changes; the packaged `npm run serve`
 alone serves a static build.
 
+### Phone PWA (experimental)
+
+`nexus pwa` (or, by hand, `NEXUS_PWA=1 npm run build:pwa`) packages the same app into `dist-pwa/Nexus` with the phone
+shell forced on the web target, then serves it on `127.0.0.1:4830` through `scripts/serve.mjs --pwa` and configures
+Tailscale HTTPS on 8443. Open the printed `https://<node>.ts.net:8443` in iPhone Safari and add it to the Home Screen.
+`nexus-nsh/scripts/pwa-assets.mjs` writes the manifest, 192/512/maskable icons and `sw.js` after the package step.
+
+`src/gen/pwa.ts` records the build flag; `src/store.ts` makes `phone` true for the web PWA, `src/pwa.ts` registers the
+service worker and handles `?session=` and the service worker's `nexus.open-session` message, and the phone Settings
+gets a push control (`Enable notifications`, `Send test notification`, `Turn off notifications`) that only exists in
+this build. Local `os-notify` notifications are suppressed in PWA mode so Core's pushes are the only ones.
+
+The service worker is at scope `/` and deliberately leaves `/api/*` and `/inspector` alone (the event stream must not be
+cached). Push subscriptions come from Core: `GET /api/push/vapid`, `POST/DELETE /api/push/subscriptions` and
+`POST /api/push/test`.
+
+Degrades versus the native iOS app: Web Push works only from the Home Screen and replaces local notifications; a
+notification while the app is closed starts it at `/?session=<id>`; Files shares the file's text rather than the file
+itself; no native haptics, background execution, app badge beyond the Badging API, or native audio-session handling
+for voice. The rest of the phone UI (Sessions, Manager, Settings, approvals, questions, composer, Files browsing) is
+the same code as the native phone client. `nexus web` on 4820 and the native app are unchanged. **Trust:** anyone on
+the tailnet who reaches the URL gets full Core API access, the same model as the device workflow; `nexus pwa stop`
+removes the serve configuration.
+
 Tests are headless interaction tests against a fake network (`App.test.tsx`).
 They open the real app in a browser target (the headless engine cannot resolve
 the app's relative `/api/...` URLs):

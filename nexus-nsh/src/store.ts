@@ -1,11 +1,12 @@
 import { fileWatchStatus } from "./file-watch";
 import { receiveBtw } from "./btw";
-import { mobileClient } from "./mobile";
+import { mobileClient, pwaPhone } from "./mobile";
 // Reactive app state: the model (a mutable cache, versioned by `rev`), connection, banners,
 // alerts (toasts + banner history), and view state (layout, tabs, centre view, overlays).
 import { Storage, computed, platform, signal, windowSize } from "nsh";
 import { Model, normalizeSession } from "./core/reduce";
 import { PHONE_PREVIEW } from "./gen/preview";
+import { PWA } from "./gen/pwa";
 import { Banner, ConnectionState, MESSAGE_PAGE, Sync, SyncHost } from "./core/sync";
 import { Compat, Info, Message, OlderPage, Session, SubagentNotice } from "./core/api";
 import { ApiError, apiBase, localCore, request, setApiBase } from "./core/transport";
@@ -547,10 +548,12 @@ export const toolOutputAll = signal<Record<string, boolean>>({});
 /** The native builds talk to a Core on the network; the web build's host proxies the same-origin API. */
 export const native = platform.os !== "web";
 /** A phone or tablet: hover-only affordances have to stay visible, and targets stay finger-sized. */
-export const touch = platform.idiom === "phone" || platform.idiom === "pad";
+export const touch = platform.idiom === "phone" || platform.idiom === "pad" || (platform.os === "web" && PWA);
 /** Review builds only (`NEXUS_PHONE_PREVIEW=1 npm run gen`): a web build is the phone client, for screenshots in a browser. */
 const previewPhone = platform.os === "web" && PHONE_PREVIEW;
-export const phone = mobileClient(native, platform.os, platform.idiom) || previewPhone;
+/** The installable phone client (plans/63-pwa-experiment.md): `NEXUS_PWA=1` makes the web build the phone client. */
+const pwaClient = pwaPhone(platform.os, PWA);
+export const phone = mobileClient(native, platform.os, platform.idiom) || previewPhone || pwaClient;
 export const phonePage = signal<import("./mobile").PhonePage>("sessions");
 /** The saved Core address; null until the Connect screen has one. */
 export const coreUrl = signal<string | null>(null);

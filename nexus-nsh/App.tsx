@@ -33,6 +33,7 @@ import { Onboarding } from "./src/ui/onboarding";
 import { onboardingOffered, openOnboarding, shouldOfferOnboarding } from "./src/onboarding";
 import { bindKeys, rightIsOpen, rightWidthHint } from "./src/commands";
 import { config, coreReady, coreUrl, listRev, m, model, selectSession, isNarrow, leftOpen, loadPrefs, native, phone, phonePage, railShown, startApp, syncView, themeChoice, viewed } from "./src/store";
+import { installPwa } from "./src/pwa";
 import { setColorScheme } from "nsh";
 // A value import, though nothing is read from it: `nsh package` links a native UI set into the web runtime only
 // when the bundle imports it, and the modules look it up by name (`nativeModule`), which the packager cannot see.
@@ -86,6 +87,7 @@ function App() {
   const window = platform.os === "macos" || platform.os === "linux" || platform.os === "windows" ? currentWindow() : null;
   void loadPrefs().then(() => { if (themeChoice() !== "system") setColorScheme(themeChoice()); });
   startApp();
+  installPwa((id) => void selectSession(id));
   bindKeys();
   installManager({ available: microphoneAvailable, start: startDictation, stop: stopDictation, cancel: cancelDictation });
   effect(() => { rightWidthHint.w = windowSize().width; });
