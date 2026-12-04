@@ -67,53 +67,55 @@ describe("modal recipe (I7)", () => {
     expect(app.shows("id:composer-input")).toBe(true);
   });
 
-  test("a picker lists its rows with the choose/close footer and a count", async () => {
+  test("a catalog list shows its rows in the completion overlay with a choose/close footer and a count", async () => {
     const app = await open("./App.tsx", { network: network(), width: 1024, height: 768, platform: "web" });
     await app.waitFor("id:rail-project-prj_1");
     await app.keyboard.press(`${mod}+p`);
     await app.type("id:palette-input", "model");
     await app.waitFor("id:cmd-model.change");
     await app.press("id:cmd-model.change");
-    await app.waitFor("id:picker");
-    expect(app.texts().includes("↑↓ move · tab favorite · enter choose · esc close")).toBe(true); // the model picker adds favorites, as in the TUI
-    await app.waitFor("id:pick-0");
+    await app.waitFor("id:completion-codex/gpt-5");
+    expect(app.texts()).toContain("tab/enter accept");
+    expect(app.texts()).toContain("ctrl+f favorite");          // the model list adds favorites, as in the TUI
+    expect(app.texts()).toContain("1 of 1");
   });
 
-  test("the model picker names models like the TUI, filters, and chooses with Enter", async () => {
+  test("the model list names models like the TUI, filters, and chooses with Enter", async () => {
     const app = await open("./App.tsx", { network: network(), width: 1024, height: 768, platform: "web" });
     await app.waitFor("id:rail-project-prj_1");
     await app.keyboard.press(`${mod}+p`);
     await app.type("id:palette-input", "model");
     await app.waitFor("id:cmd-model.change");
     await app.press("id:cmd-model.change");
-    await app.waitFor("id:picker");
-    expect(app.texts().includes("GPT-5")).toBe(true);                 // display name, not the ref
-    expect(app.texts().includes("codex/gpt-5")).toBe(true);          // info panel ref
-    expect(app.texts().includes("Context: 200,000 tokens")).toBe(true);
-    expect(app.texts().includes("1 of 1")).toBe(true);
-    await app.type("id:picker-input", "gpt5");                        // fuzzy, as in the TUI
-    await app.waitFor("id:pick-0");
+    await app.waitFor("id:completion-codex/gpt-5");
+    expect(app.texts()).toContain("GPT-5");                   // display name, not the ref
+    expect(app.texts()).toContain("Context: 200,000 tokens"); // selected row's secondary text
+    expect(app.texts()).toContain("1 of 1");
+    await app.type("id:composer-input", "gpt5");              // fuzzy, as in the TUI
+    await app.waitFor("text:filter: gpt5");
     await app.keyboard.press("enter");
-    await app.waitUntil(() => !app.shows("id:picker"));
-    await app.waitFor("text:GPT-5");
+    await app.waitUntil(() => !app.shows("id:completion"));
+    expect(app.value("id:composer-input")).toBe("");
+    expect(app.texts()).toContain("GPT-5");
     expect(app.texts().some((text) => text.startsWith("The new session will use"))).toBe(false);
   });
 
-  test("the model picker renders the favorite star separately from the model name", async () => {
+  test("the model list renders the favorite star separately from the model name", async () => {
+    const net = network({
+      "GET */api/config": { body: { revision: "test", values: { ui: { onboarded: true, favorite_models: ["codex/terra"] } } } },
+    });
+    net["GET */api/model*"] = { body: { source: "t", model: "codex/sol", models: [
+      { ref: "codex/sol", name: "GPT Sol", context: 100_000 }, { ref: "codex/terra", name: "GPT Terra", context: 100_000 },
+    ] } };
     const app = await open("./App.tsx", {
-      network: network({
-        "GET */api/model*": { body: { models: [
-          { ref: "codex/sol", name: "GPT Sol" }, { ref: "codex/terra", name: "GPT Terra" },
-        ] } },
-        "GET */api/config": { body: { revision: "test", values: { ui: { onboarded: true, favorite_models: ["codex/terra"] } } } },
-      }),
+      network: net,
       width: 1024, height: 768, platform: "web",
     });
     await app.waitFor("id:rail-project-prj_1");
     await app.keyboard.press(`${mod}+p`);
     await app.type("id:palette-input", "model");
     await app.press("id:cmd-model.change");
-    await app.waitFor("id:pick-1");
+    await app.waitFor("id:completion-codex/terra");
     expect(app.texts().filter((text) => text.includes("★") || text.startsWith("GPT "))).toEqual([
       "★", "GPT Terra", "GPT Sol",
     ]);

@@ -4,11 +4,12 @@ import { sendChoice } from "./mobile/state";
 import { Btn, Icon, IconButton, FOCUS, UI_FONT, Shimmer, Status, StatusRail, T, TS, pathTail, shortPath } from "./kit";
 import { dockHeight } from "../core/manager";
 import { PRINTABLE_KEYS, printableOf } from "../manager";
-import { COMPACTING_LOCK, availability, dictateQuick, bindOpenKeys, blurComposer, byId, commands, draftKey, focusComposer, focusWaiting, onComposerDictationKeep, questionLineFocus, pasteClipboard, keyLabel, otherWaits, questionLocked, restorePendingParts, resumeArchived, run, runSlashCommand, sendPrompt, stopAndKeepComposerDictation, term, toKeystroke, waitItems } from "../commands";
+import { COMPACTING_LOCK, availability, dictateQuick, bindOpenKeys, blurComposer, byId, commands, draftKey, focusComposer, focusWaiting, fuzzyMatch, onComposerDictationKeep, openInlinePicker, questionLineFocus, pasteClipboard, keyLabel, otherWaits, questionLocked, restorePendingParts, resumeArchived, run, runSlashCommand, sendPrompt, stopAndKeepComposerDictation, term, toKeystroke, waitItems } from "../commands";
 import type { Cmd } from "../commands";
+import type { InlinePickerKind, PickerItem } from "../store";
 import { compactApproval } from "../mobile";
 import {
-  pendingTurns, agentCatalog, contextBudget, contextDetail, draftContext, draftContextKey, draftModelRef, draftPlanContext, pendingInputs, loadInputs, loadPromptHistory, promptHistory, centre, config, confirmDialog, connection, currentProject, draft, rememberedModel, info, isNarrow, live, m, model, touch, modelCatalog, tick,
+  pendingTurns, agentCatalog, contextBudget, contextDetail, draftContext, draftContextKey, draftModelRef, draftPlanContext, pendingInputs, loadInputs, loadPromptHistory, promptHistory, centre, config, confirmDialog, connection, currentProject, draft, rememberedModel, info, isNarrow, live, m, model, touch, modelCatalog, tick, inlinePicker, patchConfig,
   phone, projectWorktrees, sessionDraft, sessionWorktrees, currentWorktree, userHome, viewResources, viewed, waitIndex, toast, annotating,
   bashJobs, loadResources, resourceCounts, resourcesOpen, resourcesKind, composerFocused, questionLine, flowStage, flowProject,
 } from "../store";
@@ -56,8 +57,27 @@ const MENU_LIMIT = 8;
 const COMPOSER_TEXT = "text-[16px] leading-6";
 const COMPOSER_LINE_HEIGHT = 24;
 
-type CompletionRow = { key: string; value: string; help: string; hint?: string; muted?: string; accept: string; file?: { name: string; dir: string; folder: boolean } };
-type Completion = { kind: "slash" | "file"; query: string; dir: string; prefix: string; rows: CompletionRow[] };
+type CompletionRow = {
+  key: string; value: string; help: string; hint?: string; muted?: string; accept: string;
+  file?: { name: string; dir: string; folder: boolean };
+  /** Inline catalog rows: secondary text for the selected row and the action accepting it runs. */
+  detail?: string[]; favorite?: boolean; run?: () => void | Promise<void>;
+};
+type CompletionKind = "slash" | "file" | InlinePickerKind;
+type Completion = {
+  kind: CompletionKind; query: string; dir: string; prefix: string; rows: CompletionRow[];
+  title?: string; note?: string;
+  /** Argument completion: the command text that accepting removes from the draft. */
+  remove?: { start: number; end: number };
+};
+const ARGUMENT_KINDS: Record<string, InlinePickerKind> = { model: "model", agent: "agent", effort: "effort" };
+const isPickerKind = (kind: CompletionKind): kind is InlinePickerKind => kind === "model" || kind === "agent" || kind === "effort";
+/** `/model <filter>`, `/agent <filter>`, `/effort <filter>`: the inline list follows the argument. */
+export function argumentCompletion(text: string): { kind: InlinePickerKind; query: string } | null {
+  if (text.includes("\n")) return null;
+  const match = text.match(/^\/(model|agent|effort)[ \t]+([\s\S]*)$/);
+  return match ? { kind: ARGUMENT_KINDS[match[1]], query: match[2].replace(/^[ \t]+/, "") } : null;
+}
 
 /** `/` completes a first-word command; `@` completes the token at the caret. */
 function completionFor(text: string, prefix: string): Completion | null {
@@ -389,7 +409,8 @@ function EditableComposer() {
   };
   const meterPct = () => Math.min(100, usage()?.pct ?? 0);
 
-  // Completion: the rows for the draft, the keys while it is open, and the file listing for `@`.
+  // Completion: the rows for the draft, the keys while it is open, the file listing for `@`, and
+  // the inline catalog list (model/agent/effort) opened from a chip, command or `/model <filter>`.
   // Memoised so a keystroke that leaves completion closed (the usual one) wakes nothing that depends on it.
   const caret = signal({ start: 0, end: 0 });
   const caretAt = () => { const t = text(); const c = caret(); return c.start === c.end ? Math.min(c.end, t.length) : -1; };
@@ -398,9 +419,50 @@ function EditableComposer() {
     const at = caretAt();
     return at < 0 ? null : completionFor(text(), text().slice(0, at));
   });
+  const favorites = () => ((config()?.values?.ui?.favorite_models ?? []) as string[]);
+  const pickerRows = (kind: InlinePickerKind, items: PickerItem[], query: string): CompletionRow[] => {
+    const fav = favorites();
+    let list = items.filter((it) => fuzzyMatch(query, it.label) || fuzzyMatch(query, it.id) || fuzzyMatch(query, it.hint ?? ""));
+    if (kind === "model") list = [...list.filter((it) => fav.includes(it.id)), ...list.filter((it) => !fav.includes(it.id))];
+    return list.map((it) => ({
+      key: it.id, value: it.label, help: it.hint ?? "", accept: "",
+      detail: it.detail, favorite: kind === "model" ? fav.includes(it.id) : undefined, run: it.run,
+    }));
+  };
+  const inlineCompletion = computed((): Completion | null => {
+    const p = inlinePicker();
+    if (!p || qMode()) return null;
+    if (p.mode === "argument") {
+      const arg = argumentCompletion(text());
+      if (!arg || arg.kind !== p.kind) return null;
+      return { kind: p.kind, query: arg.query, dir: "", prefix: "", rows: pickerRows(p.kind, p.items, arg.query), title: p.title, note: p.note, remove: { start: 0, end: text().length } };
+    }
+    return { kind: p.kind, query: p.query, dir: "", prefix: "", rows: pickerRows(p.kind, p.items, p.query), title: p.title, note: p.note };
+  });
+  const active = computed(() => inlineCompletion() ?? completion());
   const open = computed(() => {
+    const i = inlineCompletion();
+    if (i) return true;
     const c = completion();
     return !!c && c.rows.length > 0 && dismissed() !== (c.kind === "file" ? `@${c.query}` : c.prefix);
+  });
+  // A session (or draft) switch closes the inline list: its draft snapshot belongs to the old composer.
+  let inlineDraftKey = draftKey();
+  effect(() => {
+    const k = draftKey();
+    if (inlineDraftKey !== k && untracked(() => inlinePicker())) inlinePicker.set(null);
+    inlineDraftKey = k;
+  });
+  // `/model <filter>` follows the draft: opening and closing the argument list is derived from the text.
+  effect(() => {
+    const arg = argumentCompletion(text());
+    const cur = untracked(() => inlinePicker());
+    if (cur?.mode === "own") return;
+    if (arg) {
+      if (cur?.mode !== "argument" || cur.kind !== arg.kind) openInlinePicker(arg.kind, "argument");
+    } else if (cur?.mode === "argument") {
+      inlinePicker.set(null);
+    }
   });
   let lastCompletionToken = "";
   effect(() => {
@@ -408,9 +470,36 @@ function EditableComposer() {
     const token = c ? (c.kind === "file" ? `@${c.query}` : c.prefix) : "";
     if (token !== lastCompletionToken) { lastCompletionToken = token; dismissed.set(null); selected.set(0); }
   });
+  // A new inline query (or list) starts at the first row.
+  let lastInlineToken = "";
+  effect(() => {
+    const p = inlinePicker();
+    const c = inlineCompletion();
+    const token = p ? `${p.mode}:${p.kind}:${c?.query ?? ""}` : "";
+    if (token !== lastInlineToken) { lastInlineToken = token; selected.set(0); }
+  });
+  const toggleFavorite = (row?: CompletionRow) => {
+    if (!row) return;
+    const fav = favorites();
+    void patchConfig("ui.favorite_models", fav.includes(row.key) ? fav.filter((f) => f !== row.key) : [...fav, row.key]);
+  };
   const accept = (row: CompletionRow) => {
-    const c = completion();
+    const c = active();
     if (!c) return;
+    if (isPickerKind(c.kind)) {
+      if (c.remove) {
+        const t = text();
+        const next = t.slice(0, c.remove.start) + t.slice(c.remove.end);
+        draft.update((d) => ({ ...d, [key()]: next }));
+        prunePastes(key(), next);
+        caret.set({ start: c.remove.start, end: c.remove.start });
+        try { ref?.setSelection(c.remove.start, c.remove.start); } catch { /* the platform keeps the caret */ }
+      }
+      inlinePicker.set(null);
+      selected.set(0);
+      void row.run?.();
+      return;
+    }
     const t = text();
     const start = c.prefix.length - (c.query.length + 1);
     const next = c.kind === "file" ? t.slice(0, start) + row.accept + t.slice(c.prefix.length) : row.accept;
@@ -422,11 +511,17 @@ function EditableComposer() {
   };
   effect(() => {
     if (!open()) return;
-    return bindOpenKeys({
-      down: () => { const n = completion()?.rows.length ?? 0; selected.set(Math.min(Math.max(0, n - 1), selected() + 1)); },
+    const keys: Record<string, () => void> = {
+      down: () => { const n = active()?.rows.length ?? 0; selected.set(Math.min(Math.max(0, n - 1), selected() + 1)); },
       up: () => selected.set(Math.max(0, selected() - 1)),
-      tab: () => { const c = completion(); const row = c?.rows[Math.min(selected(), (c?.rows.length ?? 1) - 1)]; if (row) accept(row); },
-    });
+      tab: () => { const c = active(); const row = c?.rows[Math.min(selected(), (c?.rows.length ?? 1) - 1)]; if (row) accept(row); },
+    };
+    const c = active();
+    if (c && isPickerKind(c.kind)) {
+      keys.enter = () => { const row = c.rows[Math.min(selected(), (c.rows.length ?? 1) - 1)]; if (row) accept(row); };
+      if (c.kind === "model") keys["ctrl+f"] = () => toggleFavorite(c.rows[Math.min(selected(), (c.rows.length ?? 1) - 1)]);
+    }
+    return bindOpenKeys(keys);
   });
   // Prompt history: Up on the composer's first line recalls older prompts, Down on its last line
   // returns toward the draft. Elsewhere the arrows belong to the input and move the caret between
@@ -679,25 +774,30 @@ function EditableComposer() {
           <DictationStatus />
           <If when={open()}>
             {() => {
-              const c = () => completion()!;
+              const c = () => active()!;
               const total = () => c().rows.length;
               const at = () => Math.min(selected(), total() - 1);
               // Eight rows show; beyond that the window follows the selection (the TUI scrolls the same way).
               const first = () => Math.max(0, Math.min(at() - MENU_LIMIT + 1, total() - MENU_LIMIT));
               const rows = () => c().rows.slice(first(), first() + MENU_LIMIT);
               const files = () => c().kind === "file";
+              const picker = () => isPickerKind(c().kind);
+              const chosen = () => c().rows[at()];
               // A layer over the timeline: its bottom sits 8px above the card, so opening it moves nothing.
               return (
                 <View class="relative w-full h-0 z-50" testID="completion-anchor">
                   <View class="absolute left-0 bottom-2 bg-popover rounded-(--radius-card) p-1.5 border border-border overflow-hidden z-50" style={{ width: "100%", boxShadow: "0 12px 40px rgb(0 0 0 / 0.45)" }}
                     testID="completion" accessibilityLabel="Completion">
-                    <If when={files()}>
+                    <If when={files() || picker()}>
                       <View class="flex-row items-center gap-2 px-2.5 pt-1.5 pb-2" testID="completion-header">
-                        <Text class={`${T.meta} font-medium`}>Files</Text>
-                        <Text style={{ numberOfLines: 1 }} class={`${T.mono} min-w-0 shrink`}>{c().dir || "./"}</Text>
+                        <Text class={`${T.meta} font-medium`} testID="completion-title">{picker() ? c().title : "Files"}</Text>
+                        <Text style={{ numberOfLines: 1 }} class={`${T.mono} min-w-0 shrink`} testID="completion-query">{picker() ? (c().query ? `filter: ${c().query}` : "") : (c().dir || "./")}</Text>
                         <View class="flex-1" />
                         <Text class={T.meta}>{`${c().rows.length} ${c().rows.length === 1 ? "match" : "matches"}`}</Text>
                       </View>
+                    </If>
+                    <If when={picker() && total() === 0}>
+                      <View class="px-2.5 py-2"><Text class={T.sec} testID="completion-note">{c().note ?? (c().query ? `Nothing matches “${c().query}”.` : "Nothing to choose from.")}</Text></View>
                     </If>
                     <Each of={rows()} key={(r) => r.key}>
                       {(r, i) => {
@@ -705,7 +805,7 @@ function EditableComposer() {
                         return (
                           <Button onPress={() => accept(r())} selected={sel()} testID={`completion-${r().key}`}
                             class={`relative flex-row items-center gap-3 rounded-(--radius) ${sel() ? "bg-row-selected" : ""} ${isNarrow() ? "min-h-11" : "h-[34px]"} px-2.5 hover:bg-accent ${FOCUS}`}>
-                            <If when={!!r().file} else={<>
+                            <If when={picker()} else={<If when={!!r().file} else={<>
                               <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`w-24 shrink-0 ${T.base} font-medium ${r().muted ? "text-muted-foreground" : "text-foreground"}`}>{r().value}</Text>
                               <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`flex-1 min-w-0 ${T.secondary} text-muted-foreground`}>{r().muted ? `${r().help} · ${r().muted}` : r().help}</Text>
                               <If when={!!r().hint}><Text style={UI_FONT} class={T.meta}>{r().hint ?? ""}</Text></If>
@@ -715,17 +815,34 @@ function EditableComposer() {
                               <Text style={{ numberOfLines: 1 }} class={`${T.mono} text-muted-foreground min-w-0 shrink`}>{r().file!.dir || "./"}</Text>
                               <View class="flex-1" />
                               <Text style={UI_FONT} class={T.meta}>{r().help}</Text>
+                            </If>}>
+                              <If when={c().kind === "model"}>
+                                <View class="w-4 shrink-0"><If when={!!r().favorite}><Text class={`${TS.base} text-popover-foreground`} testID={`completion-star-${r().key}`}>★</Text></If></View>
+                              </If>
+                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`flex-1 min-w-0 ${T.base} ${c().kind === "agent" ? agentColor(r().key) : "text-popover-foreground"}`}>{r().value}</Text>
+                              <If when={!!r().help}><Text style={{ numberOfLines: 1, ...UI_FONT }} class={`${T.secondary} text-muted-foreground`}>{r().help}</Text></If>
+                              <If when={!!r().hint}><Text style={UI_FONT} class={T.meta}>{r().hint ?? ""}</Text></If>
                             </If>
                           </Button>
                         );
                       }}
                     </Each>
+                    <If when={picker() && !!chosen()?.detail?.length}>
+                      <View class="gap-0.5 px-2.5 pt-1.5" testID="completion-detail">
+                        <Each of={chosen()?.detail ?? []} key={(line) => line}>
+                          {(line) => <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`${TS.base} text-muted-foreground tabular-nums`}>{line()}</Text>}
+                        </Each>
+                      </View>
+                    </If>
                     <View class="flex-row items-center gap-3.5 h-[30px] pt-1 px-2.5 mt-1 border-t border-border">
                       <Text class={T.meta}><Text class="text-foreground-secondary font-medium">↑↓</Text> move</Text>
-                      <Text class={T.meta}><Text class="text-foreground-secondary font-medium">{files() ? "tab/enter" : "tab"}</Text> accept</Text>
+                      <Text class={T.meta}><Text class="text-foreground-secondary font-medium">{files() || picker() ? "tab/enter" : "tab"}</Text> accept</Text>
+                      <If when={picker() && c().kind === "model"}>
+                        <Text class={T.meta} testID="completion-favorite-hint"><Text class="text-foreground-secondary font-medium">ctrl+f</Text> favorite</Text>
+                      </If>
                       <Text class={T.meta}><Text class="text-foreground-secondary font-medium">esc</Text> close</Text>
                       <View class="flex-1" />
-                      <Text class={T.meta}>{`${at() + 1} of ${c().rows.length}`}</Text>
+                      <Text class={T.meta}>{`${total() ? at() + 1 : 0} of ${c().rows.length}`}</Text>
                     </View>
                   </View>
                 </View>
@@ -760,6 +877,13 @@ function EditableComposer() {
             readonly={!live() || !!ses()?.handing_off || (qMode() ? !qItem() || submitted().has(dq()!.id) : questionPending())}
             submitBehavior={phone ? "newline" : "submit"} onSubmit={() => {
               if (suppressSubmitOnce) { suppressSubmitOnce = false; return; }
+              // Enter on an inline catalog list accepts the highlighted row (the phone inserts a newline otherwise).
+              if (inlinePicker()) {
+                const c = active();
+                const row = c?.rows[Math.min(selected(), Math.max(0, (c.rows.length ?? 1) - 1))];
+                if (row) accept(row);
+                return;
+              }
               if (dictationPhase() !== "idle") {
                 if (dictatingHere() && !qMode()) { stopAndKeepComposerDictation(key()); return; }
                 void send();
@@ -769,7 +893,7 @@ function EditableComposer() {
               if (qMode()) { const q = dq(); if (q) confirmQuestion(q); return; }
               if (questionPending()) return;
               // A standalone `/command` runs the highlighted one, as if typed and sent (the TUI does the same).
-              const c = open() ? completion() : null;
+              const c = open() ? active() : null;
               const t = text();
               if (c?.kind === "file") {
                 const row = c.rows[Math.min(selected(), c.rows.length - 1)];
@@ -808,6 +932,17 @@ function EditableComposer() {
               if (k === "enter" || k === "return") suppressSubmitOnce = false;
             }}
             onChange={({ value: t }) => {
+              // An own inline list filters from what was typed (onKeyPress updates its query), but the
+              // draft keeps the text it had when the list opened: put it straight back after every edit.
+              if (inlinePicker()?.mode === "own") {
+                const base = inlinePicker()!.base;
+                if (t !== base) {
+                  draft.update((d) => ({ ...d, [key()]: base }));
+                  caret.set({ start: base.length, end: base.length });
+                  try { ref?.setSelection(base.length, base.length); } catch { /* the platform keeps the caret */ }
+                }
+                return;
+              }
               if (qMode()) { const q = dq(), qq = qItem(); if (q && qq) answers.update((all) => ({ ...all, [`${q.id}:${qq.id}`]: { selected: all[`${q.id}:${qq.id}`]?.selected ?? [], text: t } })); return; }
               if (questionPending()) return;
               const target = key();
@@ -820,8 +955,22 @@ function EditableComposer() {
             }}
             onFocus={() => { focused.set(true); composerFocused.set(true); flowStage.set(null); flowProject.set(null); if (qMode()) { questionFieldFocused.set(true); questionLine.set(!!qItem()?.options.length); } }} onBlur={() => { spaceHold.blur(); focused.set(false); composerFocused.set(false); questionFieldFocused.set(false); questionLine.set(false); }}
             onSelectionChange={({ start, end }) => caret.set({ start, end })}
-            onKeyPress={(e: { key: string }) => {
-              if (String(e.key).toLowerCase() !== "escape") return;
+            onKeyPress={(e: { key: string; modifiers?: { control?: boolean; alt?: boolean; platform?: boolean; meta?: boolean } }) => {
+              const lower = String(e.key).toLowerCase();
+              // An own inline list filters from the keys themselves: the draft is put back in onChange,
+              // so it has no text for Backspace to edit and the query has to be edited here.
+              const p = inlinePicker();
+              if (p?.mode === "own") {
+                // Esc is the global escape chain's: it closes the inline overlay without touching the draft.
+                if (lower === "escape") return;
+                const mod = e.modifiers ?? {};
+                if (lower === "backspace") { inlinePicker.set({ ...p, query: p.query.slice(0, -1) }); return; }
+                if (String(e.key).length === 1 && !mod.control && !mod.alt && !mod.platform && !mod.meta) {
+                  inlinePicker.set({ ...p, query: p.query + e.key });
+                }
+                return;
+              }
+              if (lower !== "escape") return;
               if (dictationPhase() !== "idle") {
                 if (!stopAndKeepComposerDictation(key())) cancelDictation();
                 return;
