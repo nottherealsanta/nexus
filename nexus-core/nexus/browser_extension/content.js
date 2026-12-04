@@ -871,6 +871,8 @@
 
   function showVoice(kind, text) {
     if (!els.voice) return;
+    clearTimeout(voiceEmptyTimer);
+    voiceEmptyTimer = 0;
     els.voice.className = 'voice on' + (kind ? ' ' + kind : '');
     els.voiceText.textContent = text || '';
   }
@@ -1009,8 +1011,9 @@
   }
 
   function focusKind() {
-    const inShadow = root && root.activeElement;
-    const active = inShadow || document.activeElement;
+    let active = document.activeElement;
+    while (active && active.shadowRoot && active.shadowRoot.activeElement) active = active.shadowRoot.activeElement;
+    if (root && root.activeElement) active = root.activeElement;
     const inOurInput = !!(els.popInput && active === els.popInput);
     const editable = !!active && (active.localName === 'input' || active.localName === 'textarea' || active.isContentEditable);
     return { active, inOurInput, editable, pageEditable: editable && !inOurInput };

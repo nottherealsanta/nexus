@@ -346,8 +346,9 @@ existed learn it too.
   connection, never start the browser (503) and are 409 when headless; each change publishes `browser.window`.
   Chrome answers a window-state change late (seconds when the app is in the background), so Core checks the real
   state before failing; expect up to ~5 s.
-  **Point and comment:** the toolbar action, the bar's `✎ Comment` button or the `toggle-inspect` command
-  (`Alt+Shift+C`; `⌥⇧C` on macOS) turns inspect mode on or off (the command is a no-op off a session's tab); the content
+  **Point and comment:** the toolbar action, the bar's `✎ Comment` button, plain `C` on an agent-owned tab or the
+  `toggle-inspect` command (`⌥⇧C` on macOS) turns inspect mode on or off (plain `C` is ignored in any editable field or
+  with a modifier; the command is a no-op off a session's tab); the content
   script tells the worker, which sends `{type: "inspect", target}` (the tab's CDP target) over its websocket so Core can
   reset a page-size emulation an earlier agent left behind. Hover coalesces
   to one hit test per animation frame and moves one persistent highlight box (140 ms `ease-out`, interruptible, with a
@@ -355,8 +356,13 @@ existed learn it too.
   badge on the element; clicking a badge reopens its editor. The editor is a popover anchored to that pin (below when
   it fits, otherwise above or beside, always clamped about 12 px inside the viewport and following scroll and resize)
   with an autofocused textarea: Enter sends, Shift+Enter adds a line, Esc cancels, Send submits all pins (the label
-  says `Send N comments` for several) and the × removes that pin. Only real (trusted) mouse events count and the page
-  does not receive the inspect clicks. Each pin has a short
+  says `Send N comments` for several) and the × removes that pin. In comment mode, holding Space records a voice
+  comment in the extension's offscreen document (the page never gets the mic): the popover shows **Listening…** with
+  live partials, release shows **Transcribing…** and sends just that pin; a quick Space tap in the textarea types a
+  space, Esc cancels and keeps the pin, an empty final shows **Didn't catch that**, and errors keep the draft. The
+  recorder posts cumulative mono 16 kHz PCM16 WAVs every ~600 ms to `/api/browser/ext/transcribe?partial=1` and the
+  final WAV without it; `503 no_model`, mic denial and a missing route become toasts. Only real (trusted) mouse events
+  count and the page does not receive the inspect clicks. Each pin has a short
   unique CSS selector, ARIA role, accessible name or visible text (truncated), its box and the comment; an element
   pin also carries a clipped `outerHTML` snippet (at most 300 characters in the extension, with `<script>`/`<style>`
   content removed, input/textarea values and password-like fields dropped and whitespace collapsed). The service
