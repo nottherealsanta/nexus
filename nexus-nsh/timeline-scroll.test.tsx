@@ -2,7 +2,7 @@
 import { describe, expect, test } from "nsh/test";
 import { open } from "./open-bundle";
 import { keepIdentity } from "./src/ui/keep-identity";
-import { followsAfterScroll, mayFollowQueued } from "./src/scroll-follow";
+import { followsAfterScroll, mayFollowQueued, timelineEndGap } from "./src/scroll-follow";
 import { stickyUser, visibleRowKey } from "./src/ui/timeline";
 
 const connected = `event: server.connected\ndata: {"generation":"log_t","head":0,"head_cursor":"log_t:0","floor":0}\n\n`;
@@ -35,7 +35,7 @@ const network = {
   "GET */api/session/ses_2/turn*": { body: { turns: [], more_before: false, more_after: false, floor: null, usage: { since: null, models: {} } } },
   "GET */api/session/ses_2/worktrees": { body: { worktrees: [] } },
   "GET */api/session/ses_2": { body: session2 },
-  "GET */api/session/*": { body: session },
+  "GET */api/session/ses_1": { body: session },
 };
 
 describe("timeline scrolling", () => {
@@ -89,6 +89,16 @@ describe("timeline scrolling", () => {
     // Upward again from the end: the jump really moved the list there.
     await app.scroll("id:timeline", -300);
     await app.waitFor("id:jump-latest");
+    await app.scroll("id:timeline", 10000);
+    await app.waitUntil(() => !app.shows("id:jump-latest"));
+  });
+
+  test("streaming slack is not mistaken for unseen timeline content", () => {
+    expect(timelineEndGap(1200, 500, 500, 200)).toBe(0);
+    expect(timelineEndGap(1200, 400, 500, 200)).toBe(100);
+    const base = { y: 500, lastY: 490, gap: 200, resumeGap: 0, following: false, contentH: 1200, viewH: 500 };
+    expect(followsAfterScroll(base)).toBe(true);
+    expect(followsAfterScroll({ ...base, lastY: 510, following: true })).toBe(false);
   });
 
   test("the sticky user message can return to its turn after scrolling", async () => {

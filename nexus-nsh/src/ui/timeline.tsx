@@ -22,7 +22,7 @@ import { pasteLabel } from "../pastes";
 import { keepIdentity } from "./keep-identity";
 import { openMarkdownLink } from "../markdown-links";
 import { listSlots } from "./list-slots";
-import { END_SLOP, followsAfterScroll, mayFollowQueued } from "../scroll-follow";
+import { END_SLOP, followsAfterScroll, mayFollowQueued, timelineEndGap } from "../scroll-follow";
 import { adjacentUser, railLabel, railLayout, railScrubTop, revealTop, rowGeometry, type RailLayout } from "../turn-rail";
 import { closedFenceSources, mermaidImage, mermaidText, toneClass } from "../mermaid";
 import { WORDS } from "../manager";
@@ -1928,6 +1928,11 @@ export function Timeline() {
   const listRows = computed(() => slots(withPending()));
   const slack = () => viewed()?.status === "busy" ? STREAM_SLACK : 0;
   const below = computed(() => newBelow(rows(), viewId(), slack()));
+  const showLatest = computed(() => {
+    const sid = viewId();
+    const height = contentHOf(sid), viewHeight = viewHOf(sid);
+    return scrolledUp() && (!height || !viewHeight || timelineEndGap(height, scrollOf(sid), viewHeight, slack()) > END_SLOP);
+  });
   // Follow state, as in the TUI: an open session and the jump follow the end, any scroll up leaves it, and only
   // scrolling back to the end returns to it. The list's `autoscrollToBottomThreshold` is not used: it pulled a reader
   // within its distance of the end back down whenever content grew, including rows measured above the viewport.
@@ -2147,12 +2152,13 @@ export function Timeline() {
             viewH.update((all) => all[sid] === e.size.height ? all : { ...all, [sid]: e.size.height });
             // Past the end counts as at it: macOS reports the offset settling back there.
             const gap = Math.max(0, height - (y + e.size.height));
+            const realGap = timelineEndGap(height, y, e.size.height, slack());
             // Any upward scroll leaves follow immediately; streaming content must never
             // pull a reader back. Only scrolling back down to the end resumes it.
             if (firstHold && Math.abs(y - lastY) > 0.5) firstHold = false;
-            const now = firstHold ? false : followsAfterScroll({ y, lastY, gap, following, contentH: height, viewH: e.size.height });
+            const now = firstHold ? false : followsAfterScroll({ y, lastY, gap, resumeGap: realGap, following, contentH: height, viewH: e.size.height });
             if (now !== following) follow(now);
-            atEndOf.update((all) => all[sid] === (gap <= END_SLOP) ? all : { ...all, [sid]: gap <= END_SLOP });
+            atEndOf.update((all) => all[sid] === (realGap <= END_SLOP) ? all : { ...all, [sid]: realGap <= END_SLOP });
             lastY = y;
             if (restoringSid === sid && Math.abs(y - restoring) <= 1) restoringSid = null;
           }}
@@ -2174,7 +2180,7 @@ export function Timeline() {
           if (index >= 0) try { ref?.scrollToIndex({ index, animated: false }); } catch {}
         }} />
       </If>
-      <If when={scrolledUp()}>
+      <If when={showLatest()}>
         <View class="absolute bottom-3 left-0 right-0 items-center" style={{ pointerEvents: "box-none" }}>
           <TimelineColumn>
             <View class="w-full items-end pr-4">

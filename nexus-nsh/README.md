@@ -31,7 +31,8 @@ events after reconnect. Past-answer navigation is not yet offered. `/continuatio
 The timeline lets the NSH virtual list preserve the visible row when measurements
 or splices change content above it; the app does not apply a second height
 correction. Following the latest message and restoring a session's position remain
-app-controlled. Deferred follow commands are scoped to the session that queued them. Stable keyed list slots update
+app-controlled. The latest control appears only when timeline content extends below the viewport, excluding the blank
+streaming slack; scrolling down to the real end resumes following. Deferred follow commands are scoped to the session that queued them. Stable keyed list slots update
 row content without making the installed NSH List discard measurements between distant changing rows.
 
 Alt+Enter (Option+Enter on macOS) in the busy composer is `composer.interrupt_send`: it cancels the turn and sends the draft first. Allow for this session on an approval card moved from `alt+enter` to `cmd+shift+enter`. Mobile has no such control.
