@@ -832,13 +832,15 @@ hour-long run, recovery drill or latency measurement has been performed.
 - **Native services.** `native/` registers `Microphone`, `RecorderMic` and `Mermaid` in
   `nexus/native`. `Mermaid.render(source, width)` compiles through the shared
   `nexus-mermaid` crate on every target. `Mermaid.renderText` returns the shared
-  pie/Gantt/timeline rows, and `Mermaid.renderPng` rasterizes with bundled fonts
+  pie/Gantt/timeline rows, and `Mermaid.renderPng(source, width, maxHeight, pixelRatio, theme)`
+  rasterizes with bundled fonts
   (Monaspace Argon with monochrome Noto Emoji fallback) on every target, including web,
   because NSH's own SVG backend deliberately
   draws no text. The timeline's `MermaidFence` draws the text rows or the PNG,
   falls back to the source, and copies the exact source from
-  `◇ mermaid · copy source`; `src/mermaid.ts` caches by `(source, width, appearance)`
-  and looks the native module up with `nativeModule("nexus/native")` when it is
+  `◇ mermaid · copy source`; `src/mermaid.ts` caches by
+  `(source, width, appearance, pixel ratio)`, passes the screen's
+  `pixelRatio()` so retina displays get a native-resolution PNG, and looks the native module up with `nativeModule("nexus/native")` when it is
   first needed, so importing the timeline for a pure helper does not load
   `nexus/native` outside the app bundle. `App.tsx` therefore has a bare `import "nexus/native"`: `nsh package` links a native UI set into the web runtime only when the bundle imports it, and without that import the packaged web build (`npm run build`, `npm run serve`) fails with `unknown native module nexus/native`, so every Mermaid block falls back to source (the dev host links everything and hid this). `e2e/shots.mjs` fails if the Mermaid shot has no diagram. `src/dictation.ts` does the same for
   `Microphone` and treats a missing module as a client without capture. `RecorderMic` is the recorder's continuous 16 kHz mono PCM16 capture module; it reports unavailable on iOS and other mobile targets, and only its macOS path has been exercised here. The Apple native bridge records 16 kHz mono WAV for dictation and Manager pipeline voice on macOS and iOS; packaged apps need `NSMicrophoneUsageDescription` (set by `scripts/native-info.mjs`). Device permission, recording and playback on macOS remain unverified. `src/mermaid-logic.ts` holds the

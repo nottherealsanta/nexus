@@ -31,4 +31,7 @@ user asks, or when a bug points at it. New Manager work lives in its own section
   12-03: added emoji labels to the shared fixture and compared its light-mode NSH web screenshot with the TUI
   dump frame. The shared raster tests cover emoji fallback; the TUI tests cover clipping with the Kitty protocol
   selected. The reported live terminal and other protocols have not been verified.
+  12-04: bumped Ondine to `51ba8db…` (xyChart only) and compared before/after NSH web light+dark (`/tmp/nsh-mermaid-before/`,
+  `/tmp/nsh-mermaid-after3/`) and TUI dump frames (`/tmp/tui-mermaid-before/`, `/tmp/tui-mermaid-after/`) of the seeded
+  `Mermaid diagrams` session. The TUI dump uses half blocks, so the live Kitty/iTerm2 image path remains unverified.
 - [ ] Docs and ledger kept current; tick M0–M6 in `docs/manager-design.md`.

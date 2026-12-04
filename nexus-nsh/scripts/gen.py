@@ -105,7 +105,7 @@ def css(mode: str) -> dict[str, str]:
 
 
 def diagram(mode: str) -> dict[str, object]:
-    """The Ondine raster palette: `[<mode>.diagram]` plus the agent series."""
+    """The Ondine raster palette: `[diagram.<mode>]` plus the agent series."""
     t = flat(mode)
     d = theme["diagram"][mode]
     return {
