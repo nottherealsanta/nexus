@@ -17,7 +17,7 @@ desktop window width. The bundle goes to `nexus-nsh/dist-pwa/` and keeps `dist/`
   192/512 icons with `purpose: any` and `maskable`);
 - stable `icons/pwa-192.png`, `pwa-512.png`, `pwa-180.png` from `interface/brand`;
 - `sw.js` at scope `/`, with `push`/`notificationclick` handling and `Service-Worker-Allowed: /` served by the host;
-- iOS standalone meta tags (`apple-mobile-web-app-capable`, `black-translucent`, title) and a small CSS guard for
+- iOS standalone meta tags (`apple-mobile-web-app-capable`, `default` status bar, title) and a small CSS guard for
   `100dvh` and 16 px inputs (no focus zoom).
 
 The service worker never intercepts or caches `/api/*` or `/inspector` (the SSE stream). Static shell requests are
@@ -108,6 +108,14 @@ Verified in Chrome with a simulated standalone screen (390×844, layout viewport
 reach 844, the 34 pt inset sits below the tab bar, no phantom keyboard, and a simulated keyboard (visual viewport 500)
 puts the composer's bottom at 500. Rotation (844×390, safe left/right 47) sizes the root to 390. Real-device checks
 still needed. Captures: `reports/pwa-2026-12-04/`.
+
+## 2026-12-04 follow-up: opaque status bar
+
+The experiment now uses the iOS `default` status bar: it is opaque and the app starts below it. This accepted
+trade-off addresses the iOS 26/27 scroll-edge blur over the header. A fixed top-edge candidate remains in the PWA;
+the previous full-screen height and `innerHeight` overrides are removed because they oversize the app below the opaque
+bar. The bottom safe-area spacer and keyboard accessory adjustment remain. Real-device confirmation, including the
+appearance of the opaque bar in dark theme, is still needed. Reinstall the Home Screen app for the meta change.
 
 ## Open questions
 

@@ -49,7 +49,7 @@ fs.writeFileSync(path.join(appDir, "manifest.webmanifest"), JSON.stringify(manif
 
 const sw = `// Nexus phone PWA service worker (plans/63-pwa-experiment.md).
 // /api/* is the Core event stream and every Core request: never intercepted, never cached.
-const SHELL = "nexus-pwa-v2";
+const SHELL = "nexus-pwa-v4";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(["./", "./manifest.webmanifest"])).catch(() => {}).then(() => self.skipWaiting()));
@@ -117,32 +117,38 @@ html = html.replace(/<meta name="theme-color"[^>]*>\n?/g, "");
 html = html.replace(/<link rel="manifest"[^>]*>\n?/g, "");
 html = html.replace(/<link rel="apple-touch-icon"[^>]*>\n?/g, "");
 html = html.replace(/(<meta name="viewport" content="[^"]*)"/, (all, head) => `${head.includes("viewport-fit=cover") ? head : `${head}, viewport-fit=cover`}"`);
-// iOS standalone (black-translucent, viewport-fit=cover) gives the page a layout viewport and `innerHeight` that are
-// short by the status-bar height, while the web view itself fills the screen. The inline script sizes #app and
-// innerHeight from the screen (orientation chooses the screen's long or short side), so NSH's safe-area math and the
-// app root see the full screen. `innerHeight` only affects NSH's safe-area reading; the app's keyboard handling uses
-// the visual viewport, which stays correct.
 const standalone = `
 (function(){
   if(navigator.standalone!==true)return;
-  var root=document.documentElement;
-  var original=window.innerHeight;
-  function fullHeight(){
-    var portrait=matchMedia("(orientation: portrait)").matches;
-    var a=screen.width||0,b=screen.height||0;
-    var h=portrait?Math.max(a,b):Math.min(a,b);
-    return Math.round(h>0?h:original);
-  }
-  function apply(){
-    root.classList.add("nexus-pwa-standalone");
-    root.style.setProperty("--nexus-pwa-height",fullHeight()+"px");
-  }
-  try{Object.defineProperty(window,"innerHeight",{configurable:true,get:fullHeight});}catch(e){}
-  apply();
-  addEventListener("resize",apply);
-  addEventListener("orientationchange",apply);
-  document.addEventListener("DOMContentLoaded",apply);
+  document.documentElement.classList.add("nexus-pwa-standalone");
 })();`;
+
+// iOS 26/27 draws its scroll-edge blur over the status bar unless a full-width fixed element at the top declares an
+// opaque colour (WebKit's "fixed container edge"). This 11px strip paints nothing (its background is clipped to no
+// text) but gives WebKit the app's canvas colour, so the status bar becomes a solid band and the header stays sharp.
+const topEdge = `
+(function(){
+  function tune(){
+    var fields=document.querySelectorAll("textarea.nsh-field,input.nsh-field");
+    for(var i=0;i<fields.length;i++){
+      var f=fields[i];
+      f.setAttribute("autocomplete","off");
+      f.setAttribute("data-form-type","other");
+      f.setAttribute("data-1p-ignore","true");
+      f.setAttribute("data-lpignore","true");
+      if(!f.getAttribute("name"))f.setAttribute("name","nexus-message");
+    }
+  }
+  new MutationObserver(tune).observe(document.documentElement,{childList:true,subtree:true});
+  document.addEventListener("DOMContentLoaded",tune);
+  tune();
+})();`;
+
+const edgeStyle = `html.nexus-pwa-standalone #nexus-pwa-top-edge{position:fixed;top:0;left:0;right:0;height:11px;z-index:2147483647;pointer-events:none;background-color:${light};-webkit-background-clip:text;background-clip:text}
+@media (prefers-color-scheme:dark){html.nexus-pwa-standalone #nexus-pwa-top-edge{background-color:${dark}}}
+html.nexus-pwa-standalone:has(.nsh-root:not(.nsh-dark)) #nexus-pwa-top-edge{background-color:${light}}
+html.nexus-pwa-standalone:has(.nsh-root.nsh-dark) #nexus-pwa-top-edge{background-color:${dark}}
+html.nexus-pwa-standalone{overscroll-behavior-y:none}`;
 
 const head = [
   `<link rel="manifest" href="manifest.webmanifest">`,
@@ -151,12 +157,14 @@ const head = [
   `<meta name="theme-color" content="${dark}" media="(prefers-color-scheme: dark)">`,
   `<meta name="apple-mobile-web-app-capable" content="yes">`,
   `<meta name="mobile-web-app-capable" content="yes">`,
-  `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`,
+  `<meta name="apple-mobile-web-app-status-bar-style" content="default">`,
   `<meta name="apple-mobile-web-app-title" content="Nexus">`,
-  `<style>html,body{height:100%}@supports (height:100dvh){html,body{height:100dvh}}html.nexus-pwa-standalone,html.nexus-pwa-standalone body{height:var(--nexus-pwa-height,100%)}html.nexus-pwa-standalone #app{position:fixed;top:0;left:0;right:0;bottom:auto;height:var(--nexus-pwa-height,100%)}input,textarea,select{font-size:16px !important}</style>`,
+  `<style>html,body{height:100%}@supports (height:100dvh){html,body{height:100dvh}}input,textarea,select{font-size:16px !important}${edgeStyle}</style>`,
   `<script>${standalone}</script>`,
+  `<script>${topEdge}</script>`,
   `<script>if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js",{scope:"/"}).catch(()=>{})</script>`,
 ].join("\n");
+html = html.replace("<body>", '<body>\n<div id="nexus-pwa-top-edge" aria-hidden="true"></div>');
 html = html.replace("</head>", `${head}\n</head>`);
 fs.writeFileSync(path.join(appDir, "index.html"), html);
 
