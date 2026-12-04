@@ -1,10 +1,11 @@
 // The phone's Connect screen (plans/05 section 5.2; absorbs plans/09 9.6's Connect item): shown on first run and when
 // the saved Core cannot be reached. A numbered setup, a pairing link (what `nexus pair` prints), a manual address,
 // recent Cores, and a clear Local Network error with Retry.
-import { Clipboard, Scroll, Storage, Text, View, effect, keyboardFrame, safeArea, signal } from "nsh";
+import { Clipboard, Scroll, Storage, Text, View, effect, safeArea, signal } from "nsh";
 import { Button, Input } from "nsh/base";
 import { Btn, FOCUS, Icon, T, TS } from "../kit";
 import { connectProblem, parsePairing, rememberCore, transportOf, hostLabel, type RecentCore } from "../../mobile";
+import { phoneKeyboardHeight } from "../../mobile-viewport";
 import { connectCore, coreUrl } from "../../store";
 
 const RECENT_KEY = "nexus.recent-cores";
@@ -60,7 +61,7 @@ export function PhoneConnect(p: { onDone: () => void; canCancel: boolean }) {
   };
   return (
     <View class="flex-1 bg-background" testID="phone-connect">
-      <Scroll class="flex-1" testID="connect" contentStyle={{ paddingTop: safeArea().top + 20, paddingBottom: safeArea().bottom + 24 + keyboardFrame().height }}>
+      <Scroll class="flex-1" testID="connect" contentStyle={{ paddingTop: safeArea().top + 20, paddingBottom: safeArea().bottom + 24 + phoneKeyboardHeight() }}>
         <View class="px-5 gap-6">
           <View class="gap-2">
             <Text class="font-mono text-[20px] leading-7 font-medium text-foreground-secondary" accessible={false}>nexus</Text>

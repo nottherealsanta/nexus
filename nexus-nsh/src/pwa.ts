@@ -3,6 +3,7 @@
 import { signal } from "nsh";
 import { request } from "./core/transport";
 import { PWA } from "./gen/pwa";
+import { measurePhoneViewportGap } from "./mobile-viewport";
 
 export type PushPhase = "unsupported" | "install" | "off" | "denied" | "on" | "working" | "error";
 /** What the settings control shows: the PWA build with no standalone mode says "install", not "off". */
@@ -182,5 +183,9 @@ export function installPwa(open: OpenSession): void {
   const search = web().location?.search ?? "";
   const linked = sessionFromSearch(search);
   if (linked) setTimeout(() => open(linked), 0);
+  // Record the at-rest phantom keyboard height once layout has settled (and keep it current across rotation).
+  measurePhoneViewportGap();
+  setTimeout(measurePhoneViewportGap, 0);
+  setInterval(measurePhoneViewportGap, 1000);
   void refreshPush();
 }
