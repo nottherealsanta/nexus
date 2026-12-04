@@ -1,7 +1,7 @@
 {
   "name": "Nexus",
   "id": "dev.nexus10.nsh",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "build": 1,
   "icon": "../interface/brand/nexus-1024.png",
   "appearance": "system",
@@ -12,7 +12,12 @@
       "hosts": []
     },
     "clipboard": true,
-    "openUrl": { "schemes": ["https", "http"] },
+    "openUrl": {
+      "schemes": [
+        "https",
+        "http"
+      ]
+    },
     "share": true,
     "notifications": true,
     "network": {
