@@ -2655,14 +2655,12 @@ class Runtime:
                                   disabled_tools=disabled_tools, directory=directory, worktree=worktree)
         snapshot, spec = plan["snapshot"], plan["spec"]
         ref = plan["model"] or spec.model
-        if not ref:
-            raise ValueError("no model selected; choose one first")
-        provider, model_id = provider_for(ref)
+        provider, model_id = provider_for(ref) if ref else (None, "")
         request = Request(
             model=model_id, instructions=snapshot["system_prompt"], messages=(),
             tools=tuple(ToolSpec(n, d["description"], d["parameters"]) for n, d in snapshot["tool_definitions"].items()),
             reasoning_effort=plan["effort"] or spec.effort)
-        window = await self.window_for(ref)
+        window = await self.window_for(ref) if ref else None
         # Pure CPU (the body and its token estimates), off the loop.
         return await asyncio.to_thread(self._draft_view, provider, request, window, ref, plan, offer, worktree,
                                        set(disabled))
@@ -2670,7 +2668,8 @@ class Runtime:
     def _draft_view(self, provider: Any, request: Request, window: int | None, ref: str, plan: dict[str, Any],
                     offer: dict[str, Any], worktree: bool, disabled: set[str]) -> dict[str, Any]:
         snapshot = plan["snapshot"]
-        body = provider.body(request)
+        body = provider.body(request) if provider else {"instructions": request.instructions, "tools": [
+            {"name": t.name, "description": t.description, "parameters": t.parameters} for t in request.tools]}
         file = snapshot["instruction_file"]
         parts = {"instructions": estimate_tokens(request.instructions), "tools": estimate_tokens([[t.name, t.description, t.parameters] for t in request.tools]),
                  "instruction_file": estimate_tokens(file.get("content") or "")}
@@ -2685,7 +2684,7 @@ class Runtime:
                 for n, d in snapshot["tool_definitions"].items()}
         skills, servers = self._switches(snapshot, disabled, started=False)
         details = self._draft_details(snapshot)
-        if ref.startswith(("claude/", "claude-direct/")):
+        if ref and ref.startswith(("claude/", "claude-direct/")):
             from .llmhub.anthropic import compatibility_prompt
 
             details["system_prompt"] = compatibility_prompt(snapshot["system_prompt"])

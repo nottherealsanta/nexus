@@ -1,7 +1,7 @@
 import { describe, expect, open, test } from "nsh/test";
 import scenario from "../interface/scenarios/first-prompt.json";
 import { sendPrompt } from "./src/commands";
-import { centre, currentProject, draft, firstPrompts, model, pendingFirstPrompt, sessionDraft } from "./src/store";
+import { centre, currentProject, draft, firstPrompts, inlinePicker, model, pendingFirstPrompt, sessionDraft } from "./src/store";
 import { setApiBase } from "./src/core/transport";
 
 const session = { id: "ses_instant", project_id: "prj_instant", directory: "/work/demo", title: "New session", agent: scenario.agent, model: scenario.model, created: 1, updated: 1, revision: 1 };
@@ -21,6 +21,22 @@ function setup() {
 }
 
 describe("shared first prompt scenario", () => {
+  test("without a model send keeps the draft and opens the picker without creating a session", async () => {
+    setup();
+    sessionDraft.set({ agent: "never-selected" });
+    const original = globalThis.fetch;
+    let created = false;
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === "POST" && String(url).endsWith("/api/session")) created = true;
+      return reply({ model: "", models: [] });
+    };
+    try {
+      expect(await sendPrompt(scenario.text)).toBe(false);
+      expect(draft()["new:prj_instant"]).toBe(scenario.text);
+      expect(created).toBe(false);
+      expect(inlinePicker()?.kind).toBe("model");
+    } finally { globalThis.fetch = original; }
+  });
   test("pending text appears synchronously; posting does not wait for history", async () => {
     setup();
     const original = globalThis.fetch;

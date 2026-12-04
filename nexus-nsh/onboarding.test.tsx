@@ -18,6 +18,7 @@ const base = (ui: object, extra: object = {}) => ({
   "GET */api/config": { body: { revision: "t", values: { defaults: {}, agents: { models: {}, fallbacks: {}, efforts: {} }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: true, ...ui } }, defaults: {}, schema: {}, errors: [] } },
   "PATCH */api/config": { body: { revision: "t2", values: { defaults: {}, agents: { models: {}, fallbacks: {}, efforts: {} }, tools: { disabled: [] }, ui: { detail: "medium", reduced_motion: true, onboarded: true } }, defaults: {}, schema: {}, errors: [] } },
   "GET */api/model/last*": { body: { model: "scripted/m" } },
+  "POST */api/model/last": { body: { model: "codex/gpt-6-luna", source: "agent" } },
   "GET */api/model*": { body: { source: "t", models: modelList, model: "scripted/m" } },
   "GET */api/agent*": { body: { agents: [], problems: [] } },
   "GET */api/skill*": { body: { skills: [], problems: [] } },
@@ -28,6 +29,23 @@ const base = (ui: object, extra: object = {}) => ({
 const patches = (app: any) => app.requests().filter((r: any) => r.method === "PATCH" && r.url.includes("/api/config")).map((r: any) => JSON.parse(r.body ?? "{}"));
 
 describe("Onboarding", () => {
+  test("session model is first and is remembered before a session exists", async () => {
+    const app = await open("./App.tsx", { network: base({ onboarded: false }, { "GET */api/model*": { body: { models: [{ ...modelList[0], efforts: ["low", "high"] }] } } }), width: 1280, height: 768 });
+    await app.waitFor("id:onboarding");
+    await app.press("id:onboarding-next");
+    await app.press("id:onboarding-next");
+    await app.waitFor("id:onboarding-model-session");
+    await app.press("id:onboarding-model-session");
+    await app.press("text:codex/gpt-6-luna");
+    await app.waitUntil(() => app.requests().some((r: any) => r.method === "POST" && r.url.includes("/api/model/last")));
+    await app.waitFor("text:Reasoning effort");
+    await app.press("text:high");
+    await app.waitUntil(() => app.requests().some((r: any) => r.method === "POST" && r.url.includes("/api/model/last") && JSON.parse(r.body ?? "{}").effort === "high"));
+    await app.press("id:onboarding-skip");
+    await app.waitUntil(() => !app.shows("id:onboarding"));
+    expect(app.texts().join("\n")).toContain("GPT-6 Luna");
+    expect(app.requests().some((r: any) => r.method === "POST" && r.url.endsWith("/api/session"))).toBe(false);
+  });
   test("opens when the home has not finished it, and not when it has", async () => {
     const fresh = await open("./App.tsx", { network: base({ onboarded: false }), width: 1280, height: 768 });
     await fresh.waitFor("id:onboarding");
@@ -63,6 +81,7 @@ describe("Onboarding", () => {
     await app.press("id:onboarding-next");
     await app.press("id:onboarding-next");
     await app.waitFor("id:onboarding-step-agents");
+    await app.keyboard.press("down");
     await app.keyboard.press("down");
     await app.keyboard.press("enter");
     await app.waitFor("id:picker");

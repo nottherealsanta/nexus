@@ -50,6 +50,29 @@ async def test_without_a_selection_a_session_has_no_model_and_cannot_run(env):
     assert reply.status_code == 400 and "no model selected" in reply.text
 
 
+async def test_draft_context_without_model_plans_inventory_without_creating_session(env):
+    make, workspace = env
+    _, client = await make()
+    reply = await client.post("/api/draft/context", json={"directory": str(workspace)})
+    assert reply.status_code == 200, reply.text
+    data = reply.json()
+    assert not data["model"] and data["window"] is None
+    assert isinstance(data["skills"], list) and isinstance(data["mcp"], list)
+    assert (await client.get("/api/session")).json() == []
+
+
+async def test_remember_selection_before_any_session(env):
+    make, workspace = env
+    _, client = await make()
+    reply = await client.post("/api/model/last", json={"agent": "build", "model": "scripted/picked", "effort": "high"})
+    assert reply.status_code == 200, reply.text
+    assert (await client.get("/api/session")).json() == []
+    _, restarted = await make()
+    assert (await restarted.get("/api/model/last", params={"agent": "build"})).json()["model"] == "scripted/picked"
+    session = (await restarted.post("/api/session", json={"directory": str(workspace)})).json()
+    assert session["model"] == "scripted/picked" and session["effort"] == "high"
+
+
 async def test_selection_is_remembered_globally_and_per_agent(env):
     make, workspace = env
     _, client = await make()

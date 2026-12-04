@@ -4,7 +4,7 @@ import { Scroll, Text, View, effect, keymap } from "nsh";
 import { Btn, Icon, T, TS } from "./kit";
 import { ProviderDetailModal, loadSettingsData, openProviderDetail, providerStatus, settingsData } from "./settings";
 import { byId, keyLabel, run } from "../commands";
-import { centre, config, confirmDialog, currentProject, live, patchConfig, picker, providerDetail, providerLogins, settingsReload, toast } from "../store";
+import { centre, config, confirmDialog, currentProject, draftModelRef, live, patchConfig, picker, providerDetail, providerLogins, rememberSessionModel, sessionDraft, settingsReload, toast } from "../store";
 import { browserStatus, browserStatusError, browserStatusLines, refreshBrowserStatus } from "../browser-status";
 import { ensureSearchStarted, refreshSearchService, searchService, searchServiceError, searchStartError, searchStartReason, searchStarting, searchStatusLines, startSearchService } from "../search-service";
 import {
@@ -49,6 +49,17 @@ function ProviderStep() {
 /** Write the row's model, then offer its effort levels; Escape in that second picker keeps the default. */
 async function applyAgentModel(agent: OnboardingAgent, ref: string | null) {
   picker.set(null);
+  if (agent.kind === "session") {
+    if (!ref) return;
+    const root = config()?.values?.defaults?.agent || "build";
+    try {
+      await rememberSessionModel(root, ref);
+      sessionDraft.update((d) => ({ ...d, model: ref }));
+      const levels = catalogEfforts(settingsData().models, ref);
+      if (levels.length && onboardingOpen() && currentStep().kind === "agents") openSessionEffort(ref, levels);
+    } catch (e) { toast("error", String(e)); }
+    return;
+  }
   await patchConfig("agents.models", agentModelsPatch(config(), agent.name, ref));
   if (!ref || !onboardingOpen() || currentStep().kind !== "agents") return;
   const levels = catalogEfforts(settingsData().models, ref);
@@ -57,14 +68,29 @@ async function applyAgentModel(agent: OnboardingAgent, ref: string | null) {
 
 function chooseModel(agent: OnboardingAgent) {
   const items = [
-    { id: "none", label: "Use the session's model", hint: "no model set for this agent", run: () => applyAgentModel(agent, null) },
-    ...models().map((m: any) => ({ id: m.ref, label: m.ref, hint: m.name ?? undefined, run: () => applyAgentModel(agent, m.ref) })),
+    ...(agent.kind === "session" ? [] : [{ id: "none", label: "Use the session's model", hint: "no model set for this agent", run: () => applyAgentModel(agent, null) }]),
+    ...models().filter((m: any) => agent.kind !== "session" || !m.zmx).map((m: any) => ({ id: m.ref, label: m.ref, hint: m.name ?? undefined, run: () => applyAgentModel(agent, m.ref) })),
   ];
-  picker.set({ title: `Model for ${agent.name}`, note: "Connected providers only", items });
+  picker.set({ title: agent.kind === "session" ? "Session model" : `Model for ${agent.name}`, note: "Connected providers only", items });
+}
+
+function openSessionEffort(ref: string, levels = catalogEfforts(settingsData().models, ref)) {
+  const root = config()?.values?.defaults?.agent || "build";
+  picker.set({ title: "Reasoning effort", items: [...levels, ""].map((effort) => ({ id: effort || "default", label: effort || "(default)", run: async () => {
+    picker.set(null);
+    try { await rememberSessionModel(root, ref, effort); sessionDraft.update((d) => ({ ...d, effort })); }
+    catch (e) { toast("error", String(e)); }
+  } })) });
 }
 
 /** The row's effort control acts on the one model the row writes. */
 function openAgentEffort(agent: OnboardingAgent) {
+  if (agent.kind === "session") {
+    const ref = draftModelRef();
+    if (!ref) { toast("warning", "Pick a model first"); return; }
+    openSessionEffort(ref);
+    return;
+  }
   const ref = agentModelRef(config(), agent.name);
   if (!ref) { toast("warning", effortText("effort.choose_model")); return; }
   openEffortPicker(agent.name, ref, agentFileEffort(settingsData().agents, agent.name), catalogEfforts(settingsData().models, ref));
@@ -73,19 +99,19 @@ function openAgentEffort(agent: OnboardingAgent) {
 function AgentRow(p: { a: OnboardingAgent; index: number }) {
   const root = p.a.kind === "root";
   const none = () => !connected().length;
-  const ref = () => agentModelRef(config(), p.a.name);
+  const ref = () => p.a.kind === "session" ? draftModelRef() || null : agentModelRef(config(), p.a.name);
   const defaultEffort = () => agentFileEffort(settingsData().agents, p.a.name);
-  const override = () => ref() ? effortOverride(config(), p.a.name, ref()!) : null;
+  const override = () => p.a.kind === "session" ? sessionDraft().effort || null : ref() ? effortOverride(config(), p.a.name, ref()!) : null;
   const levels = () => ref() ? catalogEfforts(settingsData().models, ref()!) : [];
   const editable = () => !!ref() && (levels().length > 0 || !!override());
   return <View class="gap-1 rounded-(--radius) bg-raised px-3 py-2" testID={`onboarding-agent-${p.a.name}`}>
     <View class="flex-row items-center gap-3">
       <View class="flex-1">
-        <Text class={T.label}>{root ? "Default agent" : p.a.name}</Text>
+        <Text class={T.label}>{root ? "Default agent" : p.a.kind === "session" ? "Session model" : p.a.name}</Text>
         <Text class={T.sec}>{p.a.role}</Text>
       </View>
       <View class="items-end gap-1">
-      <If when={root} else={<Btn ref={rowRef(p.index, () => openAgentEffort(p.a))} label={agentModelLine(config(), p.a.name)} disabled={!live() || none()} reason={none() ? ONBOARDING.no_provider : undefined}
+      <If when={root} else={<Btn ref={rowRef(p.index, () => openAgentEffort(p.a))} label={p.a.kind === "session" ? ref() || "Select a model" : agentModelLine(config(), p.a.name)} disabled={!live() || none()} reason={none() ? ONBOARDING.no_provider : undefined}
         onPress={() => chooseModel(p.a)} testID={`onboarding-model-${p.a.name}`} />}>
         <Btn ref={rowRef(p.index)} label={rootAgent(config(), p.a.options ?? [])} disabled={!live()} testID="onboarding-root-agent"
           onPress={() => { const o = p.a.options ?? []; void patchConfig("defaults.agent", o[(o.indexOf(rootAgent(config(), o)) + 1) % o.length]); }} />

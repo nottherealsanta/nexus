@@ -1108,7 +1108,7 @@ export const manifest = {
     "title": "Choose models for your agents",
     "lines": [
      "Nexus works as a team. You talk to one agent, and it can hand jobs to others. Each agent can use its own model, so quick cheap models do the reading and your best model does the thinking.",
-     "Leave a row unset and the agent uses the model of the session that starts it. Settings > Agents has more: several models and fallbacks."
+     "Choose the Session model first. An unset agent row uses that session's model. Settings > Agents has more: several models and fallbacks."
     ],
     "tip": "Type part of a name in the picker to filter it."
    },
@@ -1190,6 +1190,12 @@ export const manifest = {
    }
   ],
   "agent": [
+   {
+    "name": "session",
+    "kind": "session",
+    "role": "Model for new sessions",
+    "hint": "Choose the model you want to talk to; you can change it in the composer later."
+   },
    {
     "name": "default",
     "kind": "root",

@@ -2,6 +2,8 @@
 
 One line per landed item, newest first. Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
+- **Onboarding session model (12-04, plan 52).** Both clients remember a session model before a session exists, guard model-less sends, and receive planned draft inventory without a model; Core's normal create-session API remains permissive.
+
 - **Model picker launch parity (12-04, partial plan 52 follow-up).** The TUI no longer opens the model picker automatically at launch, matching NSH. The onboarding and no-model send fixes remain open.
 
 - **Approval keyboard focus (12-04, plan 62 follow-up).** TUI and NSH focus a visible approval on arrival/open, preserving the draft, so its shortcut keys and arrow/Enter choices work without a click. Chrome fallback reports browser-use's reason; real-Chrome attachment remains unverified.

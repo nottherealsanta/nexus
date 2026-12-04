@@ -102,8 +102,8 @@ def check_onboarding(m: dict, ids: dict, err) -> None:
         if name in names:
             err(f"onboarding.agent {name}: duplicate")
         names.add(name)
-        if a.get("kind") not in ("model", "root"):
-            err(f"onboarding.agent {name}: kind must be model or root")
+        if a.get("kind") not in ("model", "root", "session"):
+            err(f"onboarding.agent {name}: kind must be model, root or session")
         for req in ("role", "hint"):
             if not a.get(req):
                 err(f"onboarding.agent {name}: missing {req}")
