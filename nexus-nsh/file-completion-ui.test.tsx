@@ -39,6 +39,14 @@ describe("file completion", () => {
     await app.waitUntil(() => app.value("id:composer-input") === "/archive ");
   });
 
+  test("slash completion shows the full command name", async () => {
+    const app = await composer();
+    await app.type("id:composer-input", "/cop");
+    await app.waitFor("id:completion-session.copy_id");
+    expect(app.shows("/copy-session-id")).toBe(true);
+    expect(app.shows("Copy session id")).toBe(true);
+  });
+
   test("searches recursively and Enter selects a file instead of sending", async () => {
     const app = await composer();
     await app.type("id:composer-input", "@45");

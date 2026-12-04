@@ -806,7 +806,7 @@ function EditableComposer() {
                           <Button onPress={() => accept(r())} selected={sel()} testID={`completion-${r().key}`}
                             class={`relative flex-row items-center gap-3 rounded-(--radius) ${sel() ? "bg-row-selected" : ""} ${isNarrow() ? "min-h-11" : "h-[34px]"} px-2.5 hover:bg-accent ${FOCUS}`}>
                             <If when={picker()} else={<If when={!!r().file} else={<>
-                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`w-24 shrink-0 ${T.base} font-medium ${r().muted ? "text-muted-foreground" : "text-foreground"}`}>{r().value}</Text>
+                              <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`shrink-0 ${T.base} font-medium ${r().muted ? "text-muted-foreground" : "text-foreground"}`}>{r().value}</Text>
                               <Text style={{ numberOfLines: 1, ...UI_FONT }} class={`flex-1 min-w-0 ${T.secondary} text-muted-foreground`}>{r().muted ? `${r().help} · ${r().muted}` : r().help}</Text>
                               <If when={!!r().hint}><Text style={UI_FONT} class={T.meta}>{r().hint ?? ""}</Text></If>
                             </>}>
