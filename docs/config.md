@@ -14,6 +14,7 @@ them is listed in `errors` and ignored.
 
 There is no default model ([daemon.md](daemon.md#model-selection)) and no model setting: a `defaults.model`
 in the file is listed in `errors` as an unknown setting and ignored.
+The onboarding Session model row instead writes the remembered model selection, not configuration.
 
 `[agents.models]` maps each child-capable agent name to a non-empty list of
 unique `provider/model` refs, for example `scout = ["codex/example", "copilot/example"]`;

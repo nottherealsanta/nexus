@@ -908,6 +908,19 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def last_model(request: Request) -> Response:
         """Read model preferences, independently of the agent's configured model."""
+        if request.method == "POST":
+            body = await _body(request)
+            agent, model = body.get("agent"), body.get("model")
+            if not isinstance(agent, str) or not agent.strip() or not isinstance(model, str) or not model.strip():
+                raise ValueError("agent and model are required")
+            if "effort" in body:
+                effort = body["effort"]
+                if not isinstance(effort, str):
+                    raise ValueError("effort must be a string")
+            runtime.remember_model(agent, model)
+            if "effort" in body:
+                runtime.remember_effort(agent, effort, model)
+            return JSONResponse({"model": model, "source": "agent"})
         query = request.query_params
         ref, source = runtime.remembered_model(query.get("agent"))
         return JSONResponse({"model": ref, "source": source})
@@ -2673,7 +2686,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/usage", route(provider_limits), methods=["GET", "POST"]),
         Route("/api/session/{id}/usage", route(session_usage_totals)),
         Route("/api/model", route(models)),
-        Route("/api/model/last", route(last_model)),
+        Route("/api/model/last", route(last_model), methods=["GET", "POST"]),
         Route("/api/snapshot", route(snapshot)),
         Route("/api/agent", route(agent_list)),
         Route("/api/agent/{name}", route(agent_one)),

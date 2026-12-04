@@ -316,6 +316,11 @@ export async function sendPrompt(rawText: string, images: import("./images").Dra
     if (centre() === "new_session" || !ses) {
       const project = currentProject();
       if (!project) throw new ApiError(400, "Add or choose a project first.");
+      if (!draftModelRef(project)) {
+        toast("warning", "Pick a model first");
+        openInlinePicker("model");
+        return false;
+      }
       if (firstPrompts()[project] && !firstPrompts()[project].session) return false;
       startingProject = project;
       const selected = sessionDraft();

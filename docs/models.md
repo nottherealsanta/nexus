@@ -119,7 +119,9 @@ from `providers.make(provider_id, SIGN_INS[provider_id]())`.
 There is no product-wide default model and no provider fallback. Unless a model is given for the new session, a new root
 session uses the model last selected for its agent, then the agent's configured model, then the last model selected anywhere
 ([daemon.md](daemon.md#model-selection)). If none applies, clients show "Select
-a model" in the composer's model slot (accent colour; a session stored without a model shows its newest request's model instead). Neither client opens the model picker automatically at launch. Providers carry no suggested model either; pickers list the catalog.
+a model" in the composer's model slot (accent colour; a session stored without a model shows its newest request's model instead). Neither client opens the model picker automatically at launch. Sending a new session without a model keeps the draft, opens the picker and says "Pick a model first". Providers carry no suggested model either; pickers list the catalog.
+
+Onboarding's first Agents row chooses the session model from connected providers and remembers it for the selected default agent and globally, before a session exists. When the model lists efforts the tour offers an effort choice too. These are remembered selections, not a `defaults.model` setting.
 
 The chosen model id is not checked against the catalog; the provider rejects an
 unknown one.

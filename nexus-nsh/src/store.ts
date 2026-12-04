@@ -715,6 +715,12 @@ export function rememberedModel(_project: string | null | undefined, agent: stri
   return remembered()[agent]?.model ?? "";
 }
 
+export async function rememberSessionModel(agent: string, model: string, effort?: string) {
+  await request("POST", "/api/model/last", { body: { agent, model, ...(effort !== undefined ? { effort } : {}) } });
+  rememberedRequests.delete(agent);
+  remembered.update((all) => ({ ...all, [agent]: { model, source: "agent" } }));
+}
+
 /** Show Core's creation plan; use the catalog and model memory while it is unavailable. */
 export function draftModelRef(project = currentProject()): string {
   const chosen = sessionDraft().model;

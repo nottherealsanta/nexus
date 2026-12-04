@@ -174,6 +174,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | DELETE | `/api/provider/{id}/login` | | 204; cancels a pending flow and signs out |
 | GET | `/api/model` | `?provider=` | `{source, models: [ModelInfo + ref]}` for connected providers; external-worker models add `zmx: true` (the compatibility flag) and are offered only in subagent pools |
 | GET | `/api/model/last` | `?agent=` | `{model, source}`: remembered choice, not the agent-file model. `agent` (last selected for it, in any project), `last` (last selected anywhere) or `none` with `""` ([daemon.md](daemon.md#model-selection)) |
+| POST | `/api/model/last` | `{agent, model, effort?}` | Remember an explicit root-model choice (and optional effort) before a session exists. |
 | GET | `/api/agent` | `?project=` or `?directory=` | `{agents: [Agent], problems: [{path, error}]}`; each agent has `builtin`, `customized`, `outdated` and `custom_path` ([agents.md](agents.md#where-agents-come-from)) |
 | (session JSON) | | | also `skills: [{name, description, scope, state, locked}]` and `mcp: [{server, tools, state, locked, error, scope?: "global" or "project"}]`: what the starting-context header switches. `state` is `on`, `off` or `unavailable`; a disabled project entry is not part of the session ([tools.md](tools.md#skills-and-the-skill-tool), [mcp.md](mcp.md#project-servers)) |
 | GET | `/api/skill` | `?project=` or `?directory=` | `{skills: [{name, description, scope, path, sha256, allowed_tools, warnings}], problems: [{path, error, kind}]}` ([tools.md](tools.md#skills-and-the-skill-tool)) |
@@ -1992,6 +1993,7 @@ the lists the session would start with: `tools` (names, in request order),
 MCP servers are connected first, as for creation. Clients draw the new-session
 context from these lists alone: they keep no tool list of their own and show
 "loading" until it answers.
+When no model is selected, the same planner returns skills and MCP without a provider-specific request body or context window; its token count is an estimate.
 
 The draft also takes `worktree` and always answers `worktree`: `{available, on, repository, checkout, branch, head,
 dirty, changes}` (`available: false` alone outside Git or in a repository with no commit; clients then hide the row).

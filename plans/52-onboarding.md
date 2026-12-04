@@ -15,6 +15,7 @@ teach the basics of Nexus like a game tutorial.
   model). After selecting a model with catalog-listed effort levels, an effort picker offers its supported levels and the
   effective agent or model default; `e` reopens it. Overrides are per agent and model. The root row cycles `defaults.agent`
   (`build` / `orchestrate`). Unset means the agent uses its parent's model. There is no "suggest for me" button.
+- **Session model (2026-12-04):** the first row remembers the selected model for the default agent and globally, with an optional effort; it does not write a config default. Both clients keep the draft and open the picker on a model-less send. Core still permits creating an empty session through its ordinary API, by user decision.
 - **Web search (user, 2026-11-24):** desktop onboarding has a Web search step after the agent models. Core starts the
   SearXNG behind `web_search` in the background as a container (Apple `container` when installed, else Docker), using
   the settings packaged in the wheel and copied to `$NEXUS10_HOME/search/`. The step tells the user to install Apple `container` (macOS 26+, Apple silicon, `brew install container`) or Docker
@@ -45,7 +46,7 @@ teach the basics of Nexus like a game tutorial.
 
 ## Not verified
 
-- [ ] Follow-up 2026-12-04: add a remembered Session model row to both clients, guard no-model sends in both clients and Core, and fix the no-model draft context state. The TUI's launch-time model picker has been removed to match NSH; the rest remains open.
+- [x] Follow-up 2026-12-04: remembered Session model row, no-model send guards in both clients, and model-free draft context planning. Core's ordinary create-session API remains permissive by user decision.
 - [ ] NSH's Web search step. The manifest has the step, and NSH can still draw its text, but NSH does not yet query the
   service, start it or offer Retry (the TUI does). What a real first start shows while the image downloads is untested.
 - A real sign-in from inside the tour (the provider step opens the same modal as Settings; only the opening is tested).
