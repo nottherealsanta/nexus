@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -229,9 +230,135 @@ PINS = ("def _nexus_pins():\n    import json\n    fn = globals().get('switch_tab
         "    if pins:\n        fn._nexus_pins.clear()\n    print('" + PINS_MARK + "' + json.dumps(pins))\n_nexus_pins()\ndel _nexus_pins\n")
 EMULATION_RESET_MARK = "NEXUS-EMULATION "
 EMULATION_SETTERS = ("Emulation.setDeviceMetricsOverride", "Emulation.setTouchEmulationEnabled",
-                     "Emulation.setEmulatedMedia")
+                     "Emulation.setEmulatedMedia", "Emulation.setSafeAreaInsetsOverride")
 PAGE_SIZE_NOTICE = ("[Nexus notice: page size reset] the user took control or started a comment, so the page's device "
                     "emulation was cleared; it now fills the real window.")
+PHONE_IDLE_SECONDS = 600.0
+PHONE_USE = re.compile(r"\b(?:new_phone_tab|use_phone)\s*\(")
+PHONE_CLOSE = re.compile(r"\bclose_phone\s*\(")
+DEVICE_RESET_NOTICE = (
+    "[Nexus notice: device emulation reset] the visible Nexus browser always stays desktop, so the device metrics, "
+    "touch and safe-area overrides that call set were cleared. For phone layouts use new_phone_tab(url, "
+    "device=\"iphone\"|\"android\") in browser_exec: it opens the page in a separate hidden browser.")
+TRACKED_EMULATION = """def _nexus_tracked():
+    import json
+    cdp = globals().get('cdp')
+    rec = getattr(cdp, '_nexus_emulation', None)
+    print('NEXUS-TRACKED ' + json.dumps(sorted(rec) if isinstance(rec, dict) else []))
+_nexus_tracked()
+del _nexus_tracked
+"""
+TRACKED_MARK = "NEXUS-TRACKED "
+STOP_PHONE_DAEMON = """def _nexus_stop_phone():
+    try:
+        restart_daemon(%r)
+    except Exception:
+        pass
+    print('stopped')
+_nexus_stop_phone()
+del _nexus_stop_phone
+"""
+# The phone helpers run inside browser-use's namespace, but route the existing helpers (js, click_at_xy, cdp, ...) to a
+# second browser-harness daemon attached to Core's hidden phone Chromium. The visible daemon is never used for phone
+# pages, and the current choice persists per session in the helper's own attributes.
+PHONE_HELPERS = """
+_prev_phone = globals().get('new_phone_tab')
+_phone_state = dict(getattr(_prev_phone, '_nexus_state', {}))
+
+def _nexus_route(name):
+    try:
+        from browser_use import harness_cloud
+        harness_cloud.route(name, globals())
+        return
+    except Exception:
+        pass
+    try:
+        from browser_harness import admin, helpers
+        admin.NAME = helpers.NAME = name
+        import os
+        os.environ['BU_NAME'] = name
+    except Exception:
+        pass
+
+def new_phone_tab(url='about:blank', device='iphone', width=None, height=None, scale=None):
+    '''Open url in the separate hidden phone browser and point the helpers at it.'''
+    cfg = new_phone_tab._nexus_config
+    if not cfg.get('url') or not cfg.get('daemon'):
+        raise RuntimeError('the hidden phone browser is not running; call new_phone_tab(...) again')
+    new_phone_tab._nexus_route(cfg['daemon'])
+    start = globals().get('ensure_daemon')
+    if start is None:
+        raise RuntimeError('this browser_exec cannot start a browser-harness daemon')
+    start(name=cfg['daemon'], env={'BU_NAME': cfg['daemon'], 'BU_CDP_URL': cfg['url'], 'BH_TAB_MARKER': '0'})
+    presets = {'iphone': (390, 844, 3.0), 'android': (412, 915, 2.625)}
+    if device in presets:
+        preset = presets[device]
+    elif width and height:
+        preset = (width, height, scale or 1.0)
+    else:
+        raise ValueError('device must be iphone or android, or give width and height')
+    w, h, s = int(width or preset[0]), int(height or preset[1]), float(scale or preset[2])
+    tid = new_tab('about:blank')
+    cdp('Emulation.setDeviceMetricsOverride', width=w, height=h, deviceScaleFactor=s, mobile=True,
+        screenWidth=w, screenHeight=h)
+    cdp('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)
+    try:
+        cdp('Emulation.setSafeAreaInsetsOverride', insets={'top': 0, 'left': 0, 'bottom': 0, 'right': 0})
+    except Exception:
+        pass
+    if url and url != 'about:blank':
+        goto_url(url)
+    new_phone_tab._nexus_target = tid
+    new_phone_tab._nexus_state[cfg['session']] = 'phone'
+    print('phone tab ' + tid + ' (' + str(device) + ' ' + str(w) + 'x' + str(h) + ' @' + str(s) + ') in the hidden '
+          'browser; helpers now drive it')
+    return tid
+
+def use_phone():
+    '''Point the helpers at the session's hidden phone browser again.'''
+    cfg = new_phone_tab._nexus_config
+    if not cfg.get('daemon'):
+        raise RuntimeError('no hidden phone browser is open; call new_phone_tab(url) first')
+    new_phone_tab._nexus_route(cfg['daemon'])
+    new_phone_tab._nexus_state[cfg['session']] = 'phone'
+    return getattr(new_phone_tab, '_nexus_target', None)
+
+def use_desktop_browser():
+    '''Point the helpers back at the visible Nexus browser.'''
+    cfg = new_phone_tab._nexus_config
+    new_phone_tab._nexus_state[cfg['session']] = 'visible'
+    new_phone_tab._nexus_route(cfg['visible'])
+    return 'visible'
+
+def close_phone():
+    '''Close the hidden phone browser and point the helpers back at the visible Nexus browser.'''
+    cfg = new_phone_tab._nexus_config
+    new_phone_tab._nexus_state[cfg['session']] = 'visible'
+    new_phone_tab._nexus_target = None
+    if cfg.get('daemon'):
+        try:
+            restart_daemon(cfg['daemon'])
+        except Exception:
+            pass
+    new_phone_tab._nexus_route(cfg['visible'])
+    print('hidden phone browser closed; helpers drive the visible desktop browser again')
+    return True
+
+new_phone_tab._nexus_state = _phone_state
+new_phone_tab._nexus_config = getattr(_prev_phone, '_nexus_config', {})
+new_phone_tab._nexus_target = getattr(_prev_phone, '_nexus_target', None)
+new_phone_tab._nexus_route = _nexus_route
+del _prev_phone, _phone_state, _nexus_route
+"""
+PHONE_CONFIG = """new_phone_tab._nexus_config = %r
+try:
+    if new_phone_tab._nexus_state.get(%r) == 'phone' and new_phone_tab._nexus_config.get('daemon'):
+        new_phone_tab._nexus_route(new_phone_tab._nexus_config['daemon'])
+    else:
+        new_phone_tab._nexus_route(new_phone_tab._nexus_config['visible'])
+except Exception:
+    pass
+"""
 # Device emulation is scoped to the CDP session that set it, so Core's own connection cannot clear an agent's
 # override. This runs in browser-use's namespace and clears the session the agent used (tracked by the cdp wrapper in
 # GUARD), or the current session when it is this tab.
@@ -266,7 +393,9 @@ RESET_EMULATION = """def _nexus_reset_emulation():
         except Exception:
             pass
         for method, params in (('Emulation.setTouchEmulationEnabled', {'enabled': False}),
-                               ('Emulation.setEmulatedMedia', {'features': []})):
+                               ('Emulation.setEmulatedMedia', {'features': []}),
+                               ('Emulation.setSafeAreaInsetsOverride',
+                                {'insets': {'top': 0, 'left': 0, 'bottom': 0, 'right': 0}})):
             try:
                 cdp(method, session_id=session_id, **params)
             except Exception:
@@ -387,7 +516,11 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
             "Chrome with their tabs and sign-ins, and needs a `reason` (shown to the user, who must approve it, once per "
             "session). A session may use both; each keeps its own tabs and namespace. switch_tab(id) to a tab another "
             "session owns takes it over, unless that session is working. Use it for pages that need JavaScript, forms, "
-            "clicks or a visual check; use web_fetch or web_search for plain reading."
+            "clicks or a visual check; use web_fetch or web_search for plain reading. The visible Nexus browser always "
+            "stays desktop; device emulation set on it is cleared after the call. To test a phone layout use "
+            "new_phone_tab(url, device=\"iphone\"|\"android\") (or width/height): it opens a separate hidden headless "
+            "browser and points the same helpers at that tab; use_phone() returns to it, use_desktop_browser() returns "
+            "to the visible browser, and close_phone() shuts the hidden browser down."
         ),
         "parameters": {"type": "object", "properties": {
             "code": {"type": "string", "description": "Python code to execute"},
@@ -541,6 +674,27 @@ def _output(result: Any) -> str:
     return "\n".join(getattr(block, "text", "") or "" for block in (getattr(result, "content", None) or [])[:1])
 
 
+class PhoneBrowser:
+    """One session's hidden headless Chromium and its temporary profile, driven by its own browser-use daemon."""
+
+    def __init__(self, launched: browser_launcher.Launched, profile: Path, daemon: str, clock: Callable[[], float]):
+        self.launched = launched
+        self.profile = profile
+        self.daemon = daemon
+        self.last_used = clock()
+
+    @property
+    def url(self) -> str:
+        return self.launched.cdp_url
+
+    def alive(self) -> bool:
+        return self.launched.alive()
+
+    async def close(self) -> None:
+        await self.launched.close()
+        await asyncio.to_thread(shutil.rmtree, self.profile, ignore_errors=True)
+
+
 class BrowserProcess:
     """One browser and its own browser-use process (started by the first call that needs it): `nexus` (Core
     launches Nexus Browser and browser-use attaches over CDP) or `chrome` (`--cli-mcp`, the user's Chrome). Two
@@ -576,6 +730,8 @@ class BrowserProcess:
         self.extension = False  # the Nexus extension is loaded (Nexus Browser only)
         self.last_used: dict[str, float] = {}  # session -> its last call
         self.last_any = 0.0
+        self.phone: dict[str, PhoneBrowser] = {}  # session -> its hidden headless phone browser
+        self.phone_idle_seconds = PHONE_IDLE_SECONDS
         self.active: dict[str, int] = {}  # session -> browser calls of it running now (the overlay says "working")
         self.changed: Callable[[], None] = lambda: None  # something the extension shows changed (tabs, a call began or ended)
         self.extension_config: Callable[[], dict[str, str] | None] = lambda: None  # written into the extension at launch
@@ -627,23 +783,27 @@ class BrowserProcess:
     def _window_changed(self) -> None:
         self.publish("browser.window", {"browser": self.name, "window": self.window_state, "extension": self.extension}, None)  # type: ignore[arg-type]
 
-    async def _targets(self, conn: Any, blocked: list[str] | None = None, pins: bool = False, pointer: bool = False
-                       ) -> tuple[dict[str, tuple[str, str]] | None, list[Any]]:
+    async def _targets(self, conn: Any, blocked: list[str] | None = None, pins: bool = False, pointer: bool = False,
+                       tracked: bool = False) -> tuple[dict[str, tuple[str, str]] | None, list[Any]]:
         """The page targets now open (id -> (title, url)), and any extra result blocks (browser-use's browser note).
         With `blocked`, first sets the tabs `switch_tab` must refuse; with `pins`, also reads (into `self.pinned`)
         the tabs `switch_tab` pinned since the last look."""
         app = (self.launched.binary.stem if self.name == NEXUS and self.launched is not None
                and sys.platform == "darwin" else "")
-        code = ((GUARD.format(blocked=blocked, setters=EMULATION_SETTERS, nexus=self.name == NEXUS,
+        code = self._visible_sync() + ((GUARD.format(blocked=blocked, setters=EMULATION_SETTERS, nexus=self.name == NEXUS,
                               headless=self._hidden(), app=app) + (POINTER if pointer else ""))
                 if blocked is not None else "") \
-            + LIST_TABS + ("\n" + PINS if pins else "")
+            + LIST_TABS + ("\n" + PINS if pins else "") + ("\n" + TRACKED_EMULATION if tracked else "")
         self.pinned: list[str] = []
+        self.tracked: list[str] = []
         try:
             result = await conn.call(EXEC, {"code": code})
             pin_line = next((ln for ln in _output(result).splitlines() if ln.startswith(PINS_MARK)), None)
             if pin_line:
                 self.pinned = [t for t in json.loads(pin_line[len(PINS_MARK):]) if isinstance(t, str)]
+            tracked_line = next((ln for ln in _output(result).splitlines() if ln.startswith(TRACKED_MARK)), None)
+            if tracked_line:
+                self.tracked = [t for t in json.loads(tracked_line[len(TRACKED_MARK):]) if isinstance(t, str)]
             line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
             extra = list(getattr(result, "content", None) or [])[1:]
             self._note_kind(extra)
@@ -742,16 +902,26 @@ class BrowserProcess:
         self.active[session_id] = self.active.get(session_id, 0) + 1
         self.changed()
         navigated: set[str] = set()
+        original_code = str(arguments.get("code", "")) if tool == EXEC else ""
+        phone_close = False
+        if tool == EXEC and self.name == NEXUS:
+            if PHONE_USE.search(original_code):
+                try:
+                    await self._ensure_phone(session_id)
+                except browser_launcher.LaunchError as exc:
+                    raise McpUnavailable(f"the hidden phone browser could not start: {exc}") from exc
+            phone_close = bool(PHONE_CLOSE.search(original_code))
+            arguments = {**arguments, "code": self._phone_code(session_id, original_code)}
         try:
             if tool == EXEC:
                 async with self.lock:
                     before, extra = await self._targets(conn, self._blocked(session_id), pointer=self.extension)
                     self._unreachable()
-                    self._refuse_literal(session_id, str(arguments.get("code", "")), before)
+                    self._refuse_literal(session_id, original_code, before)
                     try:
                         result = await conn.call(tool, arguments)
                     finally:
-                        after, more = await self._targets(conn, pins=True)
+                        after, more = await self._targets(conn, pins=True, tracked=True)
                         if after is not None:
                             moved = self._takeover(session_id, self.pinned, after)
                             if moved:
@@ -774,8 +944,7 @@ class BrowserProcess:
                             self.opened &= set(after)
                             self.info.update(after)
                             self.info = {t: v for t, v in self.info.items() if t in after}
-                            code = str(arguments.get("code", ""))
-                            if any(token in code for token in ("new_tab(", "goto_url(")):
+                            if any(token in original_code for token in ("new_tab(", "goto_url(")):
                                 old = before or {}
                                 navigated = {t for t, (_, url) in after.items()
                                              if t not in old or old[t][1] != url}
@@ -804,8 +973,17 @@ class BrowserProcess:
             if self.active[session_id] <= 0:
                 del self.active[session_id]
             self.changed()
+        if tool == EXEC and self.name == NEXUS:
+            reset = await self._reset_visible_emulation()
+            if reset:
+                if hasattr(result, "content"):
+                    result.content = [*result.content, TextContent(type="text", text=DEVICE_RESET_NOTICE)]
+                elif isinstance(result, str):
+                    result = result + "\n" + DEVICE_RESET_NOTICE
+            if phone_close:
+                await self._close_phone(session_id)
         if tool == EXEC and self.name == NEXUS and self.launched is not None and not self.launched.headless \
-                and any(name in str(arguments.get("code", "")) for name in ("show_browser(", "hide_browser(")):
+                and any(name in original_code for name in ("show_browser(", "hide_browser(")):
             await self._refresh_window()
         if tool == EXEC and self.name == NEXUS and navigated and self.window_state == "minimized" \
                 and not self._hidden() and hasattr(result, "content"):
@@ -862,6 +1040,8 @@ class BrowserProcess:
 
     def _touch(self, session_id: str) -> None:
         self.last_used[session_id] = self.last_any = self.clock()
+        if session_id in self.phone:
+            self.phone[session_id].last_used = self.clock()
 
     async def _close_unowned_blanks(self, conn: Any, present: dict[str, tuple[str, str]]) -> None:
         """Once a session owns a page, drop the browser's unowned blank startup tab. Never touch an owned or real tab."""
@@ -871,7 +1051,7 @@ class BrowserProcess:
         if not owned or not blanks:
             return
         with contextlib.suppress(Exception):
-            await conn.call(EXEC, {"code": CLOSE_TABS.format(ids=blanks)})
+            await conn.call(EXEC, {"code": self._visible_sync() + CLOSE_TABS.format(ids=blanks)})
         live = next(iter(owned))
         for tab in blanks:
             self.info.pop(tab, None)
@@ -890,19 +1070,29 @@ class BrowserProcess:
         if ids and conn is not None and conn.state == "connected":
             with contextlib.suppress(Exception):
                 async with self.lock:
-                    await asyncio.wait_for(conn.call(EXEC, {"code": CLOSE_TABS.format(ids=ids)}), 15)
-                    await asyncio.wait_for(conn.call(EXEC, {"code": ENSURE_PAGE}), 5)
+                    await asyncio.wait_for(conn.call(EXEC, {"code": self._visible_sync() + CLOSE_TABS.format(ids=ids)}), 15)
+                    await asyncio.wait_for(conn.call(EXEC, {"code": self._visible_sync() + ENSURE_PAGE}), 5)
         self._announce(had)
 
     async def release(self, session_ids: list[str]) -> None:
         """The sessions ended: close their tabs and forget them."""
+        for sid in session_ids:
+            await self._close_phone(sid)
         await self._close_tabs(session_ids)
         for sid in session_ids:
             self.last_used.pop(sid, None)
 
+    async def turn_ended(self, session_id: str) -> None:
+        """The session's turn ended: its hidden phone browser does not outlive it."""
+        await self._close_phone(session_id)
+
     async def reap(self) -> None:
         """Close the tabs of sessions idle for `idle_seconds`; quit the process when no session used it that long."""
         now = self.clock()
+        if not self.lock.locked():
+            for sid, phone in list(self.phone.items()):
+                if now - phone.last_used >= self.phone_idle_seconds:
+                    await self._close_phone(sid)
         idle = [sid for sid, at in self.last_used.items() if now - at >= self.idle_seconds]
         await self._close_tabs([sid for sid in idle if self.owned.get(sid)])
         for sid in idle:
@@ -922,6 +1112,8 @@ class BrowserProcess:
 
     async def stop(self) -> None:
         """Close what the sessions opened, then quit the process (and with it the browser Core started)."""
+        for sid in list(self.phone):
+            await self._close_phone(sid)
         await self._close_tabs(list(self.owned))
         conn = self.connections.pop(SHARED, None)
         self.windows.pop(SHARED, None)
@@ -980,8 +1172,77 @@ class BrowserProcess:
             return self.launched.headless
         return self.name == NEXUS and not self.show_window()
 
+    def _daemon_name(self) -> str:
+        return f"nexus-{self.name}"
+
+    def _visible_sync(self) -> str:
+        """Route browser-use's helpers back to the visible browser for one of Core's own snippets."""
+        if self.name != NEXUS:
+            return ""
+        name = self._daemon_name()
+        return (f"try:\n    from browser_use import harness_cloud\n    harness_cloud.route({name!r}, globals())\n"
+                f"except Exception:\n    try:\n        from browser_harness import admin, helpers\n"
+                f"        admin.NAME = helpers.NAME = {name!r}\n        import os\n"
+                f"        os.environ['BU_NAME'] = {name!r}\n    except Exception:\n        pass\n")
+
+    def _phone_daemon(self, session_id: str) -> str:
+        digest = hashlib.sha1(f"{self.name}:{session_id}".encode()).hexdigest()[:12]
+        return f"nexus-phone-{digest}"
+
+    async def _ensure_phone(self, session_id: str) -> PhoneBrowser:
+        """Start this session's hidden phone browser on its temporary profile, if it is not running."""
+        phone = self.phone.get(session_id)
+        if phone is not None and phone.alive():
+            phone.last_used = self.clock()
+            return phone
+        if phone is not None:
+            await self._close_phone(session_id)
+        daemon = self._phone_daemon(session_id)
+        conn = self._running()
+        if conn is not None:  # clear a daemon left behind by a crashed earlier phone browser
+            with contextlib.suppress(TabUnavailable):
+                await self._internal(conn, STOP_PHONE_DAEMON % daemon, 5.0)
+        launched, profile = await browser_launcher.launch_phone()
+        phone = PhoneBrowser(launched, profile, daemon, self.clock)
+        self.phone[session_id] = phone
+        return phone
+
+    async def _close_phone(self, session_id: str) -> bool:
+        """Stop the session's phone browser, its daemon and its temporary profile."""
+        phone = self.phone.pop(session_id, None)
+        if phone is None:
+            return False
+        conn = self._running()
+        if conn is not None:
+            with contextlib.suppress(TabUnavailable):
+                await self._internal(conn, STOP_PHONE_DAEMON % phone.daemon, 5.0)
+        await phone.close()
+        return True
+
+    def _phone_code(self, session_id: str, code: str) -> str:
+        phone = self.phone.get(session_id)
+        config = {"session": session_id, "daemon": phone.daemon if phone is not None else "",
+                  "url": phone.url if phone is not None else "", "visible": self._daemon_name()}
+        return PHONE_HELPERS + "\n" + (PHONE_CONFIG % (config, session_id)) + "\n" + code
+
+    async def _reset_visible_emulation(self) -> list[str]:
+        """Clear device emulation the call left on visible tabs, and return the targets that were reset."""
+        tracked = set(getattr(self, "tracked", ()))
+        if not tracked or self.lock.locked():
+            return []
+        visible = {tab for tabs in self.owned.values() for tab in tabs}
+        if self.launched is not None:
+            visible.add(self.launched.target)
+        changed = []
+        for target in sorted(visible & tracked):
+            with contextlib.suppress(TabUnavailable):
+                if await self._reset_emulation(target):
+                    changed.append(target)
+        return changed
+
     async def _internal(self, conn: Any, code: str, timeout: float) -> Any:
         """One short call of Nexus's own, in the agent's turn order (the shared lock), not as agent activity."""
+        code = self._visible_sync() + code
         async def run() -> Any:
             async with self.lock:
                 return await conn.call(EXEC, {"code": code})
@@ -1359,6 +1620,10 @@ class BrowserService:
         for sid in session_ids:
             self.used.pop(sid, None)
         await asyncio.gather(*(p.release(session_ids) for p in self.processes.values()))
+
+    async def turn_ended(self, session_id: str) -> None:
+        """The turn ended: no hidden phone browser outlives it."""
+        await asyncio.gather(*(p.turn_ended(session_id) for p in self.processes.values()))
 
     async def clear_profile(self) -> None:
         await self.nexus.clear_profile()

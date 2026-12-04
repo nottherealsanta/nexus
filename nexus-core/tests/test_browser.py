@@ -1077,3 +1077,75 @@ async def test_takeover_guard_works_for_an_id_found_at_run_time(env):
     out, _ = await rt.browser.call(b, "browser_exec", {"code": "switch_tab(list_tabs()[0]['targetId'])"})
     assert "user-tab" in rt.browser.nexus.owned[b]
     await rt.shutdown()
+
+
+# -- hidden phone browser: a separate headless Chromium, never the visible browser -------------------------------
+
+def _fake_phone(monkeypatch, tmp_path):
+    """Patch the launcher with a phone browser that records its close, without starting Chromium."""
+    class FakePhone:
+        def __init__(self):
+            self.cdp_url, self.closed = "http://127.0.0.1:9", False
+
+        def alive(self):
+            return not self.closed
+
+        async def close(self):
+            self.closed = True
+
+    started = []
+
+    async def launch(profile=None):
+        profile = tmp_path / f"phone-{len(started)}"
+        profile.mkdir()
+        phone = FakePhone()
+        started.append((phone, profile))
+        return phone, profile
+
+    monkeypatch.setattr(browser_control.browser_launcher, "launch_phone", launch)
+    return started
+
+
+async def test_the_hidden_phone_browser_starts_lazily_and_closes_when_the_turn_ends(env, monkeypatch, tmp_path):
+    rt, *_ = env
+    sid = await _session(env)
+    started = _fake_phone(monkeypatch, tmp_path)
+    assert not rt.browser.nexus.phone
+    # The code names the helper (it does not call it here): that is enough to launch the phone browser before the call.
+    await rt.browser.call(sid, "browser_exec", {"code": "print('new_phone_tab()')"})
+    phone = rt.browser.nexus.phone[sid]
+    assert phone.launched is started[0][0] and phone.alive() and started[0][1].exists()
+    await rt.browser.turn_ended(sid)
+    assert sid not in rt.browser.nexus.phone and phone.launched.closed and not started[0][1].exists()
+    await rt.shutdown()
+
+
+async def test_the_hidden_phone_browser_closes_on_session_release_and_idle(env, monkeypatch, tmp_path):
+    rt, *_ = env
+    sid = await _session(env)
+    started = _fake_phone(monkeypatch, tmp_path)
+    await rt.browser.call(sid, "browser_exec", {"code": "print('new_phone_tab()')"})
+    await rt.browser.release([sid])
+    assert sid not in rt.browser.nexus.phone and started[0][0].closed
+    await rt.browser.call(sid, "browser_exec", {"code": "print('new_phone_tab()')"})
+    phone = rt.browser.nexus.phone[sid]
+    phone.last_used = 0
+    rt.browser.nexus.phone_idle_seconds = 1
+    await rt.browser.nexus.reap()
+    assert sid not in rt.browser.nexus.phone and phone.launched.closed
+    await rt.shutdown()
+
+
+async def test_device_emulation_on_the_visible_browser_is_cleared_after_the_call(env):
+    rt, *_ = env
+    sid = await _session(env)
+    await _go(env, sid, "new_tab('https://a.example/')")
+    out = await _go(env, sid, (
+        "switch_tab(TABS[-1])\n"
+        "cdp('Emulation.setDeviceMetricsOverride', width=390, height=797, deviceScaleFactor=3, mobile=True)\n"
+        "cdp('Emulation.setTouchEmulationEnabled', enabled=True, maxTouchPoints=5)\n"
+        "cdp('Emulation.setSafeAreaInsetsOverride', insets={'top': 47, 'bottom': 34})\n"
+        "print('set')"))
+    assert "device emulation reset" in out and "new_phone_tab" in out and "hidden browser" in out
+    assert "{}" in await _go(env, sid, "print(EMULATION)")
+    await rt.shutdown()
