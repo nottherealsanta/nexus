@@ -248,13 +248,13 @@ async def _idle(rt):
 async def _run(rt, client, provider, sid, replies, text="go", permission=None):
     provider.replies = replies
     await client.post(f"/api/session/{sid}/prompt", json={"text": text})
-    for _ in range(1000):
-        if not rt.turns:
-            break
+    async def finished():
         if permission is not None and rt.approvals:
             for approval_id in list(rt.approvals):
                 await client.post(f"/api/session/{sid}/permission/{approval_id}", json={"reply": "allow" if permission else "deny"})
-        await asyncio.sleep(0.01)
+        return not rt.turns
+
+    await until(finished, "turn and its tool calls to finish")
     return [str(m) for m in (await client.get(f"/api/session/{sid}/message")).json() if m["role"] == "tool"]
 
 
