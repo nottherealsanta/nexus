@@ -7,7 +7,7 @@ import { Button, Input } from "nsh/base";
 import { ApiError, request } from "../core/transport";
 import { attention as attentionGlyph, statusGlyphs } from "../gen/theme";
 import { escape } from "../commands";
-import { currentProject, m, model, scopeAll, selectSession, switcherOpen, switcherQuery, tick } from "../store";
+import { currentProject, listRev, m, model, scopeAll, selectSession, switcherOpen, switcherQuery, tick } from "../store";
 import { FOCUS, Spinner, T, TS, TONE, relTime } from "./kit";
 import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
 import { attention } from "./sidebar";
@@ -91,7 +91,7 @@ function SessionSwitcherBody() {
   if (switcherQuery().trim()) setTimeout(() => setQuery(switcherQuery()), 0);
 
   const sessions = () => {
-    m();
+    listRev();
     const all = model.sessionsRecent().filter((s) => !s.parent_id);
     const project = currentProject();
     return all.filter((s) => scopeAll() || !project || s.project_id === project);

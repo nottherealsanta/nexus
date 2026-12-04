@@ -29,6 +29,34 @@ export type CentreView = "session" | "new_session" | "settings" | "editor";
 export type Toast = { id: number; level: "success" | "info" | "warning" | "error"; text: string; at: number; session?: string };
 
 export const model = new Model();
+/**
+ * One `changed()` per frame: a burst of events (a Core turn's tool deltas and status changes, a snapshot
+ * load, a resync) applies to the model in order, then the UI recomputes once. The side effects stay in the
+ * same order they had synchronously, just at the frame boundary.
+ */
+let changedTimer: ReturnType<typeof setTimeout> | null = null;
+let changedSelected = false;
+let changedLists = false;
+function flushChanged() {
+  changedTimer = null;
+  const selected = changedSelected;
+  const lists = changedLists;
+  changedSelected = changedLists = false;
+  finishFirstPrompt();
+  if (selected) rev.update((n) => n + 1);
+  if (lists) listRev.update((n) => n + 1);
+  // A change with neither flag (a caller that does not scope) keeps the old full repaint.
+  if (!selected && !lists) bump();
+  reconcileSelection();
+  autoLoadOlder();
+}
+function scheduleChanged(touched?: { selected?: boolean; lists?: boolean }) {
+  changedSelected = changedSelected || (touched ? touched.selected !== false : true);
+  changedLists = changedLists || (touched ? touched.lists !== false : true);
+  if (changedTimer !== null) return;
+  changedTimer = setTimeout(flushChanged, 16);
+}
+
 /** A tool, skill or server in the context modal: its description, and its full definition once opened. */
 export type ContextEntry = { key: string; name: string; description: string; full?: string; load?: () => Promise<string>; markdown?: boolean };
 /** `live`: opened by `/skills` or `/mcp`, so its rows follow the session or draft and switch it (plan 48). */
@@ -43,6 +71,8 @@ export const imagePreview = signal<{ name: string; src: string } | null>(null);
 /** The composer image open in the drawing modal: its draft and id. */
 export const annotating = signal<{ key: string; id: string } | null>(null);
 export const rev = signal(0);
+/** The session lists (sidebar, rail, switcher, tray, phone Sessions) and their counters. */
+export const listRev = signal(0);
 /** Bumped by text/reasoning deltas; the settled timeline does not depend on it. */
 export const streamRev = signal(0);
 let streamFrame: ReturnType<typeof setTimeout> | null = null;
@@ -635,7 +665,7 @@ export function setTimelineDetail(level: TimelineDetail) {
   toast("info", `Detail: ${level}`);
 }
 
-export function bump() { rev.update((n) => n + 1); }
+export function bump() { rev.update((n) => n + 1); listRev.update((n) => n + 1); }
 /** Read the model reactively: components call `m()`. */
 export const m = (): Model => { rev(); return model; };
 
@@ -849,7 +879,7 @@ const host: SyncHost = {
   canStart: true,
   sessionLoaded(id, full) {
     const cur = model.sessions.get(id);
-    if (cur && full.revision >= cur.revision) model.sessions.set(id, { ...cur, ...normalizeSession(full), status: full.status ?? cur.status });
+    if (cur && full.revision >= cur.revision) { model.sessions.set(id, { ...cur, ...normalizeSession(full), status: full.status ?? cur.status }); model.markChanged(); }
   },
   historyLoaded(id, info) {
     if (prefs()["debug.timing"] !== true) return;
@@ -871,7 +901,7 @@ const host: SyncHost = {
   setInfo(i, c) { info.set(i); compat.set(c); coreStale.set(!!i.stale); splashReach(1); },
   setStale(stale) { coreStale.set(stale); },
   addBanner(b) { banners.update((l) => [...l.filter((x) => x.kind !== b.kind), b]); },
-  changed() { finishFirstPrompt(); bump(); reconcileSelection(); autoLoadOlder(); },
+  changed(touched) { scheduleChanged(touched); },
   streamed() { bumpStream(); },
   inspectorEvent(e) { inspectorHooks.event?.(e); receiveBtw(e); },
   snapshotApplied() { pendingTurns.update((all) => Object.fromEntries(Object.entries(all).filter(([, p]) => !p.accepted || p.queued))); inspectorHooks.invalidate?.(); splashReach(2); reconcileSelection(); void loadConfig().catch(() => {}); void loadResources(); void loadBrowserSession(); },
@@ -912,6 +942,8 @@ const host: SyncHost = {
   streamClosed(streamId) { if (recorderStreamId() === streamId) recorderStreamId.set(null); viewReporter.closed(streamId); managerHooks.closed?.(streamId); recorderHooks.closed?.(); },
 };
 export const sync = new Sync(host);
+/** The sync host, exported for the coalescing test. */
+export const syncHost = host;
 listenNotificationPresses((id) => void selectSession(id));
 
 /** Core's ephemeral view registry; a rejected client id asks for a fresh stream. */
@@ -1416,7 +1448,7 @@ export async function selectSession(id: string) {
   if (ses?.archived) reopenedArchived.add(tab);
   if (id !== tab && model.sessions.get(id)?.archived) reopenedArchived.add(id);
   const wasUnread = model.unreadSessions.delete(id);
-  if (model.unreadSessions.delete(tab) || wasUnread) void request("POST", `/api/session/${id}/seen`).catch(() => {});
+  if (model.unreadSessions.delete(tab) || wasUnread) { model.markChanged(); void request("POST", `/api/session/${id}/seen`).catch(() => {}); }
   if (ses) {
     lastProjectSession.set(ses.project_id, id);
     currentProject.set(ses.project_id);

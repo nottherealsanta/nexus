@@ -71,12 +71,37 @@ export function capGap(v: SelectedView): string | null {
   return v.messages[0].seq <= v.turns[0].start_seq ? `only the newest ${v.turns.length} turns have details loaded` : null;
 }
 
+/** Events that can change sessions, projects, approvals or questions, so the derived indexes must be rebuilt. */
+function indexedEvent(type: string): boolean {
+  return type.startsWith("session.") || type.startsWith("project.") || type.startsWith("permission.")
+    || type.startsWith("question.") || type === "turn.recovered" || type === "message.added";
+}
+
 function emptyView(sessionId: string, messages: Message[] = [], messagesMore = false, loaded = false): SelectedView {
   return { sessionId, messages, messagesMore, turns: [], floor: null, usage: null, usageMark: 0, scratch: [], loaded, starting: null, turnsGap: null };
 }
 
 /** Views kept besides the selected one. */
 export const VIEW_CACHE = 8;
+
+/** Per-project rail counters: attention, unread, running, idle. */
+export type ProjectCounts = [attention: number, unread: number, running: number, idle: number];
+
+/** The derived indexes the session list and rail read, rebuilt at most once per model version. */
+interface Derived {
+  version: number;
+  sessions: Session[];
+  children: Map<string, Session[]>;
+  childCalls: Map<string, Session>;
+  roots: Map<string, string>;
+  busy: Map<string, boolean>;
+  attention: Map<string, boolean>;
+  counts: Map<string, ProjectCounts>;
+  activity: Map<string, { running: number; latest: number }>;
+  recent: Session[];
+  byUser: Session[];
+  projects: Project[];
+}
 
 export class Model {
   generation: string | null = null;
@@ -103,6 +128,15 @@ export class Model {
   archivedTabs = new Set<string>();
   /** Archived sessions in the last snapshot: a reconnect closes tabs whose archive event was missed. */
   archivedTabsSnapshot = new Set<string>();
+
+  /**
+   * Bumped by every change the reducer makes to the session/project/approval sets, and by `bump()` for direct
+   * edits (fixtures, previews). Derived indexes are valid only for the version that built them.
+   */
+  version = 0;
+  private derived: Derived | null = null;
+  /** Invalidate the derived indexes after a change the reducer did not see. */
+  markChanged() { this.version++; }
 
   cursor(): string | null { return this.generation ? formatCursor(this.generation, this.lastId) : null; }
 
@@ -158,6 +192,7 @@ export class Model {
   }
 
   applySnapshot(s: Snapshot) {
+    this.version++;
     const wanted = this.selected?.sessionId ?? null;
     const prev = this.selected;
     this.generation = s.watermark.generation;
@@ -266,6 +301,8 @@ export class Model {
     v.turnsMore = h.turnsMore ?? false;
     v.turnsGap = h.turnsGap ?? capGap(v);
     v.loaded = true;
+    // A history page can settle or clear a failure, which the rail and rows count.
+    this.version++;
   }
 
   /** A newer ledger (re-read after a turn closed); live usage after `mark` adds to it. */
@@ -294,6 +331,7 @@ export class Model {
     if (c && c.generation !== this.generation) return { resync: `event log changed (${this.generation} -> ${c.generation})` };
     if (e.id != null && e.id <= this.lastId) return "duplicate";
     if (e.id != null) this.lastId = e.id;
+    if (indexedEvent(e.type)) this.version++;
     const retryView = this.viewOf(e.session_id);
     if (retryView) {
       if (e.type === "retry_scheduled" || e.type === "retry_started" || e.type === "retry_exhausted") retryView.retryPending = true;
@@ -442,6 +480,7 @@ export class Model {
   }
 
   private dropSession(id: string) {
+    this.version++;
     this.sessions.delete(id); this.running.delete(id); this.streaming.delete(id); this.partials.delete(id);
     this.failedSessions.delete(id);
     this.unreadSessions.delete(id);
@@ -452,41 +491,159 @@ export class Model {
     if (this.selected?.sessionId === id) { this.selected = null; this.selectedDeleted = id; }
   }
 
-  sessionsRecent(): Session[] {
-    return [...this.sessions.values()].sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1));
+  /**
+   * The derived indexes for the current version: children per parent, descendant-busy/attention flags,
+   * one root-of map, per-project counts and activity, and the sorted session/project lists. Building them
+   * is one pass over the sessions; every row and rail read afterwards is a map lookup. Rebuilt only when
+   * `version` changes, never per text node or per row.
+   */
+  private ensureDerived(): Derived {
+    const cached = this.derived;
+    if (cached && cached.version === this.version) return cached;
+    const sessions = [...this.sessions.values()];
+    const children = new Map<string, Session[]>();
+    const childCalls = new Map<string, Session>();
+    for (const s of sessions) {
+      if (!s.parent_id) continue;
+      const list = children.get(s.parent_id);
+      if (list) list.push(s); else children.set(s.parent_id, [s]);
+      if (s.parent_call_id) childCalls.set(`${s.parent_id}\u0000${s.parent_call_id}`, s);
+    }
+    const roots = new Map<string, string>();
+    for (const s of sessions) {
+      const seen = new Set<string>();
+      let current: Session | undefined = s;
+      while (current?.parent_id && !seen.has(current.id)) {
+        seen.add(current.id);
+        current = this.sessions.get(current.parent_id);
+      }
+      if (current) roots.set(s.id, current.id);
+    }
+    const busy = new Map<string, boolean>();
+    const attention = new Map<string, boolean>();
+    const visiting = new Set<string>();
+    const busyOf = (id: string): boolean => {
+      const hit = busy.get(id);
+      if (hit !== undefined) return hit;
+      if (visiting.has(id)) return !!(this.running.has(id) || this.sessions.get(id)?.status === "busy");
+      visiting.add(id);
+      const s = this.sessions.get(id);
+      let found = !!s && (this.running.has(id) || s.status === "busy");
+      if (!found) for (const child of children.get(id) ?? []) if (busyOf(child.id)) { found = true; break; }
+      visiting.delete(id);
+      busy.set(id, found);
+      return found;
+    };
+    for (const s of sessions) busyOf(s.id);
+    const waitingSessions = new Set<string>();
+    for (const a of this.approvals.values()) if (a.session_id) waitingSessions.add(a.session_id);
+    for (const q of this.questions.values()) if (q.session_id) waitingSessions.add(q.session_id);
+    const attentionOf = (id: string): boolean => {
+      const hit = attention.get(id);
+      if (hit !== undefined) return hit;
+      if (visiting.has(id)) return waitingSessions.has(id);
+      visiting.add(id);
+      let found = waitingSessions.has(id);
+      if (!found) for (const child of children.get(id) ?? []) if (attentionOf(child.id)) { found = true; break; }
+      visiting.delete(id);
+      attention.set(id, found);
+      return found;
+    };
+    for (const s of sessions) attentionOf(s.id);
+    const waitingRoots = new Set<string>();
+    for (const id of waitingSessions) {
+      const root = roots.get(id);
+      if (root) waitingRoots.add(root);
+    }
+    const counts = new Map<string, ProjectCounts>();
+    const activity = new Map<string, { running: number; latest: number }>();
+    for (const s of sessions) {
+      const a = activity.get(s.project_id) ?? { running: 0, latest: 0 };
+      if (this.running.has(s.id) || s.status === "busy") a.running++;
+      a.latest = Math.max(a.latest, s.updated);
+      activity.set(s.project_id, a);
+      if (s.parent_id || s.archived) continue;
+      const c = counts.get(s.project_id) ?? [0, 0, 0, 0];
+      if (waitingRoots.has(s.id)) c[0]++;
+      else if (this.failedSessions.has(s.id)) c[3]++;
+      else if (this.running.has(s.id) || s.status === "busy") c[2]++;
+      else if (this.unreadSessions.has(s.id)) c[1]++;
+      else c[3]++;
+      counts.set(s.project_id, c);
+    }
+    const derived: Derived = {
+      version: this.version,
+      sessions,
+      children,
+      childCalls,
+      roots,
+      busy,
+      attention,
+      counts,
+      activity,
+      recent: [...sessions].sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1)),
+      byUser: [...sessions].sort((a, b) => {
+        const ar = a.last_user_message_at ?? a.created;
+        const br = b.last_user_message_at ?? b.created;
+        return br - ar || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+      }),
+      projects: [...this.projects.values()].sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1)),
+    };
+    this.derived = derived;
+    return derived;
   }
-  /** The desktop sidebar's order: the latest user message first, then creation; ties by id. */
+
+  /** Sessions newest-updated first; the list is shared until the model changes (callers must not sort it in place). */
+  sessionsRecent(): Session[] {
+    return this.ensureDerived().recent;
+  }
+  /** The desktop sidebar's order: the latest user message first, then creation; ties by id. Shared, do not mutate. */
   sessionsByUserMessage(): Session[] {
-    return [...this.sessions.values()].sort((a, b) => {
-      const ar = a.last_user_message_at ?? a.created;
-      const br = b.last_user_message_at ?? b.created;
-      return br - ar || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-    });
+    return this.ensureDerived().byUser;
   }
   projectsRecent(): Project[] {
-    return [...this.projects.values()].sort((a, b) => b.updated - a.updated || (a.id < b.id ? -1 : 1));
+    return this.ensureDerived().projects;
+  }
+  /** How many sessions name `id` as their parent. */
+  childCount(id: string): number {
+    return this.ensureDerived().children.get(id)?.length ?? 0;
+  }
+  /** The child a `session`/`fork` tool call launched, by its parent session and call id. */
+  childForCall(parentId: string, callId: string): Session | undefined {
+    return this.ensureDerived().childCalls.get(`${parentId}\u0000${callId}`);
+  }
+  /** The top-level session a parent chain ends at (the session itself for a root). */
+  rootOf(id: string): string | undefined {
+    return this.ensureDerived().roots.get(id);
   }
   isBusy(id: string): boolean {
-    if (this.running.has(id) || this.sessions.get(id)?.status === "busy") return true;
-    for (const session of this.sessions.values()) {
-      if (session.status !== "busy" && !this.running.has(session.id)) continue;
-      let parent = session.parent_id;
-      for (let depth = 0; parent && depth < this.sessions.size; depth++) {
-        if (parent === id) return true;
-        parent = this.sessions.get(parent)?.parent_id;
-      }
-    }
-    return false;
+    return this.ensureDerived().busy.get(id) ?? false;
   }
-  /** Ids of a session and all its descendants. */
+  /** Whether a waiting approval or question belongs to this session or a descendant. */
+  attention(id: string): boolean {
+    return this.ensureDerived().attention.get(id) ?? false;
+  }
+  /** Rail counters for one project; computed for every project in one pass per version. */
+  projectCounts(id: string): ProjectCounts {
+    return this.ensureDerived().counts.get(id) ?? [0, 0, 0, 0];
+  }
+  /** A project's running count and latest activity; `active` keeps the free function's one-hour rule. */
+  projectActivity(id: string, now: number) {
+    const a = this.ensureDerived().activity.get(id);
+    const running = a?.running ?? 0, latest = a?.latest ?? 0;
+    return { running, latest, active: running > 0 || (latest > 0 && now - latest * 1000 < 3_600_000) };
+  }
+  /** Ids of a session and all its descendants, parents before children, in map order. */
   tree(id: string): string[] {
+    const { children } = this.ensureDerived();
     const out = [id];
-    for (const s of this.sessions.values()) if (s.parent_id && out.includes(s.parent_id) && !out.includes(s.id)) out.push(s.id);
-    // second pass for deeper levels given unsorted map order
-    let grew = true;
-    while (grew) {
-      grew = false;
-      for (const s of this.sessions.values()) if (s.parent_id && out.includes(s.parent_id) && !out.includes(s.id)) { out.push(s.id); grew = true; }
+    const seen = new Set(out);
+    for (let i = 0; i < out.length; i++) {
+      for (const child of children.get(out[i]) ?? []) {
+        if (seen.has(child.id)) continue;
+        seen.add(child.id);
+        out.push(child.id);
+      }
     }
     return out;
   }

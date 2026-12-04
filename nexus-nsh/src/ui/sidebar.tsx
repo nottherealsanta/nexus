@@ -7,7 +7,7 @@ import { manifest, uiText } from "../gen/manifest";
 import { desktopOnly, phoneSessionGroups } from "../mobile";
 import { availability, byId, commands, keyLabel, loadUsageSnapshot, moveProject, newSession, run, setProjectStatus, toggleLeft } from "../commands";
 import { reserveTone, usagePreview } from "../usage-format";
-import { usageSnapshot, railDrag, archivedFilter, automationRunListed, centre, connection, currentProject, drawer, leftOpen, railShown, focusedSidebarRow, flowProject, flowSession, flowStage, info, isNarrow, leftTab, m, model, scopeAll, selectProject, selectSession, sidebarRowMenu, sidebarRowMenuAt, tick, live, touch, viewed, savePrefs, SidebarRowTarget, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, worktreeForDirectory, currentWorktree, phone, phonePage, width } from "../store";
+import { usageSnapshot, railDrag, archivedFilter, automationRunListed, centre, connection, currentProject, drawer, leftOpen, railShown, focusedSidebarRow, flowProject, flowSession, flowStage, info, isNarrow, leftTab, listRev, m, model, scopeAll, selectProject, selectSession, sidebarRowMenu, sidebarRowMenuAt, tick, live, touch, viewed, savePrefs, SidebarRowTarget, loadProjectWorktrees, loadSessionWorktrees, projectWorktrees, worktreeForDirectory, currentWorktree, phone, phonePage, width } from "../store";
 import { Project, Session } from "../core/api";
 import { request } from "../core/transport";
 import { revealFileLocation, fileTree, filesExpanded, loadFiles, openFile, toggleFileDir, selectedFileEntry, gitPage, loadGitPage, selectedGitFile, gitOpen, toggleGitFolder, gitSummary, gitFolders, gitGroups, inGitGroup } from "../store";
@@ -15,7 +15,7 @@ import { fileRows } from "../file-tree";
 import { openDiffTab, openFileTab, openSessionTab, sideClick, trackMods } from "../layout-state";
 import { icons, IconName } from "../icons";
 import { fold } from "../gen/theme";
-import { PROJECT_STATUS, dropMove, orderedProjects, projectActivity, projectCounts, projectLabels, projectStatus, railCount, railProjects } from "../project-rail";
+import { PROJECT_STATUS, dropMove, orderedProjects, projectLabels, projectStatus, railCount, railProjects } from "../project-rail";
 import { defaultLeftSidebarWidth } from "./geometry";
 import { PhoneSessions } from "./mobile/sessions";
 import { closeDrawer } from "./mobile/state";
@@ -103,10 +103,10 @@ function GitTab() {
 }
 /** Compact project rail shown when the docked sidebar is collapsed. */
 export function SessionRail() {
-  const projects = () => { m(); return railProjects(model.projects.values()); };
+  const projects = () => { listRev(); return railProjects(model.projects.values()); };
   const labels = () => projectLabels(projects());
-  const activity = (id: string) => { m(); return projectActivity(id, model.sessions.values(), model.running, tick()); };
-  const counts = (id: string) => { m(); return projectCounts(id, model.sessions.values(), model.approvals.values(), model.questions.values(), model.running, model.unreadSessions, model.failedSessions); };
+  const activity = (id: string) => { listRev(); return model.projectActivity(id, tick()); };
+  const counts = (id: string) => { listRev(); return model.projectCounts(id); };
   // The rail popup uses two rows of two, in aligned columns.
   const details = (id: string) => {
     const c = counts(id);
@@ -322,7 +322,7 @@ function rowItems(): Item[] {
 }
 /** The session list as shown, for the keyboard flow's cursor. */
 export function rowSessions(): Session[] {
-  m();
+  listRev();
   const all = model.sessionsByUserMessage().filter((s) => !s.parent_id);
   const p = currentProject();
   const rows = all.filter((s) => ((scopeAll() && (phone || !railShown() || !!sessionQuery().trim())) || !p || s.project_id === p) && (archivedFilter() || !s.archived) && automationRunListed(s));
@@ -330,13 +330,11 @@ export function rowSessions(): Session[] {
   // The input is already in recency order; stable sorting preserves it within each section.
   return rows.sort((a, b) => Number(!!a.archived) - Number(!!b.archived));
 }
-function sessionRunning(s: Session) { m(); return model.isBusy(s.id); }
-function childCount(id: string) { let n = 0; for (const s of model.sessions.values()) if (s.parent_id === id) n++; return n; }
+function sessionRunning(s: Session) { listRev(); return model.isBusy(s.id); }
+function childCount(id: string) { listRev(); return model.childCount(id); }
 export function attention(id: string): "waiting" | "error" | null {
-  const tree = model.tree(id);
-  for (const a of model.approvals.values()) if (tree.includes(a.session_id)) return "waiting";
-  for (const q of model.questions.values()) if (tree.includes(q.session_id)) return "waiting";
-  return null;
+  listRev();
+  return model.attention(id) ? "waiting" : null;
 }
 
 /**
@@ -584,7 +582,7 @@ function FilesTab() {
   const branch = () => currentWorktree()?.branch ?? "";
   return <Scroll class="flex-1">
     <If when={root() || fileTree().project} else={<Text class={`${T.sec} p-4`}>Loading files…</Text>}>
-      {() => <View class="p-2">
+      {() => <View class="p-2 min-h-full">
         <View class="flex-row items-center gap-2 px-2 pb-2" testID="files-header">
           <Text style={{ numberOfLines: 1 }} class={`flex-1 min-w-0 ${TS.base} font-medium text-foreground`}>{currentProject() ? projectName(currentProject()!) : "Files"}</Text>
           <If when={!!branch()}><Text style={{ numberOfLines: 1 }} class={T.meta}>{`⌥ ${branch()}`}</Text></If>
@@ -607,13 +605,13 @@ function FilesTab() {
               <If when={!!row().git_status && row().kind !== "directory"}><Text class={`${TS.base} font-medium ${GIT_TONE[(row().git_status ?? "").trim().slice(-1)] ?? "text-muted-foreground"}`}>{(row().git_status ?? "").trim().slice(-1)}</Text></If>
             </View>
           </Button>}>
-            <Each of={commands.filter((c) => c.id.startsWith("files.") && c.placement.includes("row_menu"))} key={(c) => c.id}>{(cmd) => <MenuItem onSelect={() => void run(cmd().id)} disabled={!availability(cmd()).ok} class="rounded-(--radius) px-2 py-1.5 hover:bg-accent"><Text class={TS.base}>{cmd().title}</Text></MenuItem>}</Each>
-            <If when={row().kind === "file"}><MenuItem onSelect={() => openFileTab(row().path, true)} testID="file-open-to-side" class="rounded-(--radius) px-2 py-1.5 hover:bg-accent"><Text class={TS.base}>{uiText("layout.menu.open_to_side")}</Text></MenuItem></If>
+            <Each of={commands.filter((c) => c.id.startsWith("files.") && c.placement.includes("row_menu"))} key={(c) => c.id}>{(cmd) => <MenuItem onSelect={() => void run(cmd().id)} disabled={!availability(cmd()).ok} class="rounded-(--radius) px-2 py-1.5 hover:bg-accent disabled:opacity-50"><Text class={`${TS.base} text-popover-foreground`}>{cmd().title}</Text></MenuItem>}</Each>
+            <If when={row().kind === "file"}><MenuItem onSelect={() => openFileTab(row().path, true)} testID="file-open-to-side" class="rounded-(--radius) px-2 py-1.5 hover:bg-accent"><Text class={`${TS.base} text-popover-foreground`}>{uiText("layout.menu.open_to_side")}</Text></MenuItem></If>
           </ContextMenu>
           </View>
         }</Each>
-        <ContextMenu popupClass="min-w-[188px] rounded-(--radius-card) bg-popover p-1 shadow-lg" trigger={<View testID="files-blank" class="min-h-[70vh] flex-1" />}>
-          <Each of={FILES_BLANK_MENU.map((id) => commands.find((c) => c.id === id)!)} key={(c) => c.id}>{(cmd) => <MenuItem testID={`files-blank-${cmd().id}`} onSelect={() => { selectedFileEntry.set(null); if (cmd().id === "files.open_location") void revealFileLocation(""); else void run(cmd().id); }} disabled={!availability(cmd()).ok} class="rounded-(--radius) px-2 py-1.5 hover:bg-accent"><Text class={TS.base}>{cmd().title}</Text></MenuItem>}</Each>
+        <ContextMenu popupClass="min-w-[188px] rounded-(--radius-card) bg-popover p-1 shadow-lg" trigger={<View testID="files-blank" class="min-h-24 flex-1" />}>
+          <Each of={FILES_BLANK_MENU.map((id) => commands.find((c) => c.id === id)!)} key={(c) => c.id}>{(cmd) => <MenuItem testID={`files-blank-${cmd().id}`} onSelect={() => { selectedFileEntry.set(null); if (cmd().id === "files.open_location") void revealFileLocation(""); else void run(cmd().id); }} disabled={!availability(cmd()).ok} class="rounded-(--radius) px-2 py-1.5 hover:bg-accent disabled:opacity-50"><Text class={`${TS.base} text-popover-foreground`}>{cmd().title}</Text></MenuItem>}</Each>
         </ContextMenu>
       </View>}
     </If>

@@ -6,6 +6,15 @@ import { Model } from "./reduce";
 
 /** Messages a session opens with; `turn.load_older` reads this many more each time. */
 export const MESSAGE_PAGE = 200;
+/** Events that only change the live row (streamRev); they never rebuild the settled UI. */
+const LIVE_ONLY = new Set(["text_delta", "reasoning_delta", "tool_args_delta", "tool_call_started", "part_done"]);
+
+/** How a frame's event is delivered: only the live row, only the inspector, or the settled UI. */
+export function eventKind(type: string): "live" | "wire" | "settled" {
+  if (LIVE_ONLY.has(type)) return "live";
+  if (type === "wire_event" || type === "wire_response") return "wire";
+  return "settled";
+}
 
 export type ConnectionState =
   | { kind: "starting" }
@@ -29,7 +38,8 @@ export interface SyncHost {
   /** Core's running code differs from the checkout (`/api/info` `stale`). */
   setStale?(stale: boolean): void;
   addBanner(b: Banner): void;
-  changed(): void;
+  /** The model changed: `selected` means the open session (or global state) is affected, `lists` the session lists. */
+  changed(touched?: { selected?: boolean; lists?: boolean }): void;
   /** A text or reasoning delta: only the live timeline rows change. */
   streamed?(): void;
   /** Called once a fresh snapshot is applied, so views can reload selection. */
@@ -225,31 +235,36 @@ export class Sync {
       scheduled = false;
       let resync: string | null = null;
       let closed: string | null = null;
-      const root = (id: string): string | undefined => {
-        let session = m.sessions.get(id);
-        for (let i = 0; session && i < m.sessions.size; i++) {
-          if (!session.parent_id) return session.id;
-          session = m.sessions.get(session.parent_id);
-        }
-        return undefined;
-      };
-      const treeBusy = (id: string) => {
-        for (const s of m.sessions.values()) {
-          if ((s.status === "busy" || m.running.has(s.id)) && root(s.id) === id) return true;
-        }
-        return false;
-      };
+
       let affects = false;
-      let onlyDeltas = true;
+      let sawLive = false;
+      // Only an event in the open session's tree (or global state) may repaint the timeline, composer and header.
+      // A background session's event still updates the lists through `lists`.
+      const selectedId = m.selected?.sessionId;
+      const selectedRoot = selectedId ? m.rootOf(selectedId) : undefined;
+      // Unfocused groups draw their sessions too (plan 45): their live events must repaint them.
+      const watchedRoots = new Set(m.pinned.map((id) => m.rootOf(id) ?? id));
+      let selectedTouched = false;
+      let listsTouched = false;
       for (const ev of buf) {
-        if (ev.type !== "wire_event" && ev.type !== "wire_response") affects = true;
-        if (ev.type !== "text_delta" && ev.type !== "reasoning_delta") onlyDeltas = false;
+        // Text, reasoning and tool-call fragments only feed the live row. They must not rebuild the
+        // settled list, the rail, the list or the header: one `streamRev` per frame is enough.
+        const kind = eventKind(ev.type);
+        if (kind === "live") sawLive = true;
+        else if (kind === "settled") {
+          affects = true;
+          listsTouched = true;
+          const sid = ev.session_id;
+          if (!sid || ev.type.startsWith("permission.") || ev.type.startsWith("question.")) selectedTouched = true;
+          else if (sid && (m.rootOf(sid) ?? sid) === selectedRoot) selectedTouched = true;
+          else if (sid && watchedRoots.has(m.rootOf(sid) ?? sid)) selectedTouched = true;
+        }
         const sid = ev.session_id;
         const canFinish = ev.type === "session.status" || ev.type === "turn.recovered" ||
           ev.type === "session.created" || ev.type === "session.updated" ||
           ev.type === "session.deleted" || ev.type === "project.deleted";
-        const rootId = sid && canFinish && h.sessionFinished ? root(sid) : undefined;
-        const wasBusy = !!rootId && treeBusy(rootId);
+        const rootId = sid && canFinish && h.sessionFinished ? m.rootOf(sid) : undefined;
+        const wasBusy = !!rootId && m.isBusy(rootId);
         if (ev.type.startsWith("input.") && ev.session_id) h.inputsChanged?.(ev.session_id);
         if (ev.type === "config.changed") h.configChanged?.();
         if (ev.type === "provider.login" || ev.type === "agents.changed" || ev.type === "mcp.login" || ev.type === "mcp.connected" || ev.type === "mcp.disconnected" || ev.type === "mcp.changed") h.settingsEvent?.(ev);
@@ -258,7 +273,7 @@ export class Sync {
         if (typeof r === "object") { resync = r.resync; break; }
         if (r === "applied") h.inspectorEvent?.(ev);
         if (r === "applied" && sid) {
-          if (rootId && wasBusy && !treeBusy(rootId)) h.sessionFinished?.(rootId);
+          if (rootId && wasBusy && !m.isBusy(rootId)) h.sessionFinished?.(rootId);
           if (ev.type === "permission.asked" || ev.type === "question.asked") h.sessionInput?.(sid);
         }
         if (r === "applied" && (ev.type === "session.handoff" || ev.type === "session.handoff_failed")) h.handoffEvent?.(ev);
@@ -268,8 +283,8 @@ export class Sync {
       }
       if (closed) void this.refreshLedger(closed).catch(() => {});
       buf = [];
-      if (affects && onlyDeltas && h.streamed) h.streamed();
-      else if (affects || resync) h.changed();
+      if (affects || resync) h.changed({ selected: selectedTouched || !!resync, lists: listsTouched || !!resync });
+      else if (sawLive && h.streamed) h.streamed();
       if (resync) { this.needSnapshot = true; h.addBanner({ kind: "resynced", why: resync }); this.abort?.abort(); }
     };
     try {

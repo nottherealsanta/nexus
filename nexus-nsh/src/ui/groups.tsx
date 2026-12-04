@@ -15,7 +15,7 @@ import { TerminalPane } from "./terminal";
 import { byId, keyLabel, run } from "../commands";
 import { attention as attentionGlyph, statusGlyphs } from "../gen/theme";
 import { uiText } from "../gen/manifest";
-import { config, isNarrow, m, model, rootOf, touch, viewed } from "../store";
+import { config, isNarrow, listRev, m, model, rootOf, touch, viewed } from "../store";
 import { textCellPoints, workspaceTabCells } from "./geometry";
 import { terminalItems } from "../terminal-panel";
 import { dividers, dropZone, tabKey, zoneRect, type Rect, type Tab, type Zone } from "../layout";
@@ -33,7 +33,7 @@ const origin = signal({ x: 0, y: 0 });
 // --- one tab ------------------------------------------------------------------------------------------------------
 
 function tabStatus(tab: Tab) {
-  m();
+  listRev();
   if (tab.kind === "session") {
     const waiting = attention(tab.id) === "waiting" ? attentionGlyph.waiting : null;
     if (waiting) return { glyph: waiting.unicode, tone: TONE[waiting.token], label: "waiting", spin: false };

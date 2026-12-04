@@ -114,7 +114,7 @@ async function refreshManagerDebug() {
   try {
     const session = await request<any>("GET", "/api/manager/session");
     if (!session?.id) return;
-    model.sessions.set(session.id, session); bump(); debugSessionId.set(session.id);
+    model.sessions.set(session.id, session); model.markChanged(); bump(); debugSessionId.set(session.id);
     if (model.selected?.sessionId !== session.id) await selectSession(session.id); else await sync.loadSelected();
   } catch {}
 }
@@ -882,7 +882,7 @@ export async function openManagerSession() {
   if (!live()) { toast("warning", "Core is not connected: the Manager is unavailable."); return; }
   try {
     const session = await request<any>("POST", "/api/manager/session");
-    model.sessions.set(session.id, session); bump(); debugSessionId.set(session.id);
+    model.sessions.set(session.id, session); model.markChanged(); bump(); debugSessionId.set(session.id);
     closeManagerDropdown(); await selectSession(session.id);
   } catch (e) {
     toast("error", e instanceof ApiError ? e.message : "Could not open the Manager's session.");

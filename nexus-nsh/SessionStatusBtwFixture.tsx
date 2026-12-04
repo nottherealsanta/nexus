@@ -22,7 +22,7 @@ export default function SessionStatusBtwFixture() {
   keymap.bind("f8", feed);
   return <View class="flex-1 bg-background">
     <View class="flex-row gap-4 p-4">
-      <Button testID="busy" onPress={() => { const s = model.sessions.get("ses_parent")!; s.status = s.status === "busy" ? "idle" : "busy"; bump(); }}><Text>Toggle busy</Text></Button>
+      <Button testID="busy" onPress={() => { const s = model.sessions.get("ses_parent")!; s.status = s.status === "busy" ? "idle" : "busy"; model.markChanged(); bump(); }}><Text>Toggle busy</Text></Button>
       <Button testID="start-btw" onPress={() => void startBtw("ses_parent", "Which port?")}><Text>/btw Which port?</Text></Button>
       <Button testID="stream-btw" onPress={feed}><Text>Stream answer</Text></Button>
     </View>

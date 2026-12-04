@@ -23,7 +23,7 @@ its contents and colors do not change just because another group has focus.
 The workspace header does not repeat the active session's name; session names remain in the group tabs. Open session
 tabs update when a session's title changes, including changes from another client or automatic naming.
 When a parent has finished its own turn but a subagent is still running, its sidebar and tab keep the running
-spinner and its composer keeps the working row and animated activity bar. TUI uses three-row braille for ordinary activity, with a distinct shell sequence; NSH uses a small ring. Subagents retain the four-row braille sequence in both. Reduced motion holds the running mark still. Waiting for user input takes precedence;
+spinner and its composer keeps the working row and animated activity bar. TUI uses four-row braille for running marks: a clockwise snake for ordinary activity, a back-and-forth snake for shell, and a separate sequence for session sidebar and tabs. NSH uses a small ring. Subagents retain the four-row session-mark sequence in both. Reduced motion holds the running mark still. Waiting for user input takes precedence;
 reduced motion keeps the indicators still.
 The Sessions sidebar sorts each of its active and archived sections by the time of the latest user message, newest
 first. Before the first user message it uses the session's creation time. Agent replies, structured notices, and

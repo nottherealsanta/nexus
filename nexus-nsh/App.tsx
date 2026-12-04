@@ -32,7 +32,7 @@ import { Splash, splashDone } from "./src/ui/splash";
 import { Onboarding } from "./src/ui/onboarding";
 import { onboardingOffered, openOnboarding, shouldOfferOnboarding } from "./src/onboarding";
 import { bindKeys, rightIsOpen, rightWidthHint } from "./src/commands";
-import { config, coreReady, coreUrl, m, model, selectSession, isNarrow, leftOpen, loadPrefs, native, phone, phonePage, railShown, startApp, syncView, themeChoice, viewed } from "./src/store";
+import { config, coreReady, coreUrl, listRev, m, model, selectSession, isNarrow, leftOpen, loadPrefs, native, phone, phonePage, railShown, startApp, syncView, themeChoice, viewed } from "./src/store";
 import { setColorScheme } from "nsh";
 // A value import, though nothing is read from it: `nsh package` links a native UI set into the web runtime only
 // when the bundle imports it, and the modules look it up by name (`nativeModule`), which the packager cannot see.
@@ -62,6 +62,25 @@ function installTray(window: ReturnType<typeof currentWindow>) {
   });
 }
 
+/** Rebuild the tray at most once a second: model events can arrive dozens of times a second, but a system
+ *  menu does not need every one of them. The trailing rebuild catches the state the burst ended on. */
+let trayTimer: ReturnType<typeof setTimeout> | null = null;
+let trayBuiltAt = 0;
+function installTrayThrottled(window: ReturnType<typeof currentWindow>) {
+  const now = Date.now();
+  if (now - trayBuiltAt >= 1000) {
+    trayBuiltAt = now;
+    installTray(window);
+    return;
+  }
+  if (trayTimer !== null) return;
+  trayTimer = setTimeout(() => {
+    trayTimer = null;
+    trayBuiltAt = Date.now();
+    installTray(window);
+  }, 1000 - (now - trayBuiltAt));
+}
+
 function App() {
   // `currentWindow()` names a desktop window; the web, terminal and phone surfaces have none.
   const window = platform.os === "macos" || platform.os === "linux" || platform.os === "windows" ? currentWindow() : null;
@@ -74,7 +93,7 @@ function App() {
   installFileWatch();
   if (!phone) installLayout();
   effect(() => { if (window && platform.os === "macos") window.set({ titleBar: { style: "hidden", height: 44 } }); });
-  effect(() => { if (window && !phone) installTray(window); });
+  effect(() => { listRev(); if (window && !phone) installTrayThrottled(window); });
   void colorScheme;
   // First run: Core says this home has not seen the tour (ui.onboarded); it opens once the launch splash is gone.
   effect(() => { if (splashDone() && shouldOfferOnboarding(config(), phone, onboardingOffered())) openOnboarding(); });

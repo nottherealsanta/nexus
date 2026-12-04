@@ -773,7 +773,7 @@ function buildStableRows(): Row[] {
             let a: any = {};
             try { a = JSON.parse(p.arguments ?? "{}"); } catch {}
             const follow = p.name === "message_session";
-            const child = follow ? model.sessions.get(a.session) : [...model.sessions.values()].find((c) => c.parent_id === sid && c.parent_call_id === id);
+            const child = follow ? model.sessions.get(a.session) : model.childForCall(sid, id);
             const res = results.get(id);
             const latest = child ? followups.get(child.id) : undefined;
             const stale = child ? (follow ? latest !== id : latest !== undefined) : false;
@@ -830,7 +830,7 @@ function buildStableRows(): Row[] {
               ? [{ text: `↑ showing all ${allDetail.length} lines · o show less`, tone: "show-less" }, ...capped]
               : capped;
             const exitCode = name === "bash" ? bashExit(res?.output) : undefined;
-            const forkId = name === "fork" ? [...model.sessions.values()].find((c) => c.parent_id === sid && c.parent_call_id === id)?.id : undefined;
+            const forkId = name === "fork" ? model.childForCall(sid, id)?.id : undefined;
             out.push({
               key, kind: "tool", id, name, arg: toolArg(name, p.arguments), summary, forkId,
               editFile: isEdit ? (typeof args.path === "string" ? args.path : id) : undefined,

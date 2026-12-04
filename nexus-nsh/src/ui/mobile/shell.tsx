@@ -11,7 +11,7 @@ import { Drawers } from "../overlays";
 import { card, closeManagerDropdown, consent, dropdownOpen, showManagerPanel } from "../../core/manager";
 import { PHONE_TABS, phoneShellBottomInset, phoneStatus, phoneTabBarVisible } from "../../mobile";
 import { attention } from "../sidebar";
-import { currentProject, m, model, phonePage, tick, viewed } from "../../store";
+import { currentProject, listRev, m, model, phonePage, tick, viewed } from "../../store";
 import { fmtDuration } from "../timeline";
 import { PhoneSettings } from "./settings";
 import { PhoneSheets } from "./sheets";
@@ -40,7 +40,7 @@ function ConversationHeader() {
   const status = () => {
     m();
     const v = viewed();
-    return v ? phoneStatus({ waiting: attention(v.id) === "waiting", running: model.tree(v.id).some((id) => model.running.has(id)) || v.status === "busy", archived: !!v.archived }) : null;
+    return v ? phoneStatus({ waiting: attention(v.id) === "waiting", running: model.isBusy(v.id), archived: !!v.archived }) : null;
   };
   const running = () => status()?.tone === "info";
   const elapsed = () => {
@@ -115,7 +115,7 @@ export function PhoneShell() {
   const managerDot = () => phonePage() !== "manager" && (card() !== null || consent() !== null);
   const conversation = () => phonePage() === "conversation";
   // Sessions waiting on you, as the Sessions tab's badge.
-  const needsYou = () => { m(); return [...model.sessions.values()].filter((x) => !x.parent_id && !x.archived && attention(x.id) === "waiting").length; };
+  const needsYou = () => { listRev(); return [...model.sessions.values()].filter((x) => !x.parent_id && !x.archived && attention(x.id) === "waiting").length; };
   return <View class="flex-1 min-h-0" testID="phone-shell" style={{ paddingBottom: phoneShellBottomInset(phonePage(), keyboardFrame().height, safeArea().bottom), paddingLeft: safeArea().left, paddingRight: safeArea().right }}>
     <If when={conversation() && !filesView()}><ConversationHeader /></If>
     <If when={phonePage() === "manager"}><TabTitle title="Manager" /></If>

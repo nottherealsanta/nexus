@@ -5,7 +5,7 @@ import { Modal, modalBodyHeight, ModalFooter, ModalTitle } from "./modal";
 import { FOCUS, CursorMark, T, TS } from "./kit";
 import { attention } from "./sidebar";
 import { flowEnd, setProjectStatus } from "../commands";
-import { m, model, projectsOverview, selectProject, selectSession } from "../store";
+import { listRev, model, projectsOverview, selectProject, selectSession } from "../store";
 import { PROJECT_STATUS, PROJECT_STATUS_LABEL, overviewRowLabel, overviewRows, projectStatus, sessionStateWord } from "../project-rail";
 import type { OverviewRow } from "../project-rail";
 import { escape } from "../commands";
@@ -20,7 +20,7 @@ export function ProjectsOverviewHost() {
 }
 
 function ProjectsOverviewBody() {
-  const rows = (): OverviewRow[] => { m(); return overviewRows(model.projects.values(), model.sessions.values(), new Set(projectsOverview()?.archived ?? [])); };
+  const rows = (): OverviewRow[] => { listRev(); return overviewRows(model.projects.values(), model.sessions.values(), new Set(projectsOverview()?.archived ?? [])); };
   const cursor = () => Math.min(projectsOverview()?.cursor ?? 0, Math.max(0, rows().length - 1));
   const set = (i: number) => projectsOverview.update((o) => (o ? { ...o, cursor: i } : o));
   const projectOf = (row: OverviewRow | undefined): string | null => {
