@@ -43,7 +43,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | DELETE | /api/session/{id}/browser/chrome | revoke the session's Chrome grant → 204 (closes nothing; the next `chrome` call asks again) |
 | POST | /api/browser/install | consented Nexus Browser download → 202; progress is `browser.install`; 409 while installing |
 | POST | /api/browser/clear | stop the Nexus browser and delete its persistent profile → 204; 409 while a browser call runs |
-| POST | /api/browser/show | `{tab?}`: restore and focus the Nexus window and bring that owned tab forward → 204; 409 when headless, 404 unowned tab, 503 when the browser is not running (never starts it); publishes `browser.window` |
+| POST | /api/browser/show | `{tab?}`: reconcile owned tabs, then restore and focus the Nexus window and bring that tab forward (another live tab of its session, else any live page, when it closed) → 204; 409 when headless, 404 unowned tab, 503 when the browser is not running (never starts it); publishes `browser.window` and `browser.tabs` for dropped stale tabs |
 | POST | /api/browser/hide | minimise the Nexus window → 204 (409 headless, 503 not running); publishes `browser.window` |
 | WS | /api/browser/ext/connect | the Nexus extension's live channel: first frame `{type: "hello", token}` with the per-launch extension token (never the main token), then `{type: "state", targets, control}` out, `ping`/`pong`; loopback only |
 | POST | /api/browser/ext/comment | the extension's point-and-comment post (extension token only) → one `origin: "browser"` user message in the tab's session; 404 unowned tab |
@@ -52,7 +52,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/browser/ext/state | the state the extension is pushed (extension token only) |
 | GET | /api/browser/tabs | the tabs sessions own, in both browsers: `{tabs: [{id, session, browser, title, url, mode}]}`; never starts a browser |
 | DELETE | /api/browser/tabs/{id} | close a session-owned tab → 204 (404 if none owns it) |
-| POST | /api/browser/tabs/{id}/front | bring the tab forward → 204; 409 when headless |
+| POST | /api/browser/tabs/{id}/front | reconcile owned tabs, then bring the tab forward → 204; 410 when its page has closed (ownership is dropped), 409 when headless |
 | GET | /api/browser/tabs/{id}/screenshot | the tab as `image/jpeg` or `image/png` (≤ 1280 wide), no focus change; 503 if it times out |
 | POST | /api/search/service/start | start it and wait until it answers |
 | GET | /api/services | local services: the container runtime and each service's state (`search` today) |
@@ -1197,6 +1197,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise TypeError("tab must be a CDP target id")
         try:
             await runtime.browser.show(tab)
+        except browser_control.TabClosed as exc:
+            return _error(410, str(exc))
         except browser_control.TabNotFound as exc:
             return _error(404, str(exc))
         except browser_control.TabHidden as exc:
@@ -1308,6 +1310,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         from . import browser as browser_control
         try:
             await runtime.browser.front(request.path_params["id"])
+        except browser_control.TabClosed as exc:
+            return _error(410, str(exc))
         except browser_control.TabNotFound as exc:
             return _error(404, str(exc))
         except browser_control.TabHidden as exc:

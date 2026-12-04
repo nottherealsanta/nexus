@@ -430,6 +430,9 @@ Show is disabled with a tooltip when the window is `headless` ("The browser runs
 `stopped` ("The Nexus browser is not running"), and Core's 409/503 is shown as a toast. The window state is live from
 `browser.window` and refreshed with `GET /api/browser`. A session that used or was granted your Chrome gets `Your Chrome`
 in the warning colour with **Bring to front** for its Chrome tab (`POST /api/browser/tabs/{id}/front`) and `Revoke`
+Core reconciles stale tabs before Show/Bring to front and publishes `browser.tabs`, so a tab that closed (or was lost
+when browser-use restarted) falls back to another live tab for Show and shows a clear "tab … is closed" toast for
+Bring to front, never a CDP error or an internal-server-error toast.
 (`DELETE /api/session/{id}/browser/chrome`) while the grant is held; a session may show both browser groups. When Core is
 on another machine (the native app's Core address or the web page's origin is not loopback) the tooltip says the window
 opens there. Below 1100 px the names and actions shorten to `Nexus` / `Chrome`, `Show` / `Front` so the header's other

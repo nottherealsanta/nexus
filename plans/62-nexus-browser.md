@@ -134,6 +134,11 @@ that tab is not owned (62.2 behaviour; changed in 62.4: a blank page a call navi
   `normal`, and **Bring to front** for its Chrome tab, disabled with an explanation when headless or stopped, live from
   `browser.window`/`browser.tabs`. The tooltip names Core's machine when it is remote. Timeline browser steps already
   show their result screenshots.
+- [x] (2026-12-04) Stale targets: the tab list, Show and Bring to front reconcile owned ids with `Target.getTargets`
+  and drop pages closed outside Nexus or lost when browser-use restarted, publishing `browser.tabs`. Show falls back to
+  another live tab of the session, else restores the window; Bring to front answers 410 "tab … is closed". A stale
+  window target from Core's own CDP connection is a friendly 503 instead of a 500, and the window restore falls back to
+  another live page. NSH/TUI toasts show Core's message.
 
 ### 62.5 Point and comment
 
