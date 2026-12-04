@@ -73,7 +73,25 @@ done_message() {
   restart_daemon
   printf '\nInstalled. Run `nexus doctor` to check the install.\n'
   printf 'Optional voice: run `nexus voice init` to install the speech runtime and download both models.\n'
+  if [ "${WEB_INSTALLED:-0}" = 1 ] && [ -f "$WEB/serve.mjs" ] && [ -f "$WEB/Nexus/index.html" ]; then
+    printf 'Web client: run `nexus web` (add --open to open a browser).\n'
+    if [ "$PREFIX" != "$HOME/.local" ]; then
+      printf 'For this custom prefix, set PREFIX=%s when running `nexus web`.\n' "$PREFIX"
+    fi
+    if ! node_available; then
+      warn 'Node.js 22 or newer is needed for nexus web; install it from https://nodejs.org/ or with nvm.'
+    fi
+  fi
   case ":$PATH:" in *":$BIN:"*) ;; *) printf 'Add %s to PATH.\n' "$BIN" ;; esac
+}
+
+node_available() {
+  for node_bin in "$(command -v node || true)" "${NVM_DIR:-$HOME/.nvm}"/versions/node/v*/bin/node \
+    "$HOME/.volta/bin/node" "$HOME/.local/share/fnm/aliases/default/bin/node" /opt/homebrew/bin/node /usr/local/bin/node; do
+    [ -n "$node_bin" ] && [ -x "$node_bin" ] || continue
+    "$node_bin" -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)' >/dev/null 2>&1 && return 0
+  done
+  return 1
 }
 
 # -- from a checkout ---------------------------------------------------------------
@@ -114,6 +132,7 @@ install_source() {
   rm -rf "$WEB"
   mkdir -p "$WEB"
   cp -R "$ROOT/nexus-nsh/dist/." "$WEB/"
+  WEB_INSTALLED=1
   done_message
 }
 
@@ -242,6 +261,7 @@ install_release() {
     rm -rf "$WEB"
     mkdir -p "$WEB"
     tar -xzf "$WORK/$web" -C "$WEB"
+    WEB_INSTALLED=1
   else
     printf 'This release has no web client; `nexus web` needs one built from a checkout.\n'
   fi
