@@ -181,14 +181,12 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     24h. Provider login flows not exercised against a real provider.
   - Layout restore keeps unsaved file buffers with their own project/worktree layout; NSH carries them into the newly
     selected layout (awaiting the user's decision; needs a ledger row if kept).
-  - Keys: the project rail and tool rows take focus by click only; no headless test for `voice.dictate` or
-    `session.jump_latest`. Manager context commands (`manager.details_up/down`, `send`, `field_send`, `card_mic`) are
-    not implemented in Rune.
+  - Keys: Manager `send` remains unimplemented; its recorded-listening path is not wired in Rune.
+    Headless coverage checks `voice.dictate` with a fake microphone and `session.jump_latest` from the timeline.
   - Git: force delete asks only the live-session confirmation (warning in its text).
   - Editor: the find bar scrolls by line estimate. Terminal: "Take control" button instead of NSH's lock icon; the
     web build's width probe is untested in a browser.
-  - Smaller: inspector Timing has no TTFB tick or restored scroll; rail lists inactive projects; no insertion marker
-    over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
+  - Smaller: no insertion marker over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
   - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
 
 ## Verified
@@ -453,6 +451,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Projects overview (`src/projects_overview.rs`, palette or Left on the rail) lists all projects, sessions
       and archived roots, and restores inactive projects with r. Unit and headless tests cover the hidden project
       and restore request. The phone sheet now keeps the bottom safe-area inset.
+      The overview dims passive projects and shows failed sessions, tracking failure from snapshots, opened
+      history and live errors until a new busy turn, like NSH.
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
       **Done 2026-12-05** (desktop; the phone's mobile scope has no starting-context view): `src/draft_context.rs`. The new-session
       view asks `POST /api/draft/context` for the draft (project, agent, model, effort and the switches) and shows what
@@ -506,6 +506,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       ⌘⇧D, through its key preview) and a focused tool row (`tool.open_inspector` `i`); unavailable bindings fall
       through. Gaps: the rail and tool row take focus by click or Tab, and the timeline is the target only while it
       or nothing is focused (a focused composer keeps its own keys).
+      Rail project tiles now explicitly participate in keyboard focus, like NSH's focusable project buttons;
+      tool-row headers already participate in Rune's Tab order. A headless test reaches both using Tab alone.
       Manager dropdown context keys now dispatch through the manifest for details scrolling, typed send and card mic.
       `manager.send` remains unimplemented: the live voice streams continuously and the older recorded-listening
       send/transcription path is not wired in Rune.
@@ -533,8 +535,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       expandable exact JSON, clipped/full records, and Refresh/Pause/Newer/Older/Load full/Cache info/Copy.
       `app.open_inspector`, `session.open_inspector` (the session-row menu) and `tool.open_inspector` open it, and
       Settings › About's row is wired. Tests: `inspector` unit tests (coalescing, filters/cursors and head moves) and four
-      headless cases (row menu, About, views + search + paging, full record). Gaps: no TTFB tick on Timing bars,
-      no scroll-into-view/restored scroll offset, and tool rows have no focus action for `tool.open_inspector`.
+      headless cases (row menu, About, views + search + paging, full record). Timing bars show a first-byte tick;
+      keyboard selection scrolls into view and each session/view restores its scroll offset, covered headlessly.
       **Onboarding done 2026-12-05** (`src/onboarding.rs`, `src/onboarding_ui.rs`): the manifest's `[onboarding]`
       tour as a full-window view: wordmark, dots, `n / N`, Skip, the title/lines/tip with `{key:…}` filled for
       Rune, Back/Next/Finish, and `ui.onboarded` written on either Finish or Skip (Finish without a project opens
