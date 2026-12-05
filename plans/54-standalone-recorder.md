@@ -34,9 +34,11 @@ The TUI recovery skips non-TUI spools and the spool tests cover the `rune` owner
 PCM16 rounding, a one-hour synthetic stream through the durable spool, spool reconciliation and pending-create
 recovery; headless fake-Core tests for idle/live/start/chunk/stop, heartbeats, a long synthetic capture, transcript
 loading and an interrupted-spool recovery after restart. A real scratch Core accepted the same create/chunk/
-heartbeat/stop wire and served the WAV; with no local voice model it reported `transcription_state: unavailable`
-(`reason: dependency_missing`) without blocking audio. Remaining: browser capture still uses a memory-only pending
-queue (no IndexedDB spool/cross-tab lock), and no real microphone or real STT model ran.
+heartbeat/stop wire and served the WAV, and a lease-expiry drill sealed with `recover` then completed the missing
+chunk through `recover/chunks` (WAV 64 044 bytes, `complete: true`); with no local voice model it reported
+`transcription_state: unavailable` (`reason: dependency_missing`) without blocking audio. Remaining: browser
+capture still uses a memory-only pending queue (no IndexedDB spool/cross-tab lock), and no real microphone or real
+STT model ran.
 
 ## 2. Current implementation: reuse and limits
 
