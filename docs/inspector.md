@@ -2,8 +2,9 @@
 
 ## Inside NSH, the TUI and Rune
 
-**Open inspector** (palette or Settings → About), **Open session in inspector**,
-and a tool's inspector action now open a native, read-only modal in NSH, the TUI and Rune, not a browser.
+**Open inspector** (palette or Settings → About) and **Open session in inspector**
+now open a native, read-only modal in NSH, the TUI and Rune, not a browser; a tool's
+inspector action opens it in NSH and the TUI (Rune's tool lines have no focus action yet).
 It uses the clients' existing authenticated Core transport, including remote NSH
 connections. Close it with Esc to return to the same session and draft.
 
