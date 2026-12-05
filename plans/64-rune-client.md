@@ -49,7 +49,15 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    summaries (errors with HTTP status, recoveries) and the live `session.error`; tool output keeps its last 30 lines
    with show all, and a `raw` view of arguments and output; Mermaid fences render (rune-kit `mermaid`). Not yet: the
    sticky user header and the message rail, `session.notified`/directory-change diagnostics from stored events.
-6. Right sidebar (files, terminals, browser), splits and drag between groups, notifications, the Manager indicator.
+6. **Done 2026-12-05** (`src/layout.rs`): tab groups with their own strips; `⋯` and the palette split right or
+   down, move tabs between groups, focus and close groups (one split direction, up to four groups, instead of
+   NSH's nested tree); file tabs (read-only, line numbers, Markdown preview/source) from the Files pane, diff tabs
+   (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
+   shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
+   tools used, children, token totals, context in use). Header: Record, `● N` notifications (a list of finished and
+   waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its settings). Not yet:
+   dragging tabs, nested splits, editing and saving files, terminal and browser tabs, the Manager call itself
+   (dropdown, voice, cards), Git commit/branch actions.
 7. Voice (dictation), recorder, usage popup, project add/remove/reorder on the rail.
 8. Phone and iOS layouts (plan 05 scope), then switch the defaults and retire the NSH launch paths.
 
