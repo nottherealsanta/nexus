@@ -149,8 +149,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - sessions sidebar (272 px, current project): New session, Search ⌘K, rows with status slot (◆ / spinner / chat
     icon), `⌥ branch` from `/api/project/{id}/worktrees`, relative time and child count, Show archived;
   - tab strip per group (status, title, ×), `+`, `⋯` (split/move/close); ⌘W, ⌥], ⌥[;
-  - timeline: NSH's grouping and footer; user bands with `steer · #n · 09:40` meta; reading column capped at
-    946 px; rows memoised one by one, live deltas rebuild only live rows;
+  - timeline: NSH's grouping and footer; user bands with `steer · #n · 09:40` meta and a compact sticky
+    header that returns to the user message when clicked; reading column capped at 946 px; rows memoised one by
+    one, live deltas rebuild only live rows;
   - composer: NSH's placeholders, agent (agent colour) · model and provider · effort, context use, mic, send or a
     stop square, the mono location line (`~/repos/nexus ⌥ branch`, `Working · 1m 10s`); approvals and questions
     docked above; pending inputs, slash list and pickers stacked over it;
@@ -178,7 +179,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
     scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
   - step 4: image previews in the timeline (the rest of the composer gap list is done, 2026-12-05);
-  - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
+  - step 5: `session.notified`/directory-change diagnostics from stored events;
   - step 6: dragging tabs, nested splits, editing and saving files, browser tabs, the Manager call
     itself (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
   - onboarding, the inspector, provider login flows and voice output (`session.speak`).
