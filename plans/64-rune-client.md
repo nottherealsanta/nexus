@@ -168,11 +168,12 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - Smaller gaps recorded where they were found:
   - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
     first send, toggling skills/MCP/tools there;
-  - step 3: provider sign-in, MCP server
+  - step 3: MCP server
     editing, agent per-model effort, notifications.sound, the scroll bar and message rail rows; title models, Manager
     model now have editable text fields in Rune, saved through Core config. Browser install/clear and voice model
     download/remove now ask for confirmation and call Core; browser and voice status refresh on progress events.
-    Agent pool and fallback refs can be edited as comma-separated lists; the model picker and per-model effort remain;
+    Agent pool and fallback refs can be edited as comma-separated lists; the model picker and per-model effort remain.
+    Provider details offer masked API-key entry, sign-in methods, device/browser URLs and codes, cancel and disconnect;
   - step 4: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions, image
     previews in the timeline, dropping files on the web build;
   - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
