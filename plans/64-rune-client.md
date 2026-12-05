@@ -1,8 +1,27 @@
-# 64 — Rune client experiment
+# 64 — Rune client: replacing NSH
 
-**State: experimental build 2026-12-05.** Requested by the user: build a "rune" variant of Nexus with
-[Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework), using NSH as the reference and
-improving the design where useful, to see whether it is better. Launch with `nexus rune web` and `nexus rune macos`.
+**State: porting (decided 2026-12-05).** Started as an experiment: a Nexus client on
+[Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with NSH as the reference. After
+trying it the user decided that **Nexus moves from NSH to Rune**:
+
+- Port NSH's features to `nexus-rune` first; switch the default launchers (`nexus web`, `nexus macos`,
+  `nexus build`, then `nexus pwa` and `nexus ios`) once Rune covers NSH. Until then use `nexus rune web|macos`.
+- Mobile (the phone PWA and iOS) moves to Rune too, within the mobile scope of plan 05.
+- The TUI and Rune are the UI peers (AGENTS.md, the parity skill); `nexus-nsh` is frozen but kept and building.
+
+## Port order
+
+Each step lands in Rune (and the TUI when it is a shared change), with tests and a headless snapshot.
+
+1. Session search (⌘K) over titles and `/api/search`; the Files and Git sidebar panes.
+2. Model, agent and effort pickers in the composer; the starting-context header of a new session.
+3. Settings (manifest-driven, `interface/manifest.toml`), command palette and the manifest keymap.
+4. Queue and steer modes (Tab queue, Alt+Enter interrupt), pending-input editing, slash commands, pastes and images.
+5. Timeline depth: older-page loading, folding user turns, sticky user header, child-session cards, diagnostics,
+   tool detail capping (show all/raw), Mermaid.
+6. Right sidebar (files, terminals, browser), splits and drag between groups, notifications, the Manager indicator.
+7. Voice (dictation), recorder, usage popup, project add/remove/reorder on the rail.
+8. Phone and iOS layouts (plan 05 scope), then switch the defaults and retire the NSH launch paths.
 
 ## What exists
 
@@ -38,13 +57,10 @@ improving the design where useful, to see whether it is better. Launch with `nex
   colour icon, so it would not tint). `src/fmt.rs`: NSH's relative time, clock, duration and count formats.
 - `NEXUS_RUNE_SESSION=<id>` (native) opens a given session first, for headless snapshots.
 
-## Not done (deliberately, for an experiment)
+## Not ported yet
 
-Everything NSH has beyond the above: splits, settings, model/agent pickers, session search, the Files and Git
-panes, the right sidebar, the starting-context header, the Manager, voice, images, slash commands, pending queue
-editing, older-page loading, folding user turns, the sticky user header, inspector. This is **not** a TUI/NSH
-peer and does not follow the parity rule; it is a throwaway comparison unless the user decides otherwise.
-
+Everything in the port order above. Rune has no `check_manifest.py` coverage yet: commands, keys and settings are
+hard-coded until step 3 reads `interface/manifest.toml`.
 ## Verified
 
 - `cargo test` (reducer, rows grouping and footer, rail labels and counts, formats) passes; native debug build;
@@ -54,5 +70,5 @@ peer and does not follow the parity rule; it is a throwaway comparison unless th
 
 ## Next step
 
-The user tries both and decides whether Rune is better than NSH. Numbers to compare: the wasm is about 12.8 MB
-(4.6 MB gzip); a headless frame took about 2.6 ms CPU at p50 on a ~1000-node timeline before this layout.
+Port order step 1. Reference numbers: the wasm is about 12.8 MB (4.6 MB gzip); a headless frame took about 2.6 ms
+CPU at p50 on a ~1000-node timeline before the NSH layout.

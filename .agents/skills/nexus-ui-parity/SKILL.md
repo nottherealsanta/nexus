@@ -5,6 +5,11 @@ description: Land a Nexus UI change in both the TUI and NSH, verify it with shar
 
 # Nexus UI parity
 
+**Since 2026-12-05 the peers are the TUI and Rune (`nexus-rune`); NSH is frozen** (AGENTS.md, plan 64). Read "NSH"
+below as Rune: change `nexus-rune`, test it with `cargo test` there, and capture it with
+`./target/debug/nexus-rune --realtime --at 4 --size 1440x900 --theme light --snap out.png` (`NEXUS_RUNE_SESSION=<id>`
+opens a given session). NSH remains the reference for what Rune still has to port.
+
 The TUI (`nexus-tui`, Rust) and NSH (`nexus-nsh`, TSX) are one product drawn in two media. A user who moves between them should find the same structure, wording and behaviour, so every UI change lands in both, in the same change. Porting later is how the clients drifted apart.
 
 ## 1. Decide the shared change
