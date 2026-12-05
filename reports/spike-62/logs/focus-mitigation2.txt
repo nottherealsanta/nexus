@@ -1,5 +1,0 @@
-before: ghostty
-after launch: ghostty
-applescript TIMEOUT
-after applescript window: ghostty
-targets: [('service_worker', 'chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js'), ('service_worker', 'chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js'), ('service_worker', 'chrome-extension://lbhldoefhkpkodlonofibmigochpnmgo/bg.js')]
