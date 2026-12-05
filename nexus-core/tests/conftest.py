@@ -41,7 +41,7 @@ def remembering(store, model):
 #   NEXUS_TEST_STALL_MS=250    set the limit (default `nexus.perf.STALL_MS`, 100; x1.5-2.5 under xdist); 0 turns it off
 #   NEXUS_TEST_STALL_REPORT=1  never fail; print every stall at the end of the run (to survey a suite)
 #   @pytest.mark.blocks_loop("why")   this test blocks the loop on purpose (or the code under test still does,
-#                                     tracked in plans/done/50-rust-core.md); the reason is required
+#                                     tracked in plan 50, archived in git history); the reason is required
 #
 # Wall time is measured, so a machine under heavy load can inflate a step; the limit leaves headroom for that.
 # Garbage-collection time inside a step is shown but not counted against the limit (see `_timed_run`). A step that

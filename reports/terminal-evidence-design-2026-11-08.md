@@ -38,7 +38,7 @@ shared `terminal.attach` command. This supersedes the initial design-only review
   components in `TerminalEvidenceFixture.tsx` test the UI transition.
 - Actual xterm page test verifies that capture occurs only after a request and
   echoes the request ID with selected rendered text; OSC 52 remains blocked.
-- Preview/draft screenshots: `reports/terminal-evidence/` (both clients). The
+- Preview/draft screenshots: archived evidence (both clients). The
   fixture preview data match; backgrounds differ because TUI uses a seeded
   ordinary session and NSH a new-session composer. No mock product rendering.
 

@@ -86,7 +86,7 @@ in older sessions stay valid. `read`'s new first line changes results, not defin
   `tests/test_tools.py`; wire-schema tests for Claude and Chat Completions; `docs/tools.md` (read format, file
   mutations, edit).
 - [x] 60.2b (2026-12-02) Clients: TUI and NSH render the new form (approval card and finished row); NSH tests; paired screenshots in
-  `reports/60-edit-line-ranges/`. Shared scenario `interface/scenarios/edit-line-ranges.json`; the finished row and its +N −M
+  archived evidence. Shared scenario `interface/scenarios/edit-line-ranges.json`; the finished row and its +N −M
   use `result.diff` when present.
 - [ ] 60.2c Live check: a Claude session (Sonnet) replacing a large block uses `lines`; a GPT and a Copilot Gemini
   session still edit normally.

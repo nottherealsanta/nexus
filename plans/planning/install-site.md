@@ -227,7 +227,7 @@ Nothing in this repo's `release.yml` changes: it still attaches `install.sh`, an
   `libasound` and missing compiler paths (and the no-`uv` path, now that the installer installs it). Same procedure as the 0.12.0 validation; never the real home.
 - [ ] **Proposed, needs the user's go-ahead because CI is deferred:** a `workflow_dispatch` + post-release `install-smoke.yml` that runs the
   above on the four GitHub-hosted runners and fails the release check if a platform cannot install. Until then, a manual run per release.
-- [ ] Record results in `reports/install-site-2026-11-xx/`, with "not verified" where a platform was not run.
+- [ ] Record results in archived evidence, with "not verified" where a platform was not run.
 
 ### B. Site (new repo)
 
@@ -247,7 +247,7 @@ Nothing in this repo's `release.yml` changes: it still attaches `install.sh`, an
   `NEXUS_RELEASE_BASE`); keep `sh -n install.sh` in CI.
 - [ ] `docs/porting-ledger.md` row only if installed behavior changes; it does not here.
 - [ ] Release checklist line: re-check the site's iOS page and the platform table against the new release.
-- [ ] Add a one-liner to [landed.md](../landed.md) and move this file to `done/` when A–C are ticked.
+- [ ] Record completion here when A–C are ticked.
 
 ## Open questions
 

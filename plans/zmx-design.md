@@ -7,8 +7,7 @@ API deny, file absent, fresh-process resume, usage recorded); the TUI and NSH ap
 long arguments, and the denial card's full `Needs attention` error now wraps in both. Mobile and a daemon restart are
 not verified.
 Written 2026-11-04; moved from the repo root `ZMX_plan.md` to `plans/zmx-design.md` on 2026-11-11. The current
-status table and the remaining work are in [06-zmx.md](done/06-zmx.md); tick items here and add a line to
-[landed.md](landed.md) as they land. Keep "not verified" honest.
+status table and the remaining work are in 06-zmx.md (archived in git history); tick items here as they land. Keep "not verified" honest.
 
 The legacy stream-json parser follows nexus01 and the 1.5.0 fixtures. The ACP worker follows ACP v1, the 1.5.14 probe
 and its fixture (section 4.4). The per-vendor Settings control from section 6 of the old plan supersedes section 4.8's
@@ -415,9 +414,9 @@ Follow `.agents/skills/nexus-ui-parity/SKILL.md`. Any command or setting change 
 The file explorer, editor and Git rules are unaffected. Verify with a mock scenario in `nexus/mock/scenarios/` and
 screenshots from TUI (xterm.js) and NSH web, per the skill. This includes iOS only where the shared timeline already
 reaches it. The 2026-11-23 ACP checks verified the TUI and NSH approval/prompt cards for a short `read_file` request and
-a long `execute` command after both clients began wrapping a value to three rows (`reports/acp-approval-parity-2026-11-23/`),
+a long `execute` command after both clients began wrapping a value to three rows (archived evidence),
 and the denial card's full `Needs attention` error now wraps under the title in both
-(`reports/zmx-attention-parity-2026-11-23/`). Mobile is not checked.
+(archived evidence). Mobile is not checked.
 
 ### 4.10 Security
 
@@ -485,8 +484,8 @@ with the cheapest model. All tests use a scratch `$NEXUS10_HOME`. Never run `nex
 
 Answer these with real but small runs, and record each answer in this file with the CLI version. **Status 2026-11-16
 (offline sync; no live run in this pass):** `[x]` has an answer recorded from a fixture or from the 11-12 live runs
-(`reports/zmx-2026-11-12/live/`); `[~]` is partly answered; `[ ]` still needs a real run, which needs the user's approval
-(listed in `reports/pre-release-2026-11/user-checklist.md`).
+(archived evidence); `[~]` is partly answered; `[ ]` still needs a real run, which needs the user's approval
+(listed in archived evidence).
 
 - [~] Claude 2.1.322: can `api-request-*` entries rebuild a real request? **Seen, not compared.** The recorded transcript
   (`nexus-core/tests/fixtures/workers/claude-2.1.322/transcript.jsonl`) holds `api-request-shape`, `api-request-blob` and
@@ -563,7 +562,7 @@ Done when: the same real check passes on Haiku, and Sonnet and Opus ids are chec
 - [ ] Ledger row for any client difference, and only with the user's approval.
 
 Done when: TUI and NSH web screenshots of each scenario agree, and `check_manifest.py` and `check_theme.py` are clean.
-**11-12:** met offline: `reports/zmx-2026-11-12/` pairs agree; both checks clean.
+**11-12:** met offline: archived evidence pairs agree; both checks clean.
 
 ### M4. Reliability
 
@@ -603,12 +602,12 @@ cards are live evidence; mobile and a daemon restart are not.
   `ACP v1 stdio (agy acp)` and `sign-in not verified`.
 - [x] Sanitized ACP fixture (`tests/fixtures/workers/agy-1.5.14-acp/live.json`).
 - [x] TUI/NSH approval/prompt-card parity: short `read_file` and long `execute` cards match after both clients began
-  wrapping a parameter value to three rows; paired captures in `reports/acp-approval-parity-2026-11-23/`. Mobile is not
+  wrapping a parameter value to three rows; paired captures in archived evidence. Mobile is not
   checked.
 - [x] Denial and escalation wording: ACP says `Denied through Nexus`; legacy stream-json and Claude keep `Denied by
   the CLI`, and the parent escalation says Nexus denied the ACP request (`interface/scenarios/zmx-acp-denial.json`).
 - [x] Denial-card attention detail parity: both clients wrap the full `Needs attention` error under the title; paired
-  captures in `reports/zmx-attention-parity-2026-11-23/`.
+  captures in archived evidence.
 - [x] Scenario verification: the shared `zmx-acp-denial` scenario asserts the full text in both clients; TUI
   `cargo test --test scenarios` passed 11 and the targeted NSH ACP-denial test passed. The full NSH scenario file still
   has the known `Connection reset by peer` flake in unrelated tests.
@@ -684,6 +683,6 @@ recorded. No personal-home migration was run.
 | # | Decision | Default |
 | --- | --- | --- |
 | D3 | Claude Code by PTY only, or also evaluate `claude -p` stream-json? | PTY as in nexus01; measure in M0 and revisit only with evidence |
-| D5 | Confirm dropping the `opencode-antigravity-auth` route from PLAN.md section 10 | **Confirmed 2026-11-16:** dropped. Read of the README ([NoeFabris/opencode-antigravity-auth](https://github.com/NoeFabris/opencode-antigravity-auth), 708 commits, v2.1.2): it signs in with "Google OAuth (Antigravity)" (`opencode auth login google`), keeps the user's Google accounts and quota state, and calls Antigravity's models itself; the README says "Unofficial plugin. Google may restrict accounts using third-party clients." That is credential reuse by a third-party client, which section 1 rules out and which the Antigravity terms (section 6, `plans/done/06-zmx.md`) name as a breach. ZMX runs the unmodified `agy` under the user's own sign-in and reads no credentials. |
+| D5 | Confirm dropping the `opencode-antigravity-auth` route from PLAN.md section 10 | **Confirmed 2026-11-16:** dropped. Read of the README ([NoeFabris/opencode-antigravity-auth](https://github.com/NoeFabris/opencode-antigravity-auth), 708 commits, v2.1.2): it signs in with "Google OAuth (Antigravity)" (`opencode auth login google`), keeps the user's Google accounts and quota state, and calls Antigravity's models itself; the README says "Unofficial plugin. Google may restrict accounts using third-party clients." That is credential reuse by a third-party client, which section 1 rules out and which the Antigravity terms (section 6, archived evidence) name as a breach. ZMX runs the unmodified `agy` under the user's own sign-in and reads no credentials. |
 | D7 | Default permission for `allow` sessions: `auto`, or something stricter? | Claude Code: `auto`, disclosed. New Antigravity ACP children: `auto` on `allow`, `default` on `ask`; no cards in `auto`, and no bypass. Resumed children follow the policy too, switching only between `default` and `auto` (2026-11-23) |
 | D9 | Antigravity transport and approval flow? | **ACP v1; Antigravity only; existing approval cards; per-call allow/deny; exact tool+argument session grants; old stream-json histories readable but not continuable (user, 2026-11-23).** Nexus E2E passed through the approval API (deny, file absent, fresh-process resume, usage recorded); visual clients and a daemon restart remain unverified |

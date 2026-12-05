@@ -8,7 +8,7 @@
 A global file with a built-in's name shadows every later change to the built-in. Until 2026-12-03,
 `nexus agents reinit` copied all four built-ins into the home, so prompt fixes in `builtin_agents/` silently stopped
 applying (the orchestrator kept running a stale `orchestrate.md` copy that lacked the later edit-tools and Mermaid
-lines). `reinit` now removes such copies instead (see landed.md, 12-03).
+lines). `reinit` now removes such copies instead (12-03).
 
 ## 2. Decisions (user, 2026-12-03)
 

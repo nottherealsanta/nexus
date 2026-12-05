@@ -4,7 +4,7 @@ import './context.css'
 // A short promo, played once. Nexus is an agent harness: the timeline shows
 // what the agent was given, a change to AGENTS.md does not rewrite this
 // session, and the terminal and NSH share one core.
-// Holds match the voice in reports/nexus-tweet-kit/script.md.
+// Holds match the voice in the archived Nexus tweet script.
 
 type Caption = 'context' | 'calls' | 'order' | 'kept' | 'next' | 'core'
 

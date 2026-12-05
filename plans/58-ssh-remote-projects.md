@@ -190,7 +190,7 @@ clients (TUI, NSH, phone) ──HTTP/SSE──▶ local Core ──ssh (one Cont
   phone rows.
 - [ ] **H. Manager** acting on remote sessions.
 - [ ] **I. Docs:** new `docs/remote.md`; update `docs/api.md`, `docs/daemon.md`, `docs/llm-providers.md`,
-  `docs/auth.md`, `docs/manager.md` and both client READMEs; record in `landed.md`.
+  `docs/auth.md`, `docs/manager.md` and both client READMEs; record the outcome here.
 
 ## 11. Risks
 

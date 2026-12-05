@@ -73,7 +73,7 @@ Answered (user, 2026-12-03):
 
 ### 62.1 Spike: can browser-use drive our launch? (go/no-go)
 
-**Done 2026-12-03: GO via Core's own launch** ([reports/spike-62/README.md](../reports/spike-62/README.md), CfT
+**Done 2026-12-03: GO via Core's own launch** (archived evidence (archived in git history), CfT
 158.0.8127.107 mac-arm64). browser-use 1.0.2 takes `executable_path` and `user_data_dir` but no extra args, and its
 launch opens a focus-stealing window, so Core launches Chrome for Testing itself (`--user-data-dir`,
 `--remote-debugging-port=0`, `--no-startup-window`, `--load-extension`, no-first-run and anti-throttling flags), reads
@@ -134,7 +134,7 @@ that tab is not owned (62.2 behaviour; changed in 62.4: a blank page a call navi
   event (409 headless, 503 not running). Not done: "beside a given screen rect". Disabled with an explanation when Core is on another
   machine ("the browser is on <host>").
 - [x] (Core + extension, 2026-12-03) Extension overlay in the Nexus browser: the agent's cursor and click ripple, a label with the session and
-  working/idle (the step text is not shown). Verified in Chrome for Testing: `reports/62.4/`.
+  working/idle (the step text is not shown). Verified in Chrome for Testing: archived evidence.
 - [x] (2026-12-03) NSH desktop/web: the session header's browser chip shows which browsers the session uses and offers
   **Show browser** (`POST /api/browser/show` with the session's most recent Nexus tab), **Hide** while the window is
   `normal`, and **Bring to front** for its Chrome tab, disabled with an explanation when headless or stopped, live from

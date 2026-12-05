@@ -44,7 +44,7 @@ All nine assertion/test failures are in `nexus-core/tests/test_firecrawl.py`. Th
 
 `nexus-core/tests/conftest.py` fails a test at teardown if an event-loop callback takes at least 100 ms. Linux had no test assertion failures, but the guard failed on both hosted runs and the number of affected tests changed. Logs report wall time and thread CPU time; for example, the first Linux run included **2,296 ms wall / 25 ms CPU** and **213 ms wall / 209 ms CPU**. Low CPU time does not by itself distinguish runner scheduling from blocking I/O; high CPU time makes CPU work on the loop worth investigating.
 
-Start from the callback timings and test names in the hosted logs. Re-run affected tests in isolation, then rerun the full Core matrix. Move confirmed blocking work off the loop rather than raising the threshold across the suite. See [plan 50](../plans/done/50-rust-core.md). A previous local Core run passed **1,784 tests, 2 skipped**; that does not clear the hosted errors.
+Start from the callback timings and test names in the hosted logs. Re-run affected tests in isolation, then rerun the full Core matrix. Move confirmed blocking work off the loop rather than raising the threshold across the suite. See plan 50 (archived in git history). A previous local Core run passed **1,784 tests, 2 skipped**; that does not clear the hosted errors.
 
 ```sh
 cd nexus-core

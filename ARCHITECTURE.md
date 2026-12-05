@@ -119,7 +119,7 @@ Gaps to close for this table to hold:
 
 ### Where Python is the limit, and where it is not
 
-> Revisited 2026-11-17 in [plans/done/50-rust-core.md](plans/done/50-rust-core.md): client timings show requests queued
+> Revisited 2026-11-17 in plan 50 (archived in git history): client timings show requests queued
 > behind a blocked event loop, and the plan proposes design rules plus a staged move of Core to Rust.
 
 
@@ -128,7 +128,7 @@ Gaps to close for this table to hold:
 | Provider streaming, the loop | network, the model | yes |
 | Tools (bash, edit, read) | the process or disk | yes |
 | SQLite writes, event fan-out | SQLite, a few events per token | yes for now; measure under several clients |
-| `@` search (`files.search_files`) | a Python walk of up to 50,000 entries, `git ls-files` parsed into sets, per keystroke (Git list cached 3 s) | **was no, now yes** (2026-11-17): a per-root in-memory index in Python answers warm queries in about 5 ms p95 on 100k files; see [plan 50 Phase 3](plans/done/50-rust-core.md) |
+| `@` search (`files.search_files`) | a Python walk of up to 50,000 entries, `git ls-files` parsed into sets, per keystroke (Git list cached 3 s) | **was no, now yes** (2026-11-17): a per-root in-memory index in Python answers warm queries in about 5 ms p95 on 100k files; see plan 50 Phase 3 (archived in git history) |
 | Directory listing with Git status | a `git status` subprocess per call | borderline |
 | Git status and diff | subprocess plus parsing | borderline |
 | Token counts for the starting context (N10) | tokenizer in Python | likely no |
