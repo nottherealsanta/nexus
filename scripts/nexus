@@ -196,7 +196,9 @@ rune_cargo() {
   local tc
   tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
   rustup toolchain list | grep -q "^$tc" || rustup toolchain install "$tc" --profile minimal --target wasm32-unknown-unknown
-  (cd "$RUNE" && rustup run "$tc" cargo "$@")
+  # `rustup run` sets the toolchain for Cargo, but Cargo still finds `rustc` on PATH: a Homebrew
+  # rustc earlier there has no wasm target, so put the pinned toolchain's bin first.
+  (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$PATH" rustup run "$tc" cargo "$@")
 }
 
 rune_fresh() {
@@ -447,6 +449,12 @@ check_all() {
   (cd "$CORE" && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} pytest -q && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} ruff check nexus tests)
   printf '› TUI tests and lints\n'
   (cd "$TUI" && cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check)
+  printf '› Rune client tests\n'
+  if command -v rustup >/dev/null 2>&1; then
+    rune_cargo test
+  else
+    printf '  skipped: rustup is missing (Rune pins its toolchain in nexus-rune/rust-toolchain.toml)\n'
+  fi
   printf '› Shared Mermaid tests and lints\n'
   (cd "$MERMAID" && cargo test --all-features && cargo clippy --all-features --all-targets -- -D warnings && cargo fmt --check)
   printf '› Shared annotation tests and lints\n'
@@ -468,6 +476,12 @@ test_all() {
   (cd "$CORE" && uv run ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"} pytest -q)
   printf '› TUI tests\n'
   (cd "$TUI" && cargo test)
+  printf '› Rune client tests\n'
+  if command -v rustup >/dev/null 2>&1; then
+    rune_cargo test
+  else
+    printf '  skipped: rustup is missing (Rune pins its toolchain in nexus-rune/rust-toolchain.toml)\n'
+  fi
   printf '› Shared Mermaid tests\n'
   (cd "$MERMAID" && cargo test --all-features)
   printf '› Shared annotation tests\n'
