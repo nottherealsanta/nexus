@@ -276,6 +276,20 @@ async def test_session_searches_and_calls_through_the_two_proxy_tools(env):
     await rt.shutdown()
 
 
+async def test_mcp_calls_keep_the_request_prefix_identical(env):
+    rt, client, provider, workspace, home = env
+    write_config(home)
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    await _run(rt, client, provider, sid, [
+        [ToolCall("c1", "mcp_tool_search", json.dumps({"query": "echo"}))],
+        [ToolCall("c2", "mcp_call", json.dumps({"tool": "fx/echo", "arguments": {"text": "hi"}}))],
+        [Text("done")]])
+    first = provider.requests[0]
+    assert first.tools and all(r.tools == first.tools and r.instructions == first.instructions
+                               for r in provider.requests[1:])
+    await rt.shutdown()
+
+
 async def test_mutating_tools_ask_in_ask_sessions_and_rules_apply_to_the_target(env):
     rt, client, provider, workspace, home = env
     write_config(home)
