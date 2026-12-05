@@ -234,6 +234,7 @@ pub enum SpoolApp {
     #[default]
     Tui,
     Nsh,
+    Rune,
 }
 
 impl SpoolApp {
@@ -241,6 +242,7 @@ impl SpoolApp {
         match self {
             Self::Tui => "tui",
             Self::Nsh => "nsh",
+            Self::Rune => "rune",
         }
     }
 
@@ -248,6 +250,7 @@ impl SpoolApp {
         match value {
             "tui" => Ok(Self::Tui),
             "nsh" => Ok(Self::Nsh),
+            "rune" => Ok(Self::Rune),
             _ => Err(SpoolError::InvalidMeta(format!("unknown app {value}"))),
         }
     }
@@ -2878,6 +2881,15 @@ mod tests {
     #[cfg(unix)]
     fn mode(path: &Path) -> u32 {
         fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn rune_owner_survives_reopening_a_spool() {
+        let root = TempRoot::new("rune-owner");
+        let store = SpoolStore::new(&root.0).unwrap();
+        let session = store.create(meta().with_app(SpoolApp::Rune)).unwrap();
+        drop(session);
+        assert_eq!(store.open(id()).unwrap().meta().app, SpoolApp::Rune);
     }
 
     #[test]

@@ -301,6 +301,8 @@ the TUI's audio capture implementation. It is not connected to capture, storage,
 recorder milestones and hardware checks below remain open as stated. Native Rune must integrate the
 shared `nexus-recorder-spool`; web requires a persistent IndexedDB spool and cross-tab locking. The
 `nexus-annotate` crate is for image annotation, not recorder audio.
+The shared native spool now recognizes a distinct `rune` owner tag; TUI recovery skips it rather than
+recovering another client's spool. Rune does not yet create or recover these spools.
 
 B and C are ticked (deterministic tests pass, 2026-11-27); A, D, E and F remain open. The partial implementation was committed on 2026-11-28 at the user's request to commit all outstanding work; this is a checkpoint, not completion:
 Core recorder storage under the configured Nexus home, checksummed chunk commits, leases/heartbeats/
