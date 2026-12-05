@@ -153,7 +153,9 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
 - **Drag:** dropping on a body's middle moves the tab in; any outer quarter splits that way, without the old
   single-direction restriction. Strips reorder and move as before.
 - **Session groups:** a focused session owns the live composer; another group's session shows its own timeline and
-  the composer's resting shape, which focuses that group and hands it the live composer when pressed.
+  NSH's `PeerComposer`: that session's saved draft, agent · model · effort row (provider at 560 px), folder line,
+  muted send arrow, busy hint and working bar. Pressing it focuses the group and restores that session's draft in
+  the live composer.
 - **Persistence:** none yet; Rune starts with one group and keeps the layout for the process only. This is the
   remaining difference from the TUI and NSH.
 
