@@ -174,7 +174,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - Smaller gaps recorded where they were found:
   - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
     first send, toggling skills/MCP/tools there;
-  - step 3: MCP sign-in and project-scope verification, agent per-model effort, notifications.sound, the scroll bar and
+  - step 3: MCP sign-in and project-scope verification, agent per-model effort, the scroll bar and
     message rail rows; title models, Manager
     model now have editable text fields in Rune, saved through Core config. Browser install/clear and voice model
     download/remove now ask for confirmation and call Core; browser and voice status refresh on progress events.
@@ -182,7 +182,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     Provider details offer masked API-key entry, sign-in methods, device/browser URLs and codes, cancel and disconnect.
     MCP lists global and project servers, adds remote URLs, switches servers on/off, removes after confirmation and
     offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
-    scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
+    scope have not been verified and the server detail/add forms are inline rather than NSH's modals. The settings
+    audit (2026-12-05) closed time format, desktop session scope, automation-run persistence, MCP tool-limit bounds,
+    the Providers catalog/refresh and About's API versions;
   - step 5: `session.notified`/directory-change diagnostics from stored events;
   - step 6: dragging tabs, editing and saving files, Git commit/branch actions (nested splits are done);
   - voice: native and web playback are wired, but no microphone or speaker was heard in this pass; iOS voice remains
@@ -365,8 +367,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
    save, load or apply; the step 3 gaps (client preferences not persisted, provider sign-in, MCP editing, agent model
    pools, notifications.sound) are part of this. **Partial:** Theme, Sidebar, Details sidebar, Archived sessions and Sessions shown
    persist in Rune's per-client storage (`$NEXUS10_HOME/rune-prefs.json`, default `~/.nexus/rune-prefs.json`, or
-   browser localStorage) and load at startup. A shared poll saves changes from other UI controls too. All other gaps
-   remain to be audited and ported.
+   browser localStorage) and load at startup, as do automation-run visibility, the push-to-talk shortcut and
+   notification sounds. A shared poll saves changes from other UI controls too. The remaining rows have been audited;
+   gaps are listed under the step 3 gap entry below.
    **Settings follow-up 2026-12-05:** Automation runs filters finished automation roots in the desktop session list;
    active and waiting trees remain visible. The push-to-talk shortcut can be captured and persisted (desktop hold and
    release); the browser build now records through `getUserMedia` (Web Audio + ScriptProcessor) and sends a
@@ -374,6 +377,13 @@ row on desktop and phone: no border and no fill, only a hover tint.
    Notification sounds are a persistent client preference, using native desktop output or Web Audio for the NSH cue
    notes on session completion, input requests and automation notices; the typed phone Manager start also cues.
    Native iOS output is not wired, browser autoplay can suppress sound, and audible output was not verified on hardware.
+   **Settings audit 2026-12-05:** `ui.time_format` (24h/12h/system) now formats every clock Rune draws (timeline
+   times, turn footers, session info and the phone timeline); "Sessions shown · all projects" now drives the desktop
+   session list too, grouping sessions under project headers as NSH does; the automation-run filter is persisted;
+   the MCP tool limit uses the manifest's 1–1000 bounds; Providers shows the `/api/model` catalog source, per-provider
+   model counts and Refresh models; and About › Versions shows the client/Core API versions from `/api/info`.
+   Tests cover the preference round trip, both clock modes, the MCP bounds, the Providers catalog/refresh, the
+   desktop scope and the About versions.
 2. **Can't copy code.** Code blocks (and other timeline text) need NSH's copy affordance and working selection/copy.
    **Done 2026-12-05:** fenced code blocks in assistant replies draw a header with the language and a Copy button
    (`Markdown::code_frame` in rune-kit, `Tx::copy`), on desktop and phone. Timeline selection still copies with
