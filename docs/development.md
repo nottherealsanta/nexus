@@ -324,8 +324,18 @@ change 4830, or use `--no-tailscale` for a local-only check. `nexus nsh pwa` ser
 
 The manifest, 192/512/maskable icons, `apple-touch-icon`, iOS standalone meta tags and `sw.js` reuse NSH's PWA content
 (`interface/brand`, the shared theme colours). `sw.js` is at scope `/`, caches only Rune's shell (`app.js`,
-`app_bg.wasm`, fonts) network-first, and never intercepts or caches `/api/*` (the SSE event stream). The Rune client
-has no Web Push handling yet, so installability and the offline shell work but push notifications do not.
+`app_bg.wasm`, fonts) network-first, and never intercepts or caches `/api/*` (the SSE event stream). It also owns Web
+Push: a `push` handler shows the notification and `notificationclick` focuses an existing window (or opens one) at
+`/?session=<id>`. The page sets `window.__NEXUS_PWA__`, and Settings → Notifications enables, tests and disables the
+subscription through Core's `/api/push/vapid`, `/api/push/subscriptions` and `/api/push/test` (the same endpoints and
+payloads NSH uses). `scripts/pwa-assets.test.mjs` checks the manifest, the push handlers and the marker.
+
+The phone Settings page has a **Core connection** row and the first-run **Connect** screen (also `nexus ios` on a
+device with no bundled/saved address): a `nexus pair` link or an address is checked with `GET /api/info`, then saved
+and used for every request. On iOS the saved address is `Documents/nexus-core.json`; the PWA stores it in
+`localStorage` and prefixes `/api/*` and the audio socket with it. On iOS the phone also uses
+`UIImpactFeedbackGenerator`/`UINotificationFeedbackGenerator`/`UISelectionFeedbackGenerator` for taps and the system's
+preferred content-size category for Dynamic Type; the PWA uses `navigator.vibrate`.
 
 **Trust model:** anyone on the tailnet who reaches that URL gets the same full Core API access the host grants, exactly
 as the `nexus-ios-device` device workflow does. Tailscale is the only access control; there is no separate token prompt.
@@ -336,8 +346,8 @@ phone.
 What degrades on the phone PWA, compared with the native iOS app: Web Push instead of native notifications (only when
 installed to the Home Screen; Core sends it, not the page), a text share from the read-only Files viewer instead of
 sharing the file itself, no app icon badge outside the Badging API, and no native audio session handling for voice.
-The phone client's other native-only paths are absent or no-ops, so there is no haptics, app-lifecycle background
-execution or native file picker. See [plans/63-pwa-experiment.md](../plans/63-pwa-experiment.md) for the full list.
+The phone client's other native-only paths are absent or no-ops, so there is no app-lifecycle background execution
+or native file picker; haptics use `navigator.vibrate` where the browser has it. See [plans/63-pwa-experiment.md](../plans/63-pwa-experiment.md) for the full list.
 
 Anything not listed is passed to the Core CLI, so `nexus login codex`,
 `nexus chat`, `nexus session list` and similar commands work unchanged. The

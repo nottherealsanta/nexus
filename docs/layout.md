@@ -15,7 +15,8 @@ and ratios. A leaf is a *group*: an id, ordered tabs and an active tab. Exactly 
 replaces the header session strip, the file/diff modal and the terminal dock. Splits nest freely.
 
 A **tab** has a kind and a resource id; the pair is its identity, so the same file or session can be open in two
-groups and shares one buffer or one live state.
+groups and shares one buffer or one live state. A file's identity is its project, workspace root (the checkout or
+worktree) and path, so the same relative path in two worktrees is two files.
 While a session's history is loading and no content is available yet, its timeline says **Loading session…**.
 Tabs have square corners in both clients.
 The viewed session keeps its full timeline and composer when focus moves to a terminal, file or diff group;
@@ -159,8 +160,9 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
 - **Persistence:** `src/layout_store.rs` saves desktop trees by project and worktree in `rune-layouts.json` under
   `NEXUS10_HOME` (browser: `nexus.rune.layouts` in localStorage). It restores the tree and focus, drops missing or
   archived sessions, re-reads files and drops failed reads, and checks terminal IDs against Core before pruning
-  missing terminals. Unsaved buffers stay associated with their original layout and return when that layout is
-  reopened; unlike NSH they are not carried into the other layout. The phone does not use the tree.
+  missing terminals. A file tab keeps the project and workspace root it was read from, and switching worktree
+  carries unsaved file tabs into the newly selected layout (as NSH does) rather than leaving them behind; their
+  buffers save through that original root. The phone does not use the tree.
 
 ## TUI
 
