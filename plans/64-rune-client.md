@@ -294,6 +294,12 @@ row on desktop and phone: no border and no fill, only a hover tint.
    persist in Rune's per-client storage (`$NEXUS10_HOME/rune-prefs.json`, default `~/.nexus/rune-prefs.json`, or
    browser localStorage) and load at startup. A shared poll saves changes from other UI controls too. All other gaps
    remain to be audited and ported.
+   **Settings follow-up 2026-12-05:** Automation runs filters finished automation roots in the desktop session list;
+   active and waiting trees remain visible. The push-to-talk shortcut can be captured and persisted (desktop hold and
+   release); browser/iOS dictation is still unavailable and microphone behavior has not been verified on hardware.
+   Notification sounds are a persistent client preference, using native desktop output or Web Audio for the NSH cue
+   notes on session completion, input requests and automation notices; the typed phone Manager start also cues.
+   Native iOS output is not wired, browser autoplay can suppress sound, and audible output was not verified on hardware.
 2. **Can't copy code.** Code blocks (and other timeline text) need NSH's copy affordance and working selection/copy.
    **Done 2026-12-05:** fenced code blocks in assistant replies draw a header with the language and a Copy button
    (`Markdown::code_frame` in rune-kit, `Tx::copy`), on desktop and phone. Timeline selection still copies with
