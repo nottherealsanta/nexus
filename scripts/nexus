@@ -12,6 +12,7 @@
 #   nexus dev web [flags]     run the hot-reloading web app and open it
 #   nexus macos [flags]       run the NSH app in a macOS window
 #   nexus gpui                experimental GPUI host for the same NSH app
+#   nexus rune web|macos      experimental Rune client (nexus-rune) in the browser or a macOS window
 #   nexus ios [flags]         run the NSH app in an iOS simulator (Mac Catalyst when none is installed)
 #   nexus restart             restart the Core daemon
 #   nexus stop                stop the Core daemon
@@ -181,6 +182,84 @@ gpui() {
   ensure_cargo
   (cd "$NSH" && npm run gen && nsh build App.tsx -o "$ROOT/nexus-gpui/build")
   cargo run --manifest-path "$ROOT/nexus-gpui/Cargo.toml" -- "$ROOT/nexus-gpui/build/bundle.js"
+}
+
+### The experimental Rune client (plans/64-rune-client.md): one Rust UI on Rune, in the browser
+### (wasm, served by the NSH host so the token stays out of the page) or as a native macOS window.
+RUNE="$ROOT/nexus-rune"
+RUNE_REF="$ROOT/references/rune"
+RUNE_REV="e071ec4728a010273abf2df91dfb159c34649d19"
+
+# Rune pins its own toolchain (rust-toolchain.toml); a Homebrew rustc earlier on PATH has no wasm target.
+rune_cargo() {
+  command -v rustup >/dev/null 2>&1 || die "rune: rustup is needed (Rune pins its toolchain in nexus-rune/rust-toolchain.toml)"
+  local tc
+  tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
+  rustup toolchain list | grep -q "^$tc" || rustup toolchain install "$tc" --profile minimal --target wasm32-unknown-unknown
+  (cd "$RUNE" && rustup run "$tc" cargo "$@")
+}
+
+rune_fresh() {
+  local out="$1"
+  [ -f "$out" ] || return 1
+  [ -z "$(find "$RUNE/src" "$RUNE/Cargo.toml" "$RUNE/Cargo.lock" -newer "$out" -print -quit 2>/dev/null)" ]
+}
+
+rune_web() {
+  ensure_home
+  ensure_uv
+  local open_browser=1 port="${NEXUS_RUNE_PORT:-4840}"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --no-open) open_browser=0 ;;
+      --port) shift; port="${1:?--port needs a value}" ;;
+      *) die "rune web: unknown argument $1" ;;
+    esac
+    shift
+  done
+  if ! rune_fresh "$RUNE/dist/app_bg.wasm"; then
+    printf '› building the Rune web client (first build takes a few minutes)\n'
+    # Rune's own wasm build script (wasm-bindgen, its fonts, index.html); it lives in the Rune checkout.
+    [ -x "$RUNE_REF/scripts/web-build.sh" ] || git clone --quiet https://github.com/anomalyco/rune.git "$RUNE_REF"
+    git -C "$RUNE_REF" cat-file -e "$RUNE_REV" 2>/dev/null || git -C "$RUNE_REF" fetch --quiet origin
+    git -C "$RUNE_REF" checkout --quiet "$RUNE_REV"
+    local tc bindgen
+    tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
+    bindgen="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"/\1/p;}' "$RUNE/Cargo.lock")"
+    PATH="$HOME/.cargo/bin:$PATH"
+    if ! command -v wasm-bindgen >/dev/null 2>&1 || [ "$(wasm-bindgen --version)" != "wasm-bindgen $bindgen" ]; then
+      rune_cargo install wasm-bindgen-cli --version "$bindgen" --locked
+    fi
+    rustup target add wasm32-unknown-unknown --toolchain "$tc" >/dev/null
+    (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$PATH" "$RUNE_REF/scripts/web-build.sh" nexus-rune --out dist)
+  fi
+  core daemon start >/dev/null || true
+  if [ "$open_browser" = 1 ]; then
+    (sleep 1; if command -v open >/dev/null 2>&1; then open "http://127.0.0.1:$port"; elif command -v xdg-open >/dev/null 2>&1; then xdg-open "http://127.0.0.1:$port"; fi) >/dev/null 2>&1 &
+  fi
+  # The NSH host serves any static folder and proxies /api/* to Core with the token.
+  (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs --port "$port" --static "$RUNE/dist")
+}
+
+rune_macos() {
+  ensure_home
+  ensure_uv
+  [ "$(uname -s)" = Darwin ] || die "rune macos: needs macOS"
+  local bin="$RUNE/target/release/nexus-rune"
+  if ! rune_fresh "$bin"; then
+    printf '› building the Rune macOS client (first build takes a few minutes)\n'
+    rune_cargo build --release
+  fi
+  core daemon start >/dev/null || true
+  exec "$bin" "$@"
+}
+
+rune() {
+  case "${1:-}" in
+    web)   shift; rune_web "$@" ;;
+    macos) shift; rune_macos "$@" ;;
+    *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos" ;;
+  esac
 }
 
 
@@ -440,6 +519,7 @@ case "${1:-}" in
   nsh)                 die "nexus nsh tui is retired; use nexus tui (archive/nsh-terminal-backend preserves the old target)" ;;
   macos)               shift; native macos "$@" ;;
   gpui)                shift; gpui "$@" ;;
+  rune)                shift; rune "$@" ;;
   ios)                 shift
     if command -v xcrun >/dev/null 2>&1 && xcrun simctl list runtimes 2>/dev/null | grep -qi "iOS"; then
       native ios "$@"
