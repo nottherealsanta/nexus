@@ -170,7 +170,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     first send, toggling skills/MCP/tools there;
   - step 3: provider sign-in, MCP server
     editing, agent model pools, notifications.sound, the scroll bar and message rail rows; title models and Manager
-    model now have editable text fields in Rune, saved through Core config;
+    model now have editable text fields in Rune, saved through Core config. Browser install/clear and voice model
+    download/remove now ask for confirmation and call Core; browser and voice status refresh on progress events;
   - step 4: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions, image
     previews in the timeline, dropping files on the web build;
   - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
