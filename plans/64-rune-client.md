@@ -262,3 +262,16 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 Device checks of 8a/8b on a real iPhone or an installed simulator runtime (insets, swipe, long press, share sheet,
 Core connection), then a Connect/pairing screen and Web Push for the Rune PWA. The recorder (step 7's remainder)
 can land independently.
+
+### After iOS: parity priorities (user report, 2026-12-05)
+
+The user found these in daily use of Rune; they come before the smaller gaps above unless the user reorders them.
+
+1. **Settings not fully working.** Audit every Settings page against NSH (`nexus nsh web`) and fix what does not
+   save, load or apply; the step 3 gaps (client preferences not persisted, provider sign-in, MCP editing, agent model
+   pools, notifications.sound) are part of this. Record which controls were broken when it lands.
+2. **Can't copy code.** Code blocks (and other timeline text) need NSH's copy affordance and working selection/copy.
+3. **Terminal not working.** Terminal tabs (step 6 gap) must open, run and render as in NSH.
+4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
+5. **Full parity sweep.** Walk NSH feature by feature (gap list above, plus anything found on the way) and close
+   the remaining differences; each client-specific difference needs the user's approval and a ledger row.
