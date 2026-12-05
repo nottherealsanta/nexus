@@ -177,8 +177,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     MCP lists global and project servers, adds remote URLs, switches servers on/off, removes after confirmation and
     offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
     scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
-  - step 4: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions, image
-    previews in the timeline, dropping files on the web build;
+  - step 4: image previews in the timeline (the rest of the composer gap list is done, 2026-12-05);
   - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
   - step 6: dragging tabs, nested splits, editing and saving files, browser tabs, the Manager call
     itself (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
@@ -186,6 +185,18 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 
 ## Verified
 
+- **Composer parity 2026-12-05** (`scripts/nexus`'s audit item 1): `@` file mentions with Core's
+  `/api/project/{id}/files/search` (pool + per-prefix cache, NSH's `fileCandidates`/`fileMenu` ranking, ↑↓ Tab/Enter,
+  Esc, directory rows reopen the next segment); prompt history from `/api/project/{id}/prompts` (↑ on the first line
+  recalls newest-first, ↓ returns to the draft, Ctrl+R opens a filterable dialog that replaces the draft); the
+  pending stack's keyboard flow (↑ from an empty draft selects the newest row; ↑↓, Enter edit, Backspace remove,
+  Shift+↑↓ move, `s` steer, `n` send next, Esc) with the selected row's hints; browser file drops through
+  `on_drop_file_handles` (images read asynchronously into attachments, other files insert `@name`); image
+  attachments now draw real previews decoded by `ImageCache` with a remove control. Phone gets the shared
+  attachment previews only; mentions, history keys, pending keyboard selection and file drops stay desktop/web
+  (mobile scope has no file browser). Tests: 55 unit tests (new mention token/ranking, recall, pending step) and
+  10 headless tests (new mention popup and Ctrl+R history), native + wasm check clean. Snapshots:
+  `/tmp/rune-composer-shots/mention.png`, `/tmp/rune-composer-shots/history.png` (fake Core, inspected).
 - `cargo test` before step 8a: 19 unit tests (reducer, rows grouping/folding/footer, rail labels and counts, formats, WAV header,
   manifest parsing, fuzzy match, picker filtering by ref and name, request bodies for approvals and questions, slash
   filtering, layout split/move/close, settings config-path mapping, `when` terms and key chords), all passing; no
@@ -315,7 +326,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
 5. **Full parity sweep.** Walk NSH feature by feature (gap list above, plus anything found on the way) and close
    the remaining differences; each client-specific difference needs the user's approval and a ledger row.
    **Audit 2026-12-05** (order, most user-felt first; TUI has all of these):
-   1. Composer: `@` mentions, prompt history (Ctrl+R), web file drop, pending-row keyboard flow.
+   1. Composer: `@` mentions, prompt history (Ctrl+R), web file drop, pending-row keyboard flow. **Done
+      2026-12-05:** see "Composer parity 2026-12-05" under Verified.
    2. Timeline: sticky user header, image previews, message rail + scroll bar (and their settings), stored
       `session.notified`/directory-change diagnostics, row context menus.
    3. Navigation: session-row menus, tab dragging, project-rail drag reorder; nested splits (L).
