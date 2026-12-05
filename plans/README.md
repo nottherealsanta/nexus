@@ -11,7 +11,8 @@ comments ("PLAN.md 8.2", "14.1") refer to that file.** Section numbers below (1�
 
 - Preserve the visible, ordered context timeline: everything the model receives is shown in order, the UI shows nothing
   the model does not have, wire events are delivered live, deletion and clipping are announced. Exceptions: the Manager's
-  own context ([docs/manager.md](../docs/manager.md)) and external worker children ([zmx-design.md](zmx-design.md) section 4.3).
+  own context ([docs/manager.md](../docs/manager.md)) and external worker children
+  ([docs/external-workers.md](../docs/external-workers.md#what-the-session-shows-the-d2-exception)).
 - **The TUI (Rust) and NSH (web/desktop) are separate, maintained peers** with a similar design and the same functions.
   The TUI is the reference and NSH always mimics every TUI function; a UI change lands in both in the same change
   ([.agents/skills/nexus-ui-parity/SKILL.md](../.agents/skills/nexus-ui-parity/SKILL.md)). A difference needs the user's
@@ -32,18 +33,24 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 | # | File | State | Next step |
 | --- | --- | --- | --- |
 | 63 | [Phone PWA experiment](63-pwa-experiment.md) | **Experimental build 2026-12-04**: `NEXUS_PWA=1` phone shell, manifest/service worker, Core Web Push and `nexus pwa` over Tailscale | Try on a real iPhone; decide whether it becomes supported, then record the client differences |
-| 62 | [Nexus Chromium, the Nexus extension and per-session Chrome](62-nexus-browser.md) | **Implemented 2026-12-03** (62.1–62.6, Core, extension, TUI/NSH); supersedes 9.21's frame-stream direction | Real-hardware checks: headed window screenshots, your real Chrome via remote debugging, window placement beside Nexus, Linux/Windows |
-| 61 | [Customize a built-in agent from Settings](61-customize-agents.md) | **Implemented 2026-12-03**: copy a built-in into `~/.nexus/agents` only on Customize; one-time startup cleanup of old copies; Settings → Agents in TUI and NSH | User tries it after `nexus restart` |
 | 60 | [Edit by line range, so models stop scripting edits](60-edit-line-ranges.md) | **60.1 wording implemented 2026-12-02**; 60.2 line-range `edit` is **planning only** | User answers the open questions in §5 and approves 60.2 |
 | 58 | [Projects on another machine over SSH](58-ssh-remote-projects.md) | **Planning only** (user, 2026-11-30): remote Core over SSH, proxied by the local Core; credentials stay local | User answers the open questions in §9 and approves the plan |
 | 57 | [Phone overhaul](57-phone-overhaul.md) | **Not scheduled; date to be set later** (user, 2026-11-28). Collects what the phone still lacks (automations, notifications) | The user dates and scopes it |
 | 54 | [Standalone audio recorder](54-standalone-recorder.md) | **paused 2026-11-27 at user request**; partial Core and client implementation is uncommitted, no milestone is ticked, and the shared native spool extraction is unfinished and currently fails to compile | See the handoff in §8: finish/review the shared spool, fix NSH cross-tab recovery races, integrate native persistence, then run paired and consented real-hardware checks |
-| 52 | [First-run onboarding](52-onboarding.md) | **landed 2026-11-23**; Web search step added to desktop onboarding 2026-11-24 (TUI implemented, NSH pending) | Wire NSH's search step; user tries it on a fresh home; real sign-in from the tour unverified |
 | 27 | [Manager inspector](27-manager-inspector.md) | **new** | Design pass, then Core inspect endpoint |
 | 5 | [Mobile client and the NSH look](05-mobile-and-design.md) | 5.1 implemented, unverified on device; 5.2 mobile redesign and 5.3 web/macOS look **new** | Answer the open questions in 5.2; audit screenshots for 5.3 |
 | 9 | [Backlog carried over](09-backlog.md) | Not scheduled | Pull an area into its own file when started |
 
-Archived plans and their outstanding verification are available in git history. Archiving does not certify unchecked work complete.
+Outstanding verification from completed plans (files removed 2026-12-05; full detail in git history):
+
+- **61 Customize agents:** user tries it after `nexus restart`.
+- **62 Nexus Chromium:** real-hardware checks: headed window screenshots, the user's real Chrome via remote debugging
+  (Chrome 158's `/json/version` 404 and unread `DevToolsActivePort` are unresolved), window placement beside Nexus,
+  Linux/Windows.
+- **52 Onboarding:** NSH's Web search step (query, start, Retry), a real sign-in and real model pick from the tour,
+  light/narrow NSH windows, and a real first image download.
+
+Archived plans and their outstanding verification are in git history. Archiving does not certify unchecked work complete.
 
 **Still being discussed:** [planning/](planning/README.md) holds ideas that are not yet plans (not numbered, not scheduled).
 Today: the `nexus.santa.build` install script and docs site, [multiplayer](planning/multiplayer.md) (voice, and sharing a session or project), and the [NSH restart input-response fix](planning/nsh-restart-inputs.md).
