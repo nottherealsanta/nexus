@@ -185,6 +185,11 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 
 ## Verified
 
+- **Inspector 2026-12-05** (audit item 7): a fake-Core headless run opens the inspector from the session row menu
+  and Settings › About, switches to Conversation, pages older and newer with `n`/`p`, applies a search filter
+  from `/`, expands a clipped row and loads its full record. `cargo test`: 83 unit tests (three new in
+  `inspector.rs`) and 40 headless tests (four new); native and wasm `cargo check` clean. Snapshot (fake Core,
+  inspected): `/tmp/rune-inspector-shots/inspect-row.png`.
 - **Resources view 2026-12-05** (audit item 7): a fake-Core headless run opens the location line's kernel, shell
   and browser counts, filters each list to the viewed session tree, stops a running shell, expands a browser tab
   whose screenshot was requested again while it stayed open, and calls Core's Front and Close; `/resources`
@@ -422,6 +427,17 @@ row on desktop and phone: no border and no fill, only a hover tint.
       and six headless cases (kernel list and filtering, shells + Stop, browser tabs and filtering, expanded
       preview refreshes, Front/Close, and `/resources` listing all three). Gap: the location line does not carry
       NSH's terminal-shell count chip.
-      Remaining in this item: Manager dropdown/call/cards, onboarding and the inspector.
+      **Inspector done 2026-12-05** (`src/inspector.rs`, `src/inspector_ui.rs`): the TUI's Inspector API v2 state
+      machine ported to Rune (`Inspector`, per (target, view) pages, sequence numbers, head polling only after
+      coalesced stream invalidations) and NSH's modal: `session → inspecting <child>`, the six views and their
+      keys (1–6), live/paused/disconnected status, filter line plus search and event-type inputs, kind/status
+      cycling and Clear, the session-tree selector (`[`/`]`), Timing zoom/pan/fit and ruler, the session-lifetime
+      and displayed-page cache panel, omitted/notes, paged rows (oldest first, 60 around the selection) with
+      expandable exact JSON, clipped/full records, and Refresh/Pause/Newer/Older/Load full/Cache info/Copy.
+      `app.open_inspector`, `session.open_inspector` (the session-row menu) and `tool.open_inspector` open it, and
+      Settings › About's row is wired. Tests: `inspector` unit tests (coalescing, filters/cursors and head moves) and four
+      headless cases (row menu, About, views + search + paging, full record). Gaps: no TTFB tick on Timing bars,
+      no scroll-into-view/restored scroll offset, and tool rows have no focus action for `tool.open_inspector`.
+      Remaining in this item: Manager dropdown/call/cards and onboarding.
    8. Voice and capture: `session.speak`, web dictation, the recorder.
    9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
