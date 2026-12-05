@@ -32,6 +32,7 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 64 | [Rune client experiment](64-rune-client.md) | **Experimental build 2026-12-05**: `nexus-rune`, a Rust/Rune client for the browser (`nexus rune web`) and macOS (`nexus rune macos`) | User compares it with NSH and decides whether to pursue it |
 | 63 | [Phone PWA experiment](63-pwa-experiment.md) | **Experimental build 2026-12-04**: `NEXUS_PWA=1` phone shell, manifest/service worker, Core Web Push and `nexus pwa` over Tailscale | Try on a real iPhone; decide whether it becomes supported, then record the client differences |
 | 60 | [Edit by line range, so models stop scripting edits](60-edit-line-ranges.md) | **60.1 wording implemented 2026-12-02**; 60.2 line-range `edit` is **planning only** | User answers the open questions in §5 and approves 60.2 |
 | 58 | [Projects on another machine over SSH](58-ssh-remote-projects.md) | **Planning only** (user, 2026-11-30): remote Core over SSH, proxied by the local Core; credentials stay local | User answers the open questions in §9 and approves the plan |
