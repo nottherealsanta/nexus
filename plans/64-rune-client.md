@@ -106,7 +106,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    - Manager: a typed conversation (`GET /api/manager`, the privacy notice with Accept, `POST /api/manager/start`
      with `audio:false` only when the first message is sent, `/say`, `/cancel`, `/stop`; captions and cards (as text
      lists) from `manager.*` events). **Opening the tab only reads `/api/manager`; it never starts the Manager or
-     voice** (a headless test asserts no `POST /api/manager*`). No voice, no orb, no debug-session view.
+     voice** (headless tests assert no `POST /api/manager*`, no connected state, and no Disconnect button on open);
+     voice starts only from Connect or the first send. The tab has the braille wave and Connect/Disconnect and
+     Mute/Unmute controls. No orb, no debug-session view.
    - Settings: the manifest's `[settings.mobile]` sections as pushed pages with only its rows (Appearance, Providers,
      Voice and speech, Manager, Notifications, About); "Sessions shown" drives the phone's list scope.
    - Desktop surfaces are unreachable on the phone: `phone::desktop_only` (NSH's list) makes the palette and keys say
