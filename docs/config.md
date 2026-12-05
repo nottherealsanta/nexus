@@ -78,17 +78,21 @@ rather than opening a separate screen.
   Enter or Copy copies the code), `Sign in with Claude Code` and
   `Use the local server`. Add API key opens a masked field, Disconnect warns
   when agent model lists name the provider. The row says `sign-in pending ·
-  open`; the modal waits for authorization without blocking Settings. Refresh
+  open`; the modal waits for authorization without blocking Settings. Rune keeps an entered key in the
+  masked field if Core rejects it. Refresh
   models re-reads the catalog.
 - **Agents** has "Default agent for new sessions" (`defaults.agent`) and "Default
   effort" (`defaults.effort`), then one line per agent that can run as a
   subagent, summarising its models (`parent's model`, one ref, or `3 models ·
   2 fallbacks · 1 skipped`). Selecting one opens its detail pane (Settings ›
   Agents › name): its Models, each with its real odds over connected providers,
-  and its ordered Fallbacks.
+  and its ordered Fallbacks. Rune shows connected-provider odds and skipped models in agent details;
+  its effort picker names the agent-file default when set, and adjacent controls or left/right on the focused
+  effort label step through levels. Built-in agent controls customize or reset a copy through Core.
 - **MCP** lists the servers (every project's, then this project's) with their state, and opens
   one in a detail modal. *Add a remote server* asks for an address only (*Add to this project* writes
   `.mcp.json`); a server that uses OAuth has **Sign in** (Core hands the link to the client, which opens it).
+  Rune's project-scoped add, toggle and remove requests and its OAuth link display are covered by fake-Core headless tests.
   The detail also has *Add a header* (`Name: value`, masked while typed), *Switch off/on*, *Restart* and *Remove*
   (confirmed). Below the list sit the two `[mcp]` rows. See [mcp.md](mcp.md#managing-servers). Desktop and
   web only: the phone's Settings tab does not show it.
@@ -107,7 +111,7 @@ serialized, preserve comments, and replace the file atomically using a private
 temporary file. `config.changed` announces writes and outside edits detected
 by the daemon's two-second poll. Both clients reload Settings on that event.
 Shared `ui.detail` (`low`, `medium`, `high`), `ui.time_format` and `ui.reduced_motion` are
-read and written by both clients. `ui.time_format` (`24h` default, `12h`, `system`) sets how both clients show clock times (`18:03` or `6:03 PM`); `system` follows the OS (macOS `AppleICUForce12HourTime`, NSH's `Intl` hour cycle) and falls back to 24h when unknown. Ages such as `3h` are unchanged. `ui.onboarded` (boolean, default `false`) says the first-run tour ([plan 52](../plans/README.md) (archived in git history)) was finished or skipped: both desktop clients open it while it is `false` and write `true`, so it runs once per Nexus home. `ui.favorite_models` (list of `provider/model`) holds the
+read and written by both clients. `ui.time_format` (`24h` default, `12h`, `system`) sets how both clients show clock times (`18:03` or `6:03 PM`); `system` follows the OS (Rune uses the macOS locale's preferred hour cycle, or `Intl` in the browser; the TUI uses macOS `AppleICUForce12HourTime`) and falls back to 24h when unknown. Ages such as `3h` are unchanged. `ui.onboarded` (boolean, default `false`) says the first-run tour ([plan 52](../plans/README.md) (archived in git history)) was finished or skipped: both desktop clients open it while it is `false` and write `true`, so it runs once per Nexus home. `ui.favorite_models` (list of `provider/model`) holds the
 model picker's favorites, which both pickers list first, even while filtering. Client layout preferences remain local.
 
 `[tools.permission]` holds permission rules, `"bash(git push*)" = "deny"`; see
@@ -175,7 +179,8 @@ read on every scheduler tick.
 
 `full_definitions` (boolean, default false) and `max_listed_tools` (integer 1 to 1000, default
 25) choose how a **new** session lists MCP tools in its context; running sessions keep theirs
-([mcp.md](mcp.md#what-the-model-sees)). Servers are `[mcp.servers.<name>]` tables.
+([mcp.md](mcp.md#what-the-model-sees)). Rune's limit field saves on Enter or Save, rounding and
+clamping the value to 1–1000. Servers are `[mcp.servers.<name>]` tables.
 
 ## `[manager]` settings
 

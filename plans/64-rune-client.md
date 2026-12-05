@@ -52,8 +52,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
    shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
    tools used, children, token totals, context in use). Desktop layouts persist per project/worktree in `src/layout_store.rs`,
-   with restored session tabs and asynchronous file/terminal reconciliation. Gap: dirty buffers are parked in their
-   original layout rather than carried across worktrees. Header: Record, `● N` notifications (a list of finished and
+   with restored session tabs and asynchronous file/terminal reconciliation. Unsaved file tabs are carried into the
+   newly selected layout (and keep the project/worktree root they were read from). Header: Record, `● N` notifications (a list of finished and
    waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
 7. **Partly done 2026-12-05**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
    notes, Refresh); `project.add` opens a folder picker (`Tx::open_folder`) and `POST /api/project`;
@@ -120,10 +120,15 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
      takes the home-indicator inset, a conversation takes the keyboard's or the safe area).
    - **Phone polish done 2026-12-05:** the session row's long-press menu, the conversation's overflow menu, pull
      to refresh on Sessions (top-edge pull), the Manager tab's attention dot, and the bottom sheet's
-     `max(safeArea.bottom, 12)` inset. **Not done:** the Connect/pairing screen; Web Push; haptics; Dynamic Type;
-     the pending-input stack's row sizes (desktop sizes); a composer microphone. Nothing was verified on a device or
-     a real phone browser: safe-area and keyboard insets, the edge swipe (headless scripts have no touch) and the
-     touch long-press on Send (headless used a secondary press) are unseen. The iOS and PWA hosts landed in 8b.
+     `max(safeArea.bottom, 12)` inset. **Phone remainder done 2026-12-05:** the Connect/pairing screen (`src/phone_connect.rs`:
+     a `nexus pair` link or address, checked with `GET /api/info`, saved to `Documents/nexus-core.json` on iOS and
+     `localStorage` for the PWA, and used by `net.rs`); Web Push (the service worker's `push`/`notificationclick`
+     handlers, the PWA Settings control and Core's `/api/push/*`, `src/phone_push.rs`); 44 pt pending-input rows
+     (`compose.rs`); `UIImpactFeedbackGenerator`/`navigator.vibrate` haptics; and Dynamic Type from the iOS preferred
+     content-size category (`src/phone_device.rs`). **Not done:** a composer microphone. Nothing was verified on a
+     device or a real phone browser: safe-area and keyboard insets, the edge swipe (headless scripts have no touch),
+     the touch long-press on Send (headless used a secondary press), haptics, Dynamic Type, push delivery and the
+     native Core connection are unseen. The iOS and PWA hosts landed in 8b.
 
 ## What exists
 
@@ -169,26 +174,25 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 
 - **Step 7 remainder:** the recorder's web durability (IndexedDB spool/cross-tab lock) and real microphone/STT
   verification (plan 54). Native capture, transport and recovery are built.
-- **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, but nothing ran
-  on a real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, the iOS share sheet and the
-  iOS Core connection need a device (no simulator runtime is installed here and the iPhone is offline). There is no
-  in-app Connect/pairing screen yet (iOS takes the bundled address or `Documents/nexus-core.json`); Web Push is not
-  wired; dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
+- **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, and the
+  in-app Connect screen and Web Push are now implemented (`phone_connect.rs`, `phone_push.rs`), but nothing ran on a
+  real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, haptics, Dynamic Type, push
+  delivery, the iOS share sheet and the iOS Core connection need a device (no simulator runtime is installed here and
+  the iPhone is offline). Dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
 - Smaller gaps still open (rewritten 2026-12-05 after the settings, keys, layout, Git and editor/terminal passes;
   details sit in the items below):
-  - Settings: agent per-model effort and a model picker for pools (comma-separated lists today); MCP OAuth and
-    project scope unverified, its detail/add forms inline rather than NSH's modals; the MCP limit is a stepper; native
-    `system` time format falls back to 24h. Provider login flows not exercised against a real provider.
-  - Layout restore keeps unsaved file buffers with their own project/worktree layout; NSH carries them into the newly
-    selected layout (awaiting the user's decision; needs a ledger row if kept).
-  - Keys: the project rail and tool rows take focus by click only; no headless test for `voice.dictate` or
-    `session.jump_latest`. Manager context commands (`manager.details_up/down`, `send`, `field_send`, `card_mic`) are
-    not implemented in Rune.
-  - Git: force delete asks only the live-session confirmation (warning in its text).
-  - Editor: the find bar scrolls by line estimate. Terminal: "Take control" button instead of NSH's lock icon; the
-    web build's width probe is untested in a browser.
-  - Smaller: inspector Timing has no TTFB tick or restored scroll; rail lists inactive projects; no insertion marker
-    over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
+  - Settings: agent pool/fallback model and per-model effort pickers, connected-provider odds, skipped models, the
+    agent-file effort default, detail pages, effort step buttons and left/right stepping, builtin agent
+    Customize/Reset. MCP detail/add forms use dialogs and the limit is an editable 1–1000 field. Native macOS `system`
+    time follows the OS hour cycle (other native platforms fall back to 24h). Fake-Core provider tests cover API key,
+    device code and browser sign-in. Fake-Core headless tests exercise project MCP add/off/remove and OAuth link;
+    a scratch Core accepted project add/off/on/remove calls. Real provider and MCP OAuth sign-in remain unverified.
+  - Layout restore carries unsaved file buffers into the newly selected layout, as NSH does, with each file tab
+    keeping its project and worktree root (done 2026-12-05).
+  - Keys: Manager `send` remains unimplemented; its recorded-listening path is not wired in Rune.
+  - Terminal: the web build's width probe is tested as logic, not in a browser.
+  - Phone: Connect/pairing, Web Push, 44 pt pending rows, haptics and Dynamic Type are built (2026-12-05) and tested
+    headless/with fakes only; nothing ran on a device or a real browser push service (see step 8).
   - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
 
 ## Verified
@@ -415,7 +419,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
    tty, not rendering faults). **Gaps closed 2026-12-05:** programs that request the mouse now get button, drag and
    release reports (wheel already did), double- and triple-click select a word or line, and "Attach selected output"
    freezes the selection as the shared terminal-evidence payload and adds it to the draft after confirmation.
-   Remaining gaps: a lock icon (Rune shows a "Take control" button) and the web build's width probe is untested in a browser.
+   Remaining gap: the web build's width probe is tested as logic (cell width and refit), not in a browser. The
+   control button is NSH's lock/unlock icon with its tooltip label (done 2026-12-05).
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
    **Done 2026-12-05:** `rune-kit`'s `TextArea` always took `TextAreaMetrics::kit`'s 13/1.35 line (17.5 px) even when
    the kit set 16/24, so `composer_kit`'s 24 never reached the field. It now sets `metrics.text_area` to 16 on 24 for
@@ -452,9 +457,14 @@ row on desktop and phone: no border and no fill, only a hover tint.
       moves it in and any outer edge splits a new group that way, nesting rows and columns freely; a hint rectangle shows
       the zone. Project tiles drag onto another tile and call `POST /api/project/{id}/move`
       (`before`/`after`, NSH `dropMove`). Tests: layout/drop and `drop_move` unit tests, and headless right-click, rename-from-menu,
-      phone long-press, drag-to-split and a two-drag nested row/column split. Gaps: no insertion marker over a strip,
-      Esc-cancel and Alt-copy are Rune's defaults/untested in headless, and the rail still lists inactive projects
-      (NSH hides them). The phone sheet now keeps the bottom safe-area inset.
+      phone long-press, drag-to-split and a two-drag nested row/column split. A dragged tab shows an insertion marker
+      at the index it will land on (headless: marker while held, gone after the drop). Gaps: Esc-cancel and Alt-copy
+      are Rune's defaults/untested in headless. The rail hides inactive projects; the
+      Projects overview (`src/projects_overview.rs`, palette or Left on the rail) lists all projects, sessions
+      and archived roots, and restores inactive projects with r. Unit and headless tests cover the hidden project
+      and restore request. The phone sheet now keeps the bottom safe-area inset.
+      The overview dims passive projects and shows failed sessions, tracking failure from snapshots, opened
+      history and live errors until a new busy turn, like NSH.
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
       **Done 2026-12-05** (desktop; the phone's mobile scope has no starting-context view): `src/draft_context.rs`. The new-session
       view asks `POST /api/draft/context` for the draft (project, agent, model, effort and the switches) and shows what
@@ -483,8 +493,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       **Watcher and diff done 2026-12-05:** a `files.changed` event re-reads a clean buffer (its text and revision
       follow disk) and marks a dirty one "changed on disk" without touching its text, as NSH does; the header's
       Diff/Text toggle shows a line diff of the saved text against the buffer. Remaining gaps: Esc does not close a
-      file (as NSH), no undo of Replace All beyond the editor's own history, and the find bar scrolls to a match by
-      line estimate.
+      file (as NSH), and no undo of Replace All beyond the editor's own history. The find bar now scrolls exactly to
+      the match's visual line through the editor's active-line marker (done 2026-12-05).
       **Git actions done 2026-12-05** (`src/git_actions.rs`): the Git pane has Commit, New branch, Fetch, Pull and Push
       buttons and a branch name that opens the local-branch picker (the manifest's `git.commit`, `git.switch`,
       `git.branch_create`, `git.branch_delete`, `git.branch_delete_force`, `git.fetch`, `git.pull`, `git.push` also run from
@@ -495,8 +505,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       git repo; tests: unit (bodies, confirmation text) and `tests/git_smoke.rs` (keyed commit and switch bodies, dialog and
       picker). Discard selects a pane row and confirms the named path and live sessions before posting; a `worktree_live`
       409 re-reads and re-confirms the working sessions. The worktree selector lists project checkouts and scopes Git
-      status, diffs and actions to the selected checkout. Gap: force delete asks only the live-session confirmation (its warning is
-      in the text).
+      status, diffs and actions to the selected checkout. Force delete shows a preliminary warning ("can permanently
+      lose unmerged commits") before the live-session confirmation, as NSH does (done 2026-12-05).
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
       **Inspector and Manager keys done 2026-12-05** (`src/commands.rs`, `src/inspector_ui.rs`): `binding_for` /
       `dispatch_context_key` read the manifest's `nsh` column per `key_context`; the inspector's 28 keys (1–6, j/k,
@@ -508,6 +518,11 @@ row on desktop and phone: no border and no fill, only a hover tint.
       ⌘⇧D, through its key preview) and a focused tool row (`tool.open_inspector` `i`); unavailable bindings fall
       through. Gaps: the rail and tool row take focus by click or Tab, and the timeline is the target only while it
       or nothing is focused (a focused composer keeps its own keys).
+      Rail project tiles now explicitly participate in keyboard focus, like NSH's focusable project buttons;
+      tool-row headers already participate in Rune's Tab order. A headless test reaches both using Tab alone.
+      Manager dropdown context keys now dispatch through the manifest for details scrolling, typed send and card mic.
+      `manager.send` remains unimplemented: the live voice streams continuously and the older recorded-listening
+      send/transcription path is not wired in Rune.
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
       **Resources view done 2026-12-05** (`src/resources.rs`, `src/resources_ui.rs`): the composer's location
       line shows the viewed session tree's counts (NSH's `location-indicators`): `kernel`, `N shell` for running
@@ -532,8 +547,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       expandable exact JSON, clipped/full records, and Refresh/Pause/Newer/Older/Load full/Cache info/Copy.
       `app.open_inspector`, `session.open_inspector` (the session-row menu) and `tool.open_inspector` open it, and
       Settings › About's row is wired. Tests: `inspector` unit tests (coalescing, filters/cursors and head moves) and four
-      headless cases (row menu, About, views + search + paging, full record). Gaps: no TTFB tick on Timing bars,
-      no scroll-into-view/restored scroll offset, and tool rows have no focus action for `tool.open_inspector`.
+      headless cases (row menu, About, views + search + paging, full record). Timing bars show a first-byte tick;
+      keyboard selection scrolls into view and each session/view restores its scroll offset, covered headlessly.
       **Onboarding done 2026-12-05** (`src/onboarding.rs`, `src/onboarding_ui.rs`): the manifest's `[onboarding]`
       tour as a full-window view: wordmark, dots, `n / N`, Skip, the title/lines/tip with `{key:…}` filled for
       Rune, Back/Next/Finish, and `ui.onboarded` written on either Finish or Skip (Finish without a project opens
