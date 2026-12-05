@@ -180,9 +180,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     `system` time format falls back to 24h. Provider login flows not exercised against a real provider.
   - Layout restore keeps unsaved file buffers with their own project/worktree layout; NSH carries them into the newly
     selected layout (awaiting the user's decision; needs a ledger row if kept).
-  - Keys: the project rail and tool rows take focus by click only; no headless test for `voice.dictate` or
-    `session.jump_latest`. Manager context commands (`manager.details_up/down`, `send`, `field_send`, `card_mic`) are
-    not implemented in Rune.
+  - Keys: Manager `send` remains unimplemented; its recorded-listening path is not wired in Rune.
+    Headless coverage checks `voice.dictate` with a fake microphone and `session.jump_latest` from the timeline.
   - Git: force delete asks only the live-session confirmation (warning in its text).
   - Editor: the find bar scrolls by line estimate. Terminal: "Take control" button instead of NSH's lock icon; the
     web build's width probe is untested in a browser.
