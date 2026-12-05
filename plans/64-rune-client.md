@@ -169,7 +169,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
     first send, toggling skills/MCP/tools there;
   - step 3: provider sign-in, MCP server
-    editing, agent model pools, notifications.sound, the scroll bar and message rail rows;
+    editing, agent model pools, notifications.sound, the scroll bar and message rail rows; title models and Manager
+    model now have editable text fields in Rune, saved through Core config;
   - step 4: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions, image
     previews in the timeline, dropping files on the web build;
   - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
