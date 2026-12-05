@@ -138,8 +138,10 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - `app.rs` (state, sync glue, actions) and `ui.rs` (the view).
   - `panes.rs` (session switcher, Files, Git), `pickers.rs` (composer pickers, starting card), `commands.rs`
     (manifest commands, palette, rename/confirm dialogs), `settings.rs`, `compose.rs` (send modes, pending inputs,
-    slash, pastes/images), `layout.rs` (tab groups and splits), `voice.rs` (dictation), `fmt.rs` (formats),
-    `icons.rs` + `icons/` (NSH's SVGs, `stroke="currentColor"` so Rune tints them).
+    slash, pastes/images), `layout.rs` (tab groups and splits), `voice.rs` (dictation and speech),
+    `manager.rs` + `manager_ui.rs` (dropdown, cards, typed call, wave), `manager_live.rs` (GPT-Live audio socket,
+    microphone/speaker and PCM16 framing), `fmt.rs` (formats), `icons.rs` + `icons/` (NSH's SVGs,
+    `stroke="currentColor"` so Rune tints them).
 - The shell, drawn with plain Rune `row`/`col`:
   - top bar (48 px): panel toggle, Sessions/Files/Git tabs, Record, `● N` notifications, Manager, right-panel
     toggle; `window_drag`, after the macOS traffic lights (`titlebar_inset`);
@@ -207,6 +209,13 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   working bar while busy. The headless tests assert the card, hint, row, folder line and busy hint, and that the
   old "Click to write in this session" line is gone.
   Gap: Rune has no layout persistence/restore yet (NSH saves a tree per project/worktree); nothing existed to keep.
+- **Manager voice 2026-12-05** (audit item 7, part 2): the braille wave/header, Live start/stop, mute, measured
+  levels, `manager.speech` playback with barge-in, and the phone controls are in. Snapshots (fake Core, inspected):
+  `/Users/santa/repos/nexus-wt/mvoice/nexus-rune/target/snapshots/manager-voice/manager-live-dropdown.png`,
+  `…/manager-live-wave.png`, `…/manager-live-stop.png`, `…/manager-live-phone.png`. `cargo test`: 95 unit tests
+  (wave state, braille, PCM16 framing/levels) and 63 headless tests; native and wasm `cargo check` clean.
+  **Not verified:** no real GPT-Live call or WebRTC service, no microphone/speaker was heard, browser permission and
+  Web Audio were not exercised, echo/barge-in acoustics are untested, and iOS call audio reports unavailable.
 - **Voice 2026-12-05** (audit item 8): `session.speak` fetches `/api/voice/speak` as a WAV, plays it natively through
   `rune-media` (streamed into a 500 ms ring buffer) and on the web through Web Audio, with `session.speak_stop`
   flushing local playback and `POST /api/voice/speak/stop`; a “Speaking…” callout is visible while it plays. Web
@@ -496,18 +505,24 @@ row on desktop and phone: no border and no fill, only a hover tint.
       browser status). Gaps: the
       model/effort picker is Rune's dialog rather than NSH's inline composer overlay, and provider sign-in is the
       existing settings modal (not re-verified against a real provider in this pass).
-      **Manager dropdown and cards done 2026-12-05 (part 1, typed; no voice)** (`src/manager.rs`,
-      `src/manager_ui.rs`): the header Manager button (only while the Manager is enabled) toggles NSH's
+      **Manager dropdown, cards and voice done 2026-12-05** (`src/manager.rs`, `src/manager_ui.rs`,
+      `src/manager_live.rs`): the header Manager button (only while the Manager is enabled) toggles NSH's
       notification-style dropdown over a 40% scrim: caption/state, the Manager's card, the typed field
       (Enter starts a control call with `audio: false`, then `POST /api/manager/say`), the privacy notice with
       Accept/Cancel, Dismiss card (`POST /api/manager/card/dismiss`) and Open Manager session. All seven card
       types draw natively (board and session rows are numbered and open the session; approval shows its diff;
       question its options; diagram/excerpt/note use the Markdown/Mermaid path; clipping says “… cut”).
-      `manager.*` events update only the held call (a different holder clears it as “Moved to another client”);
-      `via Manager` was already rendered from message origins. Esc closes consent, then the dropdown.
-      Tests: `manager` unit test (card titles/states, via label) and three headless cases (dropdown + card +
-      via Manager, typed start/say, card dismissal). **Part 2 (voice)** still needs GPT-Live connect/stop/mute,
-      the braille wave header and mic levels/activity, speaking `manager.speech` with barge-in, `/api/voice/speak`
-      playback, and the phone's call audio. Remaining in this item: Manager voice.
+      The header indicator is NSH's ten-cell braille wave (idle/thinking/listening/speaking/muted/still, measured
+      mic and speech levels); the scrim keeps its box undimmed and hovering it shows **Stop**. The dropdown has
+      Connect/Disconnect and Mute/Unmute, starts Live on open by default, keeps the control call when audio stops,
+      and handles `live_consent`. `manager_live.rs` opens the raw PCM16 24 kHz audio socket (native tungstenite +
+      rune-media devices; wasm WebSocket + Web Audio) with 20 ms framing, mute frames, barge-in flush and levels.
+      `manager.speech` is queued through `/api/voice/speak` (with barge-in via `manager.cancel`) outside Live.
+      The phone's Manager tab carries the same wave and round voice controls. `manager.*` events update only the
+      held call (a different holder clears it as “Moved to another client”); `via Manager` was already rendered
+      from message origins. Esc closes consent, then the dropdown. Tests: wave/call-state, braille and PCM16
+      framing unit tests; headless cases for dropdown/card/typed call, Live start + wave + controls, mute,
+      Disconnect keeping the field open, hover Stop, and the phone controls. Not verified: real GPT-Live audio,
+      microphones/speakers, browser permission, echo, and iOS call audio (unavailable).
    8. Voice and capture: `session.speak` and web dictation are done (2026-12-05, below); the recorder remains.
    9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
