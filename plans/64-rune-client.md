@@ -263,9 +263,10 @@ Device checks of 8a/8b on a real iPhone or an installed simulator runtime (inset
 Core connection), then a Connect/pairing screen and Web Push for the Rune PWA. The recorder (step 7's remainder)
 can land independently.
 
-### After iOS: parity priorities (user report, 2026-12-05)
+### Parity priorities (user report, 2026-12-05)
 
-The user found these in daily use of Rune; they come before the smaller gaps above unless the user reorders them.
+The user found these in daily use of Rune; iOS is handled separately, so these are the current focus. Also requested:
+remove the outline around the subagent row in the timeline.
 
 1. **Settings not fully working.** Audit every Settings page against NSH (`nexus nsh web`) and fix what does not
    save, load or apply; the step 3 gaps (client preferences not persisted, provider sign-in, MCP editing, agent model
