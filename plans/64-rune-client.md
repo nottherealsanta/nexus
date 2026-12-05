@@ -485,8 +485,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
       `Idempotency-Key` and `confirmed_live`; stage and unstage now send the key too (Core requires it, so they had been
       refused). The text dialog takes the commit message or branch name. Verified with a real commit on a scratch Core and
       git repo; tests: unit (bodies, confirmation text) and `tests/git_smoke.rs` (keyed commit and switch bodies, dialog and
-      picker). Discard selects a pane row and confirms the named path and live sessions before posting. Gaps: a `worktree_live` 409 shows its message
-      instead of re-asking, no worktree selector, and force delete asks only the live-session confirmation (its warning is
+      picker). Discard selects a pane row and confirms the named path and live sessions before posting; a `worktree_live`
+      409 re-reads and re-confirms the working sessions. The worktree selector lists project checkouts and scopes Git
+      status, diffs and actions to the selected checkout. Gap: force delete asks only the live-session confirmation (its warning is
       in the text).
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
       **Inspector and Manager keys done 2026-12-05** (`src/commands.rs`, `src/inspector_ui.rs`): `binding_for` /
