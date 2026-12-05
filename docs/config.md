@@ -78,7 +78,8 @@ rather than opening a separate screen.
   Enter or Copy copies the code), `Sign in with Claude Code` and
   `Use the local server`. Add API key opens a masked field, Disconnect warns
   when agent model lists name the provider. The row says `sign-in pending ·
-  open`; the modal waits for authorization without blocking Settings. Refresh
+  open`; the modal waits for authorization without blocking Settings. Rune keeps an entered key in the
+  masked field if Core rejects it. Refresh
   models re-reads the catalog.
 - **Agents** has "Default agent for new sessions" (`defaults.agent`) and "Default
   effort" (`defaults.effort`), then one line per agent that can run as a
