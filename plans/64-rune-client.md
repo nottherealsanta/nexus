@@ -176,7 +176,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - step 4: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions, image
     previews in the timeline, dropping files on the web build;
   - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
-  - step 6: dragging tabs, nested splits, editing and saving files, terminal and browser tabs, the Manager call
+  - step 6: dragging tabs, nested splits, editing and saving files, browser tabs, the Manager call
     itself (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
   - onboarding, the inspector, provider login flows and voice output (`session.speak`).
 
@@ -284,6 +284,19 @@ row on desktop and phone: no border and no fill, only a hover tint.
    Cmd/Ctrl+C (`selectable`); an integration test selects a reply and checks the clipboard. The TUI already had its
    `CopyCode` action.
 3. **Terminal not working.** Terminal tabs (step 6 gap) must open, run and render as in NSH.
+   **Done 2026-12-05 (desktop; native and wasm):** `src/terminal.rs` and `src/terminal_ui.rs`. Ctrl+\` (`terminal.open`,
+   also Ctrl+Shift+\`/`~`) focuses the most recent terminal tab, else adopts a running Core terminal of the project, else
+   creates one in a split below; `terminal.new`, `terminal.rename`, `terminal.close`, `terminal.acquire`/`release` and
+   `terminal.copy` run from the palette-less toolbar and the commands. The tab attaches while its pane shows (the
+   others detach, the shell keeps running), replays `GET …/stream` into a `vt100` screen (the TUI's crate and version;
+   it also builds for wasm32), takes control, sends keys (Ctrl, Alt, arrows with modifiers, F-keys, bracketed paste on
+   ⌘V / Ctrl+Shift+V / Shift+Insert) as sequenced base64 `/input` requests, resizes the PTY to the pane (7.42×18 pt
+   cells), and after a dropped stream reattaches with `after=<seq>` (0.5…16 s backoff; a lost-frames error restarts from
+   the replay). Closing the tab deletes the terminal, asking first while `busy`. Phone does not get terminals. Tests:
+   `src/terminal.rs` unit tests and `tests/terminal_smoke.rs` (fake Core: create, attach, drop, reattach, control,
+   typed input). **Gaps vs NSH:** mouse reporting and drag selection (copy is the whole screen), wheel scrollback (Shift+PageUp/PageDown
+   scroll instead), "attach selected output" to the composer, a lock icon (Rune shows a "Take control" button), and
+   the tab's attention/exit indicators.
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
    **Done 2026-12-05:** `rune-kit`'s `TextArea` always took `TextAreaMetrics::kit`'s 13/1.35 line (17.5 px) even when
    the kit set 16/24, so `composer_kit`'s 24 never reached the field. It now sets `metrics.text_area` to 16 on 24 for
