@@ -1,6 +1,7 @@
 # 64 — Rune client: replacing NSH
 
-**State: porting, steps 1–6 done and 7 partly done (2026-12-05).** Started as an experiment: a Nexus client on
+**State: porting, steps 1–6 done and 7 partly done (2026-12-05); live-tested against an isolated Core with Copilot
+(2026-12-05).** Started as an experiment: a Nexus client on
 [Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with NSH as the reference. After
 trying it the user decided that **Nexus moves from NSH to Rune**:
 
@@ -119,19 +120,44 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 
 ## Verified
 
-- `cargo test`: 12 tests (reducer, rows grouping/folding/footer, rail labels and counts, formats, WAV header,
-  manifest parsing, fuzzy match), all passing; no build warnings.
-- Headless renders against the live Core (`--realtime --snap`, and `--script` for taps and typing):
-  the shell and timeline (light and dark), the session switcher, Files and Git panes, model/agent/effort pickers,
-  the new-session draft flow, the starting-context card opening a section, a long paste collapsing to its marker,
-  the slash list, sub-agent diagnostics, folded turns, a split with a Markdown file tab, the right sidebar's
-  Session info, and the provider usage popup. Compared with NSH screenshots of the same Core where a comparison
-  applied (shell, timeline, footer, composer).
+- `cargo test`: 19 unit tests (reducer, rows grouping/folding/footer, rail labels and counts, formats, WAV header,
+  manifest parsing, fuzzy match, picker filtering by ref and name, request bodies for approvals and questions, slash
+  filtering, layout split/move/close, settings config-path mapping, `when` terms and key chords), all passing; no
+  build warnings. A native and a wasm `cargo build` (plus a wasm `cargo check`) complete without warnings.
+- A scripted headless smoke test (`tests/headless_smoke.rs`) runs the built binary against a tiny in-test HTTP Core:
+  no real Core is needed, and it asserts the shell, composer, tab and rendered session history
+  (`cargo test` runs it; about 3 s).
+- **Live pass 2026-12-05** against an isolated Core (`NEXUS10_HOME` a temp home, port 4851) with the real Copilot
+  provider (`copilot/gpt-6-luna`, `copilot/claude-sonnet-5.5`); the user's real sessions were untouched. Driven with
+  `--realtime --snap`/`--tree` and `--script` taps and typing:
+  - new-session draft → first send → streamed reply (mid-stream text seen); send, steer while busy, Tab queue,
+    Alt+Enter interrupt-and-send, the stop button and an interrupt; the pending stack's edit, move, steer-now and
+    remove actions, plus Send next after an interrupt left the queue held;
+  - changing a **running** session's model, agent and effort from the composer pickers (Core confirmed all three);
+  - an approval allowed from the dock, and an `ask` question answered by picking an option and submitting;
+  - a `session`-tool sub-agent card (state, agent, meta, `open ↗`) and opening the child, whose timeline shows
+    "Back to …";
+  - rename, archive, unarchive and delete through the palette and its confirmation;
+  - split right and split down (three groups), closing a group, and the group menu;
+  - Files (folder listing, Git status letters) opening a Markdown file tab, the Git pane's summary/groups/folders,
+    and an unstaged diff tab;
+  - `PATCH /api/config` from Settings (usage refresh 10 → 11, isolated home only); provider usage popup; project
+    add through the folder dialog and project remove through the confirmation;
+  - loading older messages on a 205-message session (palette command; the page loads and the older row disappears)
+    and folding a user turn from its fold control.
+- Headless renders against the live Core (earlier pass): the shell and timeline (light and dark), the session
+  switcher, Files and Git panes, model/agent/effort pickers, the new-session draft flow, the starting-context card
+  opening a section, a long paste collapsing to its marker, the slash list, sub-agent diagnostics, folded turns, a
+  split with a Markdown file tab, the right sidebar's Session info, and the provider usage popup. Compared with NSH
+  screenshots of the same Core where a comparison applied (shell, timeline, footer, composer).
 - The wasm build (`nexus rune web`) loads, streams, switches projects from the rail, and serves the new panes
   (checked through its accessibility tree: the browser tool could not capture the Rune canvas).
+- Fixed in this pass: `scripts/nexus` put the pinned Rune toolchain first on `PATH` (a Homebrew `rustc` had no wasm
+  target); the model picker matches a typed ref (`copilot/claude-sonnet-5.5`) as well as the display name; `Send
+  next`, "Load older messages", the turn fold control and a child card's `open ↗` have element keys; the composer
+  truncates its agent/model/effort labels instead of overlapping them in narrow split groups.
 - **Not verified:** dictation against a real microphone (the permission prompt was not triggered from an agent
-  session); anything that changes a running session's model/agent (only the new-session draft path was exercised);
-  the recorder (not built).
+  session); the recorder (not built); `nexus rune web` this pass was a wasm build/check, not a browser session.
 
 ## Reference numbers
 
