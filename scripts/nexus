@@ -448,7 +448,8 @@ ios_run_sim() {
     open -a Simulator >/dev/null 2>&1 || true
   fi
   xcrun simctl install "$udid" "$app" || { printf '› Could not install the app on simulator %s.\n' "$udid"; return 0; }
-  xcrun simctl launch --terminate-running "$udid" "$bundle" || printf '› Could not launch %s.\n' "$bundle"
+  xcrun simctl terminate "$udid" "$bundle" >/dev/null 2>&1 || true
+  xcrun simctl launch "$udid" "$bundle" || printf '› Could not launch %s.\n' "$bundle"
 }
 
 ios() {
