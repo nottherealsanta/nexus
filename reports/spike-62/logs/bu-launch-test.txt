@@ -1,8 +1,0 @@
-front before: ghostty
-FAILED: False
-{"tab": "EC7CEF9063D96D6718566599E1C3D69C", "info": {"url": "http://127.0.0.1:8791/ping.html", "title": "spike", "w": 1697, "h": 1433, "sx": 0, "sy": 0, "pw": 1697, "ph": 1433}, "attr": null, "sw": ["chrome-extension://admccjkmockfdflocgggjfgdacdodkdf/background.js", "chrome-extension://glbjnfimcajjenihimblfaponejbkoph/background.js"], "tabs": [{"targetId": "EC7CEF9063D96D6718566599E1C3D69C", "target_id": "EC7CEF9063D96D6718566599E1C3D69C", "title": "spike", "url": "http://127.0.0.1:8791/ping.html"}]}
-
-front after: Google Chrome for Testing
---- chrome processes ---
-35020 /tmp/nexus-spike-62/downloads/cft/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing --user-data-dir=/tmp/nexus-spike-62/profile/bu-launch --remote-debugging-port=0 --no-first-run --no-default-browser-check --allow-pre-commit-input --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows --use-mock-keychain about:blank
-
