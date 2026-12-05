@@ -364,6 +364,17 @@ row on desktop and phone: no border and no fill, only a hover tint.
       defaults/untested in headless, the phone sheet ignores the bottom safe-area inset, and the rail still lists inactive projects
       (NSH hides them).
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
+      **Done 2026-12-05** (desktop; the phone's mobile scope has no starting-context view): `src/draft_context.rs`. The new-session
+      view asks `POST /api/draft/context` for the draft (project, agent, model, effort and the switches) and shows what
+      Core answers, as NSH does: System prompt, AGENTS.md, Tools, Skills and MCP with Core's token counts, `n off`, each
+      list opening to switches (a tool's name, `skill:<name>`, `mcp:<server>` in `disabled_tools`), a locked row refusing
+      with "Available in a new session.", and the total with its window percentage. It asks again on every draft
+      change (agent, model, effort, a switch) and shows "Loading the starting context…" until Core answers; creation sends
+      the same `disabled_tools`. Switching an open session's model or agent first calls `GET …/switch-cost` and confirms
+      ("Switch model/agent", the reasons and the cold-cache token count) only when `cache_lost`; a failed check does not
+      block. Tests: unit (sections, keys, `switch_warning`) and headless (preview, toggle asks Core again, confirmation
+      before any `POST …/agent`). Gaps: the draft's Worktree switch (plan 48) and per-skill/server detail dialogs are not
+      ported, and a section's text is only opened inline.
    5. Files editor (edit/save/find/replace) and Git commit/branch actions.
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
