@@ -51,7 +51,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    dividers (updated 2026-12-05: NSH's arbitrary nesting, no four-group or single-direction limit); file tabs (read-only, line numbers, Markdown preview/source) from the Files pane, diff tabs
    (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
    shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
-   tools used, children, token totals, context in use). Header: Record, `● N` notifications (a list of finished and
+   tools used, children, token totals, context in use). Desktop layouts persist per project/worktree in `src/layout_store.rs`,
+   with restored session tabs and asynchronous file/terminal reconciliation. Gap: dirty buffers are parked in their
+   original layout rather than carried across worktrees. Header: Record, `● N` notifications (a list of finished and
    waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
 7. **Partly done 2026-12-05**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
    notes, Refresh); `project.add` opens a folder picker (`Tx::open_folder`) and `POST /api/project`;
@@ -459,7 +461,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       the same `disabled_tools`. Switching an open session's model or agent first calls `GET …/switch-cost` and confirms
       ("Switch model/agent", the reasons and the cold-cache token count) only when `cache_lost`; a failed check does not
       block. Tests: unit (sections, keys, `switch_warning`) and headless (preview, toggle asks Core again, confirmation
-      before any `POST …/agent`). Gaps: the draft's Worktree switch (plan 48) and per-skill/server detail dialogs are not
+      before any `POST …/agent`). The draft Worktree switch (plan 48) is offered when Core reports it available, replans
+      the preview and sends `worktree` at creation; its notice opens inline. Gaps: per-skill/server detail dialogs are not
       ported, and a section's text is only opened inline.
    5. Files editor (edit/save/find/replace) and Git commit/branch actions.
       **Files editor done 2026-12-05 (Git commit/branch actions remain):** `src/editor.rs`. A file tab is an editable
@@ -484,8 +487,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
       `Idempotency-Key` and `confirmed_live`; stage and unstage now send the key too (Core requires it, so they had been
       refused). The text dialog takes the commit message or branch name. Verified with a real commit on a scratch Core and
       git repo; tests: unit (bodies, confirmation text) and `tests/git_smoke.rs` (keyed commit and switch bodies, dialog and
-      picker). Gaps: discard (`git.discard`) has no file focus in the pane yet, a `worktree_live` 409 shows its message
-      instead of re-asking, no worktree selector, and force delete asks only the live-session confirmation (its warning is
+      picker). Discard selects a pane row and confirms the named path and live sessions before posting; a `worktree_live`
+      409 re-reads and re-confirms the working sessions. The worktree selector lists project checkouts and scopes Git
+      status, diffs and actions to the selected checkout. Gap: force delete asks only the live-session confirmation (its warning is
       in the text).
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
       **Inspector and Manager keys done 2026-12-05** (`src/commands.rs`, `src/inspector_ui.rs`): `binding_for` /
