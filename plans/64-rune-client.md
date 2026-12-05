@@ -181,10 +181,16 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - step 5: `session.notified`/directory-change diagnostics from stored events;
   - step 6: dragging tabs, nested splits, editing and saving files, the Manager call itself
     (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
-  - onboarding, the inspector, provider login flows and voice output (`session.speak`).
+  - provider login flows and voice output (`session.speak`).
 
 ## Verified
 
+- **Onboarding 2026-12-05** (audit item 7): a fake-Core headless run offers the welcome step on a first-run
+  home, walks to the provider and agent steps, picks the session model and opens its effort step, starts the
+  search service once on entering that step, skips (writing `ui.onboarded`), and reopens the tour from Settings
+  › About. `cargo test`: 85 unit tests (two new in `onboarding.rs`) and 48 headless tests (eight new); native and
+  wasm `cargo check` clean. Snapshots (fake Core, inspected): `/tmp/rune-onboarding-shots/onboard-welcome.png`,
+  `/tmp/rune-onboarding-shots/onboard-agents.png`.
 - **Inspector 2026-12-05** (audit item 7): a fake-Core headless run opens the inspector from the session row menu
   and Settings › About, switches to Conversation, pages older and newer with `n`/`p`, applies a search filter
   from `/`, expands a clipped row and loads its full record. `cargo test`: 83 unit tests (three new in
@@ -438,6 +444,20 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Settings › About's row is wired. Tests: `inspector` unit tests (coalescing, filters/cursors and head moves) and four
       headless cases (row menu, About, views + search + paging, full record). Gaps: no TTFB tick on Timing bars,
       no scroll-into-view/restored scroll offset, and tool rows have no focus action for `tool.open_inspector`.
-      Remaining in this item: Manager dropdown/call/cards and onboarding.
+      **Onboarding done 2026-12-05** (`src/onboarding.rs`, `src/onboarding_ui.rs`): the manifest's `[onboarding]`
+      tour as a full-window view: wordmark, dots, `n / N`, Skip, the title/lines/tip with `{key:…}` filled for
+      Rune, Back/Next/Finish, and `ui.onboarded` written on either Finish or Skip (Finish without a project opens
+      Add project). Provider rows show connected/pending state and open the existing provider modal; agent rows
+      choose the session model (POST `/api/model/last`), a per-agent model (`agents.models`), the default root
+      agent, and efforts (`agents.efforts` / session effort); the search step shows Core's service state,
+      auto-starts it once and Retry; the browser step shows `GET /api/browser` with Retry. First run offers it
+      when `ui.onboarded` is exactly false (desktop only), and `app.onboarding`/`/onboarding` replay it;
+      Settings › About's Replay onboarding row is now live. Keys: ←/Esc back, →/Tab next, ↑↓ rows,
+      Enter row/next, `e` effort, `s` skip. Tests: `onboarding` unit tests and eight headless cases (first run,
+      provider/agents, session model + effort, Skip completion, About replay, search auto-start, provider modal,
+      browser status). Gaps: the
+      model/effort picker is Rune's dialog rather than NSH's inline composer overlay, and provider sign-in is the
+      existing settings modal (not re-verified against a real provider in this pass).
+      Remaining in this item: Manager dropdown/call/cards.
    8. Voice and capture: `session.speak`, web dictation, the recorder.
    9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
