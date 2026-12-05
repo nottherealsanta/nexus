@@ -186,8 +186,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - Git: force delete asks only the live-session confirmation (warning in its text).
   - Editor: the find bar scrolls by line estimate. Terminal: "Take control" button instead of NSH's lock icon; the
     web build's width probe is untested in a browser.
-  - Smaller: inspector Timing has no TTFB tick or restored scroll; rail lists inactive projects; no insertion marker
-    over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
+  - Smaller: no insertion marker over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
   - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
 
 ## Verified
@@ -534,8 +533,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       expandable exact JSON, clipped/full records, and Refresh/Pause/Newer/Older/Load full/Cache info/Copy.
       `app.open_inspector`, `session.open_inspector` (the session-row menu) and `tool.open_inspector` open it, and
       Settings › About's row is wired. Tests: `inspector` unit tests (coalescing, filters/cursors and head moves) and four
-      headless cases (row menu, About, views + search + paging, full record). Gaps: no TTFB tick on Timing bars,
-      no scroll-into-view/restored scroll offset, and tool rows have no focus action for `tool.open_inspector`.
+      headless cases (row menu, About, views + search + paging, full record). Timing bars show a first-byte tick;
+      keyboard selection scrolls into view and each session/view restores its scroll offset, covered headlessly.
       **Onboarding done 2026-12-05** (`src/onboarding.rs`, `src/onboarding_ui.rs`): the manifest's `[onboarding]`
       tour as a full-window view: wordmark, dots, `n / N`, Skip, the title/lines/tip with `{key:…}` filled for
       Rune, Back/Next/Finish, and `ui.onboarded` written on either Finish or Skip (Finish without a project opens
