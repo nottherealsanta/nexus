@@ -15,11 +15,14 @@ This repository (`main`, Nexus 0.10) rebuilds Nexus from the provider wire up. R
 - Preserve the request prefix during normal session progress: do not add, remove, reorder or rewrite tool
   definitions or the frozen system prompt as a side effect of a tool call. Declare tools up front and check changing
   eligibility at execution time; Claude caches the prefix and can reject signed thinking if it changes.
-- TUI and NSH are peers: every UI change lands in both in the same change, including layout, styling, wording,
-  pickers, modals, sidebars, shortcuts and interactions
+- TUI and Rune (`nexus-rune`) are peers: every UI change lands in both in the same change, including layout,
+  styling, wording, pickers, modals, sidebars, shortcuts and interactions
   ([.agents/skills/nexus-ui-parity/SKILL.md](.agents/skills/nexus-ui-parity/SKILL.md); commands and settings are
   checked by `interface/check_manifest.py`). A client-specific difference needs the user's approval first and a
   [docs/porting-ledger.md](docs/porting-ledger.md) row.
+- **Nexus is moving from NSH to Rune** (user decision 2026-12-05, [plans/64-rune-client.md](plans/64-rune-client.md)):
+  `nexus-nsh` is frozen (no new features; keep it building) and stays the default `nexus web|macos|pwa|ios` client
+  until Rune covers it, then the defaults switch. Port NSH features to `nexus-rune`, phone and iOS included.
 - **Mobile is a cut-down client.** Its scope list and decision log live in
   [plans/05-mobile-and-design.md](plans/05-mobile-and-design.md#mobile-scope); adding to it needs the user's approval.
 - One timeline: the timeline a UI shows reflects the agent's context. Everything the model receives is shown in
