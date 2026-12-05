@@ -47,8 +47,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    `session.error`; tool output keeps its last 30 lines with show all, and a `raw` view of arguments and output;
    Mermaid fences render (rune-kit `mermaid`).
 6. **Done 2026-12-05** (`src/layout.rs`): tab groups with their own strips; `⋯` and the palette split right or
-   down, move tabs between groups, focus and close groups (one split direction, up to four groups, instead of
-   NSH's nested tree); file tabs (read-only, line numbers, Markdown preview/source) from the Files pane, diff tabs
+   down, move tabs between groups, focus and close groups, and a nested row/column layout tree with draggable
+   dividers (updated 2026-12-05: NSH's arbitrary nesting, no four-group or single-direction limit); file tabs (read-only, line numbers, Markdown preview/source) from the Files pane, diff tabs
    (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
    shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
    tools used, children, token totals, context in use). Header: Record, `● N` notifications (a list of finished and
@@ -179,13 +179,26 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
     scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
   - step 5: `session.notified`/directory-change diagnostics from stored events;
-  - step 6: dragging tabs, nested splits, editing and saving files, Git commit/branch actions;
+  - step 6: dragging tabs, editing and saving files, Git commit/branch actions (nested splits are done);
   - voice: native and web playback are wired, but no microphone or speaker was heard in this pass; iOS voice remains
     unavailable (recording and playback report so).
   - provider login flows.
 
 ## Verified
 
+- **Nested splits 2026-12-05** (`src/layout.rs`, `src/ui.rs`): the groups now live in NSH's row/column tree
+  (`Node::Split` with children and ratios, normalized so a split of the same direction merges into its parent), with
+  no direction or four-group limit. `layout.split_right` / `layout.split_down` insert beside the focused group,
+  `layout.join_right` / `layout.join_down` move its tabs into the neighbour and collapse the split, the focus/move
+  keys pick neighbours by geometry, and the group menu mirrors the manifest's split, join, close-tab and close-group
+  rows. Edge drops split in any direction because the old single-direction check is gone. Dividers are rune-kit
+  `SplitPane` handles with NSH's 200 x 120 minimums, drag resize and keyboard stepping; the n-ary tree is rendered as
+  nested two-pane splits so ratios stay per boundary. Terminal tabs, file/diff tabs, the editor and every other
+  `layout.groups` consumer keep working. `cargo test`: 90 unit tests (8 layout tree/split/close/collapse/move/drop/
+  divider tests) and 54 headless tests (one new drag test making a nested row/column layout); the wasm
+  `cargo check --target wasm32-unknown-unknown` is clean. Snapshot (fake Core, inspected):
+  `/Users/santa/repos/nexus-wt/splits/nexus-rune/target/snapshots/nested-splits/nested-split.png`.
+  Gap: Rune has no layout persistence/restore yet (NSH saves a tree per project/worktree); nothing existed to keep.
 - **Voice 2026-12-05** (audit item 8): `session.speak` fetches `/api/voice/speak` as a WAV, plays it natively through
   `rune-media` (streamed into a 500 ms ring buffer) and on the web through Web Audio, with `session.speak_stop`
   flushing local playback and `POST /api/voice/speak/stop`; a “Speaking…” callout is visible while it plays. Web
@@ -383,7 +396,7 @@ row on desktop and phone: no border and no fill, only a hover tint.
       finished: <id>`; the TUI says `directory changed · A → B`). Gaps: the rail's tooltip is the platform `help`
       text; rail keyboard stepping (previous/next turn keys) is not ported.
    3. Navigation: session-row menus, tab dragging, project-rail drag reorder; nested splits (L).
-      **Done 2026-12-05** except nested splits and the group-body drop zones' full NSH set: `src/row_menu.rs` opens the
+      **Done 2026-12-05**, nested splits included: `src/row_menu.rs` opens the
       manifest's `row_menu` commands on right-click (or Shift+F10 / the Menu key, which Rune turns into the same
       press) of a session row (rename, archive/unarchive, delete, export, inspector, copy id) and a project-rail tile
       (move up/down, status, remove), selecting the row first as NSH does; unavailable items stay, dimmed with their
@@ -391,12 +404,12 @@ row on desktop and phone: no border and no fill, only a hover tint.
       sheet limited to the phone's commands (rename, archive, delete), and the phone now has the rename/confirm dialogs.
       Tabs drag with Rune's in-app drag: drop on a tab (before/after by half) or a strip's end to reorder or move
       between groups (Alt copies, never a terminal; a tab a group already shows only moves), or on a group body: the middle
-      moves it in, an outer quarter splits a new group that way when it matches the layout's single direction (else it moves
-      in); a hint rectangle shows the zone. Project tiles drag onto another tile and call `POST /api/project/{id}/move`
+      moves it in and any outer edge splits a new group that way, nesting rows and columns freely; a hint rectangle shows
+      the zone. Project tiles drag onto another tile and call `POST /api/project/{id}/move`
       (`before`/`after`, NSH `dropMove`). Tests: layout/drop and `drop_move` unit tests, and headless right-click, rename-from-menu,
-      phone long-press and drag-to-split. Gaps: no insertion marker over a strip, Esc-cancel and Alt-copy are Rune's
-      defaults/untested in headless, the phone sheet ignores the bottom safe-area inset, and the rail still lists inactive projects
-      (NSH hides them).
+      phone long-press, drag-to-split and a two-drag nested row/column split. Gaps: no insertion marker over a strip,
+      Esc-cancel and Alt-copy are Rune's defaults/untested in headless, the phone sheet ignores the bottom safe-area inset,
+      and the rail still lists inactive projects (NSH hides them).
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
       **Done 2026-12-05** (desktop; the phone's mobile scope has no starting-context view): `src/draft_context.rs`. The new-session
       view asks `POST /api/draft/context` for the draft (project, agent, model, effort and the switches) and shows what

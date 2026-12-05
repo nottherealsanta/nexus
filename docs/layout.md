@@ -140,6 +140,21 @@ Code: `nexus-nsh/src/layout.ts` (the pure tree and every operation, tested in `l
   area, because a press carries none.
 - **Esc** no longer closes a file: a file is a tab. Close it with the tab's close button, Alt+X or Ctrl+X W.
 
+## Rune
+
+Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and its unit tests) and `src/ui.rs`
+(strips, bodies, drop zones and dividers).
+
+- **Tree and minimums:** a split has children and ratios; normalize merges a split of its parent's direction and
+  collapses one-child splits, so rows and columns nest freely. A pane keeps NSH's 200 x 120 minimum; dividers are
+  `rune-kit` `SplitPane` handles that drag, clamp and step with the keyboard.
+- **Keys:** the manifest's `layout.split_*`, `layout.join_*`, `layout.focus_*`, `layout.move_*`, `layout.tab_close`
+  and `layout.group_close` ids are implemented, and the group menu mirrors the split, join and close rows.
+- **Drag:** dropping on a body's middle moves the tab in; any outer quarter splits that way, without the old
+  single-direction restriction. Strips reorder and move as before.
+- **Persistence:** none yet; Rune starts with one group and keeps the layout for the process only. This is the
+  remaining difference from the TUI and NSH.
+
 ## TUI
 
 Code: `nexus-tui/src/groups.rs` (the pure tree, every operation and the tests; no drawing), `src/app/tabs.rs` (the
