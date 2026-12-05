@@ -451,6 +451,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Projects overview (`src/projects_overview.rs`, palette or Left on the rail) lists all projects, sessions
       and archived roots, and restores inactive projects with r. Unit and headless tests cover the hidden project
       and restore request. The phone sheet now keeps the bottom safe-area inset.
+      The overview dims passive projects and shows failed sessions, tracking failure from snapshots, opened
+      history and live errors until a new busy turn, like NSH.
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
       **Done 2026-12-05** (desktop; the phone's mobile scope has no starting-context view): `src/draft_context.rs`. The new-session
       view asks `POST /api/draft/context` for the draft (project, agent, model, effort and the switches) and shows what
