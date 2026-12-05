@@ -51,7 +51,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    dividers (updated 2026-12-05: NSH's arbitrary nesting, no four-group or single-direction limit); file tabs (read-only, line numbers, Markdown preview/source) from the Files pane, diff tabs
    (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
    shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
-   tools used, children, token totals, context in use). Header: Record, `● N` notifications (a list of finished and
+   tools used, children, token totals, context in use). Layout persistence: serialization and structural restore/pruning
+   helpers are implemented; storage, project/worktree switching and resource reconciliation are not yet wired. Header: Record, `● N` notifications (a list of finished and
    waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
 7. **Partly done 2026-12-05**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
    notes, Refresh); `project.add` opens a folder picker (`Tx::open_folder`) and `POST /api/project`;
