@@ -2,8 +2,25 @@
 
 The Manager is a voice agent above all sessions: one per daemon, across every project. It finds, reads, starts,
 steers and answers sessions, and it shows things to the user (cards) and can move the user's screen. It is not a
-coding agent: it reads no files and runs no commands. [manager-design.md](manager-design.md) is the design and plan 03 (archived in git history)
-the milestone status; this page describes the code as it is.
+coding agent: it reads no files and runs no commands. This page describes the code as it is.
+
+## Rationale
+
+- **The Manager does not change with the voice.** Pipeline, GPT-Live and typed input all feed the same model,
+  prompt, tools and context; a voice only turns sound into text and text into sound. Typed input is one more voice,
+  for quiet rooms and testing without a microphone.
+- **It is a hidden session** so it gets the loop, retries, provider auth, wire log, usage ledger and crash recovery
+  for free. `Store` excludes it by default, so a call site that forgets cannot leak it; the raw log stays in the
+  inspector.
+- **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
+  state snapshot keep it short and current.
+- **Authority comes from the user's words only.** A spoken "yes" may answer an approval, but only with the
+  code-enforced presentation/fingerprint/allow checks below; a delegation or attention line never grants authority.
+- **One call, one holder, no screenshots.** Starting on another client moves the call, so two clients never talk to
+  the Manager at once. The Manager gets ids and structured state, not screen images.
+- **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
+  "go back" always works. A new session starts in a worktree only when the user asks; there are no lasting Manager
+  preferences.
 
 What is built in Core: the typed Manager (M2), the pipeline-voice server side (M3: `manager.speech` per sentence,
 `POST /api/voice/speak` with text, barge-in, activity) and attention with the section 9 guards finished and the

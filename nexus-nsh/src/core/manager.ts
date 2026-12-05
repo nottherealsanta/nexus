@@ -1,4 +1,4 @@
-// The Manager's controller (docs/manager-design.md 10.1 to 10.7): the call, the exchange, voice in and out,
+// The Manager's controller (docs/manager.md 10.1 to 10.7): the call, the exchange, voice in and out,
 // cards, navigation and the engaged keys. The UI (ui/manager/*) only reads these signals.
 //
 // Idle is free: with no call and nothing on screen there are no timers, no animation frames and no
@@ -305,7 +305,7 @@ export async function answerConsent(accept: boolean) {
 }
 
 /**
- * The Manager's part of the Esc chain (docs/manager-design.md 10.6): the
+ * The Manager's part of the Esc chain (docs/manager.md 10.6): the
  * context modal closes, consent cancels, and an open call (focused or
  * minimised) ends. It never minimises and never reaches the session interrupt.
  * Shared with commands.ts.

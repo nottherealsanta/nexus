@@ -45,7 +45,7 @@ terms = [
   "has_notifications", "text_edit.active", "view.settings", "view.onboarding",
   # a question's context line has the keys (plan 47): Esc goes back to its options
   "waiting.question_field",
-  # Manager (docs/manager-design.md 10.1, 10.6). Only the Manager's own keys read these.
+  # Manager (docs/manager.md 10.1, 10.6). Only the Manager's own keys read these.
   "manager.in_call",       # a call is running (any client holds it)
   "manager.focused",       # the Manager dropdown is open: it owns the keys and dims the app
   "manager.minimised",     # the call is open but out of the way: header indicator, app keys
@@ -3019,7 +3019,7 @@ placement = ["panel", "settings"]
 note = "Inline rename, find bar, settings field, key capture. Not the composer: Esc never clears composer text."
 
 # --- Manager -------------------------------------------------------------------
-# The voice agent above all sessions (docs/manager-design.md 10.1 to 10.7). Nothing here
+# The voice agent above all sessions (docs/manager.md 10.1 to 10.7). Nothing here
 # is captured at rest except manager.talk, start, stop and the four call actions.
 # A focused call takes the stage and its keys; a minimised call leaves the app's
 # bare keys alone except Esc, which ends the call. Esc is resolved by

@@ -34,7 +34,7 @@ Made (user):
 | 2026-11-06 | **ZMX is for later.** Keep `ZMX_plan.md` and section 6 as they are; build nothing now. The Claude Code Agent SDK / ZMX Settings toggle is part of that later work |
 | 2026-11-10 | **Resume ZMX implementation**, referencing `nexus01`, and keep it separate so non-ZMX behavior does not change. Start with isolated worker transports; no live/paid calls are authorized by this direction. |
 | 2026-11-11 | **The Manager is done** (section 3). Its unrun verification items stay as an unscheduled list; new Manager work is sections 27 and 28 |
-| 2026-11-11 | **PLAN.md became the `plans/` folder**; `ZMX_plan.md` moved to `plans/zmx-design.md`. Mobile redesign and the NSH look are one piece of work (section 5) |
+| 2026-11-11 | **PLAN.md became the `plans/` folder**; `ZMX_plan.md` moved into `plans/` (deleted 2026-12-05; its still-current rationale is in [docs/external-workers.md](../docs/external-workers.md)). Mobile redesign and the NSH look are one piece of work (section 5) |
 | 2026-12-05 | **Terminal web host POC dropped (user):** remove the experiment and its launcher; retain the TUI and NSH web client. |
 | 2026-11-06 | **macOS GPUI direction:** spike a Rust GPUI host embedding the existing NSH app; keep the current AppKit client intact and expose the spike separately as `nexus gpui`. |
 
