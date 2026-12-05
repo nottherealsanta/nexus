@@ -392,6 +392,16 @@ ios_build() {
   /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$app/Info.plist" >/dev/null 2>&1 || true
   /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Nexus connects to Nexus Core on your Mac.'" "$app/Info.plist" >/dev/null 2>&1 || true
   /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$app/Info.plist" >/dev/null 2>&1 || true
+  # iOS 27 traps at launch without the UIScene lifecycle; Rune's RuneIosSceneDelegate takes over when the
+  # manifest names it (references/rune crates/rune/src/platform/ios/host.rs).
+  local pb=/usr/libexec/PlistBuddy sm=:UIApplicationSceneManifest
+  $pb -c "Delete $sm" "$app/Info.plist" >/dev/null 2>&1 || true
+  $pb -c "Add $sm dict" -c "Add $sm:UIApplicationSupportsMultipleScenes bool false" \
+    -c "Add $sm:UISceneConfigurations dict" -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication array" \
+    -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0 dict" \
+    -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName string Default" \
+    -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string RuneIosSceneDelegate" \
+    "$app/Info.plist" >/dev/null || die "ios: could not add the scene manifest to Info.plist"
 
   if [ -n "$core" ]; then
     local token=''
@@ -406,9 +416,19 @@ ios_build() {
   if [ "$target" = sim ]; then
     codesign --force --sign - --timestamp=none "$app" >/dev/null 2>&1 || true
   elif [ -n "${NEXUS_IOS_SIGN:-}" ]; then
-    codesign --force --sign "$NEXUS_IOS_SIGN" --timestamp=none "$app" || die "ios: codesign failed"
+    # NEXUS_IOS_PROFILE: a development .mobileprovision that covers the bundle id and the device; its entitlements
+    # are signed in and it is embedded (see the nexus-ios-device skill).
+    local ent=''
+    if [ -n "${NEXUS_IOS_PROFILE:-}" ]; then
+      ent="$(mktemp -t nexus-ios-ent)"
+      security cms -D -i "$NEXUS_IOS_PROFILE" > "$ent.plist" && plutil -extract Entitlements xml1 -o "$ent" "$ent.plist" \
+        || die "ios: could not read the provisioning profile $NEXUS_IOS_PROFILE"
+      cp "$NEXUS_IOS_PROFILE" "$app/embedded.mobileprovision"
+    fi
+    codesign --force --deep --sign "$NEXUS_IOS_SIGN" ${ent:+--entitlements "$ent"} --timestamp=none "$app" \
+      || die "ios: codesign failed"
   else
-    printf '› Device bundle is unsigned; set NEXUS_IOS_SIGN="Apple Development: …" (and a matching provisioning profile) to install it.\n'
+    printf '› Device bundle is unsigned; set NEXUS_IOS_SIGN="Apple Development: …" and NEXUS_IOS_PROFILE=<.mobileprovision> to install it.\n'
   fi
   printf '› app: %s\n' "$app"
 }
@@ -452,16 +472,30 @@ ios() {
     both) targets=(sim device) ;;
     *) die "ios: --target must be sim, device or both" ;;
   esac
-  local sim_app=''
+  local sim_app='' device_app=''
   for t in "${targets[@]}"; do
     local tcore="$core"
     [ -n "$tcore" ] || tcore="$(ios_core "$t")"
     ios_build "$t" "$release" "$tcore"
-    [ "$t" = sim ] && sim_app="$IOS_APP"
+    if [ "$t" = sim ]; then sim_app="$IOS_APP"; else device_app="$IOS_APP"; fi
   done
-  if [ "$install" = 1 ] && [ "${targets[0]}" = sim ]; then
+  if [ "$install" = 1 ] && [ -n "$sim_app" ]; then
     ios_run_sim "$sim_app"
   fi
+  if [ "$install" = 1 ] && [ -n "$device_app" ] && [ -n "${NEXUS_IOS_SIGN:-}" ]; then
+    ios_run_device "$device_app"
+  fi
+}
+
+### Install and launch a signed device bundle on the connected iPhone (NEXUS_IOS_DEVICE picks one by UDID or name).
+ios_run_device() {
+  local app="$1" bundle="${NEXUS_RUNE_BUNDLE_ID:-dev.nexus10.rune}" dev="${NEXUS_IOS_DEVICE:-}"
+  if [ -z "$dev" ]; then
+    dev="$(xcrun devicectl list devices 2>/dev/null | awk '/available/ && /iPhone/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$|^[0-9A-F-]{25,}$/) {print $i; exit}}')"
+  fi
+  [ -n "$dev" ] || { printf '› No connected iPhone is available (plug it in, unlock it and trust this Mac).\n'; return 0; }
+  xcrun devicectl device install app --device "$dev" "$app" >/dev/null || { printf '› Could not install the app on %s.\n' "$dev"; return 0; }
+  xcrun devicectl device process launch --device "$dev" --terminate-existing "$bundle" || printf '› Could not launch %s.\n' "$bundle"
 }
 
 
