@@ -408,9 +408,10 @@ row on desktop and phone: no border and no fill, only a hover tint.
    when the scrollback offset exceeds the screen height. The TUI now uses 0.18.1 too (vendored only to keep its
    ratatui 0.29 pin on unicode-width 0.2.0), with a regression test that scrolls past a four-row screen. A captured real zsh
    session is a regression test (the earlier `-total`/missing-`ls` oddities were typed-ahead keystrokes echoed by the
-   tty, not rendering faults). **Gaps vs NSH:** mouse button reporting to programs (only wheel), "attach selected output"
-   to the composer, a lock icon (Rune shows a "Take control" button), double/triple-click word and line selection, and the web
-   build's width probe is untested in a browser.
+   tty, not rendering faults). **Gaps closed 2026-12-05:** programs that request the mouse now get button, drag and
+   release reports (wheel already did), double- and triple-click select a word or line, and "Attach selected output"
+   freezes the selection as the shared terminal-evidence payload and adds it to the draft after confirmation.
+   Remaining gaps: a lock icon (Rune shows a "Take control" button) and the web build's width probe is untested in a browser.
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
    **Done 2026-12-05:** `rune-kit`'s `TextArea` always took `TextAreaMetrics::kit`'s 13/1.35 line (17.5 px) even when
    the kit set 16/24, so `composer_kit`'s 24 never reached the field. It now sets `metrics.text_area` to 16 on 24 for
@@ -473,9 +474,11 @@ row on desktop and phone: no border and no fill, only a hover tint.
       (⌘⇧P, `editor.preview`). The editor keys work while a file tab is focused (manifest context `editor`). Verified
       on a scratch Core (`$NEXUS10_HOME` chmod 700): the headless client edited and saved a file on disk. Tests: unit (matches,
       replace, count label, dirty, language) and headless (save with revision, dirty marker + find count, close prompt).
-      Gaps: no `files.changed` watcher (staleness shows only when a save fails), Esc does not close a file (as NSH),
-      no diff view of the buffer against disk, no undo of Replace All beyond the editor's own history, and the find bar
-      scrolls to a match by line estimate.
+      **Watcher and diff done 2026-12-05:** a `files.changed` event re-reads a clean buffer (its text and revision
+      follow disk) and marks a dirty one "changed on disk" without touching its text, as NSH does; the header's
+      Diff/Text toggle shows a line diff of the saved text against the buffer. Remaining gaps: Esc does not close a
+      file (as NSH), no undo of Replace All beyond the editor's own history, and the find bar scrolls to a match by
+      line estimate.
       **Git actions done 2026-12-05** (`src/git_actions.rs`): the Git pane has Commit, New branch, Fetch, Pull and Push
       buttons and a branch name that opens the local-branch picker (the manifest's `git.commit`, `git.switch`,
       `git.branch_create`, `git.branch_delete`, `git.branch_delete_force`, `git.fetch`, `git.pull`, `git.push` also run from
@@ -508,8 +511,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
       every 2 s, with Front (`POST …/front`) and Close (`DELETE …`) and Stop (`DELETE /api/bash/{id}`) for a
       running shell; keyboard ↑↓/Enter/s/x/f/Esc. Tests: `resources` unit tests (parsing, labels, tree filtering)
       and six headless cases (kernel list and filtering, shells + Stop, browser tabs and filtering, expanded
-      preview refreshes, Front/Close, and `/resources` listing all three). Gap: the location line does not carry
-      NSH's terminal-shell count chip.
+      preview refreshes, Front/Close, and `/resources` listing all three). **Terminal-shell chip done 2026-12-05:**
+      the location line's `N terminal shell` chip counts the project's Core terminals (all but closed) and opens the
+      terminal tab.
       **Inspector done 2026-12-05** (`src/inspector.rs`, `src/inspector_ui.rs`): the TUI's Inspector API v2 state
       machine ported to Rune (`Inspector`, per (target, view) pages, sequence numbers, head polling only after
       coalesced stream invalidations) and NSH's modal: `session → inspecting <child>`, the six views and their
