@@ -349,6 +349,20 @@ row on desktop and phone: no border and no fill, only a hover tint.
       finished: <id>`; the TUI says `directory changed · A → B`). Gaps: the rail's tooltip is the platform `help`
       text; rail keyboard stepping (previous/next turn keys) is not ported.
    3. Navigation: session-row menus, tab dragging, project-rail drag reorder; nested splits (L).
+      **Done 2026-12-05** except nested splits and the group-body drop zones' full NSH set: `src/row_menu.rs` opens the
+      manifest's `row_menu` commands on right-click (or Shift+F10 / the Menu key, which Rune turns into the same
+      press) of a session row (rename, archive/unarchive, delete, export, inspector, copy id) and a project-rail tile
+      (move up/down, status, remove), selecting the row first as NSH does; unavailable items stay, dimmed with their
+      reason. The phone's session-row long press (Rune's secondary press on touch) opens the same list as a bottom
+      sheet limited to the phone's commands (rename, archive, delete), and the phone now has the rename/confirm dialogs.
+      Tabs drag with Rune's in-app drag: drop on a tab (before/after by half) or a strip's end to reorder or move
+      between groups (Alt copies, never a terminal; a tab a group already shows only moves), or on a group body: the middle
+      moves it in, an outer quarter splits a new group that way when it matches the layout's single direction (else it moves
+      in); a hint rectangle shows the zone. Project tiles drag onto another tile and call `POST /api/project/{id}/move`
+      (`before`/`after`, NSH `dropMove`). Tests: layout/drop and `drop_move` unit tests, and headless right-click, rename-from-menu,
+      phone long-press and drag-to-split. Gaps: no insertion marker over a strip, Esc-cancel and Alt-copy are Rune's
+      defaults/untested in headless, the phone sheet ignores the bottom safe-area inset, and the rail still lists inactive projects
+      (NSH hides them).
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
    5. Files editor (edit/save/find/replace) and Git commit/branch actions.
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
