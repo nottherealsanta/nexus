@@ -52,7 +52,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
    shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
    tools used, children, token totals, context in use). Header: Record, `● N` notifications (a list of finished and
-   waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its settings).
+   waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
 7. **Partly done 2026-12-05**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
    notes, Refresh); `project.add` opens a folder picker (`Tx::open_folder`) and `POST /api/project`;
    `project.remove` confirms and `DELETE`s; project order already moves from the palette
@@ -179,12 +179,16 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
     scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
   - step 5: `session.notified`/directory-change diagnostics from stored events;
-  - step 6: dragging tabs, nested splits, editing and saving files, the Manager call itself
-    (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
+  - step 6: dragging tabs, nested splits, editing and saving files, Git commit/branch actions;
   - provider login flows and voice output (`session.speak`).
 
 ## Verified
 
+- **Manager dropdown (part 1) 2026-12-05** (audit item 7): a fake-Core headless run opens the header dropdown,
+  shows the approval card and the `via Manager` timeline label, starts a typed call and sends the line, and
+  dismisses the card. `cargo test`: 86 unit tests (one in `manager.rs`) and 51 headless tests (three new);
+  native and wasm `cargo check` clean. Snapshot (fake Core, inspected):
+  `/tmp/rune-manager-shots/manager-dropdown.png`.
 - **Onboarding 2026-12-05** (audit item 7): a fake-Core headless run offers the welcome step on a first-run
   home, walks to the provider and agent steps, picks the session model and opens its effort step, starts the
   search service once on entering that step, skips (writing `ui.onboarded`), and reopens the tour from Settings
@@ -458,6 +462,18 @@ row on desktop and phone: no border and no fill, only a hover tint.
       browser status). Gaps: the
       model/effort picker is Rune's dialog rather than NSH's inline composer overlay, and provider sign-in is the
       existing settings modal (not re-verified against a real provider in this pass).
-      Remaining in this item: Manager dropdown/call/cards.
+      **Manager dropdown and cards done 2026-12-05 (part 1, typed; no voice)** (`src/manager.rs`,
+      `src/manager_ui.rs`): the header Manager button (only while the Manager is enabled) toggles NSH's
+      notification-style dropdown over a 40% scrim: caption/state, the Manager's card, the typed field
+      (Enter starts a control call with `audio: false`, then `POST /api/manager/say`), the privacy notice with
+      Accept/Cancel, Dismiss card (`POST /api/manager/card/dismiss`) and Open Manager session. All seven card
+      types draw natively (board and session rows are numbered and open the session; approval shows its diff;
+      question its options; diagram/excerpt/note use the Markdown/Mermaid path; clipping says “… cut”).
+      `manager.*` events update only the held call (a different holder clears it as “Moved to another client”);
+      `via Manager` was already rendered from message origins. Esc closes consent, then the dropdown.
+      Tests: `manager` unit test (card titles/states, via label) and three headless cases (dropdown + card +
+      via Manager, typed start/say, card dismissal). **Part 2 (voice)** still needs GPT-Live connect/stop/mute,
+      the braille wave header and mic levels/activity, speaking `manager.speech` with barge-in, `/api/voice/speak`
+      playback, and the phone's call audio. Remaining in this item: Manager voice.
    8. Voice and capture: `session.speak`, web dictation, the recorder.
    9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
