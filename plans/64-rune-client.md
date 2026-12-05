@@ -115,12 +115,12 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
      "Not available on a phone", and `app.settings` / `manager.header` / `nav.back` run as tab and Back actions.
    - Insets: the view pads with `Cx::safe_area()` and `keyboard_inset()` (`phone::shell_bottom_inset`; the tab bar
      takes the home-indicator inset, a conversation takes the keyboard's or the safe area).
-   - **Not done in 8a:** the session row's long-press menu (rename/archive) and the conversation's overflow menu;
-     pull to refresh; the Connect/pairing screen; the Manager tab's attention dot; haptics; Dynamic Type; the
-     pending-input stack's row sizes (desktop sizes); voice and a composer microphone. Nothing
-     was verified on a device or a real phone browser: safe-area and keyboard insets, the edge swipe (headless
-     scripts have no touch) and the touch long-press on Send (headless used a secondary press) are unseen. The iOS
-     and PWA hosts landed in 8b.
+   - **Phone polish done 2026-12-05:** the session row's long-press menu, the conversation's overflow menu, pull
+     to refresh on Sessions (top-edge pull), the Manager tab's attention dot, and the bottom sheet's
+     `max(safeArea.bottom, 12)` inset. **Not done:** the Connect/pairing screen; Web Push; haptics; Dynamic Type;
+     the pending-input stack's row sizes (desktop sizes); a composer microphone. Nothing was verified on a device or
+     a real phone browser: safe-area and keyboard insets, the edge swipe (headless scripts have no touch) and the
+     touch long-press on Send (headless used a secondary press) are unseen. The iOS and PWA hosts landed in 8b.
 
 ## What exists
 
@@ -427,8 +427,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       the zone. Project tiles drag onto another tile and call `POST /api/project/{id}/move`
       (`before`/`after`, NSH `dropMove`). Tests: layout/drop and `drop_move` unit tests, and headless right-click, rename-from-menu,
       phone long-press, drag-to-split and a two-drag nested row/column split. Gaps: no insertion marker over a strip,
-      Esc-cancel and Alt-copy are Rune's defaults/untested in headless, the phone sheet ignores the bottom safe-area inset,
-      and the rail still lists inactive projects (NSH hides them).
+      Esc-cancel and Alt-copy are Rune's defaults/untested in headless, and the rail still lists inactive projects
+      (NSH hides them). The phone sheet now keeps the bottom safe-area inset.
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
       **Done 2026-12-05** (desktop; the phone's mobile scope has no starting-context view): `src/draft_context.rs`. The new-session
       view asks `POST /api/draft/context` for the draft (project, agent, model, effort and the switches) and shows what
@@ -527,4 +527,5 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Disconnect keeping the field open, hover Stop, and the phone controls. Not verified: real GPT-Live audio,
       microphones/speakers, browser permission, echo, and iOS call audio (unavailable).
    8. Voice and capture: `session.speak` and web dictation are done (2026-12-05, below); the recorder remains.
-   9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
+   9. Phone polish: row long-press, conversation overflow, pull to refresh, Manager attention dot and the sheet
+      safe inset are done (2026-12-05). Connect/pairing, Web Push and device checks remain.
