@@ -314,3 +314,14 @@ row on desktop and phone: no border and no fill, only a hover tint.
    the desktop and phone composers (and the phone Manager field), and headless tests measure 24 px per line.
 5. **Full parity sweep.** Walk NSH feature by feature (gap list above, plus anything found on the way) and close
    the remaining differences; each client-specific difference needs the user's approval and a ledger row.
+   **Audit 2026-12-05** (order, most user-felt first; TUI has all of these):
+   1. Composer: `@` mentions, prompt history (Ctrl+R), web file drop, pending-row keyboard flow.
+   2. Timeline: sticky user header, image previews, message rail + scroll bar (and their settings), stored
+      `session.notified`/directory-change diagnostics, row context menus.
+   3. Navigation: session-row menus, tab dragging, project-rail drag reorder; nested splits (L).
+   4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
+   5. Files editor (edit/save/find/replace) and Git commit/branch actions.
+   6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
+   7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
+   8. Voice and capture: `session.speak`, web dictation, the recorder.
+   9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
