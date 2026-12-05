@@ -23,6 +23,8 @@ starts the daemon. Both build from `interface/manifest.toml` and
 over the shared file by `nexus-nsh/scripts/gen.py`; check it with
 `python3 interface/check_theme.py --overlay nexus-nsh/theme-void.toml`. These checks require Python
 3.11 or newer; `nexus check` uses Core's uv-managed Python. The TUI reads only the shared file.
+`python3 scripts/check_md_links.py` checks that every relative link in tracked Markdown points at a tracked file;
+`nexus check` and CI run it, including on documentation-only changes.
 
 NSH uses bundled theme-tinted SVG control icons on web and native targets. The
 system UI font (SF Pro on Apple platforms, `system-ui` on web) carries all
@@ -64,7 +66,8 @@ The shared Mermaid crate accepts `unicode-width` 0.2 patch releases: the dedicat
 Ratatui client retains its 0.2.0 lock, while NSH 0.4 requires 0.2.2 or newer.
 An exact shared 0.2.0 pin prevents the NSH native host from resolving dependencies.
 
-Core tests run a loop-stall watchdog (plan 50, rule R1, `tests/conftest.py`): any asyncio callback or task step
+Core tests run with `HOME` and `$NEXUS10_HOME` pointed at temporary directories (`tests/conftest.py`), and a test that
+resolves the real home fails. They also run a loop-stall watchdog (plan 50, rule R1): any asyncio callback or task step
 that runs 100 ms or more without yielding fails its test. `NEXUS_TEST_STALL_MS=250` raises the limit (0 turns it off),
 `NEXUS_TEST_STALL_REPORT=1` never fails and prints every stall at the end, and `@pytest.mark.blocks_loop("reason")`
 marks a test that blocks on purpose. Garbage-collection time inside a step is reported but not counted: a full
@@ -265,7 +268,7 @@ Then, from any directory:
 | `nexus ps` | Core daemon status only |
 | `nexus logs` | Follow `$NEXUS10_HOME/logs/daemon.log` |
 | `nexus test` | Core, TUI and shared Mermaid test suites |
-| `nexus check` | Tests, lints, shared Mermaid checks, shared theme/manifest checks, NSH checks |
+| `nexus check` | Tests, lints, shared Mermaid checks, shared theme/manifest checks, Markdown links, NSH checks |
 | `nexus fmt` | `cargo fmt` for the TUI and Mermaid crates, and regenerate the shared NSH files |
 | `nexus doctor` | Versions and paths, then Core's `nexus doctor` rows |
 | `nexus update` | Updates an installed Nexus. A release install runs the latest release's `install.sh`, pinned to that tag and verified against its `SHA256SUMS` (the installer then verifies every asset); a checkout install fast-forwards its upstream branch and runs the checkout's `./install.sh --source`. It refuses a dirty checkout (untracked files included), local commits, a detached HEAD, a missing upstream and an install it cannot classify, and never discards changes. A checkout is rebuilt even if already up to date, so an earlier pull or failed build can be installed. Either path restarts a running Core daemon and interrupts active turns. The installer uses `$PREFIX` (default `~/.local`); set it to the original prefix for a custom installation. `--check` and `--json` report only; `--yes` skips the confirmation for automation |

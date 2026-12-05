@@ -1,10 +1,10 @@
 name: ci
 on:
   pull_request:
-    paths-ignore: ["**.md", "docs/**", "artifacts/**"]
+    paths-ignore: ["artifacts/**"]
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**", "artifacts/**"]
+    paths-ignore: ["artifacts/**"]
   workflow_dispatch:
 concurrency:
   group: ci-${{ github.ref }}
@@ -33,7 +33,9 @@ jobs:
             # lines of the files named in release-please-config.json. Nothing there can
             # break tests. Any other changed line keeps the jobs on.
             release_only=true
+            docs_only=true
             for f in $files; do
+              case "$f" in *.md|docs/*|artifacts/*) ;; *) docs_only=false ;; esac
               case "$f" in
                 CHANGELOG.md|.release-please-manifest.json) ;;
                 nexus-core/pyproject.toml|nexus-core/uv.lock|nexus-tui/Cargo.toml|nexus-tui/Cargo.lock|nexus-nsh/nsh.json)
@@ -42,10 +44,12 @@ jobs:
                 *) release_only=false ;;
               esac
             done
-            if [ -n "$files" ] && [ "$release_only" = true ]; then code=false; fi
+            if [ -n "$files" ] && { [ "$release_only" = true ] || [ "$docs_only" = true ]; }; then code=false; fi
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
   lint:             # fast-fail, independent of the tests
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -63,6 +67,12 @@ jobs:
       - run: cargo fmt --check --manifest-path nexus-mermaid/Cargo.toml
       - run: cargo fmt --check --manifest-path nexus-annotate/Cargo.toml
       - run: uv build --project nexus-core    # packaging check
+  links:            # Markdown is ignored by the heavy jobs, but its links still run on every change
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/check_md_links.py
   core:             # Python tests, macOS and Linux
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -138,7 +148,7 @@ jobs:
         working-directory: nexus-nsh
   ci-ok:            # the one required status check; its name never changes with the matrix
     if: always()
-    needs: [changes, lint, core, tui, mermaid, nsh]    # a skipped job is not a failure
+    needs: [changes, lint, links, core, tui, mermaid, nsh]    # a skipped job is not a failure
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
