@@ -1,7 +1,7 @@
 # 64 — Rune client: replacing NSH
 
-**State: porting, steps 1–6 done and 7 partly done (2026-12-05); live-tested against an isolated Core with Copilot
-(2026-12-05).** Started as an experiment: a Nexus client on
+**State: porting, steps 1–6 done, 7 partly done and 8a (the phone layout) done (2026-12-05); live-tested against an
+isolated Core with Copilot (2026-12-05).** Started as an experiment: a Nexus client on
 [Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with NSH as the reference. After
 trying it the user decided that **Nexus moves from NSH to Rune**:
 
@@ -61,9 +61,48 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    `/api/voice/transcribe`, and the text lands in the composer (native only; the browser build reports it as
    unavailable). **Not done in this step: the recorder** (plan 54: capture lease, chunked PCM upload, durable
    transcript, recovery) — a separate, large feature.
-8. **Not started: phone and iOS.** NSH has phone layouts (plan 05 scope), a PWA over Tailscale and an iOS app
-   (Mac Catalyst / native). Rune has no phone layout here and no iOS project; this needs design work against the
-   mobile scope before code, and it is the gate for switching the defaults.
+8. **8a done 2026-12-05 (the phone layout, `src/phone.rs` rules and state, `src/phone_ui.rs` view); 8b not started
+   (the PWA and iOS hosts, the default switch).** A window narrower than 600 logical px (`phone::is_phone`) draws the
+   cut-down phone client of plan 05's mobile scope instead of the desktop shell; nothing else changes at desktop
+   width. NSH decides by device idiom (an iPad runs the desktop client); Rune only knows the window, so the width
+   rule stands in for it: a narrow browser window or a phone in portrait is a phone, an iPad is not. **A phone in
+   landscape (about 844 px wide) therefore gets the desktop layout; the user should say whether that is wanted.**
+   - Three tabs only (Sessions, Manager, Settings), hidden in a conversation, whose Back returns (a subagent goes
+     back to its parent); a left-edge swipe (`on_edge_drag`, `swipe_back`) goes back too; the Sessions tab carries a
+     waiting count.
+   - Sessions: Needs you / Running / Recent, a project chip (a project or all projects) and a title search, `+` for a
+     new session; a Needs-you row shows the asked command with Open and Allow once; a root's row counts its
+     subagents.
+   - Conversation: a header with the status (Working with its timer, Waiting on you), the project or "Subagent of
+     <parent>", Back and Files; only user messages, agent replies, one always-collapsed summary row per tool group
+     (running/waiting/done, counts, `+N −M`), subagent cards that open the child, error diagnostics and "Load older";
+     a compact approval card (Deny, Always allow, Allow once; the composer's text is "what to do instead": Deny or
+     Send with an approval waiting denies with it as the note), a compact question card and a pill when another
+     session waits.
+   - Composer: Return inserts a newline and only Send sends (no key handler on the phone); a long press on Send while
+     the agent works offers Queue / Interrupt and send; agent as its first three letters, model truncated in the
+     middle, effort abbreviated, no chevrons; all slash commands (the list's rows are 44 px); the pickers' rows are
+     44 px; targets 44 px. No microphone button on the phone composer.
+   - Files: a read-only browser of the session's directory (`…/files?path=&session=`, folders, path search, the
+     session's changed files marked with a dot from its successful `edit`/`write`/`patch` calls) and a viewer with
+     Share. Share on the web is `navigator.share` with the text of the file (not the file; unverified in a
+     browser); natively it says the share sheet comes with the iOS host.
+   - Manager: a typed conversation (`GET /api/manager`, the privacy notice with Accept, `POST /api/manager/start`
+     with `audio:false` only when the first message is sent, `/say`, `/cancel`, `/stop`; captions and cards (as text
+     lists) from `manager.*` events). **Opening the tab only reads `/api/manager`; it never starts the Manager or
+     voice** (a headless test asserts no `POST /api/manager*`). No voice, no orb, no debug-session view.
+   - Settings: the manifest's `[settings.mobile]` sections as pushed pages with only its rows (Appearance, Providers,
+     Voice and speech, Manager, Notifications, About); "Sessions shown" drives the phone's list scope.
+   - Desktop surfaces are unreachable on the phone: `phone::desktop_only` (NSH's list) makes the palette and keys say
+     "Not available on a phone", and `app.settings` / `manager.header` / `nav.back` run as tab and Back actions.
+   - Insets: the view pads with `Cx::safe_area()` and `keyboard_inset()` (`phone::shell_bottom_inset`; the tab bar
+     takes the home-indicator inset, a conversation takes the keyboard's or the safe area).
+   - **Not done in 8a:** the iOS project and the PWA host (8b, with the default switch); the session row's long-press
+     menu (rename/archive) and the conversation's overflow menu; pull to refresh; the Connect/pairing screen;
+     the Manager tab's attention dot; haptics; Dynamic Type; the pending-input stack's row sizes (desktop sizes);
+     voice and a composer microphone. Nothing was verified on a device or a real phone browser: safe-area and
+     keyboard insets, the edge swipe (headless scripts have no touch) and the touch long-press on Send (headless
+     used a secondary press) are unseen.
 
 ## What exists
 
@@ -104,8 +143,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 ## Still to port (gap list)
 
 - **Step 7 remainder:** the recorder (plan 54). Dictation on the web build (`getUserMedia`).
-- **Step 8:** phone and iOS layouts, the PWA/iOS hosts, then flipping `nexus web|macos|build` to Rune and retiring
-  the NSH launch paths (the NSH code stays in the tree as the reference).
+- **Step 8b:** the PWA and iOS hosts (iOS project with `scripts/ios-lib`, the PWA manifest and service worker),
+  device checks of 8a's insets, swipe and long press, then flipping `nexus web|macos|build|pwa|ios` to Rune and
+  retiring the NSH launch paths (the NSH code stays in the tree as the reference). 8a's own gaps are listed in step 8.
 - Smaller gaps recorded where they were found:
   - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
     first send, toggling skills/MCP/tools there;
@@ -116,11 +156,11 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
   - step 6: dragging tabs, nested splits, editing and saving files, terminal and browser tabs, the Manager call
     itself (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
-  - onboarding, the inspector, provider login flows, voice output (`session.speak`) and the mobile surfaces.
+  - onboarding, the inspector, provider login flows and voice output (`session.speak`).
 
 ## Verified
 
-- `cargo test`: 19 unit tests (reducer, rows grouping/folding/footer, rail labels and counts, formats, WAV header,
+- `cargo test` before step 8a: 19 unit tests (reducer, rows grouping/folding/footer, rail labels and counts, formats, WAV header,
   manifest parsing, fuzzy match, picker filtering by ref and name, request bodies for approvals and questions, slash
   filtering, layout split/move/close, settings config-path mapping, `when` terms and key chords), all passing; no
   build warnings. A native and a wasm `cargo build` (plus a wasm `cargo check`) complete without warnings.
@@ -159,6 +199,20 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - **Not verified:** dictation against a real microphone (the permission prompt was not triggered from an agent
   session); the recorder (not built); `nexus rune web` this pass was a wasm build/check, not a browser session.
 
+- **Phone pass 2026-12-05 (step 8a)**, headless at 390x844 (light and dark) against the same isolated Core (port
+  4851, Copilot `gpt-6-luna` and `claude-sonnet-5.5`; the user's real `~/.nexus` untouched): every tab, a conversation
+  with a tool-group summary row, a compact approval card (**Deny with a typed note** reached Core: the model saw "the
+  user declined this tool call: Do not delete anything…"), a compact question card (option plus free text answered),
+  **Allow once from a Needs-you row** (the command ran), the composer, the model picker, the long-press Send choice
+  on a running session, Files list and viewer (changed files dotted), pushed Settings pages, and the Manager chat
+  (privacy notice, Accept, typed message, the Manager's card). A subagent card and the tab/Back flow come from the
+  fake-Core headless tests (the models would not call `session`). Desktop at 1440x900 renders as before.
+  Snapshots: `/tmp/rune-phone-shots/final/` (not committed). `cargo test`: 37 unit tests (18 new rule tests in
+  `phone.rs`: breakpoint, tab bar and insets, swipe rule, sections, subagent text, compact approval, status,
+  composer labels, desktop-only commands, mobile settings, tool-group summary, kept rows, changed files, Files
+  back, Manager consent and cards) and 7 headless tests (6 new: phone sessions, conversation, Manager opens without
+  POSTs, Settings pages, Files, desktop width unchanged). Native and wasm builds: no warnings.
+
 ## Reference numbers
 
 The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame took about 2.6 ms CPU at p50 on a
@@ -166,5 +220,5 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 
 ## Next step
 
-Step 8's design pass: Rune's phone layout against the mobile scope in plan 05, and the iOS host. The recorder
-(step 7's remainder) can land independently; both need the user's steer on scope.
+Step 8b: the iOS and PWA hosts (and device checks of 8a), then the default switch. The user should decide the phone
+rule for a phone in landscape (see step 8). The recorder (step 7's remainder) can land independently.
