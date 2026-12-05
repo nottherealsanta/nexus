@@ -434,8 +434,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
       browser storage as client preferences (not Core config, as NSH); the phone has neither (mobile scope).
       `session.directory_changed` and `session.notified` come from `GET /api/session/{id}/event?type=…` on open (and live
       from the event stream) and sit between messages by time, worded as NSH (`directory changed: A → B`, `child
-      finished: <id>`; the TUI says `directory changed · A → B`). Gaps: the rail's tooltip is the platform `help`
-      text; rail keyboard stepping (previous/next turn keys) is not ported.
+      finished: <id>`; the TUI says `directory changed · A → B`). **Rail keyboard stepping done 2026-12-05**
+      (`turn.prev`/`turn.next`, ⌘[ / ⌘] and ⌥↑/↓): it steps the user rows from the selected one (clicking a message
+      selects it) and reveals the target. Gap: the rail's tooltip is the platform `help` text.
    3. Navigation: session-row menus, tab dragging, project-rail drag reorder; nested splits (L).
       **Done 2026-12-05**, nested splits included: `src/row_menu.rs` opens the
       manifest's `row_menu` commands on right-click (or Shift+F10 / the Menu key, which Rune turns into the same
@@ -496,10 +497,12 @@ row on desktop and phone: no border and no fill, only a hover tint.
       `dispatch_context_key` read the manifest's `nsh` column per `key_context`; the inspector's 28 keys (1–6, j/k,
       Enter, e, n/p, c, i, =/-, h/l, z, /, f/s/t/x, r/w, [/]) and the Manager's global chords (⌘⇧Space talk,
       ⌘⇧S speech stop, ⌘⇧C cancel) now dispatch through it, with unit and headless tests. Settings › Keybindings
-      should stop filtering out the `inspector` and `manager.*` contexts. Still unreachable by their NSH context
-      keys (no focus target in Rune yet): `nav.root` (timeline ←), `session.search` (sidebar ⌘⇧F),
-      `session.jump_latest` (timeline ⌘↓), `project.move_up/down` (rail ⌥↑/↓), `voice.dictate` (composer ⌘⇧D) and
-      `tool.open_inspector` (tool row `i`).
+      should stop filtering out the `inspector` and `manager.*` contexts. **The remaining context keys done
+      2026-12-05:** the focusable timeline (`nav.root` ←, `session.jump_latest` ⌘↓, `turn.prev`/`next`), the session
+      list (`session.search` ⌘⇧F), the project rail (`project.move_up/down` ⌥↑/↓), the composer (`voice.dictate`
+      ⌘⇧D, through its key preview) and a focused tool row (`tool.open_inspector` `i`); unavailable bindings fall
+      through. Gaps: the rail and tool row take focus by click or Tab, and the timeline is the target only while it
+      or nothing is focused (a focused composer keeps its own keys).
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
       **Resources view done 2026-12-05** (`src/resources.rs`, `src/resources_ui.rs`): the composer's location
       line shows the viewed session tree's counts (NSH's `location-indicators`): `kernel`, `N shell` for running
