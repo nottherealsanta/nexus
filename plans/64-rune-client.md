@@ -52,8 +52,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
    shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
    tools used, children, token totals, context in use). Desktop layouts persist per project/worktree in `src/layout_store.rs`,
-   with restored session tabs and asynchronous file/terminal reconciliation. Gap: dirty buffers are parked in their
-   original layout rather than carried across worktrees. Header: Record, `● N` notifications (a list of finished and
+   with restored session tabs and asynchronous file/terminal reconciliation. Unsaved file tabs are carried into the
+   newly selected layout (and keep the project/worktree root they were read from). Header: Record, `● N` notifications (a list of finished and
    waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
 7. **Partly done 2026-12-05**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
    notes, Refresh); `project.add` opens a folder picker (`Tx::open_folder`) and `POST /api/project`;
@@ -178,16 +178,16 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - Settings: agent per-model effort and a model picker for pools (comma-separated lists today); MCP OAuth and
     project scope unverified, its detail/add forms inline rather than NSH's modals; the MCP limit is a stepper; native
     `system` time format falls back to 24h. Provider login flows not exercised against a real provider.
-  - Layout restore keeps unsaved file buffers with their own project/worktree layout; NSH carries them into the newly
-    selected layout (awaiting the user's decision; needs a ledger row if kept).
+  - Layout restore now carries unsaved file buffers into the newly selected layout, as NSH does, with each file tab
+    keeping its project and worktree root (done 2026-12-05).
   - Keys: the project rail and tool rows take focus by click only; no headless test for `voice.dictate` or
     `session.jump_latest`. Manager context commands (`manager.details_up/down`, `send`, `field_send`, `card_mic`) are
     not implemented in Rune.
-  - Git: force delete asks only the live-session confirmation (warning in its text).
-  - Editor: the find bar scrolls by line estimate. Terminal: "Take control" button instead of NSH's lock icon; the
-    web build's width probe is untested in a browser.
-  - Smaller: inspector Timing has no TTFB tick or restored scroll; rail lists inactive projects; no insertion marker
-    over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
+  - Git: force delete asks a preliminary warning before the live-session confirmation (done 2026-12-05).
+  - Editor: the find bar scrolls exactly to the match (done 2026-12-05). Terminal: NSH's lock icon (done 2026-12-05);
+    the web build's width probe is tested as logic, not in a browser.
+  - Smaller: inspector Timing has no TTFB tick or restored scroll; rail lists inactive projects; phone pending-input
+    row sizes, haptics, Dynamic Type.
   - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
 
 ## Verified
@@ -410,7 +410,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
    tty, not rendering faults). **Gaps closed 2026-12-05:** programs that request the mouse now get button, drag and
    release reports (wheel already did), double- and triple-click select a word or line, and "Attach selected output"
    freezes the selection as the shared terminal-evidence payload and adds it to the draft after confirmation.
-   Remaining gaps: a lock icon (Rune shows a "Take control" button) and the web build's width probe is untested in a browser.
+   Remaining gap: the web build's width probe is tested as logic (cell width and refit), not in a browser. The
+   control button is NSH's lock/unlock icon with its tooltip label (done 2026-12-05).
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
    **Done 2026-12-05:** `rune-kit`'s `TextArea` always took `TextAreaMetrics::kit`'s 13/1.35 line (17.5 px) even when
    the kit set 16/24, so `composer_kit`'s 24 never reached the field. It now sets `metrics.text_area` to 16 on 24 for
@@ -447,7 +448,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       moves it in and any outer edge splits a new group that way, nesting rows and columns freely; a hint rectangle shows
       the zone. Project tiles drag onto another tile and call `POST /api/project/{id}/move`
       (`before`/`after`, NSH `dropMove`). Tests: layout/drop and `drop_move` unit tests, and headless right-click, rename-from-menu,
-      phone long-press, drag-to-split and a two-drag nested row/column split. Gaps: no insertion marker over a strip,
+      phone long-press, drag-to-split and a two-drag nested row/column split. A dragged tab shows an insertion marker
+      at the index it will land on (headless: marker while held, gone after the drop). Gaps:
       Esc-cancel and Alt-copy are Rune's defaults/untested in headless, and the rail still lists inactive projects
       (NSH hides them). The phone sheet now keeps the bottom safe-area inset.
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
@@ -478,8 +480,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       **Watcher and diff done 2026-12-05:** a `files.changed` event re-reads a clean buffer (its text and revision
       follow disk) and marks a dirty one "changed on disk" without touching its text, as NSH does; the header's
       Diff/Text toggle shows a line diff of the saved text against the buffer. Remaining gaps: Esc does not close a
-      file (as NSH), no undo of Replace All beyond the editor's own history, and the find bar scrolls to a match by
-      line estimate.
+      file (as NSH), and no undo of Replace All beyond the editor's own history. The find bar now scrolls exactly to
+      the match's visual line through the editor's active-line marker (done 2026-12-05).
       **Git actions done 2026-12-05** (`src/git_actions.rs`): the Git pane has Commit, New branch, Fetch, Pull and Push
       buttons and a branch name that opens the local-branch picker (the manifest's `git.commit`, `git.switch`,
       `git.branch_create`, `git.branch_delete`, `git.branch_delete_force`, `git.fetch`, `git.pull`, `git.push` also run from
@@ -490,8 +492,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       git repo; tests: unit (bodies, confirmation text) and `tests/git_smoke.rs` (keyed commit and switch bodies, dialog and
       picker). Discard selects a pane row and confirms the named path and live sessions before posting; a `worktree_live`
       409 re-reads and re-confirms the working sessions. The worktree selector lists project checkouts and scopes Git
-      status, diffs and actions to the selected checkout. Gap: force delete asks only the live-session confirmation (its warning is
-      in the text).
+      status, diffs and actions to the selected checkout. Force delete shows a preliminary warning ("can permanently
+      lose unmerged commits") before the live-session confirmation, as NSH does (done 2026-12-05).
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
       **Inspector and Manager keys done 2026-12-05** (`src/commands.rs`, `src/inspector_ui.rs`): `binding_for` /
       `dispatch_context_key` read the manifest's `nsh` column per `key_context`; the inspector's 28 keys (1–6, j/k,

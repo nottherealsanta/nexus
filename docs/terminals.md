@@ -26,9 +26,10 @@ opens the Shells modal; the user can stop a running job there (↑/↓ select, E
 Each terminal tab shows a running/exited status dot, its name and a close **×**. A new terminal opens from the group
 menu or the palette (**New terminal**); splitting a terminal tab creates a new terminal in the new group, not a second
 view of the same PTY. Double-click the tab or use its pencil control to rename. A terminal tab's toolbar orders
-Rename, Take/Release control and Copy output. Controls show descriptive
+Rename, take/release control and Copy output. Controls show descriptive
 hover tooltips in both clients; text actions use square brackets, including
-`[Take control]` / `[Release control]` when terminal-safe lock glyphs are unavailable.
+`[Take control]` / `[Release control]` when terminal-safe lock glyphs are unavailable. Rune uses NSH's lock
+(controlled) and unlock (read-only) icons with those tooltips.
 Taking or releasing control is always explicit.
 Opening or creating a terminal tab waits for Core to accept its stream, then takes control if available and focuses its screen;
 otherwise a read-only banner offers **Take control**. There is no hiding or detaching by closing: closing a terminal
