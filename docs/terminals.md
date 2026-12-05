@@ -4,6 +4,8 @@ This is the Core terminal slice of plan 2 (archived in git history).
 The browser resource is separate work. Both desktop clients expose the shared
 terminal tabs, creation, attachment, screen, control, input and
 resize operations described below; see their READMEs for current limitations.
+Rune (`nexus-rune/src/terminal.rs`) is the GUI client now: its status and gaps are in
+[plans/64-rune-client.md](../plans/64-rune-client.md) (item 3).
 
 ## Client behaviour
 
