@@ -168,12 +168,15 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - Smaller gaps recorded where they were found:
   - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
     first send, toggling skills/MCP/tools there;
-  - step 3: MCP server
-    editing, agent per-model effort, notifications.sound, the scroll bar and message rail rows; title models, Manager
+  - step 3: MCP sign-in and project-scope verification, agent per-model effort, notifications.sound, the scroll bar and
+    message rail rows; title models, Manager
     model now have editable text fields in Rune, saved through Core config. Browser install/clear and voice model
     download/remove now ask for confirmation and call Core; browser and voice status refresh on progress events.
     Agent pool and fallback refs can be edited as comma-separated lists; the model picker and per-model effort remain.
-    Provider details offer masked API-key entry, sign-in methods, device/browser URLs and codes, cancel and disconnect;
+    Provider details offer masked API-key entry, sign-in methods, device/browser URLs and codes, cancel and disconnect.
+    MCP lists global and project servers, adds remote URLs, switches servers on/off, removes after confirmation and
+    offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
+    scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
   - step 4: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions, image
     previews in the timeline, dropping files on the web build;
   - step 5: the sticky user header, `session.notified`/directory-change diagnostics from stored events;
@@ -295,9 +298,16 @@ row on desktop and phone: no border and no fill, only a hover tint.
    cells), and after a dropped stream reattaches with `after=<seq>` (0.5…16 s backoff; a lost-frames error restarts from
    the replay). Closing the tab deletes the terminal, asking first while `busy`. Phone does not get terminals. Tests:
    `src/terminal.rs` unit tests and `tests/terminal_smoke.rs` (fake Core: create, attach, drop, reattach, control,
-   typed input). **Gaps vs NSH:** mouse reporting and drag selection (copy is the whole screen), wheel scrollback (Shift+PageUp/PageDown
-   scroll instead), "attach selected output" to the composer, a lock icon (Rune shows a "Take control" button), and
-   the tab's attention/exit indicators.
+   typed input). **Follow-up 2026-12-05:** wheel scrollback (a program that asked for the mouse gets wheel reports
+   instead), drag selection that copies on release (as NSH's screen does), a tab mark (red shell icon after a failed
+   exit, faint after a clean one, a ◆ for a bell rung while the tab was not looked at), notices in the toolbar (they
+   must not resize the pane, which is the PTY's size), and the cell width measured from the drawn font at run time
+   (an invisible probe row; 7.418 pt natively) rather than a constant. `vt100` moved to 0.18.1: 0.15.2 (the TUI's) panics
+   when the scrollback offset exceeds the screen height, so the TUI has the same latent bug. A captured real zsh
+   session is a regression test (the earlier `-total`/missing-`ls` oddities were typed-ahead keystrokes echoed by the
+   tty, not rendering faults). **Gaps vs NSH:** mouse button reporting to programs (only wheel), "attach selected output"
+   to the composer, a lock icon (Rune shows a "Take control" button), double/triple-click word and line selection, and the web
+   build's width probe is untested in a browser.
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
    **Done 2026-12-05:** `rune-kit`'s `TextArea` always took `TextAreaMetrics::kit`'s 13/1.35 line (17.5 px) even when
    the kit set 16/24, so `composer_kit`'s 24 never reached the field. It now sets `metrics.text_area` to 16 on 24 for
