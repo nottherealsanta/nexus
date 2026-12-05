@@ -152,6 +152,8 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   and `layout.group_close` ids are implemented, and the group menu mirrors the split, join and close rows.
 - **Drag:** dropping on a body's middle moves the tab in; any outer quarter splits that way, without the old
   single-direction restriction. Strips reorder and move as before.
+- **Session groups:** a focused session owns the live composer; another group's session shows its own timeline and
+  the composer's resting shape, which focuses that group and hands it the live composer when pressed.
 - **Persistence:** none yet; Rune starts with one group and keeps the layout for the process only. This is the
   remaining difference from the TUI and NSH.
 
