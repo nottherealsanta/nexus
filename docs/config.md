@@ -107,7 +107,7 @@ serialized, preserve comments, and replace the file atomically using a private
 temporary file. `config.changed` announces writes and outside edits detected
 by the daemon's two-second poll. Both clients reload Settings on that event.
 Shared `ui.detail` (`low`, `medium`, `high`), `ui.time_format` and `ui.reduced_motion` are
-read and written by both clients. `ui.time_format` (`24h` default, `12h`, `system`) sets how both clients show clock times (`18:03` or `6:03 PM`); `system` follows the OS (macOS `AppleICUForce12HourTime`, NSH's `Intl` hour cycle) and falls back to 24h when unknown. Ages such as `3h` are unchanged. `ui.onboarded` (boolean, default `false`) says the first-run tour ([plan 52](../plans/52-onboarding.md)) was finished or skipped: both desktop clients open it while it is `false` and write `true`, so it runs once per Nexus home. `ui.favorite_models` (list of `provider/model`) holds the
+read and written by both clients. `ui.time_format` (`24h` default, `12h`, `system`) sets how both clients show clock times (`18:03` or `6:03 PM`); `system` follows the OS (macOS `AppleICUForce12HourTime`, NSH's `Intl` hour cycle) and falls back to 24h when unknown. Ages such as `3h` are unchanged. `ui.onboarded` (boolean, default `false`) says the first-run tour ([plan 52](../plans/README.md) (archived in git history)) was finished or skipped: both desktop clients open it while it is `false` and write `true`, so it runs once per Nexus home. `ui.favorite_models` (list of `provider/model`) holds the
 model picker's favorites, which both pickers list first, even while filtering. Client layout preferences remain local.
 
 `[tools.permission]` holds permission rules, `"bash(git push*)" = "deny"`; see
@@ -190,7 +190,7 @@ The Manager ([manager.md](manager.md)) is off until its soak passes.
 | `max_episode_tokens` | `24000` | a new episode once the current one passes this many tokens, 2000 to 200000 |
 | `proactive` | `"attention"` | `off`: never unprompted. `attention`: approvals, questions, failures and blocked sessions. `all`: also a coalesced "3 sessions finished" on a lull ([manager.md](manager.md#attention-unprompted-lines)) |
 | `proactive_interval_seconds` | `20` | at most one unprompted line per this many seconds, 1 to 600 |
-| `approvals` | `"spoken"` | `spoken`: a spoken yes is enough, within the guards of manager-design.md section 9 |
+| `approvals` | `"spoken"` | `spoken`: a spoken yes is enough, within the guards of manager.md section 9 |
 | `talk` | `"tap"` | tap to talk; hands-free comes later |
 
 There is no `stage` setting. The Manager's prompt and tool catalog are code and cannot be extended from a file.
