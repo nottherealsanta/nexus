@@ -448,8 +448,10 @@ row on desktop and phone: no border and no fill, only a hover tint.
       the zone. Project tiles drag onto another tile and call `POST /api/project/{id}/move`
       (`before`/`after`, NSH `dropMove`). Tests: layout/drop and `drop_move` unit tests, and headless right-click, rename-from-menu,
       phone long-press, drag-to-split and a two-drag nested row/column split. Gaps: no insertion marker over a strip,
-      Esc-cancel and Alt-copy are Rune's defaults/untested in headless, and the rail still lists inactive projects
-      (NSH hides them). The phone sheet now keeps the bottom safe-area inset.
+      Esc-cancel and Alt-copy are Rune's defaults/untested in headless. The rail hides inactive projects; the
+      Projects overview (`src/projects_overview.rs`, palette or Left on the rail) lists all projects, sessions
+      and archived roots, and restores inactive projects with r. Unit and headless tests cover the hidden project
+      and restore request. The phone sheet now keeps the bottom safe-area inset.
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
       **Done 2026-12-05** (desktop; the phone's mobile scope has no starting-context view): `src/draft_context.rs`. The new-session
       view asks `POST /api/draft/context` for the draft (project, agent, model, effort and the switches) and shows what
