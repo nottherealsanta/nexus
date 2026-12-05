@@ -16,6 +16,7 @@ describe("mobile client rules", () => {
   });
   test("offers only its three tabs and applicable settings", () => {
     expect(PHONE_TABS.map((tab) => tab.id)).toEqual(["sessions", "manager", "settings"]);
+    expect(PHONE_TABS.map((tab) => tab.label)).toEqual(["Sessions", "Manager", "Settings"]);
     const sections = mobileSettings(manifest.settings.section as any);
     expect(sections.map((s: any) => s.id)).toEqual(["appearance", "providers", "dictation", "manager", "notifications", "about"]);
     expect(sections.flatMap((s: any) => (s.row ?? []).map((r: any) => r.id))).not.toContain("appearance.editor");

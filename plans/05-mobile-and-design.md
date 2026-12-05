@@ -3,6 +3,38 @@
 Moved from PLAN.md on 2026-11-11 (5.1 is the old section 5, unchanged). 5.2 and 5.3 are the user's new requests of
 2026-11-11 (their items 5 and 6, merged).
 
+## Mobile scope
+
+Moved verbatim from AGENTS.md on 2026-12-05; this is the decision log and the complete scope list.
+
+**Mobile is a cut-down client.** iOS and any other mobile target (NSH) has three tabs only:
+Sessions, Manager and Settings (the user may talk to the Manager, view sessions and change the
+settings that apply). A session view shows the session's status, the
+user's messages, the agent's replies and one compact, always-collapsed, non-expandable summary row
+per tool group (in timeline order: running/waiting/finished, the group's counts and diff, no member
+or tool detail), and nothing else: no context header. Mobile can still approve and answer everything
+a desktop client can (allow/deny, questions), through a compact card. Everything else (file explorer, file editor, Git management, the
+integrated terminal and browser, the inspector and the other desktop surfaces) is for
+the TUI and NSH on desktop and web only. The peer rule above applies between the TUI
+and NSH desktop/web. Mobile leaving something out needs no ledger row, but adding
+anything to mobile beyond this list needs the user's approval. Approved (2026-11-09): mobile
+gets all slash commands (for example `/btw`). Approved (2026-11-12): long-press Send offers Queue / Interrupt and send;
+the iPad runs the desktop/web client, not this one (no iPad app). Approved (2026-11-23): the phone
+shows tool groups as summary rows, which replaces the earlier "no tool groups" rule. Approved (2026-11-24, the neutral
+iOS redesign, plans/05 5.5): a Needs-you row in Sessions shows the asked command with Open and Allow once; the
+Sessions tab carries a waiting count; another session waiting shows as a pill in the conversation; the approval's
+"what to do instead" is the composer; a left-edge swipe in a conversation goes back to Sessions (no drawer); opening
+the Manager tab does not start the Manager or its voice. Approved (2026-11-24): subagents are visible on the phone: a
+subagent is a card in the parent's timeline (agent, task, status, model and time) that opens the child session,
+whose header names its parent and whose Back returns there; a root's Sessions row counts its subagents. Approved
+(2026-12-03): on the phone, Return in the composer inserts a newline (only Send sends); the composer shows the
+reasoning effort, and the model name truncates in the middle; a session's header has a Files button listing the
+files that session touched, which open in a read-only viewer with a Share action (iOS share sheet with the file
+itself). Approved (2026-12-03, later): the Files button browses all of the session's workspace files read-only
+(folders, search, the session's changed files marked), with the same viewer and Share; still no editor or file
+operations. On the phone the composer shows the agent as its first 3 letters, no chevrons, the model name, and the
+effort abbreviated.
+
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 
 Decision (user, 2026-11-06): mobile (the NSH phone build, iOS and any other mobile target) has **three tabs only:

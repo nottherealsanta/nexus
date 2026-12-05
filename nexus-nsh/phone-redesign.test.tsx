@@ -400,6 +400,15 @@ describe("phone user messages", () => {
 });
 
 describe("phone ignores the tab layout (plan 45)", () => {
+  test("a conversation has no context header and no desktop-only surface", async () => {
+    const app = await openPhone();
+    await app.press("id:session-ses_1");
+    await app.waitFor("id:phone-conversation");
+    for (const id of ["session-context", "context-sections", "context-section", "right-sidebar", "terminal-panel", "file-panel", "git-page", "inspector", "groups"]) {
+      expect(app.shows(`id:${id}`)).toBe(false);
+    }
+  });
+
   test("a session view has no group strip, tabs, splits or saved layout, and Back returns to the three tabs", async () => {
     const app = await openPhone();
     // The three main tabs belong to the root screens.
