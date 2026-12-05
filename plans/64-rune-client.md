@@ -336,6 +336,18 @@ row on desktop and phone: no border and no fill, only a hover tint.
       2026-12-05:** see "Composer parity 2026-12-05" under Verified.
    2. Timeline: sticky user header, image previews, message rail + scroll bar (and their settings), stored
       `session.notified`/directory-change diagnostics, row context menus.
+      **Message rail, scroll bar and stored diagnostics done 2026-12-05** (row context menus remain): `src/timeline_rail.rs`
+      ports NSH's `turn-rail.ts` geometry (marks per user turn, viewport band, scrub, `#n · first line` tooltip) with
+      unit tests; the timeline reports its viewport, content and user-row rects (`State::rail`) and draws a 12 pt rail
+      at its right edge once a session has two user messages (click a mark to jump, click or drag the track to scrub, seen
+      marks in the accent colour). Without the rail, a 4 pt scroll bar (`theme scrollbar`) shows for about a second
+      after a scroll, then fades (its life is read from the one-second poll, so it hides within a second of NSH's
+      timing). `appearance.turn_rail` and `appearance.scrollbar` are editable and persist in `rune-prefs.json` /
+      browser storage as client preferences (not Core config, as NSH); the phone has neither (mobile scope).
+      `session.directory_changed` and `session.notified` come from `GET /api/session/{id}/event?type=…` on open (and live
+      from the event stream) and sit between messages by time, worded as NSH (`directory changed: A → B`, `child
+      finished: <id>`; the TUI says `directory changed · A → B`). Gaps: the rail's tooltip is the platform `help`
+      text; rail keyboard stepping (previous/next turn keys) is not ported.
    3. Navigation: session-row menus, tab dragging, project-rail drag reorder; nested splits (L).
    4. New session: context preview with skill/MCP/tool toggles, switch-cost confirmation.
    5. Files editor (edit/save/find/replace) and Git commit/branch actions.
