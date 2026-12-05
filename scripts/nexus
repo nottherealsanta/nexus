@@ -244,8 +244,21 @@ rune_build_web() {
     rune_cargo install wasm-bindgen-cli --version "$bindgen" --locked
   fi
   rustup target add wasm32-unknown-unknown --toolchain "$tc" >/dev/null
-  (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$PATH" "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out")
+  # web-build.sh runs `python3` with tomllib (3.11+); macOS's /usr/bin/python3 is older, so put a new enough one first.
+  local pybin
+  pybin="$(rune_python_dir)" || die "rune web: its build needs uv to provide Python 3.11+ (https://docs.astral.sh/uv/)"
+  (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$pybin:$PATH" "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out")
   [ "$pwa" = 0 ] || node "$RUNE/scripts/pwa-assets.mjs" "$out"
+}
+
+### A directory whose `python3` is a uv-managed Python 3.11+ (tomllib), installed by uv when missing.
+rune_python_dir() {
+  local py dir
+  command -v uv >/dev/null 2>&1 || return 1
+  py="$(uv python find '>=3.11' 2>/dev/null)" || { uv python install 3.12 >/dev/null && py="$(uv python find '>=3.11')"; } || return 1
+  "$py" -c 'import tomllib' 2>/dev/null || return 1
+  dir="${TMPDIR:-/tmp}/nexus-rune-python"
+  mkdir -p "$dir" && ln -sf "$py" "$dir/python3" && printf '%s' "$dir"
 }
 
 rune_web() {
