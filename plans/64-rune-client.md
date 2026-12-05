@@ -195,10 +195,16 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   `SplitPane` handles with NSH's 200 x 120 minimums, drag resize and keyboard stepping; the n-ary tree is rendered as
   nested two-pane splits so ratios stay per boundary. Terminal tabs, file/diff tabs, the editor and every other
   `layout.groups` consumer keep working. `cargo test`: 90 unit tests (8 layout tree/split/close/collapse/move/drop/
-  divider tests) and 54 headless tests (one new drag test making a nested row/column layout); the wasm
-  `cargo check --target wasm32-unknown-unknown` is clean. Snapshot (fake Core, inspected):
-  `/Users/santa/repos/nexus-wt/splits/nexus-rune/target/snapshots/nested-splits/nested-split.png`.
+  divider tests) and 56 headless tests (three new drag tests making a nested row/column layout at 1200x800,
+  1440x900 and 1000x700, asserting every group rect stays inside the window and every group has a composer); the
+  wasm `cargo check --target wasm32-unknown-unknown` is clean. Snapshots (fake Core, inspected):
+  `/Users/santa/repos/nexus-wt/splits/nexus-rune/target/snapshots/nested-splits/nested-split-1440.png` and
+  `…/nested-split-1000.png`. The split tree sits in a grow/min-width wrapper so its panes divide the centre's
+  remaining width instead of the window (the first snapshot overflowed the right column by the sidebars' width);
+  timeline empty text wraps, and a non-focused session group shows the composer's resting shape ("Click to write in
+  this session") instead of dropping the composer, so every session group keeps one under its timeline.
   Gap: Rune has no layout persistence/restore yet (NSH saves a tree per project/worktree); nothing existed to keep.
+  The peer composer is a resting shape that focuses the group; it is not yet a separate per-session draft editor.
 - **Voice 2026-12-05** (audit item 8): `session.speak` fetches `/api/voice/speak` as a WAV, plays it natively through
   `rune-media` (streamed into a 500 ms ring buffer) and on the web through Web Audio, with `session.speak_stop`
   flushing local playback and `POST /api/voice/speak/stop`; a “Speaking…” callout is visible while it plays. Web
