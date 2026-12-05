@@ -32,6 +32,7 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 65 | [Auto model pick for subagent pools](65-auto-model-pick.md) | **Planning** (user decisions 2026-12-05): `auto` (default) / `random` pool pick weighted by provider usage, resets and a preferred ref; low-usage children wrap up and the parent is told | User answers O1–O4; then Step 1 (usage cache + scorer) |
 | 64 | [Rune client: replacing NSH](64-rune-client.md) | **Porting** (decided 2026-12-05): `nexus-rune` replaces NSH; TUI + Rune are the peers, NSH is frozen. Shell, timeline, composer, switcher, Files/Git, pickers, starting card, manifest palette + Settings, send modes, pending inputs, pastes/images, older pages, folded turns, sub-agent cards, diagnostics, tab groups/splits, file/diff tabs, session info, notifications, usage, project add/remove and dictation done (`nexus rune web|macos`) | Step 7 remainder: the recorder. Step 8: phone and iOS, then switch the defaults (gap list in the plan) |
 | 63 | [Phone PWA experiment](63-pwa-experiment.md) | **Experimental build 2026-12-04**: `NEXUS_PWA=1` phone shell, manifest/service worker, Core Web Push and `nexus pwa` over Tailscale | Try on a real iPhone; decide whether it becomes supported, then record the client differences |
 | 60 | [Edit by line range, so models stop scripting edits](60-edit-line-ranges.md) | **60.1 wording implemented 2026-12-02**; 60.2 line-range `edit` is **planning only** | User answers the open questions in §5 and approves 60.2 |
