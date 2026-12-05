@@ -376,6 +376,20 @@ row on desktop and phone: no border and no fill, only a hover tint.
       before any `POST …/agent`). Gaps: the draft's Worktree switch (plan 48) and per-skill/server detail dialogs are not
       ported, and a section's text is only opened inline.
    5. Files editor (edit/save/find/replace) and Git commit/branch actions.
+      **Files editor done 2026-12-05 (Git commit/branch actions remain):** `src/editor.rs`. A file tab is an editable
+      rune-kit `CodeEditor` buffer (language by extension, line numbers, wrap) over the file Core read; Save (⌘S,
+      `editor.save`; the header button) writes `PUT …/file {content, expected_revision}` with the revision the read returned
+      and takes the new one; a failed save re-reads the revision and marks "changed on disk · reload" when it moved (the text
+      stays). Reload re-reads. The tab shows `● name` and the header `● modified` while the text differs from the saved
+      text; closing a dirty file tab (✕, `editor.close`, `layout.tab_close`) asks "Unsaved changes" (Discard), and closing a group
+      with one is refused with a notice. ⌘F (`editor.find`) opens a find bar (rune-kit `FindBar`: count `n of m`, next/previous,
+      Aa match case, all matches highlighted) with Replace and All; Markdown opens as a preview with Source/Preview
+      (⌘⇧P, `editor.preview`). The editor keys work while a file tab is focused (manifest context `editor`). Verified
+      on a scratch Core (`$NEXUS10_HOME` chmod 700): the headless client edited and saved a file on disk. Tests: unit (matches,
+      replace, count label, dirty, language) and headless (save with revision, dirty marker + find count, close prompt).
+      Gaps: no `files.changed` watcher (staleness shows only when a save fails), Esc does not close a file (as NSH),
+      no diff view of the buffer against disk, no undo of Replace All beyond the editor's own history, and the find bar
+      scrolls to a match by line estimate.
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
    8. Voice and capture: `session.speak`, web dictation, the recorder.
