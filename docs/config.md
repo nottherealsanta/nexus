@@ -175,7 +175,8 @@ read on every scheduler tick.
 
 `full_definitions` (boolean, default false) and `max_listed_tools` (integer 1 to 1000, default
 25) choose how a **new** session lists MCP tools in its context; running sessions keep theirs
-([mcp.md](mcp.md#what-the-model-sees)). Servers are `[mcp.servers.<name>]` tables.
+([mcp.md](mcp.md#what-the-model-sees)). Rune's limit field saves on Enter or Save, rounding and
+clamping the value to 1–1000. Servers are `[mcp.servers.<name>]` tables.
 
 ## `[manager]` settings
 
