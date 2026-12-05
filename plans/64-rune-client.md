@@ -503,6 +503,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
       ⌘⇧D, through its key preview) and a focused tool row (`tool.open_inspector` `i`); unavailable bindings fall
       through. Gaps: the rail and tool row take focus by click or Tab, and the timeline is the target only while it
       or nothing is focused (a focused composer keeps its own keys).
+      Manager dropdown context keys now dispatch through the manifest for details scrolling, typed send and card mic.
+      `manager.send` remains unimplemented: the live voice streams continuously and the older recorded-listening
+      send/transcription path is not wired in Rune.
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
       **Resources view done 2026-12-05** (`src/resources.rs`, `src/resources_ui.rs`): the composer's location
       line shows the viewed session tree's counts (NSH's `location-indicators`): `kernel`, `N shell` for running
