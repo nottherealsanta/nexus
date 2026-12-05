@@ -102,12 +102,12 @@ selection) were corrected rather than counted as successful runs.
 
 ## Visual evidence
 
-- [Real Core paired terminal docks](terminal-clients-2026-11-08/README.md).
-- [Evidence preview/draft and current toolbar captures](terminal-evidence/README.md).
+- Real Core paired terminal docks (`terminal-clients-2026-11-08/`, archived in git history).
+- Evidence preview/draft and current toolbar captures (`terminal-evidence/`, archived in git history).
 - Inspector: `section14/inspector/{tui,nsh}-terminals.png`, same shared fixture,
   expanded exited-resource record on the shared 0–10 s axis. Both were read and
   compared: labels, duration, diagnostic detail and terminal legend agree.
-- [Short/narrow questions](question-readability/README.md), including a final
+- Short/narrow questions (`question-readability/`, archived in git history), including a final
   TUI frame that proves the custom-answer field and complete footer are reachable.
 
 The initial TUI dump pump ignored terminal effects; it now processes real
