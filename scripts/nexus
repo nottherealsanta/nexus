@@ -4,16 +4,18 @@
 #   nexus                     launch the TUI
 #   nexus tui [flags]         launch the TUI, release build (flags: --dark, --light,
 #                             --256, --debug for a debug binary, ...)
-#   nexus build [--debug]     sync Core, build the TUI (release) and the NSH web app
+#   nexus build [--debug]     sync Core, build the TUI (release) and the Rune web client
 #                             (after `nexus voice init`, syncs keep the voice extra)
-#   nexus web [flags]         serve the NSH web app and open it
-#   nexus pwa [flags]         serve the experimental installable phone client over Tailscale
+#   nexus web [flags]         serve the Rune web client and open it (`--no-open`, `--port N`)
+#   nexus pwa [flags]         serve the Rune phone PWA over Tailscale (`--no-tailscale`, `--port N`)
 #   nexus pwa stop            remove the Tailscale HTTPS serve configuration
-#   nexus dev web [flags]     run the hot-reloading web app and open it
-#   nexus macos [flags]       run the NSH app in a macOS window
-#   nexus gpui                experimental GPUI host for the same NSH app
-#   nexus rune web|macos|pwa  Rune client (nexus-rune) in the browser, a macOS window or as the phone PWA
-#   nexus ios [flags]         run the NSH app in an iOS simulator (Mac Catalyst when none is installed)
+#   nexus dev web [flags]     run the hot-reloading NSH web app and open it
+#   nexus macos [flags]       run the Rune client in a macOS window
+#   nexus gpui                experimental GPUI host for the NSH app
+#   nexus rune web|macos|pwa  alias for the Rune client commands above
+#   nexus ios [flags]         build/run the Rune iOS app (`--target sim|device|both`, `--core ADDR`)
+#   nexus nsh web|macos|pwa|ios
+#                             the frozen NSH client, for reference (and `nexus nsh build`)
 #   nexus restart             restart the Core daemon
 #   nexus stop                stop the Core daemon
 #   nexus migrate             make ~/.nexus the Nexus 0.10 home (asks first; see docs/development.md)
@@ -153,8 +155,6 @@ build_all() {
   done
   ensure_uv
   ensure_cargo
-  ensure_npm
-  ensure_nsh
   printf '› Core dependencies\n'
   (cd "$CORE" && uv sync ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"})
   printf '› TUI\n'
@@ -163,6 +163,28 @@ build_all() {
   else
     (cd "$TUI" && cargo build)
   fi
+  printf '› Rune web client\n'
+  rune_build_web dist
+}
+
+### The frozen NSH client keeps building for reference: `nexus nsh build` builds the TUI and NSH web app.
+nsh_build() {
+  local release=1
+  for arg in "$@"; do
+    case "$arg" in
+      --release) release=1 ;;
+      --debug) release=0 ;;
+      *) die "nsh build: unknown argument $arg" ;;
+    esac
+  done
+  ensure_uv
+  ensure_cargo
+  ensure_npm
+  ensure_nsh
+  printf '› Core dependencies\n'
+  (cd "$CORE" && uv sync ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"})
+  printf '› TUI\n'
+  if [ "$release" = 1 ]; then (cd "$TUI" && cargo build --release); else (cd "$TUI" && cargo build); fi
   printf '› NSH web app\n'
   (cd "$NSH" && npm run gen && npm run build)
 }
@@ -229,7 +251,7 @@ rune_build_web() {
 rune_web() {
   ensure_home
   ensure_uv
-  local open_browser=1 port="${NEXUS_RUNE_PORT:-4840}"
+  local open_browser=1 port="${NEXUS_RUNE_PORT:-${NEXUS_NSH_PORT:-4820}}"
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-open) open_browser=0 ;;
@@ -308,7 +330,8 @@ rune() {
     web)   shift; rune_web "$@" ;;
     macos) shift; rune_macos "$@" ;;
     pwa)   shift; rune_pwa "$@" ;;
-    *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos | nexus rune pwa [--no-tailscale] [--port N]" ;;
+    ios)   shift; ios "$@" ;;
+    *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos | nexus rune pwa [--no-tailscale] [--port N] | nexus rune ios [--target sim|device|both]" ;;
   esac
 }
 
@@ -338,6 +361,7 @@ ios_build() {
   local profile_args=()
   [ "$release" = 1 ] && profile_args=(--release)
   local out="$RUNE/target/ios-build/$target"
+  IOS_APP="$out/Nexus.app"
   [ -x "$RUNE_REF/scripts/ios-app" ] || die "ios: Rune's scripts/ios-app is missing (clone references/rune)"
   mkdir -p "$out"
   printf '› building the Rune iOS app (%s)\n' "$target"
@@ -374,7 +398,6 @@ ios_build() {
     printf '› Device bundle is unsigned; set NEXUS_IOS_SIGN="Apple Development: …" (and a matching provisioning profile) to install it.\n'
   fi
   printf '› app: %s\n' "$app"
-  printf '%s\n' "$app"
 }
 
 ios_run_sim() {
@@ -416,12 +439,12 @@ ios() {
     both) targets=(sim device) ;;
     *) die "ios: --target must be sim, device or both" ;;
   esac
-  local app='' sim_app=''
+  local sim_app=''
   for t in "${targets[@]}"; do
     local tcore="$core"
     [ -n "$tcore" ] || tcore="$(ios_core "$t")"
-    app="$(ios_build "$t" "$release" "$tcore" | tail -1)"
-    [ "$t" = sim ] && sim_app="$app"
+    ios_build "$t" "$release" "$tcore"
+    [ "$t" = sim ] && sim_app="$IOS_APP"
   done
   if [ "$install" = 1 ] && [ "${targets[0]}" = sim ]; then
     ios_run_sim "$sim_app"
@@ -429,7 +452,7 @@ ios() {
 }
 
 
-web() {
+nsh_web() {
   ensure_home
   ensure_uv
   ensure_npm
@@ -686,16 +709,34 @@ usage() {
   awk 'NR > 1 { if ($0 ~ /^#/) { sub(/^# ?/, ""); print } else { exit } }' "$source_file"
 }
 
+### The frozen NSH client, reachable explicitly for reference: `nexus nsh web|macos|pwa|ios|build`.
+nsh() {
+  case "${1:-}" in
+    web)   shift; nsh_web "$@" ;;
+    macos) shift; native macos "$@" ;;
+    pwa)   shift; if [ "${1:-}" = stop ]; then shift; pwa_stop "$@"; else pwa "$@"; fi ;;
+    ios)   shift
+      if command -v xcrun >/dev/null 2>&1 && xcrun simctl list runtimes 2>/dev/null | grep -qi "iOS"; then
+        native ios "$@"
+      else
+        native catalyst "$@"
+      fi ;;
+    build) shift; nsh_build "$@" ;;
+    tui|t) die "nexus nsh tui is retired; use nexus tui (archive/nsh-terminal-backend preserves the old target)" ;;
+    *) die "usage: nexus nsh web|macos|pwa|ios|build (the TUI is nexus tui)" ;;
+  esac
+}
+
 case "${1:-}" in
   ""|tui|t)
     if [ "${1:-}" = "tui" ] || [ "${1:-}" = "t" ]; then shift; fi
     tui "$@" ;;
   once)                shift; tui --once "$@" ;;
   build|b)             shift; build_all "$@" ;;
-  web|w)               shift; web "$@" ;;
-  pwa)                 shift; if [ "${1:-}" = "stop" ]; then shift; pwa_stop "$@"; else pwa "$@"; fi ;;
-  nsh)                 die "nexus nsh tui is retired; use nexus tui (archive/nsh-terminal-backend preserves the old target)" ;;
-  macos)               shift; native macos "$@" ;;
+  web|w)               shift; rune_web "$@" ;;
+  pwa)                 shift; if [ "${1:-}" = "stop" ]; then shift; pwa_stop "$@"; else rune_pwa "$@"; fi ;;
+  nsh)                 shift; nsh "$@" ;;
+  macos)               shift; rune_macos "$@" ;;
   gpui)                shift; gpui "$@" ;;
   rune)                shift; rune "$@" ;;
   ios)                 shift; ios "$@" ;;

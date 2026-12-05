@@ -20,9 +20,10 @@ This repository (`main`, Nexus 0.10) rebuilds Nexus from the provider wire up. R
   ([.agents/skills/nexus-ui-parity/SKILL.md](.agents/skills/nexus-ui-parity/SKILL.md); commands and settings are
   checked by `interface/check_manifest.py`). A client-specific difference needs the user's approval first and a
   [docs/porting-ledger.md](docs/porting-ledger.md) row.
-- **Nexus is moving from NSH to Rune** (user decision 2026-12-05, [plans/64-rune-client.md](plans/64-rune-client.md)):
-  `nexus-nsh` is frozen (no new features; keep it building) and stays the default `nexus web|macos|pwa|ios` client
-  until Rune covers it, then the defaults switch. Port NSH features to `nexus-rune`, phone and iOS included.
+- **Nexus now uses Rune as its client** (user decision 2026-12-05, [plans/64-rune-client.md](plans/64-rune-client.md)):
+  `nexus web|macos|build|pwa|ios` in `scripts/nexus` launch Rune; the frozen `nexus-nsh` (no new features; keep it
+  building) is reachable as `nexus nsh web|macos|pwa|ios` for reference. Port NSH features to `nexus-rune`, phone and
+  iOS included.
 - **Mobile is a cut-down client.** Its scope list and decision log live in
   [plans/05-mobile-and-design.md](plans/05-mobile-and-design.md#mobile-scope); adding to it needs the user's approval.
 - One timeline: the timeline a UI shows reflects the agent's context. Everything the model receives is shown in
