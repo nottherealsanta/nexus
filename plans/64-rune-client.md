@@ -179,12 +179,18 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
     scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
   - step 5: `session.notified`/directory-change diagnostics from stored events;
-  - step 6: dragging tabs, nested splits, editing and saving files, browser tabs, the Manager call
-    itself (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
+  - step 6: dragging tabs, nested splits, editing and saving files, the Manager call itself
+    (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
   - onboarding, the inspector, provider login flows and voice output (`session.speak`).
 
 ## Verified
 
+- **Resources view 2026-12-05** (audit item 7): a fake-Core headless run opens the location line's kernel, shell
+  and browser counts, filters each list to the viewed session tree, stops a running shell, expands a browser tab
+  whose screenshot was requested again while it stayed open, and calls Core's Front and Close; `/resources`
+  lists all three sections. `cargo test`: 80 unit tests (two in `resources.rs`) and 36 headless tests (six new);
+  native and wasm `cargo check` clean.
+  Snapshot (fake Core, inspected): `/tmp/rune-resource-shots/resource-preview.png`.
 - **Composer parity 2026-12-05** (`scripts/nexus`'s audit item 1): `@` file mentions with Core's
   `/api/project/{id}/files/search` (pool + per-prefix cache, NSH's `fileCandidates`/`fileMenu` ranking, ↑↓ Tab/Enter,
   Esc, directory rows reopen the next segment); prompt history from `/api/project/{id}/prompts` (↑ on the first line
@@ -403,5 +409,19 @@ row on desktop and phone: no border and no fill, only a hover tint.
       in the text).
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
+      **Resources view done 2026-12-05** (`src/resources.rs`, `src/resources_ui.rs`): the composer's location
+      line shows the viewed session tree's counts (NSH's `location-indicators`): `kernel`, `N shell` for running
+      background jobs and `N tab(s)`, each opening its section; `session.resources`/`/resources` opens all three.
+      Kernels (`GET /api/kernel?summary=1`), shells (`GET /api/bash`) and browser tabs (`GET /api/browser/tabs`)
+      are filtered to the tree (kernels by creator or user, jobs by root/session, tabs by session) and reload on
+      snapshots, on `code.cell`/`kernel.deleted`/`bash.started`/`bash.finished`/`browser.tabs`/
+      `browser.control`, and every 2 s while the session works or the modal is open, as NSH does. An expanded
+      browser tab shows Core's screenshot (`…/tabs/{id}/screenshot`, on the tab's own CDP session) refreshed
+      every 2 s, with Front (`POST …/front`) and Close (`DELETE …`) and Stop (`DELETE /api/bash/{id}`) for a
+      running shell; keyboard ↑↓/Enter/s/x/f/Esc. Tests: `resources` unit tests (parsing, labels, tree filtering)
+      and six headless cases (kernel list and filtering, shells + Stop, browser tabs and filtering, expanded
+      preview refreshes, Front/Close, and `/resources` listing all three). Gap: the location line does not carry
+      NSH's terminal-shell count chip.
+      Remaining in this item: Manager dropdown/call/cards, onboarding and the inspector.
    8. Voice and capture: `session.speak`, web dictation, the recorder.
    9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
