@@ -5,6 +5,7 @@ __pycache__/
 *.jsonl
 .ruff_cache/
 artifacts/
+/reports/*/
 .env
 references/
 node_modules/
