@@ -177,10 +177,11 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   details sit in the items below):
   - Settings: agent pool/fallback model and per-model effort pickers exist; Rune shows connected-provider odds,
     skipped models and the agent-file effort default; detail pages and effort step buttons are present, but the
-    page still lacks NSH's builtin agent controls and keyboard stepping. MCP OAuth and
+    page includes builtin agent controls and left/right stepping on the focused effort label. MCP OAuth and
     project scope unverified. The detail/add forms use dialogs and the MCP limit is an editable field (`src/settings.rs`).
     Native macOS `system` time uses the OS locale's hour-cycle preference; other native platforms still fall back to
-    24h. Provider login flows not exercised against a real provider.
+    24h. Provider login flows not exercised against a real provider; Rune retains a rejected API key for retry
+    and uses NSH's method labels, but fake-Core sign-in flow tests remain open.
   - Layout restore keeps unsaved file buffers with their own project/worktree layout; NSH carries them into the newly
     selected layout (awaiting the user's decision; needs a ledger row if kept).
   - Keys: Manager `send` remains unimplemented; its recorded-listening path is not wired in Rune.
