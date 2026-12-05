@@ -1,4 +1,4 @@
-"""ZMX reliability (zmx-design M4): recovery wording, crash transcript read, worker records, doctor, races. No real CLI."""
+"""ZMX reliability (docs/external-workers.md): recovery wording, crash transcript read, worker records, doctor, races. No real CLI."""
 import asyncio
 import json
 import os

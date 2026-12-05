@@ -1,4 +1,4 @@
-"""Durable worker records and orphan detection (zmx-design 4.7).
+"""Durable worker records and orphan detection (docs/external-workers.md#recovery-and-orphans).
 
 One small file per session under `$NEXUS10_HOME/workers/records/` says which CLI process Nexus started for a turn:
 pid, process start time, CLI session id and transcript path. Recovery reads it to finish a crashed turn from the CLI's

@@ -10,7 +10,7 @@ doc and the code disagree, the code wins: fix the doc.
 | [llm-providers.md](llm-providers.md) | The provider table, both dialects, Claude's Agent SDK, quirks, replay, redaction, errors, examples |
 | [external-workers.md](external-workers.md) | External workers: Claude Code (PTY) and Antigravity (ACP) CLIs as labelled child sessions; switch, routing, the worker card (timeline exception D2), guards, recovery, tested versions |
 | [porting-ledger.md](porting-ledger.md) | Historical changes from old Nexus and their rationale |
-| [turn-summary-benchmark.md](turn-summary-benchmark.md) | TUI turn-summary load and render-replay measurements |
+| [turn-summary-benchmark.md](turn-summary-benchmark.md) | How to measure TUI session-open and render-replay cost |
 | [config.md](config.md) | `config.toml`: defaults, agents, tools, context, sessions, UI, web, MCP, voice |
 | [auth.md](auth.md) | Sign-in flows, `auth.json`, locking, refresh-token rotation |
 | [models.md](models.md) | models.dev catalog, cache, filters, `provider/model` refs |
@@ -26,7 +26,6 @@ doc and the code disagree, the code wins: fix the doc.
 | [layout.md](layout.md) | Tabs, groups and splits in the TUI and NSH: layout tree, tab kinds, open/split/join/drag/close, restore, narrow widths, keys |
 | [inspector.md](inspector.md) | The session inspector web page: four levels of detail down to raw events |
 | [manager.md](manager.md) | The Manager: a voice agent above all sessions; hidden episodes, tools, authority guards, retrieval, cards, navigation, the scripted model |
-| [manager-design.md](manager-design.md) | The Manager's design: voices, context, tools, attention, authority, the stage and cards, milestones (status in PLAN.md) |
 | [api.md](api.md) | The HTTP API every surface speaks, and its event stream |
 | [daemon.md](daemon.md) | The daemon, projects, sessions, turns, approvals, questions, crash recovery, session archiving, the CLI as a client |
 | [automations.md](automations.md) | Automations: scheduled, condition-gated agent runs; files, conditions, firings, runs, the `automation` tool and its approvals |

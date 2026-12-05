@@ -19,12 +19,25 @@ Antigravity uses **Auto** for new children by default: agy handles edits and com
 declines any remaining ACP permission requests without showing a card. Use the Nexus `ask` policy for a new child to
 review those requests on the **existing Nexus approval cards** (see [Approvals](#approvals-antigravity-acp)). Nexus still does
 not answer sign-in or trust. An authentication failure ends the turn as `needs_attention` with the instruction the user
-must run; other unsupported ACP client requests are refused. Design, milestones and open questions:
-[plans/zmx-design.md](../plans/zmx-design.md), status in
-plan 06 (archived in git history).
+must run; other unsupported ACP client requests are refused. The original design and milestone history is in git;
+this page describes the code as it is.
 
 **Vendor terms are not verified** (text read 11-12, see plan 06 (archived in git history)). This plan has not established that driving a subscription CLI this way is permitted
 by Anthropic's or Google's terms. The Settings note says so; the switch stays off until the user turns it on.
+
+## Why these choices
+
+- **Subagents only, never a root session or the Manager.** Fitting a root session to each CLI's prompts, tools and
+  permissions is too much work; a child can accept the compromises a root could not.
+- **Off by default and always labelled.** The vendor terms above are unverified, and the user must always be able to
+  tell that a child is running on an external CLI.
+- **"ZMX" is only a historical name.** There is no `zmx` dependency: Nexus drives the real, unmodified CLI in a PTY or
+  over ACP, and never reads, extracts or proxies the CLI's credentials or model traffic.
+- **Settings are aligned only where that is cheap;** otherwise the CLI keeps its own. Read-only is prompt guidance,
+  not enforcement, and there is no wall-clock deadline. The CLI's permissions are not a sandbox: writes outside the
+  workspace are limited only by what the CLI itself allows.
+- **The `opencode-antigravity-auth` route stays dropped:** it reuses the user's Google OAuth through a third-party
+  client, which these terms name as a breach. External workers keep the user's own sign-in.
 
 ## Switching it on
 

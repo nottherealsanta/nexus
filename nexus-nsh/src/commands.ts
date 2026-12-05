@@ -1008,7 +1008,7 @@ function dictateFromComposer(plain = false) {
 // requested runtime handler registered by its final ID so the mic button can invoke it
 // now and the shared manifest can expose it when that command lands.
 on("voice.dictate", () => dictateFromComposer(), true);
-// The Manager (docs/manager-design.md 10.6). Everything else of it lives in core/manager.ts.
+// The Manager (docs/manager.md 10.6). Everything else of it lives in core/manager.ts.
 on("manager.details_up", () => scrollDetails(-200));
 on("manager.details_down", () => scrollDetails(200));
 on("manager.talk", () => talk(), true);
