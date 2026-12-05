@@ -42,8 +42,13 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    chips. Not yet: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions,
    image previews in the timeline, dropping files on the web build. Sending was checked headlessly up to the
    request; no live prompt was sent from the test runs.
-5. Timeline depth: older-page loading, folding user turns, sticky user header, child-session cards, diagnostics,
-   tool detail capping (show all/raw), Mermaid.
+5. **Done 2026-12-05**: "Load older messages" (`GET …/message?before=&turns=1`, also `turn.load_older`); user turns
+   fold to one band (tools · duration · status glyph) and back, plus `turn.fold_all_but_last` / `turn.unfold_all`;
+   `session` and `message_session` calls are sub-agent cards (state, agent colour, title, model/duration or failure,
+   `open ↗`), a child session opens with "Back to <parent>" (`nav.back`, `nav.root`); diagnostics from turn
+   summaries (errors with HTTP status, recoveries) and the live `session.error`; tool output keeps its last 30 lines
+   with show all, and a `raw` view of arguments and output; Mermaid fences render (rune-kit `mermaid`). Not yet: the
+   sticky user header and the message rail, `session.notified`/directory-change diagnostics from stored events.
 6. Right sidebar (files, terminals, browser), splits and drag between groups, notifications, the Manager indicator.
 7. Voice (dictation), recorder, usage popup, project add/remove/reorder on the rail.
 8. Phone and iOS layouts (plan 05 scope), then switch the defaults and retire the NSH launch paths.
