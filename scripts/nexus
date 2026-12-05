@@ -202,7 +202,7 @@ rune_cargo() {
 rune_fresh() {
   local out="$1"
   [ -f "$out" ] || return 1
-  [ -z "$(find "$RUNE/src" "$RUNE/Cargo.toml" "$RUNE/Cargo.lock" -newer "$out" -print -quit 2>/dev/null)" ]
+  [ -z "$(find "$RUNE/src" "$RUNE/icons" "$RUNE/Cargo.toml" "$RUNE/Cargo.lock" -newer "$out" -print -quit 2>/dev/null)" ]
 }
 
 rune_web() {
