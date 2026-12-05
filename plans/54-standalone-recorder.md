@@ -27,10 +27,18 @@ recording. Mobile is excluded under the existing cut-down-client policy; adding 
 
 **Rune 2026-12-05 (D-Rune):** `nexus-rune/src/recorder.rs` + `recorder_ui.rs` add the header/modal states, native
 continuous capture (`rune-media`) and browser capture, the 16 kHz resampler, a Rune-owned durable
-`nexus-recorder-spool`, Core create/chunk/stop requests with the lease and recovery headers, launch recovery and
-`recorder.*` events/segments. The TUI recovery skips non-TUI spools and the spool tests cover the `rune` owner.
-Headless fake-Core tests cover the modal, start/chunk/stop flow and idle state; capture, real STT, recovery drill,
-long runs and browser durability remain unverified.
+`nexus-recorder-spool`, pending-create persistence, sequential create/chunk/heartbeat/stop requests with the lease
+and recovery headers, stream rebind, spool reconciliation/recovery (`recover` + `recover/chunks`) and
+`recorder.*` events/segments. It also reports `POST /api/client/view` so Core binds the stream's client label.
+The TUI recovery skips non-TUI spools and the spool tests cover the `rune` owner. Tests: unit tests for chunking,
+PCM16 rounding, a one-hour synthetic stream through the durable spool, spool reconciliation and pending-create
+recovery; headless fake-Core tests for idle/live/start/chunk/stop, heartbeats, a long synthetic capture, transcript
+loading and an interrupted-spool recovery after restart. A real scratch Core accepted the same create/chunk/
+heartbeat/stop wire and served the WAV, and a lease-expiry drill sealed with `recover` then completed the missing
+chunk through `recover/chunks` (WAV 64 044 bytes, `complete: true`); with no local voice model it reported
+`transcription_state: unavailable` (`reason: dependency_missing`) without blocking audio. Remaining: browser
+capture still uses a memory-only pending queue (no IndexedDB spool/cross-tab lock), and no real microphone or real
+STT model ran.
 
 ## 2. Current implementation: reuse and limits
 
@@ -303,13 +311,13 @@ No change to session context/timeline semantics: only an explicit later user act
 
 ## 8. Implementation sequence and completion criteria
 
-Rune port work: `nexus-rune/src/recorder.rs` supplies a tested continuous 16 kHz resampler, based on
-the TUI's audio capture implementation. It is not connected to capture, storage, Core or the UI; all
-recorder milestones and hardware checks below remain open as stated. Native Rune must integrate the
-shared `nexus-recorder-spool`; web requires a persistent IndexedDB spool and cross-tab locking. The
+Rune port work: `nexus-rune/src/recorder.rs` supplies the continuous 16 kHz resampler, capture, the shared
+`nexus-recorder-spool`, the Core transport, rebind and recovery, connected to the modal/header in
+`recorder_ui.rs`. Native Rune uses the durable spool and recovers pending creates and interrupted spools; web
+still needs a persistent IndexedDB spool and cross-tab locking (its pending queue is memory-only). The
 `nexus-annotate` crate is for image annotation, not recorder audio.
-The shared native spool now recognizes a distinct `rune` owner tag; TUI recovery skips it rather than
-recovering another client's spool. Rune does not yet create or recover these spools.
+The shared native spool recognizes a distinct `rune` owner tag; TUI recovery skips it rather than
+recovering another client's spool.
 
 B and C are ticked (deterministic tests pass, 2026-11-27); A, D, E and F remain open. The partial implementation was committed on 2026-11-28 at the user's request to commit all outstanding work; this is a checkpoint, not completion:
 Core recorder storage under the configured Nexus home, checksummed chunk commits, leases/heartbeats/
