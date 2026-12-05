@@ -92,6 +92,7 @@ rather than opening a separate screen.
 - **MCP** lists the servers (every project's, then this project's) with their state, and opens
   one in a detail modal. *Add a remote server* asks for an address only (*Add to this project* writes
   `.mcp.json`); a server that uses OAuth has **Sign in** (Core hands the link to the client, which opens it).
+  Rune's project-scoped add, toggle and remove requests and its OAuth link display are covered by fake-Core headless tests.
   The detail also has *Add a header* (`Name: value`, masked while typed), *Switch off/on*, *Restart* and *Remove*
   (confirmed). Below the list sit the two `[mcp]` rows. See [mcp.md](mcp.md#managing-servers). Desktop and
   web only: the phone's Settings tab does not show it.
