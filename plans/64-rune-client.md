@@ -17,7 +17,13 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    `/api/search` message matches, Tab project/global, ↑↓ Enter Esc) in a rune-kit `Dialog`; the Files pane
    (`/api/project/{id}/files`, folders open in place, Git status letters) and the Git pane (`/api/project/{id}/git`:
    summary, group counts, changes by folder). Still to come with step 6: opening files and diffs in tabs, Git actions.
-2. Model, agent and effort pickers in the composer; the starting-context header of a new session.
+2. **Done 2026-12-05** (`src/pickers.rs`): the composer's agent · model · effort open inline pickers over the
+   composer (fuzzy filter, ↑↓ Enter Esc, the model's ref/context/efforts under the list); a choice changes the open
+   session from its next call (`POST …/model`, `POST …/agent`, `PATCH` effort) or the new-session draft, which
+   `POST /api/session` sends and which starts from `/api/model/last`; Shift+Tab cycles the agent. A started session
+   opens with its starting-context card (system prompt, instruction file, tools, skills, MCP, ~tokens and share of
+   the window; each line opens its text). Not yet: the switch-cost confirmation (`…/switch-cost`, K9), the
+   new-session preview of the context before the first send, and toggling skills/MCP/tools there.
 3. Settings (manifest-driven, `interface/manifest.toml`), command palette and the manifest keymap.
 4. Queue and steer modes (Tab queue, Alt+Enter interrupt), pending-input editing, slash commands, pastes and images.
 5. Timeline depth: older-page loading, folding user turns, sticky user header, child-session cards, diagnostics,
@@ -73,5 +79,5 @@ hard-coded until step 3 reads `interface/manifest.toml`.
 
 ## Next step
 
-Port order step 2. Reference numbers: the wasm is about 12.8 MB (4.6 MB gzip); a headless frame took about 2.6 ms
+Port order step 3. Reference numbers: the wasm is about 12.8 MB (4.6 MB gzip); a headless frame took about 2.6 ms
 CPU at p50 on a ~1000-node timeline before the NSH layout.
