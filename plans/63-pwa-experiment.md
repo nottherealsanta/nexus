@@ -1,9 +1,12 @@
 # 63. Phone PWA experiment
 
-**Status: experimental build (2026-12-04).** The user asked whether the NSH phone client can be installed as a PWA on
-an iPhone over Tailscale, with notifications and as much of the native iOS app's functionality as the web target
-allows. The native iOS app and the normal desktop web client (`nexus web`, 4820) stay as they are. This is not a
-replacement for the native app and is not in the release installer.
+**Status: experimental build (2026-12-04); served from Rune since 2026-12-05 (plans/64 step 8b).** The user asked
+whether the NSH phone client can be installed as a PWA on an iPhone over Tailscale, with notifications and as much of
+the native iOS app's functionality as the web target allows. The native iOS app and the normal desktop web client
+(`nexus web`, 4820) stay as they are. This is not a replacement for the native app and is not in the release
+installer. **Update:** `nexus pwa` and `nexus web` now build/serve the Rune client
+(`nexus-rune/scripts/pwa-assets.mjs` reuses this experiment's manifest, icons and service-worker rules); the NSH PWA
+described here remains reachable as `nexus nsh pwa`. The Rune PWA does not yet handle Web Push.
 
 ## What it is
 

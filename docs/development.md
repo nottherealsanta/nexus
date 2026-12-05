@@ -8,7 +8,8 @@ AGENTS.md         instructions for agents; points to docs/
 docs/             this documentation
 nexus-core/       Python (uv): everything that is not a UI
 nexus-tui/        Rust Ratatui client (its README has build, run and test steps)
-nexus-nsh/        NSH web/macOS/iOS client (TSX; its README has build and test steps)
+nexus-rune/       Rust client on Rune: web, macOS and iOS, plus the phone layout (plans/64)
+nexus-nsh/        frozen NSH web/macOS/iOS client, kept building for reference (TSX; its README has build and test steps)
 nexus-mermaid/    shared Rust Mermaid rendering (text rows, Ondine SVG, PNG raster)
 nexus-annotate/   shared Rust image markup (stroke geometry, live tiles, flattening)
 interface/        shared command manifest, theme and capability matrix for both clients
@@ -255,14 +256,15 @@ Then, from any directory:
 | Command | Does |
 | --- | --- |
 | `nexus` / `nexus tui` | Launch the TUI (starts Core with the repo's `uv run nexus`); runs the release binary (`--debug` for a debug build; debug redraws are about 10x slower). When no source of the build (the TUI crate, its path dependencies, the shared interface files) is newer than the binary it is exec'd directly, which skips `cargo run`'s ~300 ms check; otherwise cargo rebuilds first (`NEXUS_LAUNCHER_CARGO=1` always uses cargo). The TUI opens the directory you launched from as a project—selecting it when it is already registered—and shows its new-session screen (`NEXUS_TUI_LAUNCH_DIR`, set by the launcher) |
-| `nexus build` | `uv sync`, release TUI build (`--debug` for a debug build), NSH web build |
-| `nexus web` | Repo launcher: build the web app if needed, start Core, serve it on 4820 and open it (`--no-open`, `--port N`). The installed CLI has its own `nexus web`, described below. |
-| `nexus pwa` | Experimental phone client: build the PWA bundle if stale, start Core, serve it on 4830, configure `tailscale serve --bg --https=8443`, and print the `https://<node>.ts.net:8443` URL. `--no-tailscale` serves `http://127.0.0.1:4830` only. `nexus pwa stop` removes the Tailscale HTTPS configuration. See [Phone PWA](#phone-pwa-experimental) |
+| `nexus build` | `uv sync`, release TUI build (`--debug` for a debug build), Rune web (wasm) build |
+| `nexus web` | Repo launcher for the Rune client: build the wasm if needed, start Core, serve it on 4820 and open it (`--no-open`, `--port N`). The installed CLI still serves its packaged NSH bundle, described below. |
+| `nexus pwa` | Rune phone PWA: build the Rune bundle if stale, add the manifest/service worker/icons, start Core, serve it on 4830, configure `tailscale serve --bg --https=8443`, and print the `https://<node>.ts.net:8443` URL. `--no-tailscale` serves `http://127.0.0.1:4830` only. `nexus pwa stop` removes the Tailscale HTTPS configuration. See [Phone PWA](#phone-pwa-experimental) |
 | `nexus dev web` | Start Core and the hot-reloading NSH web app, then open it through the API proxy; Ctrl-C stops both web servers (not Core). Use `--no-open`, `--port N` for the proxy, and `--dev-port N` for NSH (defaults 4820 and 8790). NSH's development host may also be reachable on the local network. |
-| `nexus macos` | Run the NSH app in a macOS (AppKit) window with hot reload (`nsh run App.tsx --target macos`; flags pass through). It needs the address of a Core on the network — see [the NSH README](../nexus-nsh/README.md#platform-notes) |
+| `nexus macos` | Build (if stale) and run the Rune client in a macOS window; both it and the web client start Core. |
 | `nexus gpui` | Experimental additive GPUI host: generate and build the same NSH app, then `cargo run` the Rust host. Requires the pinned NSH 0.7.0 revision, Node and Rust; it does not start Core. Uses the same native Core discovery as the AppKit app. Runtime rendering and connectivity are not yet verified; the AppKit launcher is unchanged. |
-| `nexus rune web` / `nexus rune macos` | Experimental Rune client (`nexus-rune/`, [plan 64](../plans/64-rune-client.md)): a separate Rust UI, not an NSH/TUI peer. `web` builds the wasm with Rune's `web-build.sh` (from `references/rune`, cloned on first use) and serves it through the NSH host on port 4840 (`--port`, `--no-open`); `macos` builds and opens the native window. Both start Core. Needs rustup (Rune pins Rust 1.99.1) and, for web, the matching `wasm-bindgen-cli`, installed on first use. |
-| `nexus ios` | Run the same app in an iOS simulator (`nsh run App.tsx --target ios`), or in an iPhone-sized Mac Catalyst window (`--target catalyst`) when no iOS runtime is installed. `npm run ios` in `nexus-nsh/` packages, patches and launches the simulator app instead. A physical iPhone needs signing: see [Install on an iPhone](../nexus-nsh/README.md#install-on-an-iphone) |
+| `nexus rune web` / `nexus rune macos` / `nexus rune pwa` | Aliases for the Rune commands above ([plan 64](../plans/64-rune-client.md)). Needs rustup (Rune pins Rust 1.99.1) and, for web, the matching `wasm-bindgen-cli`, installed on first use. |
+| `nexus ios` | Build the Rune iOS app with Rune's `scripts/ios-app`: `--target sim|device|both` (default sim), `--release`, `--core ADDRESS` and `--no-install`. On a simulator with a runtime installed it installs and launches; otherwise it prints how to install one. A device bundle is unsigned unless `NEXUS_IOS_SIGN` names a signing identity. |
+| `nexus nsh web|macos|pwa|ios` | The frozen NSH client, reachable explicitly for reference (`nexus nsh build` builds the TUI and NSH web app). |
 | `nexus restart` | Stop and start the Core daemon |
 | `nexus stop` | Stop the Core daemon |
 | `nexus status` | Core daemon and provider status |
@@ -299,6 +301,9 @@ nexus web --open
 
 This starts Core if needed and serves http://127.0.0.1:4820 in the foreground; Ctrl-C stops the host, not Core. `--port N` changes the port; `--allow-host NAME` is repeatable. Node is sought on PATH and in common nvm, Volta, fnm and Homebrew locations. For a custom install prefix, set `PREFIX` when running the command; alternatively `NEXUS_WEB_DIR` names the bundle directory itself. A checkout's repo launcher retains its own build-and-open behavior; the installed Python command serves the installed bundle.
 
+The release archive still packages NSH, so an installed `nexus web` serves that bundle; the repo launcher
+(`scripts/nexus`) now builds and serves Rune. Packaging a Rune wasm bundle in the installer is separate work.
+
 For an SSH tunnel, on the remote machine run `nexus web --port 4820`, and locally run `ssh -L 4820:127.0.0.1:4820 user@remote`, then open http://localhost:4820. If the local port differs, for example `ssh -L 14820:127.0.0.1:4820 user@remote`, start the remote host with `nexus web --port 4820 --allow-host localhost:14820` and open http://localhost:14820. Only allow trusted host names: the host check protects against DNS rebinding. `NEXUS_NSH_ALLOW_HOSTS` also accepts comma-separated host headers.
 
 The release build pins NSH revision `3f8ecd8b3c55ad6274c6babbf7ee55c4cd4ae359`, matching the native crate and CLI. The web build needs the `wasm32-unknown-unknown` Rust target (`rustup target add wasm32-unknown-unknown`). If the default compiler lacks it, the web wrapper uses rustup's compiler when its target is installed; an explicit `RUSTC` is left alone.
@@ -306,25 +311,27 @@ The release build pins the same NSH revision used in local validation;
 it type-checks the app, runs the host tests, and packages the built client and host together. The full browser suite
 is not a release gate.
 
-## Phone PWA (experimental)
+## Phone PWA
 
-`nexus pwa` builds the NSH web app with `NEXUS_PWA=1` and serves that separate bundle (`nexus-nsh/dist-pwa/`) on
-`127.0.0.1:4830`. It also runs `tailscale serve --bg --https=8443 http://127.0.0.1:4830`, detects this node's
-`Self.DNSName` through `tailscale status --json`, and prints `https://<node>.ts.net:8443`; open that address in the
-iPhone's Safari and **Add to Home Screen**. The host stays loopback-only and keeps injecting the daemon token
-server-side. `nexus pwa stop` removes the Tailscale HTTPS configuration. The launcher path for the Tailscale CLI is
+`nexus pwa` builds the Rune wasm bundle into `nexus-rune/dist-pwa/`, posts Nexus's PWA files into it with
+`nexus-rune/scripts/pwa-assets.mjs`, and serves it on `127.0.0.1:4830`. It also runs
+`tailscale serve --bg --https=8443 http://127.0.0.1:4830`, detects this node's `Self.DNSName` through
+`tailscale status --json`, and prints `https://<node>.ts.net:8443`; open that address in the iPhone's Safari and
+**Add to Home Screen**. The host stays loopback-only and keeps injecting the daemon token server-side.
+`nexus pwa stop` removes the Tailscale HTTPS configuration. The launcher path for the Tailscale CLI is
 `/Applications/Tailscale.app/Contents/MacOS/Tailscale`; set `NEXUS_TAILSCALE` to another path, `NEXUS_PWA_PORT` to
-change 4830, or use `--no-tailscale` for a local-only check.
+change 4830, or use `--no-tailscale` for a local-only check. `nexus nsh pwa` serves the frozen NSH PWA instead.
 
-The PWA bundle is the phone client by construction, including at a desktop window width. Its `manifest.webmanifest`,
-192/512/maskable icons, `apple-touch-icon` and iOS standalone meta tags are generated by `nexus-nsh/scripts/pwa-assets.mjs`;
-`sw.js` is at scope `/` and never intercepts or caches `/api/*` (the SSE event stream). The service worker shows pushes
-from Core (`/api/push/*`) and opens the pushed session when a notification is tapped.
+The manifest, 192/512/maskable icons, `apple-touch-icon`, iOS standalone meta tags and `sw.js` reuse NSH's PWA content
+(`interface/brand`, the shared theme colours). `sw.js` is at scope `/`, caches only Rune's shell (`app.js`,
+`app_bg.wasm`, fonts) network-first, and never intercepts or caches `/api/*` (the SSE event stream). The Rune client
+has no Web Push handling yet, so installability and the offline shell work but push notifications do not.
 
 **Trust model:** anyone on the tailnet who reaches that URL gets the same full Core API access the host grants, exactly
 as the `nexus-ios-device` device workflow does. Tailscale is the only access control; there is no separate token prompt.
-Remove the serve configuration with `nexus pwa stop` when done. The native iOS app is unchanged, and `nexus web` on
-4820 (the normal desktop web client) is not part of this experiment.
+Remove the serve configuration with `nexus pwa stop` when done. `nexus web` on 4820 serves the same Rune client; the
+phone layout is chosen by the layout rule (below), so it appears at a phone width or on a coarse-pointer landscape
+phone.
 
 What degrades on the phone PWA, compared with the native iOS app: Web Push instead of native notifications (only when
 installed to the Home Screen; Core sends it, not the page), a text share from the read-only Files viewer instead of

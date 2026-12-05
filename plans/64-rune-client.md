@@ -1,12 +1,12 @@
 # 64 — Rune client: replacing NSH
 
-**State: porting, steps 1–6 done, 7 partly done and 8a (the phone layout) done (2026-12-05); live-tested against an
-isolated Core with Copilot (2026-12-05).** Started as an experiment: a Nexus client on
-[Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with NSH as the reference. After
-trying it the user decided that **Nexus moves from NSH to Rune**:
+**State: porting, steps 1–6 done, 7 partly done, 8a (the phone layout) and 8b (PWA, iOS, default switch) done
+(2026-12-05); live-tested against an isolated Core with Copilot (2026-12-05).** Started as an experiment: a Nexus
+client on [Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with NSH as the reference.
+After trying it the user decided that **Nexus moves from NSH to Rune**:
 
-- Port NSH's features to `nexus-rune` first; switch the default launchers (`nexus web`, `nexus macos`,
-  `nexus build`, then `nexus pwa` and `nexus ios`) once Rune covers NSH. Until then use `nexus rune web|macos`.
+- Rune (`nexus-rune`) now backs `nexus web`, `nexus macos`, `nexus build`, `nexus pwa` and `nexus ios`; the frozen
+  NSH client stays reachable as `nexus nsh web|macos|pwa|ios` for reference.
 - Mobile (the phone PWA and iOS) moves to Rune too, within the mobile scope of plan 05.
 - The TUI and Rune are the UI peers (AGENTS.md, the parity skill); `nexus-nsh` is frozen but kept and building.
 
@@ -61,12 +61,28 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    `/api/voice/transcribe`, and the text lands in the composer (native only; the browser build reports it as
    unavailable). **Not done in this step: the recorder** (plan 54: capture lease, chunked PCM upload, durable
    transcript, recovery) — a separate, large feature.
-8. **8a done 2026-12-05 (the phone layout, `src/phone.rs` rules and state, `src/phone_ui.rs` view); 8b not started
-   (the PWA and iOS hosts, the default switch).** A window narrower than 600 logical px (`phone::is_phone`) draws the
-   cut-down phone client of plan 05's mobile scope instead of the desktop shell; nothing else changes at desktop
-   width. NSH decides by device idiom (an iPad runs the desktop client); Rune only knows the window, so the width
-   rule stands in for it: a narrow browser window or a phone in portrait is a phone, an iPad is not. **A phone in
-   landscape (about 844 px wide) therefore gets the desktop layout; the user should say whether that is wanted.**
+8. **8a and 8b done 2026-12-05** (the phone layout `src/phone.rs` rules and state, `src/phone_ui.rs` view; the
+   PWA and iOS hosts, the default switch). The phone layout is chosen by `phone::phone_layout`: an iPhone in any
+   orientation, any window narrower than 600 logical px, or a web page whose primary pointer is coarse/touch and
+   whose shorter viewport side is under 600 (a landscape phone). An iPad is desktop, as NSH decides by idiom (the
+   host asks `UIDevice.userInterfaceIdiom` on iOS). Desktop windows are unchanged. A window narrower than 600 px
+   draws the cut-down phone client of plan 05's mobile scope instead of the desktop shell.
+   - **PWA host:** `nexus pwa` builds the Rune wasm into `nexus-rune/dist-pwa/`, adds Nexus's manifest, icons,
+     iOS standalone meta tags and a shell-only service worker (`nexus-rune/scripts/pwa-assets.mjs`; `/api/*` is
+     never cached), and serves it through the shared `nexus-nsh/scripts/serve.mjs --pwa` host over Tailscale.
+   - **iOS host:** `nexus ios` uses Rune's `scripts/ios-app` to bundle the same binary for the simulator and a
+     device, patches ATS/local-network/Info.plist keys before signing, and bundles a `nexus-core.json` address
+     (simulator: this Mac's daemon URL; device: Tailscale/LAN; `--core`/`NEXUS_RUNE_CORE` override). `net.rs` reads
+     `NEXUS_URL`, then that bundle file, then `Documents/nexus-core.json` on iOS (no `daemon.json` there). It
+     installs and launches on a simulator when a runtime exists. Dictation reports unavailable on iOS (rune-media
+     has no iOS audio input wired).
+   - **Defaults:** `nexus web|macos|build|pwa|ios` now run Rune; `nexus nsh web|macos|pwa|ios|build` keeps the
+     frozen NSH client reachable, and `nexus rune …` stays an alias.
+   - The three tabs, Back and a left-edge swipe, Sessions sections with Allow once and subagent counts, the reduced
+     timeline with tool-group summary rows and subagent cards, compact approval/question cards, the phone composer
+     (Return = newline, long-press Send, three-letter agent, effort short), the read-only Files browser and viewer,
+     the typed Manager tab (opening it starts nothing) and the manifest's mobile Settings as pushed pages are as
+     described below for 8a.
    - Three tabs only (Sessions, Manager, Settings), hidden in a conversation, whose Back returns (a subagent goes
      back to its parent); a left-edge swipe (`on_edge_drag`, `swipe_back`) goes back too; the Sessions tab carries a
      waiting count.
@@ -85,8 +101,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
      44 px; targets 44 px. No microphone button on the phone composer.
    - Files: a read-only browser of the session's directory (`…/files?path=&session=`, folders, path search, the
      session's changed files marked with a dot from its successful `edit`/`write`/`patch` calls) and a viewer with
-     Share. Share on the web is `navigator.share` with the text of the file (not the file; unverified in a
-     browser); natively it says the share sheet comes with the iOS host.
+     Share: `rune::Share` opens the system sheet with the file itself (iOS `UIActivityViewController`, macOS
+     `NSSharingServicePicker`); the web uses `navigator.share` with the text of the file (not the file).
    - Manager: a typed conversation (`GET /api/manager`, the privacy notice with Accept, `POST /api/manager/start`
      with `audio:false` only when the first message is sent, `/say`, `/cancel`, `/stop`; captions and cards (as text
      lists) from `manager.*` events). **Opening the tab only reads `/api/manager`; it never starts the Manager or
@@ -97,12 +113,12 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
      "Not available on a phone", and `app.settings` / `manager.header` / `nav.back` run as tab and Back actions.
    - Insets: the view pads with `Cx::safe_area()` and `keyboard_inset()` (`phone::shell_bottom_inset`; the tab bar
      takes the home-indicator inset, a conversation takes the keyboard's or the safe area).
-   - **Not done in 8a:** the iOS project and the PWA host (8b, with the default switch); the session row's long-press
-     menu (rename/archive) and the conversation's overflow menu; pull to refresh; the Connect/pairing screen;
-     the Manager tab's attention dot; haptics; Dynamic Type; the pending-input stack's row sizes (desktop sizes);
-     voice and a composer microphone. Nothing was verified on a device or a real phone browser: safe-area and
-     keyboard insets, the edge swipe (headless scripts have no touch) and the touch long-press on Send (headless
-     used a secondary press) are unseen.
+   - **Not done in 8a:** the session row's long-press menu (rename/archive) and the conversation's overflow menu;
+     pull to refresh; the Connect/pairing screen; the Manager tab's attention dot; haptics; Dynamic Type; the
+     pending-input stack's row sizes (desktop sizes); voice and a composer microphone. Nothing
+     was verified on a device or a real phone browser: safe-area and keyboard insets, the edge swipe (headless
+     scripts have no touch) and the touch long-press on Send (headless used a secondary press) are unseen. The iOS
+     and PWA hosts landed in 8b.
 
 ## What exists
 
@@ -111,9 +127,10 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   `references/rune` (gitignored) is a checkout of Rune for its docs and its `scripts/web-build.sh`.
 - Modules:
   - `net.rs`: the Core contract NSH and the TUI use: `/api/info`, `/api/snapshot`, `/api/event` with durable
-    cursors, backoff and resync; JSON calls plus a binary-body call (`/api/voice/transcribe`). Native reads
-    `daemon.json` (token to loopback only); the web build is same-origin and is served by the NSH host
-    (`nexus-nsh/scripts/serve.mjs --static`), which adds the token.
+    cursors, backoff and resync; JSON calls plus a binary-body call (`/api/voice/transcribe`). Desktop native reads
+    `daemon.json` (token to loopback only); iOS reads `NEXUS_URL`, a bundled `nexus-core.json` (`nexus ios` writes
+    it) or `Documents/nexus-core.json`, because it has no `daemon.json`; the web build is same-origin and is served
+    by the shared host (`nexus-nsh/scripts/serve.mjs --static`), which adds the token.
   - `model.rs`: the reducer (projects, sessions incl. `parent_call_id`, status, messages, live deltas, turn
     summaries with usage/errors/recovery, approvals, questions, `starting`), with unit tests.
   - `rows.rs`: the timeline rows (user bands, Markdown, activity groups, tool rows, thoughts, sub-agent cards,
@@ -143,9 +160,11 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 ## Still to port (gap list)
 
 - **Step 7 remainder:** the recorder (plan 54). Dictation on the web build (`getUserMedia`).
-- **Step 8b:** the PWA and iOS hosts (iOS project with `scripts/ios-lib`, the PWA manifest and service worker),
-  device checks of 8a's insets, swipe and long press, then flipping `nexus web|macos|build|pwa|ios` to Rune and
-  retiring the NSH launch paths (the NSH code stays in the tree as the reference). 8a's own gaps are listed in step 8.
+- **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, but nothing ran
+  on a real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, the iOS share sheet and the
+  iOS Core connection need a device (no simulator runtime is installed here and the iPhone is offline). There is no
+  in-app Connect/pairing screen yet (iOS takes the bundled address or `Documents/nexus-core.json`); Web Push is not
+  wired; dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
 - Smaller gaps recorded where they were found:
   - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
     first send, toggling skills/MCP/tools there;
@@ -213,6 +232,26 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   back, Manager consent and cards) and 7 headless tests (6 new: phone sessions, conversation, Manager opens without
   POSTs, Settings pages, Files, desktop width unchanged). Native and wasm builds: no warnings.
 
+- **Step 8b pass 2026-12-05:**
+  - The layout rule is a pure function (`phone_layout`) with a unit test covering a narrow desktop window, an
+    iPhone in portrait and landscape, an iPad, a coarse-pointer landscape web viewport and a coarse tablet.
+  - `nexus rune pwa --no-tailscale --port 4833` built `nexus-rune/dist-pwa/` (built and served locally) and the shared
+    host served `manifest.webmanifest` as `application/manifest+json`, `sw.js` as `text/javascript` with
+    `Service-Worker-Allowed: /` and `no-cache`, with `/api/*` left uncached. In a phone-sized browser tab
+    (`new_phone_tab(..., device="iphone")`, 390x844, coarse pointer) the phone layout rendered (Sessions/Manager/
+    Settings, "No projects yet") and a tap on the Manager tab switched pages; the service worker reached `active`
+    and controlled the page (scope `/`); the canvas screenshot is blank, as before. Not verified: a real iPhone
+    install, Web Push, Tailscale serve.
+  - `nexus ios --target both --no-install` built a simulator `.app` (aarch64-apple-ios-sim) and a device `.app`
+    (aarch64-apple-ios) from the same binary, with the ATS/local-network Info.plist keys, an ad-hoc simulator
+    signature and the per-target `nexus-core.json` (`http://127.0.0.1:4851` simulator, the Mac's Tailscale address
+    device). `nexus ios` with install enabled prints that no simulator runtime is installed
+    (`xcodebuild -downloadPlatform iOS`); no device launch was attempted (the iPhone is offline). Not verified: the
+    app running on a simulator or phone, its Core connection, the share sheet and iOS audio.
+  - `nexus web`, `nexus pwa`, `nexus macos`, `nexus build` and `nexus ios` dispatch to Rune; `nexus nsh
+    web|macos|pwa|ios|build` keeps NSH reachable. A `nexus web --no-open --port 4834` run built and served the Rune
+    bundle against the isolated Core.
+
 ## Reference numbers
 
 The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame took about 2.6 ms CPU at p50 on a
@@ -220,5 +259,6 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 
 ## Next step
 
-Step 8b: the iOS and PWA hosts (and device checks of 8a), then the default switch. The user should decide the phone
-rule for a phone in landscape (see step 8). The recorder (step 7's remainder) can land independently.
+Device checks of 8a/8b on a real iPhone or an installed simulator runtime (insets, swipe, long press, share sheet,
+Core connection), then a Connect/pairing screen and Web Push for the Rune PWA. The recorder (step 7's remainder)
+can land independently.
