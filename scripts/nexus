@@ -12,7 +12,7 @@
 #   nexus dev web [flags]     run the hot-reloading web app and open it
 #   nexus macos [flags]       run the NSH app in a macOS window
 #   nexus gpui                experimental GPUI host for the same NSH app
-#   nexus rune web|macos      experimental Rune client (nexus-rune) in the browser or a macOS window
+#   nexus rune web|macos|pwa  Rune client (nexus-rune) in the browser, a macOS window or as the phone PWA
 #   nexus ios [flags]         run the NSH app in an iOS simulator (Mac Catalyst when none is installed)
 #   nexus restart             restart the Core daemon
 #   nexus stop                stop the Core daemon
@@ -207,6 +207,25 @@ rune_fresh() {
   [ -z "$(find "$RUNE/src" "$RUNE/icons" "$ROOT/interface/manifest.toml" "$RUNE/Cargo.toml" "$RUNE/Cargo.lock" -newer "$out" -print -quit 2>/dev/null)" ]
 }
 
+### Build the Rune wasm bundle with Rune's own web-build.sh (wasm-bindgen, its fonts, index.html), then (for
+### the PWA) add Nexus's manifest, service worker, icons and iOS standalone tags.
+rune_build_web() {
+  local out="$1" pwa="${2:-0}" tc bindgen
+  printf '› building the Rune web client (first build takes a few minutes)\n'
+  [ -x "$RUNE_REF/scripts/web-build.sh" ] || git clone --quiet https://github.com/anomalyco/rune.git "$RUNE_REF"
+  git -C "$RUNE_REF" cat-file -e "$RUNE_REV" 2>/dev/null || git -C "$RUNE_REF" fetch --quiet origin
+  git -C "$RUNE_REF" checkout --quiet "$RUNE_REV"
+  tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
+  bindgen="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"/\1/p;}' "$RUNE/Cargo.lock")"
+  PATH="$HOME/.cargo/bin:$PATH"
+  if ! command -v wasm-bindgen >/dev/null 2>&1 || [ "$(wasm-bindgen --version)" != "wasm-bindgen $bindgen" ]; then
+    rune_cargo install wasm-bindgen-cli --version "$bindgen" --locked
+  fi
+  rustup target add wasm32-unknown-unknown --toolchain "$tc" >/dev/null
+  (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$PATH" "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out")
+  [ "$pwa" = 0 ] || node "$RUNE/scripts/pwa-assets.mjs" "$out"
+}
+
 rune_web() {
   ensure_home
   ensure_uv
@@ -220,20 +239,7 @@ rune_web() {
     shift
   done
   if ! rune_fresh "$RUNE/dist/app_bg.wasm"; then
-    printf '› building the Rune web client (first build takes a few minutes)\n'
-    # Rune's own wasm build script (wasm-bindgen, its fonts, index.html); it lives in the Rune checkout.
-    [ -x "$RUNE_REF/scripts/web-build.sh" ] || git clone --quiet https://github.com/anomalyco/rune.git "$RUNE_REF"
-    git -C "$RUNE_REF" cat-file -e "$RUNE_REV" 2>/dev/null || git -C "$RUNE_REF" fetch --quiet origin
-    git -C "$RUNE_REF" checkout --quiet "$RUNE_REV"
-    local tc bindgen
-    tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
-    bindgen="$(sed -n '/^name = "wasm-bindgen"$/{n;s/^version = "\(.*\)"/\1/p;}' "$RUNE/Cargo.lock")"
-    PATH="$HOME/.cargo/bin:$PATH"
-    if ! command -v wasm-bindgen >/dev/null 2>&1 || [ "$(wasm-bindgen --version)" != "wasm-bindgen $bindgen" ]; then
-      rune_cargo install wasm-bindgen-cli --version "$bindgen" --locked
-    fi
-    rustup target add wasm32-unknown-unknown --toolchain "$tc" >/dev/null
-    (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$PATH" "$RUNE_REF/scripts/web-build.sh" nexus-rune --out dist)
+    rune_build_web dist
   fi
   core daemon start >/dev/null || true
   if [ "$open_browser" = 1 ]; then
@@ -241,6 +247,47 @@ rune_web() {
   fi
   # The NSH host serves any static folder and proxies /api/* to Core with the token.
   (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs --port "$port" --static "$RUNE/dist")
+}
+
+### The Rune client as the installable phone PWA, served on loopback and reached through Tailscale HTTPS (the
+### same host and trust model as the NSH PWA; plans/63 and plans/64 step 8b).
+rune_pwa_fresh() {
+  local index="$RUNE/dist-pwa/index.html"
+  [ -f "$index" ] || return 1
+  [ -f "$RUNE/dist-pwa/sw.js" ] || return 1
+  [ -z "$(find "$RUNE/src" "$RUNE/icons" "$RUNE/scripts" "$ROOT/interface/manifest.toml" "$RUNE/Cargo.toml" "$RUNE/Cargo.lock" -newer "$index" -print -quit 2>/dev/null)" ]
+}
+
+rune_pwa() {
+  ensure_home
+  ensure_uv
+  local port="${NEXUS_RUNE_PWA_PORT:-${NEXUS_PWA_PORT:-4830}}" use_tailscale=1
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --port) shift; port="${1:?--port needs a value}" ;;
+      --no-tailscale) use_tailscale=0 ;;
+      *) die "rune pwa: unknown argument $1" ;;
+    esac
+    shift
+  done
+  if ! rune_pwa_fresh; then
+    rune_build_web dist-pwa 1
+  fi
+  core daemon start >/dev/null || true
+  local name='' ts=''
+  if [ "$use_tailscale" = 1 ]; then
+    ts="$(tailscale_cli)" || die "rune pwa: the Tailscale CLI was not found (set NEXUS_TAILSCALE to its path)"
+    name="$(tailnet_name "$ts")"
+    [ -n "$name" ] || die "rune pwa: could not read this Tailscale node name (tailscale status --json)"
+    "$ts" serve --bg --https=8443 "http://127.0.0.1:$port" || die "rune pwa: tailscale serve failed"
+    printf '› iPhone: https://%s:8443\n' "$name"
+    printf '› Anyone on the tailnet who reaches that URL gets full Core API access. Remove it with: nexus pwa stop\n'
+  else
+    printf '› PWA: http://127.0.0.1:%s (tailscale serve skipped)\n' "$port"
+  fi
+  local args=(--pwa --port "$port" --static "$RUNE/dist-pwa")
+  [ -z "$name" ] || args+=(--allow-host "$name" --allow-host "$name:8443")
+  (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs ${args[@]+"${args[@]}"})
 }
 
 rune_macos() {
@@ -260,8 +307,125 @@ rune() {
   case "${1:-}" in
     web)   shift; rune_web "$@" ;;
     macos) shift; rune_macos "$@" ;;
-    *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos" ;;
+    pwa)   shift; rune_pwa "$@" ;;
+    *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos | nexus rune pwa [--no-tailscale] [--port N]" ;;
   esac
+}
+
+### The Rune client as a native iOS app (plans/64 step 8b): Rune's scripts/ios-app bundles the same UI.
+### Core is reached by an address (as NSH does), not daemon.json: a simulator gets this Mac's daemon URL,
+### a device the Tailscale/LAN address, and either can be overridden with --core or NEXUS_RUNE_CORE.
+ios_core() {
+  local target="$1" url="${NEXUS_RUNE_CORE:-}"
+  if [ -n "$url" ]; then printf '%s\n' "$url"; return; fi
+  if [ "$target" = sim ]; then
+    printf 'http://127.0.0.1:%s\n' "${NEXUS_PORT:-4747}"
+    return
+  fi
+  local ts ip=''
+  if ts="$(tailscale_cli 2>/dev/null)"; then ip="$("$ts" ip -4 2>/dev/null | head -1)"; fi
+  [ -n "$ip" ] || ip="$(ipconfig getifaddr en0 2>/dev/null || true)"
+  [ -n "$ip" ] || ip="$(ipconfig getifaddr en1 2>/dev/null || true)"
+  [ -n "$ip" ] || die "ios: no LAN or Tailscale address found; pass --core <address>"
+  printf 'http://%s:%s\n' "$ip" "${NEXUS_PORT:-4747}"
+}
+
+ios_build() {
+  local target="$1" release="$2" core="$3"
+  local tc cargo
+  tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
+  cargo="$(rustup which --toolchain "$tc" cargo)"
+  local profile_args=()
+  [ "$release" = 1 ] && profile_args=(--release)
+  local out="$RUNE/target/ios-build/$target"
+  [ -x "$RUNE_REF/scripts/ios-app" ] || die "ios: Rune's scripts/ios-app is missing (clone references/rune)"
+  mkdir -p "$out"
+  printf '› building the Rune iOS app (%s)\n' "$target"
+  (cd "$RUNE" && PATH="$(dirname "$cargo"):$PATH" CARGO="$cargo" CARGO_TARGET_DIR="$RUNE/target" \
+    "$RUNE_REF/scripts/ios-app" -p nexus-rune --manifest-path "$RUNE/Cargo.toml" --bin nexus-rune \
+      --name Nexus --display-name Nexus --bundle-id "${NEXUS_RUNE_BUNDLE_ID:-dev.nexus10.rune}" \
+      --version 0.1.0 --target "$target" --icon "$ROOT/interface/brand/nexus-1024.png" \
+      --no-sign --out "$out" ${profile_args[@]+"${profile_args[@]}"})
+  local app="$out/Nexus.app"
+  [ -d "$app" ] || die "ios: expected bundle not found: $app"
+
+  # Plain HTTP to a LAN/Tailscale Core needs ATS's arbitrary-loads exception (NSH's native-info.mjs does the same);
+  # the local-network prompt is what iOS shows on first contact.
+  /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$app/Info.plist" >/dev/null 2>&1 || true
+  /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$app/Info.plist" >/dev/null 2>&1 || true
+  /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Nexus connects to Nexus Core on your Mac.'" "$app/Info.plist" >/dev/null 2>&1 || true
+  /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$app/Info.plist" >/dev/null 2>&1 || true
+
+  if [ -n "$core" ]; then
+    local token=''
+    if [ -f "$HOME_DIR/daemon.json" ]; then
+      token="$(node -e 'try{const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(d.token||"")}catch{}' "$HOME_DIR/daemon.json")"
+    fi
+    node -e 'const fs=require("fs");const [p,u,t]=process.argv.slice(1);const d={url:u};if(t)d.token=t;fs.writeFileSync(p,JSON.stringify(d,null,2)+"\n")' \
+      "$app/nexus-core.json" "$core" "$token"
+    printf '› Core address: %s%s\n' "$core" "$([ -n "$token" ] && printf ' (with this Mac'"'"'s token)')"
+  fi
+
+  if [ "$target" = sim ]; then
+    codesign --force --sign - --timestamp=none "$app" >/dev/null 2>&1 || true
+  elif [ -n "${NEXUS_IOS_SIGN:-}" ]; then
+    codesign --force --sign "$NEXUS_IOS_SIGN" --timestamp=none "$app" || die "ios: codesign failed"
+  else
+    printf '› Device bundle is unsigned; set NEXUS_IOS_SIGN="Apple Development: …" (and a matching provisioning profile) to install it.\n'
+  fi
+  printf '› app: %s\n' "$app"
+  printf '%s\n' "$app"
+}
+
+ios_run_sim() {
+  local app="$1" bundle="${NEXUS_RUNE_BUNDLE_ID:-dev.nexus10.rune}"
+  if ! command -v xcrun >/dev/null 2>&1 || ! xcrun simctl list runtimes 2>/dev/null | grep -qi "iOS"; then
+    printf '› No iOS Simulator runtime is installed. Install one with: xcodebuild -downloadPlatform iOS\n'
+    return 0
+  fi
+  local udid
+  udid="$(xcrun simctl list devices booted 2>/dev/null | awk -F '[()]' '/iPhone/ {print $2; exit}')"
+  if [ -z "$udid" ]; then
+    udid="$(xcrun simctl list devices available 2>/dev/null | awk -F '[()]' '/iPhone/ {print $2; exit}')"
+    [ -n "$udid" ] || { printf '› No available iPhone simulator; open Xcode and create one.\n'; return 0; }
+    xcrun simctl boot "$udid" >/dev/null 2>&1 || true
+    open -a Simulator >/dev/null 2>&1 || true
+  fi
+  xcrun simctl install "$udid" "$app" || { printf '› Could not install the app on simulator %s.\n' "$udid"; return 0; }
+  xcrun simctl launch --terminate-running "$udid" "$bundle" || printf '› Could not launch %s.\n' "$bundle"
+}
+
+ios() {
+  ensure_home
+  [ "$(uname -s)" = Darwin ] || die "ios: needs macOS with Xcode"
+  command -v rustup >/dev/null 2>&1 || die "ios: rustup is needed (Rune pins its toolchain)"
+  local target=sim release=0 install=1 core='' targets=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --target) shift; target="${1:?--target needs sim, device or both}" ;;
+      --release) release=1 ;;
+      --debug) release=0 ;;
+      --core) shift; core="${1:?--core needs an address}" ;;
+      --no-install) install=0 ;;
+      *) die "ios: unknown argument $1" ;;
+    esac
+    shift
+  done
+  case "$target" in
+    sim|device) targets=("$target") ;;
+    both) targets=(sim device) ;;
+    *) die "ios: --target must be sim, device or both" ;;
+  esac
+  local app='' sim_app=''
+  for t in "${targets[@]}"; do
+    local tcore="$core"
+    [ -n "$tcore" ] || tcore="$(ios_core "$t")"
+    app="$(ios_build "$t" "$release" "$tcore" | tail -1)"
+    [ "$t" = sim ] && sim_app="$app"
+  done
+  if [ "$install" = 1 ] && [ "${targets[0]}" = sim ]; then
+    ios_run_sim "$sim_app"
+  fi
 }
 
 
@@ -534,12 +698,7 @@ case "${1:-}" in
   macos)               shift; native macos "$@" ;;
   gpui)                shift; gpui "$@" ;;
   rune)                shift; rune "$@" ;;
-  ios)                 shift
-    if command -v xcrun >/dev/null 2>&1 && xcrun simctl list runtimes 2>/dev/null | grep -qi "iOS"; then
-      native ios "$@"
-    else
-      native catalyst "$@"
-    fi ;;
+  ios)                 shift; ios "$@" ;;
 
   dev)                 shift; [ "${1:-}" = web ] || die "usage: nexus dev web [--no-open] [--port N] [--dev-port N]"; shift; dev_web "$@" ;;
   restart|r)           shift; restart "$@" ;;
