@@ -1,10 +1,27 @@
+import os
+from pathlib import Path
+
 import pytest
+
+_REAL_HOME = Path.home().resolve()
 
 
 @pytest.fixture(autouse=True)
 def _isolated_home(tmp_path_factory, monkeypatch):
-    """Tests never see the developer's real `~/.agents/skills` (or other files under `$HOME`)."""
-    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
+    """Tests never see or write the developer's real home or Nexus state."""
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setenv("HOME", str(home))
+    nexus_home = home / "nexus10"
+    nexus_home.mkdir(mode=0o700)
+    monkeypatch.setenv("NEXUS10_HOME", str(nexus_home))
+    resolved = Path.home().resolve()
+    assert resolved != _REAL_HOME and _REAL_HOME not in resolved.parents, (
+        f"test resolved the real home {_REAL_HOME}; HOME must stay isolated"
+    )
+    scratch = Path(os.environ["NEXUS10_HOME"]).resolve()
+    assert scratch != _REAL_HOME / ".nexus" and _REAL_HOME not in scratch.parents, (
+        f"test resolved the real Nexus home {_REAL_HOME / '.nexus'}; NEXUS10_HOME must stay a scratch path"
+    )
 
 
 @pytest.fixture(autouse=True)
