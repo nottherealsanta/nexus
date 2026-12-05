@@ -156,8 +156,11 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   NSH's `PeerComposer`: that session's saved draft, agent · model · effort row (provider at 560 px), folder line,
   muted send arrow, busy hint and working bar. Pressing it focuses the group and restores that session's draft in
   the live composer.
-- **Persistence:** none yet; Rune starts with one group and keeps the layout for the process only. This is the
-  remaining difference from the TUI and NSH.
+- **Persistence:** `src/layout_store.rs` saves desktop trees by project and worktree in `rune-layouts.json` under
+  `NEXUS10_HOME` (browser: `nexus.rune.layouts` in localStorage). It restores the tree and focus, drops missing or
+  archived sessions, re-reads files and drops failed reads, and checks terminal IDs against Core before pruning
+  missing terminals. Unsaved buffers stay associated with their original layout and return when that layout is
+  reopened; unlike NSH they are not carried into the other layout. The phone does not use the tree.
 
 ## TUI
 
