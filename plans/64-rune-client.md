@@ -173,25 +173,22 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   iOS Core connection need a device (no simulator runtime is installed here and the iPhone is offline). There is no
   in-app Connect/pairing screen yet (iOS takes the bundled address or `Documents/nexus-core.json`); Web Push is not
   wired; dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
-- Smaller gaps recorded where they were found:
-  - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
-    first send, toggling skills/MCP/tools there;
-  - step 3: MCP sign-in and project-scope verification, agent per-model effort, the scroll bar and
-    message rail rows; title models, Manager
-    model now have editable text fields in Rune, saved through Core config. Browser install/clear and voice model
-    download/remove now ask for confirmation and call Core; browser and voice status refresh on progress events.
-    Agent pool and fallback refs can be edited as comma-separated lists; the model picker and per-model effort remain.
-    Provider details offer masked API-key entry, sign-in methods, device/browser URLs and codes, cancel and disconnect.
-    MCP lists global and project servers, adds remote URLs, switches servers on/off, removes after confirmation and
-    offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
-    scope have not been verified and the server detail/add forms are inline rather than NSH's modals. The settings
-    audit (2026-12-05) closed time format, desktop session scope, automation-run persistence, MCP tool-limit bounds,
-    the Providers catalog/refresh and About's API versions;
-  - step 5: `session.notified`/directory-change diagnostics from stored events;
-  - step 6: dragging tabs, editing and saving files, Git commit/branch actions (nested splits are done);
-  - voice: native and web playback are wired, but no microphone or speaker was heard in this pass; iOS voice remains
-    unavailable (recording and playback report so).
-  - provider login flows.
+- Smaller gaps still open (rewritten 2026-12-05 after the settings, keys, layout, Git and editor/terminal passes;
+  details sit in the items below):
+  - Settings: agent per-model effort and a model picker for pools (comma-separated lists today); MCP OAuth and
+    project scope unverified, its detail/add forms inline rather than NSH's modals; the MCP limit is a stepper; native
+    `system` time format falls back to 24h. Provider login flows not exercised against a real provider.
+  - Layout restore keeps unsaved file buffers with their own project/worktree layout; NSH carries them into the newly
+    selected layout (awaiting the user's decision; needs a ledger row if kept).
+  - Keys: the project rail and tool rows take focus by click only; no headless test for `voice.dictate` or
+    `session.jump_latest`. Manager context commands (`manager.details_up/down`, `send`, `field_send`, `card_mic`) are
+    not implemented in Rune.
+  - Git: force delete asks only the live-session confirmation (warning in its text).
+  - Editor: the find bar scrolls by line estimate. Terminal: "Take control" button instead of NSH's lock icon; the
+    web build's width probe is untested in a browser.
+  - Smaller: inspector Timing has no TTFB tick or restored scroll; rail lists inactive projects; no insertion marker
+    over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
+  - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
 
 ## Verified
 
