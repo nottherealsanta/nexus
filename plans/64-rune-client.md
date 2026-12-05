@@ -176,8 +176,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - Smaller gaps still open (rewritten 2026-12-05 after the settings, keys, layout, Git and editor/terminal passes;
   details sit in the items below):
   - Settings: agent per-model effort and a model picker for pools (comma-separated lists today); MCP OAuth and
-    project scope unverified, its detail/add forms inline rather than NSH's modals; the MCP limit is a stepper; native
-    `system` time format falls back to 24h. Provider login flows not exercised against a real provider.
+    project scope unverified; the MCP limit is a stepper. The detail/add forms use dialogs (`src/settings.rs`).
+    Native macOS `system` time uses the OS locale's hour-cycle preference; other native platforms still fall back to
+    24h. Provider login flows not exercised against a real provider.
   - Layout restore keeps unsaved file buffers with their own project/worktree layout; NSH carries them into the newly
     selected layout (awaiting the user's decision; needs a ledger row if kept).
   - Keys: the project rail and tool rows take focus by click only; no headless test for `voice.dictate` or
