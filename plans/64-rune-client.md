@@ -270,7 +270,7 @@ remove the outline around the subagent row in the timeline.
 
 1. **Settings not fully working.** Audit every Settings page against NSH (`nexus nsh web`) and fix what does not
    save, load or apply; the step 3 gaps (client preferences not persisted, provider sign-in, MCP editing, agent model
-   pools, notifications.sound) are part of this. **Partial:** Theme, Sidebar, Archived sessions and Sessions shown
+   pools, notifications.sound) are part of this. **Partial:** Theme, Sidebar, Details sidebar, Archived sessions and Sessions shown
    changed from Settings now persist in Rune's per-client storage (native home file or browser localStorage) and load
    at startup. Changes made outside Settings are not yet saved. All other gaps remain to be audited and ported.
 2. **Can't copy code.** Code blocks (and other timeline text) need NSH's copy affordance and working selection/copy.
