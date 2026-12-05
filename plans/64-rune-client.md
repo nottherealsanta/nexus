@@ -266,7 +266,8 @@ can land independently.
 ### Parity priorities (user report, 2026-12-05)
 
 The user found these in daily use of Rune; iOS is handled separately, so these are the current focus. Also requested:
-remove the outline around the subagent row in the timeline.
+remove the outline around the subagent row in the timeline. **Done 2026-12-05:** the child-session row is NSH's plain
+row on desktop and phone: no border and no fill, only a hover tint.
 
 1. **Settings not fully working.** Audit every Settings page against NSH (`nexus nsh web`) and fix what does not
    save, load or apply; the step 3 gaps (client preferences not persisted, provider sign-in, MCP editing, agent model
@@ -275,7 +276,14 @@ remove the outline around the subagent row in the timeline.
    browser localStorage) and load at startup. A shared poll saves changes from other UI controls too. All other gaps
    remain to be audited and ported.
 2. **Can't copy code.** Code blocks (and other timeline text) need NSH's copy affordance and working selection/copy.
+   **Done 2026-12-05:** fenced code blocks in assistant replies draw a header with the language and a Copy button
+   (`Markdown::code_frame` in rune-kit, `Tx::copy`), on desktop and phone. Timeline selection still copies with
+   Cmd/Ctrl+C (`selectable`); an integration test selects a reply and checks the clipboard. The TUI already had its
+   `CopyCode` action.
 3. **Terminal not working.** Terminal tabs (step 6 gap) must open, run and render as in NSH.
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
+   **Done 2026-12-05:** `rune-kit`'s `TextArea` always took `TextAreaMetrics::kit`'s 13/1.35 line (17.5 px) even when
+   the kit set 16/24, so `composer_kit`'s 24 never reached the field. It now sets `metrics.text_area` to 16 on 24 for
+   the desktop and phone composers (and the phone Manager field), and headless tests measure 24 px per line.
 5. **Full parity sweep.** Walk NSH feature by feature (gap list above, plus anything found on the way) and close
    the remaining differences; each client-specific difference needs the user's approval and a ledger row.
