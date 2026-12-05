@@ -390,6 +390,17 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Gaps: no `files.changed` watcher (staleness shows only when a save fails), Esc does not close a file (as NSH),
       no diff view of the buffer against disk, no undo of Replace All beyond the editor's own history, and the find bar
       scrolls to a match by line estimate.
+      **Git actions done 2026-12-05** (`src/git_actions.rs`): the Git pane has Commit, New branch, Fetch, Pull and Push
+      buttons and a branch name that opens the local-branch picker (the manifest's `git.commit`, `git.switch`,
+      `git.branch_create`, `git.branch_delete`, `git.branch_delete_force`, `git.fetch`, `git.pull`, `git.push` also run from
+      the palette). As NSH's `confirmGit`, each asks Core who is working in the checkout (`GET …/git/live`), shows them in a
+      confirmation (push names the upstream it will set from `push_upstream`), then POSTs `…/git/action` with a fresh
+      `Idempotency-Key` and `confirmed_live`; stage and unstage now send the key too (Core requires it, so they had been
+      refused). The text dialog takes the commit message or branch name. Verified with a real commit on a scratch Core and
+      git repo; tests: unit (bodies, confirmation text) and `tests/git_smoke.rs` (keyed commit and switch bodies, dialog and
+      picker). Gaps: discard (`git.discard`) has no file focus in the pane yet, a `worktree_live` 409 shows its message
+      instead of re-asking, no worktree selector, and force delete asks only the live-session confirmation (its warning is
+      in the text).
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
    8. Voice and capture: `session.speak`, web dictation, the recorder.
