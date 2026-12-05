@@ -85,7 +85,8 @@ rather than opening a separate screen.
   subagent, summarising its models (`parent's model`, one ref, or `3 models ·
   2 fallbacks · 1 skipped`). Selecting one opens its detail pane (Settings ›
   Agents › name): its Models, each with its real odds over connected providers,
-  and its ordered Fallbacks.
+  and its ordered Fallbacks. Rune shows connected-provider odds and skipped models in agent details;
+  its effort picker names the agent-file default when set, and adjacent controls step through levels.
 - **MCP** lists the servers (every project's, then this project's) with their state, and opens
   one in a detail modal. *Add a remote server* asks for an address only (*Add to this project* writes
   `.mcp.json`); a server that uses OAuth has **Sign in** (Core hands the link to the client, which opens it).

@@ -175,7 +175,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   wired; dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
 - Smaller gaps still open (rewritten 2026-12-05 after the settings, keys, layout, Git and editor/terminal passes;
   details sit in the items below):
-  - Settings: agent per-model effort and a model picker for pools (comma-separated lists today); MCP OAuth and
+  - Settings: agent pool/fallback model and per-model effort pickers exist; Rune shows connected-provider odds,
+    skipped models and the agent-file effort default; detail pages and effort step buttons are present, but the
+    page still lacks NSH's builtin agent controls and keyboard stepping. MCP OAuth and
     project scope unverified. The detail/add forms use dialogs and the MCP limit is an editable field (`src/settings.rs`).
     Native macOS `system` time uses the OS locale's hour-cycle preference; other native platforms still fall back to
     24h. Provider login flows not exercised against a real provider.
