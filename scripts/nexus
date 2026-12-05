@@ -392,15 +392,15 @@ ios_build() {
   /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsArbitraryLoads bool true" "$app/Info.plist" >/dev/null 2>&1 || true
   /usr/libexec/PlistBuddy -c "Add :NSLocalNetworkUsageDescription string 'Nexus connects to Nexus Core on your Mac.'" "$app/Info.plist" >/dev/null 2>&1 || true
   /usr/libexec/PlistBuddy -c "Add :UIFileSharingEnabled bool true" "$app/Info.plist" >/dev/null 2>&1 || true
-  # iOS 27 traps at launch without the UIScene lifecycle; Rune's RuneIosSceneDelegate takes over when the
-  # manifest names it (references/rune crates/rune/src/platform/ios/host.rs).
+  # iOS 27 traps at launch without the UIScene lifecycle. NexusSceneDelegate (nexus-rune/src/ios_scene.rs) declares
+  # UISceneDelegate, which UIKit asserts, and forwards to Rune's RuneIosSceneDelegate (which does not declare it).
   local pb=/usr/libexec/PlistBuddy sm=:UIApplicationSceneManifest
   $pb -c "Delete $sm" "$app/Info.plist" >/dev/null 2>&1 || true
   $pb -c "Add $sm dict" -c "Add $sm:UIApplicationSupportsMultipleScenes bool false" \
     -c "Add $sm:UISceneConfigurations dict" -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication array" \
     -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0 dict" \
     -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneConfigurationName string Default" \
-    -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string RuneIosSceneDelegate" \
+    -c "Add $sm:UISceneConfigurations:UIWindowSceneSessionRoleApplication:0:UISceneDelegateClassName string NexusSceneDelegate" \
     "$app/Info.plist" >/dev/null || die "ios: could not add the scene manifest to Info.plist"
 
   if [ -n "$core" ]; then
