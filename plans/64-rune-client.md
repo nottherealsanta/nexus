@@ -60,7 +60,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    press records 48 kHz mono through `rune-media`, the second makes a 16 kHz PCM16 WAV and posts it to
    `/api/voice/transcribe`, and the text lands in the composer (native only; the browser build reports it as
    unavailable). **Not done in this step: the recorder** (plan 54: capture lease, chunked PCM upload, durable
-   transcript, recovery) — a separate, large feature.
+   transcript, recovery) — a separate, large feature. A first building block, `src/recorder.rs`, ports the
+   TUI's continuous 16 kHz resampler with block-boundary tests; it is not wired to capture or the UI.
 8. **8a and 8b done 2026-12-05** (the phone layout `src/phone.rs` rules and state, `src/phone_ui.rs` view; the
    PWA and iOS hosts, the default switch). The phone layout is chosen by `phone::phone_layout`: an iPhone in any
    orientation, any window narrower than 600 logical px, or a web page whose primary pointer is coarse/touch and
