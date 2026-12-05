@@ -296,6 +296,12 @@ No change to session context/timeline semantics: only an explicit later user act
 
 ## 8. Implementation sequence and completion criteria
 
+Rune port work: `nexus-rune/src/recorder.rs` supplies a tested continuous 16 kHz resampler, based on
+the TUI's audio capture implementation. It is not connected to capture, storage, Core or the UI; all
+recorder milestones and hardware checks below remain open as stated. Native Rune must integrate the
+shared `nexus-recorder-spool`; web requires a persistent IndexedDB spool and cross-tab locking. The
+`nexus-annotate` crate is for image annotation, not recorder audio.
+
 B and C are ticked (deterministic tests pass, 2026-11-27); A, D, E and F remain open. The partial implementation was committed on 2026-11-28 at the user's request to commit all outstanding work; this is a checkpoint, not completion:
 Core recorder storage under the configured Nexus home, checksummed chunk commits, leases/heartbeats/
 rebind, recovery, one active capture and the HTTP event surface; the windowed transcription scheduler,

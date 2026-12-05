@@ -1,5 +1,9 @@
 # Voice
 
+Rune's standalone recorder is not yet available: its recorder resampler is a building block only,
+not connected to microphone capture or durable storage. See [plan 54](../plans/54-standalone-recorder.md)
+for the remaining capture, recovery and verification work.
+
 Adapted from old Nexus `docs/voice.md`. Models come from the standard Hugging Face
 cache (`$HF_HUB_CACHE`, `$HF_HOME/hub`, `$XDG_CACHE_HOME/huggingface/hub`, then
 `~/.cache/huggingface/hub`). Nexus keeps no copy of its own. The runtime is the
