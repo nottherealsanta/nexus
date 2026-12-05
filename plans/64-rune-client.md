@@ -37,8 +37,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    (restores the draft), move up/down, steer now, remove and Send next when held; slash completion from the
    manifest's `slash` names (↑↓, Tab completes, Enter runs; `/search`, `/model`, `/rename` take an argument);
    pastes of 500+ characters collapse to `[Pasted ~N tokens]` markers sent as `pastes`; pasted images and (native)
-   dropped image files are sent as `images`, other dropped files insert `@path`; user bands show paste and image
-   chips.
+   dropped image files are sent as `images`, other dropped files insert `@path`; user bands show paste chips and
+   image thumbnails. User and tool-result images load from Core artifacts and open in a larger preview.
 5. **Done 2026-12-05** (`src/rows.rs`): "Load older messages" (`GET …/message?before=&turns=1`, also
    `turn.load_older`); user turns fold to one band (tools · duration · status glyph) and back, plus
    `turn.fold_all_but_last` / `turn.unfold_all`; `session` and `message_session` calls are sub-agent cards (state,
@@ -178,7 +178,6 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     MCP lists global and project servers, adds remote URLs, switches servers on/off, removes after confirmation and
     offers sign-in for OAuth servers; a global add/off/remove was exercised with a scratch Core. OAuth and project
     scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
-  - step 4: image previews in the timeline (the rest of the composer gap list is done, 2026-12-05);
   - step 5: `session.notified`/directory-change diagnostics from stored events;
   - step 6: dragging tabs, nested splits, editing and saving files, browser tabs, the Manager call
     itself (dropdown, voice, cards; only its settings and indicator exist), Git commit/branch actions;
