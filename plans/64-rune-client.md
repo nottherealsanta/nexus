@@ -505,6 +505,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       ⌘⇧D, through its key preview) and a focused tool row (`tool.open_inspector` `i`); unavailable bindings fall
       through. Gaps: the rail and tool row take focus by click or Tab, and the timeline is the target only while it
       or nothing is focused (a focused composer keeps its own keys).
+      Rail project tiles now explicitly participate in keyboard focus, like NSH's focusable project buttons;
+      tool-row headers already participate in Rune's Tab order.
       Manager dropdown context keys now dispatch through the manifest for details scrolling, typed send and card mic.
       `manager.send` remains unimplemented: the live voice streams continuously and the older recorded-listening
       send/transcription path is not wired in Rune.
