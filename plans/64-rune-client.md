@@ -340,8 +340,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
    instead), drag selection that copies on release (as NSH's screen does), a tab mark (red shell icon after a failed
    exit, faint after a clean one, a ◆ for a bell rung while the tab was not looked at), notices in the toolbar (they
    must not resize the pane, which is the PTY's size), and the cell width measured from the drawn font at run time
-   (an invisible probe row; 7.418 pt natively) rather than a constant. `vt100` moved to 0.18.1: 0.15.2 (the TUI's) panics
-   when the scrollback offset exceeds the screen height, so the TUI has the same latent bug. A captured real zsh
+   (an invisible probe row; 7.418 pt natively) rather than a constant. `vt100` moved to 0.18.1: 0.15.2 panics
+   when the scrollback offset exceeds the screen height. The TUI now uses 0.18.1 too (vendored only to keep its
+   ratatui 0.29 pin on unicode-width 0.2.0), with a regression test that scrolls past a four-row screen. A captured real zsh
    session is a regression test (the earlier `-total`/missing-`ls` oddities were typed-ahead keystrokes echoed by the
    tty, not rendering faults). **Gaps vs NSH:** mouse button reporting to programs (only wheel), "attach selected output"
    to the composer, a lock icon (Rune shows a "Take control" button), double/triple-click word and line selection, and the web
