@@ -43,7 +43,7 @@ def check_strings(m: dict, path: Path, err) -> None:
     root = path.resolve().parent.parent
     used: set[str] = set()
     literals: set[str] = set()
-    for base, exts in (("nexus-tui/src", {".rs"}), ("nexus-nsh/src", {".ts", ".tsx"})):
+    for base, exts in (("nexus-tui/src", {".rs"}), ("nexus-nsh/src", {".ts", ".tsx"}), ("nexus-rune/src", {".rs"})):
         for f in (root / base).rglob("*") if (root / base).is_dir() else []:
             if f.suffix in exts and "gen" not in f.relative_to(root / base).parts:
                 src = f.read_text()

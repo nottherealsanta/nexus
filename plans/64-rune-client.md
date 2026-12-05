@@ -24,7 +24,15 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    opens with its starting-context card (system prompt, instruction file, tools, skills, MCP, ~tokens and share of
    the window; each line opens its text). Not yet: the switch-cost confirmation (`…/switch-cost`, K9), the
    new-session preview of the context before the first send, and toggling skills/MCP/tools there.
-3. Settings (manifest-driven, `interface/manifest.toml`), command palette and the manifest keymap.
+3. **Done 2026-12-05** (`src/commands.rs`, `src/settings.rs`): Rune embeds `interface/manifest.toml`. The palette
+   (⌘P) lists every `palette` command with its key, runs the ids Rune implements and shows the others disabled with
+   the manifest's reason (or "Not in the Rune client yet"); `when` terms Rune can tell are evaluated. Global keys come
+   from the manifest's `nsh` column; Esc follows the escape chain (overlays, Settings, interrupt). Settings (rail
+   icon, ⌘,) draws the manifest's rail, sections, notes and rows; core rows read and `PATCH /api/config`, the
+   Providers/Agents/MCP pages list Core's state, Keybindings lists the keymap. Rename, archive, delete (confirm),
+   continue, copy id, project status/move and timeline detail (low/medium/high) run from the palette.
+   `check_manifest.py` scans `nexus-rune/src` for `[strings]` use. Not yet: client preferences are not persisted,
+   provider sign-in, MCP server editing, agent model pools, notifications.sound, the scroll bar/message rail rows.
 4. Queue and steer modes (Tab queue, Alt+Enter interrupt), pending-input editing, slash commands, pastes and images.
 5. Timeline depth: older-page loading, folding user turns, sticky user header, child-session cards, diagnostics,
    tool detail capping (show all/raw), Mermaid.
