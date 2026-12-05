@@ -1,10 +1,11 @@
 # Voice
 
-Rune's standalone recorder is built (2026-12-05): desktop native capture through `rune-media`, a continuous
-16 kHz resampler, a durable `nexus-recorder-spool` owned by Rune, Core lease/chunk transport, launch recovery
-and the modal/header states. Browser capture uses `getUserMedia` + Web Audio. See
-[plan 54](../plans/54-standalone-recorder.md). Capture, real STT, recovery drills and long runs remain unverified.
-for the remaining capture, recovery and verification work.
+Rune's standalone recorder (2026-12-05): desktop native capture through `rune-media`, a continuous 16 kHz
+resampler, a durable Rune-owned `nexus-recorder-spool`, sequential lease/chunk/heartbeat/stop transport, pending-create
+and spool recovery, and the modal/header statuses. Browser capture uses `getUserMedia` + Web Audio but still keeps its
+bounded pending queue in memory (no IndexedDB spool yet). See [plan 54](../plans/54-standalone-recorder.md).
+Synthetic capture, the transport against a scratch Core, spool recovery after restart and the unavailable-STT path
+are tested; a real microphone and a real local STT model remain unverified.
 
 Adapted from old Nexus `docs/voice.md`. Models come from the standard Hugging Face
 cache (`$HF_HUB_CACHE`, `$HF_HOME/hub`, `$XDG_CACHE_HOME/huggingface/hub`, then
@@ -220,12 +221,13 @@ offsets. These are implementation defaults, not a measured latency guarantee.
 After a client crash, reload, stream loss or lease expiry, the recording becomes
 `Interrupted`; Nexus never restarts the microphone by itself. `Recover unsaved
 audio` may upload only audio already present in the client's local spool (the
-TUI's `<client Nexus home>/recorder-spool/`, or NSH's IndexedDB spool) up to the
-sealed final sample count. Missing ranges stay visible, are never filled with
-silence, and a browser or native runtime that cannot provide durable local
-storage says so instead of promising recovery. Recordings and their recovered
-state survive a Core or client restart; a new recording is a new recording, not
-gapless continuation.
+TUI's or Rune's `<client Nexus home>/recorder-spool/`, or NSH's IndexedDB spool)
+up to the sealed final sample count. Missing ranges stay visible, are never
+filled with silence. Rune's web build has no IndexedDB spool yet: its pending
+audio is memory-only, so a page reload cannot recover unacknowledged chunks;
+native Rune uses the same durable spool as the TUI. Recordings and their
+recovered state survive a Core or client restart; a new recording is a new
+recording, not gapless continuation.
 
 Quitting the TUI, or the NSH desktop app, while this client owns a capture asks
 `Stop and exit` / `Keep recording`. A browser tab or window close cannot show

@@ -172,7 +172,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 
 ## Still to port (gap list)
 
-- **Step 7 remainder:** the recorder (plan 54).
+- **Step 7 remainder:** the recorder's web durability (IndexedDB spool/cross-tab lock) and real microphone/STT
+  verification (plan 54). Native capture, transport and recovery are built.
 - **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, and the
   in-app Connect screen and Web Push are now implemented (`phone_connect.rs`, `phone_push.rs`), but nothing ran on a
   real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, haptics, Dynamic Type, push
@@ -219,13 +220,17 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   Gap: Rune has no layout persistence/restore yet (NSH saves a tree per project/worktree); nothing existed to keep.
 - **Standalone recorder 2026-12-05** (plan 54): `src/recorder.rs`/`recorder_ui.rs` add the header `Record`
   states and modal, native `rune-media` capture into a continuous 16 kHz resampler, browser `getUserMedia` capture,
-  a Rune-owned durable `nexus-recorder-spool`, Core create/chunk/stop transport with lease/recovery headers,
-  launch recovery and `recorder.*` transcript/state events. The TUI now recovers only its own spools; the spool
-  change is covered by `nexus-recorder-spool` tests. Headless: idle modal/recent, live capture state and
-  start → chunks → stop request flow. Snapshots (fake Core, inspected):
-  `/Users/santa/repos/nexus-wt/recorder/nexus-rune/target/snapshots/recorder/recorder-idle.png`,
-  `…/recorder-recording.png`, `…/recorder-flow.png`. **Unverified:** real microphone capture, Core STT, browser
-  IndexedDB durability, recovery drill and long runs.
+  a Rune-owned durable `nexus-recorder-spool`, pending-create persistence, sequential Core
+  create/chunk/heartbeat/stop transport with lease/recovery headers, stream rebind, spool reconciliation and
+  recovery, `POST /api/client/view` stream binding, and `recorder.*` transcript/state events. The TUI recovers only
+  its own spools; the spool change is covered by `nexus-recorder-spool` tests. Tests: unit tests for a one-hour
+  synthetic stream through the durable spool, spool reconciliation, pending-create recovery and segment
+  revisions; headless fake-Core tests for idle/live/start/chunks/stop, lease heartbeats, a long synthetic capture,
+  transcript loading and an interrupted-spool recovery after restart; and the same wire against a scratch Core
+  (create/chunk/heartbeat/stop, WAV export, `transcription_state: unavailable` without a voice model). Snapshots
+  (fake Core, inspected): `/Users/santa/repos/nexus-wt/recorder/nexus-rune/target/snapshots/recorder/recorder-idle.png`,
+  `…/recorder-recording.png`, `…/recorder-flow.png`. **Remaining:** browser IndexedDB durability/cross-tab locking;
+  no real microphone and no real STT model ran.
 - **Manager voice 2026-12-05** (audit item 7, part 2): the braille wave/header, Live start/stop, mute, measured
   levels, `manager.speech` playback with barge-in, and the phone controls are in. Snapshots (fake Core, inspected):
   `/Users/santa/repos/nexus-wt/mvoice/nexus-rune/target/snapshots/manager-voice/manager-live-dropdown.png`,
@@ -577,7 +582,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
       framing unit tests; headless cases for dropdown/card/typed call, Live start + wave + controls, mute,
       Disconnect keeping the field open, hover Stop, and the phone controls. Not verified: real GPT-Live audio,
       microphones/speakers, browser permission, echo, and iOS call audio (unavailable).
-   8. Voice and capture: `session.speak` and web dictation are done (2026-12-05, below); the recorder remains.
+   8. Voice and capture: `session.speak`, web dictation and the recorder are done (2026-12-05); the recorder's
+      browser IndexedDB spool and real microphone/STT checks remain.
    9. Phone polish: row long-press, conversation overflow, pull to refresh, Manager attention dot and the sheet
       safe inset are done (2026-12-05). Connect/pairing, Web Push and device checks remain.
-   10. Standalone recorder: Rune built (2026-12-05, above); real capture/STT/recovery and long-run checks remain.
+   10. Standalone recorder: Rune native capture, transport, recovery and long synthetic runs are built and tested
+       (2026-12-05, above); browser durable spool and real capture/STT checks remain.
