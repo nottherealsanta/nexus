@@ -178,8 +178,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - Settings: agent pool/fallback model and per-model effort pickers, connected-provider odds, skipped models, the
     agent-file effort default, detail pages, effort step buttons and left/right stepping, builtin agent
     Customize/Reset. MCP detail/add forms use dialogs and the limit is an editable 1–1000 field. Native macOS `system`
-    time follows the OS hour cycle (other native platforms fall back to 24h). Open: fake-Core provider sign-in flow
-    tests (API key, device code, browser), MCP OAuth and project-scope verification; no real provider sign-in.
+    time follows the OS hour cycle (other native platforms fall back to 24h). Fake-Core provider tests cover API key,
+    device code and browser sign-in. Open: MCP OAuth and project-scope verification; no real provider sign-in.
   - Layout restore carries unsaved file buffers into the newly selected layout, as NSH does, with each file tab
     keeping its project and worktree root (done 2026-12-05).
   - Keys: Manager `send` remains unimplemented; its recorded-listening path is not wired in Rune.
