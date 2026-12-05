@@ -160,7 +160,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 
 ## Still to port (gap list)
 
-- **Step 7 remainder:** the recorder (plan 54). Dictation on the web build (`getUserMedia`).
+- **Step 7 remainder:** the recorder (plan 54).
 - **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, but nothing ran
   on a real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, the iOS share sheet and the
   iOS Core connection need a device (no simulator runtime is installed here and the iPhone is offline). There is no
@@ -180,10 +180,21 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     scope have not been verified and the server detail/add forms are inline rather than NSH's modals;
   - step 5: `session.notified`/directory-change diagnostics from stored events;
   - step 6: dragging tabs, nested splits, editing and saving files, Git commit/branch actions;
-  - provider login flows and voice output (`session.speak`).
+  - voice: native and web playback are wired, but no microphone or speaker was heard in this pass; iOS voice remains
+    unavailable (recording and playback report so).
+  - provider login flows.
 
 ## Verified
 
+- **Voice 2026-12-05** (audit item 8): `session.speak` fetches `/api/voice/speak` as a WAV, plays it natively through
+  `rune-media` (streamed into a 500 ms ring buffer) and on the web through Web Audio, with `session.speak_stop`
+  flushing local playback and `POST /api/voice/speak/stop`; a “Speaking…” callout is visible while it plays. Web
+  dictation now asks `getUserMedia` for audio, collects samples with a ScriptProcessor, and posts the same 16 kHz
+  WAV to `/api/voice/transcribe`; push-to-talk uses the same path. Tests: WAV decode unit test, two headless cases
+  (speak notice and stop). `cargo test`: 87 unit tests (two new in `voice.rs`) and 53 headless tests (two new);
+  native and wasm `cargo check` clean. Snapshot (fake Core, inspected): `/tmp/rune-speak-shots/speak-answer.png`.
+  **Not verified:** no audio was heard (the headless Core and silent output), and the browser microphone permission,
+  capture and Web Audio playback were not exercised in a browser; iOS has no audio input/output yet.
 - **Manager dropdown (part 1) 2026-12-05** (audit item 7): a fake-Core headless run opens the header dropdown,
   shows the approval card and the `via Manager` timeline label, starts a typed call and sends the line, and
   dismisses the card. `cargo test`: 86 unit tests (one in `manager.rs`) and 51 headless tests (three new);
@@ -316,7 +327,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
    remain to be audited and ported.
    **Settings follow-up 2026-12-05:** Automation runs filters finished automation roots in the desktop session list;
    active and waiting trees remain visible. The push-to-talk shortcut can be captured and persisted (desktop hold and
-   release); browser/iOS dictation is still unavailable and microphone behavior has not been verified on hardware.
+   release); the browser build now records through `getUserMedia` (Web Audio + ScriptProcessor) and sends a
+   16 kHz WAV, while iOS dictation is still unavailable and microphone behaviour has not been verified on hardware.
    Notification sounds are a persistent client preference, using native desktop output or Web Audio for the NSH cue
    notes on session completion, input requests and automation notices; the typed phone Manager start also cues.
    Native iOS output is not wired, browser autoplay can suppress sound, and audible output was not verified on hardware.
@@ -476,5 +488,5 @@ row on desktop and phone: no border and no fill, only a hover tint.
       via Manager, typed start/say, card dismissal). **Part 2 (voice)** still needs GPT-Live connect/stop/mute,
       the braille wave header and mic levels/activity, speaking `manager.speech` with barge-in, `/api/voice/speak`
       playback, and the phone's call audio. Remaining in this item: Manager voice.
-   8. Voice and capture: `session.speak`, web dictation, the recorder.
+   8. Voice and capture: `session.speak` and web dictation are done (2026-12-05, below); the recorder remains.
    9. Phone polish: row long-press, conversation overflow, Connect/pairing, Web Push, device checks.
