@@ -3,8 +3,8 @@
 Moved from PLAN.md on 2026-11-11 when the plan became the `plans/` folder; text unchanged unless marked.
 
 **Audit 2026-11-11 (first pass, grep/spot-check, boxes not ticked):** of 147 unchecked items, about 22 look done
-(9.19 and 9.20 entirely, via [02](done/02-terminal.md); most of the Git-safety items in 9.2; 9.12 Core order/move
-API; 9.5 provider limits via [08](done/08-provider-usage-table.md); 9.13 MCP inventory row), about 57 are doable
+(9.19 and 9.20 entirely, via 02 (archived in git history); most of the Git-safety items in 9.2; 9.12 Core order/move
+API; 9.5 provider limits via 08 (archived in git history); 9.13 MCP inventory row), about 57 are doable
 offline (largest: 9.6 interface polish, 9.11, 9.13 hooks, 9.14 Anthropic/Gemini dialects, 9.16 reliability, 9.17
 legacy fallback removal now that 0.12.0 shipped), and about 68 need a device, a paid call, a decision or are deferred.
 Confirm each "done" against the code before ticking it.
@@ -27,7 +27,7 @@ The areas, at a glance:
 | CI | — | Deferred by the user (2026-11-04) |
 
 Every open item of the previous plan that is not covered by a section above, kept in full so nothing is lost. Item text is
-verbatim from [the archive](../docs/archive/PLAN-2026-11-06.md); `file:line` references inside it point at the code as it was on
+verbatim from the archive (archived in git history); `file:line` references inside it point at the code as it was on
 2026-11-04 and may have moved. Order inside each area is the old order, not a priority. Not scheduled: pull an area into a
 numbered section above when it is started.
 
@@ -57,11 +57,11 @@ numbered section above when it is started.
 
 **11-12 (plan 40):** the Git tab is now a summary (counts, top-level folders, expandable files) for the active worktree only; the branch list is gone from both clients (Core still returns `branches`, unused by the tabs).
 
-**11-08 follow-up:** initial paired Git UI and one-mode editor are not release-complete. The twelve recorded TUI shell/editor failures are resolved; the full TUI suite passes (857 passed, 10 ignored). See [test cleanup](../reports/test-cleanup-2026-11-08.md). Matching source/Find captures were inspected in [editor parity](../reports/test-editor-parity/README.md); full interaction/performance/visual parity gates remain separate from automated-suite cleanup. Existing unapproved gaps remain open: TUI horizontal scrolling versus NSH soft wrapping, Find below versus above the source, header controls/status wording, and active-match distinction.
+**11-08 follow-up:** initial paired Git UI and one-mode editor are not release-complete. The twelve recorded TUI shell/editor failures are resolved; the full TUI suite passes (857 passed, 10 ignored). See [test cleanup](../reports/test-cleanup-2026-11-08.md). Matching source/Find captures were inspected in editor parity (archived in git history); full interaction/performance/visual parity gates remain separate from automated-suite cleanup. Existing unapproved gaps remain open: TUI horizontal scrolling versus NSH soft wrapping, Find below versus above the source, header controls/status wording, and active-match distinction.
 
 **12-03:** the TUI file views now select text properly. In the normally opened editor, drag selects, Ctrl+A selects the whole file, Ctrl+C copies it through OSC 52, and the selected background is visible in dark mode. The read-only source has the same selection model (never the line numbers or gutter), with Esc or a click clearing it. Both show `ctrl+a select all · ctrl+c copy` on the bottom row (Find owns that row while open). Unit/shell coverage and real scratch-Core captures are in place. NSH keeps browser-native selection, so no client difference and no ledger row.
 
-Desktop and web only; never mobile. Decisions: the editor stays small (highlighting, undo/redo; no language servers or Vim mode); Git scope is worktrees, changes and branches with actions (no merge, stash, rebase, conflict UI or hunk staging); both are silent to the model; no new auth. Files and diffs open in a centred modal today; superseded 2026-11-13 by [45](done/45-tabs-and-splits.md) (everything is a tab, VS Code-style splits).
+Desktop and web only; never mobile. Decisions: the editor stays small (highlighting, undo/redo; no language servers or Vim mode); Git scope is worktrees, changes and branches with actions (no merge, stash, rebase, conflict UI or hunk staging); both are silent to the model; no new auth. Files and diffs open in a centred modal today; superseded 2026-11-13 by 45 (archived in git history) (everything is a tab, VS Code-style splits).
 
 - [~] TUI `FileEdit` now uses the vendored `CodeBuffer` and compiles; pointer/paste/find/replace, behavior tests and screenshot verification remain. Historical starting point (2026-11-04): `src/code_editor.rs`
   (453 lines) is declared in `lib.rs` and used only by `examples/editor_demo.rs`; the app edits through `FileEdit`
@@ -78,8 +78,8 @@ Desktop and web only; never mobile. Decisions: the editor stays small (highlight
   TypeScript, Go, C, HTML, CSS, YAML, JSON, TOML, Shell, Markdown); anything else opens as plain text.
 - [ ] Tests: TUI unit tests for the vendored additions and key mapping, PTY screenshots at 80×24, 120×40 and 160×48,
   `--bench` typing on a 1 MiB file; NSH save and stale-file paths in the browser harness.
-- [x] Sidebar tabs: the TUI tab strip now sizes each tab by its label (Sessions 10 cells, then 8-cell strides), so `[Git]` fits the default 28-cell sidebar; NSH already shows all three icons. Test `every_manifest_sidebar_tab_is_clickable_at_the_default_and_a_wide_sidebar` (28 and 40) passes; paired captures in [reports/ui-backlog-2026-11-11](../reports/ui-backlog-2026-11-11/). Plans [33](done/33-remove-git-from-right-sidebar.md) and [40](done/40-git-tab-summary.md) change the tab's body, not its tab; untouched here.
-- [~] New file, new folder, rename and delete are implemented in both clients through shared commands, row menus and prompts. Core confinement/count and focused client tests pass; new-file/delete dialog screenshots compared in `reports/files-operations/`. Broader rename/folder interaction coverage remains. Delete asks first,
+- [x] Sidebar tabs: the TUI tab strip now sizes each tab by its label (Sessions 10 cells, then 8-cell strides), so `[Git]` fits the default 28-cell sidebar; NSH already shows all three icons. Test `every_manifest_sidebar_tab_is_clickable_at_the_default_and_a_wide_sidebar` (28 and 40) passes; paired captures in captures (archived in git history). Plans 33 (archived in git history) and 40 (archived in git history) change the tab's body, not its tab; untouched here.
+- [~] New file, new folder, rename and delete are implemented in both clients through shared commands, row menus and prompts. Core confinement/count and focused client tests pass; new-file/delete dialog screenshots compared in archived evidence. Broader rename/folder interaction coverage remains. Delete asks first,
   gives the item count for a folder, and is permanent.
 - [x] Core file mutations and folder counting implemented with confinement, symlink/race checks, shared tool/API file lock, global workspace events and focused tests: `POST /api/project/{id}/files?session=` with
   `{action: "create_file" | "create_dir" | "rename" | "delete", path, to?}`, the same confinement and no-symlink
@@ -228,7 +228,7 @@ Items about the phone/iOS build apply only to the three mobile tabs in section 5
   then the existing 600 ms flash; no animation with reduced motion.
 - [ ] A shared scenario (`interface/scenarios/`) with a group that finishes live, plus frame tests in TUI
   `tests/frames.rs` and an NSH test using a fake clock. Ledger row: ported from old Nexus.
-- Pending-row (steer/queue) hover actions: moved to [31-pending-row-actions.md](done/31-pending-row-actions.md) on 2026-11-11.
+- Pending-row (steer/queue) hover actions: moved to 31-pending-row-actions.md (archived in git history) on 2026-11-11.
 - [ ] A side-by-side review of both clients against the shared scenarios (`interface/scenarios/`) in dark and light,
   at TUI 80×24 / 120×40 / 160×48 and NSH 390 / 1024 / 1440 px; list every misalignment, inconsistent spacing,
   wording or state and fix them in pairs.
@@ -276,7 +276,7 @@ Items about the phone/iOS build apply only to the three mobile tabs in section 5
 
 - [ ] **Audit navigation, pickers and panel interactions** across the clients (the 11-02 audit covered tool
   groups, palette, child rows, banners, rail, footer, composer, starting context, waiting cards and notices).
-- [~] **Ctrl+R prompt history search** in both clients: new shared command `composer.history_search`, bound to `ctrl+r` in both (TUI reconnect keeps its leader key `r`, banner and palette). TUI palette mode and NSH picker list Core's per-project history newest first, each once, filtered live; Enter replaces the draft. Verified 2026-11-11: TUI `shell` test `ctrl_r_searches_the_prompt_history_and_fills_the_composer`, NSH `prompt-history.test.tsx` 1/1, `check_manifest.py` ok, paired captures in [reports/ui-backlog-2026-11-11](../reports/ui-backlog-2026-11-11/). Not verified: recall after restarting both clients, multiline drafts and images end to end (images are `[N images]` text in both).
+- [~] **Ctrl+R prompt history search** in both clients: new shared command `composer.history_search`, bound to `ctrl+r` in both (TUI reconnect keeps its leader key `r`, banner and palette). TUI palette mode and NSH picker list Core's per-project history newest first, each once, filtered live; Enter replaces the draft. Verified 2026-11-11: TUI `shell` test `ctrl_r_searches_the_prompt_history_and_fills_the_composer`, NSH `prompt-history.test.tsx` 1/1, `check_manifest.py` ok, paired captures in captures (archived in git history). Not verified: recall after restarting both clients, multiline drafts and images end to end (images are `[N images]` text in both).
 - [~] **Subagent parent card:** model/effort, elapsed time and completed token count; distinguish background
   completion from the start result. 2026-11-11 audit: both clients already show model/effort, elapsed time and a `Background` tag on the card. Still open: the completed token count (needs per-child usage, `GET /api/session/{id}/usage`) and telling a background completion from the start result.
 - [x] **Background shells and archive** (was TODO 3). Manual archive now refuses a tree with a live background job before changing state. Both clients show the Core error. A real background-job regression test passes (2026-11-07).
@@ -374,7 +374,7 @@ The feature landed on 2026-11-06 (Core order, move API, drag and menu in both cl
   **Audit 2026-11-16:** docs re-read: `docs/api.md` (move endpoint, rail order, mutation matrix row), `docs/daemon.md`
   ("Rail order and status") and both READMEs (drag with a highlighted target, Esc and outside-rail cancel, `alt+up` / `alt+down`)
   describe the shipped behaviour. Paired captures of the saved order (a passive project dimmed, an inactive one off the
-  rail) are in `reports/rail-order-2026-11/` (`tui-rail-*`, `nsh-rail-*`, dark and light). **Still not captured:** a drag
+  rail) are in archived evidence (`tui-rail-*`, `nsh-rail-*`, dark and light). **Still not captured:** a drag
   in progress (the headless web runner refuses a held drag; real Ghostty and a touch drag are on the user checklist).
 
 ## 9.13 Extensions, skills, MCP and hooks (old 9)
@@ -470,7 +470,7 @@ Decided 2026-11-04: finished sessions' events are compacted, announced by a `ses
 
 The native inspector first pass landed 11-06; these are the remaining gates.
 
-- [ ] Add a background `job` Timing lane, deferred from [plan 41](done/41-terminal-user-only.md). Jobs record
+- [ ] Add a background `job` Timing lane, deferred from plan 41 (archived in git history). Jobs record
   `turn_id`/`tool_call_id`, but live only in daemon memory; decide retention and connect the inspector to job data.
 
 - [~] **Shared navigation and readable views.** (Clients landed in TUI and NSH: Questions view, per-view state kept across refresh/view/session switches, tree selector, `q`/`kind`/`status`/`type` filters, `summary` rows with expandable `detail` and on-demand `/inspect/record`. Pending: links from Questions into the kernel/job modal.) Preserve selection, zoom, expanded details and scroll
@@ -512,7 +512,7 @@ The native inspector first pass landed 11-06; these are the remaining gates.
 
 Supports section 2 (terminal). The browser parts are deferred.
 
-**Verified 11-11:** every item below is ticked on the evidence in [02](done/02-terminal.md) (its boxes are ticked) plus a re-run of the six terminal suites (46 passed). The Linux/other-platform, native AppKit and remote reconnect matrix stays open in 02.
+**Verified 11-11:** every item below is ticked on the evidence in 02 (archived in git history) (its boxes are ticked) plus a re-run of the six terminal suites (46 passed). The Linux/other-platform, native AppKit and remote reconnect matrix stays open in 02.
 
 - [x] **Resource model and authority.** Define Core-owned terminal/browser resources with opaque IDs,
   project/workspace identity, creator, optional session association, status, timestamps and explicit

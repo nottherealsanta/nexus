@@ -235,7 +235,7 @@ capture remains unverified. The search field is dismissed before opening a sessi
 
 Review the phone client in a browser (390x844, no Core needed beyond mocked routes): build with
 `NEXUS_PHONE_PREVIEW=1 npm run build` (this makes the web build the phone client; `npm run gen` restores the normal
-flag), serve `dist/Nexus`, and run `reports/mobile-2026-11-11/shots.mjs`. Headless tests for the phone idiom are
+flag), serve `dist/Nexus`, and run archived evidence. Headless tests for the phone idiom are
 `phone-redesign.test.tsx`, `phone-session-controls.test.tsx` and `mobile.test.ts` (`nsh test <file>` without
 `--target`). Simulator and signed device builds, and everything on a physical iPhone, are still unverified.
 

@@ -229,7 +229,7 @@ automatically launch agents, and the orchestrator keeps all its tools:
 3. **Own the plan.** The orchestrator plans in proportion to the task: it synthesizes the findings, weighs
    trade-offs, resolves dependencies, and decides what to delegate and how to verify it. Children may be asked for
    options and evidence, but product decisions go to the user. There is no planner subagent (removed 2026-11-30; its
-   prompt is kept in [archive/agents/plan.md](archive/agents/plan.md)). A `plan.md` (or an older `orchestrate.md`)
+   prompt is archived in git history). A `plan.md` (or an older `orchestrate.md`)
    copied into `<home>/agents` earlier still overrides this until it is deleted; `nexus agents reinit` moves global
    copies of built-in agents into `<home>/backups/agents-<time>/`.
 4. **Build bounded outcomes.** Each assignment carries the outcome, evidence, owned files / boundaries, dependencies,
@@ -251,7 +251,7 @@ a global/project override replaces the built-in file. Existing sessions keep the
 switch reloads the current files. No running session is rewritten automatically. Offline prompt checks protect the
 instructions and existing snapshot/child tests check the harness boundary; they do not prove model compliance or a
 speed/quality improvement. Observation criteria and the session-review baseline are in
-[plan 46](../plans/done/46-adaptive-orchestration.md).
+plan 46 (archived in git history).
 
 The session JSON reports the result and where it came from: `model` and
 `model_source` (`session`, `agent`, `parent` or `none`), and `effort` and
@@ -459,7 +459,7 @@ inherits the parent's assumptions and mistakes.
 
 Verified with real providers on 2026-11-08: a fork's first request reads the
 parent's prefix from the cache on Codex, Copilot, OpenCode Go and Grok (96–100% of
-the reusable prefix; [reports/fork-cache](../reports/fork-cache/README.md)). The
+the reusable prefix; captures (archived in git history)). The
 Claude provider was not checked.
 
 Use `nexus run|chat --disable bash,write` to save switches on a session;

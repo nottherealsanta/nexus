@@ -88,7 +88,7 @@ parameter at startup. Local `os-notify` notifications are suppressed in PWA mode
   host name is accepted.
 - The PWA bundle was built and served on 4830 in an iPhone-sized browser (390×844): the phone shell rendered, the
   manifest and service worker were served with the right headers, and the service worker reached `active` on
-  `http://localhost`. Screenshots: `reports/pwa-2026-12-04/`.
+  `http://localhost`. Screenshots: archived evidence.
 - Not verified: a real iPhone install, iOS Web Push delivery, Tailscale serve (deliberately not run by the agent),
   and native-vs-PWA side-by-side checks.
 
@@ -107,7 +107,7 @@ the keyboard. The service-worker shell version is bumped to `nexus-pwa-v2`.
 Verified in Chrome with a simulated standalone screen (390×844, layout viewport 797, safe area 47/34): root and tab bar
 reach 844, the 34 pt inset sits below the tab bar, no phantom keyboard, and a simulated keyboard (visual viewport 500)
 puts the composer's bottom at 500. Rotation (844×390, safe left/right 47) sizes the root to 390. Real-device checks
-still needed. Captures: `reports/pwa-2026-12-04/`.
+still needed. Captures: archived evidence.
 
 ## 2026-12-04 follow-up: opaque status bar
 

@@ -512,7 +512,7 @@ straddles the boundary appears in both responses and a client replaces by id), `
 **Budgets.** The bundle is bounded by its limits, not by history length. The test suite builds a large session
 (thousands of turns) and fails when `/open` (200 messages), an older page (100 messages with `turns=1`) or the
 `summary` form of `/context` grows past 1 MB, 512 KB and 1 KB respectively (R4 in
-[plan 50](../plans/done/50-rust-core.md)); `GET /api/snapshot` and the session lists have their own bounded sizes.
+plan 50 (archived in git history)); `GET /api/snapshot` and the session lists have their own bounded sizes.
 
 ### Archive and session lists
 

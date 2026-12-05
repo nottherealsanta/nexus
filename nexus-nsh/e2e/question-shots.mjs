@@ -1,6 +1,12 @@
 import { chromium } from 'playwright';
 import path from 'node:path';
+import { existsSync, mkdirSync } from 'node:fs';
 const out = path.resolve('../reports/question-readability');
+mkdirSync(out, { recursive: true });
+const tuiFrames = path.resolve(process.env.QUESTION_TUI_SVG_DIR ?? out);
+for (const name of ['short', 'narrow', 'narrow-end']) {
+ if (!existsSync(path.join(tuiFrames, `tui-${name}.svg`))) throw new Error(`Capture TUI frames first and set QUESTION_TUI_SVG_DIR (missing tui-${name}.svg in ${tuiFrames})`);
+}
 const browser = await chromium.launch({executablePath:'/Users/santa/Library/Caches/ms-playwright/chromium-1200/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing'});
 const page = await browser.newPage({viewport:{width:1024,height:768},colorScheme:'dark'});
 await page.goto(process.env.QUESTION_SHOT_URL ?? 'http://127.0.0.1:48732');
@@ -20,6 +26,6 @@ for (const [name,width,height] of [['short',1024,480],['narrow',640,480]]) {
 }
 for (const [name,width,height] of [['short',1008,486],['narrow',672,432],['narrow-end',672,432]]) {
  await page.setViewportSize({width,height});
- await page.goto(`file://${out}/tui-${name}.svg`); await page.screenshot({path:`${out}/tui-${name}.png`});
+ await page.goto(`file://${tuiFrames}/tui-${name}.svg`); await page.screenshot({path:`${out}/tui-${name}.png`});
 }
 await browser.close();

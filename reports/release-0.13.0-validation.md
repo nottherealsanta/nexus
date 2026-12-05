@@ -29,7 +29,7 @@ One combined command initially failed because it used the nonexistent directory 
 
 ## Still open
 
-Plan 34 child-card state, Inspector Timing span and parent-wait test; plan 37 scripted timings; plans index; remaining gate checks and final results. Hand checks and carried-over non-blockers remain in `reports/pre-release-2026-11/user-checklist.md`.
+Plan 34 child-card state, Inspector Timing span and parent-wait test; plan 37 scripted timings; plans index; remaining gate checks and final results. Hand checks and carried-over non-blockers remain in archived evidence.
 
 ## Released as is (2026-11-16, user decision)
 

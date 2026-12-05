@@ -21,9 +21,9 @@ review those requests on the **existing Nexus approval cards** (see [Approvals](
 not answer sign-in or trust. An authentication failure ends the turn as `needs_attention` with the instruction the user
 must run; other unsupported ACP client requests are refused. Design, milestones and open questions:
 [plans/zmx-design.md](../plans/zmx-design.md), status in
-[plans/done/06-zmx.md](../plans/done/06-zmx.md).
+plan 06 (archived in git history).
 
-**Vendor terms are not verified** (text read 11-12, see [plans/done/06-zmx.md](../plans/done/06-zmx.md)). This plan has not established that driving a subscription CLI this way is permitted
+**Vendor terms are not verified** (text read 11-12, see plan 06 (archived in git history)). This plan has not established that driving a subscription CLI this way is permitted
 by Anthropic's or Google's terms. The Settings note says so; the switch stays off until the user turns it on.
 
 ## Switching it on
@@ -58,10 +58,10 @@ and returned `resumed`. Token usage was recorded for both turns. Evidence:
 
 The API E2E is **not** a daemon-restart test: both turns ran in the same daemon process. Separate visual checks then
 passed in the TUI and NSH. The **approval/prompt card** matched for a short `read_file` request and for a long `execute`
-command after both clients were changed to wrap a parameter value to three rows (`reports/acp-approval-parity-2026-11-23/`).
+command after both clients were changed to wrap a parameter value to three rows (archived evidence).
 The **denial card** now puts the full `Needs attention` error in wrapped text under the title in both clients, and the
-shared scenario asserts the full text (`reports/zmx-attention-parity-2026-11-23/`). Mobile was not checked; it and the
-daemon restart stay open in [plans/done/06-zmx.md](../plans/done/06-zmx.md).
+shared scenario asserts the full text (archived evidence). Mobile was not checked; it and the
+daemon restart stay open in plan 06 (archived in git history).
 
 ## Providers, models and routing
 
@@ -328,16 +328,16 @@ uv run pytest -q tests/test_zmx_acp.py tests/test_zmx_antigravity_acp.py \
 ```
 
 All use fake executables and scratch homes; no model call. On 2026-11-23 the six external-worker test files listed in
-`plans/done/06-zmx.md` passed **194 tests** offline. The separate live Nexus E2E is described above (approval API, deny, file
+archived evidence passed **194 tests** offline. The separate live Nexus E2E is described above (approval API, deny, file
 absent, same session after a fresh-process resume, usage recorded). It is not a daemon-restart test. The TUI/NSH
-approval-card check is in `reports/acp-approval-parity-2026-11-23/`; the denial-card attention check is in
-`reports/zmx-attention-parity-2026-11-23/`. The shared `zmx-acp-denial` scenario asserts the full attention text in
+approval-card check is in archived evidence; the denial-card attention check is in
+archived evidence. The shared `zmx-acp-denial` scenario asserts the full attention text in
 both clients: TUI `cargo test --test scenarios` passed 11, and the targeted NSH ACP-denial test passed; the full NSH
 scenario file still has the known `Connection reset by peer` flake in unrelated tests. Client scenarios are
 `interface/scenarios/zmx-*.json`
 (plain child, parallel tools, denial, needs attention, interrupt, recovered), run by the TUI `tests/scenarios.rs` and
-NSH `scenarios.test.tsx`. Paired captures from a real Core: `reports/zmx-2026-11-12/` (seeded by
-`reports/zmx-2026-11-11/visual_core.py`). Those captures predate ACP and show the legacy Antigravity transport; the
+NSH `scenarios.test.tsx`. Paired captures from a real Core: archived evidence (seeded by
+archived evidence). Those captures predate ACP and show the legacy Antigravity transport; the
 11-23 report above is the ACP approval-card pair.
 
 ## Reference to nexus01

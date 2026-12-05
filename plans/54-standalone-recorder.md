@@ -370,7 +370,7 @@ approved client-specific difference recorded in the porting ledger.
   percentiles, gaps, lag, memory and limitations; don't pass on a fast synthetic-only test.
 - [ ] **F — Documentation and paired verification.** Update `docs/voice.md`, API/event docs, both client
   READMEs, and a porting-ledger row if behavior differs from old Nexus. Add this plan to `plans/README.md`
-  and record landed implementation in `plans/landed.md` when it actually lands. Documentation currently
+  and record the implementation here when it actually lands. Documentation currently
   records the partial implementation and the create-wire client adaptation; finish it when the
   hardware and parity gates pass. Follow the screenshot skills and shared scenario conventions.
 
