@@ -1,6 +1,6 @@
 # 54 — Standalone audio recorder with near-real-time transcription
 
-Status: **in progress (2026-11-27): B and C done; A, D, E, F open**. Written 2026-11-26. Core recorder storage,
+Status: **in progress (2026-12-05): B and C done; A, D, E, F open; Rune recorder (D-Rune) built**. Written 2026-11-26. Core recorder storage,
 service, scheduler, HTTP surface and both clients' recorder controllers/UI exist in the working
 tree, but no milestone is ticked, no real-hardware check has run and the client create/recovery
 adapter is still being updated. See section 8.
@@ -24,6 +24,13 @@ desktop/web together.
 No system/meeting audio, speaker diarization, automatic summary, automatic session insertion, pause,
 cloud STT, or Manager integration. MP3 is a later optional export, not required to produce a usable
 recording. Mobile is excluded under the existing cut-down-client policy; adding it needs approval.
+
+**Rune 2026-12-05 (D-Rune):** `nexus-rune/src/recorder.rs` + `recorder_ui.rs` add the header/modal states, native
+continuous capture (`rune-media`) and browser capture, the 16 kHz resampler, a Rune-owned durable
+`nexus-recorder-spool`, Core create/chunk/stop requests with the lease and recovery headers, launch recovery and
+`recorder.*` events/segments. The TUI recovery skips non-TUI spools and the spool tests cover the `rune` owner.
+Headless fake-Core tests cover the modal, start/chunk/stop flow and idle state; capture, real STT, recovery drill,
+long runs and browser durability remain unverified.
 
 ## 2. Current implementation: reuse and limits
 
