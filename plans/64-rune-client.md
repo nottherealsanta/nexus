@@ -120,10 +120,15 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
      takes the home-indicator inset, a conversation takes the keyboard's or the safe area).
    - **Phone polish done 2026-12-05:** the session row's long-press menu, the conversation's overflow menu, pull
      to refresh on Sessions (top-edge pull), the Manager tab's attention dot, and the bottom sheet's
-     `max(safeArea.bottom, 12)` inset. **Not done:** the Connect/pairing screen; Web Push; haptics; Dynamic Type;
-     the pending-input stack's row sizes (desktop sizes); a composer microphone. Nothing was verified on a device or
-     a real phone browser: safe-area and keyboard insets, the edge swipe (headless scripts have no touch) and the
-     touch long-press on Send (headless used a secondary press) are unseen. The iOS and PWA hosts landed in 8b.
+     `max(safeArea.bottom, 12)` inset. **Phone remainder done 2026-12-05:** the Connect/pairing screen (`src/phone_connect.rs`:
+     a `nexus pair` link or address, checked with `GET /api/info`, saved to `Documents/nexus-core.json` on iOS and
+     `localStorage` for the PWA, and used by `net.rs`); Web Push (the service worker's `push`/`notificationclick`
+     handlers, the PWA Settings control and Core's `/api/push/*`, `src/phone_push.rs`); 44 pt pending-input rows
+     (`compose.rs`); `UIImpactFeedbackGenerator`/`navigator.vibrate` haptics; and Dynamic Type from the iOS preferred
+     content-size category (`src/phone_device.rs`). **Not done:** a composer microphone. Nothing was verified on a
+     device or a real phone browser: safe-area and keyboard insets, the edge swipe (headless scripts have no touch),
+     the touch long-press on Send (headless used a secondary press), haptics, Dynamic Type, push delivery and the
+     native Core connection are unseen. The iOS and PWA hosts landed in 8b.
 
 ## What exists
 
@@ -168,11 +173,11 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 ## Still to port (gap list)
 
 - **Step 7 remainder:** the recorder (plan 54).
-- **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, but nothing ran
-  on a real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, the iOS share sheet and the
-  iOS Core connection need a device (no simulator runtime is installed here and the iPhone is offline). There is no
-  in-app Connect/pairing screen yet (iOS takes the bundled address or `Documents/nexus-core.json`); Web Push is not
-  wired; dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
+- **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, and the
+  in-app Connect screen and Web Push are now implemented (`phone_connect.rs`, `phone_push.rs`), but nothing ran on a
+  real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, haptics, Dynamic Type, push
+  delivery, the iOS share sheet and the iOS Core connection need a device (no simulator runtime is installed here and
+  the iPhone is offline). Dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
 - Smaller gaps still open (rewritten 2026-12-05 after the settings, keys, layout, Git and editor/terminal passes;
   details sit in the items below):
   - Settings: agent per-model effort and a model picker for pools (comma-separated lists today); MCP OAuth and
@@ -186,7 +191,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - Git: force delete asks only the live-session confirmation (warning in its text).
   - Editor: the find bar scrolls by line estimate. Terminal: "Take control" button instead of NSH's lock icon; the
     web build's width probe is untested in a browser.
-  - Smaller: no insertion marker over a tab strip; phone pending-input row sizes, haptics, Dynamic Type.
+  - Smaller: no insertion marker over a tab strip.
   - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
 
 ## Verified
