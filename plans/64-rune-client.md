@@ -33,7 +33,15 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    continue, copy id, project status/move and timeline detail (low/medium/high) run from the palette.
    `check_manifest.py` scans `nexus-rune/src` for `[strings]` use. Not yet: client preferences are not persisted,
    provider sign-in, MCP server editing, agent model pools, notifications.sound, the scroll bar/message rail rows.
-4. Queue and steer modes (Tab queue, Alt+Enter interrupt), pending-input editing, slash commands, pastes and images.
+4. **Done 2026-12-05** (`src/compose.rs`): Enter sends (steers while busy), Tab queues and Alt+Enter interrupts and
+   sends while busy; the pending stack over the composer (`GET …/input`, refreshed on `input.*` events) with edit
+   (restores the draft), move up/down, steer now, remove and Send next when held; slash completion from the
+   manifest's `slash` names (↑↓, Tab completes, Enter runs; `/search`, `/model`, `/rename` take an argument);
+   pastes of 500+ characters collapse to `[Pasted ~N tokens]` markers sent as `pastes`; pasted images and (native)
+   dropped image files are sent as `images`, other dropped files insert `@path`; user bands show paste and image
+   chips. Not yet: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions,
+   image previews in the timeline, dropping files on the web build. Sending was checked headlessly up to the
+   request; no live prompt was sent from the test runs.
 5. Timeline depth: older-page loading, folding user turns, sticky user header, child-session cards, diagnostics,
    tool detail capping (show all/raw), Mermaid.
 6. Right sidebar (files, terminals, browser), splits and drag between groups, notifications, the Manager indicator.
