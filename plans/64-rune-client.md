@@ -201,10 +201,12 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   `/Users/santa/repos/nexus-wt/splits/nexus-rune/target/snapshots/nested-splits/nested-split-1440.png` and
   `…/nested-split-1000.png`. The split tree sits in a grow/min-width wrapper so its panes divide the centre's
   remaining width instead of the window (the first snapshot overflowed the right column by the sidebars' width);
-  timeline empty text wraps, and a non-focused session group shows the composer's resting shape ("Click to write in
-  this session") instead of dropping the composer, so every session group keeps one under its timeline.
+  timeline empty text wraps. A non-focused session group now draws NSH's `PeerComposer`: that session's saved draft
+  (drafts are saved when focus leaves a session and restored when it returns), its agent · model · effort row with
+  the provider at 560 px and a muted send arrow, the folder path under the card, the busy hint/steer line, and a
+  working bar while busy. The headless tests assert the card, hint, row, folder line and busy hint, and that the
+  old "Click to write in this session" line is gone.
   Gap: Rune has no layout persistence/restore yet (NSH saves a tree per project/worktree); nothing existed to keep.
-  The peer composer is a resting shape that focuses the group; it is not yet a separate per-session draft editor.
 - **Voice 2026-12-05** (audit item 8): `session.speak` fetches `/api/voice/speak` as a WAV, plays it natively through
   `rune-media` (streamed into a 500 ms ring buffer) and on the web through Web Audio, with `session.speak_stop`
   flushing local playback and `POST /api/voice/speak/stop`; a “Speaking…” callout is visible while it plays. Web
