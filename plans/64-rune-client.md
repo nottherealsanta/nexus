@@ -478,6 +478,14 @@ row on desktop and phone: no border and no fill, only a hover tint.
       instead of re-asking, no worktree selector, and force delete asks only the live-session confirmation (its warning is
       in the text).
    6. Settings leftovers: notifications.sound, push-to-talk key, keys for every supported command.
+      **Inspector and Manager keys done 2026-12-05** (`src/commands.rs`, `src/inspector_ui.rs`): `binding_for` /
+      `dispatch_context_key` read the manifest's `nsh` column per `key_context`; the inspector's 28 keys (1–6, j/k,
+      Enter, e, n/p, c, i, =/-, h/l, z, /, f/s/t/x, r/w, [/]) and the Manager's global chords (⌘⇧Space talk,
+      ⌘⇧S speech stop, ⌘⇧C cancel) now dispatch through it, with unit and headless tests. Settings › Keybindings
+      should stop filtering out the `inspector` and `manager.*` contexts. Still unreachable by their NSH context
+      keys (no focus target in Rune yet): `nav.root` (timeline ←), `session.search` (sidebar ⌘⇧F),
+      `session.jump_latest` (timeline ⌘↓), `project.move_up/down` (rail ⌥↑/↓), `voice.dictate` (composer ⌘⇧D) and
+      `tool.open_inspector` (tool row `i`).
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
       **Resources view done 2026-12-05** (`src/resources.rs`, `src/resources_ui.rs`): the composer's location
       line shows the viewed session tree's counts (NSH's `location-indicators`): `kernel`, `N shell` for running
