@@ -13,7 +13,10 @@ trying it the user decided that **Nexus moves from NSH to Rune**:
 
 Each step lands in Rune (and the TUI when it is a shared change), with tests and a headless snapshot.
 
-1. Session search (⌘K) over titles and `/api/search`; the Files and Git sidebar panes.
+1. **Done 2026-12-05** (`src/panes.rs`): the session switcher (⌘K or the sidebar's search box; fuzzy titles plus
+   `/api/search` message matches, Tab project/global, ↑↓ Enter Esc) in a rune-kit `Dialog`; the Files pane
+   (`/api/project/{id}/files`, folders open in place, Git status letters) and the Git pane (`/api/project/{id}/git`:
+   summary, group counts, changes by folder). Still to come with step 6: opening files and diffs in tabs, Git actions.
 2. Model, agent and effort pickers in the composer; the starting-context header of a new session.
 3. Settings (manifest-driven, `interface/manifest.toml`), command palette and the manifest keymap.
 4. Queue and steer modes (Tab queue, Alt+Enter interrupt), pending-input editing, slash commands, pastes and images.
@@ -70,5 +73,5 @@ hard-coded until step 3 reads `interface/manifest.toml`.
 
 ## Next step
 
-Port order step 1. Reference numbers: the wasm is about 12.8 MB (4.6 MB gzip); a headless frame took about 2.6 ms
+Port order step 2. Reference numbers: the wasm is about 12.8 MB (4.6 MB gzip); a headless frame took about 2.6 ms
 CPU at p50 on a ~1000-node timeline before the NSH layout.
