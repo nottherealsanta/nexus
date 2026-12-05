@@ -1,7 +1,9 @@
 # Voice
 
-Rune's standalone recorder is not yet available: its recorder resampler is a building block only,
-not connected to microphone capture or durable storage. See [plan 54](../plans/54-standalone-recorder.md)
+Rune's standalone recorder is built (2026-12-05): desktop native capture through `rune-media`, a continuous
+16 kHz resampler, a durable `nexus-recorder-spool` owned by Rune, Core lease/chunk transport, launch recovery
+and the modal/header states. Browser capture uses `getUserMedia` + Web Audio. See
+[plan 54](../plans/54-standalone-recorder.md). Capture, real STT, recovery drills and long runs remain unverified.
 for the remaining capture, recovery and verification work.
 
 Adapted from old Nexus `docs/voice.md`. Models come from the standard Hugging Face
@@ -234,7 +236,8 @@ Core's create contract now requires a client-generated recovery capability
 (`X-Recorder-Recovery`) and supports resume-by-idempotency-key without creating;
 see [api.md](api.md#recorder). The TUI and NSH create/recovery clients are still
 being adapted to that contract, so end-to-end recording against this Core is not
-yet verified. Deterministic recorder tests exist for storage, leases,
+yet verified. Rune sends the recovery capability, keeps a Rune-owned spool and
+recovers its unfinished spool at launch; only the headless test flow is verified. Deterministic recorder tests exist for storage, leases,
 scheduling, transcript logs and the clients' view models; no real microphone,
 real STT model, hour-long run, recovery drill or latency measurement has been
 performed for this feature.
