@@ -168,7 +168,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - Smaller gaps recorded where they were found:
   - step 2: the switch-cost confirmation (`…/switch-cost`, K9), the new-session preview of the context before the
     first send, toggling skills/MCP/tools there;
-  - step 3: client preferences not persisted (theme/sidebar/detail reset per launch), provider sign-in, MCP server
+  - step 3: sidebar/archive/scope changes outside Settings are not persisted; provider sign-in, MCP server
     editing, agent model pools, notifications.sound, the scroll bar and message rail rows;
   - step 4: the pending row's keyboard flow (↑ from an empty draft), prompt history (Ctrl+R), @ mentions, image
     previews in the timeline, dropping files on the web build;
@@ -270,7 +270,9 @@ remove the outline around the subagent row in the timeline.
 
 1. **Settings not fully working.** Audit every Settings page against NSH (`nexus nsh web`) and fix what does not
    save, load or apply; the step 3 gaps (client preferences not persisted, provider sign-in, MCP editing, agent model
-   pools, notifications.sound) are part of this. Record which controls were broken when it lands.
+   pools, notifications.sound) are part of this. **Partial:** Theme, Sidebar, Archived sessions and Sessions shown
+   changed from Settings now persist in Rune's per-client storage (native home file or browser localStorage) and load
+   at startup. Changes made outside Settings are not yet saved. All other gaps remain to be audited and ported.
 2. **Can't copy code.** Code blocks (and other timeline text) need NSH's copy affordance and working selection/copy.
 3. **Terminal not working.** Terminal tabs (step 6 gap) must open, run and render as in NSH.
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
