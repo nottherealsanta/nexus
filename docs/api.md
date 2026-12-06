@@ -1158,7 +1158,8 @@ then `project.deleted` with `removed: true`.
 - `position` (integer): the user's saved display order among visible projects, `0` first. New projects append;
   databases from before this field start in creation order. `POST /api/project/{id}/move` renumbers all visible
   projects atomically and publishes `project.reordered`; `/api/snapshot` and `GET /api/project` list projects
-  in this order. Clients keep initials assigned in creation order, independent of display order.
+  in this order. Clients show one uppercase letter per project (the first alphanumeric character of its name, `?`
+  when there is none); projects whose letters collide are told apart by colour assigned in this display order.
 - `status`: `current` (normal, in the rail), `passive` (in the rail, dimmed) or `inactive` (not in the rail, listed
   by the API and restored by setting `current`, or by posting its path to `POST /api/project`). The names were
   confirmed by the user (2026-11-06); they live in one constant per codebase. Changing status is `PATCH` and bumps
