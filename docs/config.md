@@ -79,7 +79,8 @@ rather than opening a separate screen.
   `Use the local server`. Add API key opens a masked field, Disconnect warns
   when agent model lists name the provider. The row says `sign-in pending ·
   open`; the modal waits for authorization without blocking Settings. Rune keeps an entered key in the
-  masked field if Core rejects it. Refresh
+  masked field if Core rejects it, and its rows and modal show the same `using $KEY`, model count,
+  API-key, unverified and key-hint details as NSH and the TUI. Refresh
   models re-reads the catalog.
 - **Agents** has "Default agent for new sessions" (`defaults.agent`) and "Default
   effort" (`defaults.effort`), then one line per agent that can run as a
