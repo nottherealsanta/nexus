@@ -239,7 +239,7 @@ use NSH to recover so that information is preserved. Recordings and their
 recovered state survive a Core or client restart; a new recording is a new
 recording, not gapless continuation.
 
-Quitting the TUI, or the NSH desktop app, while this client owns a capture asks
+Quitting the TUI, or the Rune / NSH desktop app (`app.quit` in `recorder_ui.rs`), while this client owns a capture asks
 `Stop and exit` / `Keep recording`. A browser tab or window close cannot show
 those controls and uses the browser's generic close confirmation instead; this
 approved client-specific difference is recorded in the porting ledger.
@@ -248,8 +248,10 @@ Core's create contract now requires a client-generated recovery capability
 (`X-Recorder-Recovery`) and supports resume-by-idempotency-key without creating;
 see [api.md](api.md#recorder). The TUI and NSH create/recovery clients are still
 being adapted to that contract, so end-to-end recording against this Core is not
-yet verified. Rune sends the recovery capability, keeps a Rune-owned spool and
-recovers its unfinished spool at launch; only the headless test flow is verified. Deterministic recorder tests exist for storage, leases,
+yet verified. Rune sends the recovery capability, keeps a Rune-owned spool, recovers its unfinished spool at launch,
+and implements NSH's recorder modal (`recorder_ui.rs`: labelled status rows, timestamped transcript, recent recordings
+page + focus, 8-bar level meter, quit confirmation) as well as dictation speech-model consent and `voice.download` /
+`remove_stt` / `tts`; only the headless test flow is verified (real microphone/STT unverified on hardware). Deterministic recorder tests exist for storage, leases,
 scheduling, transcript logs and the clients' view models; no real microphone,
 real STT model, hour-long run, recovery drill or latency measurement has been
 performed for this feature.

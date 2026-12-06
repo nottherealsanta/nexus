@@ -2,7 +2,7 @@
 
 On desktop/web, a finished turn's footer offers **Copy**, the raw Markdown text of its last nonempty assistant message, and **Copy all**, the turn as Markdown. Running turns have no footer. These controls do not appear on the phone.
 
-Both the footer's controls and a table's Copy are revealed by hover or keyboard focus, in the TUI and in NSH alike (on a touch device NSH shows them, as there is no hover). They never drop for lack of room: when a footer's stats leave no space beside them, Copy and Copy all take a row of their own above the stats, and a table too wide to keep Copy beside its top edge gets a row of its own above it.
+Both the footer's controls and a table's Copy are revealed by hover or keyboard focus, in the TUI, Rune and NSH alike (on a touch device NSH shows them, as there is no hover). They never drop for lack of room: when a footer's stats leave no space beside them, Copy and Copy all take a row of their own above the stats, and a table too wide to keep Copy beside its top edge gets a row of their own above it. In Rune, turn-footer Copy / Copy all and the user-message copy control are hover/focus-only and keyboard-focusable; Markdown table Copy is not yet implemented because `rune-kit` Markdown has no table-action hook.
 
 Copy all starts at the user message that opened the turn and stops before the next such message. It includes textual user messages (including steers and notices) as `## User` sections, and assistant text as `## Assistant` sections, in message/part order. Reasoning and non-text attachments are not included. Each tool call appears at its position as:
 
