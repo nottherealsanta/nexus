@@ -406,7 +406,10 @@ terminal support has not been verified in a live terminal.
 
 The Sessions sidebar's scope control shows its current project/all-projects
 scope on hover; clicking it switches scope. Project names in Sessions and Files
-retain their original casing.
+retain their original casing. The Sessions filter matches titles immediately and, after 150 ms
+for queries of at least two characters, adds Core message matches within the selected scope, with a
+snippet on the metadata line when the title does not match. In the TUI, click the filter or press `/`
+while the Sessions list has focus.
 
 `nexus-tui --dump-frame` renders the real shell against a real Core with no TTY.
 Besides text frames it can press keys through the app's own key handling and
