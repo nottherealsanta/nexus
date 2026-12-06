@@ -241,8 +241,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
       system's Reduce Motion both drive the springs; one accent focus ring; press feedback (0.97, no bounce) on icon
       buttons, send/stop, approvals, rail tiles; the split divider is visible with a 10 px hit target and a keyboard
       stop; the `⋯` group menu is an anchored popover instead of an in-flow bar; a `◆ N waiting` header chip opens
-      the first other waiting session; diagnostics name the finished child and the reply footer hides zero fields.
-      The composer activity bloom is smaller (12 px bleed, 0.14 alpha) and inset 8 px.
+      the first other waiting session; diagnostics name the finished child, the reply footer hides zero fields, and a
+      group with a failed tool reads in the error colour. The composer activity bloom is smaller (12 px bleed, 0.14
+      alpha) and inset 8 px. The TUI's Git error now names "Not a Git repository" over the dimmed raw text.
 
 ## Verified
 
