@@ -65,7 +65,9 @@ instead of queuing the preview. Invalid WAVs return a 4xx JSON `{error, code}`.
 Composer dictation shows a muted, vignetted dot ribbon while listening. Its travelling
 waves follow the microphone level and fade when capture stops. Newly transcribed words
 briefly decode from glyphs into their real characters; this is a display effect only,
-so editing, copying and sending use the real text. The TUI animates changed partial
+so editing, copying and sending use the real text. ASCII letters and digits decode;
+other characters remain readable throughout, preserving their graphemes and width.
+The TUI animates changed partial
 previews as they arrive; Rune currently requests only the final transcript, so it
 stagger-decodes the inserted words after recording. Reduced motion (the OS/browser
 preference or Nexus's Animations setting) keeps a static ribbon and shows text immediately.
