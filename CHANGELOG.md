@@ -15,6 +15,20 @@
 - Let users provide custom free-text answers to every `ask` question in the Core API, TUI, and NSH.
 - Running `nexus` or `nexus tui` opens the terminal client directly, passing through command-line flags.
 
+## [0.23.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.23.0) (2026-12-06)
+
+
+### Features
+
+* experimental Rune client (nexus rune web|macos) ([46dbd3c](https://github.com/nottherealsanta/nexus/commit/46dbd3cb5a9f7c57db52b99d413177fe0ab58246))
+* launch installed NSH web client ([e4efe2a](https://github.com/nottherealsanta/nexus/commit/e4efe2a01c4e4e62e0d48190a2ba85af92284ee0))
+
+
+### Bug fixes
+
+* select session models during onboarding ([e2420e5](https://github.com/nottherealsanta/nexus/commit/e2420e5582745369fa4f66eb87156a32c7f547b2))
+* stop opening the model picker at TUI launch ([28c8096](https://github.com/nottherealsanta/nexus/commit/28c8096b41d8736b5dd640105004b0dabb30f771))
+
 ## [0.22.1](https://github.com/nottherealsanta/nexus/compare/v0.22.0...v0.22.1) (2026-12-04)
 
 
