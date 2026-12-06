@@ -2,7 +2,7 @@
 
 **State: NSH→Rune parity pass landed (2026-12-06); steps 1–7, 8a (phone layout) and 8b (PWA, iOS, default switch)
 done, live-tested against an isolated Core with Copilot (2026-12-05). Real microphone/STT, OS notifications, and
-physical phone/iOS hardware checks remain unverified; a TUI catch-up is in progress on branch `tui-catchup`.** Started
+physical phone/iOS hardware checks remain unverified; the matching TUI catch-up landed the same day.** Started
 as an experiment: a Nexus client on [Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with
 NSH as the reference. After trying it the user decided that **Nexus moves from NSH to Rune**:
 
@@ -220,8 +220,9 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
   in/out opening Settings › Providers, provider pending sign-in text, and switcher failed dot.
 - **Recorder modal (`recorder_ui.rs`):** labelled rows, timestamped transcript, recent page + focus, 8-bar meter, quit
   confirmation, and `app.quit`.
-- **TUI catch-up:** confirm busy/error, terminal banners/rename cancel, and recorder delete/recent are in progress on
-  branch `tui-catchup`.
+- **TUI catch-up (landed 2026-12-06, merge `7d0ce23f`):** confirm busy/error (spinner, in-dialog error, late replies
+  ignored), terminal notice + error banners and rename Cancel, `recorder.delete` on the current recording and
+  `recorder.recent` opening a closed recorder; `nexus-tui` tests 1328 passed.
 
 ## Still to port (gap list)
 
@@ -237,8 +238,6 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
   native Core connection).
 - **Headless test limitation:** headless scripts cannot test modifier-click (Cmd/Ctrl-click a session row to open to
   the side).
-- **TUI catch-up (in progress on branch `tui-catchup`):** confirm busy/error, terminal banners/rename cancel, recorder
-  delete/recent.
 - **Test counts at `main` `c5dbb9a2`:** `lib` 248, `headless_smoke` 211, plus `files_smoke`, `skills_smoke`, `btw_smoke`,
   `timeline_smoke`, `browser_pane_smoke`, `recorder_ui_smoke`, `ui_sweep_smoke`, `git_smoke`, `terminal_smoke`,
   `editor_watch_smoke` and `copy_selection` suites green.
@@ -419,8 +418,7 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 
 ## Next step
 
-Verify device/hardware behaviour (real iPhone / simulator, OS notifications, real microphone/STT), merge `tui-catchup`,
-and close the remaining desktop items (`Copy table` once `rune-kit` Markdown exposes a table-action hook, tab title
+Verify device/hardware behaviour (real iPhone / simulator, OS notifications, real microphone/STT), and close the remaining desktop items (`Copy table` once `rune-kit` Markdown exposes a table-action hook, tab title
 hover marquee, sidebar keyboard flow, Core search snippets in the sidebar filter).
 
 ### Parity priorities (user report, 2026-12-05)
