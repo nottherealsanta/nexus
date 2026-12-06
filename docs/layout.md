@@ -210,7 +210,8 @@ and `prefs.rs` (`layouts`).
   the file is read again (`stale` when the file moved on). Closing a dirty file tab asks Save, Discard or Cancel
   (Save closes it when the write lands; the group prompt is not needed because only one tab closes at a time).
   Esc ends a find but does not close a file; `Ctrl+X` is the editor's cut while it has the keys, so the leader
-  commands are reached from the palette, the group menu or `alt+x`, `alt+[`, `alt+]` there.
+  commands are reached from the palette, the group menu or `alt+x`, `alt+[`, `alt+]` there. Rune and NSH arm the
+  Ctrl+X leader even while a file or the composer has the keys, so Ctrl+X never cuts there.
 - **Pointer:** a press on a tab starts a drag (a release without movement is a click, a click on the viewed tab
   renames the session); over a strip it shows an insertion mark, over a body the zone (reverse video over the half or
   the whole body); Alt copies; Esc cancels (`layout.drop.cancelled` toast). A divider drags within the minimums.
