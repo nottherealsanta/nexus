@@ -228,7 +228,7 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
 
 - **Table Copy and tab marquee:** implemented in Rune, with the marquee also in the TUI. Rune splits
   assistant Markdown around tables, preserves selection across segments and copies plain TSV; phone omits the
-  control as NSH does. The marquee measures titles using a layout probe, holds for 600 ms, then scrolls at
+  control as NSH does; prose following a table keeps its paragraph gap. The marquee measures titles using a layout probe, holds for 600 ms, then scrolls at
   60 px/s; the TUI advances in terminal cells. Nested Markdown table containers and broader visual checks
   still need verification.
 - **Sidebar keyboard flow:** `sidebar.step_back` and projects keyboard focus (the TUI lacks this too).
