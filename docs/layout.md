@@ -157,6 +157,14 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   NSH's `PeerComposer`: that session's saved draft, agent · model · effort row (provider at 560 px), folder line,
   muted send arrow, busy hint and working bar. Pressing it focuses the group and restores that session's draft in
   the live composer.
+- **Timeline rail and scroll bar:** NSH's always-visible message rail is kept: rounded ticks with a hover highlight
+  and a `#n · first line` tooltip, and the visible range as a soft rounded band over a faint hover-only track. Its
+  scroll bar uses a fully rounded 6 pt thumb that widens to 10 pt on hover, dims at rest and strengthens while
+  dragging; movement eases over 120 ms, a drag is 1:1 with the pointer, and a track click pages toward the click.
+  Rune's other `rune-kit` scroll views (sidebar, Settings, file editor, usage) share the widths, fills and
+  hover-only track, while `rune-kit` keeps its own widening motion. Reduced motion lands every change at once.
+  Settings › Appearance › Message rail and Scroll bar still switch the rail and bar. Rune-only, approved by the user
+  (2026-12-06, [porting-ledger](porting-ledger.md)).
 - **Persistence:** `src/layout_store.rs` saves desktop trees by project and worktree in `rune-layouts.json` under
   `NEXUS10_HOME` (browser: `nexus.rune.layouts` in localStorage). It restores the tree and focus, drops missing or
   archived sessions, re-reads files and drops failed reads, and checks terminal IDs against Core before pruning
