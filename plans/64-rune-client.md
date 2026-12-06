@@ -236,6 +236,13 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     - Composer dictation draws a level-driven dot ribbon and decodes inserted words (TUI and Rune).
     - Image markers are separated from neighbouring text and from each other by a space (`[Image A] [Image B] `),
       and removing an attachment takes its marker and one adjacent space with it.
+    - **Shell motion & policy 2026-12-06** (`src/ui.rs`, `src/activity.rs`, `src/theme.rs`): session/tab/project
+      switches land the timeline's subtree at once (no blank frame or ghost rows); Settings › Animations and the
+      system's Reduce Motion both drive the springs; one accent focus ring; press feedback (0.97, no bounce) on icon
+      buttons, send/stop, approvals, rail tiles; the split divider is visible with a 10 px hit target and a keyboard
+      stop; the `⋯` group menu is an anchored popover instead of an in-flow bar; a `◆ N waiting` header chip opens
+      the first other waiting session; diagnostics name the finished child and the reply footer hides zero fields.
+      The composer activity bloom is smaller (12 px bleed, 0.14 alpha) and inset 8 px.
 
 ## Verified
 
@@ -640,3 +647,7 @@ row on desktop and phone: no border and no fill, only a hover tint.
       safe inset are done (2026-12-05). Connect/pairing, Web Push and device checks remain.
    10. Standalone recorder: Rune native capture, transport, recovery and long synthetic runs are built and tested
        (2026-12-05, above); the browser durable spool landed 2026-12-06; real capture/STT checks remain.
+   11. **Connection trust & Manager consent polish 2026-12-06** (`manager.rs`, `net.rs`, `compose.rs`, `app.rs`):
+       Manager consent no longer triggers from startup status sync when closed/disabled; SSE/HTTP loss reports
+       reconnecting/offline with backoff, gates composer send, exposes `State::connection()` / `State::is_live()` /
+       `State::connection_status()` and `compose::can_send` / `compose::placeholder`, and re-syncs state on reconnect.
