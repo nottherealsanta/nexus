@@ -1011,7 +1011,7 @@ carries 1-5 questions. In the TUI they are pages; questions, option labels and
 optional previews wrap without a line limit. Focus the card with `alt+w` and use
 Page Up/Page Down to scroll its content when it does not fit. NSH shows the
 questions in one scrollable card. The answer fields and submit controls can be
-reached by scrolling; drafts stay with their questions. On desktop a question replaces the
+reached by scrolling; drafts stay with their questions. In the TUI and NSH desktop a question replaces the
 composer: the composer's input is the answer's "add context" line, where you type to answer in
 your own words or to add context to a selected option. Options have the keys first: Up/Down
 move, and a single-choice answer follows the highlight (Left/Right also move it on a lone
@@ -1029,6 +1029,12 @@ the keys (NSH has no page keys and uses its Back/Next buttons), and Left/Right m
 the line. The last page is a review listing every question and its answer, where Space does
 nothing and Enter sends the whole reply. The composer's own draft is left untouched and comes
 back afterwards. The question card does not show an elapsed timer.
+
+Rune shows questions from the viewed session and its descendants in the dock on desktop and phone,
+labelling a descendant's card `in child: …`. Each question has its own free-text draft, alongside
+its options; Answer is enabled only when every question has a selection or text. The complete reply
+goes to the asking session. A failed POST leaves the selections and drafts available for retry;
+a successful reply clears them and the waiting card. Long question lists scroll inside the card.
 
 ```jsonc
 // arguments
