@@ -151,6 +151,10 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   `rune-kit` `SplitPane` handles that drag, clamp and step with the keyboard.
 - **Keys:** the manifest's `layout.split_*`, `layout.join_*`, `layout.focus_*`, `layout.move_*`, `layout.tab_close`
   and `layout.group_close` ids are implemented, and the group menu mirrors the split, join and close rows.
+- **Group menu:** the `⋯` at the strip's right end opens an anchored popover below its trigger (0.96 scale from the
+  trigger, the kit's overlay spring, elevated), so opening it never pushes the timeline down; an outside press closes
+  it. The divider is a visible `border_strong` line with a 10 px hit target and a keyboard Tab stop; session, tab and
+  project switches replace the timeline's rows in one frame rather than fading them.
 - **Drag:** dropping on a body's middle moves the tab in; any outer quarter splits that way, without the old
   single-direction restriction. Strips reorder and move as before.
 - **Session groups:** a focused session owns the live composer; another group's session shows its own timeline and
