@@ -651,3 +651,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
        Manager consent no longer triggers from startup status sync when closed/disabled; SSE/HTTP loss reports
        reconnecting/offline with backoff, gates composer send, exposes `State::connection()` / `State::is_live()` /
        `State::connection_status()` and `compose::can_send` / `compose::placeholder`, and re-syncs state on reconnect.
+   12. **Palette, onboarding, Git empty state & usage CTA polish 2026-12-06** (`commands.rs`, `onboarding_ui.rs`, `panes.rs`, `usage_ui.rs`):
+       Command palette and turn picker use fixed 440 px height anchored near the top with instant open/close; onboarding
+       centres a 560 px column vertically with 180 ms ease-out step transitions (opacity-only under reduced motion) and
+       clearer progress dots; Files › Git shows "Not a Git repository" with a collapsible raw output disclosure; Usage
+       popup's empty state offers an "Open Settings" button that closes Usage and opens Settings › Providers.
