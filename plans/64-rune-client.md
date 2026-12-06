@@ -244,7 +244,8 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
 ## Verified
 
 - **Sidebar search and rail return (2026-12-06):** Rune and the TUI add Core message hits and snippets to the
-  inline session filter after a 150 ms debounce; both ignore stale replies. Rune's focused project rail returns to
+  inline session filter after a 150 ms debounce, constrained to the selected scope; both ignore stale replies.
+  Snippets share the metadata line with the time and child count. Rune's focused project rail returns to
   the sessions list on Esc or Right. Fake-Core and TUI tests cover the search, and Rune's headless test covers both keys.
 
 - **Nested splits 2026-12-05** (`src/layout.rs`, `src/ui.rs`): the groups now live in NSH's row/column tree
