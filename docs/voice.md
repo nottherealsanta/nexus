@@ -2,8 +2,9 @@
 
 Rune's standalone recorder (2026-12-05): desktop native capture through `rune-media`, a continuous 16 kHz
 resampler, a durable Rune-owned `nexus-recorder-spool`, sequential lease/chunk/heartbeat/stop transport, pending-create
-and spool recovery, and the modal/header statuses. Browser capture uses `getUserMedia` + Web Audio but still keeps its
-bounded pending queue in memory (no IndexedDB spool yet). See [plan 54](../plans/54-standalone-recorder.md).
+and spool recovery, and the modal/header statuses. Browser capture uses `getUserMedia` + Web Audio and stores pending
+chunks, create intents and recovery capabilities in the NSH-compatible IndexedDB spool. Rune requires Web Locks for
+cross-tab safety; browser storage is best-effort and may be evicted. See [plan 54](../plans/54-standalone-recorder.md).
 Synthetic capture, the transport against a scratch Core, spool recovery after restart and the unavailable-STT path
 are tested; a real microphone and a real local STT model remain unverified.
 
@@ -221,11 +222,11 @@ offsets. These are implementation defaults, not a measured latency guarantee.
 After a client crash, reload, stream loss or lease expiry, the recording becomes
 `Interrupted`; Nexus never restarts the microphone by itself. `Recover unsaved
 audio` may upload only audio already present in the client's local spool (the
-TUI's or Rune's `<client Nexus home>/recorder-spool/`, or NSH's IndexedDB spool)
+TUI's or native Rune's `<client Nexus home>/recorder-spool/`, or the shared web IndexedDB spool)
 up to the sealed final sample count. Missing ranges stay visible, are never
-filled with silence. Rune's web build has no IndexedDB spool yet: its pending
-audio is memory-only, so a page reload cannot recover unacknowledged chunks;
-native Rune uses the same durable spool as the TUI. Recordings and their
+filled with silence. Rune discovers web spools on launch and offers recovery without reopening the microphone;
+it refuses inconsistent or incomplete local audio rather than sealing it. For NSH spools with recorded loss metadata,
+use NSH to recover so that information is preserved. Recordings and their
 recovered state survive a Core or client restart; a new recording is a new
 recording, not gapless continuation.
 
