@@ -63,7 +63,8 @@ is already running, Core immediately returns 409 `{error, code: "voice_busy"}`
 instead of queuing the preview. Invalid WAVs return a 4xx JSON `{error, code}`.
 
 Composer dictation shows a muted, vignetted dot ribbon while listening. Its travelling
-waves follow the microphone level and fade when capture stops. Newly transcribed words
+waves follow the microphone level and fade when capture stops. The empty composer hides its placeholder while listening; with draft text, the field
+is strongly dimmed behind it to keep the words readable. Newly transcribed words
 briefly decode from glyphs into their real characters; this is a display effect only,
 so editing, copying and sending use the real text. ASCII letters and digits decode;
 other characters remain readable throughout, preserving their graphemes and width.

@@ -323,7 +323,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - **Composer dictation visuals (2026-12-06):** TUI and Rune share a vignetted, level-driven dot ribbon,
   fading after capture, and display-only word decoding. The TUI applies it to partial previews; Rune's
   final-only response decodes in a staggered sequence. Reduced motion is static. Synthetic headless
-  frames exercise both clients; real microphone and device verification remain open.
+  frames exercise both clients; a subsequent visual pass separates the brighter wave from the faint
+  grid, hides the empty placeholder, and dims the field behind draft text. Real microphone and device
+  verification remain open.
 
 - **Phone pass 2026-12-05 (step 8a)**, headless at 390x844 (light and dark) against the same isolated Core (port
   4851, Copilot `gpt-6-luna` and `claude-sonnet-5.5`; the user's real `~/.nexus` untouched): every tab, a conversation
