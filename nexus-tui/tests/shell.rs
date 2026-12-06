@@ -13,6 +13,54 @@ use ratatui::style::Color;
 const SIZES: [(u16, u16); 3] = [(80, 24), (120, 36), (160, 48)];
 
 #[test]
+fn dictation_field_and_decode_preserve_the_transcript() {
+    let mut options = opts(Mode::Dark, Tier::TrueColor);
+    options.reduced_motion = false;
+    let mut app = with_turn(options, (120, 36));
+    app.ui.dictation.begin(SESSION.into());
+    app.ui.dictation.phase = nexus_tui::dictation::Phase::Recording;
+    app.ui.dictation.level = 0.7;
+    let (_, empty_rows) = draw(&mut app, 120, 36);
+    assert!(!empty_rows.join("\n").contains("Type a message"));
+    app.ui.dictation.set_preview("hello from dictation".into());
+    let (_, rows) = draw(&mut app, 120, 36);
+    assert!(
+        rows.join("\n")
+            .chars()
+            .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)),
+        "field missing: {rows:?}"
+    );
+    assert_ne!(app.ui.dictation.shown_preview(true), "hello from dictation");
+    assert_eq!(app.ui.dictation.preview, "hello from dictation");
+    while app.ui.dictation.settle_tick() {}
+    assert_eq!(app.ui.dictation.shown_preview(true), "hello from dictation");
+    let (_, rows) = draw(&mut app, 120, 36);
+    assert!(rows.join("\n").contains("hello from dictation"));
+    app.execute("voice.dictate");
+    assert_eq!(app.ui.dictation.fade_left, 4);
+    for _ in 0..4 {
+        app.tick(std::time::Instant::now());
+    }
+    assert_eq!(app.ui.dictation.fade_left, 0);
+    let (_, faded) = draw(&mut app, 120, 36);
+    assert!(!faded
+        .join("\n")
+        .chars()
+        .any(|c| ('\u{2801}'..='\u{28ff}').contains(&c)));
+    app.ui.dictation.phase = nexus_tui::dictation::Phase::Recording;
+    app.theme.opts.reduced_motion = true;
+    app.ui.dictation.set_preview("hello again".into());
+    assert_eq!(app.ui.dictation.shown_preview(false), "hello again");
+    let (_, first) = draw(&mut app, 120, 36);
+    app.frame += 9;
+    let (_, second) = draw(&mut app, 120, 36);
+    assert_eq!(first, second, "reduced-motion field must be static");
+    app.theme.opts.reduced_motion = false;
+    app.theme.opts.ascii = true;
+    assert!(app.composer_view().text().contains("hello again"));
+}
+
+#[test]
 fn session_sidebar_pins_actions_around_the_list() {
     for height in [24, 36, 48] {
         let mut app = with_turn(opts(Mode::Dark, Tier::TrueColor), (120, height));
