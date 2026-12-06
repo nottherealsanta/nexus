@@ -1,7 +1,8 @@
 # 64 — Rune client: replacing NSH
 
-**State: porting, steps 1–6 done, 7 partly done, 8a (the phone layout) and 8b (PWA, iOS, default switch) done
-(2026-12-05); live-tested against an isolated Core with Copilot (2026-12-05).** Started as an experiment: a Nexus
+**State: porting, steps 1–7 done (7's web recorder spool landed 2026-12-06; real microphone/STT unverified), 8a
+(the phone layout) and 8b (PWA, iOS, default switch) done (2026-12-05); live-tested against an isolated Core with
+Copilot (2026-12-05).** Started as an experiment: a Nexus
 client on [Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with NSH as the reference.
 After trying it the user decided that **Nexus moves from NSH to Rune**:
 
@@ -172,25 +173,42 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 
 ## Still to port (gap list)
 
-- **Step 7 remainder:** the recorder's web durability (IndexedDB spool/cross-tab lock) and real microphone/STT
-  verification (plan 54). Native capture, transport and recovery are built.
+- **Step 7 remainder:** only real microphone/STT verification (plan 54). **Web spool done 2026-12-06**
+  (`src/recorder_web_spool.rs`): the wasm recorder uses NSH's IndexedDB `nexus-recorder-spool` v3 stores (chunks,
+  recovery, starts) and Web Lock names; chunks and pending creates persist before transport, capture and recovery
+  hold the lock, and launch discovery reconciles interrupted spools with Core. Verified in a browser against a scratch
+  Core with synthetic audio and an upload outage: 30 s (30 chunks, 480,000 samples) recovered after reload, a second
+  tab reported the recording owned elsewhere, and a blocked create resolved after reload. Rune requires Web Locks and
+  leaves NSH spools with recorded-loss metadata to NSH (ledger row). Browser storage is best-effort.
 - **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, and the
   in-app Connect screen and Web Push are now implemented (`phone_connect.rs`, `phone_push.rs`), but nothing ran on a
   real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, haptics, Dynamic Type, push
   delivery, the iOS share sheet and the iOS Core connection need a device (no simulator runtime is installed here and
   the iPhone is offline). Dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
-- Smaller gaps still open (rewritten 2026-12-05 after the settings, keys, layout, Git and editor/terminal passes;
+- Smaller gaps still open (rewritten 2026-12-06 after the settings, Manager send, terminal and ask passes;
   details sit in the items below):
-  - Settings: agent pool/fallback model and per-model effort pickers, connected-provider odds, skipped models, the
-    agent-file effort default, detail pages, effort step buttons and left/right stepping, builtin agent
-    Customize/Reset. MCP detail/add forms use dialogs and the limit is an editable 1–1000 field. Native macOS `system`
-    time follows the OS hour cycle (other native platforms fall back to 24h). Fake-Core provider tests cover API key,
-    device code and browser sign-in. Fake-Core headless tests exercise project MCP add/off/remove and OAuth link;
-    a scratch Core accepted project add/off/on/remove calls. Real provider and MCP OAuth sign-in remain unverified.
+  - Settings: **parity done 2026-12-06** (agent pool/fallback and per-model effort pickers, agent-file effort default,
+    connected-provider odds, skipped models, detail pages, effort step buttons and left/right stepping, built-in
+    Customize/Reset, all with fake-Core tests; provider rows and modal now show `using $KEY`, model count, `API key`,
+    `unverified`, pending/failed and the key hint). Remaining: MCP detail/add forms use dialogs and the limit is an
+    editable 1–1000 field; native macOS `system` time follows the OS hour cycle (other native platforms fall back to
+    24h); real provider and MCP OAuth sign-in remain unverified.
   - Layout restore carries unsaved file buffers into the newly selected layout, as NSH does, with each file tab
     keeping its project and worktree root (done 2026-12-05).
-  - Keys: Manager `send` remains unimplemented; its recorded-listening path is not wired in Rune.
-  - Terminal: the web build's width probe is tested as logic, not in a browser.
+  - Keys: **Manager `send` done 2026-12-06** for pipeline voice on desktop (Enter/Space/`manager.talk` while
+    listening stop, transcribe via `/api/voice/transcribe`, then `/api/manager/say` or stop on an end phrase; capture
+    is tagged with a `CaptureOwner` so a browser permission grant cannot hand the mic to the wrong feature). Live mode
+    and the phone Manager tab are unchanged; no real microphone was used.
+  - Terminal: **web width probe verified 2026-12-06** in the wasm build against a scratch Core: rulers of 192, 154
+    and 107 columns filled without clipping and wrapped the next character; viewport, sidebar, split-height and DPR 2
+    refits passed (browser zoom itself not tested).
+  - Questions: **descendant `ask` fixed 2026-12-06**: a child's pending question shows in the parent's desktop and
+    phone dock (`in child: …`, as the TUI) and answers post to the child; each question has its own draft, Answer
+    needs every question answered, and failed replies keep drafts for retry.
+  - PWA load: **2026-12-06**: the host Brotli/gzip-compresses the shell, web/PWA wasm builds at `opt-level=z`
+    (16.1 MB → 13.4 MB raw, 4.07 MB Brotli) and `sw.js` precaches the shell under a byte-derived version, cache-first.
+    Cold 4G 15.2 s → ~4.2 s, cold Fast 3G 83.7 s → ~21.8 s, warm 0.27 s → 0.12 s, offline launch works. Cold load is
+    now dominated by the wasm size; an update shows on the launch after it downloads.
   - Phone: Connect/pairing, Web Push, 44 pt pending rows, haptics and Dynamic Type are built (2026-12-05) and tested
     headless/with fakes only; nothing ran on a device or a real browser push service (see step 8).
   - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
@@ -217,7 +235,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   the provider at 560 px and a muted send arrow, the folder path under the card, the busy hint/steer line, and a
   working bar while busy. The headless tests assert the card, hint, row, folder line and busy hint, and that the
   old "Click to write in this session" line is gone.
-  Gap: Rune has no layout persistence/restore yet (NSH saves a tree per project/worktree); nothing existed to keep.
+  (Layout persistence/restore has since landed; see the gap list.)
 - **Standalone recorder 2026-12-05** (plan 54): `src/recorder.rs`/`recorder_ui.rs` add the header `Record`
   states and modal, native `rune-media` capture into a continuous 16 kHz resampler, browser `getUserMedia` capture,
   a Rune-owned durable `nexus-recorder-spool`, pending-create persistence, sequential Core
@@ -426,7 +444,7 @@ row on desktop and phone: no border and no fill, only a hover tint.
    tty, not rendering faults). **Gaps closed 2026-12-05:** programs that request the mouse now get button, drag and
    release reports (wheel already did), double- and triple-click select a word or line, and "Attach selected output"
    freezes the selection as the shared terminal-evidence payload and adds it to the draft after confirmation.
-   Remaining gap: the web build's width probe is tested as logic (cell width and refit), not in a browser. The
+   The web build's width probe was verified in a browser on 2026-12-06 (see the gap list). The
    control button is NSH's lock/unlock icon with its tooltip label (done 2026-12-05).
 4. **Composer line spacing.** Lines in the composer sit slightly too close vertically; match NSH's line height.
    **Done 2026-12-05:** `rune-kit`'s `TextArea` always took `TextAreaMetrics::kit`'s 13/1.35 line (17.5 px) even when
@@ -590,8 +608,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Disconnect keeping the field open, hover Stop, and the phone controls. Not verified: real GPT-Live audio,
       microphones/speakers, browser permission, echo, and iOS call audio (unavailable).
    8. Voice and capture: `session.speak`, web dictation and the recorder are done (2026-12-05); the recorder's
-      browser IndexedDB spool and real microphone/STT checks remain.
+      browser IndexedDB spool landed 2026-12-06; real microphone/STT checks remain.
    9. Phone polish: row long-press, conversation overflow, pull to refresh, Manager attention dot and the sheet
       safe inset are done (2026-12-05). Connect/pairing, Web Push and device checks remain.
    10. Standalone recorder: Rune native capture, transport, recovery and long synthetic runs are built and tested
-       (2026-12-05, above); browser durable spool and real capture/STT checks remain.
+       (2026-12-05, above); the browser durable spool landed 2026-12-06; real capture/STT checks remain.
