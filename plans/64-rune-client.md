@@ -228,9 +228,8 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
 
 - **Copy table:** Markdown table `Copy` action (not done: `rune-kit` Markdown has no table-action hook).
 - **Tab title hover marquee:** Rune lacks text-width measurement for scrolling long tab titles on hover.
-- **Sidebar keyboard flow:** `sidebar.step_back` and projects keyboard focus (the TUI lacks this too).
-- **Core session-search snippets** in the sidebar filter (title filter works; `/api/search` snippets remain in the
-  ⌘K switcher).
+- **Sidebar keyboard flow:** entry from the session list to the project rail remains to be wired; focused rail tiles
+  now return to the sessions list with Esc or Right.
 - **`session.wire_toggle`:** no handler in any client.
 - **Device & hardware verification:** OS notifications (`os_notify.rs`, `rune-notify`), real microphone/STT (dictation
   and standalone recorder), speaker/audio playback, real provider/MCP OAuth sign-in, and physical phone/iOS checks
@@ -243,6 +242,10 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
   `editor_watch_smoke` and `copy_selection` suites green.
 
 ## Verified
+
+- **Sidebar search and rail return (2026-12-06):** Rune and the TUI add Core message hits and snippets to the
+  inline session filter after a 150 ms debounce; both ignore stale replies. Rune's focused project rail returns to
+  the sessions list on Esc or Right. Fake-Core and TUI tests cover the search, and Rune's headless test covers both keys.
 
 - **Nested splits 2026-12-05** (`src/layout.rs`, `src/ui.rs`): the groups now live in NSH's row/column tree
   (`Node::Split` with children and ratios, normalized so a split of the same direction merges into its parent), with
@@ -419,7 +422,7 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 ## Next step
 
 Verify device/hardware behaviour (real iPhone / simulator, OS notifications, real microphone/STT), and close the remaining desktop items (`Copy table` once `rune-kit` Markdown exposes a table-action hook, tab title
-hover marquee, sidebar keyboard flow, Core search snippets in the sidebar filter).
+hover marquee).
 
 ### Parity priorities (user report, 2026-12-05)
 
@@ -573,7 +576,7 @@ row on desktop and phone: no border and no fill, only a hover tint.
       `dispatch_context_key` read the manifest's `nsh` column per `key_context`; the inspector's 28 keys (1–6, j/k,
       Enter, e, n/p, c, i, =/-, h/l, z, /, f/s/t/x, r/w, [/]) and the Manager's global chords (⌘⇧Space talk,
       ⌘⇧S speech stop, ⌘⇧C cancel) now dispatch through it, with unit and headless tests. Settings › Keybindings
-      should stop filtering out the `inspector` and `manager.*` contexts. **The remaining context keys done
+      lists the `inspector` and `manager.*` contexts. **The remaining context keys done
       2026-12-05:** the focusable timeline (`nav.root` ←, `session.jump_latest` ⌘↓, `turn.prev`/`next`), the session
       list (`session.search` ⌘⇧F), the project rail (`project.move_up/down` ⌥↑/↓), the composer (`voice.dictate`
       ⌘⇧D, through its key preview) and a focused tool row (`tool.open_inspector` `i`); unavailable bindings fall
@@ -582,8 +585,7 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Rail project tiles now explicitly participate in keyboard focus, like NSH's focusable project buttons;
       tool-row headers already participate in Rune's Tab order. A headless test reaches both using Tab alone.
       Manager dropdown context keys now dispatch through the manifest for details scrolling, typed send and card mic.
-      `manager.send` remains unimplemented: the live voice streams continuously and the older recorded-listening
-      send/transcription path is not wired in Rune.
+      `manager.send` is implemented for the recorded-listening send/transcription path; live voice streams continuously.
    7. Desktop surfaces: browser tabs, Manager dropdown/call/cards, onboarding, inspector.
       **Resources view done 2026-12-05** (`src/resources.rs`, `src/resources_ui.rs`): the composer's location
       line shows the viewed session tree's counts (NSH's `location-indicators`): `kernel`, `N shell` for running
