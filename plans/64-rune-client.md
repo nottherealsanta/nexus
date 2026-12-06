@@ -323,6 +323,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   (mobile scope has no file browser). Tests: 55 unit tests (new mention token/ranking, recall, pending step) and
   10 headless tests (new mention popup and Ctrl+R history), native + wasm check clean. Snapshots:
   `/tmp/rune-composer-shots/mention.png`, `/tmp/rune-composer-shots/history.png` (fake Core, inspected).
+- **Ctrl+X leader 2026-12-06** (`src/commands.rs`, `src/app.rs`): a capture-phase arm takes the manifest's `leader`
+  keys for three seconds (Esc or another key cancels), so Ctrl+X then M/T/N/O/B/V/… works native and web even with
+  the composer focused, and Ctrl+X never cuts there; unit and headless tests cover it.
 - `cargo test` before step 8a: 19 unit tests (reducer, rows grouping/folding/footer, rail labels and counts, formats, WAV header,
   manifest parsing, fuzzy match, picker filtering by ref and name, request bodies for approvals and questions, slash
   filtering, layout split/move/close, settings config-path mapping, `when` terms and key chords), all passing; no
