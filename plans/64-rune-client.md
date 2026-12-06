@@ -56,8 +56,10 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    with restored session tabs and asynchronous file/terminal reconciliation. Unsaved file tabs are carried into the
    newly selected layout (and keep the project/worktree root they were read from). Header: Record, `● N` notifications (a list of finished and
    waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
-7. **Partly done 2026-12-05**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
-   notes, Refresh); `project.add` opens a folder picker (`Tx::open_folder`) and `POST /api/project`;
+7. **Done 2026-12-06**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
+   reserve, reset credits, notes, errors, Refresh via `POST /api/usage` and `r`, Escape to close; the same row
+   filtering, empty and unavailable states, snapshot age) in `src/usage_ui.rs`; `project.add` opens a folder picker
+   (`Tx::open_folder`) and `POST /api/project`;
    `project.remove` confirms and `DELETE`s; project order already moves from the palette
    (`POST /api/project/{id}/move`). **Dictation** (`src/voice.rs`, `voice.dictate`, the composer's mic): the first
    press records 48 kHz mono through `rune-media`, the second makes a 16 kHz PCM16 WAV and posts it to
