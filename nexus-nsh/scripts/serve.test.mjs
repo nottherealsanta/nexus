@@ -169,3 +169,53 @@ test("PWA mode serves the service worker and manifest for the installed app, and
     fs.rmSync(staticDir, { recursive: true, force: true });
   }
 });
+
+test("static text is served Brotli, gzip or identity as the client offers", async () => {
+  const staticDir = fs.mkdtempSync(path.join(os.tmpdir(), "nsh-compress-static-"));
+  const body = "console.log('x');\n".repeat(500);
+  fs.writeFileSync(path.join(staticDir, "app.js"), body);
+  const probe = net.createServer();
+  const compressPort = await listen(probe);
+  await new Promise((r) => probe.close(r));
+  const compressHost = spawn(process.execPath, [path.join(here, "serve.mjs"), "--port", String(compressPort), "--static", staticDir], {
+    env: { ...process.env, NEXUS10_HOME: home, NEXUS_NSH_NO_START: "1" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const get = (encoding) =>
+    new Promise((resolve, reject) => {
+      http
+        .get({ host: "127.0.0.1", port: compressPort, path: "/app.js", headers: { "accept-encoding": encoding } }, (res) => {
+          const chunks = [];
+          res.on("data", (chunk) => chunks.push(chunk));
+          res.on("end", () => resolve({ headers: res.headers, body: Buffer.concat(chunks) }));
+        })
+        .on("error", reject);
+    });
+  try {
+    await new Promise((r) => compressHost.stdout.once("data", r));
+    const br = await get("br");
+    assert.equal(br.headers["content-encoding"], "br");
+    assert.equal(br.headers.vary, "accept-encoding");
+    assert.equal(Number(br.headers["content-length"]), br.body.length);
+    assert.ok(br.body.length < body.length / 4);
+    const gzip = await get("gzip");
+    assert.equal(gzip.headers["content-encoding"], "gzip");
+    assert.ok(gzip.body.length < body.length / 3);
+    const plain = await get("identity");
+    assert.equal(plain.headers["content-encoding"], undefined);
+    assert.equal(plain.body.toString(), body);
+    const etag = plain.headers.etag;
+    const again = await new Promise((resolve, reject) => {
+      http
+        .get({ host: "127.0.0.1", port: compressPort, path: "/app.js", headers: { "accept-encoding": "identity", "if-none-match": etag } }, (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode));
+        })
+        .on("error", reject);
+    });
+    assert.equal(again, 304);
+  } finally {
+    compressHost.kill();
+    fs.rmSync(staticDir, { recursive: true, force: true });
+  }
+});
