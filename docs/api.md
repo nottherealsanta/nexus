@@ -1942,6 +1942,11 @@ bytes go to the artifact store ([Artifacts](#artifacts-k8), source `user`) and t
 clients fetch them by id. Retention moves older messages' inline images over a few messages per pass. They are not
 workspace files or ephemeral browser URLs; a queued (pending) input keeps its bytes until it is delivered.
 
+Clicking a pasted composer thumbnail in desktop/web clients (the TUI and Rune) opens the image markup modal
+(`nexus-annotate`): four pen colours (`#ff3b30`, `#ffcc00`, `#34c759`, `#0a84ff`), freehand strokes, undo (`u` / `⌘Z`),
+redo (`⌘⇧Z` in Rune), clear (`x`), cancel (`esc`), and save (`enter` / Done), which flattens the marks into the
+attachment while keeping its `[Image X]` letter and marker so only the marked-up image is sent.
+
 ### Collapsed text pastes
 
 A client that shows a large paste as `[Pasted ~N tokens]` sends the marker in
