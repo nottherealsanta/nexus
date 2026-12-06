@@ -2642,6 +2642,20 @@ export const manifest = {
    ]
   },
   {
+   "id": "session.subagents",
+   "title": "Subagents",
+   "category": "session",
+   "slash": "subagents",
+   "when": [
+    "has_session"
+   ],
+   "unavailable_reason": "Open a session first.",
+   "placement": [
+    "palette"
+   ],
+   "note": "List the viewed session's child sessions (running and done) with status and agent; choosing one opens it."
+  },
+  {
    "id": "session.worktree.integrate",
    "title": "Integrate or merge a worktree",
    "category": "session",
