@@ -234,7 +234,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     - Scroll bars and the message rail are polished (rounded thumb widening on hover, hover-only track, inset rail
       pills, visible range band); other rune-kit scroll views share the thumb style.
     - Composer dictation draws a level-driven dot ribbon and decodes inserted words (TUI and Rune).
-    - Small gap: two pasted images read `[Image A][Image B]` with no separating space.
+    - Image markers are separated from neighbouring text and from each other by a space (`[Image A] [Image B] `),
+      and removing an attachment takes its marker and one adjacent space with it.
 
 ## Verified
 
