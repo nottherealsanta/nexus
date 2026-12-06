@@ -64,14 +64,12 @@ instead of queuing the preview. Invalid WAVs return a 4xx JSON `{error, code}`.
 
 Composer dictation shows a muted, vignetted dot ribbon while listening. Its travelling
 waves follow the microphone level and fade when capture stops. The empty composer hides its placeholder while listening; with draft text, the field
-is strongly dimmed behind it to keep the words readable. Newly transcribed words
-briefly decode from glyphs into their real characters; this is a display effect only,
-so editing, copying and sending use the real text. ASCII letters and digits decode;
-other characters remain readable throughout, preserving their graphemes and width.
-The TUI animates changed partial
-previews as they arrive; Rune currently requests only the final transcript, so it
-stagger-decodes the inserted words after recording. Reduced motion (the OS/browser
-preference or Nexus's Animations setting) keeps a static ribbon and shows text immediately.
+is strongly dimmed behind it to keep the words readable. Both clients request a partial
+transcript about every 0.4 s of new audio and show its words plainly at the cursor where
+recording began. The preview is transient: editing, copying and sending use the real
+draft. On stop the final transcript replaces the preview and is committed into the draft.
+Reduced motion (the OS/browser preference or Nexus's Animations setting) keeps a static
+ribbon.
 
 The Nexus Browser extension captures its own audio and uses the extension-only `/api/browser/ext/transcribe` route; Core returns the transcript without posting a comment. At Nexus Browser launch, Core grants microphone access to that extension's origin in the browser profile, not to web origins.
 
