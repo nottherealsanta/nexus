@@ -320,6 +320,11 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - **Not verified:** dictation against a real microphone (the permission prompt was not triggered from an agent
   session); the recorder (not built); `nexus rune web` this pass was a wasm build/check, not a browser session.
 
+- **Composer dictation visuals (2026-12-06):** TUI and Rune share a vignetted, level-driven dot ribbon,
+  fading after capture, and display-only word decoding. The TUI applies it to partial previews; Rune's
+  final-only response decodes in a staggered sequence. Reduced motion is static. Synthetic headless
+  frames exercise both clients; real microphone and device verification remain open.
+
 - **Phone pass 2026-12-05 (step 8a)**, headless at 390x844 (light and dark) against the same isolated Core (port
   4851, Copilot `gpt-6-luna` and `claude-sonnet-5.5`; the user's real `~/.nexus` untouched): every tab, a conversation
   with a tool-group summary row, a compact approval card (**Deny with a typed note** reached Core: the model saw "the
