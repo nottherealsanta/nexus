@@ -323,9 +323,12 @@ is not a release gate.
 change 4830, or use `--no-tailscale` for a local-only check. `nexus nsh pwa` serves the frozen NSH PWA instead.
 
 The manifest, 192/512/maskable icons, `apple-touch-icon`, iOS standalone meta tags and `sw.js` reuse NSH's PWA content
-(`interface/brand`, the shared theme colours). `sw.js` is at scope `/`, caches only Rune's shell (`app.js`,
-`app_bg.wasm`, fonts) network-first, and never intercepts or caches `/api/*` (the SSE event stream). It also owns Web
-Push: a `push` handler shows the notification and `notificationclick` focuses an existing window (or opens one) at
+(`interface/brand`, the shared theme colours). `sw.js` is at scope `/` and precaches Rune's complete shell (`index`,
+`app.js`, `app_bg.wasm`, fonts, snippets and icons) under a cache name derived from those files' bytes. Fetches for
+the shell are cache-first, so an installed app starts without waiting for the network; a new build changes the worker
+and installs a whole new cache, so a page never mixes two builds. It never intercepts or caches `/api/*` (the SSE
+event stream). It also owns Web Push: a `push` handler shows the notification and `notificationclick` focuses an
+existing window (or opens one) at
 `/?session=<id>`. The page sets `window.__NEXUS_PWA__`, and Settings → Notifications enables, tests and disables the
 subscription through Core's `/api/push/vapid`, `/api/push/subscriptions` and `/api/push/test` (the same endpoints and
 payloads NSH uses). `scripts/pwa-assets.test.mjs` checks the manifest, the push handlers and the marker.
@@ -339,6 +342,11 @@ preferred content-size category for Dynamic Type; the PWA uses `navigator.vibrat
 
 **Trust model:** anyone on the tailnet who reaches that URL gets the same full Core API access the host grants, exactly
 as the `nexus-ios-device` device workflow does. Tailscale is the only access control; there is no separate token prompt.
+The static host compresses the shell with Brotli (gzip when a client does not offer Brotli), caching each compressed
+variant for the life of the process: the release wasm falls from about 16.1 MB raw to 4.1 MB over the wire, and the
+JS and Inter faces compress to roughly 13% and 43% of their raw size. Rune's web build uses `opt-level=z` for size;
+`wasm-opt` was measured larger after compression, so the build does not run it.
+
 Remove the serve configuration with `nexus pwa stop` when done. `nexus web` on 4820 serves the same Rune client; the
 phone layout is chosen by the layout rule (below), so it appears at a phone width or on a coarse-pointer landscape
 phone.

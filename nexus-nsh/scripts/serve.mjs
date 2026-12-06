@@ -12,6 +12,7 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -48,6 +49,44 @@ const allowedHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, ...extra
 const pwa = !!args.pwa || process.env.NEXUS_NSH_PWA === "1";
 
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".wasm": "application/wasm", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".bin": "application/octet-stream", ".nshc": "application/octet-stream", ".otf": "font/otf", ".ttf": "font/ttf", ".css": "text/css" };
+// Text, wasm and font files compress well; images and the rest are left alone.
+const COMPRESSIBLE = new Set([".html", ".js", ".wasm", ".json", ".webmanifest", ".svg", ".otf", ".ttf", ".css"]);
+// Compressed variants live for the life of the host, keyed by file and its mtime/size. The first request
+// for a large asset pays the compression cost; after that every load is served the cached bytes.
+const encoded = new Map();
+
+function negotiateEncoding(header) {
+  if (typeof header !== "string") return null;
+  const offered = header.toLowerCase().split(",").map((part) => part.trim().split(";")[0]);
+  if (offered.includes("br")) return "br";
+  if (offered.includes("gzip")) return "gzip";
+  return null;
+}
+
+function compressed(file, ext, buf, stat) {
+  const stamp = `${stat.size}:${stat.mtimeMs}`;
+  let entry = encoded.get(file);
+  if (!entry || entry.stamp !== stamp) {
+    entry = { stamp };
+    encoded.set(file, entry);
+  }
+  return entry;
+}
+
+function encode(entry, coding, ext, buf) {
+  if (entry[coding]) return entry[coding];
+  // Brotli's slowest levels cost seconds on the 16 MB wasm; q5 buys nearly all of the win. Small files
+  // can afford q9, which is a little smaller than gzip and fast enough to stay out of the first paint.
+  // Each coding is built on first use only, so a Brotli client never pays for the gzip copy.
+  const quality = ext === ".wasm" && buf.length > 1024 * 1024 ? 5 : 9;
+  entry[coding] =
+    coding === "br"
+      ? zlib.brotliCompressSync(buf, {
+          params: { [zlib.constants.BROTLI_PARAM_QUALITY]: quality, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length },
+        })
+      : zlib.gzipSync(buf, { level: 6 });
+  return entry[coding];
+}
 
 function daemonInfo() {
   try {
@@ -128,18 +167,37 @@ function serveStatic(req, res) {
   if (rel.endsWith("/")) rel += "index.html";
   const file = path.join(staticDir, path.normalize(rel));
   if (!file.startsWith(staticDir + path.sep) && file !== staticDir) return json(res, 403, { error: "forbidden" });
-  fs.readFile(file, (err, buf) => {
-    if (err) return json(res, 404, { error: "not found (run npm run build)" });
-    const ext = path.extname(file);
-    const headers = { "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": rel.endsWith("index.html") ? "no-cache" : "public, max-age=3600" };
-    if (pwa && rel === "/sw.js") {
-      headers["service-worker-allowed"] = "/";
-      headers["cache-control"] = "no-cache";
-    } else if (pwa && rel === "/manifest.webmanifest") {
-      headers["cache-control"] = "no-cache";
-    }
-    res.writeHead(200, headers);
-    res.end(buf);
+  fs.stat(file, (statErr, stat) => {
+    if (statErr) return json(res, 404, { error: "not found (run npm run build)" });
+    fs.readFile(file, (err, buf) => {
+      if (err) return json(res, 404, { error: "not found (run npm run build)" });
+      const ext = path.extname(file);
+      const headers = { "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": rel.endsWith("index.html") ? "no-cache" : "public, max-age=3600" };
+      headers.etag = `W/"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`;
+      headers["last-modified"] = stat.mtime.toUTCString();
+      if (pwa && rel === "/sw.js") {
+        headers["service-worker-allowed"] = "/";
+        headers["cache-control"] = "no-cache";
+      } else if (pwa && rel === "/manifest.webmanifest") {
+        headers["cache-control"] = "no-cache";
+      }
+      const compressible = COMPRESSIBLE.has(ext) && buf.length >= 1024;
+      if (compressible) headers.vary = "accept-encoding";
+      if (req.headers["if-none-match"] === headers.etag) {
+        res.writeHead(304, headers);
+        return res.end();
+      }
+      let body = buf;
+      const coding = compressible ? negotiateEncoding(req.headers["accept-encoding"]) : null;
+      if (coding) {
+        const variants = compressed(file, ext, buf, stat);
+        body = encode(variants, coding, ext, buf);
+        headers["content-encoding"] = coding;
+      }
+      headers["content-length"] = body.length;
+      res.writeHead(200, headers);
+      res.end(req.method === "HEAD" ? undefined : body);
+    });
   });
 }
 
