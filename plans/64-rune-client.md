@@ -62,9 +62,10 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    (`Tx::open_folder`) and `POST /api/project`;
    `project.remove` confirms and `DELETE`s; project order already moves from the palette
    (`POST /api/project/{id}/move`). **Dictation** (`src/voice.rs`, `voice.dictate`, the composer's mic): the first
-   press records 48 kHz mono through `rune-media`, the second makes a 16 kHz PCM16 WAV and posts it to
-   `/api/voice/transcribe`, and the text lands in the composer (native only; the browser build reports it as
-   unavailable). **Not done in this step: the recorder** (plan 54: capture lease, chunked PCM upload, durable
+   press records 48 kHz mono through `rune-media`, and while recording it shows partial transcripts about every
+   0.4 s of new audio at the cursor where recording began. The second press makes a 16 kHz PCM16 WAV and posts
+   it to `/api/voice/transcribe`; the final text is committed into the composer and the preview clears. Partial
+   requests are single-flight and `voice_busy` is skipped. **Not done in this step: the recorder** (plan 54: capture lease, chunked PCM upload, durable
    transcript, recovery) — a separate, large feature. A first building block, `src/recorder.rs`, ports the
    TUI's continuous 16 kHz resampler with block-boundary tests; it is not wired to capture or the UI.
 8. **8a and 8b done 2026-12-05** (the phone layout `src/phone.rs` rules and state, `src/phone_ui.rs` view; the
@@ -234,7 +235,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
       handler in any client; `⌘Q` is left to the platform as in NSH.
     - Scroll bars and the message rail are polished (rounded thumb widening on hover, hover-only track, inset rail
       pills, visible range band); other rune-kit scroll views share the thumb style.
-    - Composer dictation draws a level-driven dot ribbon and decodes inserted words (TUI and Rune).
+    - Composer dictation draws a level-driven dot ribbon and shows partial transcript words plainly while
+      recording (TUI and Rune); a preview is transient and the final text is committed on stop.
     - Image markers are separated from neighbouring text and from each other by a space (`[Image A] [Image B] `),
       and removing an attachment takes its marker and one adjacent space with it.
     - **Shell motion & policy 2026-12-06** (`src/ui.rs`, `src/activity.rs`, `src/theme.rs`): session/tab/project
@@ -374,12 +376,12 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - **Not verified:** dictation against a real microphone (the permission prompt was not triggered from an agent
   session); the recorder (not built); `nexus rune web` this pass was a wasm build/check, not a browser session.
 
-- **Composer dictation visuals (2026-12-06):** TUI and Rune share a vignetted, level-driven dot ribbon,
-  fading after capture, and display-only word decoding. The TUI applies it to partial previews; Rune's
-  final-only response decodes in a staggered sequence. Reduced motion is static. Synthetic headless
-  frames exercise both clients; a subsequent visual pass separates the brighter wave from the faint
-  grid, hides the empty placeholder, and dims the field behind draft text. Real microphone and device
-  verification remain open.
+- **Composer dictation visuals (2026-12-06, updated):** TUI and Rune share a vignetted, level-driven dot
+  ribbon, fading after capture, but transcript words now appear plainly with no scramble/decode effect.
+  Both clients show partial previews while recording and commit the final transcript on stop. Reduced
+  motion keeps the ribbon static. Synthetic headless frames exercise both clients; a subsequent visual
+  pass separates the brighter wave from the faint grid, hides the empty placeholder, and dims the field
+  behind draft text. Real microphone and device verification remain open.
 
 - **Phone pass 2026-12-05 (step 8a)**, headless at 390x844 (light and dark) against the same isolated Core (port
   4851, Copilot `gpt-6-luna` and `claude-sonnet-5.5`; the user's real `~/.nexus` untouched): every tab, a conversation
