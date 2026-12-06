@@ -671,3 +671,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
    14. **One-letter project rail 2026-12-06** (`model.rs`, `ui.rs`, `rows.rs`, `theme.rs`; TUI `app.rs`, `render.rs`):
        both clients show the project's first alphanumeric letter and give colliding letters distinct agent colours in
        rail order (blue, teal, rose, gold, violet, green); unique letters keep the normal text colour. User decision.
+   15. **Dialog, Manager wave & Git disclosure polish 2026-12-06** (`ui.rs`, `manager_ui.rs`, `phone_ui.rs`, `panes.rs`, `settings.rs`):
+       dialogs now fade in over 100 ms (strong ease-out) while their 0.98 scale settles over 180 ms, and the scrim is
+       retimed to the same fade instead of the kit's 0.3 s default; a still/off Manager wave rests on a flat braille
+       baseline and the phone hides it when the Manager is off; the Git error's Details toggle no longer takes part in
+       a presence transition and its raw output enters over 120 ms; the Nexus Chromium row names the install state
+       ("Not installed") instead of printing the Chromium build id next to "missing".
