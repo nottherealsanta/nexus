@@ -601,8 +601,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
       Disconnect keeping the field open, hover Stop, and the phone controls. Not verified: real GPT-Live audio,
       microphones/speakers, browser permission, echo, and iOS call audio (unavailable).
    8. Voice and capture: `session.speak`, web dictation and the recorder are done (2026-12-05); the recorder's
-      browser IndexedDB spool and real microphone/STT checks remain.
+      browser IndexedDB spool landed 2026-12-06; real microphone/STT checks remain.
    9. Phone polish: row long-press, conversation overflow, pull to refresh, Manager attention dot and the sheet
       safe inset are done (2026-12-05). Connect/pairing, Web Push and device checks remain.
    10. Standalone recorder: Rune native capture, transport, recovery and long synthetic runs are built and tested
-       (2026-12-05, above); browser durable spool and real capture/STT checks remain.
+       (2026-12-05, above); the browser durable spool landed 2026-12-06; real capture/STT checks remain.
