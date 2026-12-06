@@ -22,7 +22,7 @@ are the same physical key. It is never forwarded to the shell. Legacy terminals 
 into NUL look like Ctrl+Space, which Nexus deliberately leaves to the shell instead of hijacking.
 The agent's running background bash jobs have their own **N shell** indicator, which
 opens the Shells modal; the user can stop a running job there (↑/↓ select, Enter details, `s` or **Stop**); see [tools.md](tools.md#background-bash-jobs). The distinct
-**kernel** indicator has no number (there is exactly one kernel).
+**kernel** indicator has no number (there is exactly one kernel). A session with child sessions also shows **N subagent** (or **N subagents**) beside those indicators; it is hidden at zero and opens the read-only Subagents list with each child's title, status and agent, where choosing one opens that child. In Rune the chips sit vertically centred on the location line; the TUI lists the same children in its resources modal.
 Each terminal tab shows a running/exited status dot, its name and a close **×**. A new terminal opens from the group
 menu or the palette (**New terminal**); splitting a terminal tab creates a new terminal in the new group, not a second
 view of the same PTY. Double-click the tab or use its pencil control to rename. A terminal tab's toolbar orders
