@@ -158,7 +158,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 - The shell, drawn with plain Rune `row`/`col`:
   - top bar (48 px): panel toggle, Sessions/Files/Git tabs, Record, `● N` notifications, Manager, right-panel
     toggle; `window_drag`, after the macOS traffic lights (`titlebar_inset`);
-  - project rail (40 px): `position` order without inactive projects, `projectLabels` initials, the four
+  - project rail (40 px): `position` order without inactive projects, one uppercase letter per project with
+    collision colours, the four
     `projectCounts` corners (`*` past nine, a hairline when all are zero), current/active/quiet label colours; a
     click selects the project or toggles the sidebar on the current one; usage, add and settings icons at the foot;
   - sessions sidebar (272 px, current project): New session, Search ⌘K, rows with status slot (◆ / spinner / chat
@@ -667,3 +668,6 @@ row on desktop and phone: no border and no fill, only a hover tint.
        counting failures in group headings, per `docs/porting-ledger.md`); phone Manager tab gets a header with "Manager",
        a status line, the braille wave, a centred blocked/empty state with a "Manager settings" CTA when off, and disabled
        composer controls when off; phone Markdown code blocks disable `wrap_code` and enable `scroll_wide(true)`.
+   14. **One-letter project rail 2026-12-06** (`model.rs`, `ui.rs`, `rows.rs`, `theme.rs`; TUI `app.rs`, `render.rs`):
+       both clients show the project's first alphanumeric letter and give colliding letters distinct agent colours in
+       rail order (blue, teal, rose, gold, violet, green); unique letters keep the normal text colour. User decision.
