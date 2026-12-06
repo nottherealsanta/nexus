@@ -226,8 +226,11 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
 
 ## Still to port (gap list)
 
-- **Copy table:** Markdown table `Copy` action (not done: `rune-kit` Markdown has no table-action hook).
-- **Tab title hover marquee:** Rune lacks text-width measurement for scrolling long tab titles on hover.
+- **Table Copy and tab marquee:** implemented in Rune, with the marquee also in the TUI. Rune splits
+  assistant Markdown around tables, preserves selection across segments and copies plain TSV; phone omits the
+  control as NSH does; prose following a table keeps its paragraph gap. The marquee measures titles using a layout probe, holds for 600 ms, then scrolls at
+  60 px/s; the TUI advances in terminal cells. Nested Markdown table containers and broader visual checks
+  still need verification.
 - **Sidebar keyboard flow:** `sidebar.step_back` and projects keyboard focus (the TUI lacks this too).
 - **Core session-search snippets** in the sidebar filter (title filter works; `/api/search` snippets remain in the
   ⌘K switcher).
@@ -418,8 +421,7 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 
 ## Next step
 
-Verify device/hardware behaviour (real iPhone / simulator, OS notifications, real microphone/STT), and close the remaining desktop items (`Copy table` once `rune-kit` Markdown exposes a table-action hook, tab title
-hover marquee, sidebar keyboard flow, Core search snippets in the sidebar filter).
+Verify device/hardware behaviour (real iPhone / simulator, OS notifications, real microphone/STT), table and marquee edge cases, and close the remaining desktop items (sidebar keyboard flow and Core search snippets in the sidebar filter).
 
 ### Parity priorities (user report, 2026-12-05)
 
