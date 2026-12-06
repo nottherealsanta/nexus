@@ -40,6 +40,15 @@ chunk through `recover/chunks` (WAV 64 044 bytes, `complete: true`); with no loc
 capture still uses a memory-only pending queue (no IndexedDB spool/cross-tab lock), and no real microphone or real
 STT model ran.
 
+**Rune UI parity 2026-12-06:** `recorder_ui.rs` now renders NSH's `recorder-view.ts` mapping for every shared
+`interface/scenarios/recorder-view.json` case: the source line, labelled Capture/Audio/Transcript rows, the 8-bar
+level meter, timestamped transcript rows (final/pending/error/provisional/earlier), the Recent page with
+selection, scrolling and its focus model, delete, and the quit confirmation (`app.quit`, `recorder.quit.*`, and
+macOS's application quit request, deferring while this client records and stopping before exit). Copy fetches
+`transcript.json` and retry posts `{scope:"failed"}`. Headless fake-Core tests live in
+`nexus-rune/tests/recorder_ui_smoke.rs`; the recorder is drawn below the command palette so `app.quit` stays
+reachable from it while the modal is open.
+
 ## 2. Current implementation: reuse and limits
 
 Read these files again before implementation; this is a source snapshot, not a claim about later code.
