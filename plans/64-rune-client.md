@@ -241,9 +241,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
       system's Reduce Motion both drive the springs; one accent focus ring; press feedback (0.97, no bounce) on icon
       buttons, send/stop, approvals, rail tiles; the split divider is visible with a 10 px hit target and a keyboard
       stop; the `⋯` group menu is an anchored popover instead of an in-flow bar; a `◆ N other waiting` header chip opens
-      the first other waiting session; diagnostics name the finished child, the reply footer hides zero fields, and a
-      group with a failed tool reads in the error colour. The composer activity bloom is smaller (12 px bleed, 0.14
-      alpha) and inset 8 px. The TUI's Git error now names "Not a Git repository" over the dimmed raw text.
+      the first other waiting session; diagnostics name the finished child, and the reply footer hides zero fields.
+      The composer activity bloom is smaller (12 px bleed, 0.14 alpha) and inset 8 px. The TUI's Git error now names
+      "Not a Git repository" over the dimmed raw text.
 
 ## Verified
 
@@ -663,7 +663,7 @@ row on desktop and phone: no border and no fill, only a hover tint.
        clearer progress dots; Files › Git shows "Not a Git repository" with a collapsible raw output disclosure; Usage
        popup's empty state offers an "Open Settings" button that closes Usage and opens Settings › Providers.
    13. **Phone failures, Manager page & code blocks 2026-12-06** (`rows.rs`, `phone.rs`, `phone_ui.rs`):
-       `activity_summary` counts `ToolState::Error` (`· N failed`) and `phone::group_summary` exposes `Failed` with
-       `Tone::Error` so failed tool groups no longer render green "Done"; phone Manager tab gets a header with "Manager",
+       phone tool groups containing a failed tool render in the neutral muted tone rather than green "Done" (without
+       counting failures in group headings, per `docs/porting-ledger.md`); phone Manager tab gets a header with "Manager",
        a status line, the braille wave, a centred blocked/empty state with a "Manager settings" CTA when off, and disabled
        composer controls when off; phone Markdown code blocks disable `wrap_code` and enable `scroll_wide(true)`.
