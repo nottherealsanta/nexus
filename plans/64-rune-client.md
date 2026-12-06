@@ -56,8 +56,10 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    with restored session tabs and asynchronous file/terminal reconciliation. Unsaved file tabs are carried into the
    newly selected layout (and keep the project/worktree root they were read from). Header: Record, `● N` notifications (a list of finished and
    waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
-7. **Partly done 2026-12-05**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
-   notes, Refresh); `project.add` opens a folder picker (`Tx::open_folder`) and `POST /api/project`;
+7. **Done 2026-12-06**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
+   reserve, reset credits, notes, errors, Refresh via `POST /api/usage` and `r`, Escape to close; the same row
+   filtering, empty and unavailable states, snapshot age) in `src/usage_ui.rs`; `project.add` opens a folder picker
+   (`Tx::open_folder`) and `POST /api/project`;
    `project.remove` confirms and `DELETE`s; project order already moves from the palette
    (`POST /api/project/{id}/move`). **Dictation** (`src/voice.rs`, `voice.dictate`, the composer's mic): the first
    press records 48 kHz mono through `rune-media`, the second makes a 16 kHz PCM16 WAV and posts it to
@@ -337,6 +339,13 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   truncates its agent/model/effort labels instead of overlapping them in narrow split groups.
 - **Not verified:** dictation against a real microphone (the permission prompt was not triggered from an agent
   session); the recorder (not built); `nexus rune web` this pass was a wasm build/check, not a browser session.
+
+- **Composer dictation visuals (2026-12-06):** TUI and Rune share a vignetted, level-driven dot ribbon,
+  fading after capture, and display-only word decoding. The TUI applies it to partial previews; Rune's
+  final-only response decodes in a staggered sequence. Reduced motion is static. Synthetic headless
+  frames exercise both clients; a subsequent visual pass separates the brighter wave from the faint
+  grid, hides the empty placeholder, and dims the field behind draft text. Real microphone and device
+  verification remain open.
 
 - **Phone pass 2026-12-05 (step 8a)**, headless at 390x844 (light and dark) against the same isolated Core (port
   4851, Copilot `gpt-6-luna` and `claude-sonnet-5.5`; the user's real `~/.nexus` untouched): every tab, a conversation
