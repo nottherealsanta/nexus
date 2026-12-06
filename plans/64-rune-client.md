@@ -214,6 +214,27 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - Phone: Connect/pairing, Web Push, 44 pt pending rows, haptics and Dynamic Type are built (2026-12-05) and tested
     headless/with fakes only; nothing ran on a device or a real browser push service (see step 8).
   - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
+  - **Desktop polish pass 2026-12-06** (user requests; Rune-only styling differences have ledger rows):
+    - Settings is a centred modal (OpenCode-inspired: icon section rail with search and "← Back to app", section
+      title and subtitle, rows in one rounded card with value ⌄ pickers); detail pages stay inside it. The phone keeps
+      its pushed pages. Arrow-key rail/pane navigation, `/` search and Right/Shift+Right value stepping work.
+    - Bold text (headings, strong, table heads, our 600/700 styles) is Medium 500.
+    - Middle click closes a tab. A subagent opens in the same tab with a left ← back rail and a heading (title;
+      agent · model · provider · effort); ←/Esc step up a level. The subagent row is two lines as in the TUI
+      (`Background` marker, model · duration, `failed …` in red instead of a ✓).
+    - The usage popup matches the TUI (`src/usage_ui.rs`): reset credits, reserve, notes, errors, `r`/Refresh, `⌘⇧U`.
+    - The composer is a rounded card without `+`: agent ⌄ · model ⌄ · provider · effort ⌄, then context, mic and a
+      40 px send square. Pasted images insert `[Image A]` markers (they were attached but unmarked). The location
+      chips are centred and a `N subagent(s)` chip (Rune and TUI, `/subagents`) lists every child. The TUI's
+      activity/context rule sits under the location line (`src/activity.rs`).
+    - Keyboard audit: every manifest binding checked against the TUI/NSH; fixed `⌘0`, `⌘J`, `⌘⇧K`, `⌘⌥W`,
+      Enter on sidebar rows, tool/waiting/turn/dialog/terminal keys and `⌘G` (turn picker). Open questions for the
+      user: `⌘⇧K` opens the Projects overview (TUI/NSH: a project picker); `⌘⇧W` (`session.wire_toggle`) has no
+      handler in any client; `⌘Q` is left to the platform as in NSH.
+    - Scroll bars and the message rail are polished (rounded thumb widening on hover, hover-only track, inset rail
+      pills, visible range band); other rune-kit scroll views share the thumb style.
+    - Composer dictation draws a level-driven dot ribbon and decodes inserted words (TUI and Rune).
+    - Small gap: two pasted images read `[Image A][Image B]` with no separating space.
 
 ## Verified
 
