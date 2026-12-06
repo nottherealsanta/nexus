@@ -521,6 +521,16 @@ def test_voice_start_is_acknowledged_and_hint_lives_in_the_popover():
     assert "ack.ok" in (package / "background.js").read_text()
 
 
+def test_stack_saves_the_comment_and_keeps_inspect_mode_active():
+    package = browser_ext.__file__ and __import__("pathlib").Path(browser_ext.__file__).parent / "browser_extension"
+    content = (package / "content.js").read_text()
+    assert "pop-stack" in content
+    assert "e.metaKey || e.ctrlKey" in content  # Cmd/Ctrl+Enter stacks
+    assert "pins.length >= MAX_PINS" in content  # Stack hides at Core's 20-pin limit
+    assert "pins.filter((p) => p.comment.trim()).length" in content  # Send counts non-empty comments
+    assert "popPin.fresh = false;\n    closePopover();\n    refreshActions();" in content
+
+
 def test_the_copied_extension_version_follows_its_contents(env):
     from nexus import browser_install
     first = browser_install.ensure_extension()

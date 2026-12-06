@@ -148,12 +148,18 @@
     .pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .pop-hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       font-size: 11px; color: var(--n-muted); }
-    .pop-send { flex: none; padding: 7px 14px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16);
-      background: var(--n-accent-strong); color: #fff; font-size: 12px; font-weight: 600;
+    .pop-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+    .pop-send, .pop-stack { flex: none; padding: 7px 14px; border-radius: 9px; border: 1px solid rgba(255,255,255,.16);
+      font-size: 12px; font-weight: 600;
       transition: background-color .12s ease, opacity .12s ease, transform .12s var(--n-ease-out); }
+    .pop-send { background: var(--n-accent-strong); color: #fff; }
     @media (hover: hover) and (pointer: fine) { .pop-send:hover { background: var(--n-accent-deep); } }
     .pop-send:active { transform: scale(.97); }
     .pop-send[disabled] { opacity: .45; cursor: default; transform: none; }
+    .pop-stack { padding: 7px 12px; background: rgba(255,255,255,.06); color: #e4e4e7; }
+    @media (hover: hover) and (pointer: fine) { .pop-stack:hover { background: rgba(255,255,255,.13); } }
+    .pop-stack:active { transform: scale(.97); }
+    .pop-stack[disabled] { opacity: .45; cursor: default; transform: none; }
 
     .toast { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); display: flex; align-items: center;
       gap: 10px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--n-border);
@@ -205,6 +211,9 @@
   let voiceEmptyTimer = 0;
   let spaceHold = null;
   let spaceTimer = 0;
+
+  const MAX_PINS = 20; // Core refuses a comment with more pins
+  const MOD_KEY = /Mac|iPhone|iPad/.test(navigator.platform || '') ? '⌘' : 'Ctrl+';
 
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -652,11 +661,16 @@
     els.popInput.spellcheck = false;
     const foot = el('div', 'pop-foot');
     const hint = el('span', 'pop-hint', 'Enter sends · Shift+Enter newline · Hold Space to talk');
+    const actions = el('div', 'pop-actions');
+    els.popStack = el('button', 'pop-stack', 'Stack');
+    els.popStack.type = 'button';
+    els.popStack.disabled = true;
     els.popSend = el('button', 'pop-send', 'Send');
     els.popSend.type = 'button';
     els.popSend.disabled = true;
     head.append(els.popNum, els.popLabel, remove);
-    foot.append(hint, els.popSend);
+    actions.append(els.popStack, els.popSend);
+    foot.append(hint, actions);
     pop.append(head, els.voice, els.popInput, foot);
     for (const type of ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'click', 'pointerdown', 'pointerup', 'wheel']) {
       pop.addEventListener(type, (e) => e.stopPropagation()); // the page's own listeners never see typing or clicks here
@@ -664,13 +678,13 @@
     els.popInput.addEventListener('input', () => {
       if (!popPin) return;
       popPin.comment = els.popInput.value;
-      refreshSend();
+      refreshActions();
     });
     els.popInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        if (!els.popSend.disabled) send();
-      }
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      e.preventDefault();
+      if (e.metaKey || e.ctrlKey) stack();
+      else if (!els.popSend.disabled) send();
     });
     remove.addEventListener('click', (e) => {
       if (!e.isTrusted) return;
@@ -682,6 +696,11 @@
       e.stopPropagation();
       send();
     });
+    els.popStack.addEventListener('click', (e) => {
+      if (!e.isTrusted) return;
+      e.stopPropagation();
+      stack();
+    });
     els.pop = pop;
     els.layer.appendChild(pop);
   }
@@ -691,11 +710,28 @@
     return pin.name ? `${pin.role || 'element'} · ${pin.name}` : (pin.role || 'element');
   }
 
-  function refreshSend() {
-    if (!els.popSend) return;
-    const n = pins.length;
-    els.popSend.disabled = !pins.some((p) => p.comment.trim());
-    els.popSend.textContent = n > 1 ? `Send ${n} comments` : 'Send';
+  function refreshActions() {
+    if (els.popSend) {
+      const n = pins.filter((p) => p.comment.trim()).length;
+      els.popSend.disabled = !n;
+      els.popSend.textContent = n > 1 ? `Send ${n} comments` : 'Send';
+    }
+    if (els.popStack) {
+      const full = pins.length >= MAX_PINS;
+      els.popStack.disabled = full || !popPin || !popPin.comment.trim();
+      els.popStack.title = full
+        ? `Stack (${MAX_PINS}-pin limit reached)`
+        : `Stack this comment and pin another (${MOD_KEY}Enter)`;
+    }
+  }
+
+  // Save the current comment on its pin, close the editor and stay in inspect mode for the next pin.
+  function stack() {
+    if (!els.popStack || els.popStack.disabled || !popPin) return;
+    if (voice && voice.pin === popPin) cancelVoice();
+    popPin.fresh = false;
+    closePopover();
+    refreshActions();
   }
 
   function renumber() {
@@ -722,13 +758,17 @@
   }
 
   function addPin(pin) {
+    if (pins.length >= MAX_PINS) {
+      toast(`Up to ${MAX_PINS} pins per comment. Send or remove one to keep going.`);
+      return;
+    }
     pins.forEach((p) => { p.fresh = false; });
     pin.comment = '';
     pin.fresh = true;
     pins.push(pin);
     attachPin(pin);
     renumber();
-    refreshSend();
+    refreshActions();
     openPopover(pin);
   }
 
@@ -738,7 +778,7 @@
     pin.box.remove();
     if (popPin === pin) closePopover();
     renumber();
-    refreshSend();
+    refreshActions();
   }
 
   // A failed send keeps the exact pins and comments: put the inspect UI back with the draft intact.
@@ -749,7 +789,7 @@
     pins = draft.pins.slice();
     pins.forEach((pin) => { pin.fresh = false; attachPin(pin); });
     renumber();
-    refreshSend();
+    refreshActions();
     const target = draft.popPin && pins.includes(draft.popPin) ? draft.popPin : pins[pins.length - 1];
     if (target) openPopover(target);
     render();
@@ -820,7 +860,7 @@
     els.popLabel.textContent = pinDescription(pin);
     els.popNum.textContent = String(pins.indexOf(pin) + 1);
     pins.forEach((p) => p.box.classList.toggle('active', p === pin));
-    refreshSend();
+    refreshActions();
     popSize = null;
     measurePopover();
     positionPopover();
@@ -855,7 +895,7 @@
       pin.comment = popBaseline;
       els.popInput.value = popBaseline;
       closePopover();
-      refreshSend();
+      refreshActions();
     }
   }
 
@@ -888,7 +928,7 @@
     const value = mergeText(voice.base, text);
     els.popInput.value = value;
     voice.pin.comment = value;
-    refreshSend();
+    refreshActions();
     try { els.popInput.setSelectionRange(value.length, value.length); } catch (_) {}
   }
 
@@ -925,7 +965,7 @@
     if (els.popInput && popPin === v.pin) {
       v.pin.comment = v.base;
       els.popInput.value = v.base;
-      refreshSend();
+      refreshActions();
     }
   }
 
@@ -940,7 +980,7 @@
     if (els.popInput && popPin === v.pin) {
       v.pin.comment = v.base;
       els.popInput.value = v.base;
-      refreshSend();
+      refreshActions();
     }
     toast(detail || "Voice isn't available: the microphone did not start", { bad: true, ttl: 5000 });
   }
@@ -994,7 +1034,7 @@
       if (els.popInput && popPin === v.pin) {
         v.pin.comment = v.base;
         els.popInput.value = v.base;
-        refreshSend();
+        refreshActions();
       }
       showVoice('empty', "Didn't catch that");
       voiceEmptyTimer = setTimeout(() => { if (!voice) hideVoice(); }, 2200);
@@ -1030,7 +1070,7 @@
     input.value = input.value.slice(0, start) + ' ' + input.value.slice(end);
     input.selectionStart = input.selectionEnd = start + 1;
     popPin.comment = input.value;
-    refreshSend();
+    refreshActions();
   }
 
   function beginSpaceVoice() {
@@ -1227,7 +1267,7 @@
     closePopover();
     for (const key of ['pins', 'hoverBox', 'dragBox', 'pop']) if (els[key]) els[key].remove();
     els.pins = els.hoverBox = els.dragBox = els.pop = null;
-    els.hoverTag = els.popInput = els.popSend = els.popNum = els.popLabel = null;
+    els.hoverTag = els.popInput = els.popSend = els.popStack = els.popNum = els.popLabel = null;
     els.voice = els.voiceIcon = els.voiceText = null;
     pins = [];
     hoverTarget = hoverRect = pointer = popPin = null;

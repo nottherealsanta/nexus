@@ -372,8 +372,13 @@ existed learn it too.
   small role/name tag) between elements; a click pins the element and a drag marks a region. Each pin gets a numbered
   badge on the element; clicking a badge reopens its editor. The editor is a popover anchored to that pin (below when
   it fits, otherwise above or beside, always clamped about 12 px inside the viewport and following scroll and resize)
-  with an autofocused textarea: Enter sends, Shift+Enter adds a line, Esc cancels, Send submits all pins (the label
-  says `Send N comments` for several) and the × removes that pin. In comment mode, holding Space records a voice
+  with an autofocused textarea: Enter sends, Shift+Enter adds a line, Esc cancels, Send submits every pin with a
+  comment (the label says `Send N comments` when several are non-empty) and the × removes that pin. **Stack** (the
+  secondary button beside Send, or Cmd+Enter on macOS / Ctrl+Enter elsewhere) saves the current comment, closes
+  that pin's editor and leaves inspect mode on so the user can pin another element or region and comment on it;
+  stacked pins keep their numbered badges and reopen by clicking one, and Send then submits them together. Stack is
+  disabled while the current comment is empty and at the 20-pin limit Core enforces (clicking another element then
+  shows a toast instead of adding a pin). In comment mode, holding Space records a voice
   comment in the extension's offscreen document (the page never gets the mic): the popover shows **Listening…** with
   live partials, release shows **Transcribing…** and puts the transcript in the textarea (appended to any draft) without sending,
   so the user reviews or edits it and sends with Enter or Send; a quick Space tap in the textarea types a
