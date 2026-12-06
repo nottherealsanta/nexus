@@ -1,10 +1,10 @@
 # 64 — Rune client: replacing NSH
 
-**State: porting, steps 1–7 done (7's web recorder spool landed 2026-12-06; real microphone/STT unverified), 8a
-(the phone layout) and 8b (PWA, iOS, default switch) done (2026-12-05); live-tested against an isolated Core with
-Copilot (2026-12-05).** Started as an experiment: a Nexus
-client on [Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with NSH as the reference.
-After trying it the user decided that **Nexus moves from NSH to Rune**:
+**State: NSH→Rune parity pass landed (2026-12-06); steps 1–7, 8a (phone layout) and 8b (PWA, iOS, default switch)
+done, live-tested against an isolated Core with Copilot (2026-12-05). Real microphone/STT, OS notifications, and
+physical phone/iOS hardware checks remain unverified; a TUI catch-up is in progress on branch `tui-catchup`.** Started
+as an experiment: a Nexus client on [Rune](https://github.com/anomalyco/rune) (a GPU-rendered Rust UI framework) with
+NSH as the reference. After trying it the user decided that **Nexus moves from NSH to Rune**:
 
 - Rune (`nexus-rune`) now backs `nexus web`, `nexus macos`, `nexus build`, `nexus pwa` and `nexus ios`; the frozen
   NSH client stays reachable as `nexus nsh web|macos|pwa|ios` for reference.
@@ -15,10 +15,11 @@ After trying it the user decided that **Nexus moves from NSH to Rune**:
 
 Each step lands in Rune (and the TUI when it is a shared change), with tests and a headless snapshot.
 
-1. **Done 2026-12-05** (`src/panes.rs`): the session switcher (⌘K or the sidebar's search box; fuzzy titles plus
-   `/api/search` message matches, Tab project/global, ↑↓ Enter Esc) in a rune-kit `Dialog`; the Files pane
-   (`/api/project/{id}/files`, folders open in place, Git status letters) and the Git pane (`/api/project/{id}/git`:
-   summary, group counts, changes by folder).
+1. **Done 2026-12-05, full Files parity 2026-12-06** (`src/panes.rs`): the session switcher (⌘K or the sidebar's search
+   box; fuzzy titles plus `/api/search` message matches, Tab project/global, ↑↓ Enter Esc) in a rune-kit `Dialog`; the
+   Files pane (`/api/project/{id}/files`, folders open in place, Git status letters; full context menus, file/folder
+   creation, rename/delete, ignored/worktree toggles and watcher lease landed 2026-12-06) and the Git pane
+   (`/api/project/{id}/git`: summary, group counts, changes by folder).
 2. **Done 2026-12-05** (`src/pickers.rs`): the composer's agent · model · effort open inline pickers over the
    composer (fuzzy filter, ↑↓ Enter Esc, the model's ref/context/efforts under the list); a choice changes the open
    session from its next call (`POST …/model`, `POST …/agent`, `PATCH` effort) or the new-session draft, which
@@ -104,8 +105,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
      session waits.
    - Composer: Return inserts a newline and only Send sends (no key handler on the phone); a long press on Send while
      the agent works offers Queue / Interrupt and send; agent as its first three letters, model truncated in the
-     middle, effort abbreviated, no chevrons; all slash commands (the list's rows are 44 px); the pickers' rows are
-     44 px; targets 44 px. No microphone button on the phone composer.
+     middle, effort abbreviated, no chevrons; slash completion for mobile-supported manifest slash commands (44 px
+     rows); the pickers' rows are 44 px; targets 44 px. No microphone button on the phone composer.
    - Files: a read-only browser of the session's directory (`…/files?path=&session=`, folders, path search, the
      session's changed files marked with a dot from its successful `edit`/`write`/`patch` calls) and a viewer with
      Share: `rune::Share` opens the system sheet with the file itself (iOS `UIActivityViewController`, macOS
@@ -150,12 +151,16 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - `rows.rs`: the timeline rows (user bands, Markdown, activity groups, tool rows, thoughts, sub-agent cards,
     diagnostics, footers, older-page row), pure and tested.
   - `app.rs` (state, sync glue, actions) and `ui.rs` (the view).
-  - `panes.rs` (session switcher, Files, Git), `pickers.rs` (composer pickers, starting card), `commands.rs`
-    (manifest commands, palette, rename/confirm dialogs), `settings.rs`, `compose.rs` (send modes, pending inputs,
-    slash, pastes/images), `layout.rs` (tab groups and splits), `voice.rs` (dictation and speech),
+  - `panes.rs` (session switcher, Files, Git), `pickers.rs` (composer pickers), `commands.rs` (manifest commands,
+    palette, rename/confirm dialogs), `settings.rs`, `compose.rs` (send modes, pending inputs, slash, pastes/images),
+    `composer_usage.rs`, `layout.rs` (tab groups and splits), `layout_store.rs`, `voice.rs` (dictation and speech),
     `manager.rs` + `manager_ui.rs` (dropdown, cards, typed call, wave), `manager_live.rs` (GPT-Live audio socket,
-    microphone/speaker and PCM16 framing), `fmt.rs` (formats), `icons.rs` + `icons/` (NSH's SVGs,
-    `stroke="currentColor"` so Rune tints them).
+    microphone/speaker and PCM16 framing), `browser_ui.rs` (header browser chip), `browser_pane.rs` (live browser tab
+    pane), `rail_hover.rs` (project/usage hover cards), `timeline_menu.rs`, `markdown_links.rs`, `scroll_follow.rs`,
+    `entry_list.rs`, `inventory.rs`, `context_detail.rs`, `starting_context.rs`, `learn.rs`, `btw.rs`, `automations.rs`,
+    `alerts.rs`, `connect_ui.rs`, `retry_notices.rs`, `splash.rs`, `os_notify.rs`, `recorder.rs` + `recorder_ui.rs` +
+    `recorder_web_spool.rs`, `fmt.rs` (formats), `icons.rs` + `icons/` (NSH's SVGs, `stroke="currentColor"` so Rune
+    tints them).
 - The shell, drawn with plain Rune `row`/`col`:
   - top bar (48 px): panel toggle, Sessions/Files/Git tabs, Record, `● N` notifications, Manager, right-panel
     toggle; `window_drag`, after the macOS traffic lights (`titlebar_inset`);
@@ -175,78 +180,68 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
   - right sidebar (Session info) and the Settings page in the centre column.
 - `NEXUS_RUNE_SESSION=<id>` (native) opens a given session first, for headless snapshots.
 
+## Parity pass 2026-12-06
+
+A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
+
+- **Shell & layout:** header Nexus browser chip (`browser_ui.rs`: Show/Hide, Take control/Hand back, Chrome front/revoke,
+  compact form) and `browser.download`/`browser.clear`; project rail hover card and usage hover preview
+  (`rail_hover.rs`); right sidebar Session info parity (copy id, model source, tools on/off, children running/failed,
+  context bar, cost, totals-since, unknown usage); sessions sidebar Project/All projects chips + inline title filter
+  (`sessions.scope_toggle`) and hover Archive/⋯; subagent back rail jumping to root; group menu New terminal; tab close
+  labels; hidden-group overflow (`layout::collapsed`, `layout.hidden_groups.*`); press active tab to rename;
+  Cmd/Ctrl-click a session row to open to the side (not headless-tested); heading meta compaction. **Browser tab pane**
+  (`browser_pane.rs`; Rune-only, user-approved: NSH only had a placeholder).
+- **Files pane (`panes.rs`):** entry/blank context menus, new file/folder, rename, delete, show ignored, project/worktree
+  root toggle, open system/external, reveal, insert `@path`, copy path, open to side, and watcher lease + status. Two
+  header buttons are Rune-only, user-approved.
+- **Composer & session:** interrupt reclaims pending inputs into the draft; question-waiting send lock; send waits for
+  final dictation; failed first message restores draft (text, images, pastes); slash aliases (`/compact` ⇄ `/handoff`,
+  `session.handoff`); `session.export`, `session.open_origin`, `session.worktree_info`, `waiting.go_to`; `composer.*`
+  commands marked implemented; prompt-start pending tracking.
+- **Timeline:** handoff and compacting cards; copy actions (`copy.*`) hover/focus-only (user decision, matches TUI);
+  timeline right-click row menu (`timeline_menu.rs`; Rune-only, user-approved); markdown links (`markdown_links.rs`);
+  scroll-follow (`scroll_follow.rs`, older-page anchor); per-tool rendering fixes (bash command/exit/duration, edit/write
+  diffs, read counts); long user message fold; paste/inline chips open (`text_detail`); clickable notices and Subagent
+  done modal; tool waiting/denied states, `· N denied` and `+N −M` group totals; open fork; external-worker sidechain;
+  adaptive side-by-side diff ≥1100 px (timeline, Git diff tab, editor Diff); image preview dialog.
+- **Skills, MCP & context:** `entry_list.rs`, `inventory.rs`, `context_detail.rs`, `starting_context.rs`, `learn.rs`:
+  live `tools/skills/mcp.configure`, `/learn`, MCP empty state, and starting-context worktree line.
+- **`/btw` & Automations:** `btw.rs` (hidden read-only side fork) and `automations.rs` (project/all list, details,
+  recent checks, pause/resume, run now, edit, delete).
+- **Alerts & connection:** toast stack + history + notification detail (`alerts.rs`), connection banners with
+  `app.start_daemon`/`app.restart_core`, desktop Connect screen + header Core button (`connect_ui.rs`), session status
+  strip, provider retry notices (`retry_notices.rs`), splash (`splash.rs`), OS notifications (`os_notify.rs`,
+  `rune-notify`; unverified on hardware), incompatible-Core blocking dialog + `Conn::Incompatible` + header status
+  marks, and confirm dialog busy/error state (`confirm_done`). Phone keeps its inline notice (user decision: no phone
+  toasts).
+- **Smaller parity:** Manager context modal (`manager.context`), composer usage hover card (`composer_usage.rs`),
+  dictation speech-model consent + `voice.download/remove_stt/tts`, terminal notice+error together + rename Cancel, sign
+  in/out opening Settings › Providers, provider pending sign-in text, and switcher failed dot.
+- **Recorder modal (`recorder_ui.rs`):** labelled rows, timestamped transcript, recent page + focus, 8-bar meter, quit
+  confirmation, and `app.quit`.
+- **TUI catch-up:** confirm busy/error, terminal banners/rename cancel, and recorder delete/recent are in progress on
+  branch `tui-catchup`.
+
 ## Still to port (gap list)
 
-- **Step 7 remainder:** only real microphone/STT verification (plan 54). **Web spool done 2026-12-06**
-  (`src/recorder_web_spool.rs`): the wasm recorder uses NSH's IndexedDB `nexus-recorder-spool` v3 stores (chunks,
-  recovery, starts) and Web Lock names; chunks and pending creates persist before transport, capture and recovery
-  hold the lock, and launch discovery reconciles interrupted spools with Core. Verified in a browser against a scratch
-  Core with synthetic audio and an upload outage: 30 s (30 chunks, 480,000 samples) recovered after reload, a second
-  tab reported the recording owned elsewhere, and a blocked create resolved after reload. Rune requires Web Locks and
-  leaves NSH spools with recorded-loss metadata to NSH (ledger row). Browser storage is best-effort.
-- **Step 8b remainder (device checks):** the PWA and iOS bundles are built and the defaults switched, and the
-  in-app Connect screen and Web Push are now implemented (`phone_connect.rs`, `phone_push.rs`), but nothing ran on a
-  real phone: safe-area and keyboard insets, the edge swipe, the touch long-press, haptics, Dynamic Type, push
-  delivery, the iOS share sheet and the iOS Core connection need a device (no simulator runtime is installed here and
-  the iPhone is offline). Dictation is unavailable on iOS. 8a's own gaps are listed in step 8.
-- Smaller gaps still open (rewritten 2026-12-06 after the settings, Manager send, terminal and ask passes;
-  details sit in the items below):
-  - Settings: **parity done 2026-12-06** (agent pool/fallback and per-model effort pickers, agent-file effort default,
-    connected-provider odds, skipped models, detail pages, effort step buttons and left/right stepping, built-in
-    Customize/Reset, all with fake-Core tests; provider rows and modal now show `using $KEY`, model count, `API key`,
-    `unverified`, pending/failed and the key hint). Remaining: MCP detail/add forms use dialogs and the limit is an
-    editable 1–1000 field; native macOS `system` time follows the OS hour cycle (other native platforms fall back to
-    24h); real provider and MCP OAuth sign-in remain unverified.
-  - Layout restore carries unsaved file buffers into the newly selected layout, as NSH does, with each file tab
-    keeping its project and worktree root (done 2026-12-05).
-  - Keys: **Manager `send` done 2026-12-06** for pipeline voice on desktop (Enter/Space/`manager.talk` while
-    listening stop, transcribe via `/api/voice/transcribe`, then `/api/manager/say` or stop on an end phrase; capture
-    is tagged with a `CaptureOwner` so a browser permission grant cannot hand the mic to the wrong feature). Live mode
-    and the phone Manager tab are unchanged; no real microphone was used.
-  - Terminal: **web width probe verified 2026-12-06** in the wasm build against a scratch Core: rulers of 192, 154
-    and 107 columns filled without clipping and wrapped the next character; viewport, sidebar, split-height and DPR 2
-    refits passed (browser zoom itself not tested).
-  - Questions: **descendant `ask` fixed 2026-12-06**: a child's pending question shows in the parent's desktop and
-    phone dock (`in child: …`, as the TUI) and answers post to the child; each question has its own draft, Answer
-    needs every question answered, and failed replies keep drafts for retry.
-  - PWA load: **2026-12-06**: the host Brotli/gzip-compresses the shell, web/PWA wasm builds at `opt-level=z`
-    (16.1 MB → 13.4 MB raw, 4.07 MB Brotli) and `sw.js` precaches the shell under a byte-derived version, cache-first.
-    Cold 4G 15.2 s → ~4.2 s, cold Fast 3G 83.7 s → ~21.8 s, warm 0.27 s → 0.12 s, offline launch works. Cold load is
-    now dominated by the wasm size; an update shows on the launch after it downloads.
-  - Phone: Connect/pairing, Web Push, 44 pt pending rows, haptics and Dynamic Type are built (2026-12-05) and tested
-    headless/with fakes only; nothing ran on a device or a real browser push service (see step 8).
-  - Voice: no microphone or speaker was heard in this pass; iOS voice remains unavailable.
-  - **Desktop polish pass 2026-12-06** (user requests; Rune-only styling differences have ledger rows):
-    - Settings is a centred modal (OpenCode-inspired: icon section rail with search and "← Back to app", section
-      title and subtitle, rows in one rounded card with value ⌄ pickers); detail pages stay inside it. The phone keeps
-      its pushed pages. Arrow-key rail/pane navigation, `/` search and Right/Shift+Right value stepping work.
-    - Bold text (headings, strong, table heads, our 600/700 styles) is Medium 500.
-    - Middle click closes a tab. A subagent opens in the same tab with a left ← back rail and a heading (title;
-      agent · model · provider · effort); ←/Esc step up a level. The subagent row is two lines as in the TUI
-      (`Background` marker, model · duration, `failed …` in red instead of a ✓).
-    - The usage popup matches the TUI (`src/usage_ui.rs`): reset credits, reserve, notes, errors, `r`/Refresh, `⌘⇧U`.
-    - The composer is a rounded card without `+`: agent ⌄ · model ⌄ · provider · effort ⌄, then context, mic and a
-      40 px send square. Pasted images insert `[Image A]` markers (they were attached but unmarked). The location
-      chips are centred and a `N subagent(s)` chip (Rune and TUI, `/subagents`) lists every child. The TUI's
-      activity/context rule sits under the location line (`src/activity.rs`).
-    - Keyboard audit: every manifest binding checked against the TUI/NSH; fixed `⌘0`, `⌘J`, `⌘⇧K`, `⌘⌥W`,
-      Enter on sidebar rows, tool/waiting/turn/dialog/terminal keys and `⌘G` (turn picker). Open questions for the
-      user: `⌘⇧K` opens the Projects overview (TUI/NSH: a project picker); `⌘⇧W` (`session.wire_toggle`) has no
-      handler in any client; `⌘Q` is left to the platform as in NSH.
-    - Scroll bars and the message rail are polished (rounded thumb widening on hover, hover-only track, inset rail
-      pills, visible range band); other rune-kit scroll views share the thumb style.
-    - Composer dictation draws a level-driven dot ribbon and shows partial transcript words plainly while
-      recording (TUI and Rune); a preview is transient and the final text is committed on stop.
-    - Image markers are separated from neighbouring text and from each other by a space (`[Image A] [Image B] `),
-      and removing an attachment takes its marker and one adjacent space with it.
-    - **Shell motion & policy 2026-12-06** (`src/ui.rs`, `src/activity.rs`, `src/theme.rs`): session/tab/project
-      switches land the timeline's subtree at once (no blank frame or ghost rows); Settings › Animations and the
-      system's Reduce Motion both drive the springs; one accent focus ring; press feedback (0.97, no bounce) on icon
-      buttons, send/stop, approvals, rail tiles; the split divider is visible with a 10 px hit target and a keyboard
-      stop; the `⋯` group menu is an anchored popover instead of an in-flow bar; a `◆ N other waiting` header chip opens
-      the first other waiting session; diagnostics name the finished child, and the reply footer hides zero fields.
-      The composer activity bloom is smaller (12 px bleed, 0.14 alpha) and inset 8 px. The TUI's Git error now names
-      "Not a Git repository" over the dimmed raw text.
+- **Copy table:** Markdown table `Copy` action (not done: `rune-kit` Markdown has no table-action hook).
+- **Tab title hover marquee:** Rune lacks text-width measurement for scrolling long tab titles on hover.
+- **Sidebar keyboard flow:** `sidebar.step_back` and projects keyboard focus (the TUI lacks this too).
+- **Core session-search snippets** in the sidebar filter (title filter works; `/api/search` snippets remain in the
+  ⌘K switcher).
+- **`session.wire_toggle`:** no handler in any client.
+- **Device & hardware verification:** OS notifications (`os_notify.rs`, `rune-notify`), real microphone/STT (dictation
+  and standalone recorder), speaker/audio playback, real provider/MCP OAuth sign-in, and physical phone/iOS checks
+  (safe-area/keyboard insets, edge swipe, touch long-press, haptics, Dynamic Type, Web Push delivery, iOS share sheet,
+  native Core connection).
+- **Headless test limitation:** headless scripts cannot test modifier-click (Cmd/Ctrl-click a session row to open to
+  the side).
+- **TUI catch-up (in progress on branch `tui-catchup`):** confirm busy/error, terminal banners/rename cancel, recorder
+  delete/recent.
+- **Test counts at `main` `c5dbb9a2`:** `lib` 248, `headless_smoke` 211, plus `files_smoke`, `skills_smoke`, `btw_smoke`,
+  `timeline_smoke`, `browser_pane_smoke`, `recorder_ui_smoke`, `ui_sweep_smoke`, `git_smoke`, `terminal_smoke`,
+  `editor_watch_smoke` and `copy_selection` suites green.
 
 ## Verified
 
@@ -424,9 +419,9 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 
 ## Next step
 
-Device checks of 8a/8b on a real iPhone or an installed simulator runtime (insets, swipe, long press, share sheet,
-Core connection), then a Connect/pairing screen and Web Push for the Rune PWA. The recorder (step 7's remainder)
-can land independently.
+Verify device/hardware behaviour (real iPhone / simulator, OS notifications, real microphone/STT), merge `tui-catchup`,
+and close the remaining desktop items (`Copy table` once `rune-kit` Markdown exposes a table-action hook, tab title
+hover marquee, sidebar keyboard flow, Core search snippets in the sidebar filter).
 
 ### Parity priorities (user report, 2026-12-05)
 

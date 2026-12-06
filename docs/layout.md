@@ -37,7 +37,7 @@ New session and Search sessions stay above the list; Show archived stays pinned 
 | `file` | The editor, with today's Markdown / Mermaid preview toggle |
 | `diff` | A Git change |
 | `terminal` | A user terminal ([terminals.md](terminals.md)) |
-| `browser` | The browser resource, when it ships |
+| `browser` | Live Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved); placeholder in NSH |
 
 The inspector stays its own web page.
 
@@ -153,8 +153,14 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   and `layout.group_close` ids are implemented, and the group menu mirrors the split, join and close rows.
 - **Group menu:** the `⋯` at the strip's right end opens an anchored popover below its trigger (0.96 scale from the
   trigger, the kit's overlay spring, elevated), so opening it never pushes the timeline down; an outside press closes
-  it. The divider is a visible `border_strong` line with a 10 px hit target and a keyboard Tab stop; session, tab and
-  project switches replace the timeline's rows in one frame rather than fading them.
+  it, and the menu includes **New terminal** (`layout.terminal.split`). The divider is a visible `border_strong` line
+  with a 10 px hit target and a keyboard Tab stop; session, tab and project switches replace the timeline's rows in
+  one frame rather than fading them.
+- **Tabs & overflow:** pressing the active session tab opens session rename; tab close buttons keep the tab title in
+  their accessibility labels; Cmd/Ctrl-clicking a session row opens it to the side (not headless-tested). Below every
+  group's minimum, only the focused group is drawn and the strip shows the `layout.hidden_groups.*` count
+  (`layout::collapsed`). The `browser` tab kind renders a live pane (`src/browser_pane.rs`, Rune-only, user-approved)
+  with Core's 2 s screenshot refresh and Show/Hide, Bring to front, Take control/Hand back and Close tab controls.
 - **Drag:** dropping on a body's middle moves the tab in; any outer quarter splits that way, without the old
   single-direction restriction. Strips reorder and move as before.
 - **Session groups:** a focused session owns the live composer; another group's session shows its own timeline and

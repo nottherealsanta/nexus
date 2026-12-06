@@ -125,15 +125,16 @@ check failed`), a run's turn fails (`<name>: run failed`; a stop the user asked 
 limit (`<name>: run stopped`).
 
 Each notification is kept on its firing (`data.notifications`, shown under that check in the details) and published as
-`automation.notified {id, name, firing_id, session, source: agent | nexus, level, title, message, created}`. The TUI and
-NSH on desktop and web show it as a notice and toast titled by `title`; its detail goes to the run (Enter, or "Go to
-session" in NSH). A terminal (TUI, unless Terminal notifications is off) or system (NSH) notification is sent unless the
-run is in view, with the input cue when notification sounds are on. The phone shows none yet ([plan
+`automation.notified {id, name, firing_id, session, source: agent | nexus, level, title, message, created}`. The TUI,
+Rune and NSH on desktop and web show it as a notice and toast titled by `title`; its detail goes to the run (Enter, or
+"Go to session" in Rune/NSH). A terminal (TUI, unless Terminal notifications is off) or system (Rune/NSH) notification
+is sent unless the run is in view, with the input cue when notification sounds are on. The phone shows none yet ([plan
 57](../plans/57-phone-overhaul.md)). Notifications in general are to be redesigned later; this is the first use.
 
 ## In the clients
 
-The TUI and NSH (desktop and web) share one Automations list: `/automations` or the palette's **Automations**. It
+The TUI, Rune (`nexus-rune/src/automations.rs`) and NSH (desktop and web) share one Automations list: `/automations` or
+the palette's **Automations**. It
 shows this project's automations and the global ones that run in it; `a` switches to all projects. Each row has the
 name, schedule, paused / off-in-its-file / error state, the last result (or `checking`) and the description (else the
 condition). The switch or Space pauses and resumes, `[run]`/Run or `r` checks now, `o` opens the newest run's session,
