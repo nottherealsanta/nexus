@@ -451,6 +451,11 @@ row on desktop and phone: no border and no fill, only a hover tint.
    model counts and Refresh models; and About › Versions shows the client/Core API versions from `/api/info`.
    Tests cover the preference round trip, both clock modes, the MCP bounds, the Providers catalog/refresh, the
    desktop scope and the About versions.
+   **Settings layout audit 2026-12-06:** Settings rows keep a 280 px label column and cap controls at 340 px (text
+   fields 300 px), so notes no longer collapse to one word per line; the wrapping tool chips take their own line
+   under the label. Section notes wrap instead of truncating. About shows the Core API as `1.7` (the TUI's
+   format), and Keybindings names contexts in words (Anywhere, Sessions, Timeline, …) while command ids and context
+   ids still match the search. Unit tests cover the version format, context labels and keybinding search.
 2. **Can't copy code.** Code blocks (and other timeline text) need NSH's copy affordance and working selection/copy.
    **Done 2026-12-05:** fenced code blocks in assistant replies draw a header with the language and a Copy button
    (`Markdown::code_frame` in rune-kit, `Tx::copy`), on desktop and phone. Timeline selection still copies with
@@ -656,3 +661,8 @@ row on desktop and phone: no border and no fill, only a hover tint.
        centres a 560 px column vertically with 180 ms ease-out step transitions (opacity-only under reduced motion) and
        clearer progress dots; Files › Git shows "Not a Git repository" with a collapsible raw output disclosure; Usage
        popup's empty state offers an "Open Settings" button that closes Usage and opens Settings › Providers.
+   13. **Phone failures, Manager page & code blocks 2026-12-06** (`rows.rs`, `phone.rs`, `phone_ui.rs`):
+       `activity_summary` counts `ToolState::Error` (`· N failed`) and `phone::group_summary` exposes `Failed` with
+       `Tone::Error` so failed tool groups no longer render green "Done"; phone Manager tab gets a header with "Manager",
+       a status line, the braille wave, a centred blocked/empty state with a "Manager settings" CTA when off, and disabled
+       composer controls when off; phone Markdown code blocks disable `wrap_code` and enable `scroll_wide(true)`.
