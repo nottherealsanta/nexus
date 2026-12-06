@@ -247,7 +247,11 @@ rune_build_web() {
   # web-build.sh runs `python3` with tomllib (3.11+); macOS's /usr/bin/python3 is older, so put a new enough one first.
   local pybin
   pybin="$(rune_python_dir)" || die "rune web: its build needs uv to provide Python 3.11+ (https://docs.astral.sh/uv/)"
-  (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$pybin:$PATH" "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out")
+  # Size, not speed, is what a wasm download pays for: opt-level=z is ~17% smaller raw and ~16% smaller
+  # brotli than the web-build default `s`. wasm-opt after it was measured larger once compressed, so skip it.
+  (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$pybin:$PATH" \
+    CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-z}" \
+    "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out")
   [ "$pwa" = 0 ] || node "$RUNE/scripts/pwa-assets.mjs" "$out"
 }
 
