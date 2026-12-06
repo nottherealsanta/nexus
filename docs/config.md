@@ -59,7 +59,8 @@ starts with the section's title and its manifest `note`; every row shows its lab
 and value on one line and its manifest `note` beneath, with space (TUI: a blank
 line; NSH: padding and a divider) between rows. Every Settings section and row has
 a `note` written for users: what it does, the choices, the default and when a
-change applies. The phone's grouped Settings list is unchanged. The TUI moves with ↑/↓ inside a pane, Enter or → to leave the
+change applies. A long section note wraps; a wrapping chip set (Tools' available
+tools) takes its own line under the label. The phone's grouped Settings list is unchanged. The TUI moves with ↑/↓ inside a pane, Enter or → to leave the
 rail, ←/→ to change a value, and Esc to step back to the rail and then close;
 Tab swaps panes. NSH uses the same rail and content pane with the pointer and
 keyboard focus.
