@@ -199,7 +199,7 @@ async def test_login_and_feedback_are_not_offered_even_though_upstream_has_them(
 async def test_the_legacy_setting_migrates_to_always_allow_and_is_not_settable(env):
     rt, client, _, _, home = env
     config = (await client.get("/api/config")).json()
-    assert config["values"]["browser"] == {"always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""}
+    assert config["values"]["browser"] == {"engine": "auto", "always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""}
     patched = await client.patch("/api/config", json={"expected_revision": config["revision"],
                                                       "set": {"browser.always_allow_user": True}, "unset": []})
     assert patched.status_code == 200, patched.text
@@ -319,7 +319,8 @@ def test_requirements_name_the_packaged_browser_nexus_browser(monkeypatch, tmp_p
     installed = tmp_path / "browser" / "chrome"
     installed.parent.mkdir(parents=True)
     installed.write_text("")
-    monkeypatch.setattr(browser_control.browser_install, "binary", lambda *a, **k: installed)
+    from nexus import browser_install
+    monkeypatch.setattr(browser_install, "binary", lambda *a, **k: installed)
     needed = browser_control.requirements()
     assert needed["ok"] and needed["browser"] == {"name": "Nexus Browser", "path": str(installed)}
 
@@ -412,7 +413,7 @@ async def test_default_is_own_chromium_headless_and_show_window_is_headed(env):
     rt, client, _, _, _ = env
     sid = await _session(env)
     values = (await client.get("/api/config")).json()["values"]["browser"]
-    assert values == {"always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""}
+    assert values == {"engine": "auto", "always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""}
     out = await _go(env, sid, "print(FLAG, 'headless=' + HEADLESS)")
     assert "--mcp headless=1" in out
     await _set(client, show_window=True)

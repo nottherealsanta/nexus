@@ -1326,6 +1326,8 @@ def main(argv: list[str] | None = None) -> int:
     fire.add_argument("action", choices=["init", "status"], help="init builds and installs firecrawl-local with cargo; status shows whether it is installed")
     browser_cmd = sub.add_parser("browser", help="Nexus Browser, the browser the agent tools drive")
     browser_cmd.add_argument("action", choices=["init", "status"], help="init downloads and verifies the pinned browser; status shows whether it is installed")
+    browser_cmd.add_argument("--engine", choices=["cef", "chrome-for-testing"],
+                             help="init: install only this engine (default: CEF, falling back to Chrome for Testing when no engine build exists for this platform)")
     search = sub.add_parser("search", help="the local SearXNG behind web_search")
     search.add_argument("action", choices=["status", "start"])
     pair = sub.add_parser("pair", help="print the address, token and a QR code a phone uses to connect to this Core")
@@ -1459,12 +1461,19 @@ def main(argv: list[str] | None = None) -> int:
             found = firecrawl.status()
             print(f"firecrawl-local: {found['state']}" + (f" ({found['version']} at {found['path']})" if found["state"] == "ready" else f" - {found['detail']}"))
         elif args.command == "browser":
-            from . import browser_install
+            from . import browser_install, browser_launcher
             if args.action == "init":
-                return browser_install.init()
+                return browser_install.init(args.engine)
             found = browser_install.status()
             print(f"Nexus Browser {browser_install.VERSION}: {found['state']}"
                   + (f" ({found['path']})" if found["state"] == "ready" else f" - {found.get('error') or found.get('path')}"))
+            engine = browser_launcher.engine_status()
+            print(f"browser.engine: {engine['selected']} -> "
+                  + (engine["resolved"] if engine["resolved"] else "not installed")
+                  + (f" ({engine['label']})" if engine["resolved"] else ""))
+            print(f"live viewer: {'available' if engine['live_viewer'] else 'not available'}")
+            if engine["error"]:
+                print(f"engine: {engine['error']}")
         elif args.command == "search":
             from . import searchservice
             if args.action == "status":

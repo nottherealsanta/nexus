@@ -16,6 +16,8 @@
 # NEXUS_RELEASE_BASE overrides https://github.com/nottherealsanta/nexus/releases (a mirror, or file:// for tests).
 # NEXUS_FIRECRAWL_BASE overrides the download base of
 # https://github.com/nottherealsanta/firecrawl-local-builds/releases (the pinned firecrawl-local binaries).
+# NEXUS_BROWSER_ENGINE_KIND=cef|chrome-for-testing|system chooses which browser the install prepares (default auto:
+# the CEF engine, as before; Chrome for Testing is then installed by `nexus browser init --engine chrome-for-testing`).
 set -eu
 
 PREFIX="${PREFIX:-$HOME/.local}"
@@ -28,6 +30,7 @@ FC_VERSION=0.1.1
 FC_BASE="${NEXUS_FIRECRAWL_BASE:-https://github.com/nottherealsanta/firecrawl-local-builds/releases/download}"
 ENGINE_VERSION=0.1.3
 ENGINE_BASE="${NEXUS_BROWSER_ENGINE_BASE:-https://github.com/nottherealsanta/nexus-browser-engine/releases/download}"
+BROWSER_ENGINE="${NEXUS_BROWSER_ENGINE_KIND:-auto}"
 
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 warn() { printf 'install: warning: %s\n' "$*" >&2; }
@@ -230,6 +233,16 @@ download_firecrawl() {
 ENGINE_ASSET=""
 download_browser_engine() {
   ENGINE_ASSET=""
+  case "$BROWSER_ENGINE" in
+    auto|cef) ;;
+    chrome-for-testing)
+      printf 'Chrome for Testing is installed separately: run `nexus browser init --engine chrome-for-testing`.\n'
+      return 0 ;;
+    system)
+      printf 'Using a system browser (browser.engine = system); nexus-browser-engine is not installed.\n'
+      return 0 ;;
+    *) warn "unknown NEXUS_BROWSER_ENGINE_KIND '$BROWSER_ENGINE'; installing nexus-browser-engine" ;;
+  esac
   command -v curl >/dev/null 2>&1 || { warn "curl is not on PATH; nexus-browser-engine is not installed"; return 0; }
   if ! fc_platform; then
     warn "no nexus-browser-engine $ENGINE_VERSION build for $(uname -s) $(uname -m); Nexus Browser will use Chrome if available"

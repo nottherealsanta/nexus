@@ -18,6 +18,7 @@ from typing import Any
 import tomlkit
 from tomlkit.exceptions import ParseError
 
+from . import browser_engines
 from .paths import home
 
 # Only settings whose semantics are already defined here are exposed. Later
@@ -35,7 +36,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "usage": {"refresh_minutes": 10},
     "ui": {"detail": "medium", "time_format": "24h", "reduced_motion": False, "favorite_models": [], "onboarded": False},
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
-    "browser": {"always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""},
+    "browser": {"engine": browser_engines.DEFAULT, "always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
     "voice": {"stt_model": "moondream/parakeet-redux"},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
@@ -89,6 +90,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "web.search_url": {"type": "string", "description": "SearXNG /search endpoint for web_search"},
     "web.fetch_timeout_s": {"type": "number", "minimum": 1, "maximum": 60},
     "browser.always_allow_user": {"type": "boolean", "description": "Allow the selected user browser without asking each session"},
+    "browser.engine": {"type": "string", "enum": list(browser_engines.CHOICES),
+                       "description": "Which browser the agent's Nexus browser uses: auto (CEF, then Chrome for Testing, then a system browser), cef, chrome-for-testing, or system. Read at every browser call"},
     "browser.user_browser": {"type": "string", "description": "Selected Chromium browser"},
     "browser.user_browser_path": {"type": "string", "description": "Custom browser executable path"},
     "browser.user_browser_profile": {"type": "string", "description": "Custom browser user-data directory"},
@@ -209,6 +212,8 @@ def _valid(section: str, key: str, value: Any) -> bool:
     if section in ("voice", "speech"):
         return isinstance(value, str) and bool(re.fullmatch(r"[\w.-]+/[\w.-]+", value))
     if section == "browser":
+        if key == "engine":
+            return isinstance(value, str) and value in browser_engines.CHOICES
         return isinstance(value, str) and len(value) <= 4096 if key in ("user_browser", "user_browser_path", "user_browser_profile") else isinstance(value, bool)
     if section == "mcp":
         if key == "full_definitions":

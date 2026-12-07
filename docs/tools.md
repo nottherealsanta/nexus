@@ -275,20 +275,27 @@ existed learn it too.
   `browser:user` or `[browser] always_allow_user` is on. A deny rule still wins. The approval is titled
   "Use your browser". A session grant is in memory only; `DELETE …/browser/user` revokes it without closing tabs.
   The old `always_allow_chrome` config value is read as `always_allow_user` unless the new key is present.
-- **Which Nexus browser.** On macOS with the CEF engine installed (`install.sh`, plan 67 steps 1–6), Nexus Browser is
-  that engine: see the engine paragraph at the end of this item, the live Rune pane and window, and point and comment
-  in the viewer. Elsewhere (Linux, Windows, no engine installed) it is still Chrome for Testing with the extension, as
-  described next, until plan 67 step 7 (Linux and Windows engine builds) and step 8 (retire Chrome for Testing and
-  the extension). Core launches it itself. On a display host it is headed and its first window
+- **Which Nexus browser.** `[browser] engine` chooses the agent's browser engine: `auto` (default) keeps the original
+  precedence, the CEF `nexus-browser-engine` when installed, then Chrome for Testing, then a system Chrome/Chromium/Edge;
+  `cef`, `chrome-for-testing` and `system` select one explicitly (plan 67, user decision 2026-12-08). The engine is
+  read at every browser call. An explicit engine that is not installed does not fall back: the browser tool returns a
+  clear error naming it and `nexus browser init --engine <name>`, and the rest of the tools still work. `auto` is
+  unchanged from before this setting. The user's own browser (`browser: "user"`) is a separate mode, never an engine.
+  `NEXUS_BROWSER_ENGINE=<path>` still points at a local CEF build and is the CEF candidate. On macOS with the CEF engine
+  installed, Nexus Browser is that engine: see the engine paragraph at the end of this item, the live Rune pane and
+  window, and point and comment in the viewer. With Chrome for Testing or a system browser the live pane and window are
+  not available; clients use the existing screenshot/status path, as web, phone and remote clients already do. Core
+  launches the browser itself. On a display host it is headed and its first window
   is created in the background and minimised, so launching it does not steal focus; on a
-  displayless host it runs `--headless=new`. It is **Nexus Browser**, a pinned
+  displayless host it runs `--headless=new`. The Chrome for Testing choice is **Nexus Browser**, a pinned
   Chrome for Testing build (`nexus/browser_install.py`) on the persistent profile
   `$NEXUS10_HOME/browser/profile/`, with the packaged Nexus extension loaded from
   `$NEXUS10_HOME/browser/extension/`. browser-use then attaches over CDP with
-  `BU_CDP_URL` and `--cli-mcp`. Without an install Nexus launches a system
-  Chrome/Chromium/Edge with the same flags (branded Chrome may ignore `--load-extension`,
-  so only Nexus Browser reports `extension: true`).
-  To look different from your Chrome it carries a packaged indigo-frame/light-toolbar theme
+  `BU_CDP_URL` and `--cli-mcp`. When `auto` finds no Nexus install, or `system` is selected, Nexus launches a
+  system Chrome/Chromium/Edge with the same flags (branded Chrome may ignore `--load-extension`,
+  so only the Chrome for Testing install reports `extension: true`).
+  Chrome for Testing looks different from your Chrome because it carries a packaged
+  indigo-frame/light-toolbar theme
   (`nexus/browser_theme/`, copied to `$NEXUS10_HOME/browser/theme/` and loaded as a second
   `--load-extension`). On macOS Core also makes, once, a branded copy `Nexus Browser.app` beside the verified
   download (renamed executable, `CFBundleName`/`DisplayName`, ad-hoc `codesign`, marker
@@ -304,8 +311,9 @@ existed learn it too.
   `Browser(headless=...)` from `NEXUS_BROWSER_HEADLESS=1|0` and disables browser-use's
   automatic Playwright Chromium download. `[browser] use_my_chrome` is gone as a mode switch; a config file
   that has it `true` reads as `always_allow_user = true` ([config.md](config.md#browser)).
-  When `NEXUS_BROWSER_ENGINE` points at the CEF engine binary (or `.app`), or when `install.sh` / `nexus browser init`
-  has installed the pinned engine under `$PREFIX/lib/nexus/browser-engine/<ver>/`, Core launches the engine with
+  When the selected engine is CEF (or `auto` resolves to it), and `NEXUS_BROWSER_ENGINE` points at the CEF engine binary
+  (or `.app`) or `install.sh` / `nexus browser init` has installed the pinned engine under
+  `$PREFIX/lib/nexus/browser-engine/<ver>/`, Core launches the engine with
   `--profile $NEXUS10_HOME/browser/profile/`, `--socket $NEXUS10_HOME/run/browser-<id>.sock` (0700 `run/`),
   `NEXUS_BROWSER_CDP_TOKEN`, `NEXUS_BROWSER_VIEWER_TOKEN`, and `NEXUS_BROWSER_MOCK_KEYCHAIN=1` (a profile with
   cookies the engine cannot decrypt, such as the old Chrome for Testing one, makes it run in
@@ -325,7 +333,9 @@ existed learn it too.
   forward and selects the tab Core fronts (`POST /api/browser/tabs/{id}/front`, the TUI's `f`), and closing it leaves
   the tabs open. It opens at the top of the right half of the main screen where that fits, else the top-right of the
   work area (macOS placement is best effort). The phone-emulation engine runs on a temp profile with no viewer socket
-  or token.
+  or token. `nexus browser init --engine cef|chrome-for-testing` installs only that engine (no fallback), and
+  `nexus browser status` reports the selected engine, the resolved engine and whether the live viewer is available;
+  `GET /api/browser` carries the same `engine` block.
 - **Tab ownership and takeover.** Tabs are owned by (session, browser); a session may own several, in both.
   A tab a session opens is its own. `switch_tab(id)` with the tab id written in the call's code takes a tab over:
   a tab no session owns (yours, or one left behind) is adopted at once; a tab another session owns moves to the

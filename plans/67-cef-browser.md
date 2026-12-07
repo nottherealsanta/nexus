@@ -1,9 +1,11 @@
 # 67 — CEF browser engine, launched by Core
 
-**Status: in progress** (user decisions 2026-12-07, §2). Steps 1–6 done on macOS and merged to `main` (engine
-repo `nottherealsanta/nexus-browser-engine`, release v0.1.3 pinned). Remaining: step 7 (Linux and Windows engine
-builds, displayless mode, native `nexus-rune` there) and step 8 (retire Chrome for Testing and the extension), plus
-the real-hardware checks listed under §5 and in steps 4–6. Reference: `references/opencode-rune`
+**Status: in progress** (user decisions 2026-12-07 and 2026-12-08, §2). Steps 1–6 done on macOS and merged to `main`
+(engine repo `nottherealsanta/nexus-browser-engine`, release v0.1.3 pinned); step 8 (engine selection) done
+2026-12-08. Remaining: step 7 (Linux and Windows engine builds, displayless mode, native `nexus-rune` there), plus
+the real-hardware checks listed under §5 and in steps 4–6. The former step 8 ("retire Chrome for Testing and the
+extension") is **withdrawn**: Chrome for Testing stays a first-class selectable engine (D9). Reference:
+`references/opencode-rune`
 (`apps/browser-engine`, `crates/browser-pane`; MIT, CEF is BSD-3-Clause), clone with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
@@ -30,12 +32,13 @@ opencode-rune:
 |---|---|
 | D1 | Core starts the CEF engine; the Rune app does not own it (user, 2026-12-07). |
 | D2 | The TUI stays the default client for now (user, 2026-12-07). |
-| D3 | **CEF everywhere** (user, 2026-12-07): macOS, Linux, Windows, displayless hosts (SSH, servers) and the phone-emulation browser. Chrome for Testing and the Nexus Chrome extension are removed once CEF covers every path. The user's own Chrome (`browser: "chrome"`, attach with approval) is a different feature and stays. |
+| D3 | **CEF everywhere** (user, 2026-12-07; amended 2026-12-08): macOS, Linux, Windows, displayless hosts (SSH, servers) and the phone-emulation browser. Chrome for Testing and the Nexus Chrome extension are **not** removed: CfT is a selectable engine (D9). The user's own Chrome (`browser: "user"`, attach with approval) is a different feature and stays. |
 | D4 | One browser identity: the CEF engine *is* "Nexus Browser". Same tools, same profile location, same API routes and events; the engine is an implementation detail behind them. |
 | D5 | The TUI user's browser window is a small **Rune window** that reuses the pane's code (user took the recommendation, 2026-12-07). |
 | D6 | **Point and comment moves out of the extension** into the viewer, with a picker injected through CDP (user took the recommendation, 2026-12-07). |
 | D7 | **The engine is part of the Nexus install**, built and released from its own repository, `nottherealsanta/nexus-browser-engine`, the same way as `firecrawl-local-builds`. No separate consent download (user, 2026-12-07). |
 | D8 | **No "Show browser" command in the TUI**: the window just opens when it is needed (user, 2026-12-07). |
+| D9 | **The engine is selectable** (user, 2026-12-08): `browser.engine` is `auto` (default; D3's original precedence CEF → CfT → system), `cef`, `chrome-for-testing`, or `system`. It selects only the agent's Nexus browser. `auto` is unchanged; an explicit engine that is not installed fails with a clear error and never falls back. Rune's live pane stays a CEF capability; other engines keep the screenshot/status path. `NEXUS_BROWSER_ENGINE` remains the CEF candidate. |
 
 ## 3. What exists
 
@@ -121,10 +124,11 @@ separate repository because CEF is large, builds slowly and releases on its own 
 ### 4.2 Core
 
 - `browser_install.py` / `browser_launcher.py`: find the engine where `install.sh` put it
-  (`$PREFIX/lib/nexus/browser-engine/<ver>/`). `NEXUS_BROWSER_ENGINE=<path>` points at a local build. The consented
-  Chrome for Testing download, `Nexus Browser.app` copying and the system-Chrome fallback are removed in step 8.
-  `nexus browser init` stays as the repair/fallback install (download the pinned release, like
-  `nexus firecrawl init`).
+  (`$PREFIX/lib/nexus/browser-engine/<ver>/`); `NEXUS_BROWSER_ENGINE=<path>` points at a local build. `browser.engine`
+  picks CEF, Chrome for Testing or a system browser, with `auto` keeping the original precedence (step 8, D9). The
+  consented Chrome for Testing download, `Nexus Browser.app` copying and the system-Chrome fallback stay.
+  `nexus browser init` stays as the repair/install path (download the pinned release, like `nexus firecrawl init`), and
+  `--engine cef|chrome-for-testing` installs one engine with no fallback.
 - `browser_launcher.py`: spawn the engine with the persistent profile, control socket and tokens. Read the gateway
   port, set `BU_CDP_URL` to the gateway URL, and keep graceful shutdown (`Browser.close`, then terminate). The
   restart and crash notices stay as they are.
@@ -321,12 +325,18 @@ Each step lands as its own commit (in the repository that owns the change) with 
    frame paths, for the pane and the window.
    *Accept:* on a Linux desktop and a Windows machine the agent browses and the window shows live tabs; on a
    headless Linux server and over SSH on macOS, the agent browses and the screenshot pane works.
-8. **Retire Chrome for Testing and the extension.** Remove the Chrome for Testing install, the `Nexus Browser.app`
-   copy, the system-Chrome fallback, the extension and its routes. Keep the user's-own-Chrome mode (D3). Update
-   `docs/tools.md`, `docs/api.md`, `docs/development.md`, `docs/porting-ledger.md` (screenshot → live pane,
-   extension → native overlay, browser window instead of a Chrome window), `interface/manifest.toml` Browser
-   settings (download/status wording), `plans/README.md`.
-   *Accept:* `nexus check` passes; the real-hardware checks below are done or listed as open.
+8. **Selectable browser engine (D9) — Done (2026-12-08).** `browser.engine` (`auto` default, `cef`,
+   `chrome-for-testing`, `system`) selects the agent's Nexus browser. A small adapter table in `browser_launcher.py`
+   (`BrowserEngine` in `browser_engines.py`) locates each family and records whether it has the live viewer; `auto`
+   keeps the original CEF → CfT → system precedence. An explicit missing engine fails with a clear error and no
+   fallback. `nexus browser init --engine cef|chrome-for-testing` installs one engine only, `nexus browser status`
+   and `GET /api/browser` report the selected engine, the resolved engine and live-viewer availability, and the
+   manifest gains a `browser.engine` choice row. The former "retire Chrome for Testing and the extension" step is
+   withdrawn: CfT stays a first-class engine, and the extension stays for it. Rune's live pane remains CEF-only;
+   other engines keep the screenshot/status path.
+   *Accept:* Core browser tests (including the new `test_browser_engines.py`) and `ruff` pass; `auto` behaviour is
+   unchanged; each explicit engine resolves only to its own binary; an explicit missing engine errors without
+   falling back; `init --engine` installs only the named engine.
 
 Real-hardware checks to keep honest: Retina scaling, two displays, sleep/wake with tabs open, crash and restart of
 the engine while a viewer is open, IME (Japanese/Chinese), clipboard, file upload and downloads, permission
@@ -342,8 +352,9 @@ prompts (camera, mic, location), popups and `window.open`, video playback, a lon
 | Point and comment | pane | window | not available (as today) |
 
 There is no new TUI command (D8). The window replaces today's minimized Chrome window, so the TUI's behaviour is
-"a browser window appears when the agent browses", as it is today. Step 8 records the change from Chrome window to
-Rune window in the porting ledger.
+"a browser window appears when the agent browses", as it is today. The Chrome window to Rune window change is
+recorded in the porting ledger. With a non-CEF engine selected the window and live pane are not available, so
+clients fall back to the screenshot path they already use for web, phone and remote Cores.
 
 ## 7. Risks
 
