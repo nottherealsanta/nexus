@@ -234,6 +234,13 @@ Core never starts it on its own.
 
 ## `[browser]`
 
+`engine` (default `auto`) chooses the agent's Nexus browser: `auto` uses the CEF
+`nexus-browser-engine` when installed, then Chrome for Testing, then a system Chrome/Chromium/Edge; `cef`,
+`chrome-for-testing` and `system` select one explicitly. `cef` provides Rune's live pane and the browser window;
+the other engines use the screenshot/status path. An explicit engine that is not installed fails with a clear error
+and does not fall back. Core reads the setting at every browser call; `nexus browser init --engine cef|chrome-for-testing`
+installs one engine. The user's own browser (`browser: "user"`) is a separate mode, never an
+engine. See [components.md](components.md#browser-engines-are-part-of-the-composition).
 `always_allow_user` (default `false`) lets sessions use the selected real browser (`browser: "user"`)
 without asking. Otherwise the call asks with its reason once per session. `user_browser` chooses a detected
 brand or `Custom`; the custom choice uses `user_browser_path` and `user_browser_profile`. Nexus's own browser
@@ -248,7 +255,7 @@ A session's tabs close when it ends or idles for 10 minutes, and the browser pro
 after 10 minutes of no browser use ([tools.md](tools.md#browser-tools)). Nexus downloads only
 Nexus Chromium, and only on explicit consent; a browser tool call never downloads anything.
 Settings > Browser also shows whether the browser tools can run on this machine
-(`GET /api/browser`); a `chrome` call also needs Google Chrome installed and Chrome's
+(`GET /api/browser`); a `user` call also needs the selected Chromium browser installed and Chrome's
 remote debugging switch, which Nexus cannot read, on.
 
 ## `[voice]` and `[speech]`

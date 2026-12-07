@@ -10,6 +10,11 @@ below as Rune: change `nexus-rune`, test it with `cargo test` there, and capture
 `./target/debug/nexus-rune --realtime --at 4 --size 1440x900 --theme light --snap out.png` (`NEXUS_RUNE_SESSION=<id>`
 opens a given session). NSH remains the reference for what Rune still has to port.
 
+The two clients are separate repositories composed by Prime ([docs/components.md](../../../docs/components.md)).
+Commit the TUI change in `nexus-tui` and the Rune change in `nexus-rune`, push both, then bump both pins in one
+Prime commit (`git -C <component> checkout <sha>`, `git add <component>`). `interface/` is the `nexus-interface`
+submodule: commit manifest or theme edits there first and bump the interface pin, then the client pins that adopt it.
+
 The TUI (`nexus-tui`, Rust) and NSH (`nexus-nsh`, TSX) are one product drawn in two media. A user who moves between them should find the same structure, wording and behaviour, so every UI change lands in both, in the same change. Porting later is how the clients drifted apart.
 
 ## 1. Decide the shared change
@@ -45,18 +50,18 @@ Standing exceptions need no new approval: the iOS and mobile exclusions in `AGEN
 ## 3. Implement both, then verify both
 
 1. **Tests.** Add or update a scenario that both clients pass when the change affects content or behaviour. Read `references/mock-scenarios.md` first: it has the mock recipes, templates and known limits. Skip this for purely visual changes.
-2. **Suites.** Run `cargo test` in `nexus-tui` and the relevant files with `nsh test --target web` in `nexus-nsh`. Report failures you can't fix, along with whether they predate your change.
+2. **Suites.** Run `cargo test` in `nexus-tui` and `nexus-rune`. Report failures you can't fix, along with whether they predate your change.
 3. **Screenshots.** Capture the same state in both clients, read the images, and compare them side by side (see the visual section of `references/mock-scenarios.md`). Tests can't tell you whether the two look like one product.
 
 ## 4. Record and report
 
-- Update `nexus-tui/README.md` and `nexus-nsh/README.md` wherever they describe the changed behaviour, and any matching page in `docs/`.
-- Add a ledger row if the change alters behaviour from old Nexus, and update `PLAN.md` if a step landed.
+- Update `nexus-tui/README.md` and `nexus-rune/README.md` wherever they describe the changed behaviour, and any matching page in `docs/`.
+- Add a ledger row if the change alters behaviour from old Nexus, and update the matching file in `plans/` if a step landed.
 
 End with this summary, so a skipped client is obvious:
 
 ```
-| | TUI | NSH |
+| | TUI | Rune |
 | Changed | files | files |
 | Tests | result | result |
 | Screenshots | compared / not captured | compared / not captured |

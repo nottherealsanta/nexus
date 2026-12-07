@@ -371,5 +371,5 @@ clients fall back to the screenshot path they already use for web, phone and rem
 - **Signing:** ad hoc is fine locally; Gatekeeper and notarization for other users come with signing Nexus itself.
 - **Viewer auth:** the control socket and GPU frame handles are local only; the viewer token and 0600 socket are
   the boundary. They need a review once step 4 lands.
-- **Two comment paths** until step 8: the Chrome extension and the native overlay must produce the same comment
-  messages; step 6's byte-for-byte test guards this.
+- **Two comment paths** while Chrome for Testing keeps the extension: the Chrome extension and the native overlay
+  must produce the same comment messages; step 6's byte-for-byte test guards this.

@@ -1,4 +1,4 @@
-# Nexus 0.10 docs
+# Nexus Prime docs (Nexus 0.10)
 
 These pages describe the code as it is. [plans/](../plans/README.md) lists what has landed and all remaining work and [porting-ledger.md](porting-ledger.md) records decisions; [AGENTS.md](../AGENTS.md) holds the working rules. Where a
 doc and the code disagree, the code wins: fix the doc.
@@ -7,6 +7,7 @@ doc and the code disagree, the code wins: fix the doc.
 
 | Doc | About |
 | --- | --- |
+| [components.md](components.md) | Nexus Prime: the component table, how git submodules and Cargo pins compose them, changing and pinning a component, `nexus components`, browser engines, porting old branches, another variant |
 | [llm-providers.md](llm-providers.md) | The provider table, both dialects, Claude's Agent SDK, quirks, replay, redaction, errors, examples |
 | [external-workers.md](external-workers.md) | External workers: Claude Code (PTY) and Antigravity (ACP) CLIs as labelled child sessions; switch, routing, the worker card (timeline exception D2), guards, recovery, tested versions |
 | [porting-ledger.md](porting-ledger.md) | Historical changes from old Nexus and their rationale |
@@ -34,6 +35,8 @@ doc and the code disagree, the code wins: fix the doc.
 
 | You are working on... | Read |
 | --- | --- |
+| Changing a component, bumping a pin, or composing a different Nexus | [components.md](components.md) |
+| Which browser the agent uses (`browser.engine`) | [components.md](components.md#browser-engines-are-part-of-the-composition), [config.md](config.md#browser), [tools.md](tools.md#browser-tools) |
 | Adding or changing a provider, its endpoint, catalog id or quirks | [llm-providers.md](llm-providers.md), [models.md](models.md) |
 | The request body a provider sends, or replay of earlier turns | [llm-providers.md](llm-providers.md) |
 | Parsing a provider's stream, or a new event type | [llm-providers.md](llm-providers.md), [stream-events.md](stream-events.md) |
