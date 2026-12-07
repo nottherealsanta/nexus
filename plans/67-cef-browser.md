@@ -1,6 +1,6 @@
 # 67 — CEF browser engine, launched by Core
 
-**Status: planning** (user decisions 2026-12-07, §2). Nothing is implemented. Reference: `references/opencode-rune`
+**Status: in progress** (user decisions 2026-12-07, §2). Step 1 (spike) done on branch `cef-browser`: go. Reference: `references/opencode-rune`
 (`apps/browser-engine`, `crates/browser-pane`; MIT, CEF is BSD-3-Clause), clone with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
@@ -215,8 +215,9 @@ Shipping a built engine in the install is the same trade-off already made for `f
 
 Each step lands as its own commit (in the repository that owns the change) with its checks, and updates this file.
 
-1. **Spike: engine + browser-use (macOS).** **Done (2026-12-07).** Created `nottherealsanta/nexus-browser-engine`
-   (commits up to `a284133`); ported the engine minimally (OSR tabs, internal pipe, CDP gateway with token,
+1. **Spike: engine + browser-use (macOS).** **Done (2026-12-07).** Created the engine repository locally at
+   `~/repos/nexus-browser-engine` (commits up to `a284133`; the `nottherealsanta/nexus-browser-engine` GitHub repo is
+   created in step 3); ported the engine minimally (OSR tabs, internal pipe, CDP gateway with token,
    `Target.*` mapped to tabs); built `Nexus Browser Engine.app` locally from fetched CEF 156.0.26 (268 MiB app bundle).
    Pointed a scratch Core (`NEXUS10_HOME=/tmp/...`, `NEXUS_BROWSER_ENGINE=...`) at it via `browser_launcher.py`.
    *What browser-use needed that CEF lacked:* `Target.createTarget` / `closeTarget` / `activateTarget` intercepted to
