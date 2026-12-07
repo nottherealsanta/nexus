@@ -1,6 +1,9 @@
 # 67 — CEF browser engine, launched by Core
 
-**Status: in progress** (user decisions 2026-12-07, §2). Step 1 (spike) done on branch `cef-browser`: go. Reference: `references/opencode-rune`
+**Status: in progress** (user decisions 2026-12-07, §2). Steps 1–6 done on macOS and merged to `main` (engine
+repo `nottherealsanta/nexus-browser-engine`, release v0.1.3 pinned). Remaining: step 7 (Linux and Windows engine
+builds, displayless mode, native `nexus-rune` there) and step 8 (retire Chrome for Testing and the extension), plus
+the real-hardware checks listed under §5 and in steps 4–6. Reference: `references/opencode-rune`
 (`apps/browser-engine`, `crates/browser-pane`; MIT, CEF is BSD-3-Clause), clone with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
