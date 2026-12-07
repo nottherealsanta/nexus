@@ -189,8 +189,9 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
 - **Shell & layout:** header Nexus browser chip (`browser_ui.rs`: Show/Hide, Take control/Hand back, Chrome front/revoke,
   compact form) and `browser.download`/`browser.clear`; project rail hover card and usage hover preview
   (`rail_hover.rs`); right sidebar Session info parity (copy id, model source, tools on/off, children running/failed,
-  context bar, cost, totals-since, unknown usage); sessions sidebar Project/All projects chips + inline title filter
-  (`sessions.scope_toggle`) and hover Archive/⋯; subagent back rail jumping to root; group menu New terminal; tab close
+  context bar, cost, totals-since, unknown usage); sessions sidebar hover Archive/⋯ (the Project/All projects chips
+  and inline title filter added here were removed from Rune on 2026-12-07; scope stays in `sessions.scope_toggle` and
+  `appearance.session_scope`); subagent back rail jumping to root; group menu New terminal; tab close
   labels; hidden-group overflow (`layout::collapsed`, `layout.hidden_groups.*`); press active tab to rename;
   Cmd/Ctrl-click a session row to open to the side (not headless-tested); heading meta compaction. **Browser tab pane**
   (`browser_pane.rs`; Rune-only, user-approved: NSH only had a placeholder).
