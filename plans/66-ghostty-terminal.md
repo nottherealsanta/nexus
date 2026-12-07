@@ -1,6 +1,6 @@
 # 66 — Ghostty terminal engine for Rune (and the TUI)
 
-**Status: step 2 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
+**Status: step 3 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
 `nexus-vt/` and `nexus-rune/` build and test on macOS and wasm32; steps 3–6 remain. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
@@ -209,6 +209,45 @@ module and is not used.
 - `TerminalRow` already provides `cells`, `bg_spans`, `wrapped`, `content_hash`, and `id` for memoized row rendering.
 - Today's `lines()` span adapter collapses cursor shape (`Bar`/`Block`/`Underline`/`HollowBlock`), underline styles, and selection alpha into flat spans; step 3's grid will draw those directly from `TerminalSnapshot`.
 - Live interactive runs of `vim`, `htop`, `less`, and `nexus` TUI inside a user-controlled Rune terminal tab were not exercised directly (agents do not attach as terminal controller per `docs/terminals.md`); PTY-captured `vim`/`less` alt-screen sequences and `terminal_smoke.rs` were verified instead.
+
+### Step 3 result (2026-12-07)
+
+**Grid:** `nexus-rune/src/terminal_grid/` replaces the line-span renderer: `mod.rs` (pane, cursor
+shapes, scrollbar), `rows.rs` (per-row `rune::GridRow` cache, spans, selection and background
+fills, pinned wide/emoji cells) and `draw.rs` (box drawing, blocks, braille, powerline and
+underline geometry ported from opencode-rune `features/terminal-surface/src/draw.rs`). Memoized
+rows are keyed by the `TerminalRow` id + content hash + cell size + dark/light; unchanged rows
+hand back the same `Rc<GridRow>`, so Rune reuses their shaped layout, painted instances and glyph
+atlas pages. Nexus theme tokens replace the OpenCode palette; the selection is
+`selection_alpha` of the text colour over the canvas. Cursor shapes follow the pane's real
+element focus (`Term` tracks `on_focus_change`), not the group's active tab, so an unfocused
+terminal is hollow. The scrollbar draws a track and thumb and drags with `ScrollOp::Row`.
+`terminal_ui.rs` now mounts the grid; the old `lines()` adapter remains only for its unit tests.
+
+**Resize fix:** `set_fit` no longer skips the Core resize when the local `VtCore` has already been
+resized to the fit; it sent no `POST /resize` before, leaving Core's PTY at its initial 80×24.
+Now the PTY follows the pane (verified against the fake Core: `resize (19, 154)`).
+
+**Perf (200×60 full screen, debug build, row-build only; paint is Rune's cached grid):** first
+frame 4.70 ms; a frame with nothing changed 27.97 µs (memoized rows); a frame where one row
+changed 0.10 ms plus 0.01 ms snapshot. Full native run: frame CPU p50 0.43 ms, p95 1.03 ms, 0
+frames over 16.67 ms in 600.
+
+**Checks:** `cargo test` in `nexus-rune` (all lib + integration, including `terminal_smoke`),
+clippy clean for the touched files, native build and `./scripts/nexus build` (wasm
+17,853,399 bytes raw, 6,231,320 gzip) pass. Screenshots against a fake Core:
+`/tmp/rune-terminal-{dark,light}.png` (native), `/tmp/rune-terminal-web-{dark,light}.png`
+(web), and `/tmp/rune-terminal-scrollbar-dark.png` (scrollbar dragged through history), all
+inspected: box lines meet without gaps, all underline styles draw, block cursor, selection
+highlight and scrollbar are visible in both themes.
+
+**Notes for step 4:** find hits can be drawn as absolute fills in `terminal_grid::screen` (the
+snapshot already carries `find`); links need hover spans and the existing `hyperlink_at`; the
+grid's `rune::grid` element is the stable key (`terminal-grid`) for pointer hit tests. Edge
+auto-scroll while selecting past the top/bottom is not implemented yet (the reference has
+`grid/edge.rs`). Live interactive `vim`/`htop`/`less` under a user controller and wasm-terminal
+selection were not exercised beyond the fake Core/unit paths; the wasm screenshots were captured
+in Chrome with real pointer events.
 
 ## 6. Risks
 
