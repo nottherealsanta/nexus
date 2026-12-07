@@ -341,7 +341,7 @@ existed learn it too.
   a tab closed outside Nexus, or lost when browser-use restarted, is dropped and `browser.tabs` is published so clients
   refresh. Show then uses another live tab of that session (else just restores the window), while Bring to front answers
   `410` with "tab … is closed"; neither surfaces a raw CDP error.
-- **Engine picker:** local viewers control the isolated-world picker through `POST /api/browser/tabs/{id}/pick` and submit pins through `POST /api/browser/tabs/{id}/comment`; `browser.pick` carries selections, moves and cancellation. Real viewer input can refresh a held tab's idle timer with `POST /api/browser/tabs/{id}/control {"action":"input"}` (local only). The page's main world cannot call the picker binding. Engine 0.1.3 opens gesture-triggered popups as managed tabs, but does not preserve CDP `openerId` or JavaScript `window.opener`.
+- **Engine picker and hit testing:** local viewers control the isolated-world picker through `POST /api/browser/tabs/{id}/pick` and submit pins through `POST /api/browser/tabs/{id}/comment`; `browser.pick` carries selections, moves and cancellation. The native comment overlay (plan 68 D3) instead asks Core what is where, all in viewport CSS pixels and in an isolated world that creates no DOM: `POST /api/browser/tabs/{id}/hit-test/point {x, y}` returns the element under the point (selector, role, accessible name, tag/classes, clipped `outerHTML`, bounds) and the word under the cursor; `…/hit-test/rect {x, y, w, h}` returns up to 20 deduplicated meaningful elements mostly inside the rectangle (an empty list means an area pin); `…/selection {start?, end?}` sets or reads the text selection and returns its text, containing element and line boxes; `…/animations {action: pause|resume|state}` holds CSS animations, Web Animations and videos. Each response carries `latency_ms` (the in-page work) and `roundtrip_ms` (including Core's CDP call); hover should be throttled by the client. Real viewer input can refresh a held tab's idle timer with `POST /api/browser/tabs/{id}/control {"action":"input"}` (local only). The page's main world cannot call the picker binding or the hit tester. Engine 0.1.3 opens gesture-triggered popups as managed tabs, but does not preserve CDP `openerId` or JavaScript `window.opener`.
 - **The Nexus extension: overlay, show browser, point and comment** (plans 62.4 and 62.5; Nexus browser only: your
   Chrome does not have the extension and is never touched). On a page a session owns, the extension's content script
   (closed shadow DOM under a fixed `pointer-events: none` host, so it takes no part in layout and never intercepts
@@ -424,7 +424,11 @@ existed learn it too.
   the receiver differs from the tab owner) followed by `\n<n>. <comment> `; an element chip's text is
   `[element <n>: selector <selector> · role <role> · "<name>" · at x,y w×h\nhtml: <snippet>]` (the role, name and
   html clauses are omitted when empty) with label `element: <selector>`, and a region chip is
-  `[region <n>: at x,y w×h]` with label `region x,y w×h` (labels are at most about 40 characters). The crop follows
+  `[region <n>: at x,y w×h]` with label `region x,y w×h` (labels are at most about 40 characters). A native
+  multi-element pin is `[group <n>: <k> elements · at x,y w×h` with one `\n<j>. selector … · role … · "<name>" · at
+  x,y w×h` line per element (label `group: <k> elements`); a text-selection pin is
+  `[text <n>: "<selected text>" · at x,y w×h\nin selector … · role … · "<name>"]` (label `text: "<excerpt>"`).
+  The crop follows
   as text `[Image A]` and the image. Clients show a chip as `[label]` and expand it to the exact text; the model
   receives every part's text unchanged and in order, so what it reads is the concatenation of the parts (one-timeline
   rule). Page-supplied text is one short line (whitespace collapsed, quotes softened, truncated) and the html snippet
