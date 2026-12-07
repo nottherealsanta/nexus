@@ -54,7 +54,7 @@ from typing import Any
 
 from mcp_types import TextContent
 
-from . import browser_ext, browser_install, browser_launcher
+from . import browser_engines, browser_ext, browser_launcher
 from .config import ConfigFile
 from .llmhub.types import ToolSpec
 from .mcp.config import ServerConfig
@@ -748,22 +748,22 @@ def requirements(always_allow_chrome: bool = False) -> dict[str, Any]:
     debugging switch cannot be read from outside Chrome, so `note` only reminds of it. `mode` is deprecated and kept
     for older clients: "chrome" when `always_allow_chrome` is on, else "own".
     """
-    uvx, system = find_uvx(), find_browser()
-    try:
-        engine = browser_launcher.engine_binary()
-    except browser_launcher.LaunchError:
-        engine = None
-    nexus = engine or browser_install.binary()
-    browser = {"name": "Nexus Browser", "path": str(nexus)} if nexus is not None else system
+    uvx = find_uvx()
+    engine = browser_launcher.engine_status()
+    browser = ({"name": engine["name"], "path": engine["binary"]}
+               if engine["resolved"] is not None else None)
     chrome = find_browser(chrome_only=True)
     problems = []
     if uvx is None:
         problems.append("uvx was not found (it comes with uv, which the Nexus install sets up): install uv from "
                         "https://docs.astral.sh/uv/ and restart the daemon")
     if browser is None:
-        problems.append(f"no Chrome, Chromium or Edge was found and Nexus Browser is not installed: {install_hint()}")
+        problems.append(
+            f"no Chrome, Chromium or Edge was found and Nexus Browser is not installed: {install_hint()}"
+            if engine["selected"] == browser_engines.AUTO else engine["error"])
     return {
         "ok": uvx is not None and browser is not None,
+        "engine": engine,
         "mode": "chrome" if always_allow_chrome else "own",
         "uvx": uvx, "browser": browser, "chrome": chrome, "user_browsers": detected_user_browsers(), "package": PACKAGE, "problems": problems,
         "always_allow_chrome": always_allow_chrome, "always_allow_user": always_allow_chrome,

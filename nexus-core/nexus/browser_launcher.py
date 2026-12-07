@@ -31,8 +31,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from . import browser_install
+from . import browser_engines, browser_install
 from .browser_cdp import CDP, CDPError
+from .browser_engines import Located
 
 LOG = logging.getLogger(__name__)
 DEVTOOLS_TIMEOUT = 30.0
@@ -89,17 +90,13 @@ async def launch_phone(profile: Path | None = None) -> tuple[Launched, Path]:
     """A separate headless browser on its own temporary profile, for phone device emulation.
 
     It never loads the Nexus extension or the user's persistent profile, and its window is never shown."""
-    engine = await asyncio.to_thread(engine_binary)
-    if engine is not None:
+    found = await asyncio.to_thread(resolve_engine)
+    if found.engine == browser_engines.CEF:
         profile = profile or Path(tempfile.mkdtemp(prefix="nexus-phone-"))
-        return await _launch_engine(engine, profile, log=log_path().with_name("phone.log")), profile
-    name, binary, _ = await asyncio.to_thread(find_browser)
-    if binary is None:
-        raise LaunchError("Nexus Browser is not installed and no system browser was found; run "
-                          "`nexus browser init` or open Settings > Browser")
+        return await _launch_engine(found.binary, profile, log=log_path().with_name("phone.log")), profile
     profile = profile or Path(tempfile.mkdtemp(prefix="nexus-phone-"))
     profile.mkdir(parents=True, exist_ok=True)
-    args = launch_args(binary, profile, None, headless=True)
+    args = launch_args(found.binary, profile, None, headless=True)
     log = log_path().with_name("phone.log")
     log.parent.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
@@ -109,7 +106,7 @@ async def launch_phone(profile: Path | None = None) -> tuple[Launched, Path]:
         if os.name != "nt":
             kwargs["start_new_session"] = True
         process = await asyncio.create_subprocess_exec(
-            str(binary), *args, stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, **kwargs)
+            str(found.binary), *args, stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, **kwargs)
     cdp: CDP | None = None
     try:
         port, ws = await _wait_devtools(profile, process)
@@ -117,7 +114,7 @@ async def launch_phone(profile: Path | None = None) -> tuple[Launched, Path]:
         await cdp.enable_focus_on_new_pages()
         target = (await cdp.send("Target.createTarget", {"url": START_URL, "background": True}))["targetId"]
         await cdp.focus(target)
-        return Launched(process, cdp, port, target, binary, name, False, "headless", True), profile
+        return Launched(process, cdp, port, target, found.binary, found.name, False, "headless", True), profile
     except Exception as exc:
         if cdp is not None:
             with contextlib.suppress(Exception):
@@ -195,19 +192,102 @@ def engine_binary() -> Path | None:
     raise LaunchError(f"{ENGINE_ENV} does not point to an existing engine binary or .app: {path}")
 
 
-def find_browser() -> tuple[str | None, Path | None, bool]:
-    """`(name, path, is_nexus)`: CEF engine if configured, else Nexus Browser, else the browser browser-use would find."""
-    engine = engine_binary()
-    if engine is not None:
-        return "Nexus Browser", engine, True
-    nexus = browser_install.launch_binary()
-    if nexus is not None:
-        return "Nexus Browser", nexus, True
+def configured_engine() -> str:
+    """The `browser.engine` setting; `auto` when it is unset, unreadable or not a choice."""
+    try:
+        from .config import ConfigFile
+        value = ConfigFile().read()["values"]["browser"].get("engine", browser_engines.DEFAULT)
+    except Exception:  # noqa: BLE001 - an unclaimed home must not break a browser call
+        return browser_engines.DEFAULT
+    return value if value in browser_engines.CHOICES else browser_engines.DEFAULT
+
+
+def _locate_cef() -> Located | None:
+    binary = engine_binary()
+    return None if binary is None else Located(browser_engines.CEF, "Nexus Browser", binary, True)
+
+
+def _locate_chrome_for_testing() -> Located | None:
+    binary = browser_install.launch_binary()
+    return (None if binary is None
+            else Located(browser_engines.CHROME_FOR_TESTING, "Nexus Browser", binary, True))
+
+
+def _locate_system() -> Located | None:
     from .browser import find_browser as system_browser
     found = system_browser()
-    if found is not None:
-        return found["name"], Path(found["path"]), False
-    return None, None, False
+    if found is None:
+        return None
+    return Located(browser_engines.SYSTEM, found["name"], Path(found["path"]), False)
+
+
+ENGINES: dict[str, browser_engines.BrowserEngine] = {
+    browser_engines.CEF: browser_engines.BrowserEngine(
+        browser_engines.CEF, browser_engines.LABELS[browser_engines.CEF], True, _locate_cef,
+        lambda: browser_install.init(browser_engines.CEF)),
+    browser_engines.CHROME_FOR_TESTING: browser_engines.BrowserEngine(
+        browser_engines.CHROME_FOR_TESTING,
+        browser_engines.LABELS[browser_engines.CHROME_FOR_TESTING], False, _locate_chrome_for_testing,
+        lambda: browser_install.init(browser_engines.CHROME_FOR_TESTING)),
+    browser_engines.SYSTEM: browser_engines.BrowserEngine(
+        browser_engines.SYSTEM, browser_engines.LABELS[browser_engines.SYSTEM], False, _locate_system),
+}
+
+
+def _missing_engine(engine: str) -> str:
+    """Say which explicit engine is missing and how to get it, without suggesting a fallback."""
+    if engine == browser_engines.CEF:
+        return ("browser.engine is 'cef', but no Nexus Browser Engine (CEF) is installed; run "
+                "`nexus browser init --engine cef`, or set browser.engine = auto")
+    if engine == browser_engines.CHROME_FOR_TESTING:
+        return ("browser.engine is 'chrome-for-testing', but Chrome for Testing is not installed; run "
+                "`nexus browser init --engine chrome-for-testing`, or set browser.engine = auto")
+    return ("browser.engine is 'system', but no Chrome, Chromium or Edge was found; install one from your OS, "
+            "or set browser.engine = auto")
+
+
+def resolve_engine(selection: str | None = None) -> Located:
+    """Find the selected engine, or raise `LaunchError` naming an explicit engine that is not installed."""
+    selection = selection or configured_engine()
+    if selection not in ENGINES:
+        selection = browser_engines.AUTO
+    order = browser_engines.AUTO_ORDER if selection == browser_engines.AUTO else (selection,)
+    for engine in order:
+        found = ENGINES[engine].locate()
+        if found is not None:
+            return found
+    if selection == browser_engines.AUTO:
+        raise LaunchError("Nexus Browser is not installed and no system browser was found; run "
+                          "`nexus browser init` or open Settings > Browser")
+    raise LaunchError(_missing_engine(selection))
+
+
+def engine_status() -> dict[str, Any]:
+    """The selected and resolved engines and whether the live viewer is available, for status surfaces."""
+    selected = configured_engine()
+    engine = ENGINES.get(selected, ENGINES[browser_engines.CEF])
+    result: dict[str, Any] = {
+        "selected": selected, "resolved": None, "name": None, "label": engine.label,
+        "live_viewer": False, "binary": None, "error": None,
+    }
+    try:
+        found = resolve_engine(selected)
+    except LaunchError as exc:
+        result["error"] = str(exc)
+        return result
+    resolved = ENGINES[found.engine]
+    result.update(resolved=found.engine, name=found.name, label=resolved.label,
+                  live_viewer=resolved.live_viewer, binary=str(found.binary))
+    return result
+
+
+def find_browser() -> tuple[str | None, Path | None, bool]:
+    """`(name, path, is_nexus)` for the selected engine, or `(None, None, False)` when none is installed."""
+    try:
+        found = resolve_engine()
+    except LaunchError:
+        return None, None, False
+    return found.name, found.binary, found.is_nexus
 
 
 def log_path() -> Path:
@@ -581,13 +661,10 @@ async def _launch_engine(binary: Path, profile: Path, *, log: Path, with_viewer:
 
 async def launch(*, restore: bool = False, extension_config: dict[str, str] | None = None) -> Launched:
     """Start the browser, create its first page in the background and minimise it unless `restore`."""
-    engine = await asyncio.to_thread(engine_binary)
-    if engine is not None:
-        return await _launch_engine(engine, browser_install.profile_dir(), log=log_path(), with_viewer=True)
-    name, binary, nexus = await asyncio.to_thread(find_browser)
-    if binary is None:
-        raise LaunchError("Nexus Browser is not installed and no system browser was found; run "
-                          "`nexus browser init` or open Settings > Browser")
+    found = await asyncio.to_thread(resolve_engine)
+    if found.engine == browser_engines.CEF:
+        return await _launch_engine(found.binary, browser_install.profile_dir(), log=log_path(), with_viewer=True)
+    binary, nexus = found.binary, found.is_nexus
     profile = browser_install.profile_dir()
     profile.mkdir(parents=True, exist_ok=True)
     extension = browser_install.ensure_extension()
@@ -621,7 +698,7 @@ async def launch(*, restore: bool = False, extension_config: dict[str, str] | No
                 await cdp.send("Browser.setWindowBounds",
                                {"windowId": bounds["windowId"], "bounds": {"windowState": "minimized"}})
         await cdp.focus(target)
-        return Launched(process, cdp, port, target, binary, name, nexus and extension is not None,
+        return Launched(process, cdp, port, target, binary, found.name, nexus and extension is not None,
                         window, heading)
     except Exception as exc:
         if cdp is not None:

@@ -191,6 +191,8 @@ async def test_api_reports_install_window_profile_and_extension(env, monkeypatch
     assert body["window"] == "stopped" and body["extension"] is False
     assert body["profile"] == str(home / "browser" / "profile")
     assert body["ok"] and body["browser"]["name"] == "Nexus Browser"
+    assert body["engine"]["selected"] == "auto"
+    assert {"resolved", "live_viewer", "error"} <= set(body["engine"])
     await rt.shutdown()
 
 

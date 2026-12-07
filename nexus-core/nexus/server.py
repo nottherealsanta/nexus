@@ -1167,9 +1167,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def browser_status(request: Request) -> Response:
         from . import browser as browser_control
-        from . import browser_install
+        from . import browser_install, browser_launcher
         always_allow = bool(ConfigFile().read()["values"]["browser"]["always_allow_user"])
         body = await asyncio.to_thread(browser_control.requirements, always_allow)
+        body["engine"] = await asyncio.to_thread(browser_launcher.engine_status)
         body["install"] = browser_install.status()
         try:
             body["profile"] = str(browser_install.profile_dir())

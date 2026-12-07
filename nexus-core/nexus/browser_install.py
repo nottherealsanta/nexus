@@ -625,8 +625,8 @@ async def install_engine(version: str = ENGINE_VERSION, publish: Callable[[int, 
     return found
 
 
-def init() -> int:
-    """`nexus browser init`: install the pinned CEF engine (fallback to Chrome for Testing if unavailable)."""
+def _init_engine() -> int:
+    """Install the pinned CEF engine; `None` from `install_engine` means no asset exists for this platform."""
     def engine_progress(received: int, total: int | None) -> None:
         if total:
             print(f"\r› Downloading Nexus Browser Engine {ENGINE_VERSION}: {received * 100 // total}% "
@@ -645,8 +645,11 @@ def init() -> int:
     except (OSError, VerifyError, httpx.HTTPError, ValueError) as exc:
         print(f"\nNexus Browser Engine install failed: {exc}", file=sys.stderr)
         return 1
+    return 2
 
-    # Engine is unavailable for this platform: fall back to the legacy Chrome for Testing download.
+
+def _init_chrome_for_testing() -> int:
+    """Install the pinned Chrome for Testing build."""
     instance = Installer()
 
     def progress(data: dict[str, Any]) -> None:
@@ -674,3 +677,28 @@ def init() -> int:
           "and headless on a displayless one; its profile and extension live under "
           f"{root()}.")
     return 0
+
+
+def init(engine: str | None = None) -> int:
+    """`nexus browser init`: install the selected engine.
+
+    No `engine` keeps the original behaviour: the CEF engine, falling back to Chrome for Testing only when no
+    engine asset is published for this platform. An explicit engine never falls back to another one.
+    """
+    from .browser_engines import CEF, CHROME_FOR_TESTING
+
+    if engine is None:
+        status = _init_engine()
+        return status if status == 0 else (_init_chrome_for_testing() if status == 2 else status)
+    if engine == CEF:
+        status = _init_engine()
+        if status == 2:
+            print("No nexus-browser-engine release is published for this platform; nothing was installed. "
+                  "Install Chrome for Testing with `nexus browser init --engine chrome-for-testing`, or set "
+                  "browser.engine = chrome-for-testing.", file=sys.stderr)
+            return 1
+        return status
+    if engine == CHROME_FOR_TESTING:
+        return _init_chrome_for_testing()
+    print(f"Unknown browser engine {engine!r}; choose cef or chrome-for-testing.", file=sys.stderr)
+    return 2
