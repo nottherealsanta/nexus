@@ -253,13 +253,14 @@ Each step lands as its own commit (in the repository that owns the change) with 
    installed `lib/nexus/browser-engine/0.1.0/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine`, and a
    scratch Core's first `browser_exec` launched that installed engine (with `NEXUS_BROWSER_ENGINE` unset) and shut down
    cleanly with no orphan processes.
-4. **Live Rune pane (macOS) (done; real Japanese/Chinese IME remains on real-hardware list).** Viewer client in
-   `nexus-rune` (protocol, Mach frames, `NativeSurface`, pointer/wheel/key/IME, cursor shape, resize with backing scale,
-   and automatic take-control on first input); engine pin bumped to 0.1.2.
-   *Verified:* unit tests for protocol/handshake, key/modifier mapping, coordinate conversion, resize, and synthetic
-   IME composition (`preedit`/`commit`/`cancel`); `cargo test` and wasm build pass; real-engine check (0.1.2 arm64)
-   confirmed live counter frames, click (`clicks: 1`), typing (`value: "hello"`), wheel scroll (`scrollY: 400`), and
-   agent→user control flip. Real Japanese/Chinese IME remains on the real-hardware list below.
+4. **Live Rune pane (macOS) — Done (2026-12-07).** Viewer client in `nexus-rune` (protocol, Mach frames,
+   `NativeSurface`, pointer/wheel/key/IME, cursor shape, resize with backing scale, automatic take-control on first
+   input, and live-pane status/controls); engine pin bumped to 0.1.2.
+   *Accept:* `cargo test` and wasm build pass; real-engine check (0.1.2 arm64) confirmed live counter frames, resize
+   (`1440x900` → `1096x700` at `dpr: 2`, `1000x700` → `656x500` at `dpr: 2`), click/type/scroll, agent→user control flip,
+   and end-to-end Hand back unblocking a waiting `browser_exec`; remote/404 fallback keeps the screenshot pane working;
+   light and dark Rune snapshots checked. Real Japanese/Chinese IME, two displays, sleep/wake, and engine crash/restart
+   remain on the real-hardware list below.
    *Accept:* a page scrolls and animates smoothly in the pane, typing works including IME, and resizing follows.
    The agent and user keep alternating control correctly. Web and phone still show screenshots. Checked visually
    with the nexus-ui-parity screenshot flow.
