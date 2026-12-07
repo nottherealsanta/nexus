@@ -18,6 +18,7 @@ import base64
 import contextlib
 import hashlib
 import json
+import logging
 import os
 import plistlib
 import secrets
@@ -32,9 +33,11 @@ from typing import Any
 from . import browser_install
 from .browser_cdp import CDP, CDPError
 
+LOG = logging.getLogger(__name__)
 DEVTOOLS_TIMEOUT = 30.0
 START_URL = "about:blank"
 ENGINE_ENV = "NEXUS_BROWSER_ENGINE"
+RUNE_BIN_ENV = "NEXUS_RUNE_BIN"
 GATEWAY_PORT_FILE = "NexusGatewayPort"
 ENGINE_PROFILE_LOCKED_EXIT = 101
 
@@ -215,7 +218,9 @@ class Launched:
 
     def __init__(self, process: asyncio.subprocess.Process, cdp: CDP, port: int, target: str,
                  binary: Path, name: str, extension: bool, window: str, headless: bool,
-                 *, cdp_token: str | None = None) -> None:
+                 *, cdp_token: str | None = None, is_engine: bool = False,
+                 control_socket: Path | None = None, viewer_token: str | None = None,
+                 engine_version: str | None = None, viewers: int = 0) -> None:
         self.process = process
         self.cdp = cdp
         self.port = port
@@ -226,6 +231,19 @@ class Launched:
         self.window = window
         self.headless = headless
         self.cdp_token = cdp_token
+        self.is_engine = is_engine
+        self.control_socket = control_socket
+        self.viewer_token = viewer_token
+        self.engine_version = engine_version
+        self.viewers = viewers
+        if cdp is not None and hasattr(cdp, "listeners"):
+            cdp.listeners.append(self._on_cdp_event)
+
+    def _on_cdp_event(self, message: dict[str, Any]) -> None:
+        if message.get("method") == "NexusEngine.viewersChanged":
+            count = (message.get("params") or {}).get("count")
+            if isinstance(count, int):
+                self.viewers = count
 
     @property
     def cdp_url(self) -> str:
@@ -312,6 +330,93 @@ class Launched:
             with contextlib.suppress(Exception):
                 await self.cdp.close()
         await _stop_process(self.process)
+        if self.control_socket is not None:
+            with contextlib.suppress(OSError):
+                self.control_socket.unlink()
+
+
+def find_rune_binary() -> Path | None:
+    """Locate `nexus-rune` for `--browser-window`, from `NEXUS_RUNE_BIN` or standard install/build paths."""
+    override = os.environ.get(RUNE_BIN_ENV, "").strip()
+    if override:
+        path = Path(override).expanduser()
+        return path if path.is_file() else None
+    exe = "nexus-rune.exe" if sys.platform == "win32" else "nexus-rune"
+    found = shutil.which(exe)
+    if found:
+        return Path(found)
+    repo_root = Path(__file__).resolve().parents[2]
+    for candidate in (
+        Path.home() / ".local" / "bin" / exe,
+        repo_root / "nexus-rune" / "target" / "release" / exe,
+        repo_root / "nexus-rune" / "target" / "debug" / exe,
+    ):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+class BrowserWindow:
+    """Core-owned `nexus-rune --browser-window` process for TUI-only users (plan 67 §4.4)."""
+
+    def __init__(self) -> None:
+        self.process: asyncio.subprocess.Process | None = None
+        self.closed_by_user = False
+
+    def alive(self) -> bool:
+        return self.process is not None and self.process.returncode is None
+
+    async def open(self, core_url: str | None = None, core_token: str | None = None) -> bool:
+        """Start `nexus-rune --browser-window` if not already running and the binary is present."""
+        if self.alive():
+            self.closed_by_user = False
+            return True
+        if not has_display():
+            return False
+        binary = await asyncio.to_thread(find_rune_binary)
+        if binary is None:
+            LOG.debug("nexus-rune binary not found; skipping browser window launch")
+            return False
+        self.closed_by_user = False
+        env = dict(os.environ)
+        if core_url:
+            env["NEXUS_URL"] = core_url
+        if core_token:
+            env["NEXUS_TOKEN"] = core_token
+        kwargs: dict[str, Any] = {}
+        if os.name != "nt":
+            kwargs["start_new_session"] = True
+        self.process = await asyncio.create_subprocess_exec(
+            str(binary), "--browser-window",
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.DEVNULL,
+            env=env,
+            **kwargs,
+        )
+        self._watch(self.process)
+        return True
+
+    def _watch(self, proc: asyncio.subprocess.Process) -> None:
+        async def wait() -> None:
+            with contextlib.suppress(Exception):
+                rc = await proc.wait()
+                if self.process is proc:
+                    self.process = None
+                    if rc == 0:
+                        self.closed_by_user = True
+        try:
+            asyncio.get_running_loop().create_task(wait(), name="browser-window-wait")
+        except RuntimeError:
+            pass
+
+    async def close(self, *, user_closed: bool = False) -> None:
+        proc, self.process = self.process, None
+        if user_closed:
+            self.closed_by_user = True
+        if proc is None:
+            return
+        await _stop_process(proc)
 
 
 async def _stop_process(process: asyncio.subprocess.Process) -> None:
@@ -374,7 +479,7 @@ async def _wait_gateway(profile: Path, process: asyncio.subprocess.Process) -> t
     raise LaunchError(f"the browser engine did not open its debugging port within {DEVTOOLS_TIMEOUT:.0f}s")
 
 
-async def _launch_engine(binary: Path, profile: Path, *, log: Path) -> Launched:
+async def _launch_engine(binary: Path, profile: Path, *, log: Path, with_viewer: bool = False) -> Launched:
     """Start the CEF browser engine in gateway mode and attach Core's CDP client."""
     profile.mkdir(parents=True, exist_ok=True)
     token = secrets.token_urlsafe(24)
@@ -383,9 +488,27 @@ async def _launch_engine(binary: Path, profile: Path, *, log: Path) -> Launched:
     log.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env.pop("OPENCODE_BROWSER_PROFILE", None)
+    env.pop("NEXUS_BROWSER_PROFILE", None)
     env["NEXUS_BROWSER_CDP_TOKEN"] = token
+    env["NEXUS_BROWSER_MOCK_KEYCHAIN"] = "1"
     env["OPENCODE_BROWSER_MOCK_KEYCHAIN"] = "1"
     args = ["--profile", str(profile)]
+    control_socket: Path | None = None
+    viewer_token: str | None = None
+    if with_viewer:
+        from .paths import home
+        run_dir = home() / "run"
+        run_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with contextlib.suppress(OSError):
+            os.chmod(run_dir, 0o700)
+        control_socket = run_dir / f"browser-{secrets.token_hex(6)}.sock"
+        with contextlib.suppress(OSError):
+            control_socket.unlink()
+        viewer_token = secrets.token_urlsafe(24)
+        env["NEXUS_BROWSER_VIEWER_TOKEN"] = viewer_token
+        args += ["--socket", str(control_socket)]
+    else:
+        env.pop("NEXUS_BROWSER_VIEWER_TOKEN", None)
     with log.open("ab") as sink:
         kwargs: dict[str, Any] = {}
         if os.name != "nt":
@@ -399,7 +522,22 @@ async def _launch_engine(binary: Path, profile: Path, *, log: Path) -> Launched:
         await cdp.enable_focus_on_new_pages()
         target = (await cdp.send("Target.createTarget", {"url": START_URL, "background": True}))["targetId"]
         await cdp.focus(target)
-        return Launched(process, cdp, port, target, binary, "Nexus Browser", False, "headless", True, cdp_token=token)
+        engine_version: str | None = None
+        viewers = 0
+        if with_viewer:
+            with contextlib.suppress(CDPError, TimeoutError):
+                info = await cdp.send("NexusEngine.getInfo", timeout=3)
+                if isinstance(info, dict):
+                    version = info.get("version")
+                    if isinstance(version, str) and version:
+                        engine_version = version
+            with contextlib.suppress(CDPError, TimeoutError):
+                res = await cdp.send("NexusEngine.getViewers", timeout=3)
+                if isinstance(res, dict) and isinstance(res.get("count"), int):
+                    viewers = res["count"]
+        return Launched(process, cdp, port, target, binary, "Nexus Browser", False, "headless", True,
+                        cdp_token=token, is_engine=True, control_socket=control_socket,
+                        viewer_token=viewer_token, engine_version=engine_version, viewers=viewers)
     except Exception as exc:
         if cdp is not None:
             with contextlib.suppress(Exception):
@@ -414,7 +552,7 @@ async def launch(*, restore: bool = False, extension_config: dict[str, str] | No
     """Start the browser, create its first page in the background and minimise it unless `restore`."""
     engine = await asyncio.to_thread(engine_binary)
     if engine is not None:
-        return await _launch_engine(engine, browser_install.profile_dir(), log=log_path())
+        return await _launch_engine(engine, browser_install.profile_dir(), log=log_path(), with_viewer=True)
     name, binary, nexus = await asyncio.to_thread(find_browser)
     if binary is None:
         raise LaunchError("Nexus Browser is not installed and no system browser was found; run "

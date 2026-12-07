@@ -304,6 +304,13 @@ existed learn it too.
   `Browser(headless=...)` from `NEXUS_BROWSER_HEADLESS=1|0` and disables browser-use's
   automatic Playwright Chromium download. `[browser] use_my_chrome` is gone as a mode switch; a config file
   that has it `true` reads as `always_allow_chrome = true` ([config.md](config.md#browser)).
+  When `NEXUS_BROWSER_ENGINE` points at the CEF engine binary (or `.app`), Core launches the engine with
+  `--profile $NEXUS10_HOME/browser/profile/`, `--socket $NEXUS10_HOME/run/browser-<id>.sock` (0700 `run/`),
+  `NEXUS_BROWSER_CDP_TOKEN`, `NEXUS_BROWSER_VIEWER_TOKEN`, and `NEXUS_BROWSER_MOCK_KEYCHAIN=1`, exposes
+  `GET /api/browser/viewer` to local clients, and opens `nexus-rune --browser-window` (via `NEXUS_RUNE_BIN` or
+  installed/built `nexus-rune`) on a display host when a tab opens or fronts with 0 attached viewers (unless the user
+  closed the window, until the next new tab/front/show). The phone-emulation engine runs on a temp profile with no
+  viewer socket or token.
 - **Tab ownership and takeover.** Tabs are owned by (session, browser); a session may own several, in both.
   A tab a session opens is its own. `switch_tab(id)` with the tab id written in the call's code takes a tab over:
   a tab no session owns (yours, or one left behind) is adopted at once; a tab another session owns moves to the
