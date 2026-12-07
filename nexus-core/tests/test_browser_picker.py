@@ -8,6 +8,7 @@ from test_browser import _session, env  # noqa: F401
 from test_browser_ext import _body, _pin
 
 from nexus import browser_ext
+from nexus.browser import BrowserProcess
 from nexus.browser_cdp import CDP
 from nexus.llmhub.types import Text
 
@@ -39,6 +40,16 @@ async def test_cdp_overlapping_responses_keep_their_own_futures():
     await ws.incoming.put(json.dumps({'id': ws.sent[1]['id'], 'result': {'value': 2}}))
     assert (await asyncio.wait_for(second, 1))['value'] == 2
     await cdp.close()
+
+
+def test_gateway_marker_never_becomes_tab_metadata():
+    process = BrowserProcess('nexus', lambda *args: None)
+    process.launched = type('Engine', (), {'is_engine': True})()
+    marker = 'data:text/html,nexus-gateway-secret-123'
+    assert process._tab_infos([['T', marker, marker]]) == {'T': ('', 'about:blank')}
+    process.info['T'] = ('Real page', 'https://example.com/')
+    assert process._tab_infos([['T', marker, marker]]) == {'T': ('Real page', 'https://example.com/')}
+    assert process._tab_infos([['T', 'Next', 'https://example.org/']]) == {'T': ('Next', 'https://example.org/')}
 
 
 async def test_picker_routes(env):

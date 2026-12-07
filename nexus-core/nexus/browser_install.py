@@ -43,7 +43,7 @@ import httpx
 from .paths import home
 
 VERSION = "158.0.8127.107"
-ENGINE_VERSION = "0.1.2"
+ENGINE_VERSION = "0.1.3"
 ENGINE_BASE = "https://github.com/nottherealsanta/nexus-browser-engine/releases/download"
 ENGINE_BASE_ENV = "NEXUS_BROWSER_ENGINE_BASE"
 BUCKET = "chrome-for-testing-public"

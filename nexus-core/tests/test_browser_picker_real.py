@@ -122,10 +122,16 @@ async def test_real_popup_and_global_sse(env, monkeypatch, check_popup):  # noqa
                 if new:
                     break
                 await asyncio.sleep(.05)
-            if not new:
-                pytest.xfail('engine did not create a page target for the window.open popup')
+            assert new, 'engine did not create a page target for the window.open popup'
             popup = next(iter(new))
             await asyncio.wait_for(picker.ready[popup], 10)
+            for _ in range(100):
+                targets = (await launched.cdp.send('Target.getTargets'))['targetInfos']
+                popup_url = next(t['url'] for t in targets if t['targetId'] == popup)
+                if not popup_url.startswith('data:text/html,nexus-gateway-'):
+                    break
+                await asyncio.sleep(.05)
+            assert not popup_url.startswith('data:text/html,nexus-gateway-'), popup_url
             await picker.command(popup, {'mode': 'element'})
         finally:
             server.should_exit = True
