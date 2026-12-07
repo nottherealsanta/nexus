@@ -368,7 +368,249 @@ async def test_engine_launch_connects_builds_cdp_url_and_closes(tmp_path, monkey
 
         phone_launched, phone_profile = await browser_launcher.launch_phone()
         assert phone_launched.cdp_url == f"http://127.0.0.1:{port}/devtools/{seen_tokens[1]}"
+        assert phone_launched.control_socket is None and phone_launched.viewer_token is None
         assert phone_profile.exists()
         await phone_launched.close()
         import shutil
         shutil.rmtree(phone_profile, ignore_errors=True)
+
+
+async def test_engine_launch_sets_socket_viewer_token_and_reads_engine_domain(tmp_path, monkeypatch, scratch):
+    import asyncio
+    from websockets.asyncio.server import serve
+
+    seen_envs = []
+    seen_cmds = []
+
+    async def handler(ws):
+        async for raw in ws:
+            msg = json.loads(raw)
+            method = msg.get("method")
+            if method == "Target.setAutoAttach":
+                await ws.send(json.dumps({"id": msg["id"], "result": {}}))
+            elif method == "Target.createTarget":
+                await ws.send(json.dumps({"id": msg["id"], "result": {"targetId": "T-1"}}))
+            elif method == "Target.attachToTarget":
+                await ws.send(json.dumps({"id": msg["id"], "result": {"sessionId": "S-1"}}))
+            elif method == "Emulation.setFocusEmulationEnabled":
+                await ws.send(json.dumps({"id": msg["id"], "result": {}}))
+            elif method == "NexusEngine.getInfo":
+                await ws.send(json.dumps({"id": msg["id"], "result": {"version": "0.2.0", "controlSocket": "/tmp/s", "pid": 42}}))
+            elif method == "NexusEngine.getViewers":
+                await ws.send(json.dumps({"id": msg["id"], "result": {"count": 1}}))
+                await asyncio.sleep(0.02)
+                await ws.send(json.dumps({"method": "NexusEngine.viewersChanged", "params": {"count": 2}}))
+            elif method == "Browser.close":
+                await ws.send(json.dumps({"id": msg["id"], "result": {}}))
+                break
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+
+        class FakeProc:
+            returncode = None
+            def terminate(self): self.returncode = 0
+            def kill(self): self.returncode = -9
+            async def wait(self): return self.returncode
+
+        async def fake_exec(*cmd, **kwargs):
+            seen_cmds.append(list(cmd))
+            seen_envs.append(dict(kwargs["env"]))
+            token = kwargs["env"]["NEXUS_BROWSER_CDP_TOKEN"]
+            profile = Path(cmd[cmd.index("--profile") + 1])
+            (profile / "NexusGatewayPort").write_text(f"{port}\n/devtools/{token}/browser\n", encoding="utf-8")
+            return FakeProc()
+
+        fake_engine = tmp_path / "nexus-browser-engine"
+        fake_engine.write_text("#!/bin/sh\n", encoding="utf-8")
+        fake_engine.chmod(0o755)
+        monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(fake_engine))
+        monkeypatch.setattr(browser_launcher.asyncio, "create_subprocess_exec", fake_exec)
+
+        launched = await browser_launcher.launch()
+        assert launched.is_engine is True
+        assert launched.control_socket is not None
+        assert launched.control_socket.parent == scratch / "run"
+        assert (launched.control_socket.parent.stat().st_mode & 0o777) == 0o700
+        assert "--socket" in seen_cmds[0] and str(launched.control_socket) in seen_cmds[0]
+        assert launched.viewer_token and seen_envs[0]["NEXUS_BROWSER_VIEWER_TOKEN"] == launched.viewer_token
+        assert seen_envs[0]["NEXUS_BROWSER_MOCK_KEYCHAIN"] == "1"
+        assert launched.engine_version == "0.2.0"
+        import asyncio
+        await asyncio.sleep(0.05)
+        assert launched.viewers == 2
+        await launched.close()
+
+        phone_launched, phone_profile = await browser_launcher.launch_phone()
+        assert "--socket" not in seen_cmds[1]
+        assert "NEXUS_BROWSER_VIEWER_TOKEN" not in seen_envs[1]
+        await phone_launched.close()
+        import shutil
+        shutil.rmtree(phone_profile, ignore_errors=True)
+
+
+async def test_gateway_refuses_missing_or_wrong_token_and_browser_viewer_route(env, tmp_path, monkeypatch):
+    rt, client, home = env
+    # Not running -> 404
+    assert (await client.get("/api/browser/viewer")).status_code == 404
+
+    class FakeLaunched:
+        def __init__(self, sock, tok, ver="0.2.0", engine=True):
+            self.control_socket = sock
+            self.viewer_token = tok
+            self.engine_version = ver
+            self.is_engine = engine
+            self.headless = True
+            self.viewers = 0
+            self.cdp = None
+            self.target = "t1"
+        def alive(self): return True
+        async def close(self): pass
+
+    sock1 = home / "run" / "b1.sock"
+    rt.browser.nexus.launched = FakeLaunched(sock1, "vtok-1")
+
+    # Local loopback -> 200
+    res = await client.get("/api/browser/viewer")
+    assert res.status_code == 200
+    assert res.json() == {"socket": str(sock1), "token": "vtok-1", "engine_version": "0.2.0"}
+
+    # Proxied / remote -> 404
+    proxied = await client.get("/api/browser/viewer", headers={"x-forwarded-for": "10.0.0.5"})
+    assert proxied.status_code == 404
+    monkeypatch.setattr("nexus.server._loopback", lambda host: False)
+    assert (await client.get("/api/browser/viewer")).status_code == 404
+    monkeypatch.setattr("nexus.server._loopback", lambda host: True)
+
+    # Non-engine (Chrome) -> 404
+    rt.browser.nexus.launched = FakeLaunched(sock1, "vtok-1", engine=False)
+    assert (await client.get("/api/browser/viewer")).status_code == 404
+
+    # Restarted engine -> new token
+    sock2 = home / "run" / "b2.sock"
+    rt.browser.nexus.launched = FakeLaunched(sock2, "vtok-2")
+    res2 = await client.get("/api/browser/viewer")
+    assert res2.status_code == 200 and res2.json()["token"] == "vtok-2"
+
+    # Gateway HTTP server token check: missing/wrong token -> 404, valid token -> 200
+    import asyncio
+    expected = "gw_tok_123"
+    async def handle_raw(reader, writer):
+        line = await reader.readline()
+        path = line.decode().split(" ")[1]
+        while await reader.readline() not in (b"\r\n", b""):
+            pass
+        if path == f"/devtools/{expected}/json/version":
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+        else:
+            writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    srv = await asyncio.start_server(handle_raw, "127.0.0.1", 0)
+    try:
+        port = srv.sockets[0].getsockname()[1]
+        async with httpx.AsyncClient() as raw:
+            base = f"http://127.0.0.1:{port}"
+            assert (await raw.get(f"{base}/json/version")).status_code == 404
+            assert (await raw.get(f"{base}/devtools/wrong/json/version")).status_code == 404
+            assert (await raw.get(f"{base}/devtools/{expected}/json/version")).status_code == 200
+    finally:
+        srv.close()
+        await srv.wait_closed()
+
+    rt.browser.nexus.launched = None
+    await rt.shutdown()
+
+
+async def test_engine_window_rule_and_crash_restart_notice(env, tmp_path, monkeypatch):
+    import asyncio
+    rt, client, home = env
+    spawned = []
+    procs = []
+
+    class FakeWinProc:
+        def __init__(self, rc=None):
+            self.returncode = rc
+            self._waiter = asyncio.get_running_loop().create_future()
+        def terminate(self):
+            if self.returncode is None:
+                self.returncode = 0
+                if not self._waiter.done():
+                    self._waiter.set_result(0)
+        def kill(self):
+            self.terminate()
+        async def wait(self):
+            return await self._waiter
+
+    fake_rune = tmp_path / "nexus-rune"
+    fake_rune.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_rune.chmod(0o755)
+    monkeypatch.setenv(browser_launcher.RUNE_BIN_ENV, str(fake_rune))
+    monkeypatch.setattr(browser_launcher, "has_display", lambda: True)
+
+    async def fake_exec(*cmd, **kwargs):
+        if "--browser-window" in cmd:
+            spawned.append((list(cmd), dict(kwargs["env"])))
+            p = FakeWinProc()
+            procs.append(p)
+            return p
+        raise AssertionError(f"unexpected exec: {cmd}")
+
+    monkeypatch.setattr(browser_launcher.asyncio, "create_subprocess_exec", fake_exec)
+
+    class FakeEngine:
+        def __init__(self, viewers=0, alive=True):
+            self.is_engine = True
+            self.headless = True
+            self.viewers = viewers
+            self._alive = alive
+            self.control_socket = home / "run" / "b.sock"
+            self.viewer_token = "vt"
+            self.engine_version = "0.2.0"
+            self.cdp_url = "http://127.0.0.1:9999/devtools/tok"
+            self.target = "t1"
+            self.cdp = None
+        def alive(self): return self._alive
+        async def close(self): self._alive = False
+
+    # 1. Headless (no display) -> does not open
+    monkeypatch.setattr(browser_launcher, "has_display", lambda: False)
+    rt.browser.nexus.launched = FakeEngine(viewers=0)
+    await rt.browser._on_new_tab()
+    assert not spawned
+
+    # 2. Viewer already attached (viewers > 0) -> does not open
+    monkeypatch.setattr(browser_launcher, "has_display", lambda: True)
+    rt.browser.nexus.launched = FakeEngine(viewers=1)
+    await rt.browser._on_new_tab()
+    assert not spawned
+
+    # 3. Display + 0 viewers -> opens once with NEXUS_URL / NEXUS_TOKEN
+    rt.browser.nexus.launched = FakeEngine(viewers=0)
+    await rt.browser._on_new_tab()
+    assert len(spawned) == 1
+    assert spawned[0][0] == [str(fake_rune), "--browser-window"]
+    assert spawned[0][1]["NEXUS_URL"] == "http://test" and spawned[0][1]["NEXUS_TOKEN"] == "t"
+
+    # Second new tab while window is alive -> does not spawn a second process
+    await rt.browser._on_new_tab()
+    assert len(spawned) == 1
+
+    # 4. User closes window (exits 0) -> stays closed on next new_tab, reopens on front/show
+    procs[0].terminate()
+    await asyncio.sleep(0.02)
+    await rt.browser._on_new_tab()
+    assert len(spawned) == 1
+    await rt.browser._on_front()
+    assert len(spawned) == 2
+
+    # 5. Crash/restart notice when engine dies unexpectedly
+    sid = (await client.post("/api/session", json={"directory": str(tmp_path)})).json()["id"]
+    first = await rt._browser_call(sid, "browser_exec", {"code": "print('one')"})
+    assert browser_control.RESTART_NOTICE not in first
+    rt.browser.nexus.launched = FakeEngine(viewers=0, alive=False)
+    second = await rt._browser_call(sid, "browser_exec", {"code": "print('two')"})
+    assert browser_control.RESTART_NOTICE in second
+
+    await rt.shutdown()

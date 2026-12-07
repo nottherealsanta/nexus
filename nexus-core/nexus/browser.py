@@ -742,6 +742,9 @@ class BrowserProcess:
         self.changed: Callable[[], None] = lambda: None  # something the extension shows changed (tabs, a call began or ended)
         self.extension_config: Callable[[], dict[str, str] | None] = lambda: None  # written into the extension at launch
         self.stopped: Callable[[], None] = lambda: None  # the browser went away: the extension token stops working
+        self.on_new_tab: Callable[[], Any] | None = None
+        self.on_front: Callable[[], Any] | None = None
+        self.on_stop: Callable[[], Any] | None = None
         self.lock = asyncio.Lock()  # one browser_exec at a time, so a call's new tabs belong to exactly its session
         self._reaper: asyncio.Task[None] | None = None
 
@@ -796,7 +799,7 @@ class BrowserProcess:
         With `blocked`, first sets the tabs `switch_tab` must refuse; with `pins`, also reads (into `self.pinned`)
         the tabs `switch_tab` pinned since the last look."""
         app = (self.launched.binary.stem if self.name == NEXUS and self.launched is not None
-               and sys.platform == "darwin" else "")
+               and not getattr(self.launched, "is_engine", False) and sys.platform == "darwin" else "")
         code = self._visible_sync() + ((GUARD.format(blocked=blocked, setters=EMULATION_SETTERS, nexus=self.name == NEXUS,
                               headless=self._hidden(), app=app) + (POINTER if pointer else ""))
                 if blocked is not None else "") \
@@ -940,6 +943,7 @@ class BrowserProcess:
                             new = set(after) - set(before) if before is not None else set()
                             self.owned.setdefault(session_id, set()).update(new)
                             self.opened |= new
+                            opened_now = bool(new)
                             # browser-use's new_tab reuses a blank page (its own, made when it attached, or the browser's
                             # startup page): a blank page this call made a page is the session's.
                             startup = self.launched.target if self.launched is not None else None
@@ -947,6 +951,7 @@ class BrowserProcess:
                                 if (before and tab in before and self._owner_of(tab) is None
                                         and before[tab][1] in ("", "about:blank") and url not in ("", "about:blank")):
                                     self.owned.setdefault(session_id, set()).add(tab)
+                                    opened_now = True
                                     if tab != startup:  # the browser's own startup page is never closed
                                         self.opened.add(tab)
                             for tabs in self.owned.values():
@@ -961,6 +966,9 @@ class BrowserProcess:
                             await self._close_unowned_blanks(conn, after)
                             self._announce(sid for sid in {*was, *self.owned}
                                            if was.get(sid, {}) != {t: self.info.get(t) for t in self.owned.get(sid, ())})
+                            if opened_now and self.on_new_tab is not None:
+                                with contextlib.suppress(Exception):
+                                    await self.on_new_tab()
                     if extra + more and hasattr(result, "content"):
                         result.content = [*result.content, *extra, *more]
             else:
@@ -995,6 +1003,11 @@ class BrowserProcess:
         if tool == EXEC and self.name == NEXUS and self.launched is not None and not self.launched.headless \
                 and any(name in original_code for name in ("show_browser(", "hide_browser(")):
             await self._refresh_window()
+        if tool == EXEC and self.name == NEXUS and self.launched is not None and getattr(self.launched, "is_engine", False):
+            if "show_browser(" in original_code and self.on_front is not None:
+                await self.on_front()
+            elif "hide_browser(" in original_code and self.on_stop is not None:
+                await self.on_stop()
         if tool == EXEC and self.name == NEXUS and navigated and self.window_state == "minimized" \
                 and not self._hidden() and hasattr(result, "content"):
             fresh = navigated - self.minimized_hinted
@@ -1141,6 +1154,9 @@ class BrowserProcess:
         self.window_state = "stopped"
         self.extension = False
         if self.name == NEXUS:
+            if self.on_stop is not None:
+                with contextlib.suppress(Exception):
+                    await self.on_stop()
             self.stopped()
             if was != "stopped":
                 self._window_changed()
@@ -1179,6 +1195,8 @@ class BrowserProcess:
 
     def _hidden(self) -> bool:
         if self.launched is not None:
+            if getattr(self.launched, "is_engine", False):
+                return not browser_launcher.has_display()
             return self.launched.headless
         return self.name == NEXUS and not self.show_window()
 
@@ -1344,13 +1362,21 @@ class BrowserProcess:
         if self._hidden():
             raise TabHidden("the browser is hidden; turn on Show browser window")
         if self.launched is not None:
-            try:
-                await self.launched.show(tab_id)
-                self.window_state = self.launched.window
-            except browser_launcher.LaunchError:
-                pass
-            except Exception as exc:  # a window that cannot be restored is not an internal error
-                raise TabUnavailable("the browser window could not come forward; the tab may have closed") from exc
+            if getattr(self.launched, "is_engine", False):
+                if self.on_front is not None:
+                    await self.on_front()
+                if self.launched.cdp is not None:
+                    with contextlib.suppress(Exception):
+                        await self.launched.cdp.send("Target.activateTarget", {"targetId": tab_id}, timeout=4)
+                self.window_state = "normal"
+            else:
+                try:
+                    await self.launched.show(tab_id)
+                    self.window_state = self.launched.window
+                except browser_launcher.LaunchError:
+                    pass
+                except Exception as exc:  # a window that cannot be restored is not an internal error
+                    raise TabUnavailable("the browser window could not come forward; the tab may have closed") from exc
         if conn is None:
             raise TabUnavailable("the browser is not running")
         await self._internal(conn, FRONT_TAB.format(id=tab_id), 5.0)
@@ -1407,6 +1433,11 @@ class BrowserService:
         self.nexus.extension_config = self.ext.new_launch
         self.nexus.changed = self.ext.poke
         self.nexus.stopped = self.ext.revoke
+        self.core_env: Callable[[], tuple[str, str]] = lambda: ("", "")
+        self.browser_window = browser_launcher.BrowserWindow()
+        self.nexus.on_new_tab = self._on_new_tab
+        self.nexus.on_front = self._on_front
+        self.nexus.on_stop = self._on_stop
         self.used: dict[str, set[str]] = {}  # session -> the browsers its calls went to (this daemon)
 
     @property
@@ -1440,11 +1471,60 @@ class BrowserService:
         """The session that owns this page of the Nexus browser (the only browser with the extension)."""
         return self.nexus._owner_of(target)
 
+    def viewer(self) -> dict[str, Any] | None:
+        """Control socket path, viewer token, and engine version for local live viewers, or None."""
+        launched = self.nexus.launched
+        if (launched is None or not launched.alive() or not launched.is_engine
+                or launched.control_socket is None or not launched.viewer_token):
+            return None
+        return {
+            "socket": str(launched.control_socket),
+            "token": launched.viewer_token,
+            "engine_version": launched.engine_version,
+        }
+
+    async def _maybe_open_window(self, *, force: bool = False) -> bool:
+        launched = self.nexus.launched
+        if launched is None or not launched.alive() or not launched.is_engine:
+            return False
+        if not browser_launcher.has_display():
+            return False
+        if not force and self.browser_window.closed_by_user:
+            return False
+        if self.browser_window.alive():
+            if force:
+                self.browser_window.closed_by_user = False
+            return True
+        viewers = launched.viewers
+        if launched.cdp is not None:
+            with contextlib.suppress(Exception):
+                res = await launched.cdp.send("NexusEngine.getViewers", timeout=1.5)
+                if isinstance(res, dict) and isinstance(res.get("count"), int):
+                    viewers = launched.viewers = res["count"]
+        if viewers > 0:
+            return False
+        url, token = self.core_env()
+        opened = await self.browser_window.open(url or None, token or None)
+        if opened:
+            self.nexus.window_state = "normal"
+            self.nexus._window_changed()
+        return opened
+
+    async def _on_new_tab(self) -> None:
+        await self._maybe_open_window(force=False)
+
+    async def _on_front(self) -> None:
+        await self._maybe_open_window(force=True)
+
+    async def _on_stop(self) -> None:
+        await self.browser_window.close()
+        self.browser_window.closed_by_user = False
+
     def _launched(self) -> browser_launcher.Launched:
         launched = self.nexus.launched
         if launched is None or not launched.alive():
             raise BrowserNotRunning("the Nexus browser is not running")
-        if launched.headless:
+        if launched.headless and not (launched.is_engine and browser_launcher.has_display()):
             raise TabHidden("the browser is hidden; turn on Show browser window")
         return launched
 
@@ -1470,6 +1550,14 @@ class BrowserService:
             tab = process._newest(process.owned.get(last, ()))
         if tab is None and live:
             tab = process._newest(live)  # no owned tab left: any live page restores the window
+        if getattr(launched, "is_engine", False):
+            await self._maybe_open_window(force=True)
+            if tab and launched.cdp is not None:
+                with contextlib.suppress(Exception):
+                    await launched.cdp.send("Target.activateTarget", {"targetId": tab}, timeout=4)
+            process.window_state = "normal"
+            process._window_changed()
+            return process.window_state
         try:
             await launched.show(tab)
         except Exception as exc:
@@ -1481,6 +1569,11 @@ class BrowserService:
     async def hide(self) -> str:
         """Minimise the Nexus window."""
         launched = self._launched()
+        if getattr(launched, "is_engine", False):
+            await self.browser_window.close(user_closed=True)
+            self.nexus.window_state = "minimized"
+            self.nexus._window_changed()
+            return self.nexus.window_state
         try:
             await launched.hide()
         except Exception as exc:

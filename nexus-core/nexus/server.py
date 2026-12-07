@@ -484,6 +484,7 @@ class ClientViews:
 
 
 def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceManager | None = None) -> Starlette:
+    runtime.browser.core_env = lambda: (url, token)
     config = ConfigFile()
     from .provider_usage import UsageCache
 
@@ -1201,6 +1202,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         except browser_control.BrowserBusy as exc:
             return _error(409, str(exc))
         return Response(status_code=204)
+
+    async def browser_viewer(request: Request) -> Response:
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            return _error(404, "browser viewer is only available locally")
+        info = runtime.browser.viewer()
+        if info is None:
+            return _error(404, "no live browser viewer is available")
+        return JSONResponse(info)
 
     async def browser_show(request: Request) -> Response:
         from . import browser as browser_control
@@ -2712,6 +2722,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/clear", route(browser_clear), methods=["POST"]),
         Route("/api/browser/show", route(browser_show), methods=["POST"]),
         Route("/api/browser/hide", route(browser_hide), methods=["POST"]),
+        Route("/api/browser/viewer", route(browser_viewer)),
         Route("/api/browser/ext/comment", ext_route(browser_ext_comment), methods=["POST"]),
         Route("/api/browser/ext/transcribe", ext_route(browser_ext_transcribe), methods=["POST"]),
         Route("/api/browser/ext/state", ext_route(browser_ext_state)),
