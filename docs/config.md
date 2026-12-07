@@ -170,6 +170,14 @@ background bash job. Archiving is the ordinary transition: nothing is stopped
 or deleted, and archived trees are shown by the clients' archived filter
 ([daemon.md](daemon.md#session-archiving)).
 
+`keep_cache_warm` (boolean, default true): while an Anthropic session waits, Core resends its last real
+main-loop request with zero output to keep the prompt cache warm. It applies while a turn is blocked in a
+tool call and while an ended turn still has running `wait: false` children that will notify it; a refresh
+adds nothing to the session's history or timeline and only its usage is added to the session ledger.
+Refresh cadence, eligibility and stop conditions are in
+[llm-providers.md](llm-providers.md#claude-direct-experimental). `false` stops both new warming and any scheduled
+refresh. Non-Anthropic providers ignore it.
+
 ## `[automations]` settings
 
 `enabled` (boolean, default true): run automations ([automations.md](automations.md)); `false` stops every scheduled

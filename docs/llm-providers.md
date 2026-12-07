@@ -167,7 +167,24 @@ inference call. It preserves the normal request body except `max_tokens: 0` and 
 response and complete raw JSON response as wire events, and accounts for all returned input/cache usage.
 Budget thinking and disabled/no-breakpoint caching are rejected before sending. Responses are bounded to 64 KiB;
 unexpected content or output fails explicitly instead of being discarded. Zero-output prewarm followed by a cache
-hit passed live on Haiku. This provider-layer primitive is not automatically scheduled by sessions or the agent loop.
+hit passed live on Haiku.
+
+Core schedules that prewarm for a waiting session (`sessions.keep_cache_warm`, on by default). Only a real
+main-loop request arms it: compaction, titles, the Manager and other side requests never do. Core freezes that
+request and resends its exact body and headers with only `max_tokens: 0` and `stream: false`; it never rebuilds
+the request from later history and never falls back to a replay that generates output. A refresh is due 55 minutes
+after the last dispatch with one-hour retention and 4.5 minutes with short retention, and repeats while the wait
+lasts (at most 24 hours). A session waits while its turn is blocked in a tool call (including `session` with
+`wait: true` and `fork`), or after its turn ended while `wait: false` children are still going to notify it.
+Every session, children included, warms on its own.
+
+A new real request cancels any in-flight refresh and re-arms from the new frozen request. A cache miss or provider
+error disarms the warmer, as do interrupt, session removal and diagnostic compaction; the next real request re-arms.
+Warming is skipped when prewarm is impossible (budget thinking, forced tool choice, no cache breakpoint) or
+retention is `none`, and a non-Anthropic adapter never warms. Refreshes add nothing to session history or a turn
+and emit no turn-shaped live `wire_request`/`usage` events. Their wire request, response and raw response are
+persisted as diagnostics marked `cache_refresh` for the inspector, and their usage and cost are added to the
+session ledger (`session_usage`).
 The shared `Request` type, other adapters, SDK/worker transports and their auth are unchanged. Direct auth never starts
 Claude Code login/logout: the `cli-profile` choice verifies a readable, already-signed-in profile and stores a token-free
 opt-in marker; disconnect removes only that marker. Existing CLI/env credentials do not auto-connect direct mode for
