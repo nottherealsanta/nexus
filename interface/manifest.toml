@@ -21,7 +21,7 @@ terms = [
   # keyboard flow from an empty composer: the project rail holds the keys
   "sidebar.projects_focus",
   # session state (the session shown in the centre column)
-  "session.idle", "session.busy", "session.interrupted",
+  "session.idle", "session.busy", "session.interrupted", "dictation.recording",
   "session.archived", "session.child", "session.in_worktree", "session.linked_worktree",
   "session.continued",
   # waiting for user input
@@ -155,6 +155,12 @@ id = "alert"
 when = ["alert.open"]
 action = "alert.dismiss"
 note = "Toast or banner with focus dismisses (it stays in the notifications drawer)."
+
+[[keymap.escape]]
+id = "dictation"
+when = ["dictation.recording"]
+action = "voice.dictate"
+note = "Stop dictation and insert the final transcript into the draft without sending or interrupting. Overlays take Esc first."
 
 [[keymap.escape]]
 id = "interrupt"
