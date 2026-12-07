@@ -1284,17 +1284,6 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         runtime.browser.note_input(target)
         return JSONResponse({"target": target, "input": runtime.browser.input_wall.get(target)})
 
-    async def browser_tab_pick(request: Request) -> Response:
-        from . import browser as browser_control
-        peer = request.client
-        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
-            return _error(404, "not found")
-        try:
-            await runtime.browser.pick(p(request, "id"), await _body(request))
-        except browser_control.TabNotFound as exc:
-            return _error(404, str(exc))
-        return Response(status_code=204)
-
     async def browser_tab_comment(request: Request) -> Response:
         from . import browser as browser_control
         peer = request.client
@@ -1304,8 +1293,6 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         try:
             body = await runtime.browser.comment_body(target, (await _body(request)).get("pins"))
             result = runtime.browser_comment(body)
-            with suppress(Exception):
-                await runtime.browser.pick(target, {"action": "clear"})
         except browser_control.TabNotFound as exc:
             return _error(404, str(exc))
         return JSONResponse(result, status_code=202)
@@ -2824,7 +2811,6 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/tabs/{id}", route(browser_tab), methods=["DELETE"]),
         Route("/api/browser/tabs/{id}/front", route(browser_tab_front), methods=["POST"]),
         Route("/api/browser/tabs/{id}/input", route(browser_tab_input), methods=["POST"]),
-        Route("/api/browser/tabs/{id}/pick", route(browser_tab_pick), methods=["POST"]),
         Route("/api/browser/tabs/{id}/comment", route(browser_tab_comment), methods=["POST"]),
         Route("/api/browser/tabs/{id}/hit-test/point", route(browser_tab_hit_point), methods=["POST"]),
         Route("/api/browser/tabs/{id}/hit-test/rect", route(browser_tab_hit_rect), methods=["POST"]),
