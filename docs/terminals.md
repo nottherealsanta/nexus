@@ -68,8 +68,8 @@ opens a cell's OSC 8 hyperlink or a detected `http(s)://`/`file://` URL; hoverin
 it and shows the pointer cursor. A paste is sent as bracketed paste when the program requested
 it; without bracketed paste, a multi-line or control-bearing paste asks before sending, with a
 bounded preview, and a confirmed paste drops its last line break so the shell waits for Enter.
-The TUI now uses the same libghostty-vt emulator (plan 66 step 5a); its find line and link
-shortcut arrive in step 5b.
+The TUI uses the same libghostty-vt emulator and now has the same find line, OSC 8/plain-link
+opening (Ctrl-click, or `o` on a selection) and guarded paste rules (plan 66 steps 5a–5b).
 
 ### Explicit evidence capture
 

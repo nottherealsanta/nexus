@@ -1,7 +1,8 @@
 # 66 — Ghostty terminal engine for Rune (and the TUI)
 
-**Status: step 4 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
-`nexus-vt/` and `nexus-rune/` build and test on macOS and wasm32; steps 5–6 remain. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
+**Status: step 5 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
+`nexus-vt/`, `nexus-rune/` and `nexus-tui` build and test on macOS and wasm32; step 6 (cleanup
+and docs) remains. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
 ## 1. Goal
@@ -311,9 +312,36 @@ touched files and `python3 interface/check_manifest.py` pass. Screenshots
 `/tmp/tui-terminal-shots/terminal-selection-{dark,light}.png` show ANSI colours, 256-colour
 backgrounds, box drawing and a multi-row selection in both themes.
 
-**Step 5b (next):** implement `terminal.find` with Ctrl+Shift+F (TUI find line), Enter /
-Shift+Enter stepping and Esc closing; Ctrl-click or `o` on a selection opens OSC 8/plain URLs;
-paste should use `VtCore::is_paste_safe`/`encode_paste` with the same confirmation rules.
+### Step 5b result (2026-12-07)
+
+**Find:** `terminal.find` (Ctrl+Shift+F, `terminal` key context) opens the TUI find line above
+the screen, seeded by a short single-line selection. The query runs `VtCore::find`, Enter steps
+to the next older match and Shift+Enter to the newer one (both scroll the hit into view), Esc
+closes and clears the hits. The line reports `n of m`; all visible hits are filled with the theme
+accent (22%, the selected hit 55%). Opening find reserves one screen row and resizes the PTY by
+that row, as Rune's bar does.
+
+**Links:** `terminal_links.rs` ports Rune's `links.rs` URL detection (soft-wrap joining, balanced
+brackets, trailing punctuation dropped) and OSC 8 runs. Ctrl-click opens the cell's
+`hyperlink_at` URI or a detected `http(s)://`/`file://` address through `Effect::OpenUrl`; `o`
+with a terminal selection opens the first URL in it. Bare-motion hover underlines the link run;
+hosts that do not report motion simply never send the `Moved` event.
+
+**Paste:** `terminal_paste.rs` ports Rune's `judge`/`without_last_break`/`question` rules.
+Bracketed paste goes through `VtCore::encode_paste`; an unbracketed multi-line, unsafe or
+control-bearing paste asks in the TUI's existing confirm dialog with the bounded picture, then
+sends without the last break. The paste-end sequence always asks.
+
+**Word/line selection:** double- and triple-click are timed from crossterm's button events and
+select the word or full row in the rendered screen; the existing copy/evidence path handles the
+result.
+
+**Checks:** `cargo test` in `nexus-tui` (all suites), `cargo clippy --all-targets` clean and
+`python3 interface/check_manifest.py` pass. Screenshots
+`/tmp/tui-terminal-shots/terminal-find-{dark,light}.png` show the find line, hit count and all
+three hits with the selected one stronger. The box-drawing "open right side" in the 5a shot was
+the fed content (a 5-cell `│A│B│` row under a 9-cell border), not a renderer fault; a render test
+asserts every box cell, and `/tmp/tui-terminal-shots/terminal-box-dark.png` is the clean feed.
 
 ## 6. Risks
 
