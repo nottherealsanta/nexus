@@ -15,6 +15,8 @@ def _short_quiet_period(monkeypatch):
     # machine's interpreter start (the probe gives up on a screen with no prompt once it passes).
     monkeypatch.setattr(claude_usage, "QUIET_PERIOD", 0.2)
     monkeypatch.setattr(claude_usage, "STARTUP_DELAY", 1.0)
+    usage._claude_cache.clear()
+    usage._claude_blocked.clear()
 
 
 @pytest.mark.parametrize("plan", ["free", "plus", "pro", "team", "business", "enterprise", "edu", "future"])
@@ -79,7 +81,8 @@ def test_claude_multiline_and_spend_cli(suffix):
         usage.parse_claude("Usage insights\n99% used\nsecret startup text")
 
 
-def test_credentials_are_profile_scoped_and_stale_tokens_are_not_used(tmp_path):
+def test_credentials_are_profile_scoped_and_stale_tokens_are_not_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_usage.sys, "platform", "linux")
     default = tmp_path / ".claude"
     default.mkdir()
     path = default / ".credentials.json"
@@ -89,7 +92,81 @@ def test_credentials_are_profile_scoped_and_stale_tokens_are_not_used(tmp_path):
     assert oauth_credentials({**env, "CLAUDE_CONFIG_DIR": str(tmp_path / "different")}) is None
     assert oauth_credentials({**env, "CLAUDE_CONFIG_DIR": "different", "CLAUDE_SECURESTORAGE_CONFIG_DIR": ""}) == ("secret", "enterprise")
     path.write_text(json.dumps({"claudeAiOauth": {"accessToken": "secret", "expiresAt": 1}}))
-    assert oauth_credentials(env) is None
+    with pytest.raises(claude_usage.ExpiredCredentials):
+        oauth_credentials(env)
+
+
+def test_keychain_first_and_file_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_usage.sys, "platform", "darwin")
+    root = tmp_path / ".claude"
+    root.mkdir()
+    (root / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {"accessToken": "file"}}))
+    class Result:
+        returncode = 0
+        stdout = b'{"claudeAiOauth":{"accessToken":"keychain"}}'
+    result = Result()
+    monkeypatch.setattr(claude_usage.subprocess, "run", lambda *a, **k: result)
+    assert oauth_credentials({"HOME": str(tmp_path)}) == ("keychain", "")
+    result.returncode = 1
+    assert oauth_credentials({"HOME": str(tmp_path)}) == ("file", "")
+    (root / ".credentials.json").unlink()
+    assert oauth_credentials({"HOME": str(tmp_path)}) is None
+
+
+@pytest.mark.parametrize("status,body,retry", [(400, "", True), (403, "other", True), (403, "user:profile", False)])
+async def test_claude_inventory_retry(status, body, retry):
+    usage._claude_cache.clear()
+    usage._claude_blocked.clear()
+    seen = []
+    def handler(request):
+        seen.append(request)
+        if len(seen) == 1:
+            return httpx.Response(status, text=body)
+        return httpx.Response(200, json={"five_hour": {"utilization": 12}, "cedar_ember": {"eligible": True,
+                              "grants": [{"resets_left": 1, "paused": False}]}})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        if retry:
+            result = await usage._claude_fetch(client, "test-retry", "")
+            assert result["windows"][0]["used_percent"] == 12
+            assert result["reset_credits"] is None
+            assert str(seen[1].url) == usage.CLAUDE_URL
+        else:
+            with pytest.raises(usage.UsageError, match="403"):
+                await usage._claude_fetch(client, "test-retry", "")
+    assert len(seen) == (2 if retry else 1)
+    assert seen[0].headers["user-agent"].startswith("claude-cli/")
+
+
+async def test_claude_rate_limit_cached(monkeypatch):
+    usage._claude_cache.clear()
+    usage._claude_blocked.clear()
+    now = [1000.0]
+    monkeypatch.setattr(usage.time, "time", lambda: now[0])
+    calls = []
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"five_hour": {"utilization": 15}}) if len(calls) == 1 else httpx.Response(429, headers={"Retry-After": "120"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await usage._claude_fetch(client, "rate-test", "")
+        result = await usage._claude_fetch(client, "rate-test", "")
+        assert result["stale"] and result["windows"][0]["used_percent"] == 15
+        await usage._claude_fetch(client, "rate-test", "")
+        assert len(calls) == 2
+        now[0] += 121
+        await usage._claude_fetch(client, "rate-test", "")
+        assert len(calls) == 3
+    usage._claude_cache.clear()
+    usage._claude_blocked.clear()
+
+
+def test_claude_reset_guards():
+    parse = usage.parse_claude_reset_credits
+    block = lambda grants: {"eligible": True, "grants": grants}
+    grant = lambda n: {"resets_left": n, "paused": False}
+    assert parse(block([grant(51)])) is None
+    assert parse(block([grant(1)] * 201)) is None
+    assert parse(block([grant(30), grant(21)])) is None
+    assert parse(block([{ "resets_left": 1}, grant(1)]))["available"] == 1
 
 
 @pytest.mark.parametrize("failure", [False, True])

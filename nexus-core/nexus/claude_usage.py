@@ -7,7 +7,9 @@ import contextlib
 import json
 import os
 import signal
+import subprocess
 import struct
+import sys
 import tempfile
 import time
 import uuid
@@ -16,30 +18,49 @@ from pathlib import Path
 import pyte
 
 
+class ExpiredCredentials(Exception):
+    pass
+
+
 def oauth_credentials(env: dict[str, str]) -> tuple[str, str] | None:
     home = Path(env.get("HOME", str(Path.home())))
     if "CLAUDE_SECURESTORAGE_CONFIG_DIR" in env:
         root = Path(env["CLAUDE_SECURESTORAGE_CONFIG_DIR"]) if env["CLAUDE_SECURESTORAGE_CONFIG_DIR"] else home / ".claude"
     else:
         root = Path(env["CLAUDE_CONFIG_DIR"]) if env.get("CLAUDE_CONFIG_DIR") else home / ".claude"
+
+    def parse(raw: bytes) -> tuple[str, str] | None:
+        try:
+            if len(raw) > 256 * 1024:
+                return None
+            value = json.loads(raw)
+            credential = value.get("claudeAiOauth") if isinstance(value, dict) else None
+            if not isinstance(credential, dict):
+                return None
+            token = credential.get("accessToken")
+            expiry = credential.get("expiresAt")
+            if not isinstance(token, str) or not token or len(token) > 16384 or any(c.isspace() for c in token):
+                return None
+            if isinstance(expiry, (int, float)) and expiry / 1000 <= time.time():
+                raise ExpiredCredentials
+            plan = credential.get("subscriptionType")
+            return token, plan if isinstance(plan, str) else ""
+        except (ValueError, UnicodeDecodeError):
+            return None
+
+    if sys.platform == "darwin":
+        try:
+            result = subprocess.run(["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    timeout=5, check=False)
+            if result.returncode == 0 and (credential := parse(result.stdout)) is not None:
+                return credential
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     try:
         with (root / ".credentials.json").open("rb") as file:
-            raw = file.read(256 * 1024 + 1)
-        if len(raw) > 256 * 1024:
-            return None
-        value = json.loads(raw)
-        credential = value.get("claudeAiOauth") if isinstance(value, dict) else None
-        if not isinstance(credential, dict):
-            return None
-        token = credential.get("accessToken")
-        expiry = credential.get("expiresAt")
-        if not isinstance(token, str) or not token or len(token) > 16384 or any(c.isspace() for c in token):
-            return None
-        if isinstance(expiry, (int, float)) and expiry / 1000 <= time.time() + 30:
-            return None
-        plan = credential.get("subscriptionType")
-        return token, plan if isinstance(plan, str) else ""
-    except (OSError, ValueError):
+            return parse(file.read(256 * 1024 + 1))
+    except OSError:
         return None
 
 
