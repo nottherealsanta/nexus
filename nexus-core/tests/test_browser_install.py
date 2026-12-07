@@ -652,35 +652,52 @@ async def test_engine_window_rule_and_crash_restart_notice(env, tmp_path, monkey
     # 1. Headless (no display) -> does not open
     monkeypatch.setattr(browser_launcher, "has_display", lambda: False)
     rt.browser.nexus.launched = FakeEngine(viewers=0)
-    await rt.browser._on_new_tab()
+    await rt.browser._on_front("tab-1")
     assert not spawned
 
     # 2. Viewer already attached (viewers > 0) -> does not open
     monkeypatch.setattr(browser_launcher, "has_display", lambda: True)
     rt.browser.nexus.launched = FakeEngine(viewers=1)
-    await rt.browser._on_new_tab()
+    await rt.browser._on_front("tab-1")
     assert not spawned
 
-    # 3. Display + 0 viewers -> opens once with NEXUS_URL / NEXUS_TOKEN
+    # 3. Display + 0 viewers -> a shown page opens once with NEXUS_URL / NEXUS_TOKEN.
+    # `show_browser()` has no tab argument, so the session's newest owned tab is shown.
     rt.browser.nexus.launched = FakeEngine(viewers=0)
-    await rt.browser._on_new_tab()
+    rt.browser.nexus.owned = {"s1": {"tab-9"}}
+    await rt.browser._on_front(session_id="s1")
     assert len(spawned) == 1
     assert spawned[0][0] == [str(fake_rune), "--browser-window"]
     assert spawned[0][1]["NEXUS_URL"] == "http://test" and spawned[0][1]["NEXUS_TOKEN"] == "t"
+    assert spawned[0][1]["NEXUS_BROWSER_TAB"] == "tab-9"
 
-    # Second new tab while window is alive -> does not spawn a second process
-    await rt.browser._on_new_tab()
+    # Another show while the window is alive -> does not spawn a second process
+    await rt.browser._on_front("tab-9")
     assert len(spawned) == 1
 
-    # 4. User closes window (exits 0) -> stays closed on next new_tab, reopens on front/show
+    # 4. User closes the window: a hidden new tab opens nothing, a later show opens a new window.
     procs[0].terminate()
     await asyncio.sleep(0.02)
-    await rt.browser._on_new_tab()
+    assert not rt.browser.browser_window.alive()
     assert len(spawned) == 1
-    await rt.browser._on_front()
+    await rt.browser._on_front("tab-9")
     assert len(spawned) == 2
 
-    # 5. Crash/restart notice when engine dies unexpectedly
+    # 5. A local Rune app registered for the event stream: show opens its pane, not a window.
+    seen = []
+    monkeypatch.setattr(rt.browser.nexus, "publish",
+                        lambda kind, data, session_id: seen.append((kind, data, session_id)))
+    await rt.browser.register_viewer_client("stream-1")
+    assert not rt.browser.browser_window.alive()  # attaching the app closes an existing standalone window
+    await rt.browser._on_front("tab-9")
+    assert len(spawned) == 2
+    assert ("browser.open", {"tab": "tab-9", "browser": "nexus", "session": "s1"}, "s1") in seen
+    # The app quit: the next show falls back to the standalone window.
+    rt.browser.detach_viewer_client("stream-1")
+    await rt.browser._on_front("tab-9")
+    assert len(spawned) == 3
+
+    # 6. Crash/restart notice when engine dies unexpectedly
     sid = (await client.post("/api/session", json={"directory": str(tmp_path)})).json()["id"]
     first = await rt._browser_call(sid, "browser_exec", {"code": "print('one')"})
     assert browser_control.RESTART_NOTICE not in first
@@ -688,6 +705,14 @@ async def test_engine_window_rule_and_crash_restart_notice(env, tmp_path, monkey
     second = await rt._browser_call(sid, "browser_exec", {"code": "print('two')"})
     assert browser_control.RESTART_NOTICE in second
 
+    await rt.shutdown()
+
+
+async def test_browser_client_route_needs_its_live_event_stream(env):
+    rt, client, _home = env
+    res = await client.post("/api/browser/client", json={"stream_id": "not-open"})
+    assert res.status_code == 409
+    assert not rt.browser.has_viewer_client()
     await rt.shutdown()
 
 

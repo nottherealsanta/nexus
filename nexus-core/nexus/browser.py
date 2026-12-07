@@ -837,8 +837,7 @@ class BrowserProcess:
         self.changed: Callable[[], None] = lambda: None  # something the extension shows changed (tabs, a call began or ended)
         self.extension_config: Callable[[], dict[str, str] | None] = lambda: None  # written into the extension at launch
         self.stopped: Callable[[], None] = lambda: None  # the browser went away: the extension token stops working
-        self.on_new_tab: Callable[[list[str]], Any] | None = None
-        self.on_front: Callable[[], Any] | None = None
+        self.on_front: Callable[..., Any] | None = None
         self.on_stop: Callable[[], Any] | None = None
         self.lock = asyncio.Lock()  # one browser_exec at a time, so a call's new tabs belong to exactly its session
         self._reaper: asyncio.Task[None] | None = None
@@ -1063,10 +1062,8 @@ class BrowserProcess:
                                 self._announce(moved)
                             was = {sid: {t: self.info.get(t) for t in tabs} for sid, tabs in self.owned.items()}
                             new = set(after) - set(before) if before is not None else set()
-                            opened_tabs = set(new)
                             self.owned.setdefault(session_id, set()).update(new)
                             self.opened |= new
-                            opened_now = bool(new)
                             # browser-use's new_tab reuses a blank page (its own, made when it attached, or the browser's
                             # startup page): a blank page this call made a page is the session's.
                             startup = self.launched.target if self.launched is not None else None
@@ -1074,8 +1071,6 @@ class BrowserProcess:
                                 if (before and tab in before and self._owner_of(tab) is None
                                         and before[tab][1] in ("", "about:blank") and url not in ("", "about:blank")):
                                     self.owned.setdefault(session_id, set()).add(tab)
-                                    opened_now = True
-                                    opened_tabs.add(tab)
                                     if tab != startup:  # the browser's own startup page is never closed
                                         self.opened.add(tab)
                             for tabs in self.owned.values():
@@ -1090,9 +1085,6 @@ class BrowserProcess:
                             await self._close_unowned_blanks(conn, after)
                             self._announce(sid for sid in {*was, *self.owned}
                                            if was.get(sid, {}) != {t: self.info.get(t) for t in self.owned.get(sid, ())})
-                            if opened_now and self.on_new_tab is not None:
-                                with contextlib.suppress(Exception):
-                                    await self.on_new_tab(sorted(opened_tabs))
                     if extra + more and hasattr(result, "content"):
                         result.content = [*result.content, *extra, *more]
             else:
@@ -1129,7 +1121,7 @@ class BrowserProcess:
             await self._refresh_window()
         if tool == EXEC and self.name == NEXUS and self.launched is not None and getattr(self.launched, "is_engine", False):
             if "show_browser(" in original_code and self.on_front is not None:
-                await self.on_front()
+                await self.on_front(session_id=session_id)
             elif "hide_browser(" in original_code and self.on_stop is not None:
                 await self.on_stop()
         if tool == EXEC and self.name == NEXUS and navigated and self.window_state == "minimized" \
@@ -1477,6 +1469,11 @@ class BrowserProcess:
                 await self._internal(conn, ENSURE_PAGE, 5.0)
         self._announce([sid])
 
+    def _publish_open(self, tab: str) -> None:
+        """Ask a connected Rune desktop app to open this tab in a browser pane (plan 67 §4.2)."""
+        session_id = self._owner_of(tab)
+        self.publish("browser.open", {"tab": tab, "browser": self.name, "session": session_id}, session_id)
+
     def _publish_front(self, tab: str | None, *, activate: bool = True) -> None:
         """Tell local Rune viewers which tab came forward; the browser window selects and activates on it."""
         session_id = self._owner_of(tab) if tab else None
@@ -1496,7 +1493,7 @@ class BrowserProcess:
         if self.launched is not None:
             if getattr(self.launched, "is_engine", False):
                 if self.on_front is not None:
-                    await self.on_front()
+                    await self.on_front(tab_id)
                 if self.launched.cdp is not None:
                     with contextlib.suppress(Exception):
                         await self.launched.cdp.send("Target.activateTarget", {"targetId": tab_id}, timeout=4)
@@ -1568,9 +1565,9 @@ class BrowserService:
         self.nexus.stopped = self.ext.revoke
         self.core_env: Callable[[], tuple[str, str]] = lambda: ("", "")
         self.browser_window = browser_launcher.BrowserWindow()
-        self.nexus.on_new_tab = self._on_new_tab
         self.nexus.on_front = self._on_front
         self.nexus.on_stop = self._on_stop
+        self.viewer_clients: set[str] = set()  # event streams of local Rune desktop apps (plan 67 §4.2)
         self.used: dict[str, set[str]] = {}  # session -> the browsers its calls went to (this daemon)
 
     @property
@@ -1616,11 +1613,32 @@ class BrowserService:
             "engine_version": launched.engine_version,
         }
 
+    def has_viewer_client(self) -> bool:
+        """Whether a Rune desktop app is connected to show browser tabs (not just an engine viewer)."""
+        return bool(self.viewer_clients)
+
+    async def register_viewer_client(self, stream_id: str) -> None:
+        """A local Rune app reports that it can show browser panes on this event stream."""
+        self.viewer_clients.add(stream_id)
+        if self.browser_window.alive():
+            await self.browser_window.close()
+            self.browser_window.closed_by_user = False
+
+    def detach_viewer_client(self, stream_id: str) -> None:
+        """The event stream closed (the app quit or lost Core): future shows fall back to the window."""
+        self.viewer_clients.discard(stream_id)
+
     async def _maybe_open_window(self, *, force: bool = False, tab: str | None = None) -> bool:
         launched = self.nexus.launched
         if launched is None or not launched.alive() or not launched.is_engine:
             return False
         if not browser_launcher.has_display():
+            return False
+        if self.has_viewer_client():
+            # The app shows the tab in a pane; never start the separate window beside it.
+            if self.browser_window.alive():
+                await self.browser_window.close()
+                self.browser_window.closed_by_user = False
             return False
         if not force and self.browser_window.closed_by_user:
             return False
@@ -1643,14 +1661,12 @@ class BrowserService:
             self.nexus._window_changed()
         return opened
 
-    async def _on_new_tab(self, tabs: list[str] | None = None) -> None:
-        tab = tabs[-1] if tabs else None
-        opened = await self._maybe_open_window(force=False, tab=tab)
-        # Select the new tab in a window that is already open, without stealing focus from the user.
-        if tab and opened and self.browser_window.alive():
-            self.nexus._publish_front(tab, activate=False)
-
-    async def _on_front(self, tab: str | None = None) -> None:
+    async def _on_front(self, tab: str | None = None, *, session_id: str | None = None) -> None:
+        """A page is shown (`show_browser()`) or fronted: open it in Rune, else the standalone window."""
+        if tab is None and session_id is not None:
+            tab = self.nexus._newest(self.nexus.owned.get(session_id, ()))
+        if tab:
+            self.nexus._publish_open(tab)
         await self._maybe_open_window(force=True, tab=tab)
         self.nexus._publish_front(tab)
 
@@ -1689,6 +1705,8 @@ class BrowserService:
         if tab is None and live:
             tab = process._newest(live)  # no owned tab left: any live page restores the window
         if getattr(launched, "is_engine", False):
+            if tab:
+                process._publish_open(tab)
             await self._maybe_open_window(force=True, tab=tab)
             if tab and launched.cdp is not None:
                 with contextlib.suppress(Exception):
