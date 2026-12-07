@@ -5,7 +5,7 @@ Run from anywhere in the repository:
 
     python3 scripts/check_md_links.py
 
-Only files tracked by Git are considered, so a link cannot pass by pointing at an
+Only files tracked by Git (including those of component submodules) are considered, so a link cannot pass by pointing at an
 untracked or generated file. `CHANGELOG.md`, `references/`, `node_modules/` and
 `vendor/` are skipped. Anchors are checked only for their file part; links that
 leave the repository (for example to a sibling checkout) are ignored because CI
@@ -33,7 +33,7 @@ EXTERNAL = re.compile(r"^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#)")
 
 
 def tracked_files() -> set[str]:
-    out = subprocess.check_output(["git", "ls-files", "-z"], text=True)
+    out = subprocess.check_output(["git", "ls-files", "--recurse-submodules", "-z"], text=True)
     return {name for name in out.split("\0") if name}
 
 
