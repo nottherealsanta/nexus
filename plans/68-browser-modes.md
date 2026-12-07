@@ -37,6 +37,11 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
      switches, delete the hover highlight, drag rectangle, pin boxes/badges, mouse/click/key listeners, scroll/resize
      redraw and `browser.pick` emission from `browser_picker.js`, and the `/pick` mode/clear routes if nothing else
      uses them; keep only what voice/comment delivery still needs.
+   - **Rune interaction work (2026-12-07):** the native overlay handles point, rectangle/group, Cmd-click group,
+     and Option-drag text pins; surface input including IME and wheel is blocked during comment mode. Scrolling is
+     deliberately disabled until native viewport pins can track page scroll. The legacy viewer input queue must be
+     removed by step 2 so input queued before entering comment mode cannot arrive afterward. Toolbar and picker cleanup
+     remain separate work.
 4. [x] User browser (D5–D7): brand detection (macOS first), Settings rows, `"user"` tool value, attach via the running browser's remote debugging, clear errors. All eight macOS profiles are covered with mock endpoints; live attach and each brand's toggle remain unverified. Custom executables use an explicit user-data directory (user decision 2026-12-07).
 5. [ ] Docs: docs/tools.md, porting-ledger rows for the removed handover and `chrome` → `user`.
 
