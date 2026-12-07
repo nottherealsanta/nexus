@@ -903,15 +903,7 @@ class BrowserProcess:
             raise McpUnavailable(f"the browser tools cannot start: {exc}") from exc
         self.window_state = self.launched.window
         self.extension = self.launched.extension
-        picker = getattr(self.launched, "picker", None)
-        if picker is not None:
-            picker.on_event = self._picker_event
         self._window_changed()
-
-    def _picker_event(self, target: str, data: dict[str, Any]) -> None:
-        owner = self._owner_of(target)
-        if owner is not None:
-            self.publish("browser.pick", {"tab": target, **data}, owner)
 
     def _window_changed(self) -> None:
         self.publish("browser.window", {"browser": self.name, "window": self.window_state, "extension": self.extension}, None)  # type: ignore[arg-type]
@@ -1832,18 +1824,6 @@ class BrowserService:
         if launched is None or not launched.alive() or picker is None:
             raise TabNotFound("picker is unavailable for this browser")
         return picker
-
-    async def pick(self, target: str, command: dict[str, Any]) -> None:
-        picker = self.picker_for(target)
-        if command.get("mode") in ("element", "region", "off") and len(command) == 1:
-            if command["mode"] != "off":
-                await self.inspect_target(target)
-        elif (command.get("action") == "clear" and len(command) == 1 or
-              command.get("action") == "remove" and len(command) == 2 and type(command.get("pin")) is int and command["pin"] > 0):
-            pass
-        else:
-            raise ValueError("expected mode element, region or off, or action clear or remove with pin")
-        await picker.command(target, command)
 
     def hittest_for(self, target: str) -> Any:
         """The isolated-world hit tester for an owned Nexus-browser page (plan 68 step 3)."""
