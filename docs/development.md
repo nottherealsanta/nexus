@@ -187,11 +187,13 @@ library in this order:
    step 4 archives with `nexus-vt/scripts/build-prebuilts.sh`; `--upload`
    publishes or replaces the release assets with `gh`.
 
-Cold macOS/iOS builds need network unless `GHOSTTY_VT_LIB` is set. The Zig
-fallback is cached under `~/.cache/nexus/ghostty-vt/zig-aarch64-macos-0.17.0`
-(and `zig-pkg-cache`); removing the cache directory forces a fresh resolve.
-The official XCFramework is 15 MB; the extracted macOS archive is 26 MB, the
-wasm archive 6.9 MB and each Linux archive about 21 MB.
+Cold macOS/iOS builds need network unless `GHOSTTY_VT_LIB` is set. Zig is only
+the fallback when a prebuilt is unavailable. The Zig cache lives under
+`~/.cache/nexus/ghostty-vt/zig-aarch64-macos-0.17.0` (and `zig-pkg-cache`);
+removing the cache directory forces a fresh resolve. The official XCFramework is
+15 MB; the extracted macOS archive is 26 MB, the wasm archive 6.9 MB and each
+Linux archive about 21 MB. `nexus check` runs `nexus-vt`'s tests, clippy and
+`cargo fmt --check` beside the TUI and the other Rust crates.
 
 ## Shared Rust build folder
 
