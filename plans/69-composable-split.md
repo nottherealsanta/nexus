@@ -33,8 +33,8 @@ Extracted repositories (each keeps its history and tags independently; Prime pin
 | `nexus-recorder-spool/` | [nexus-recorder-spool](https://github.com/nottherealsanta/nexus-recorder-spool) | v0.1.0 `17c5dd6` |
 | `nexus-search/` | [nexus-search](https://github.com/nottherealsanta/nexus-search) | v0.1.0 `9e3027e` |
 | `interface/` | [nexus-interface](https://github.com/nottherealsanta/nexus-interface) | v0.1.0 + 2 (`09c109c`; adds `browser.engine` and `scenarios::ALL`) |
-| `nexus-tui/` | [nexus-tui](https://github.com/nottherealsanta/nexus-tui) | v0.1.1 `b4764c2` |
-| `nexus-rune/` | [nexus-rune](https://github.com/nottherealsanta/nexus-rune) | v0.1.0 `abaf51b` |
+| `nexus-tui/` | [nexus-tui](https://github.com/nottherealsanta/nexus-tui) | v0.1.2 `1cb3df5` |
+| `nexus-rune/` | [nexus-rune](https://github.com/nottherealsanta/nexus-rune) | v0.1.1 `b064d93` (interface `09c109c`, `browser.engine` wired) |
 | `nexus-nsh/` | [nexus-nsh](https://github.com/nottherealsanta/nexus-nsh) | v0.1.1 `e3bfcc5` (frozen) |
 
 Already external before this plan: [firecrawl-local-builds](https://github.com/nottherealsanta/firecrawl-local-builds)
@@ -80,15 +80,11 @@ Mechanics that landed with the split:
 - **`rune_build_web` still clones `references/rune`.** `scripts/nexus` clones and checks out Rune's `web-build.sh`
   from `e071ec47` itself instead of using the client repo's scripts. Move the wasm build into `nexus-rune` (or a
   script there) so Rune builds standalone and the launcher keeps only the host/serve step.
-- **`nexus-tui` GitHub Actions runs stay queued.** The component repository's workflow does not start on its
-  runner; investigate its account/runner settings. Prime's `tui` job still builds and tests the submodule.
+- **Flaky Rune test on CI runners.** `pulling_the_phone_session_list_refreshes_the_snapshot`
+  (`nexus-rune/tests/headless_smoke.rs`) captures at a fixed time and failed once on the macOS runner (passed on
+  re-run). Make it wait for the condition, as was done for `files_smoke` in v0.1.1.
 - **NSH's frozen interface pin.** NSH pins `vendor/nexus-interface` at `7facaf9` (v0.1.0) while Prime pins
-  `09c109c`. That is intentional for the frozen client, but `nexus components status` warns; decide whether to bump
-  it once for the new manifest row or make the warning an explicit expected exception.
-- **Rune's interface pin lags Prime.** `nexus-rune/Cargo.toml` pins `nexus-interface` at `7facaf9` while Prime pins
-  `09c109c`, so Rune has neither `browser.engine` nor `scenarios::ALL`. Bump Rune's pin and wire the setting
-  (`nexus-rune/src/settings.rs` handles the known config keys) before calling the browser-engine change complete for
-  both clients.
+  `09c109c`. Intentional for the frozen client; `nexus components status` prints it as a note, not a warning.
 - **Merge to `main` and port in-flight branches.** `composable-split` is not merged. Branches with work under
   component directories (several `rune-*` worktrees) port with `git format-patch --relative=<dir> <base>..<branch>`
   and `git am` in the component repository; a multi-component commit must be split.
