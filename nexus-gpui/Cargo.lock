@@ -1235,7 +1235,7 @@ dependencies = [
 [[package]]
 name = "compiler"
 version = "0.0.0"
-source = "git+https://github.com/wevm/ondine?rev=b19aa90e2c76ce8e0d3b718d61c05c70e2b23a3d#b19aa90e2c76ce8e0d3b718d61c05c70e2b23a3d"
+source = "git+https://github.com/wevm/ondine?rev=51ba8db369fd8b355ba30fe517ce9e345c427a21#51ba8db369fd8b355ba30fe517ce9e345c427a21"
 
 [[package]]
 name = "concurrent-queue"
@@ -5098,6 +5098,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "nexus-annotate"
 version = "0.10.0"
+source = "git+https://github.com/nottherealsanta/nexus-annotate?rev=3a0d727f50d8a264504dcc72aa597647786297f5#3a0d727f50d8a264504dcc72aa597647786297f5"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -5116,6 +5117,7 @@ dependencies = [
 [[package]]
 name = "nexus-mermaid"
 version = "0.10.0"
+source = "git+https://github.com/nottherealsanta/nexus-mermaid?rev=8ef5d2d975777af3e3001c66cf7a19a2d6f73587#8ef5d2d975777af3e3001c66cf7a19a2d6f73587"
 dependencies = [
  "compiler",
  "png 0.17.16",

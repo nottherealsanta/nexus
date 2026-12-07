@@ -119,6 +119,13 @@ install_source() {
     [ -x /usr/bin/env ] || die "the Monty kernel launcher requires /usr/bin/env"
   fi
 
+  # Nexus Prime composes its components as submodules (nexus-nsh nests one more); an empty directory is an uninitialised one.
+  if [ ! -f "$ROOT/nexus-tui/Cargo.toml" ] || [ ! -f "$ROOT/nexus-nsh/vendor/nexus-interface/manifest.toml" ]; then
+    [ -e "$ROOT/.git" ] || die "the component directories are empty and this is not a Git checkout; clone with: git clone --recurse-submodules https://github.com/nottherealsanta/nexus"
+    step "Components (git submodule update --init --recursive)"
+    git -C "$ROOT" submodule update --init --recursive
+  fi
+
   WORK="$(mktemp -d)"
   trap 'rm -rf "$WORK"' EXIT INT TERM
   download_firecrawl

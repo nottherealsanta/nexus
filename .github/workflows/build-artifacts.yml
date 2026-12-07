@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-        with: {ref: "${{ inputs.ref }}"}
+        with: {ref: "${{ inputs.ref }}", submodules: recursive}
       - uses: actions/setup-node@v4
         with: {node-version: "22", cache: npm, cache-dependency-path: nexus-nsh/package-lock.json}
       # `npm run gen` runs scripts/gen.py through uv; the runner image no longer ships it.
@@ -48,7 +48,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-        with: {ref: "${{ inputs.ref }}"}
+        with: {ref: "${{ inputs.ref }}", submodules: recursive}
       - uses: astral-sh/setup-uv@v10.2.0
       - run: uv build
         working-directory: nexus-core
@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
-        with: {ref: "${{ inputs.ref }}"}
+        with: {ref: "${{ inputs.ref }}", submodules: recursive}
       - name: ALSA headers
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq pkg-config libasound2-dev
@@ -86,7 +86,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-        with: {ref: "${{ inputs.ref }}"}
+        with: {ref: "${{ inputs.ref }}", submodules: recursive}
       - run: cargo build --release --locked --manifest-path nexus-rune/Cargo.toml
       - name: Probe the browser-window capability
         run: nexus-rune/target/release/nexus-rune --browser-window --probe | grep -q 'nexus-rune browser-window'

@@ -26,6 +26,9 @@
 #   nexus check               tests, lints and shared-file checks
 #   nexus test                Core, TUI and shared Mermaid tests
 #   nexus fmt                 format the TUI and Mermaid crates and regenerate shared files
+#   nexus components [status] each component submodule: pinned and checked-out sha, dirty state, Cargo pin mismatches
+#   nexus components link     patch the shared crates to the local submodule checkouts (writes the gitignored .cargo/link.toml)
+#   nexus components unlink   remove that patch again
 #   nexus doctor              versions and paths, then Core's checks (daemon code, sign-ins, ...)
 #   nexus update [flags]      update Nexus (release or checkout); --check reports only,
 #                             --json prints the check, --yes skips the prompt
@@ -777,6 +780,11 @@ check_all() {
   (cd "$ANNOTATE" && cargo test && cargo clippy --all-targets -- -D warnings && cargo fmt --check)
   printf '› Shared interface checks\n'
   (cd "$ROOT" && uv run --project "$CORE" --no-sync python interface/check_theme.py --overlay nexus-nsh/theme-void.toml && uv run --project "$CORE" --no-sync python interface/check_manifest.py)
+  printf '› Vendored copies\n'
+  cmp "$CORE/nexus/search/settings.yml" "$ROOT/nexus-search/searxng/settings.yml" || die "Core's search/settings.yml differs from nexus-search/searxng/settings.yml"
+  cmp "$MERMAID/tests/mermaid.json" "$ROOT/interface/scenarios/mermaid.json" || die "nexus-mermaid/tests/mermaid.json differs from interface/scenarios/mermaid.json"
+  printf '› Component pins (warnings only)\n'
+  components_status
   printf '› Markdown links\n'
   (cd "$ROOT" && python3 scripts/check_md_links.py)
   printf '› Installer\n'
@@ -837,6 +845,123 @@ doctor() {
   fi
 }
 
+### Nexus Prime composes its components as git submodules (`path repo shared-crate`; `-` when nothing depends on
+### the component as a crate). Rust clients pin the shared crates by Cargo git rev; `nexus components status` compares
+### those pins with Prime's, and `link` builds against the local checkouts instead.
+COMPONENTS="nexus-vt nexus-vt nexus-vt
+nexus-mermaid nexus-mermaid nexus-mermaid
+nexus-annotate nexus-annotate nexus-annotate
+nexus-recorder-spool nexus-recorder-spool nexus-recorder-spool
+interface nexus-interface nexus-interface
+nexus-search nexus-search -
+nexus-tui nexus-tui -
+nexus-rune nexus-rune -
+nexus-nsh nexus-nsh -"
+COMPONENT_ORG="https://github.com/nottherealsanta"
+CLIENT_MANIFESTS="nexus-tui/Cargo.toml nexus-rune/Cargo.toml nexus-nsh/native/Cargo.toml"
+
+# An empty component directory is an uninitialised submodule: initialise it, or say how.
+ensure_components() {
+  local path repo crate missing=0
+  while read -r path repo crate; do
+    [ -e "$ROOT/$path/.git" ] || missing=1
+  done <<EOF
+$COMPONENTS
+EOF
+  [ -e "$NSH/vendor/nexus-interface/.git" ] || missing=1
+  [ "$missing" = 1 ] || return 0
+  [ -e "$ROOT/.git" ] || die "component directories are empty and $ROOT is not a Git checkout; clone with --recurse-submodules"
+  printf '› initialising components (git submodule update --init --recursive)\n' >&2
+  git -C "$ROOT" submodule update --init --recursive >&2 || die "could not initialise the components; run: git submodule update --init --recursive"
+}
+
+component_pin() { git -C "$ROOT" ls-tree HEAD "$1" | awk '{print $3}'; }
+
+# The rev a client's Cargo.toml pins for a shared crate's repository.
+cargo_pin() { sed -n "s|.*$COMPONENT_ORG/$2\"[^}]*rev = \"\([0-9a-f]*\)\".*|\1|p" "$ROOT/$1" | head -1; }
+
+components_status() {
+  local path repo crate pin head dirty manifest rev warnings=0
+  printf '%-22s %-54s %-9s %-9s %s\n' PATH REPO PINNED CHECKOUT STATE
+  while read -r path repo crate; do
+    pin="$(component_pin "$path")"
+    head="$(git -C "$ROOT/$path" rev-parse HEAD 2>/dev/null || echo missing)"
+    dirty=clean
+    [ "$head" != missing ] || dirty=uninitialised
+    if [ "$head" != missing ] && [ -n "$(git -C "$ROOT/$path" status --porcelain 2>/dev/null)" ]; then dirty=dirty; fi
+    if [ "$head" != missing ] && [ "$head" != "$pin" ]; then dirty="$dirty,moved"; fi
+    printf '%-22s %-54s %-9s %-9s %s\n' "$path" "$COMPONENT_ORG/$repo" "${pin:0:9}" "${head:0:9}" "$dirty"
+  done <<EOF
+$COMPONENTS
+EOF
+  printf '\nExternal (installed separately): nexus-browser-engine, firecrawl-local\n'
+  while read -r path repo crate; do
+    [ "$crate" != - ] || continue
+    pin="$(component_pin "$path")"
+    for manifest in $CLIENT_MANIFESTS; do
+      rev="$(cargo_pin "$manifest" "$repo")"
+      [ -n "$rev" ] || continue
+      if [ "$rev" != "$pin" ]; then
+        [ "$warnings" = 1 ] || printf '\n'
+        warnings=1
+        printf 'warning: %s pins %s at %s; Prime pins %s\n' "$manifest" "$repo" "${rev:0:9}" "${pin:0:9}"
+      fi
+    done
+  done <<EOF
+$COMPONENTS
+EOF
+  pin="$(component_pin interface)"
+  rev="$(git -C "$NSH/vendor/nexus-interface" rev-parse HEAD 2>/dev/null || true)"
+  if [ -n "$rev" ] && [ "$rev" != "$pin" ]; then
+    [ "$warnings" = 1 ] || printf '\n'
+    warnings=1
+    printf 'warning: nexus-nsh/vendor/nexus-interface is at %s; Prime pins interface at %s\n' "${rev:0:9}" "${pin:0:9}"
+  fi
+  [ "$warnings" = 1 ] || printf '\nCargo pins of the shared crates match Prime.\n'
+  return 0
+}
+
+# `link` patches each shared crate's GitHub source to its submodule checkout, so a cross-component edit builds
+# without being pushed. Cargo finds the file from any component directory. Cargo may rewrite a client's Cargo.lock
+# while linked (the crates come from a path); `unlink` says which ones to restore.
+LINK_MARK="# Written by 'nexus components link'; remove it with 'nexus components unlink'."
+components_link() {
+  local file="$ROOT/.cargo/link.toml" path repo crate
+  if [ -e "$file" ] && ! grep -qF "$LINK_MARK" "$file"; then die "$file exists and was not written by nexus components link"; fi
+  mkdir -p "$ROOT/.cargo"
+  {
+    printf '%s\n' "$LINK_MARK"
+    while read -r path repo crate; do
+      [ "$crate" != - ] || continue
+      printf '\n[patch."%s/%s"]\n%s = { path = "%s/%s" }\n' "$COMPONENT_ORG" "$repo" "$crate" "$ROOT" "$path"
+    done <<EOF
+$COMPONENTS
+EOF
+  } > "$file"
+  printf '› linked: shared crates now build from the local checkouts (%s)\n' "$file"
+}
+
+components_unlink() {
+  local file="$ROOT/.cargo/link.toml" locks lock
+  [ -e "$file" ] || { printf '› not linked\n'; return 0; }
+  grep -qF "$LINK_MARK" "$file" || die "$file was not written by nexus components link; not removing it"
+  rm -f "$file"
+  printf '› unlinked: shared crates build from their pinned Git revisions again\n'
+  locks="$(for lock in nexus-tui/Cargo.lock nexus-rune/Cargo.lock nexus-nsh/native/Cargo.lock; do
+    [ -z "$(git -C "$ROOT/${lock%%/*}" status --porcelain -- "${lock#*/}" 2>/dev/null)" ] || printf '%s ' "$lock"
+  done)"
+  [ -z "$locks" ] || printf '› Cargo.lock changed while linked in: %s(restore with: git -C <component> checkout -- <lock>)\n' "$locks"
+}
+
+components() {
+  case "${1:-status}" in
+    status) components_status ;;
+    link) components_link ;;
+    unlink) components_unlink ;;
+    *) die "usage: nexus components [status|link|unlink]" ;;
+  esac
+}
+
 usage() {
   awk 'NR > 1 { if ($0 ~ /^#/) { sub(/^# ?/, ""); print } else { exit } }' "$source_file"
 }
@@ -859,6 +984,10 @@ nsh() {
     *) die "usage: nexus nsh web|dev|macos|pwa|ios|build (the TUI is nexus tui)" ;;
   esac
 }
+
+case "${1:-}" in
+  ""|tui|t|once|build|b|web|w|pwa|nsh|macos|gpui|rune|ios|dev|check|test|fmt) ensure_components ;;
+esac
 
 case "${1:-}" in
   ""|tui|t)
@@ -893,6 +1022,7 @@ case "${1:-}" in
   check)               shift; check_all "$@" ;;
   test)                shift; test_all "$@" ;;
   fmt)                 shift; fmt_all "$@" ;;
+  components)          shift; components "$@" ;;
   doctor)              shift; doctor "$@" ;;
   update)
     shift

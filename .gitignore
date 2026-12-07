@@ -17,3 +17,6 @@ nexus-gpui/target/
 
 # Reference checkouts of other agents (not ours)
 /references/
+
+# `nexus components link` writes this; it patches the shared crates to their local submodule checkouts
+/.cargo/link.toml

@@ -1,3 +1,6 @@
+# `nexus components link` writes link.toml (gitignored); without it nothing is patched.
+include = [{ path = "link.toml", optional = true }]
+
 # Shared Rust build folder for every checkout and worktree of this repository.
 #
 # Intermediate artifacts (compiled dependencies, incremental caches) go to one folder under
