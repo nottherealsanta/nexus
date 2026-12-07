@@ -133,11 +133,15 @@ separate repository because CEF is large, builds slowly and releases on its own 
 - **New API for viewers:** `GET /api/browser/viewer` returns the control socket path and a viewer token. Only
   local clients get it (loopback, same machine as Core). Remote clients get `404` and keep screenshots. The token
   dies with the engine.
-- **Opening the window (D8):** when the agent opens or fronts a tab in the Nexus browser, the host has a display,
-  and no viewer is attached, Core starts the browser window (§4.4). The existing `show_browser()` /
-  `hide_browser()` helpers and `POST /api/browser/show|hide` open and close it as they do the Chrome window today.
-  The TUI's existing **front** (`f` in Resources) brings it forward. If the user closes the window, it stays closed
-  until the next new tab, front or `show_browser()`. No new TUI command.
+- **Opening the window (D8):** browser pages start hidden in the background. When the agent shows a page
+  (`show_browser()`) or fronts a tab, the host has a display, and no viewer is attached, Core shows it in a viewer.
+  A connected local Rune desktop app registers its event stream (`POST /api/browser/client`); Core sends
+  `browser.open`, Rune opens and focuses a `Tab::Browser` beside the owning session's tab, and Core never starts
+  `nexus-rune --browser-window` beside it. With no Rune app attached (or after it quits) the standalone window is
+  the fallback. Creating a tab does not show anything by itself. The existing `show_browser()` /
+  `hide_browser()` helpers and `POST /api/browser/show|hide` open and close the viewer as they do the Chrome window
+  today. If the user closes the window, it stays closed until the next front or `show_browser()`. No new TUI
+  command.
 - The existing routes (tabs, front, close, control, screenshot) and `browser.*` events keep their shapes, so the
   TUI, web and phone clients need no protocol change.
 
@@ -287,6 +291,10 @@ Each step lands as its own commit (in the repository that owns the change) with 
    `scripts/test-install.sh` passed. Rune snapshots (light/dark) checked with the parity flow; OS-level screen
    capture was unavailable (no Screen Recording permission), so the live frames were confirmed through the viewer
    count and the headless layout snapshot. The TUI is unchanged (D8).
+   *Follow-up (2026-12-07):* pages start hidden; creating a tab no longer opens a window. A full Rune app
+   registers its event stream (`POST /api/browser/client`) and Core sends `browser.open` when a page is shown or
+   fronted, so Rune opens and focuses the pane and no standalone window starts. When the app quits the stream
+   closes and the next show falls back to `--browser-window`. Core tests cover both paths.
 6. **Point and comment without the extension.** **Done (2026-12-07), macOS.** Injected picker (§4.5), viewer overlay
    bar, comment UI with Stack, Send and voice, idle detection, Core comment route over the viewer channel.
    Core: isolated-world picker and `__nexusPick` binding injected before the first document of every engine page

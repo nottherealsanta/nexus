@@ -504,6 +504,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     config_revision = config.read()["revision"]
     client_views = ClientViews()
     runtime.manager.attach_views(client_views)
+    client_views.on_detach(runtime.browser.detach_viewer_client)
     # The scheduler is loop-owned and needs the voice manager, so build both before the recorder host.
     # Constructing these does no I/O; `lifespan` attaches the scheduler and starts the worker/sweeper.
     voice = voice_manager or VoiceManager(lambda: config.read()["values"]["voice"]["stt_model"])
@@ -1213,6 +1214,18 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if info is None:
             return _error(404, "no live browser viewer is available")
         return JSONResponse(info)
+
+    async def browser_client(request: Request) -> Response:
+        """A local Rune app says it can show browser tabs on its event stream (plan 67 §4.2)."""
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            return _error(404, "browser clients are only available locally")
+        body = await _body(request)
+        stream_id = _view_text(body.get("stream_id"), "stream_id", required=True) or ""
+        if not client_views.has_stream(stream_id):
+            return _error(409, "the event stream is not connected")
+        await runtime.browser.register_viewer_client(stream_id)
+        return Response(status_code=204)
 
     async def browser_show(request: Request) -> Response:
         from . import browser as browser_control
@@ -2816,6 +2829,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/show", route(browser_show), methods=["POST"]),
         Route("/api/browser/hide", route(browser_hide), methods=["POST"]),
         Route("/api/browser/viewer", route(browser_viewer)),
+        Route("/api/browser/client", route(browser_client), methods=["POST"]),
         Route("/api/browser/ext/comment", ext_route(browser_ext_comment), methods=["POST"]),
         Route("/api/browser/ext/transcribe", ext_route(browser_ext_transcribe), methods=["POST"]),
         Route("/api/browser/ext/state", ext_route(browser_ext_state)),

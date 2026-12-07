@@ -310,9 +310,15 @@ existed learn it too.
   `NEXUS_BROWSER_CDP_TOKEN`, `NEXUS_BROWSER_VIEWER_TOKEN`, and `NEXUS_BROWSER_MOCK_KEYCHAIN=1` (a profile with
   cookies the engine cannot decrypt, such as the old Chrome for Testing one, makes it run in
   `browser/profile-throwaway/pid-<pid>/`, where Core reads `NexusGatewayPort` too), exposes
-  `GET /api/browser/viewer` to local clients, and opens `nexus-rune --browser-window` on a display host when a tab
-  opens or fronts with 0 attached viewers (unless the user closed the window, until the next new tab/front/show).
-  Core finds `nexus-rune` through `NEXUS_RUNE_BIN`, `$PREFIX/bin/nexus-rune`, or a checkout's
+  `GET /api/browser/viewer` to local clients, and opens the local viewer when a page is shown
+  (`show_browser()` or `POST /api/browser/tabs/{id}/front`) on a display host. A browser page starts
+  hidden: a new tab opens neither a Rune tab nor a window. A connected Rune desktop app registers its
+  event stream with `POST /api/browser/client`; Core then sends it `browser.open` and Rune opens (and
+  focuses) a Browser tab beside the owning session's tab, and no `nexus-rune --browser-window` process
+  starts. With no Rune app attached, or after it quits, Core opens `nexus-rune --browser-window` as
+  before (unless the user closed the window, until the next show/front). If an engine viewer is already
+  attached, or a Rune app is connected, the standalone window is not started. Core finds `nexus-rune`
+  through `NEXUS_RUNE_BIN`, `$PREFIX/bin/nexus-rune`, or a checkout's
   `nexus-rune/target/{release,debug}/nexus-rune`, and only uses a binary whose `--browser-window --probe` prints the
   capability line (so an older Rune never opens as the full app). The window shows the Nexus browser's tab strip,
   title/URL, live surface and Take control / Hand back / Close tab; it selects a new tab without taking focus, comes
