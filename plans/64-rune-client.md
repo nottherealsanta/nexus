@@ -693,3 +693,20 @@ row on desktop and phone: no border and no fill, only a hover tint.
        one delta from the fake Core and asserts it renders before any `message.added`, plus a net unit test for the
        short-circuit. Measured with the benchmark's 1,200-token scenario after the fix: median lag 51 ms
        (p95 97 ms; NSH 58/96 ms) versus 4,708 ms before, and streamed frame p95 18.6 ms (was 18.1 ms).
+   17. **Long-session scroll and idle performance 2026-12-07** (`app.rs`, `rows.rs`, `fmt.rs`, `timeline_rail.rs`,
+       `ui.rs`): the 2,000-message benchmark (release wasm, 1440×900, 50 wheel steps bottom-to-top) now runs at
+       p50 16.7 / p95 18.6 / p99 38.5 ms with 1,439 ms of script, against 3,745 ms and p95 50.4 before and NSH's
+       2,852 ms and p95 66.6 on the same data; idle script over 1.2 s fell from 146 ms at the bottom (58 ms after
+       preload) to 5.8–6.1 ms, and the native macOS app idles at 0.3% CPU with the session open. Root causes and
+       fixes: the once-a-second `poll` rebuilt the whole view at rest (it now redraws on a minute boundary or while a second-level value such as a running timer, recorder, usage countdown or Manager wave is visible); every
+       timeline layout callback dirtied the view on each scroll frame, so all rows re-flattened, re-measured and
+       rebuilt while the rail/scrollbar also moved (the layout callbacks now update their live rail/thumb values and
+       set `Tx::live_only`, with one settle rebuild 120 ms after the gesture for rail marks and timed bar-fade
+       rebuilds); sticky message bars were conditionally mounted from a `sticky_pinned` set (every pinned message
+       change rebuilt the view), so each bar now stays mounted under its sticky sentinel and a per-message `Live<f32>`
+       opacity hides it and its hits until the sentinel is held; `clock_with` asked the platform hour cycle on every
+       footer even for the fixed 24h/12h formats (`fmt.rs:109`); `turn_meta` scanned all turns for every user turn
+       (`rows.rs:326`), now a binary-searched slice. Regression test: `an_idle_state_does_not_need_a_view_rebuild_every_second`.
+       Benchmarks: `/tmp/rune-scroll-bench/bench_scroll.mjs` and the NSH variant `/tmp/rune-scroll-bench/bench_scroll_nsh.mjs`
+       with `/tmp/rune-scroll-bench/bench-home`. Not changed: the row list is still fully built (no virtualization), so
+       flattening all rows remains the floor; the rail fix targets that cost rather than removing it.
