@@ -641,7 +641,12 @@ def requirements(always_allow_chrome: bool = False) -> dict[str, Any]:
     debugging switch cannot be read from outside Chrome, so `note` only reminds of it. `mode` is deprecated and kept
     for older clients: "chrome" when `always_allow_chrome` is on, else "own".
     """
-    uvx, nexus, system = find_uvx(), browser_install.binary(), find_browser()
+    uvx, system = find_uvx(), find_browser()
+    try:
+        engine = browser_launcher.engine_binary()
+    except browser_launcher.LaunchError:
+        engine = None
+    nexus = engine or browser_install.binary()
     browser = {"name": "Nexus Browser", "path": str(nexus)} if nexus is not None else system
     chrome = find_browser(chrome_only=True)
     problems = []

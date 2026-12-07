@@ -19,6 +19,8 @@ import contextlib
 import hashlib
 import json
 import os
+import plistlib
+import secrets
 import shutil
 import socket
 import sys
@@ -32,6 +34,9 @@ from .browser_cdp import CDP, CDPError
 
 DEVTOOLS_TIMEOUT = 30.0
 START_URL = "about:blank"
+ENGINE_ENV = "NEXUS_BROWSER_ENGINE"
+GATEWAY_PORT_FILE = "NexusGatewayPort"
+ENGINE_PROFILE_LOCKED_EXIT = 101
 
 
 class LaunchError(Exception):
@@ -75,9 +80,13 @@ def launch_args(binary: Path, profile: Path, extension: Path | None, *, headless
 
 
 async def launch_phone(profile: Path | None = None) -> tuple[Launched, Path]:
-    """A separate headless Chromium on its own temporary profile, for phone device emulation.
+    """A separate headless browser on its own temporary profile, for phone device emulation.
 
     It never loads the Nexus extension or the user's persistent profile, and its window is never shown."""
+    engine = await asyncio.to_thread(engine_binary)
+    if engine is not None:
+        profile = profile or Path(tempfile.mkdtemp(prefix="nexus-phone-"))
+        return await _launch_engine(engine, profile, log=log_path().with_name("phone.log")), profile
     name, binary, _ = await asyncio.to_thread(find_browser)
     if binary is None:
         raise LaunchError("Nexus Browser is not installed and no system browser was found; run "
@@ -154,8 +163,38 @@ def allow_extension_microphone(profile: Path, extension: Path) -> None:
         raise LaunchError(f"could not configure extension microphone permission: {exc}") from exc
 
 
+def engine_binary() -> Path | None:
+    """The CEF engine executable from `NEXUS_BROWSER_ENGINE` (file or `.app` bundle), or None when unset."""
+    raw = os.environ.get(ENGINE_ENV, "").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    if path.is_dir() and path.suffix == ".app":
+        macos = path / "Contents" / "MacOS"
+        plist_path = path / "Contents" / "Info.plist"
+        if plist_path.is_file():
+            with contextlib.suppress(OSError, plistlib.InvalidFileException):
+                with plist_path.open("rb") as handle:
+                    exe = plistlib.load(handle).get("CFBundleExecutable")
+                if isinstance(exe, str) and exe:
+                    candidate = macos / exe
+                    if candidate.is_file():
+                        return candidate
+        for name in ("nexus-browser-engine", "opencode-browser-engine"):
+            candidate = macos / name
+            if candidate.is_file():
+                return candidate
+        raise LaunchError(f"{ENGINE_ENV} app bundle has no engine executable in {macos}")
+    if path.is_file():
+        return path
+    raise LaunchError(f"{ENGINE_ENV} does not point to an existing engine binary or .app: {path}")
+
+
 def find_browser() -> tuple[str | None, Path | None, bool]:
-    """`(name, path, is_nexus)`: Nexus Browser, else the browser browser-use would find."""
+    """`(name, path, is_nexus)`: CEF engine if configured, else Nexus Browser, else the browser browser-use would find."""
+    engine = engine_binary()
+    if engine is not None:
+        return "Nexus Browser", engine, True
     nexus = browser_install.launch_binary()
     if nexus is not None:
         return "Nexus Browser", nexus, True
@@ -175,7 +214,8 @@ class Launched:
     """The Chromium process and the CDP connection Core keeps for window management."""
 
     def __init__(self, process: asyncio.subprocess.Process, cdp: CDP, port: int, target: str,
-                 binary: Path, name: str, extension: bool, window: str, headless: bool) -> None:
+                 binary: Path, name: str, extension: bool, window: str, headless: bool,
+                 *, cdp_token: str | None = None) -> None:
         self.process = process
         self.cdp = cdp
         self.port = port
@@ -185,9 +225,12 @@ class Launched:
         self.extension = extension
         self.window = window
         self.headless = headless
+        self.cdp_token = cdp_token
 
     @property
     def cdp_url(self) -> str:
+        if self.cdp_token:
+            return f"http://127.0.0.1:{self.port}/devtools/{self.cdp_token}"
         return f"http://127.0.0.1:{self.port}"
 
     def alive(self) -> bool:
@@ -302,8 +345,76 @@ async def _wait_devtools(profile: Path, process: asyncio.subprocess.Process) -> 
     raise LaunchError(f"the browser did not open its debugging port within {DEVTOOLS_TIMEOUT:.0f}s")
 
 
+def parse_gateway_port(path: Path) -> tuple[int, str] | None:
+    """Parse `<profile>/NexusGatewayPort` -> `(port, ws_url)`, or None if not ready."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    if len(lines) >= 2 and lines[0].strip().isdigit():
+        port = int(lines[0].strip())
+        ws_path = lines[1].strip()
+        if port > 0 and ws_path.startswith("/"):
+            return port, f"ws://127.0.0.1:{port}{ws_path}"
+    return None
+
+
+async def _wait_gateway(profile: Path, process: asyncio.subprocess.Process) -> tuple[int, str]:
+    active = profile / GATEWAY_PORT_FILE
+    deadline = time.monotonic() + DEVTOOLS_TIMEOUT
+    while time.monotonic() < deadline:
+        if process.returncode is not None:
+            if process.returncode == ENGINE_PROFILE_LOCKED_EXIT:
+                raise LaunchError("the browser profile is already in use by another process; close it before launching")
+            raise LaunchError(f"the browser engine exited with code {process.returncode} before it was ready")
+        parsed = parse_gateway_port(active)
+        if parsed is not None:
+            return parsed
+        await asyncio.sleep(0.05)
+    raise LaunchError(f"the browser engine did not open its debugging port within {DEVTOOLS_TIMEOUT:.0f}s")
+
+
+async def _launch_engine(binary: Path, profile: Path, *, log: Path) -> Launched:
+    """Start the CEF browser engine in gateway mode and attach Core's CDP client."""
+    profile.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(24)
+    with contextlib.suppress(OSError):
+        (profile / GATEWAY_PORT_FILE).unlink()
+    log.parent.mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ)
+    env.pop("OPENCODE_BROWSER_PROFILE", None)
+    env["NEXUS_BROWSER_CDP_TOKEN"] = token
+    env["OPENCODE_BROWSER_MOCK_KEYCHAIN"] = "1"
+    args = ["--profile", str(profile)]
+    with log.open("ab") as sink:
+        kwargs: dict[str, Any] = {}
+        if os.name != "nt":
+            kwargs["start_new_session"] = True
+        process = await asyncio.create_subprocess_exec(
+            str(binary), *args, stdin=asyncio.subprocess.DEVNULL, stdout=sink, stderr=sink, env=env, **kwargs)
+    cdp: CDP | None = None
+    try:
+        port, ws = await _wait_gateway(profile, process)
+        cdp = await CDP.connect(ws)
+        await cdp.enable_focus_on_new_pages()
+        target = (await cdp.send("Target.createTarget", {"url": START_URL, "background": True}))["targetId"]
+        await cdp.focus(target)
+        return Launched(process, cdp, port, target, binary, "Nexus Browser", False, "headless", True, cdp_token=token)
+    except Exception as exc:
+        if cdp is not None:
+            with contextlib.suppress(Exception):
+                await cdp.close()
+        await _stop_process(process)
+        if isinstance(exc, LaunchError):
+            raise
+        raise LaunchError(f"the browser engine could not be attached: {exc}") from exc
+
+
 async def launch(*, restore: bool = False, extension_config: dict[str, str] | None = None) -> Launched:
     """Start the browser, create its first page in the background and minimise it unless `restore`."""
+    engine = await asyncio.to_thread(engine_binary)
+    if engine is not None:
+        return await _launch_engine(engine, browser_install.profile_dir(), log=log_path())
     name, binary, nexus = await asyncio.to_thread(find_browser)
     if binary is None:
         raise LaunchError("Nexus Browser is not installed and no system browser was found; run "

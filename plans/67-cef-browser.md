@@ -215,13 +215,20 @@ Shipping a built engine in the install is the same trade-off already made for `f
 
 Each step lands as its own commit (in the repository that owns the change) with its checks, and updates this file.
 
-1. **Spike: engine + browser-use (macOS).** Create `nexus-browser-engine`; port the engine minimally (OSR tabs,
-   internal pipe, CDP gateway with token, `Target.*` mapped to tabs); build it locally from fetched CEF. Point a
-   scratch Core (`NEXUS10_HOME=/tmp/...`, `NEXUS_BROWSER_ENGINE=...`) at it.
-   *Accept:* browser-use 1.0.2 runs `new_tab`, `goto_url`, `click_at_xy`, `type_text`, `js`, `cdp`,
-   `capture_screenshot` and `new_phone_tab` against it; `nexus-core` browser tests pass with the engine as Nexus
-   Browser. Record what browser-use needed that CEF lacked, the cold start time and the package size here.
-   **Go/no-go point:** if browser-use cannot work through the gateway, stop and bring options to the user.
+1. **Spike: engine + browser-use (macOS).** **Done (2026-12-07).** Created `nottherealsanta/nexus-browser-engine`
+   (commits up to `a284133`); ported the engine minimally (OSR tabs, internal pipe, CDP gateway with token,
+   `Target.*` mapped to tabs); built `Nexus Browser Engine.app` locally from fetched CEF 156.0.26 (268 MiB app bundle).
+   Pointed a scratch Core (`NEXUS10_HOME=/tmp/...`, `NEXUS_BROWSER_ENGINE=...`) at it via `browser_launcher.py`.
+   *What browser-use needed that CEF lacked:* `Target.createTarget` / `closeTarget` / `activateTarget` intercepted to
+   engine OSR tabs, `data:` main-frame navigation policy enabled, synthetic `windowId: 1` for
+   `Browser.getWindowForTarget` and no-op `Browser.setWindowBounds`, and multi-client CDP multiplexing with per-client
+   request-ID/sessionId isolation.
+   *Measured:* cold start launch → `NexusGatewayPort` ~129 ms median, → first screenshot ~252 ms median.
+   *Core results:* `browser_exec` (`new_tab`, `goto_url`, `click_at_xy`, `type_text`, `js`, `cdp`, `capture_screenshot`,
+   `new_phone_tab` + `close_phone` on a second temp-profile engine), `browser_screenshot` (9033 B PNG artifact),
+   `GET /api/browser/tabs`, `GET /api/browser/tabs/{id}/screenshot` (21147 B JPEG), `DELETE /api/browser/tabs/{id}`
+   (204), and clean shutdown (`Browser.close` + terminate, no orphan `opencode-browser-engine` processes) all passed;
+   `uv run pytest tests/test_browser.py tests/test_browser_control.py tests/test_browser_install.py` passed (103 tests).
 2. **Core integration.** Engine discovery, `browser_launcher.py` (spawn, tokens, gateway URL, shutdown, crash
    notice), the phone engine, `GET /api/browser/viewer`, the window-opening rule (§4.2).
    *Accept:* `uv run pytest tests/test_browser.py tests/test_browser_control.py tests/test_browser_install.py`
