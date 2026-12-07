@@ -267,8 +267,10 @@ existed learn it too.
   approval-prompt and profile-access checks, or `browser: "nexus"` instead; the Chrome process is
   stopped so the next call tries again. Each browser has its own browser-use
   process (two browsers in one process cross-talk), its own lock, namespace, idle reaping and restart notice, and
-  its own CDP daemon name (`BU_NAME=nexus-nexus` / `nexus-chrome`; without it both processes would share one
-  daemon and so one browser). Calls run in parallel across the two browsers and one at a time within each.
+  its own browser-harness CDP daemon name. Names include a short hash of the Core home and a fresh random connection
+  generation, with distinct Nexus, Chrome and phone names. A restart chooses a new name instead of reusing a stale
+  daemon attached to an earlier CDP endpoint; Core stops its own daemon when possible and never stops the legacy shared
+  names. Calls run in parallel across the two browsers and one at a time within each.
 - **Chrome permission.** A `chrome` call with no non-blank `reason` is a tool error. Otherwise it **always asks**
   unless the session holds a Chrome grant or `[browser] always_allow_chrome` is on: also in an `allow` session
   and whatever grants (even `browser_exec`) the session holds. A deny rule still wins. The card is the ordinary

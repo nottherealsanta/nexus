@@ -293,6 +293,8 @@ Each step lands as its own commit (in the repository that owns the change) with 
    A real local client on the unfiltered `GET /api/event` stream received `browser.pick`; no session filter is
    required. Non-mocked route tests cover stored parts, root routing and busy queue. Engine 0.1.3 replaces the
    0.1.2 popup limitation; a real gesture-triggered `window.open` probe verifies picker attachment to the new target.
+   Browser-harness daemon names now include a Core-home hash and fresh per-connection generation, preventing another
+   Core or a restarted engine from reusing a daemon attached to the wrong CDP endpoint.
    Rune overlay and comment implementation is in progress; acceptance remains open. A scratch 0.1.3 engine run
    connected the browser-window viewer but showed the screenshot fallback rather than a live surface, so the
    comment controls and end-to-end message parts have not yet been verified. Verify reconnect and transient pick
