@@ -61,6 +61,15 @@ write the clipboard or open URLs or files by themselves. Resizing the screen
 resizes the PTY only while this attachment has control. Interactive terminal contents
 are never automatically added to model context.
 
+Rune's terminal pane adds find, links and guarded paste. **Ctrl+Shift+F** (**Cmd+F** on macOS)
+opens its find bar over the grid; matches include scrollback, the bar reports `n of total`, Enter
+steps to the next older match and Shift+Enter to the newer one, and Esc closes it. **Cmd-click**
+opens a cell's OSC 8 hyperlink or a detected `http(s)://`/`file://` URL; hovering one underlines
+it and shows the pointer cursor. A paste is sent as bracketed paste when the program requested
+it; without bracketed paste, a multi-line or control-bearing paste asks before sending, with a
+bounded preview, and a confirmed paste drops its last line break so the shell waits for Enter.
+The TUI brings the same find line and link shortcut in plan 66 step 5.
+
 ### Explicit evidence capture
 
 Both desktop clients offer **Attach selected output** beside Copy. The action

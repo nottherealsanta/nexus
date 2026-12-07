@@ -1,7 +1,7 @@
 # 66 — Ghostty terminal engine for Rune (and the TUI)
 
-**Status: step 3 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
-`nexus-vt/` and `nexus-rune/` build and test on macOS and wasm32; steps 3–6 remain. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
+**Status: step 4 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
+`nexus-vt/` and `nexus-rune/` build and test on macOS and wasm32; steps 5–6 remain. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
 ## 1. Goal
@@ -250,6 +250,50 @@ auto-scroll while selecting past the top/bottom is not implemented yet (the refe
 `grid/edge.rs`). Live interactive `vim`/`htop`/`less` under a user controller and wasm-terminal
 selection were not exercised beyond the fake Core/unit paths; the wasm screenshots were captured
 in Chrome with real pointer events.
+
+### Step 4 result (2026-12-07)
+
+**Find:** `Screen::find`/`find_step` wrap libghostty-vt's search, which covers the scrollback,
+follows output, reflows and selects the newest match first; stepping scrolls the selected match
+into view. `Term.find` holds the query, `terminal_ui` mounts Nexus's shared `rune_kit::FindBar`
+between the toolbar and the grid, and `terminal_grid::screen` paints every visible hit as an
+absolute fill (`accent` at 22%, the selected hit at 55%). The bar reports `n of total`, Enter /
+Next steps toward older output, Shift+Enter / Previous toward newer, and Esc closes it (the grid
+also closes it when focused). A short single-line selection seeds the query.
+
+**Shortcuts:** `terminal.find` in the interface manifest is `ctrl+shift+f` for both clients
+(`terminal` key context), with `cmd+f` as Rune's macOS alias. Ctrl+F stays with vim, less and
+shells; the TUI will use the same Ctrl+Shift+F binding for its find line in step 5. Find stepping
+uses the find bar's Enter/Shift+Enter rather than extra global chords, so no shell key is taken.
+
+**Links:** `terminal_grid/links.rs` ports URL detection from opencode-rune `links.rs` (soft-wrap
+joining, balanced trailing brackets, trailing punctuation dropped) and OSC 8 runs.
+`VtCore::hyperlink_at` supplies an OSC 8 target; plain `http(s)://` and `file://` URLs are
+detected from cells. Cmd-click opens through `Tx::open_url` (the path Markdown links already use).
+Pointer moves set `Term.hover_link`; the grid draws an `accent` underline and the pane shows the
+pointer cursor. OSC 8 confirmation (`osc8.rs`) and file-reference opening are not ported; the
+step's scope was OSC 8 plus plain URL opening, and Cmd-click is the explicit user action.
+
+**Paste:** `terminal_grid/paste.rs` ports opencode-rune's `judge`/`without_last_break` rules:
+bracketed paste is sent as the program asked (`VtCore::encode_paste`), the paste-end sequence
+always asks, and an unbracketed paste with more than one line, `VtCore::is_paste_safe` failure or
+control bytes asks through the shared Confirm dialog with a bounded preview; sending then drops
+the last break so the shell waits for Enter.
+
+**Checks:** `cargo test` in `nexus-rune` (all suites, including `terminal_smoke`), clippy clean
+for the touched files, native `cargo build`, `./scripts/nexus build` (wasm 17,874,522 bytes raw,
+6,240,874 gzip) and `python3 interface/check_manifest.py` (253 commands) pass. Tests cover find
+stepping through scrollback, URL/OSC 8 detection and paste judging.
+Screenshots against the fake Core: `/tmp/rune-terminal-find-{dark,light}.png` (native) and
+`/tmp/rune-terminal-find-web-{dark,light}.png` (web), all inspected: the find bar, selected and
+other hit highlights and the hovered OSC 8 underline show in both themes, and Cmd-click on the
+OSC 8 label opened `https://example.com/release` in the web capture. Edge auto-scroll while
+dragging a selection past the pane is still not implemented; live interactive programs and
+phone are unchanged.
+
+**Notes for step 5 (TUI):** implement `terminal.find` with Ctrl+Shift+F (TUI find line), Enter /
+Shift+Enter stepping and Esc closing; Ctrl-click or `o` on a selection opens OSC 8/plain URLs;
+paste should use `VtCore::is_paste_safe`/`encode_paste` with the same confirmation rules.
 
 ## 6. Risks
 
