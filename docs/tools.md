@@ -356,9 +356,8 @@ existed learn it too.
   status dot (indigo with a soft pulse while the session has a turn running or a browser call in flight, grey when
   idle), a "Nexus agent" label, a hairline divider, the muted session title (ellipsised) and the status word; its text
   scales modestly (`clamp()`, 13 px to 15 px). While working it also draws a thin animated indigo glow around the
-  viewport edge. The bar switches to "You're in control" or "Agent wants control" (amber dot, countdown) with Hand
-  back, and to inspect mode ("Click an element or drag a region" with Done/Esc); state changes cross-fade and the width
-  animates. The pulse, glow and motion are static under `prefers-reduced-motion`. The overlay also draws the animated
+  viewport edge. In inspect mode the bar says "Click an element or drag a region" with Done/Esc; state changes
+  cross-fade and the width animates. The pulse, glow and motion are static under `prefers-reduced-motion`. The overlay also draws the animated
   agent cursor and a click ripple at the agent's click and typing positions. Unowned pages show nothing. Channel and tokens: Core writes `config.json` (`{core, token}`, mode
   0600; Core's *loopback* URL and a random per-launch **extension token**, never the main API token) into the copied
   extension at each launch; the service worker keeps a WebSocket to `/api/browser/ext/connect` (hello frame with the
