@@ -77,3 +77,23 @@ jobs:
           echo "ASSET=nexus-tui-$os-$arch" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with: {name: "tui-${{ matrix.runner }}", path: "${{ env.ASSET }}", if-no-files-found: error}
+  rune:              # macOS only: the `--browser-window` mode that TUI users see (plan 67 §4.4).
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ["macos-15", "macos-15-intel"]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: "${{ inputs.ref }}"}
+      - run: cargo build --release --locked --manifest-path nexus-rune/Cargo.toml
+      - name: Probe the browser-window capability
+        run: nexus-rune/target/release/nexus-rune --browser-window --probe | grep -q 'nexus-rune browser-window'
+      - name: Name the binary for its platform
+        run: |
+          os=$(uname -s | tr A-Z a-z); arch=$(uname -m)
+          cp nexus-rune/target/release/nexus-rune "nexus-rune-$os-$arch"
+          echo "ASSET=nexus-rune-$os-$arch" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with: {name: "rune-${{ matrix.runner }}", path: "${{ env.ASSET }}", if-no-files-found: error}

@@ -13,6 +13,7 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 VERSION=v9.9.9
 WHEEL="nexus10-9.9.9-py3-none-any.whl"
 TUI="nexus-tui-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
+RUNE="nexus-rune-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 REL="$TMP/releases/download/$VERSION"
 mkdir -p "$REL" "$TMP/bin"
 
@@ -24,6 +25,7 @@ sums() {
 
 printf 'wheel\n' > "$REL/$WHEEL"
 printf 'binary\n' > "$REL/$TUI"
+printf 'rune binary\n' > "$REL/$RUNE"
 # Older Nexus releases shipped this; the installer must prefer the firecrawl-local-builds release.
 LEGACY_FC="firecrawl-local-$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 printf 'legacy scraper\n' > "$REL/$LEGACY_FC"
@@ -31,7 +33,7 @@ mkdir -p "$TMP/web/Nexus"
 printf 'nsh web\n' > "$TMP/web/Nexus/index.html"
 printf 'nsh host\n' > "$TMP/web/serve.mjs"
 tar -C "$TMP/web" -czf "$REL/nexus-web.tar.gz" Nexus serve.mjs
-(cd "$REL" && sums "$WHEEL" "$TUI" "$LEGACY_FC" nexus-web.tar.gz > SHA256SUMS)
+(cd "$REL" && sums "$WHEEL" "$TUI" "$RUNE" "$LEGACY_FC" nexus-web.tar.gz > SHA256SUMS)
 
 # The external contract: firecrawl-local-{darwin|linux}-{arm64|amd64} and SHA256SUMS under v0.1.1.
 FC_ARCH="$(uname -m)"
@@ -106,6 +108,8 @@ curl_stub 2
 : > "$TMP/uv.log"
 run "$TMP/one" > "$TMP/out" 2> "$TMP/err" || { cat "$TMP/err"; fail "a transient 504 sank the install"; }
 [ "$(cat "$TMP/one/bin/nexus-tui")" = binary ] || fail "the TUI was not installed"
+[ "$(cat "$TMP/one/bin/nexus-rune")" = 'rune binary' ] || fail "nexus-rune was not installed"
+[ -x "$TMP/one/bin/nexus-rune" ] || fail "nexus-rune is not executable"
 [ "$(cat "$TMP/one/bin/firecrawl-local")" = 'external scraper' ] || fail "firecrawl-local was not installed from its own release"
 [ -x "$TMP/one/bin/firecrawl-local" ] || fail "firecrawl-local is not executable"
 ENG_BIN="$TMP/one/lib/nexus/browser-engine/0.1.2/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine"
@@ -201,6 +205,7 @@ grep -q 'nexus-browser-engine 0.1.2 checksums' "$TMP/err" || { cat "$TMP/err"; f
 # Uninstall removes the TUI, the web bundle, firecrawl-local and browser-engine, keeping user data.
 mkdir -p "$TMP/un/bin" "$TMP/un/share/nexus/web" "$TMP/un/lib/nexus/browser-engine/0.1.2" "$TMP/un/data"
 printf 'old\n' > "$TMP/un/bin/nexus-tui"
+printf 'old\n' > "$TMP/un/bin/nexus-rune"
 printf 'old\n' > "$TMP/un/bin/firecrawl-local"
 printf 'old\n' > "$TMP/un/share/nexus/web/index.html"
 printf 'old\n' > "$TMP/un/lib/nexus/browser-engine/0.1.2/engine"
@@ -208,6 +213,7 @@ printf 'old\n' > "$TMP/un/lib/nexus/browser-engine/0.1.2/engine"
 UV_LOG="$TMP/uv.log" PREFIX="$TMP/un" NEXUS10_HOME="$TMP/un/data" PATH="$TMP/bin:$PATH" \
   sh "$ROOT/install.sh" --uninstall > "$TMP/out" 2> "$TMP/err" || { cat "$TMP/err"; fail "uninstall failed"; }
 [ ! -e "$TMP/un/bin/nexus-tui" ] || fail "uninstall left nexus-tui behind"
+[ ! -e "$TMP/un/bin/nexus-rune" ] || fail "uninstall left nexus-rune behind"
 [ ! -e "$TMP/un/bin/firecrawl-local" ] || fail "uninstall left firecrawl-local behind"
 [ ! -e "$TMP/un/share/nexus/web" ] || fail "uninstall left the web bundle behind"
 [ ! -e "$TMP/un/lib/nexus/browser-engine" ] || fail "uninstall left browser-engine behind"

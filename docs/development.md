@@ -299,6 +299,13 @@ longer attaches the binary or its notice to a Nexus release. The separate public
 `scripts/test-install.sh` covers an external download, ignoring a legacy Nexus asset, a missing release (warn and continue)
 and a checksum mismatch (stop) offline.
 
+On macOS both install paths also install **`nexus-rune`** in `$PREFIX/bin`, the small browser window Core opens for
+TUI-only users (plan 67 §4.4): a checkout builds `nexus-rune` in release mode, and a release downloads
+`nexus-rune-<os>-<arch>` when it is listed in the release's `SHA256SUMS` (a missing asset warns and leaves the TUI
+without a browser window). `--uninstall` removes it. Core looks for `NEXUS_RUNE_BIN`, then `$PREFIX/bin/nexus-rune`,
+then a checkout's `nexus-rune/target/{release,debug}/nexus-rune`, and only launches one whose
+`--browser-window --probe` prints `nexus-rune browser-window`.
+
 For a release with `nexus-web.tar.gz`, the installer puts the NSH web client and its same-origin host in
 `$PREFIX/share/nexus/web`. Install Node.js 22 or newer (https://nodejs.org/ or nvm), then:
 
