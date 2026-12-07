@@ -174,11 +174,14 @@ headers; the ported modules keep thin `setopt`/UTF-8 wrappers.
 **Sizes:** macOS arm64+x86_64 static archive 26,928,272 bytes (26 MB); official
 XCFramework zip 15 MB. Zig-built archives: wasm32 7,283,830 bytes (6.9 MB),
 x86_64 Linux 22,483,544 bytes (21 MB), aarch64 Linux 22,490,514 bytes (21 MB).
-Their SHA-256s (not uploaded, not pinned in `build.rs` yet):
+Their SHA-256s are pinned in `build.rs` and were published as the prerelease
+`nexus-vt-prebuilt-1.0.2`
+(https://github.com/nottherealsanta/nexus/releases/tag/nexus-vt-prebuilt-1.0.2):
 `6b89dd297974437c3ea76376018f2a044575dfc9f9c57ced7be7224fd35438d3`,
 `02572a9720b10cafa5971028549985542aa9d1967f9ef5bf1b34b013f08246ed`,
 `484a2ff9267f0bad4c8fa2eb20b5edadd06291c150b459e3a25a0b555436ffed`.
-`nexus-vt/scripts/build-prebuilts.sh` reproduces them; it does not upload.
+`nexus-vt/scripts/build-prebuilts.sh` reproduces them; `--upload` publishes or
+replaces the release assets with `gh`.
 
 **Tests/checks:** `cargo test` in `nexus-vt` (11 unit tests: SGR 16/256/truecolor,
 wide chars and emoji graphemes, alt screen, RIS, scrollback, cursor, resize,
@@ -188,8 +191,11 @@ fallback: first wasm build (including Rust deps and the Zig download) 1 m 33 s;
 warm Zig wasm rebuild 29.6 s; Linux x86_64 46.5 s; Linux aarch64 54.8 s. All with
 no Zig on `PATH` before the build.
 
-**Wasm:** `wasm32-unknown-unknown` links from the Zig-built static archive.
-The official `.wasm` is a standalone module and is not used.
+**Wasm:** `wasm32-unknown-unknown` links from the published Nexus prebuilt.
+Verified with `~/.cache/nexus/ghostty-vt` removed, no cached Zig and no Zig on
+`PATH`: the build downloaded the asset, checked its SHA-256 and finished in
+1.91 s without invoking the fallback. The official `.wasm` is a standalone
+module and is not used.
 
 ## 6. Risks
 
