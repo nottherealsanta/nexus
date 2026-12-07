@@ -219,8 +219,9 @@ underline geometry ported from opencode-rune `features/terminal-surface/src/draw
 rows are keyed by the `TerminalRow` id + content hash + cell size + dark/light; unchanged rows
 hand back the same `Rc<GridRow>`, so Rune reuses their shaped layout, painted instances and glyph
 atlas pages. Every art cell's horizontal edges snap to whole device pixels, so adjacent full
-blocks form one seamless bar and box strokes align with their corners. Nexus theme tokens replace the OpenCode palette; the selection is
-`selection_alpha` of the text colour over the canvas. Cursor shapes follow the pane's real
+blocks form one seamless bar and box strokes align with their corners. Nexus theme tokens replace the OpenCode palette; selected cells use Rune's shared `selection` token (`#2c2824`
+dark, `#e8d0b9` light) and every background/selection fill is clamped to the row's cells, so a
+full-line selection stops at the grid's right edge. Cursor shapes follow the pane's real
 element focus (`Term` tracks `on_focus_change`), not the group's active tab, so an unfocused
 terminal is hollow. The scrollbar draws a track and thumb and drags with `ScrollOp::Row`.
 `terminal_ui.rs` now mounts the grid; the old `lines()` adapter remains only for its unit tests.
