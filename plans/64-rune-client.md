@@ -684,3 +684,12 @@ row on desktop and phone: no border and no fill, only a hover tint.
        baseline and the phone hides it when the Manager is off; the Git error's Details toggle no longer takes part in
        a presence transition and its raw output enters over 120 ms; the Nexus Chromium row names the install state
        ("Not installed") instead of printing the Chromium build id next to "missing".
+   16. **Live reply streaming 2026-12-07** (`net.rs`, `ui.rs`, tests): the sync loops took a pending resync with
+       `cursor.is_none() || resync.swap(false)`, so once the first stream set a resync after `server.connected` and
+       cleared the cursor, the `||` short-circuit left the flag set. Every later SSE stream then cancelled itself at
+       `server.connected` (~300 ms reconnect loop), and live `text_delta` events were almost never applied; the reply
+       appeared only when a durable snapshot/message eventually carried it. `take_resync` now always consumes the
+       request before the snapshot decision, in both native and web. Added a built-binary headless test that streams
+       one delta from the fake Core and asserts it renders before any `message.added`, plus a net unit test for the
+       short-circuit. Measured with the benchmark's 1,200-token scenario after the fix: median lag 51 ms
+       (p95 97 ms; NSH 58/96 ms) versus 4,708 ms before, and streamed frame p95 18.6 ms (was 18.1 ms).
