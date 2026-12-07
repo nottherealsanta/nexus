@@ -54,6 +54,15 @@ frame (1.5 s), secondary text at rest and `text.highlight` at the crest (white i
 dark mode, dark in light mode). Both clients use the same travelling smoothstep
 curve and retain plain primary text when reduced motion is enabled.
 
+## Typography (2026-12-07)
+
+The TUI keeps the terminal's monospace face for every cell; it chooses no font. Rune draws
+interface text, timeline prose and headings in **Allo** (Regular 400, Medium 500 and Bold 700,
+with a real Oblique), and code blocks, tool arguments and terminals in **OpenMono** (Regular 400,
+Medium 500 and Bold 700, with a real Italic). Both families are bundled under the SIL Open Font
+License; the previous Inter and IBM Plex Mono defaults are not selectable because Rune has no font
+setting.
+
 ## TUI surfaces
 
 The visual reference is the old Nexus TUI in `../nexus/rust/tui/src`. This
