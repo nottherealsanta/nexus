@@ -914,9 +914,8 @@ EOF
   pin="$(component_pin interface)"
   rev="$(git -C "$NSH/vendor/nexus-interface" rev-parse HEAD 2>/dev/null || true)"
   if [ -n "$rev" ] && [ "$rev" != "$pin" ]; then
-    [ "$warnings" = 1 ] || printf '\n'
-    warnings=1
-    printf 'warning: nexus-nsh/vendor/nexus-interface is at %s; Prime pins interface at %s\n' "${rev:0:9}" "${pin:0:9}"
+    # NSH is frozen and generates from its own pinned interface on purpose: a note, not a warning.
+    printf '\nnote: frozen nexus-nsh pins its own interface at %s (Prime: %s)\n' "${rev:0:9}" "${pin:0:9}"
   fi
   [ "$warnings" = 1 ] || printf '\nCargo pins of the shared crates match Prime.\n'
   return 0
