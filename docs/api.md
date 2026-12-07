@@ -2206,6 +2206,14 @@ before they existed lack them, so clients treat a missing key as `""` / `null`. 
 paused, started and not ended (`expires_at` repeats each grant's `ends_at` per reset left, at most 8). Claude rows omit
 `seven_day_breakdown` and any `seven_day_*` window without utilization.
 
+Claude usage reads the Claude Code macOS Keychain item first, then the configured `.credentials.json` file. It never
+refreshes or writes credentials; expired credentials are reported. The OAuth request uses Claude CLI headers and retries
+without `cedar_ember` on HTTP 400 or a 403 other than a `user:profile` scope error; that fallback has no reset inventory.
+Malformed grants are ignored, while more than 200 grants or more than 50 available resets invalidate the inventory.
+On HTTP 429 Core respects `Retry-After` (default five minutes) per credential; the last successful in-memory result is
+returned with `stale: true` and a note during the cooldown, or an error if there is no previous result. The cache and
+cooldown do not survive a Core restart.
+
 Subscription usage is data-driven, not a table of hardcoded quotas by plan name:
 
 - Codex reads `wham/usage`, including individual monthly credit limits at the root,

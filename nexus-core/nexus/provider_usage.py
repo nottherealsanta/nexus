@@ -27,6 +27,8 @@ from __future__ import annotations
 
 import asyncio
 import calendar
+import copy
+import hashlib
 import json
 import math
 import re
@@ -34,13 +36,14 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
-from .claude_usage import interactive_usage, oauth_credentials
+from .claude_usage import ExpiredCredentials, interactive_usage, oauth_credentials
 from .llmhub.auth import SIGN_INS, AuthError
 from .llmhub.auth.claude import child_env, cli_path
 from .llmhub.auth.claude import status as claude_status
@@ -209,21 +212,28 @@ def parse_claude_reset_credits(data: Any, now: float | None = None) -> dict[str,
     if not isinstance(data, Mapping) or data.get("eligible") is not True:
         return None
     grants = data.get("grants")
-    if not isinstance(grants, list):
+    if not isinstance(grants, list) or len(grants) > 200:
         return None
     now = time.time() if now is None else now
     available, expires = 0, []
     for grant in grants:
-        if not isinstance(grant, Mapping) or grant.get("paused") is True:
+        if not isinstance(grant, Mapping) or grant.get("paused") is not False:
             continue
-        left = _number(grant.get("resets_left"))
+        left = grant.get("resets_left")
+        total = grant.get("resets_total")
+        if type(left) is not int or left < 0 or (total is not None and (type(total) is not int or total < left)):
+            continue
         start, end = _epoch(grant.get("starts_at")), _epoch(grant.get("ends_at"))
-        if left is None or left <= 0 or (start is not None and start > now) or (end is not None and end <= now):
+        if any(grant.get(k) is not None and v is None for k, v in (("starts_at", start), ("ends_at", end))):
             continue
+        if left <= 0 or (start is not None and start > now) or (end is not None and end <= now):
+            continue
+        if available + left > 50:
+            return None
         available += int(left)
         if end is not None:
             expires.extend([end] * min(int(left), MAX_RESET_EXPIRIES))
-    return {"available": available, "expires_at": sorted(expires)[:MAX_RESET_EXPIRIES]}
+    return {"available": available, "expires_at": sorted(expires)[:MAX_RESET_EXPIRIES]} if available else None
 
 
 def codex_individual_limit(data: Mapping[str, Any]) -> dict[str, Any] | None:
@@ -590,12 +600,67 @@ def parse_claude_oauth(data: Mapping[str, Any], plan: str = "") -> dict[str, Any
             "reset_credits": parse_claude_reset_credits(data.get("cedar_ember"))}
 
 
+_claude_cache: dict[str, dict[str, Any]] = {}
+_claude_blocked: dict[str, float] = {}
+
+
+async def _claude_fetch(client: httpx.AsyncClient, token: str, plan: str) -> dict[str, Any]:
+    key = hashlib.sha256(token.encode()).hexdigest()
+    def stale() -> dict[str, Any]:
+        if key not in _claude_cache:
+            raise UsageError("HTTP 429: Claude usage is rate limited; try again later")
+        result = copy.deepcopy(_claude_cache[key])
+        result["stale"] = True
+        result["notes"].append("Claude usage is stale while the endpoint is rate limited.")
+        return result
+    if _claude_blocked.get(key, 0) > time.time():
+        return stale()
+    headers = {"authorization": f"Bearer {token}", "accept": "application/json", "content-type": "application/json",
+               "anthropic-beta": "oauth-2025-04-20", "user-agent": "claude-cli/2.1.0 (external, cli)"}
+    response = await client.get(CLAUDE_OAUTH_URL, headers=headers, follow_redirects=False)
+    plain = response.status_code == 400 or (response.status_code == 403 and b"user:profile" not in response.content)
+    if plain:
+        headers["user-agent"] = "claude-code/2.1.0"
+        response = await client.get(CLAUDE_URL, headers=headers, follow_redirects=False)
+    if response.status_code == 429:
+        now = time.time()
+        raw = response.headers.get("retry-after", "")
+        try:
+            until = now + float(raw)
+        except ValueError:
+            try:
+                until = parsedate_to_datetime(raw).timestamp()
+            except (ValueError, TypeError, OverflowError):
+                until = 0
+        _claude_blocked[key] = until if math.isfinite(until) and until > now else now + 300
+        return stale()
+    if response.status_code != 200:
+        raise UsageError(f"HTTP {response.status_code} from the usage endpoint")
+    if len(response.content) > MAX_BODY:
+        raise UsageError("the usage response was too large")
+    try:
+        data = response.json()
+    except ValueError:
+        raise UsageError("the usage response was not JSON") from None
+    if not isinstance(data, Mapping):
+        raise UsageError("the usage response had an unexpected shape")
+    result = parse_claude_oauth(data, plan)
+    if plain:
+        result["reset_credits"] = None
+    _claude_blocked.pop(key, None)
+    _claude_cache[key] = copy.deepcopy(result)
+    return result
+
+
 async def _claude_direct(client: httpx.AsyncClient) -> dict[str, Any]:
-    headers = await SIGN_INS["claude"]().headers()
-    data = await _get(client, CLAUDE_OAUTH_URL, {**headers, "accept": "application/json"})
-    credential = await asyncio.to_thread(oauth_credentials, child_env())
-    plan = credential[1] if credential and headers.get("authorization") == f"Bearer {credential[0]}" else ""
-    return parse_claude_oauth(data, plan)
+    auth = SIGN_INS["claude"]()
+    try:
+        token = await asyncio.to_thread(auth._token) if hasattr(auth, "_token") else None
+    except ExpiredCredentials:
+        raise UsageError("Claude OAuth credentials expired; sign in again with Claude Code") from None
+    if token:
+        return await _claude_fetch(client, token, "")
+    return await _claude(client)
 
 
 async def _claude(client: httpx.AsyncClient) -> dict[str, Any]:
@@ -604,14 +669,14 @@ async def _claude(client: httpx.AsyncClient) -> dict[str, Any]:
         raise UsageError("Claude Code is not installed")
     status = await asyncio.to_thread(claude_status)
     plan = status.get("subscriptionType") if isinstance(status, dict) else None
-    credential = await asyncio.to_thread(oauth_credentials, child_env())
+    try:
+        credential = await asyncio.to_thread(oauth_credentials, child_env())
+    except ExpiredCredentials:
+        raise UsageError("Claude OAuth credentials expired; sign in again with Claude Code") from None
     if credential is not None:
         token, credential_plan = credential
         try:
-            data = await _get(client, CLAUDE_OAUTH_URL, {
-                "authorization": f"Bearer {token}", "accept": "application/json",
-                "anthropic-beta": "oauth-2025-04-20", "user-agent": "claude-code/2.1.248"})
-            return parse_claude_oauth(data, plan or credential_plan)
+            return await _claude_fetch(client, token, plan or credential_plan)
         except UsageError as exc:
             if not str(exc).startswith(("HTTP 401", "HTTP 403")):
                 raise
