@@ -281,7 +281,11 @@ existed learn it too.
   grants Chrome. A denial is a tool error ("the user declined this tool call"). `GET /api/session/{id}/browser`
   reports the browsers the session used and whether it holds the grant; `DELETE …/browser/chrome` revokes it
   (it closes nothing, and the next `chrome` call asks again); `browser.session` tells clients it changed.
-- **Which Nexus browser.** Core launches it itself. On a display host it is headed and its first window
+- **Which Nexus browser.** On macOS with the CEF engine installed (`install.sh`, plan 67 steps 1–6), Nexus Browser is
+  that engine: see the engine paragraph at the end of this item, the live Rune pane and window, and point and comment
+  in the viewer. Elsewhere (Linux, Windows, no engine installed) it is still Chrome for Testing with the extension, as
+  described next, until plan 67 step 7 (Linux and Windows engine builds) and step 8 (retire Chrome for Testing and
+  the extension). Core launches it itself. On a display host it is headed and its first window
   is created in the background and minimised, so launching it does not steal focus; on a
   displayless host it runs `--headless=new`. It is **Nexus Browser**, a pinned
   Chrome for Testing build (`nexus/browser_install.py`) on the persistent profile
