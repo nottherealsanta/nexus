@@ -61,7 +61,7 @@ jobs:
       TAG: ${{ needs.release-please.outputs.tag || inputs.tag }}
     steps:
       - uses: actions/checkout@v7
-        with: {ref: "${{ env.TAG }}"}
+        with: {ref: "${{ env.TAG }}", submodules: recursive}
       - name: Tag matches the Core version
         run: |
           v=$(python3 -c 'import tomllib;print(tomllib.load(open("nexus-core/pyproject.toml","rb"))["project"]["version"])')

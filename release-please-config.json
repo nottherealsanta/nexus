@@ -60,21 +60,6 @@
           "type": "toml",
           "path": "nexus-core/uv.lock",
           "jsonpath": "$.package[?(@.name.value=='nexus10')].version"
-        },
-        {
-          "type": "toml",
-          "path": "nexus-tui/Cargo.toml",
-          "jsonpath": "$.package.version"
-        },
-        {
-          "type": "toml",
-          "path": "nexus-tui/Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='nexus-tui')].version"
-        },
-        {
-          "type": "json",
-          "path": "nexus-nsh/nsh.json",
-          "jsonpath": "$.version"
         }
       ]
     }
