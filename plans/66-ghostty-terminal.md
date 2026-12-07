@@ -67,16 +67,40 @@ Core PTY ──SSE (base64 bytes, seq)──▶ client transport (unchanged)
 - **Phone.** The phone layout's terminal scope is unchanged ([05](05-mobile-and-design.md#mobile-scope)). New desktop
   affordances (find, scrollbar dragging) do not add phone surfaces.
 
-### Build toolchain
+### Build toolchain: prebuilt first, Zig only as a fallback
 
-On a cold cache, `build.rs` downloads Zig 0.17.0 and the Ghostty 1.4.0 source (both SHA-256 verified) and builds a
-static `ReleaseFast` library (time not yet measured; step 1 records it). It caches the library per machine, so later builds do no download and
-run no Zig. `GHOSTTY_VT_LIB=/path/libghostty-vt.a` skips all of that (offline). Changes for Nexus:
+libghostty-vt is published as its own release, separate from Ghostty, at
+`https://release.files.ghostty.org/libghostty-vt/<version>/`. Each release has `SHA256SUMS` signed with minisign
+([lib.ghostty.org/vt/installing.html](https://lib.ghostty.org/vt/installing.html)). It includes **prebuilt static
+libraries for macOS (arm64, x86_64) and iOS in an XCFramework**, Windows zips and standalone `.wasm` modules.
+There are no Linux prebuilts. The crates.io crate `ghostty-vt-sys` (Apache-2.0, from gpui-cn) already downloads that
+XCFramework on macOS/iOS, checks its SHA-256 against a lock file, and needs **no Zig**. Other targets build from source
+with Zig 0.17. opencode-rune instead always builds from the Ghostty 1.4.0 source with Zig (cached in
+`~/.cache/seer/`).
 
-- cache under `~/.cache/nexus/ghostty-vt/<key>/` (opencode-rune uses `~/.cache/seer/...`);
-- `nexus check` and `nexus macos|web|build` warm the cache before the first build and say so ("building libghostty-vt
-  once");
-- document Zig and the override in `docs/development.md`.
+Nexus's `build.rs` resolves the library in this order:
+
+1. `GHOSTTY_VT_LIB=/path/libghostty-vt.a`, an offline override;
+2. the machine cache `~/.cache/nexus/ghostty-vt/<key>/`;
+3. **macOS and iOS:** download the pinned official XCFramework, verify it against a SHA-256 checked into the repo,
+   and cache it. No Zig.
+4. **`wasm32-unknown-unknown` and Linux:** download a **Nexus-built prebuilt** (a static archive built with Zig
+   from the same pinned release and published as a Nexus GitHub release asset, SHA-256 pinned in the repo). The
+   official `.wasm` is a standalone module and cannot be linked into the Rune wasm binary, so we publish our own
+   `wasm32` archive.
+5. Fall back to building from source with Zig 0.17 (download verified, as opencode-rune does). Only Nexus
+   maintainers producing the prebuilts in step 4 normally reach this.
+
+The result: on the Mac, `nexus macos|web|check` need no Zig. The one exception is the first build of the web
+bundle before a Nexus wasm prebuilt exists. A script, `nexus-vt/scripts/build-prebuilts.sh`, produces and uploads
+the step 4 archives when the pin changes.
+
+**Version:** we pin a standalone `vt-X.Y.Z` release, not Ghostty 1.4.0's source as opencode-rune does. Step 1
+checks that opencode-rune's `ffi.rs` matches the pinned release's C API (see `ghostty-vt-sys`'s generated
+`bindings.rs` for comparison). We either use `ghostty-vt-sys` as the dependency or keep our own `ffi.rs`. Step 1
+decides which, based on API fit and how much each one's `build.rs` does what we need.
+
+Document the order and the override in `docs/development.md`.
 
 ## 4. TUI parity
 
@@ -84,7 +108,7 @@ The AGENTS.md rule: TUI and Rune are peers. What changes for users:
 
 | Feature | Rune after this plan | TUI |
 |---|---|---|
-| Correct emulation (Kitty keys, graphemes, modes) | yes | yes, if the TUI also moves to `nexus-vt` (step 5, recommended) |
+| Correct emulation (Kitty keys, graphemes, modes) | yes | yes: the TUI moves to `nexus-vt` too (step 5, user decision 2026-12-07) |
 | Find in terminal | find bar | same shortcut, the TUI's find line |
 | Links (OSC 8 and detected URLs) | Cmd-click opens | Ctrl-click / `o` on selection opens |
 | Scrollbar | drawn, draggable | thin scroll indicator (already TUI style) |
@@ -98,11 +122,13 @@ lands.
 
 Each step lands as its own commit with its checks.
 
-1. **Spike: `nexus-vt` builds.** Create `nexus-vt/` from the files in §3, strip the OpenCode transport, rename the
-   cache path. Unit tests: feed known byte streams (colours, wide chars, alt screen, RIS, scrollback) and assert
-   snapshots. Build for `aarch64-apple-darwin` and `wasm32-unknown-unknown`.
-   *Accept:* `cargo test -p nexus-vt` passes; the wasm build links; cold build time and the library size are recorded
-   here.
+1. **Spike: `nexus-vt` builds.** Create `nexus-vt/` from the files in §3, strip the OpenCode transport, implement
+   the library lookup in §3 (official XCFramework on macOS), and choose between `ghostty-vt-sys` and our own
+   `ffi.rs`. Unit tests: feed known byte streams (colours, wide chars, alt screen, RIS, scrollback) and assert
+   snapshots. Build for `aarch64-apple-darwin` and `wasm32-unknown-unknown` (Zig fallback the first time), then
+   publish the first wasm/Linux prebuilts.
+   *Accept:* `cargo test -p nexus-vt` passes on a Mac with no Zig on PATH; the wasm build links from the Nexus
+   prebuilt; library sizes and the Zig fallback build time are recorded here.
 2. **Rune emulator swap.** Replace `vt100` in `nexus-rune/src/terminal.rs` with `VtCore`, keep today's line-span
    drawing temporarily, and switch key/mouse encoding to Ghostty's. Port the existing emulator tests to `VtCore`;
    transport tests stay unchanged.
@@ -116,24 +142,28 @@ Each step lands as its own commit with its checks.
    manifest so `interface/check_manifest.py` covers them.
    *Accept:* find highlights and steps through hits in scrollback; OSC 8 and plain URLs open; multi-line paste uses
    bracketed paste when the program asked for it.
-5. **TUI on `nexus-vt`** (recommended; needs the user's go-ahead). Replace the vendored `vt100` in
+5. **TUI on `nexus-vt`** (user decision 2026-12-07: one emulator for both clients). Replace the vendored `vt100` in
    `nexus-tui/src/terminal_screen.rs`, render `TerminalSnapshot` with ratatui, add find and links per §4, and delete
    `nexus-tui/vendor/vt100`.
    *Accept:* TUI terminal tests pass; TUI screenshots (nexus-tui-screenshots skill) match the Rune behaviour in §4.
 6. **Cleanup and docs.** Remove `vt100` from `nexus-rune`; update `docs/terminals.md` (client emulator),
    `docs/development.md` (Zig, cache, `GHOSTTY_VT_LIB`), this file and `plans/README.md`.
-   *Accept:* `nexus check` passes from a cold cache and from a warm one.
+   *Accept:* `nexus check` passes on a Mac with no Zig, with a cold cache and with a warm one.
 
 ## 6. Risks
 
 - **Rune API drift** between `08c30955` and `e071ec47`: the grid is ported by hand, not copied. Budget for it in step 3.
 - **Wasm:** libghostty-vt on `wasm32` is used by opencode-rune but not yet built here; step 1 proves it.
-- **Zig download in builds:** first build needs network or `GHOSTTY_VT_LIB`. CI is deferred (README rules), so this
-  affects local machines only for now.
+- **Prebuilt hosting:** the wasm/Linux archives are Nexus release assets that someone has to rebuild when the pin
+  changes. CI is deferred (README rules), so the script runs by hand.
+- **C API fit:** opencode-rune targets Ghostty 1.4.0's source; the standalone `vt-X.Y.Z` releases may differ
+  slightly. Step 1 checks this.
 - **Core's checkpoint** (`nexus-core/nexus/terminals.py:252`, pyte text snapshot for diagnostics and the model) keeps
   using pyte; what the model sees may differ slightly from what Ghostty draws for exotic sequences. Not changed here.
 
-## 7. Open questions for the user
+## 7. Decisions
 
-1. Move the TUI to `nexus-vt` too (step 5)? Recommended: one emulator, identical behaviour in both clients.
-2. Acceptable that the first build on a machine downloads Zig and Ghostty and builds them once (cached afterwards)?
+| Date | Decision |
+|---|---|
+| 2026-12-07 | One emulator: Rune and the TUI both use `nexus-vt` (user). |
+| 2026-12-07 | No Zig for normal builds: official prebuilt on macOS/iOS, Nexus-published prebuilts for wasm/Linux, Zig only as the fallback (user asked "can't we build and ship it").
