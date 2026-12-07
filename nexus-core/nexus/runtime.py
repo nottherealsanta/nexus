@@ -79,6 +79,7 @@ from .automations import tool as automation_tool
 from .automations.service import AutomationService
 from .bash_jobs import NOTICE_CHARS, Job, Jobs, kill_process
 from .bus import Bus
+from .cache_warmer import CacheWarmer
 from .codec import message_to_json, to_json
 from .config import ConfigFile
 from .continuation import ContextInvalid, Reconciliation, predecessor, reconcile
@@ -86,7 +87,7 @@ from .counting import budget, estimate_tokens
 from .hooks import HookRunner, config_hooks
 from .kernels import Kernels
 from .live import EPHEMERAL, PART_EVENTS, LivePartial
-from .llmhub import catalog
+from .llmhub import Provider, catalog
 from .llmhub.auth import AuthError, CredentialError
 from .llmhub.hub import connected, provider_for, split_ref
 from .llmhub.types import (
@@ -107,6 +108,9 @@ from .llmhub.types import (
     ToolResult,
     ToolSpec,
     Usage,
+    WireEvent,
+    WireRequest,
+    WireResponse,
 )
 from .loop import (
     MAX_STEPS,
@@ -373,6 +377,9 @@ class Runtime:
         self.inputs = Inputs(store)
         self.bus = bus
         self.turns: dict[str, asyncio.Task[None]] = {}
+        self.warmers: dict[str, CacheWarmer] = {}  # session id -> its prompt-cache refresh scheduler
+        self.cache_blocked: dict[str, bool] = {}  # session id -> its turn is inside a tool call
+        self.cache_warmer_factory: Callable[[], CacheWarmer] = lambda: CacheWarmer()
         self.approvals: dict[str, tuple[str, asyncio.Future[bool], dict[str, Any]]] = {}  # id -> (session, future, request)
         self.grants: dict[str, set[str]] = {}  # session -> grant keys from "allow for this session" (K7); lost on restart
         self.questions: dict[str, PendingQuestion] = {}  # qst id -> pending question request
@@ -2290,6 +2297,9 @@ class Runtime:
             await self.interrupt(session_id, reason="the session was deleted")  # also interrupts descendants
             descendants = self.store.descendants(session_id)
             ids = {session_id, *(child.id for child in descendants)}
+            for sid in ids:
+                self.warmers.pop(sid, None)
+                self.cache_blocked.pop(sid, None)
             pending = [item for sid in ids for item in self.inputs.list(sid)]
             if pending and not drop_inputs:
                 raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
@@ -2979,6 +2989,71 @@ class Runtime:
             if name not in held:
                 setattr(active, name, getattr(updated, name))
 
+    # -- prompt-cache warming -------------------------------------------------
+
+    def _cache_warming_enabled(self) -> bool:
+        return bool(ConfigFile().read()["values"]["sessions"].get("keep_cache_warm", True))
+
+    def _cache_warmer(self, session_id: str) -> CacheWarmer:
+        warmer = self.warmers.get(session_id)
+        if warmer is None:
+            warmer = self.warmers[session_id] = self.cache_warmer_factory()
+        return warmer
+
+    async def _stop_cache_warmer(self, session_id: str) -> None:
+        warmer = self.warmers.get(session_id)
+        if warmer is not None:
+            await warmer.stop()
+
+    async def _cache_waiting(self, session_id: str) -> None:
+        """Warm only while the turn is blocked in a tool, or it ended with children that will notify it."""
+        if not self._cache_warming_enabled():
+            await self._stop_cache_warmer(session_id)
+            return
+        warmer = self.warmers.get(session_id)
+        if warmer is None:
+            return  # nothing armed for this session (yet)
+        blocked = self.cache_blocked.get(session_id, False)
+        notifying = session_id in self.notify.values()
+        await warmer.waiting(blocked or (session_id not in self.turns and notifying))
+
+    async def _cache_dispatch(self, session_id: str, provider: Provider, request: Request,
+                              model_ref: str) -> None:
+        """A real main-loop request is starting: cancel any refresh and re-arm from it."""
+        from .llmhub.anthropic import AnthropicProvider
+
+        self.cache_blocked[session_id] = False
+        prepared = (provider.cache_refresh(request)
+                    if self._cache_warming_enabled() and isinstance(provider, AnthropicProvider) else None)
+        if prepared is None:
+            await self._stop_cache_warmer(session_id)
+            return
+        refresh_request, retention = prepared
+        warmer = self._cache_warmer(session_id)
+
+        async def refresh() -> bool:
+            if not self._cache_warming_enabled():
+                return False
+            return await self._run_cache_refresh(session_id, provider, refresh_request, model_ref)
+
+        await warmer.waiting(False)
+        await warmer.arm(retention, warmer.now(), refresh)
+
+    async def _run_cache_refresh(self, session_id: str, provider: Provider, request: Request,
+                                 model_ref: str) -> bool:
+        """Send one zero-output refresh; it is diagnostic-only and never enters the turn."""
+        usage: Usage | None = None
+        async for event in provider.stream(request):
+            if isinstance(event, (WireRequest, WireResponse, WireEvent)):
+                data = to_json(event)
+                data["cache_refresh"] = True
+                await self.bus.apersist(data["type"], data, session_id=session_id)
+            elif isinstance(event, Usage):
+                usage = event
+        if usage is not None:
+            await self._store.w.record_cache_refresh_usage(session_id, model_ref, usage)
+        return bool(usage is not None and usage.cached_input_tokens > 0)
+
     def _agent(self, session: Session, *, refresh: bool = True) -> Agent:
         if session.kind == "manager":
             return self.manager.build_agent(session, refresh=refresh)
@@ -3180,6 +3255,8 @@ class Runtime:
             save_media=lambda data, mime, name: self.save_artifact(session.id, data, mime, name=name, source=f"read:{name}"),
             retry_policy=self.retry_policy,
             model_ref=ref, fallback_models=fallback_models,
+            cache_dispatch=lambda provider, request, model_ref:
+                self._cache_dispatch(session.id, provider, request, model_ref),
             hooks=self._hook_runner(session, workspace),
             render=lambda message: self.render_media(message, model),
         )
@@ -3610,11 +3687,12 @@ class Runtime:
         return (f"Sub agent {child_id} ({self._child_label(child)}) finished.\n\n{answer or '(no text answer)'}"
                 + budget_handoff + self._child_size(child_id) + self._attention(child_id))
 
-    def _deliver(self, child_id: str) -> None:
+    async def _deliver(self, child_id: str) -> None:
         """A wait: false child finished: hand its report to the parent."""
         parent_id = self.notify.pop(child_id, None)
         if parent_id is None or self.store.session(parent_id) is None:
             return
+        await self._cache_waiting(parent_id)  # its last notifying child may be gone
         notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
         meta = self._child_notice(child_id)
         self.bus.publish("session.notified", {"from": child_id, "text": notice, "notice": meta},
@@ -4052,9 +4130,13 @@ class Runtime:
                     elif isinstance(event, ToolStart):
                         started.add(event.call.id)
                         await w.mark_tool_started(turn_id, session_id, event.call)
+                        self.cache_blocked[session_id] = True
+                        await self._cache_waiting(session_id)
                     elif isinstance(event, ToolEnd):
                         finished[event.call.id] = event.result
                         await w.mark_tool_finished(turn_id, session_id, event.call, event.result)
+                        self.cache_blocked[session_id] = False
+                        await self._cache_waiting(session_id)
                     elif isinstance(event, RetryScheduled):
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "failed", error=event.reason)
@@ -4206,6 +4288,8 @@ class Runtime:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
             await self.browser.turn_ended(session_id)
             self.turns.pop(session_id, None)
+            self.cache_blocked[session_id] = False
+            await self._cache_waiting(session_id)
             # A reserved input whose first message did not commit remains pending.
             if input_id:
                 with self.store.db:
@@ -4234,7 +4318,7 @@ class Runtime:
             self.close_questions({session_id}, "the turn ended without an answer")
             leftover = self.inboxes.pop(session_id, [])
             watcher = self.notify.get(session_id)  # a message sent as the turn ended starts another turn
-            self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
+            await self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
             queued = self.inputs.list(session_id, "queue") if not self.inputs.held(session_id) else []
             if queued and self.store.session(session_id) is not None:
                 if leftover:
@@ -4377,6 +4461,8 @@ class Runtime:
         stopped = await self._cancel(session_id)
         for child in descendants:
             stopped = await self._cancel(child.id) or stopped
+        for target in (session_id, *(child.id for child in descendants)):
+            await self._stop_cache_warmer(target)
         return stopped
 
     def mark_seen(self, session_id: str) -> None:

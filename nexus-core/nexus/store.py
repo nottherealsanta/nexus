@@ -3046,6 +3046,18 @@ class Store:
                 + ", ".join(f"{c} = {c} + ?" for c in USAGE_COLUMNS) + " where session_id = ? and model = ?",
                 (0 if counted else 1, *delta, request["session_id"], model))
 
+    def record_cache_refresh_usage(self, session_id: str, model: str, usage: Usage) -> None:
+        """Add one cache refresh to the session ledger, without a turn or request."""
+        values = tuple(int(getattr(usage, c) or 0) for c in USAGE_COLUMNS)
+        with self.db:
+            self.db.execute(
+                "insert into session_usage (session_id, model, since) values (?, ?, ?)"
+                " on conflict(session_id, model) do nothing", (session_id, model, time.time()))
+            self.db.execute(
+                "update session_usage set requests = requests + 1, "
+                + ", ".join(f"{c} = {c} + ?" for c in USAGE_COLUMNS) + " where session_id = ? and model = ?",
+                (*values, session_id, model))
+
     def session_usage(self, session_id: str) -> dict[str, Any]:
         """The session's spend ledger, which outlives pruned turns."""
         rows = self.db.execute(

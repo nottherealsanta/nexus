@@ -155,6 +155,9 @@ class Retention:
         # `steps`: each store call of the pass is its own unit, so the loop's synchronous calls never wait for
         # the whole pass.
         summary, deliveries = await self.runtime.store.w.steps(lambda _store: self._pass(extra))
+        for info in summary.get("compacted", []):
+            # Compaction ends this session's diagnostic history; disarm its scheduled refresh.
+            await self.runtime._stop_cache_warmer(info["session_id"])
         return self._finish(summary, deliveries, started)
 
     def _busy_sessions(self) -> set[str]:
