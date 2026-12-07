@@ -1794,6 +1794,25 @@ class BrowserService:
             raise ValueError("expected mode element, region or off, or action clear or remove with pin")
         await picker.command(target, command)
 
+    def hittest_for(self, target: str) -> Any:
+        """The isolated-world hit tester for an owned Nexus-browser page (plan 68 step 3)."""
+        if self.nexus._owner_of(target) is None:
+            raise TabNotFound(f"no session owns tab {target}")
+        launched = self.nexus.launched
+        if launched is None or not launched.alive() or getattr(launched, "cdp", None) is None:
+            raise TabNotFound("hit testing is unavailable for this browser")
+        tester = getattr(launched, "hittest", None)
+        if tester is None:
+            from .browser_hittest import HitTest
+
+            tester = HitTest(launched.cdp)
+            launched.hittest = tester
+        return tester
+
+    async def hit_test(self, target: str, command: dict[str, Any]) -> dict[str, Any]:
+        tester = self.hittest_for(target)
+        return await tester.command(target, command)
+
     async def comment_body(self, target: str, pins: Any) -> dict[str, Any]:
         import base64
         import io

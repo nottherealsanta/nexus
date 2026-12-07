@@ -45,6 +45,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/browser/clear | stop the Nexus browser and delete its persistent profile → 204; 409 while a browser call runs |
 | POST | /api/browser/show | `{tab?}`: reconcile owned tabs, then restore and focus the Nexus window and bring that tab forward (another live tab of its session, else any live page, when it closed) → 204; 409 when headless, 404 unowned tab, 503 when the browser is not running (never starts it); publishes `browser.window` and `browser.tabs` for dropped stale tabs |
 | POST | /api/browser/hide | minimise the Nexus window → 204 (409 headless, 503 not running); publishes `browser.window` |
+| POST | /api/browser/client | `{stream_id}`: a local Rune app registers its event stream as able to show browser tabs, so Core opens them in a pane instead of `nexus-rune --browser-window`; 204 (404 remote, 409 stream gone) |
 | WS | /api/browser/ext/connect | the Nexus extension's live channel: first frame `{type: "hello", token}` with the per-launch extension token (never the main token), then `{type: "state", targets, control}` out, `ping`/`pong`; loopback only |
 | POST | /api/browser/ext/comment | the extension's point-and-comment post (extension token only) → one `origin: "browser"` user message in the tab's session; 404 unowned tab |
 | POST | /api/browser/ext/control | `{target, action: take\|release}` from the extension (extension token only): the user takes or hands back that tab |
@@ -134,6 +135,7 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -1301,6 +1303,62 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         except browser_control.TabNotFound as exc:
             return _error(404, str(exc))
         return JSONResponse(result, status_code=202)
+
+    def local_only(request: Request) -> Response | None:
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            return _error(404, "not found")
+        return None
+
+    def coordinate(body: dict[str, Any], key: str, *, positive: bool = False) -> float:
+        value = body.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+                or abs(value) > 1e6 or (positive and value <= 0):
+            raise ValueError(f"{key} must be {'a positive' if positive else 'a'} number of viewport CSS pixels")
+        return float(value)
+
+    async def hit_test(request: Request, command: dict[str, Any]) -> Response:
+        from . import browser as browser_control
+        from .browser_cdp import CDPError
+
+        if (error := local_only(request)) is not None:
+            return error
+        try:
+            return JSONResponse(await runtime.browser.hit_test(p(request, "id"), command))
+        except browser_control.TabNotFound as exc:
+            return _error(404, str(exc))
+        except (CDPError, TimeoutError, OSError) as exc:
+            return _error(503, f"the page did not answer the hit test: {exc}")
+
+    async def browser_tab_hit_point(request: Request) -> Response:
+        body = await _body(request)
+        return await hit_test(request, {"action": "point", "x": coordinate(body, "x"),
+                                        "y": coordinate(body, "y")})
+
+    async def browser_tab_hit_rect(request: Request) -> Response:
+        body = await _body(request)
+        return await hit_test(request, {"action": "rect", "x": coordinate(body, "x"),
+                                        "y": coordinate(body, "y"),
+                                        "w": coordinate(body, "w", positive=True),
+                                        "h": coordinate(body, "h", positive=True)})
+
+    async def browser_tab_selection(request: Request) -> Response:
+        body = await _body(request)
+        command: dict[str, Any] = {"action": "selection"}
+        if body.get("start") is not None or body.get("end") is not None:
+            start, end = body.get("start"), body.get("end")
+            if not isinstance(start, dict) or not isinstance(end, dict):
+                raise ValueError("start and end must both be {x, y} points")
+            command["start"] = {"x": coordinate(start, "x"), "y": coordinate(start, "y")}
+            command["end"] = {"x": coordinate(end, "x"), "y": coordinate(end, "y")}
+        return await hit_test(request, command)
+
+    async def browser_tab_animations(request: Request) -> Response:
+        body = await _body(request)
+        action = body.get("action", "state")
+        if action not in ("pause", "resume", "state"):
+            raise ValueError("action must be pause, resume or state")
+        return await hit_test(request, {"action": "animations", "animations": action})
 
     async def browser_ext_control(request: Request) -> Response:
         body = await _body(request)
@@ -2769,6 +2827,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/tabs/{id}/control", route(browser_tab_control), methods=["POST"]),
         Route("/api/browser/tabs/{id}/pick", route(browser_tab_pick), methods=["POST"]),
         Route("/api/browser/tabs/{id}/comment", route(browser_tab_comment), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/hit-test/point", route(browser_tab_hit_point), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/hit-test/rect", route(browser_tab_hit_rect), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/selection", route(browser_tab_selection), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/animations", route(browser_tab_animations), methods=["POST"]),
         Route("/api/browser/tabs/{id}/screenshot", route(browser_tab_screenshot)),
         Route("/api/search/service/start", route(search_service_start), methods=["POST"]),
         Route("/api/services", route(services_status)),

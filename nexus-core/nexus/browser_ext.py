@@ -28,6 +28,7 @@ from .llmhub.types import Text
 PING_SECONDS = 20.0  # the extension pings this often, which keeps its MV3 service worker alive
 HELLO_TIMEOUT = 5.0
 MAX_PINS = 20
+MAX_GROUP_ELEMENTS = 20
 MAX_IMAGE_B64 = 8 * 1024 * 1024 * 4 // 3 + 64
 ORIGIN = "browser"  # the message `origin` clients label `via Browser`
 IMAGE_MIMES = ("image/png", "image/jpeg", "image/webp")
@@ -93,11 +94,47 @@ def comment_message(body: Any, *, owner_title: str | None = None) -> tuple[str, 
         x, y, w, h = (_number(pin.get(key)) for key in ("x", "y", "w", "h"))
         comment = _line(pin.get("comment"), 2000)
         selector = _line(pin.get("selector"), 200)
-        if pin.get("region") or not selector:
+        kind = pin.get("kind") or ("region" if pin.get("region") else "element")
+        if kind not in ("element", "region", "group", "text"):
+            raise ValueError("a pin kind must be element, region, group or text")
+        role, name = _line(pin.get("role"), 40), _line(pin.get("name"), 80)
+        if kind == "region" or (kind == "element" and not selector):
             label = _label(f"region {x},{y} {w}×{h}")
             chip = f"[region {index}: at {x},{y} {w}×{h}]"
+        elif kind == "text":
+            selected = _line(pin.get("text"), 2000)
+            if not selected:
+                raise ValueError("a text pin needs the selected text")
+            label = _label(f'text: "{selected}"')
+            chip = f'[text {index}: "{selected}" · at {x},{y} {w}×{h}'
+            what = " · ".join(part for part in (
+                f"selector {selector}" if selector else "",
+                f"role {role}" if role else "",
+                f'"{name}"' if name else "",
+            ) if part)
+            if what:
+                chip += f"\nin {what}"
+            chip += "]"
+        elif kind == "group":
+            members = pin.get("elements")
+            if not isinstance(members, list) or not 1 <= len(members) <= MAX_GROUP_ELEMENTS:
+                raise ValueError(f"a group pin needs 1 to {MAX_GROUP_ELEMENTS} elements")
+            word = "element" if len(members) == 1 else "elements"
+            label = _label(f"group: {len(members)} {word}")
+            chip = f"[group {index}: {len(members)} {word} · at {x},{y} {w}×{h}"
+            for number, member in enumerate(members, 1):
+                if not isinstance(member, dict):
+                    raise TypeError("each group element must be an object")
+                member_selector = _line(member.get("selector"), 200)
+                member_role = _line(member.get("role"), 40)
+                member_name = _line(member.get("name"), 80)
+                mx, my, mw, mh = (_number(member.get(key)) for key in ("x", "y", "w", "h"))
+                clause = "selector " + member_selector if member_selector else "element"
+                clause += f" · role {member_role}" if member_role else ""
+                clause += f' · "{member_name}"' if member_name else ""
+                chip += f"\n{number}. {clause} · at {mx},{my} {mw}×{mh}"
+            chip += "]"
         else:
-            role, name = _line(pin.get("role"), 40), _line(pin.get("name"), 80)
             label = _label(f"element: {selector}")
             what = "selector " + selector + (f" · role {role}" if role else "") + (f' · "{name}"' if name else "")
             chip = f"[element {index}: {what} · at {x},{y} {w}×{h}"
