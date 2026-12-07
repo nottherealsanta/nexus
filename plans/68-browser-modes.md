@@ -33,6 +33,7 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
      viewport CSS px with `latency_ms` (in-page) and `roundtrip_ms` (CDP included). `…/comment` now also renders
      `kind: "group"` (1–20 elements) and `kind: "text"` selection pins in the existing chip style; element and
      region pins are unchanged. Docs: tools.md, api.md. Real-engine probe in `tests/test_browser_hittest_real.py`.
+   - **Rune toolbar branch (2026-12-07).** A collapsible native comment toolbar adds the pending list, animation controls and send/clear actions; integration with the parallel native overlay work remains to be merged and verified.
    - **Rune side next.** While Rune draws the overlay natively the page-side picker UI is redundant: once it
      switches, delete the hover highlight, drag rectangle, pin boxes/badges, mouse/click/key listeners, scroll/resize
      redraw and `browser.pick` emission from `browser_picker.js`, and the `/pick` mode/clear routes if nothing else
