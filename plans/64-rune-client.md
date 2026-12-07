@@ -703,8 +703,10 @@ row on desktop and phone: no border and no fill, only a hover tint.
        rebuilt while the rail/scrollbar also moved (the layout callbacks now update their live rail/thumb values and
        set `Tx::live_only`, with one settle rebuild 120 ms after the gesture for rail marks and timed bar-fade
        rebuilds); sticky message bars were conditionally mounted from a `sticky_pinned` set (every pinned message
-       change rebuilt the view), so each bar now stays mounted under its sticky sentinel and a per-message `Live<f32>`
-       opacity hides it and its hits until the sentinel is held; `clock_with` asked the platform hour cycle on every
+       change rebuilt the view), so each bar's visual stays mounted under its sticky sentinel and a per-message
+       `Live<f32>` opacity moves it while scrolling; the bar is accessibility-hidden and inert, and only the held
+       sentinel carries the "Scroll to message" label, role and press target, mounted at the gesture's settle rather
+       than on every step; `clock_with` asked the platform hour cycle on every
        footer even for the fixed 24h/12h formats (`fmt.rs:109`); `turn_meta` scanned all turns for every user turn
        (`rows.rs:326`), now a binary-searched slice. Regression test: `an_idle_state_does_not_need_a_view_rebuild_every_second`.
        Benchmarks: `/tmp/rune-scroll-bench/bench_scroll.mjs` and the NSH variant `/tmp/rune-scroll-bench/bench_scroll_nsh.mjs`
