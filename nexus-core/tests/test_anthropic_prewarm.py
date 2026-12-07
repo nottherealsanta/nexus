@@ -36,6 +36,24 @@ def test_prewarm_incompatible_options_fail_before_send(kwargs, match):
         AnthropicProvider(Auth()).body(request(prewarm=True, **kwargs))
 
 
+@pytest.mark.parametrize("provider,kwargs", [
+    (AnthropicProvider(Auth()), {"reasoning_effort": "low"}),
+    (AnthropicProvider(Auth()), {"cache_retention": "none"}),
+    (AnthropicProvider(Auth(), cache=False), {}),
+    (AnthropicProvider(Auth(), cache_retention="none"), {}),
+])
+def test_cache_refresh_is_skipped_when_a_prewarm_is_impossible(provider, kwargs):
+    assert provider.cache_refresh(request(**kwargs)) is None
+
+
+def test_cache_refresh_is_the_same_request_as_a_prewarm():
+    provider = AnthropicProvider(Auth())
+    refresh, retention = provider.cache_refresh(request())
+    assert retention == "long"
+    assert isinstance(refresh, DirectRequest) and refresh.prewarm
+    assert provider.body(refresh) == {**provider.body(request()), "max_tokens": 0, "stream": False}
+
+
 @pytest.mark.asyncio
 async def test_prewarm_is_one_visible_request_with_accounted_usage():
     calls = []

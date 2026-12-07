@@ -130,6 +130,10 @@ pub fn render(frame: &mut Frame, app: &mut App) {
 fn render_frame(frame: &mut Frame, app: &mut App) {
     let area = frame.area();
     app.size = (area.width, area.height);
+    app.terminal_panel.screen.sync_theme(&app.theme);
+    for parked in &mut app.terminal_panel.parked {
+        parked.screen.sync_theme(&app.theme);
+    }
     let now = std::time::Instant::now();
     observe_splash(app, now);
     app.manager_frame(now);
@@ -967,6 +971,7 @@ fn cursor_position(app: &App, g: &Regions) -> Option<Position> {
             false,
             app.terminal_panel.screen.gap,
             has_banner,
+            app.terminal_panel.find.is_some(),
         );
         return app
             .terminal_panel
@@ -7502,7 +7507,8 @@ fn draw_composer(cx: &Cx, buf: &mut Buffer, r: Rect, hits: &mut HitMap) {
         ""
     };
     let send_label = "[Send]";
-    let dictation_width = width(stop_label) + usize::from(!stop_label.is_empty()) + width(send_label);
+    let dictation_width =
+        width(stop_label) + usize::from(!stop_label.is_empty()) + width(send_label);
     let mut meter_on = false;
     let right_width = |meter_on: bool| {
         if dictation_actions {

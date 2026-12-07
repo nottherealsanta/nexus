@@ -5,7 +5,7 @@ import asyncio
 import gzip
 import json
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from typing import Any
 
 import httpx
@@ -467,6 +467,34 @@ class AnthropicProvider:
             body["max_tokens"] = 0
             body["stream"] = False
         return body
+
+    def cache_refresh(self, req: Request) -> tuple[DirectRequest, str] | None:
+        """The same request as a zero-output refresh, and the retention to schedule it with.
+
+        `None` when a prewarm would be impossible or pointless: this adapter has no cache
+        breakpoint, retention is off, or the real request uses budget thinking or a forced
+        tool choice. The caller must not replay the real request instead.
+        """
+        retention = (req.cache_retention if isinstance(req, DirectRequest) and req.cache_retention is not None
+                     else self._cache_retention)
+        if not self._cache or retention not in {"short", "long"}:
+            return None
+        try:
+            body = self.body(req)
+        except ProviderError:
+            return None
+        if body.get("thinking", {}).get("type") == "enabled":
+            return None
+        if body.get("tool_choice", {}).get("type") in {"any", "tool"}:
+            return None
+        if not any(block.get("cache_control") for group in (body.get("tools", []), body.get("system", []),
+                                                           *(m["content"] for m in body["messages"])) for block in group):
+            return None
+        values = {field.name: getattr(req, field.name) for field in fields(Request)}
+        extra = ({field.name: getattr(req, field.name) for field in fields(DirectRequest)
+                  if field.name not in values and field.name != "prewarm"}
+                 if isinstance(req, DirectRequest) else {})
+        return DirectRequest(**values, **extra, prewarm=True), retention
 
     async def stream(self, req: Request) -> AsyncIterator[Event]:
         url = "https://api.anthropic.com/v1/messages"

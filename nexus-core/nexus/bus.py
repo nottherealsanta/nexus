@@ -173,6 +173,37 @@ class Bus:
         self.flush()
         return event
 
+    def persist(self, type_: str, data: Any = None, *, session_id: str | None = None,
+                turn_id: str | None = None, body: Any = None) -> dict[str, Any]:
+        """Commit one durable event without delivering it live.
+
+        Diagnostics that a live client must not treat as part of a running turn
+        (a prompt-cache refresh) are stored for inspection and replay only.
+        """
+        with self._lock:
+            event, _ = self._store_event(type_, data, session_id, turn_id, True, body)
+            return event
+
+    async def apersist(self, type_: str, data: Any = None, *, session_id: str | None = None,
+                       turn_id: str | None = None, body: Any = None) -> dict[str, Any]:
+        """`persist` with encoding and the commit on the store's writer thread, off the loop."""
+        if self._log is None or not hasattr(self._log, "w"):
+            return self.persist(type_, data, session_id=session_id, turn_id=turn_id, body=body)
+
+        def job(store: Any) -> dict[str, Any]:
+            prepared = body
+            if type_ in payloads.WIRE_TYPES:
+                if prepared is None:
+                    prepared = payloads.prepare_body(data, request=type_ == "wire_request")
+                prepared = payloads.compress_missing(store.db, prepared)
+            elif prepared is None:
+                prepared = json.dumps(data, separators=(",", ":"))
+            with self._lock:
+                event, _ = self._store_event(type_, data, session_id, turn_id, True, prepared)
+                return event
+
+        return await self._log.w.steps(job)
+
     def publish_threadsafe(self, loop: asyncio.AbstractEventLoop, type_: str, data: Any = None, *,
                            session_id: str | None = None, turn_id: str | None = None,
                            durable: bool = True) -> dict[str, Any]:

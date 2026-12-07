@@ -237,6 +237,7 @@ class Agent:
         max_tool_seconds: float | None = None,
         retain_tools_on_budget: bool = False,
         publish_hook: Callable[[HookFired], None] | None = None,
+        cache_dispatch: Callable[[Provider, Request, str], Awaitable[None]] | None = None,
     ) -> None:
         self.hooks = hooks
         self.render: Callable[[Message], Message] | None = render  # fills tool images' bytes for the provider
@@ -271,6 +272,7 @@ class Agent:
         self.max_tool_seconds = max_tool_seconds
         self.retain_tools_on_budget = retain_tools_on_budget
         self.publish_hook = publish_hook
+        self.cache_dispatch = cache_dispatch
         self._tool_calls = 0
         self._tool_deadline: float | None = None
         self._budget_notified = False
@@ -445,6 +447,9 @@ class Agent:
             failed += 1
             received = False
             try:
+                if self.cache_dispatch is not None:
+                    # Every real attempt re-arms the session's cache warmer from this frozen request.
+                    await self.cache_dispatch(self.provider, request, self.model_ref)
                 async for event in self.provider.stream(request):
                     if not isinstance(event, (WireRequest, WireResponse)):
                         received = True
