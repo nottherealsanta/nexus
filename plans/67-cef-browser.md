@@ -290,6 +290,9 @@ Each step lands as its own commit (in the repository that owns the change) with 
    the existing comment pipeline supplies ownership, root-session and queue semantics. A real 0.1.2 engine probe
    confirmed an element pick, main-world binding isolation, closed shadow root, navigation and a second target.
    Core browser suites and picker tests passed (150 tests). Rune integration and full step acceptance remain open.
+   A real local client on the unfiltered `GET /api/event` stream received `browser.pick`; no session filter is
+   required. Non-mocked route tests cover stored parts, root routing and busy queue. A real `window.open` probe
+   did not produce a page target with engine 0.1.2; popup picker acceptance remains open.
    *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message
    parts match the extension's byte for byte for the same pins (Core test); the page cannot see the binding (test
    page check).
