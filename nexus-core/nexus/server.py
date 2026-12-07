@@ -1303,6 +1303,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return _error(404, "not found")
         return None
 
+    async def browser_tab_inspect(request: Request) -> Response:
+        if (error := local_only(request)) is not None:
+            return error
+        target = p(request, "id")
+        if runtime.browser.owner_of_target(target) is None:
+            return _error(404, "no session owns that tab")
+        await runtime.browser.inspect_target(target)
+        return Response(status_code=204)
+
     def coordinate(body: dict[str, Any], key: str, *, positive: bool = False) -> float:
         value = body.get(key)
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
@@ -2812,6 +2821,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/tabs/{id}/front", route(browser_tab_front), methods=["POST"]),
         Route("/api/browser/tabs/{id}/input", route(browser_tab_input), methods=["POST"]),
         Route("/api/browser/tabs/{id}/comment", route(browser_tab_comment), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/inspect", route(browser_tab_inspect), methods=["POST"]),
         Route("/api/browser/tabs/{id}/hit-test/point", route(browser_tab_hit_point), methods=["POST"]),
         Route("/api/browser/tabs/{id}/hit-test/rect", route(browser_tab_hit_rect), methods=["POST"]),
         Route("/api/browser/tabs/{id}/selection", route(browser_tab_selection), methods=["POST"]),

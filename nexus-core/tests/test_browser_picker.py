@@ -74,6 +74,9 @@ async def test_picker_routes(env):
     rt.browser.nexus.info['T1'] = ('Cart', 'https://shop.example/cart')
     try:
         assert (await client.post('/api/browser/tabs/T1/pick', json={'mode': 'element'})).status_code == 404
+        assert (await client.post('/api/browser/tabs/T1/inspect')).status_code == 204
+        assert (await client.post('/api/browser/tabs/missing/inspect')).status_code == 404
+        assert (await client.post('/api/browser/tabs/T1/inspect', headers={'x-forwarded-for': '1.2.3.4'})).status_code == 404
         pins = [_pin(html='<button id="pay">Pay now</button>'), {'region': True, 'selector': '', 'role': '', 'name': '', 'x': 30, 'y': 60, 'w': 250, 'h': 50, 'comment': 'Typo here', 'html': '<div>ignored for a region</div>'}]
         body = await rt.browser.comment_body('T1', pins)
         assert browser_ext.comment_message(body)[1] == browser_ext.comment_message(_body(pins=pins))[1]
