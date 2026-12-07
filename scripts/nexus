@@ -863,6 +863,7 @@ CLIENT_MANIFESTS="nexus-tui/Cargo.toml nexus-rune/Cargo.toml nexus-nsh/native/Ca
 # An empty component directory is an uninitialised submodule: initialise it, or say how.
 ensure_components() {
   local path repo crate missing=0
+  [ -f "$ROOT/.gitmodules" ] || return 0
   while read -r path repo crate; do
     [ -e "$ROOT/$path/.git" ] || missing=1
   done <<EOF
