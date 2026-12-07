@@ -10,6 +10,7 @@ NSH as the reference. After trying it the user decided that **Nexus moves from N
   NSH client stays reachable as `nexus nsh web|macos|pwa|ios` for reference.
 - `nexus dev web` uses Rune's development watcher to rebuild wasm and reload the page; the old NSH development host
   remains available as `nexus nsh dev web`.
+- `nexus dev macos` uses Rune's guarded native hot-patching loop, including the shared `interface/` files in its mirror.
 - Mobile (the phone PWA and iOS) moves to Rune too, within the mobile scope of plan 05.
 - The TUI and Rune are the UI peers (AGENTS.md, the parity skill); `nexus-nsh` is frozen but kept and building.
 

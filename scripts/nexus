@@ -10,6 +10,7 @@
 #   nexus pwa [flags]         serve the Rune phone PWA over Tailscale (`--no-tailscale`, `--port N`)
 #   nexus pwa stop            remove the Tailscale HTTPS serve configuration
 #   nexus dev web [flags]     rebuild and reload the Rune web app on changes
+#   nexus dev macos [flags]   run Rune's guarded macOS hot-patching development host
 #   nexus macos [flags]       run the Rune client in a macOS window
 #   nexus gpui                experimental GPUI host for the NSH app
 #   nexus rune web|macos|pwa  alias for the Rune client commands above
@@ -347,6 +348,30 @@ rune_macos() {
   fi
   core daemon start >/dev/null || true
   exec "$bin" "$@"
+}
+
+rune_dev_macos() {
+  ensure_home
+  ensure_uv
+  [ "$(uname -s)" = Darwin ] || die "dev macos: needs macOS"
+  local dx="${RUNE_DX:-$HOME/.cargo/bin/dx}" tc pybin
+  [ -x "$dx" ] || die "dev macos: install Dioxus CLI 0.7.10 (cargo install dioxus-cli --version 0.7.10 --locked), or set RUNE_DX"
+  case "$("$dx" --version)" in
+    "dioxus 0.7.10"|"dioxus 0.7.10 ("*) ;;
+    *) die "dev macos: Rune needs Dioxus CLI 0.7.10 at $dx" ;;
+  esac
+  if [ ! -d "$RUNE_REF" ]; then
+    git clone --quiet https://github.com/anomalyco/rune.git "$RUNE_REF"
+    git -C "$RUNE_REF" checkout --quiet "$RUNE_REV"
+  fi
+  [ "$(git -C "$RUNE_REF" rev-parse HEAD)" = "$RUNE_REV" ] || die "dev macos: $RUNE_REF must be at $RUNE_REV; preserve any local changes before switching it"
+  rune_cargo --version >/dev/null
+  tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
+  pybin="$(rune_python_dir)" || die "dev macos: Python 3.11+ is required"
+  core daemon start >/dev/null || true
+  printf '› Starting Rune macOS hot-patching (Ctrl-C to stop)\n'
+  export PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$pybin:$PATH" RUNE_DX="$dx"
+  exec "$pybin/python3" "$ROOT/scripts/rune-dev-macos.py" --local --manifest-path "$RUNE/Cargo.toml" --bin nexus-rune --patch 'src/**/*.rs' "$@"
 }
 
 rune() {
@@ -843,7 +868,11 @@ case "${1:-}" in
   rune)                shift; rune "$@" ;;
   ios)                 shift; ios "$@" ;;
 
-  dev)                 shift; [ "${1:-}" = web ] || die "usage: nexus dev web [--no-open] [--port N]"; shift; rune_dev_web "$@" ;;
+  dev)                 shift; case "${1:-}" in
+    web) shift; rune_dev_web "$@" ;;
+    macos) shift; rune_dev_macos "$@" ;;
+    *) die "usage: nexus dev web [--no-open] [--port N] | nexus dev macos [Rune flags]" ;;
+    esac ;;
   restart|r)           shift; restart "$@" ;;
   stop)                shift; ensure_home; core daemon stop "$@" ;;
   status|s)            shift; status_all "$@" ;;
