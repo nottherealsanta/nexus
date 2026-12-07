@@ -51,9 +51,13 @@
     if(command.action==='clear') { for(const p of pins.values()) p.box.remove(); pins.clear(); next=1; }
     if(command.action==='remove') { const p=pins.get(command.pin); if(p) p.box.remove(); pins.delete(command.pin); }
   };
-  addEventListener('mousemove', e => { if(!e.isTrusted || mode==='off') return; ensure(); if(mode==='element') { hover=document.elementFromPoint(e.clientX,e.clientY); if(hover && hover!==host) { draw(highlight,rect(hover)); highlight.style.display='block'; } } else if(start) { draw(highlight,{x:Math.min(start.x,e.clientX),y:Math.min(start.y,e.clientY),w:Math.abs(e.clientX-start.x),h:Math.abs(e.clientY-start.y)}); highlight.style.display='block'; } },true);
+  // As in the extension: in element mode a click pins the element and a drag of more than 6 px marks a region;
+  // region mode always marks a region.
+  const dragged = e => start && Math.hypot(e.clientX-start.x, e.clientY-start.y) > 6;
+  const box = e => ({x:Math.min(start.x,e.clientX),y:Math.min(start.y,e.clientY),w:Math.abs(e.clientX-start.x),h:Math.abs(e.clientY-start.y)});
+  addEventListener('mousemove', e => { if(!e.isTrusted || mode==='off') return; ensure(); if(start && (mode!=='element' || dragged(e))) { draw(highlight,box(e)); highlight.style.display='block'; } else if(mode==='element') { hover=document.elementFromPoint(e.clientX,e.clientY); if(hover && hover!==host) { draw(highlight,rect(hover)); highlight.style.display='block'; } } },true);
   addEventListener('mousedown',e=>{ if(!e.isTrusted || mode==='off') return; e.preventDefault(); e.stopImmediatePropagation(); start={x:e.clientX,y:e.clientY}; },true);
-  addEventListener('mouseup',e=>{ if(!e.isTrusted || mode==='off'||!start) return; e.preventDefault(); e.stopImmediatePropagation(); if(mode==='element') { const node=document.elementFromPoint(e.clientX,e.clientY); if(node && node!==host) add(node,rect(node),false); } else { const r={x:Math.min(start.x,e.clientX),y:Math.min(start.y,e.clientY),w:Math.abs(e.clientX-start.x),h:Math.abs(e.clientY-start.y)}; if(r.w>=3&&r.h>=3) add(null,r,true); } start=null; },true);
+  addEventListener('mouseup',e=>{ if(!e.isTrusted || mode==='off'||!start) return; e.preventDefault(); e.stopImmediatePropagation(); if(mode==='element' && !dragged(e)) { const node=document.elementFromPoint(e.clientX,e.clientY); if(node && node!==host) add(node,rect(node),false); } else { const r=box(e); if(r.w>=3&&r.h>=3) add(null,r,true); } start=null; highlight.style.display='none'; },true);
   addEventListener('click',e=>{if(e.isTrusted && mode!=='off'){e.preventDefault();e.stopImmediatePropagation();}},true);
   addEventListener('keydown',e=>{if(e.isTrusted&&mode!=='off'&&e.key==='Escape'){mode='off';highlight.style.display='none';e.preventDefault();e.stopImmediatePropagation();emit({kind:'cancel'});}},true);
   let scheduled=false; const update=()=>{if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;ensure();for(const [n,p] of pins){const r=bounds(p);draw(p.box,r);if(Object.keys(r).some(k=>Math.abs(r[k]-p.last[k])>0.5)){p.last=r;emit({kind:'pin_moved',n,...r});}}});};
