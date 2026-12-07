@@ -269,6 +269,9 @@ def main() -> None:
                 for window in provider.get("windows", []):
                     if window.get("period_seconds"):
                         window["resets_at"] = now + window["period_seconds"] * 0.6
+                credits = provider.get("reset_credits")
+                if isinstance(credits, dict):
+                    credits["expires_at"] = [now - 1 + float(e) for e in credits.get("expires_at", [])]
             return scenario
 
         provider_usage.providers_usage = fixture_usage
