@@ -44,6 +44,7 @@ import json
 import math
 import os
 import re
+import secrets
 import shutil
 import sys
 import time
@@ -711,6 +712,8 @@ class BrowserProcess:
                  busy: Callable[[str], bool] = lambda sid: False,
                  forward_notice: Callable[[str, str], Any] = lambda sid, text: None):
         self.name = name
+        self._home_key = hashlib.sha256(os.fsencode(str(home().resolve()))).hexdigest()[:8]
+        self._generation = secrets.token_hex(6)
         self.flag = OWN_FLAG if name == NEXUS else CHROME_FLAG
         self.publish = publish
         self.show_window = show_window
@@ -758,7 +761,9 @@ class BrowserProcess:
             use_flag = self.flag
             # BU_NAME names browser-use's CDP daemon: without a name per browser both processes share one daemon
             # (and so one browser), which is the spike-62 cross-talk across processes instead of within one.
-            env = {"BH_TAB_MARKER": "0", "NEXUS_BROWSER_HEADLESS": "0" if headed else "1", "BU_NAME": f"nexus-{self.name}", **self.extra_env}
+            self._generation = secrets.token_hex(6)
+            env = {"BH_TAB_MARKER": "0", "NEXUS_BROWSER_HEADLESS": "0" if headed else "1", **self.extra_env,
+                   "BH_RUNTIME_DIR_SHARED": "1", "BU_NAME": self._daemon_name()}
             if self._checking() and self.name == NEXUS:
                 await self._launch_own(headed)
             if self.launched is not None:
@@ -1167,6 +1172,9 @@ class BrowserProcess:
         self.minimized_hinted.clear()
         self._announce(had)
         if conn is not None:
+            if self._checking() and conn.state == "connected":
+                with contextlib.suppress(Exception):
+                    await self._internal(conn, STOP_PHONE_DAEMON % self._daemon_name(), 5.0)
             conn.retire()
             await conn.close()
         launched, self.launched = self.launched, None
@@ -1221,7 +1229,7 @@ class BrowserProcess:
         return self.name == NEXUS and not self.show_window()
 
     def _daemon_name(self) -> str:
-        return f"nexus-{self.name}"
+        return f"nx{self._home_key}{'n' if self.name == NEXUS else 'c'}{self._generation}"
 
     def _visible_sync(self) -> str:
         """Route browser-use's helpers back to the visible browser for one of Core's own snippets."""
@@ -1234,8 +1242,8 @@ class BrowserProcess:
                 f"        os.environ['BU_NAME'] = {name!r}\n    except Exception:\n        pass\n")
 
     def _phone_daemon(self, session_id: str) -> str:
-        digest = hashlib.sha1(f"{self.name}:{session_id}".encode()).hexdigest()[:12]
-        return f"nexus-phone-{digest}"
+        digest = hashlib.sha256(session_id.encode()).hexdigest()[:8]
+        return f"np{self._home_key}{self._generation}{digest}"
 
     async def _ensure_phone(self, session_id: str) -> PhoneBrowser:
         """Start this session's hidden phone browser on its temporary profile, if it is not running."""

@@ -17,6 +17,32 @@ from nexus.store import Store
 FIXTURE = str(Path(__file__).parent / "fixtures" / "browser_fixture.py")
 
 
+async def test_browser_harness_names_are_isolated_by_home_and_connection_generation(tmp_path, monkeypatch):
+    first_home, second_home = tmp_path / 'one', tmp_path / 'two'
+    monkeypatch.setenv('NEXUS10_HOME', str(first_home))
+    first = browser_control.BrowserProcess(browser_control.NEXUS, lambda *args: None, command=(sys.executable, FIXTURE))
+    chrome = browser_control.BrowserProcess(browser_control.CHROME, lambda *args: None, command=(sys.executable, FIXTURE))
+    monkeypatch.setenv('NEXUS10_HOME', str(second_home))
+    second = browser_control.BrowserProcess(browser_control.NEXUS, lambda *args: None, command=(sys.executable, FIXTURE))
+    a = await first._connection('s')
+    b = await second._connection('s')
+    c = await chrome._connection('s')
+    try:
+        names = [p._daemon_name() for p in (first, second, chrome)]
+        assert len(set(names)) == 3
+        assert [conn.config.env['BU_NAME'] for conn in (a, b, c)] == names
+        assert all(conn.config.env['BH_RUNTIME_DIR_SHARED'] == '1' for conn in (a, b, c))
+        assert len({first._phone_daemon('s'), second._phone_daemon('s'), *names}) == 5
+        assert first._daemon_name() in first._visible_sync()
+        await first.stop()
+        replacement = await first._connection('s')
+        assert replacement.config.env['BU_NAME'] != names[0]
+    finally:
+        await first.close()
+        await second.close()
+        await chrome.close()
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     import httpx
