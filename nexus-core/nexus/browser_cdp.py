@@ -67,16 +67,17 @@ class CDP:
     async def send(self, method: str, params: dict[str, Any] | None = None, *,
                    session_id: str | None = None, timeout: float = 20.0) -> Any:
         self._id += 1
-        message: dict[str, Any] = {"id": self._id, "method": method, "params": params or {}}
+        request_id = self._id
+        message: dict[str, Any] = {"id": request_id, "method": method, "params": params or {}}
         if session_id is not None:
             message["sessionId"] = session_id
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._pending[self._id] = future
+        self._pending[request_id] = future
         try:
             await self.ws.send(json.dumps(message))
             return await asyncio.wait_for(future, timeout)
         finally:
-            self._pending.pop(self._id, None)
+            self._pending.pop(request_id, None)
 
     async def _focus(self, session_id: str) -> None:
         with contextlib.suppress(Exception):

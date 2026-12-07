@@ -1263,9 +1263,44 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def browser_tab_control(request: Request) -> Response:
         body = await _body(request)
         action = body.get("action")
+        if action == "input":
+            peer = request.client
+            if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+                return _error(404, "not found")
+            target = p(request, "id")
+            if runtime.browser.owner_of_target(target) is None:
+                return _error(404, "no session owns that tab")
+            runtime.browser.touch(target)
+            return JSONResponse(runtime.browser.control_json(target))
         if action not in ("take", "release"):
             raise ValueError("action must be 'take' or 'release'")
         return JSONResponse(runtime.control_browser(p(request, "id"), action, "api"))
+
+    async def browser_tab_pick(request: Request) -> Response:
+        from . import browser as browser_control
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            return _error(404, "not found")
+        try:
+            await runtime.browser.pick(p(request, "id"), await _body(request))
+        except browser_control.TabNotFound as exc:
+            return _error(404, str(exc))
+        return Response(status_code=204)
+
+    async def browser_tab_comment(request: Request) -> Response:
+        from . import browser as browser_control
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            return _error(404, "not found")
+        target = p(request, "id")
+        try:
+            body = await runtime.browser.comment_body(target, (await _body(request)).get("pins"))
+            result = runtime.browser_comment(body)
+            with suppress(Exception):
+                await runtime.browser.pick(target, {"action": "clear"})
+        except browser_control.TabNotFound as exc:
+            return _error(404, str(exc))
+        return JSONResponse(result, status_code=202)
 
     async def browser_ext_control(request: Request) -> Response:
         body = await _body(request)
@@ -2732,6 +2767,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/tabs/{id}", route(browser_tab), methods=["DELETE"]),
         Route("/api/browser/tabs/{id}/front", route(browser_tab_front), methods=["POST"]),
         Route("/api/browser/tabs/{id}/control", route(browser_tab_control), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/pick", route(browser_tab_pick), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/comment", route(browser_tab_comment), methods=["POST"]),
         Route("/api/browser/tabs/{id}/screenshot", route(browser_tab_screenshot)),
         Route("/api/search/service/start", route(search_service_start), methods=["POST"]),
         Route("/api/services", route(services_status)),

@@ -323,6 +323,9 @@ class Launched:
                     await self.cdp.send("Target.detachFromTarget", {"sessionId": session}, timeout=2)
 
     async def close(self) -> None:
+        picker = getattr(self, "picker", None)
+        if picker is not None:
+            picker.close()
         if self.cdp is not None:
             with contextlib.suppress(Exception):
                 await self.cdp.send("Browser.close", timeout=5)
@@ -539,6 +542,10 @@ async def _launch_engine(binary: Path, profile: Path, *, log: Path, with_viewer:
     try:
         port, ws = await _wait_gateway(profile, process)
         cdp = await CDP.connect(ws)
+        picker = None
+        if with_viewer:
+            from .browser_picker import Picker
+            picker = Picker(cdp)
         await cdp.enable_focus_on_new_pages()
         target = (await cdp.send("Target.createTarget", {"url": START_URL, "background": True}))["targetId"]
         await cdp.focus(target)
@@ -555,9 +562,11 @@ async def _launch_engine(binary: Path, profile: Path, *, log: Path, with_viewer:
                 res = await cdp.send("NexusEngine.getViewers", timeout=3)
                 if isinstance(res, dict) and isinstance(res.get("count"), int):
                     viewers = res["count"]
-        return Launched(process, cdp, port, target, binary, "Nexus Browser", False, "headless", True,
-                        cdp_token=token, is_engine=True, control_socket=control_socket,
-                        viewer_token=viewer_token, engine_version=engine_version, viewers=viewers)
+        launched = Launched(process, cdp, port, target, binary, "Nexus Browser", False, "headless", True,
+                            cdp_token=token, is_engine=True, control_socket=control_socket,
+                            viewer_token=viewer_token, engine_version=engine_version, viewers=viewers)
+        launched.picker = picker
+        return launched
     except Exception as exc:
         if cdp is not None:
             with contextlib.suppress(Exception):

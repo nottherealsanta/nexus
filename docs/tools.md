@@ -339,6 +339,7 @@ existed learn it too.
   a tab closed outside Nexus, or lost when browser-use restarted, is dropped and `browser.tabs` is published so clients
   refresh. Show then uses another live tab of that session (else just restores the window), while Bring to front answers
   `410` with "tab … is closed"; neither surfaces a raw CDP error.
+- **Engine picker:** local viewers control the isolated-world picker through `POST /api/browser/tabs/{id}/pick` and submit pins through `POST /api/browser/tabs/{id}/comment`; `browser.pick` carries selections, moves and cancellation. Real viewer input can refresh a held tab's idle timer with `POST /api/browser/tabs/{id}/control {"action":"input"}` (local only). The page's main world cannot call the picker binding.
 - **The Nexus extension: overlay, show browser, point and comment** (plans 62.4 and 62.5; Nexus browser only: your
   Chrome does not have the extension and is never touched). On a page a session owns, the extension's content script
   (closed shadow DOM under a fixed `pointer-events: none` host, so it takes no part in layout and never intercepts
