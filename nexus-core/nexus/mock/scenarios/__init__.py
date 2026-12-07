@@ -12,6 +12,7 @@ from .provider_failure import SCENARIO as provider_failure
 from .question import SCENARIO as question
 from .streaming_rich import SCENARIO as streaming_rich
 from .stress import SCENARIO as stress
+from .tool_echo import SCENARIO as tool_echo
 from .tool_marathon import SCENARIO as tool_marathon
 
 CATALOG = {
@@ -30,5 +31,6 @@ CATALOG = {
         fork_subagent,
         context_pressure,
         manager_demo,
+        tool_echo,
     )
 }
