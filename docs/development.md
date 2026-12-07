@@ -345,7 +345,7 @@ preferred content-size category for Dynamic Type; the PWA uses `navigator.vibrat
 **Trust model:** anyone on the tailnet who reaches that URL gets the same full Core API access the host grants, exactly
 as the `nexus-ios-device` device workflow does. Tailscale is the only access control; there is no separate token prompt.
 The static host compresses the shell with Brotli (gzip when a client does not offer Brotli), caching each compressed
-variant for the life of the process: the release wasm falls from about 16.1 MB raw to 4.1 MB over the wire, and the
+variant for the life of the process: the release wasm falls from about 17.0 MB raw to 4.1 MB over the wire, and the
 JS and Inter faces compress to roughly 13% and 43% of their raw size. Rune's web build uses `opt-level=z` for size;
 `wasm-opt` was measured larger after compression, so the build does not run it.
 
