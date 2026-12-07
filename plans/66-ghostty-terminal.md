@@ -291,7 +291,27 @@ OSC 8 label opened `https://example.com/release` in the web capture. Edge auto-s
 dragging a selection past the pane is still not implemented; live interactive programs and
 phone are unchanged.
 
-**Notes for step 5 (TUI):** implement `terminal.find` with Ctrl+Shift+F (TUI find line), Enter /
+### Step 5a result (2026-12-07)
+
+**Emulator swap:** `nexus-tui` now depends on `nexus-vt` and `terminal_screen.rs` wraps
+`VtCore` (cached `Arc<TerminalSnapshot>`), rendering rows/cells to ratatui with theme colours and
+attributes, wide-spacer tails skipped, the block cursor, a thin scroll indicator above the live
+screen, and selection filled with `interactive.selection`. Keys and mouse events map through
+`nexus-vt`'s encoder (application cursor, Kitty keyboard and the program's mouse mode/encoding);
+replies from `take_pty_writes()` go out on the sequenced input path. The emulator palette is built
+from the TUI theme tokens for dark/light and synced on theme changes. Gap frames still mean
+reset + replay. `vt100` and `nexus-tui/vendor/vt100` are deleted.
+
+`nexus-vt` gained one fix: scrolling marks the snapshot dirty so rows that scrolled off while
+dirty are re-extracted instead of replaying a stale cached row (the TUI scrollback test exposed
+blank top rows).
+
+**Checks:** `cargo test` in `nexus-tui` (all suites), `cargo clippy --all-targets` clean for the
+touched files and `python3 interface/check_manifest.py` pass. Screenshots
+`/tmp/tui-terminal-shots/terminal-selection-{dark,light}.png` show ANSI colours, 256-colour
+backgrounds, box drawing and a multi-row selection in both themes.
+
+**Step 5b (next):** implement `terminal.find` with Ctrl+Shift+F (TUI find line), Enter /
 Shift+Enter stepping and Esc closing; Ctrl-click or `o` on a selection opens OSC 8/plain URLs;
 paste should use `VtCore::is_paste_safe`/`encode_paste` with the same confirmation rules.
 

@@ -621,6 +621,10 @@ impl VtCore {
         unsafe {
             ffi::ghostty_terminal_scroll_viewport(self.term, sv);
         }
+        // Rows that scrolled off while dirty were never extracted for the viewport, so the row
+        // cache still holds their previous content. Mark the viewport changed so `snapshot`
+        // re-extracts dirty rows instead of replaying a stale cached row.
+        self.mutated_since_snapshot = true;
     }
 
     pub fn hyperlink_at(&self, col: u16, row: u16) -> Option<String> {
