@@ -260,7 +260,7 @@ def test_engine_discovery_handles_binary_app_bundle_and_missing(tmp_path, monkey
     monkeypatch.delenv(browser_launcher.ENGINE_ENV, raising=False)
     assert browser_launcher.engine_binary() is None
 
-    exe = tmp_path / "opencode-browser-engine"
+    exe = tmp_path / "nexus-browser-engine"
     exe.write_text("#!/bin/sh\n")
     monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(exe))
     assert browser_launcher.engine_binary() == exe
@@ -269,11 +269,11 @@ def test_engine_discovery_handles_binary_app_bundle_and_missing(tmp_path, monkey
     app = tmp_path / "Nexus Browser Engine.app"
     macos = app / "Contents" / "MacOS"
     macos.mkdir(parents=True)
-    app_exe = macos / "opencode-browser-engine"
+    app_exe = macos / "nexus-browser-engine"
     app_exe.write_text("#!/bin/sh\n")
     import plistlib
     with (app / "Contents" / "Info.plist").open("wb") as handle:
-        plistlib.dump({"CFBundleExecutable": "opencode-browser-engine"}, handle)
+        plistlib.dump({"CFBundleExecutable": "nexus-browser-engine"}, handle)
     monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(app))
     assert browser_launcher.engine_binary() == app_exe
 

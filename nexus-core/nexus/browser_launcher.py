@@ -183,10 +183,9 @@ def engine_binary() -> Path | None:
                     candidate = macos / exe
                     if candidate.is_file():
                         return candidate
-        for name in ("nexus-browser-engine", "opencode-browser-engine"):
-            candidate = macos / name
-            if candidate.is_file():
-                return candidate
+        candidate = macos / "nexus-browser-engine"
+        if candidate.is_file():
+            return candidate
         raise LaunchError(f"{ENGINE_ENV} app bundle has no engine executable in {macos}")
     if path.is_file():
         return path
@@ -336,23 +335,11 @@ class Launched:
 
 
 def find_rune_binary() -> Path | None:
-    """Locate `nexus-rune` for `--browser-window`, from `NEXUS_RUNE_BIN` or standard install/build paths."""
+    """Locate `nexus-rune` for `--browser-window` (guarded by `NEXUS_RUNE_BIN` until step 5 adds the flag)."""
     override = os.environ.get(RUNE_BIN_ENV, "").strip()
     if override:
         path = Path(override).expanduser()
         return path if path.is_file() else None
-    exe = "nexus-rune.exe" if sys.platform == "win32" else "nexus-rune"
-    found = shutil.which(exe)
-    if found:
-        return Path(found)
-    repo_root = Path(__file__).resolve().parents[2]
-    for candidate in (
-        Path.home() / ".local" / "bin" / exe,
-        repo_root / "nexus-rune" / "target" / "release" / exe,
-        repo_root / "nexus-rune" / "target" / "debug" / exe,
-    ):
-        if candidate.is_file():
-            return candidate
     return None
 
 
@@ -487,11 +474,9 @@ async def _launch_engine(binary: Path, profile: Path, *, log: Path, with_viewer:
         (profile / GATEWAY_PORT_FILE).unlink()
     log.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
-    env.pop("OPENCODE_BROWSER_PROFILE", None)
     env.pop("NEXUS_BROWSER_PROFILE", None)
     env["NEXUS_BROWSER_CDP_TOKEN"] = token
     env["NEXUS_BROWSER_MOCK_KEYCHAIN"] = "1"
-    env["OPENCODE_BROWSER_MOCK_KEYCHAIN"] = "1"
     args = ["--profile", str(profile)]
     control_socket: Path | None = None
     viewer_token: str | None = None
