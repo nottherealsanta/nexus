@@ -8,6 +8,8 @@ NSH as the reference. After trying it the user decided that **Nexus moves from N
 
 - Rune (`nexus-rune`) now backs `nexus web`, `nexus macos`, `nexus build`, `nexus pwa` and `nexus ios`; the frozen
   NSH client stays reachable as `nexus nsh web|macos|pwa|ios` for reference.
+- `nexus dev web` uses Rune's development watcher to rebuild wasm and reload the page; the old NSH development host
+  remains available as `nexus nsh dev web`.
 - Mobile (the phone PWA and iOS) moves to Rune too, within the mobile scope of plan 05.
 - The TUI and Rune are the UI peers (AGENTS.md, the parity skill); `nexus-nsh` is frozen but kept and building.
 
