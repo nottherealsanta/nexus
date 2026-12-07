@@ -1,0 +1,27 @@
+[submodule "nexus-vt"]
+	path = nexus-vt
+	url = https://github.com/nottherealsanta/nexus-vt
+[submodule "nexus-mermaid"]
+	path = nexus-mermaid
+	url = https://github.com/nottherealsanta/nexus-mermaid
+[submodule "nexus-annotate"]
+	path = nexus-annotate
+	url = https://github.com/nottherealsanta/nexus-annotate
+[submodule "nexus-recorder-spool"]
+	path = nexus-recorder-spool
+	url = https://github.com/nottherealsanta/nexus-recorder-spool
+[submodule "nexus-search"]
+	path = nexus-search
+	url = https://github.com/nottherealsanta/nexus-search
+[submodule "interface"]
+	path = interface
+	url = https://github.com/nottherealsanta/nexus-interface
+[submodule "nexus-tui"]
+	path = nexus-tui
+	url = https://github.com/nottherealsanta/nexus-tui
+[submodule "nexus-rune"]
+	path = nexus-rune
+	url = https://github.com/nottherealsanta/nexus-rune
+[submodule "nexus-nsh"]
+	path = nexus-nsh
+	url = https://github.com/nottherealsanta/nexus-nsh

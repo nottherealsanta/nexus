@@ -1,4 +1,0 @@
-/target
-/target-rel
-/vendor/*/target
-/vendor/*/Cargo.lock
