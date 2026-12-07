@@ -189,7 +189,7 @@ async def test_a_connected_socket_gets_state_pongs_and_pushes_changes():
         if len(ws.sent) >= 2:
             break
         await asyncio.sleep(0.01)
-    assert ws.sent[0] == {"type": "state", "control": None, "targets": state["targets"]}
+    assert ws.sent[0] == {"type": "state", "targets": state["targets"]}
     assert {"type": "pong"} in ws.sent and hub.connected
     n = len(ws.sent)
     await asyncio.sleep(0.1)
@@ -350,9 +350,8 @@ async def test_extension_state_lists_owned_targets_with_session_title_and_workin
     rt.browser.chrome.owned[sid] = {"C1"}  # never shown: Chrome has no extension
     async with _ext(client) as ext:
         state = (await ext.get("/api/browser/ext/state")).json()
-        assert state == {"type": "state", "control": None, "targets": {"T1": {
-            "session": sid, "title": "Fix the cart", "working": False,
-            "control": {"controller": "agent", "wants": False, "countdown": None, "since": None}}}}
+        assert state == {"type": "state", "targets": {"T1": {
+            "session": sid, "title": "Fix the cart", "working": False}}}
         rt.turns[sid] = type("T", (), {"done": lambda self: False})()
         try:
             assert (await ext.get("/api/browser/ext/state")).json()["targets"]["T1"]["working"] is True
@@ -455,12 +454,13 @@ async def test_agent_actions_signal_the_overlay_in_the_same_exec_and_leave_no_gl
     assert "False False" in again
 
 
-async def test_the_user_chrome_and_a_browser_without_the_extension_are_never_signalled(env):
+async def test_the_agent_overlay_wraps_nexus_pages_even_without_the_extension(env):
     rt, client, provider, *_ = env
     sid = await _session(env)
     rt.browser.nexus.extension = False
     out = await _go(env, sid, "click_at_xy(1, 2)\nprint(len(JS_CALLS), hasattr(click_at_xy, '_nexus'))")
-    assert "0 False" in out
+    # The CEF engine has no Chrome extension, but its live viewer still needs the action point.
+    assert "1 True" in out
 
 
 async def test_one_exec_is_still_exactly_three_browser_use_calls(env):

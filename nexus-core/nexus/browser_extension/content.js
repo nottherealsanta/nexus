@@ -43,8 +43,6 @@
     .topbar.working .dot { background: var(--n-accent); }
     .topbar.working .dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%;
       border: 1px solid rgba(129,140,248,.6); animation: dotring 2.2s ease-out infinite; }
-    .topbar.wants .dot { background: #f59e0b; }
-    .topbar.mine .glyph { color: var(--n-muted); }
     .ident { flex: none; font-weight: 500; color: var(--n-text); }
     .divider { flex: none; width: 1px; height: 14px; background: rgba(255,255,255,.12); }
     .title { min-width: 0; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; color: var(--n-muted); }
@@ -242,7 +240,6 @@
     sparkle: 'M12 2.7l1.9 6a2.2 2.2 0 0 0 1.4 1.4l6 1.9-6 1.9a2.2 2.2 0 0 0-1.4 1.4l-1.9 6-1.9-6a2.2 2.2 0 0 0-1.4-1.4l-6-1.9 6-1.9a2.2 2.2 0 0 0 1.4-1.4z',
     comment: 'M20 11.5a7.5 7.5 0 0 1-11 6.6L4.5 19.5l1.4-4.4A7.5 7.5 0 1 1 20 11.5z',
     cursor: 'M5 3.5l6.2 16 2.2-6.1 6.1-2.2z',
-    back: 'M9 14l-5-5 5-5M4 9h9.5a5.5 5.5 0 0 1 5.5 5.5V17',
     check: 'M5 12.5l4.5 4.5L19 7.5',
     mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M9 21h6',
   };
@@ -277,8 +274,7 @@
       bar: el('div', 'topbar'), inner: el('div', 'inner'),
       ident: el('span', 'ident'), dot: el('span', 'dot'), divider: el('span', 'divider'),
       title: el('span', 'title'), status: el('span', 'status'), actions: el('div', 'actions'),
-      btn: mkBtn('btn', ICON.comment, 'Comment'), take: mkBtn('btn', ICON.cursor, 'Take control'),
-      handback: mkBtn('btn primary', ICON.back, 'Hand back'), done: mkBtn('btn', ICON.check, 'Done'),
+      btn: mkBtn('btn', ICON.comment, 'Comment'), done: mkBtn('btn', ICON.check, 'Done'),
       kbd: el('span', 'kbd', 'Esc'), shortcut: el('span', 'kbd shortcut', 'C'),
       cursor: el('div', 'cursor'), layer: el('div'), edge: el('div', 'edge'),
     };
@@ -289,16 +285,6 @@
       if (!e.isTrusted || !view.owned || agentActive()) return;
       e.stopPropagation();
       (inspect ? stopInspect : startInspect)();
-    });
-    els.take.addEventListener('click', (e) => {
-      if (!e.isTrusted || !view.owned || agentActive()) return;
-      e.stopPropagation();
-      control('take');
-    });
-    els.handback.addEventListener('click', (e) => {
-      if (!e.isTrusted || !view.owned) return;
-      e.stopPropagation();
-      control('release');
     });
     els.done.addEventListener('click', (e) => {
       if (!e.isTrusted) return;
@@ -314,7 +300,7 @@
     path.setAttribute('stroke-width', '1.5');
     svg.appendChild(path);
     els.cursor.appendChild(svg);
-    els.actions.append(els.btn, els.take, els.handback, els.kbd, els.done);
+    els.actions.append(els.btn, els.kbd, els.done);
     els.inner.append(glyph, els.dot, els.ident, els.divider, els.title, els.status, els.actions);
     els.bar.append(els.inner);
     root.append(els.layer, els.cursor, els.edge, els.bar);
@@ -338,17 +324,12 @@
     if (!view.owned) { destroy(); return; }
     ensure();
     const title = (view.title || 'session').slice(0, 60);
-    const control = view.control;
-    const user = !!control && control.controller === 'user';
-    const wants = user && !!control.wants;
-    const working = !!view.working && !user;
-    const mode = inspect ? 'inspect' : user ? (wants ? 'wants' : 'mine') : (working ? 'working' : 'idle');
-    barState = { mode, title, working, wants, countdown: control ? control.countdown : null };
+    const working = !!view.working;
+    const mode = inspect ? 'inspect' : (working ? 'working' : 'idle');
+    barState = { mode, title, working };
     els.edge.classList.toggle('on', working);
     els.bar.classList.toggle('working', working);
     els.bar.classList.toggle('hot', inspect);
-    els.bar.classList.toggle('mine', user);
-    els.bar.classList.toggle('wants', wants);
     const key = `${mode}|${title}`;
     if (!barKey) { barKey = key; applyBar(); return; }
     if (key === barKey) { if (!barTimer) applyBar(); return; }
@@ -360,19 +341,13 @@
     const s = barState;
     if (!s || !els.ident) return;
     const inspecting = s.mode === 'inspect';
-    const mine = s.mode === 'mine';
-    const wants = s.mode === 'wants';
-    els.ident.textContent = inspecting ? 'Comment' : mine ? "You're in control" : wants ? 'Agent wants control' : 'Nexus agent';
+    els.ident.textContent = inspecting ? 'Comment' : 'Nexus agent';
     els.title.textContent = inspecting ? 'Click an element or drag a region' : s.title;
     els.dot.style.display = inspecting ? 'none' : '';
-    els.dot.title = wants ? 'The agent wants control back' : mine ? 'You are in control' : (s.working ? 'The agent is working' : 'The agent is idle');
-    els.status.style.display = mine || inspecting ? 'none' : '';
-    els.status.textContent = inspecting
-      ? ''
-      : wants ? (s.countdown != null ? `back in ${s.countdown}s` : 'waiting') : (s.working ? 'working' : 'idle');
-    els.btn.style.display = inspecting || mine || wants ? 'none' : '';
-    els.take.style.display = inspecting || mine || wants ? 'none' : '';
-    els.handback.style.display = mine || wants ? '' : 'none';
+    els.dot.title = s.working ? 'The agent is working' : 'The agent is idle';
+    els.status.style.display = inspecting ? 'none' : '';
+    els.status.textContent = inspecting ? '' : (s.working ? 'working' : 'idle');
+    els.btn.style.display = inspecting ? 'none' : '';
     els.kbd.style.display = inspecting ? '' : 'none';
     els.done.style.display = inspecting ? '' : 'none';
   }
@@ -431,7 +406,6 @@
     if (d.k === 'hide') { agentHidden = true; host.style.visibility = 'hidden'; return; }
     if (d.k === 'show') { agentHidden = false; if (!sendHides) host.style.visibility = 'visible'; return; }
     if (!view.owned) return;
-    if (view.control && view.control.controller === 'user') { e.preventDefault(); return; } // the wrapper refuses the action
     agentUntil = Date.now() + 1500;
     let at = null;
     if ((d.k === 'click' || d.k === 'scroll') && Number.isFinite(d.x) && Number.isFinite(d.y)) at = { x: d.x, y: d.y };
@@ -442,15 +416,11 @@
     else if (d.k === 'type' || d.k === 'key' || d.k === 'fill') setTimeout(() => host && ripple(at.x, at.y, true), 220);
   }, true);
 
-  function control(action) {
-    chrome.runtime.sendMessage({ type: 'control', action }).catch(() => {});
-  }
-
-  // While the user controls this tab their input is reported (at most once a second): idle for a minute hands it back.
+  // The user's real input in this tab feeds Core's soft yield (at most once a second).
   let lastInput = 0;
   for (const type of ['mousemove', 'mousedown', 'keydown', 'wheel', 'touchstart']) {
     window.addEventListener(type, (e) => {
-      if (!e.isTrusted || !view.owned || !view.control || view.control.controller !== 'user' || Date.now() - lastInput < 1000) return;
+      if (!e.isTrusted || !view.owned || Date.now() - lastInput < 1000) return;
       lastInput = Date.now();
       chrome.runtime.sendMessage({ type: 'input' }).catch(() => {});
     }, { capture: true, passive: true });

@@ -5,8 +5,8 @@ Only Nexus Browser loads the extension. At each launch Core writes `config.json`
 WebSocket to `/api/browser/ext/connect` (first frame `{"type": "hello", "token": …}`) and posts point-and-comment
 messages to `/api/browser/ext/comment` with the token as a bearer. The token is never the main API token and the
 main token is never accepted on these routes. Core pushes `{"type": "state", "targets": {<targetId>: {session,
-title, working}}, "control": null}`: the owned CDP targets of the Nexus browser (`control` is reserved for 62.6's
-take-control banner). The extension maps its own Chrome tab ids to those target ids with `chrome.debugger.getTargets`
+title, working}}}`: the owned CDP targets of the Nexus browser. The extension maps its own Chrome tab ids to those
+target ids with `chrome.debugger.getTargets`
 (no attach, so no infobar), so a page can neither claim another session's tab nor see the token.
 """
 from __future__ import annotations
@@ -167,7 +167,7 @@ class ExtensionHub:
         self.token: str | None = None
         self.core_url = ""  # the daemon's URL; the extension always gets its loopback form
         self.sockets: set[Any] = set()
-        self.on_input: Callable[[str], None] = lambda target: None  # the user did something in a controlled page
+        self.on_input: Callable[[str], None] = lambda target: None  # the user did something in an owned page
         self.on_inspect: Callable[[str], Any] = lambda target: None  # the user started point-and-comment on a page
         self._last: str | None = None
         self._task: asyncio.Task[None] | None = None
@@ -204,7 +204,7 @@ class ExtensionHub:
         return bool(self.sockets)
 
     def snapshot(self) -> dict[str, Any]:
-        return {"type": "state", "control": None, **self.state()}
+        return {"type": "state", **self.state()}
 
     async def serve(self, ws: Any) -> None:
         """One service-worker connection: hello with the token, then state out, pings in."""

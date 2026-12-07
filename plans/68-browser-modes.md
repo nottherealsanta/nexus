@@ -23,7 +23,7 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
 ## Steps
 
 1. [ ] Show/hide semantics (D1): pages start hidden; Rune tab on show; standalone window only without the app. *(in progress with the item-2 build: Rune tab instead of the standalone window)*
-2. [ ] Soft-yield shared control (D2): Core `browser.py`/`runtime.py` control state and approval removed; Rune `browser_ui.rs`, `browser_live/viewer.rs` input gating; agent-activity marker; docs/tools.md handover section rewritten.
+2. [x] Soft-yield shared control (D2): Core `browser.py`/`runtime.py` control state and approval removed; Rune `browser_ui.rs`, `browser_live/viewer.rs` input gating; agent-activity marker; docs/tools.md handover section rewritten. Core waits while the session's tab has user input within 1.5 s and fails after 30 s of continuous input; `browser.activity` drives the marker and the yield pill; the extension bar and background worker no longer take or hand back. The TUI's hand-back approval-card variant is gone too.
 3. [ ] Native comment mode + Agentation toolbar (D3, D4): Core hit-test endpoints (point, rect, text selection, pause animations); Rune `browser_comment.rs` overlay/toolbar/pending list; picker JS reduced to what is still needed.
    - **Core side done (2026-12-07).** `browser_hittest.py` / `browser_hittest.js` run a guarded hit tester in the
      `nexus-hittest` isolated world on Core's engine CDP connection (no DOM, no input forwarding, main world cannot

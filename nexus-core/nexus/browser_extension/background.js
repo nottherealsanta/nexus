@@ -12,7 +12,7 @@ let cfg = null;
 let ws = null;
 let backoff = 1000;
 let ready = false;
-let state = { targets: {}, control: null };
+let state = { targets: {} };
 let waiters = [];
 const sent = new Map(); // tabId -> JSON of the last view delivered to that tab's content script
 const voiceTabs = new Map(); // voice id -> tabId, so offscreen replies reach the right page
@@ -53,7 +53,7 @@ function connect() {
       try { msg = JSON.parse(event.data); } catch (_) { return; }
       if (msg && msg.type === 'state') {
         backoff = 1000;
-        state = { targets: msg.targets || {}, control: msg.control || null };
+        state = { targets: msg.targets || {} };
         setReady(true);
         broadcast();
       }
@@ -61,7 +61,7 @@ function connect() {
     sock.onclose = () => {
       if (ws !== sock) return;
       ws = null;
-      state = { targets: {}, control: null };
+      state = { targets: {} };
       setReady(false);
       broadcast();
       setTimeout(connect, backoff);
@@ -94,7 +94,7 @@ function viewFor(tabId, map) {
   const target = map.get(tabId);
   const entry = target && state.targets[target];
   if (!entry) return { owned: false };
-  return { owned: true, target, session: entry.session, title: entry.title, working: !!entry.working, control: entry.control || null };
+  return { owned: true, target, session: entry.session, title: entry.title, working: !!entry.working };
 }
 
 async function broadcast() {
@@ -226,28 +226,11 @@ async function sendComment(msg, sender) {
   return { ok: true, title: state.targets[target].title };
 }
 
-// Take control / hand back, for the tab the message came from (the worker, not the page, says which target).
-async function setControl(action, sender) {
-  const target = (await tabTargets()).get(sender.tab.id);
-  if (!target || !state.targets[target]) return { ok: false, error: 'This tab does not belong to a Nexus session.' };
-  if (!cfg) await loadConfig();
-  const res = await fetch(cfg.core + '/api/browser/ext/control', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.token },
-    body: JSON.stringify({ target, action }),
-  });
-  return { ok: res.ok };
-}
-
 chrome.runtime.onMessage.addListener((msg, sender, respond) => {
   if (!msg) return false;
   if (sender.url && sender.url.endsWith('/offscreen.html')) { routeVoice(msg); return false; }
   if (sender.id !== chrome.runtime.id || !sender.tab) return false;
-  if (msg.type === 'control' && (msg.action === 'take' || msg.action === 'release')) {
-    setControl(msg.action, sender).then(respond, () => respond({ ok: false }));
-    return true;
-  }
-  if (msg.type === 'input') { // the user is working in a controlled tab: keeps control from timing out
+  if (msg.type === 'input') { // the user is working in an owned tab: Core's soft yield waits for them to pause
     tabTargets().then((map) => {
       const target = map.get(sender.tab.id);
       if (target && ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'input', target }));
