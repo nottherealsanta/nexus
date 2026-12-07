@@ -55,6 +55,14 @@ rose = "#dc8295"
 sky = "#69b7d5"
 gold = "#c9a94a"
 
+[dark.rail_collision]
+blue = "#526787"
+teal = "#44776e"
+rose = "#875567"
+gold = "#806d39"
+violet = "#715e94"
+green = "#56764e"
+
 [dark.text]
 highlight = "#ffffff"  # peak of the Working shimmer
 primary   = "#ffffff"   # titles, user and agent text, tool names
@@ -114,6 +122,14 @@ teal = "#126d5d"
 rose = "#9a405a"
 sky = "#23687f"
 gold = "#735d0c"
+
+[light.rail_collision]
+blue = "#253f68"
+teal = "#1e5149"
+rose = "#623141"
+gold = "#55451b"
+violet = "#46346a"
+green = "#304d29"
 
 [light.text]
 highlight = "#111111"  # high-contrast shimmer peak on light surfaces
@@ -259,6 +275,12 @@ style = ""
 # surfaces collapse to the terminal background and are told apart by rails,
 # borders and labels (never by background alone).
 [fallback256.dark]
+"rail_collision.blue" = 24
+"rail_collision.teal" = 23
+"rail_collision.rose" = 52
+"rail_collision.gold" = 58
+"rail_collision.violet" = 60
+"rail_collision.green" = 22
 "interactive.row_selected" = 237
 "interactive.scrollbar" = 237
 "interactive.active" = 235
@@ -303,6 +325,12 @@ style = ""
 "agent.gold" = 179
 
 [fallback256.light]
+"rail_collision.blue" = 24
+"rail_collision.teal" = 23
+"rail_collision.rose" = 52
+"rail_collision.gold" = 58
+"rail_collision.violet" = 60
+"rail_collision.green" = 22
 "interactive.row_selected" = 253
 "interactive.scrollbar" = 251
 "interactive.active" = 231
@@ -347,6 +375,12 @@ style = ""
 "agent.gold" = 58
 
 [fallback16.dark]
+"rail_collision.blue" = "blue"
+"rail_collision.teal" = "cyan"
+"rail_collision.rose" = "red"
+"rail_collision.gold" = "yellow"
+"rail_collision.violet" = "magenta"
+"rail_collision.green" = "green"
 "interactive.row_selected" = "bright_black"
 "interactive.scrollbar" = "bright_black"
 "interactive.active" = "default"
@@ -391,6 +425,12 @@ style = ""
 "agent.gold" = "yellow"
 
 [fallback16.light]
+"rail_collision.blue" = "blue"
+"rail_collision.teal" = "cyan"
+"rail_collision.rose" = "red"
+"rail_collision.gold" = "yellow"
+"rail_collision.violet" = "magenta"
+"rail_collision.green" = "green"
 "interactive.row_selected" = "white"
 "interactive.scrollbar" = "white"
 "interactive.active" = "default"
@@ -439,6 +479,12 @@ style = ""
 # Meaning that colour carried moves to glyph + label + prefix, which every
 # mode shows anyway. text.muted and text.faint are dim; titles are bold.
 [monochrome.tokens]
+"rail_collision.blue" = []
+"rail_collision.teal" = []
+"rail_collision.rose" = []
+"rail_collision.gold" = []
+"rail_collision.violet" = []
+"rail_collision.green" = []
 "interactive.row_selected" = ["reverse"]
 "interactive.scrollbar" = ["dim"]
 "interactive.active" = []

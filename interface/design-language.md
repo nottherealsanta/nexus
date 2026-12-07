@@ -8,6 +8,10 @@ these rules are historical. The rules below describe the TUI.
 
 Light-theme panel fills use neutral gray `#efefef` in both clients, including text/tool output cards, table headers and diagrams. This replaces the yellowish `#efefec`; NSH phone controls use the same neutral fill. Dark mode and semantic accent/status colors are unchanged.
 
+Project rail initials shared by multiple projects use distinct dark `rail_collision` text colours,
+brightening to the corresponding agent colour while a session is running. Unique initials retain
+their normal styling; the corner counters retain their status colours. The palette cycles in rail order.
+
 User clarification (2026-11-06): NSH desktop/web keeps the TUI's control placement,
 wording and behavior while using theme-tinted SVG icons and polished screen-native
 surfaces, including rounded modals and picker rows. Manager consent uses a
