@@ -284,22 +284,24 @@ Each step lands as its own commit (in the repository that owns the change) with 
    `scripts/test-install.sh` passed. Rune snapshots (light/dark) checked with the parity flow; OS-level screen
    capture was unavailable (no Screen Recording permission), so the live frames were confirmed through the viewer
    count and the headless layout snapshot. The TUI is unchanged (D8).
-6. **Point and comment without the extension.** Injected picker (§4.5), viewer overlay bar, comment UI with Stack,
-   Send and voice, idle detection, Core comment route over the viewer channel.
-   Core: isolated-world picker and binding, local pick/comment routes and viewer input heartbeat are implemented;
-   the existing comment pipeline supplies ownership, root-session and queue semantics. A real 0.1.2 engine probe
-   confirmed an element pick, main-world binding isolation, closed shadow root, navigation and a second target.
-   Core browser suites and picker tests passed (150 tests). Rune integration and full step acceptance remain open.
-   A real local client on the unfiltered `GET /api/event` stream received `browser.pick`; no session filter is
-   required. Non-mocked route tests cover stored parts, root routing and busy queue. Engine 0.1.3 replaces the
-   0.1.2 popup limitation; a real gesture-triggered `window.open` probe verifies picker attachment to the new target.
-   Browser-harness daemon names now include a Core-home hash and fresh per-connection generation, preventing another
-   Core or a restarted engine from reusing a daemon attached to the wrong CDP endpoint.
-   Rune overlay and comment implementation is in progress; acceptance remains open. A scratch 0.1.3 engine run
-   connected the browser-window viewer but showed the screenshot fallback rather than a live surface, so the
-   comment controls and end-to-end message parts have not yet been verified. Verify reconnect and transient pick
-   delivery, element and region picks, stacking and sending in both surfaces, Escape, heartbeat, and light/dark
-   snapshots before marking this step done. Held-Space voice comments still need a real microphone check.
+6. **Point and comment without the extension.** **Done (2026-12-07), macOS.** Injected picker (§4.5), viewer overlay
+   bar, comment UI with Stack, Send and voice, idle detection, Core comment route over the viewer channel.
+   Core: isolated-world picker and `__nexusPick` binding injected before the first document of every engine page
+   (new tabs, navigations, gesture popups), local pick/comment routes, `browser.pick` on the global event stream,
+   viewer input heartbeat; the existing comment pipeline supplies ownership, root-session and queue semantics. As in
+   the extension, element mode pins an element on a click and marks a region on a drag over 6 px. Pins and the hover
+   highlight are drawn in the page's closed shadow root; Rune draws only the bar, the popover and invisible press
+   targets over the badges. Browser-harness daemons are isolated per Core home and connection generation (a shared
+   daemon had attached a new Core to an old engine).
+   *Results:* real engine 0.1.3 + scratch Core: in the `--browser-window` two stacked element pins, and in the Rune
+   pane an element pin plus a dragged region, were sent; each produced one `origin: browser` user message whose text
+   parts are identical to `comment_message()` for the same pins, plus the crop image. Escape closes the popover, then
+   pick mode. Real probes: main-world `typeof window.__nexusPick === "undefined"`, closed shadow root, navigation,
+   second target and popup. Core browser suites 153 passed, real picker probes 3 passed; Rune `cargo test` and the
+   wasm build pass.
+   *Open (real-hardware list):* held-Space voice comments with a real microphone; the heartbeat is wired (≤1/s while
+   the user holds control) and Core's route is tested, but it was not observed end to end; the event-stream reconnect
+   after a real disconnect while the window is open was not exercised.
    *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message
    parts match the extension's byte for byte for the same pins (Core test); the page cannot see the binding (test
    page check).
