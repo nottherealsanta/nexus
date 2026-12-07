@@ -467,7 +467,7 @@ class Agent:
             async for event in self.execute_tool(call, args):
                 queue.put_nowait((call, event))
             queue.put_nowait((call, None))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - handed to the turn, which re-raises it in order
             queue.put_nowait((call, exc))
 
     @staticmethod
