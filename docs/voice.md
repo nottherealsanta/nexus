@@ -62,15 +62,11 @@ in the editable composer. `?partial=1` requests a live preview; if any inference
 is already running, Core immediately returns 409 `{error, code: "voice_busy"}`
 instead of queuing the preview. Invalid WAVs return a 4xx JSON `{error, code}`.
 
-Composer dictation shows a muted, vignetted dot ribbon while listening before live words arrive. Its travelling
-waves follow the microphone level; the ribbon disappears when a live preview appears or capture stops.
-The empty composer hides its placeholder while listening; with draft text, the field
-is strongly dimmed behind it to keep the words readable. Both clients request a partial
+Composer dictation shows a static **Listening…** placeholder in an empty draft before live words arrive;
+the recording controls continue to indicate capture when the draft or preview has text. Both clients request a partial
 transcript about every 0.4 s of new audio and show its words plainly at the cursor where
 recording began. The preview is transient: editing, copying and sending use the real
 draft. On stop the final transcript replaces the preview and is committed into the draft.
-Reduced motion (the OS/browser preference or Nexus's Animations setting) keeps a static
-ribbon.
 
 The Nexus Browser extension captures its own audio and uses the extension-only `/api/browser/ext/transcribe` route; Core returns the transcript without posting a comment. At Nexus Browser launch, Core grants microphone access to that extension's origin in the browser profile, not to web origins.
 
