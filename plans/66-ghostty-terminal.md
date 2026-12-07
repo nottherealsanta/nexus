@@ -1,7 +1,7 @@
 # 66 — Ghostty terminal engine for Rune (and the TUI)
 
-**Status: step 1 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
-`nexus-vt/` builds and tests on macOS from the official prebuilt; steps 2–6 remain. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
+**Status: step 2 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
+`nexus-vt/` and `nexus-rune/` build and test on macOS and wasm32; steps 3–6 remain. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
 ## 1. Goal
@@ -196,6 +196,19 @@ Verified with `~/.cache/nexus/ghostty-vt` removed, no cached Zig and no Zig on
 `PATH`: the build downloaded the asset, checked its SHA-256 and finished in
 1.91 s without invoking the fallback. The official `.wasm` is a standalone
 module and is not used.
+
+### Step 2 result (2026-12-07)
+
+**Swap:** `nexus-rune` now uses `nexus-vt` (`VtCore`) instead of `vt100` in both native macOS and wasm32 (`nexus build` / `dist/app_bg.wasm`: 17,831,491 bytes raw, 6,224,376 bytes gzip). Adapters live in `nexus-rune/src/terminal_vt.rs` (Nexus `TerminalTheme` derived from `nexus-rune/src/theme.rs` tokens for dark/light, `TerminalSnapshot` → `Line`/`Span` translation, `KeyEvent` → `KeyInput`, `Drag`/`WheelEvent` → `MouseInput`, `encode_paste`). Device-query replies (`take_pty_writes()`) are sent back to Core over the existing sequenced input path (`send_input`). `vt100` was removed from `nexus-rune/Cargo.toml`.
+
+**Bulk throughput (50 MB mixed SGR, release, 120×40, 5,000-row scrollback):**
+- `VtCore` (`nexus-vt` / `libghostty-vt`): **0.186 s (268.7 MB/s)**
+- `vt100 0.18.1`: **1.393 s (35.9 MB/s)** (~7.5× faster)
+
+**Notes for step 3 (grid port):**
+- `TerminalRow` already provides `cells`, `bg_spans`, `wrapped`, `content_hash`, and `id` for memoized row rendering.
+- Today's `lines()` span adapter collapses cursor shape (`Bar`/`Block`/`Underline`/`HollowBlock`), underline styles, and selection alpha into flat spans; step 3's grid will draw those directly from `TerminalSnapshot`.
+- Live interactive runs of `vim`, `htop`, `less`, and `nexus` TUI inside a user-controlled Rune terminal tab were not exercised directly (agents do not attach as terminal controller per `docs/terminals.md`); PTY-captured `vim`/`less` alt-screen sequences and `terminal_smoke.rs` were verified instead.
 
 ## 6. Risks
 
