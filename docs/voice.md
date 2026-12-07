@@ -62,8 +62,9 @@ in the editable composer. `?partial=1` requests a live preview; if any inference
 is already running, Core immediately returns 409 `{error, code: "voice_busy"}`
 instead of queuing the preview. Invalid WAVs return a 4xx JSON `{error, code}`.
 
-Composer dictation shows a muted, vignetted dot ribbon while listening. Its travelling
-waves follow the microphone level and fade when capture stops. The empty composer hides its placeholder while listening; with draft text, the field
+Composer dictation shows a muted, vignetted dot ribbon while listening before live words arrive. Its travelling
+waves follow the microphone level; the ribbon disappears when a live preview appears or capture stops.
+The empty composer hides its placeholder while listening; with draft text, the field
 is strongly dimmed behind it to keep the words readable. Both clients request a partial
 transcript about every 0.4 s of new audio and show its words plainly at the cursor where
 recording began. The preview is transient: editing, copying and sending use the real
