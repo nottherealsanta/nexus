@@ -160,3 +160,35 @@ async def test_no_tool_budget_notice_without_a_call_budget(tmp_path):
     agent = Agent(provider, model="m", workspace=tmp_path)
     [e async for e in agent.turn("go")]
     assert all(TOOL_BUDGET_NOTICE not in str(req.messages) for req in provider.requests)
+
+
+async def test_sibling_child_launches_start_together_and_each_waits_for_its_own_answer(tmp_path):
+    import asyncio
+
+    from nexus.llmhub.types import ToolSpec
+    from nexus.tools import DEFAULT_TOOLS, Tool
+
+    started: list[str] = []
+    gate = asyncio.Event()
+
+    async def run(args, ctx):
+        started.append(args["name"])
+        if len(started) == 2:
+            gate.set()
+        await asyncio.wait_for(gate.wait(), 2)  # a serial loop never gets the second launch started
+        return f"answer {args['name']}"
+
+    spec = ToolSpec("session", "launch", {"type": "object", "properties": {}})
+    provider = Scripted([
+        [ToolCall("c1", "session", '{"name": "a"}'), ToolCall("c2", "write", '{"path": "x.txt", "content": "hi"}'),
+         ToolCall("c3", "session", '{"name": "b"}')],
+        [Text("done")],
+    ])
+    agent = Agent(provider, model="m", workspace=tmp_path, tools=(*DEFAULT_TOOLS, Tool(spec, run)))
+    events = [e async for e in agent.turn("go")]
+
+    assert sorted(started) == ["a", "b"]
+    assert (tmp_path / "x.txt").read_text() == "hi"
+    outputs = [r.output for r in provider.requests[1].messages[-1].parts]
+    assert outputs[0] == "answer a" and outputs[1].startswith("created x.txt") and outputs[2] == "answer b"
+    assert [e.call.id for e in events if isinstance(e, ToolEnd)].count("c1") == 1

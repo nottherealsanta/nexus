@@ -554,6 +554,12 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   answer goes to the parent (`session.notified`): it is added before the
   parent's next model call if the parent is busy, or it starts a new parent turn
   if the parent is idle.
+- **Sibling launches start together.** When one assistant message holds several
+  `session` / `fork` calls, the loop starts them all at once (`CONCURRENT_TOOLS` in
+  `loop.py`), whatever their `wait`. `wait: true` only holds the parent until the
+  answers are in; it never delays a sibling's launch. Other calls in the message
+  run in order while the children work, and the tool results are still added in
+  call order.
 - **`escalate`.** Every sub agent (never a root) has `escalate {needed, why}`,
   recorded in its snapshot as `escalation: true`; an agent file cannot grant it
   and a switch can turn it off. It is a control tool: it grants nothing, asks
