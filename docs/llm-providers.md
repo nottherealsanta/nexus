@@ -660,8 +660,10 @@ summaries and clients in the path while scripts make outcomes repeatable.
 
 Scenarios are in `nexus/mock/scenarios/`; the catalogue contains `hello`,
 `bash_wait`, `cancel`, `parallel_tools`, `question`, `streaming_rich`, `stress`,
-`tool_marathon`, `provider_failure`, `parallel_subagents`, `fork_subagent` and
-`context_pressure`. `parallel_subagents` and `fork_subagent` require the
+`tool_marathon`, `provider_failure`, `parallel_subagents`, `fork_subagent`,
+`context_pressure`, `manager_demo` and `tool_echo`. `tool_echo` runs exactly the tool call the user types as
+`!<tool> <json input>` (for example `!browser_exec {"code": "show_browser()"}`) and answers with its output, for
+live end-to-end checks of a client without a model. `parallel_subagents` and `fork_subagent` require the
 `orchestrate` agent, which has the `session` control tool; sub agents receive
 their own scripted reply. `fork_subagent` lists the workspace, then forks twice
 from that point; a request whose user message starts with `[Nexus fork]` plays
