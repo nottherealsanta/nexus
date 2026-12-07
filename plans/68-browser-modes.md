@@ -1,0 +1,33 @@
+# 68 — Three browser modes, shared control, Agentation-style comments
+
+State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-browser.md) (CEF engine, macOS).
+
+## The three modes
+
+| # | Mode | What it is | Today |
+| --- | --- | --- | --- |
+| 1 | **Shown Nexus browser** | Nexus's CEF browser, shown to the user as a Rune tab (or the standalone `--browser-window` for TUI-only users). Agent and user both use it; the user can comment. | Works on macOS (67 steps 1–6) |
+| 2 | **Background Nexus browser** | Same engine, profile and tabs as mode 1, just not shown. A full browser, not a degraded headless one; it can be shown at any time. | Same engine on macOS CEF; legacy path's `--headless=new` cannot be shown (67 step 7/8) |
+| 3 | **User's browser** | Nexus controls the user's own Chromium-based browser (Chrome, Brave, Edge, Arc, Vivaldi, Chromium…) chosen in Settings. | Google Chrome only (`browser: "chrome"`, `find_browser(chrome_only=True)`) |
+
+## Decisions (user, 2026-12-07)
+
+- **D1 Visibility.** Nexus browser pages start **hidden** (mode 2). The agent shows one with `show_browser()` (or by bringing a tab to the front). When shown with the Rune macOS app connected, the page opens as a focused Rune Browser tab and no standalone window; without the app, the standalone window opens.
+- **D2 Control is shared, no handover.** Remove *Take control / Hand back* and the "Hand the browser back?" approval. If the user has used a tab within ~1.5 s, an agent action waits until the user pauses (soft yield), then runs. No buttons, no prompts. A faint agent cursor/highlight shows where the agent acts. (Chosen over fully concurrent control so agent clicks never land mid-typing.)
+- **D3 Comment mode input does not reach the page.** While comment mode is on, Rune stops forwarding pointer/keys to the page. Rune draws the hover, drag rectangle and markers natively and asks Core what is at a point or inside a rectangle. (Fixes: dragging in comment mode clicked and dragged the page.)
+- **D4 Agentation-style toolbar** (ref: github.com/benjitaylor/agentation), top centre of the browser tab: a collapsed pill that expands; click = element, drag = the elements inside the rectangle (the area itself if it is empty), Cmd-click multi-select, annotate selected text, pause animations/videos, numbered markers, a pending list, **Send all**. Rune macOS browser tab and the standalone window only.
+- **D5 User browser = attach to the running browser with the real profile.** The user enables the browser's own remote debugging once (Chrome 136+ blocks `--remote-debugging-port` on the default profile; the in-browser remote-debugging toggle with its consent prompt is the path). No separate profile and no extension. Brand support varies and must be verified per brand.
+- **D6 Settings for mode 3:** a list of detected Chromium browsers plus a custom executable path. Rows in `interface/manifest.toml`, rendered in TUI and Rune.
+- **D7 Tool naming:** `browser: "nexus" | "user"`; `"user"` means whichever browser Settings selects. The existing approval rule (grant or `always_allow_…`) carries over with the setting renamed. The tool schema change lands at declaration time only (prefix rule in AGENTS.md).
+
+## Steps
+
+1. [ ] Show/hide semantics (D1): pages start hidden; Rune tab on show; standalone window only without the app. *(in progress with the item-2 build: Rune tab instead of the standalone window)*
+2. [ ] Soft-yield shared control (D2): Core `browser.py`/`runtime.py` control state and approval removed; Rune `browser_ui.rs`, `browser_live/viewer.rs` input gating; agent-activity marker; docs/tools.md handover section rewritten.
+3. [ ] Native comment mode + Agentation toolbar (D3, D4): Core hit-test endpoints (point, rect, text selection, pause animations); Rune `browser_comment.rs` overlay/toolbar/pending list; picker JS reduced to what is still needed.
+4. [ ] User browser (D5–D7): brand detection (macOS first), Settings rows, `"user"` tool value, attach via the running browser's remote debugging, clear error when debugging is not enabled; verify Chrome, Brave, Edge, Arc.
+5. [ ] Docs: docs/tools.md, porting-ledger rows for the removed handover and `chrome` → `user`.
+
+## Not verified
+
+- Which brands expose the in-browser remote-debugging toggle (Brave, Edge, Arc, Vivaldi) — check on real installs in step 4.
