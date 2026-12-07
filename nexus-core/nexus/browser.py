@@ -609,6 +609,44 @@ def _playwright() -> list[tuple[str, str]]:
     return [("Chromium (Playwright cache)", str(path)) for build in builds for rel in rels for path in build.glob(rel)]
 
 
+def detected_user_browsers() -> list[dict[str, str]]:
+    """Installed user-facing Chromium browsers, not Nexus or Playwright builds."""
+    apps = {
+        "Google Chrome": "Google Chrome",
+        "Google Chrome Canary": "Google Chrome Canary",
+        "Chromium": "Chromium",
+        "Brave Browser": "Brave Browser",
+        "Microsoft Edge": "Microsoft Edge",
+        "Arc": "Arc",
+        "Vivaldi": "Vivaldi",
+        "Opera": "Opera",
+    }
+    candidates: list[tuple[str, str]] = []
+    if sys.platform == "darwin":
+        candidates = [(name, str(root / f"{name}.app/Contents/MacOS/{exe}"))
+                      for name, exe in apps.items() for root in (Path('/Applications'), Path.home() / 'Applications')]
+    elif sys.platform == "win32":
+        rels = {"Google Chrome": r"Google\Chrome\Application\chrome.exe",
+                "Google Chrome Canary": r"Google\Chrome SxS\Application\chrome.exe",
+                "Chromium": r"Chromium\Application\chrome.exe",
+                "Brave Browser": r"BraveSoftware\Brave-Browser\Application\brave.exe",
+                "Microsoft Edge": r"Microsoft\Edge\Application\msedge.exe",
+                "Vivaldi": r"Vivaldi\Application\vivaldi.exe", "Opera": r"Programs\Opera\opera.exe"}
+        roots = [r for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if (r := os.environ.get(k))]
+        candidates = [(name, str(Path(root) / rel)) for name, rel in rels.items() for root in roots]
+    else:
+        commands = {"Google Chrome": ("google-chrome-stable", "google-chrome"),
+                    "Google Chrome Canary": ("google-chrome-canary",), "Chromium": ("chromium", "chromium-browser"),
+                    "Brave Browser": ("brave-browser", "brave"), "Microsoft Edge": ("microsoft-edge-stable", "microsoft-edge"),
+                    "Vivaldi": ("vivaldi-stable", "vivaldi"), "Opera": ("opera",)}
+        candidates = [(name, path) for name, names in commands.items() for command in names if (path := shutil.which(command))]
+    found: list[dict[str, str]] = []
+    for name, path in candidates:
+        if Path(path).is_file() and not _snap(path) and not any(item['name'] == name for item in found):
+            found.append({"name": name, "path": path})
+    return found
+
+
 def find_browser(*, chrome_only: bool = False) -> dict[str, str] | None:
     """The browser browser-use 1.0.2 would launch: an installed Chrome, Chromium or Edge, then Playwright's
     Chromium. `{name, path}`, or None. `chrome_only`: Google Chrome alone (what "Use my Chrome profile" drives)."""
@@ -659,7 +697,7 @@ def requirements(always_allow_chrome: bool = False) -> dict[str, Any]:
     return {
         "ok": uvx is not None and browser is not None,
         "mode": "chrome" if always_allow_chrome else "own",
-        "uvx": uvx, "browser": browser, "chrome": chrome, "package": PACKAGE, "problems": problems,
+        "uvx": uvx, "browser": browser, "chrome": chrome, "user_browsers": detected_user_browsers(), "package": PACKAGE, "problems": problems,
         "always_allow_chrome": always_allow_chrome,
         "note": ("Nexus Browser uses its own persistent profile; your Chrome profile is never touched. Your Chrome is "
                  "used only when a session is allowed to (per session, or Always allow) and its remote debugging is on "

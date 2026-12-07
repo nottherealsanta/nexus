@@ -237,6 +237,9 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
 frozen definitions from the start: the schemas never change in a session, and whether a `chrome` call is allowed is
 checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
 
+The browser requirements response includes `user_browsers`, an inventory of installed Chromium-family browsers.
+This inventory is discovery only: selecting or attaching to a brand other than Chrome is not yet supported.
+
 `browser_exec` also provides `show_browser()` and `hide_browser()` (Nexus browser only, installed with the namespace's
 other helpers): they restore or minimise the window on the current page, like `POST /api/browser/show` / `hide`, and
 are a clear no-op when the browser is headless. The tool description tells the agent to call `show_browser()` when the
