@@ -491,13 +491,15 @@ def parse_gateway_port(path: Path) -> tuple[int, str] | None:
 
 async def _wait_gateway(profile: Path, process: asyncio.subprocess.Process) -> tuple[int, str]:
     active = profile / GATEWAY_PORT_FILE
+    # With a profile it cannot decrypt, the engine runs in `<profiles>/profile-throwaway/pid-<pid>/` instead.
+    fallback = profile.parent / "profile-throwaway" / f"pid-{getattr(process, 'pid', 0)}" / GATEWAY_PORT_FILE
     deadline = time.monotonic() + DEVTOOLS_TIMEOUT
     while time.monotonic() < deadline:
         if process.returncode is not None:
             if process.returncode == ENGINE_PROFILE_LOCKED_EXIT:
                 raise LaunchError("the browser profile is already in use by another process; close it before launching")
             raise LaunchError(f"the browser engine exited with code {process.returncode} before it was ready")
-        parsed = parse_gateway_port(active)
+        parsed = parse_gateway_port(active) or parse_gateway_port(fallback)
         if parsed is not None:
             return parsed
         await asyncio.sleep(0.05)

@@ -343,6 +343,20 @@ async def test_install_engine_and_browser_init_from_file_base(tmp_path, monkeypa
         await browser_install.install_engine()
 
 
+async def test_wait_gateway_follows_throwaway_profile(tmp_path):
+    class Proc:
+        pid = 4242
+        returncode = None
+
+    profile = tmp_path / "profile"
+    profile.mkdir()
+    fallback = tmp_path / "profile-throwaway" / "pid-4242"
+    fallback.mkdir(parents=True)
+    (fallback / "NexusGatewayPort").write_text("54321\n/devtools/abc/browser\n", encoding="utf-8")
+    port, ws = await browser_launcher._wait_gateway(profile, Proc())  # type: ignore[arg-type]
+    assert (port, ws) == (54321, "ws://127.0.0.1:54321/devtools/abc/browser")
+
+
 def test_parse_gateway_port_and_cdp_url(tmp_path):
     port_file = tmp_path / "NexusGatewayPort"
     assert browser_launcher.parse_gateway_port(port_file) is None

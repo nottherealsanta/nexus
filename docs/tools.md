@@ -313,7 +313,9 @@ existed learn it too.
   When `NEXUS_BROWSER_ENGINE` points at the CEF engine binary (or `.app`), or when `install.sh` / `nexus browser init`
   has installed the pinned engine under `$PREFIX/lib/nexus/browser-engine/<ver>/`, Core launches the engine with
   `--profile $NEXUS10_HOME/browser/profile/`, `--socket $NEXUS10_HOME/run/browser-<id>.sock` (0700 `run/`),
-  `NEXUS_BROWSER_CDP_TOKEN`, `NEXUS_BROWSER_VIEWER_TOKEN`, and `NEXUS_BROWSER_MOCK_KEYCHAIN=1`, exposes
+  `NEXUS_BROWSER_CDP_TOKEN`, `NEXUS_BROWSER_VIEWER_TOKEN`, and `NEXUS_BROWSER_MOCK_KEYCHAIN=1` (a profile with
+  cookies the engine cannot decrypt, such as the old Chrome for Testing one, makes it run in
+  `browser/profile-throwaway/pid-<pid>/`, where Core reads `NexusGatewayPort` too), exposes
   `GET /api/browser/viewer` to local clients, and opens `nexus-rune --browser-window` on a display host when a tab
   opens or fronts with 0 attached viewers (unless the user closed the window, until the next new tab/front/show).
   Core finds `nexus-rune` through `NEXUS_RUNE_BIN`, `$PREFIX/bin/nexus-rune`, or a checkout's
