@@ -9,13 +9,13 @@
 #   nexus web [flags]         serve the Rune web client and open it (`--no-open`, `--port N`)
 #   nexus pwa [flags]         serve the Rune phone PWA over Tailscale (`--no-tailscale`, `--port N`)
 #   nexus pwa stop            remove the Tailscale HTTPS serve configuration
-#   nexus dev web [flags]     run the hot-reloading NSH web app and open it
+#   nexus dev web [flags]     rebuild and reload the Rune web app on changes
 #   nexus macos [flags]       run the Rune client in a macOS window
 #   nexus gpui                experimental GPUI host for the NSH app
 #   nexus rune web|macos|pwa  alias for the Rune client commands above
 #   nexus ios [flags]         build/run the Rune iOS app (`--target sim|device|both`, `--core ADDR`)
 #   nexus nsh web|macos|pwa|ios
-#                             the frozen NSH client, for reference (and `nexus nsh build`)
+#                             the frozen NSH client, for reference (also `nexus nsh dev web` and `nexus nsh build`)
 #   nexus restart             restart the Core daemon
 #   nexus stop                stop the Core daemon
 #   nexus migrate             make ~/.nexus the Nexus 0.10 home (asks first; see docs/development.md)
@@ -232,7 +232,7 @@ rune_fresh() {
 ### Build the Rune wasm bundle with Rune's own web-build.sh (wasm-bindgen, its fonts, index.html), then (for
 ### the PWA) add Nexus's manifest, service worker, icons and iOS standalone tags.
 rune_build_web() {
-  local out="$1" pwa="${2:-0}" tc bindgen
+  local out="$1" pwa="${2:-0}" mode="${3:-release}" tc bindgen
   printf '› building the Rune web client (first build takes a few minutes)\n'
   [ -x "$RUNE_REF/scripts/web-build.sh" ] || git clone --quiet https://github.com/anomalyco/rune.git "$RUNE_REF"
   git -C "$RUNE_REF" cat-file -e "$RUNE_REV" 2>/dev/null || git -C "$RUNE_REF" fetch --quiet origin
@@ -249,9 +249,16 @@ rune_build_web() {
   pybin="$(rune_python_dir)" || die "rune web: its build needs uv to provide Python 3.11+ (https://docs.astral.sh/uv/)"
   # Size, not speed, is what a wasm download pays for: opt-level=z is ~17% smaller raw and ~16% smaller
   # brotli than the web-build default `s`. wasm-opt after it was measured larger once compressed, so skip it.
+  local flags=()
+  [ "$mode" != watch ] || flags=(--dev --watch)
+  if [ "$mode" = watch ]; then
+    cd "$RUNE"
+    export PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$pybin:$PATH"
+    exec "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out" "${flags[@]}"
+  fi
   (cd "$RUNE" && PATH="$(dirname "$(rustup which --toolchain "$tc" cargo)"):$pybin:$PATH" \
     CARGO_PROFILE_RELEASE_OPT_LEVEL="${CARGO_PROFILE_RELEASE_OPT_LEVEL:-z}" \
-    "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out")
+    exec "$RUNE_REF/scripts/web-build.sh" nexus-rune --out "$out" ${flags[@]+"${flags[@]}"})
   [ "$pwa" = 0 ] || node "$RUNE/scripts/pwa-assets.mjs" "$out"
 }
 
@@ -600,7 +607,49 @@ pwa_stop() {
   printf '› removed the Tailscale HTTPS serve configuration for port 8443\n'
 }
 
-dev_web() (
+rune_dev_web() {
+  ensure_home
+  ensure_uv
+  local open_browser=1 port="${NEXUS_RUNE_PORT:-${NEXUS_NSH_PORT:-4820}}"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --no-open) open_browser=0 ;;
+      --port) shift; port="${1:?--port needs a value}" ;;
+      *) die "dev web: unknown argument $1" ;;
+    esac
+    shift
+  done
+  core daemon start >/dev/null || true
+  local build_pid='' host_pid='' old_stamp=''
+  [ ! -f "$RUNE/dist-dev/.stamp" ] || old_stamp="$(<"$RUNE/dist-dev/.stamp")"
+  cleanup_rune_dev_web() {
+    [ -z "$build_pid" ] || pkill -TERM -P "$build_pid" 2>/dev/null || true
+    [ -z "$build_pid" ] || kill "$build_pid" 2>/dev/null || true
+    [ -z "$host_pid" ] || kill "$host_pid" 2>/dev/null || true
+    wait 2>/dev/null || true
+  }
+  trap cleanup_rune_dev_web EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  rune_build_web dist-dev 0 watch & build_pid=$!
+  printf '› Building the development web app (Ctrl-C to stop)\n'
+  while [ ! -s "$RUNE/dist-dev/.stamp" ] || [ "$(<"$RUNE/dist-dev/.stamp")" = "$old_stamp" ]; do
+    kill -0 "$build_pid" 2>/dev/null || die "dev web: Rune build watcher stopped"
+    sleep 1
+  done
+  (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs --port "$port" --static "$RUNE/dist-dev") & host_pid=$!
+  sleep 1
+  kill -0 "$host_pid" 2>/dev/null || die "dev web: web host stopped (is port $port available?)"
+  printf '› Rune development web app: http://127.0.0.1:%s (Ctrl-C to stop)\n' "$port"
+  if [ "$open_browser" = 1 ]; then
+    if command -v open >/dev/null 2>&1; then open "http://127.0.0.1:$port" || true
+    elif command -v xdg-open >/dev/null 2>&1; then xdg-open "http://127.0.0.1:$port" || true; fi
+  fi
+  while kill -0 "$build_pid" 2>/dev/null && kill -0 "$host_pid" 2>/dev/null; do sleep 1; done
+  die "dev web: Rune build watcher or web host stopped"
+}
+
+nsh_dev_web() (
   ensure_home
   ensure_uv
   ensure_npm
@@ -765,6 +814,7 @@ usage() {
 nsh() {
   case "${1:-}" in
     web)   shift; nsh_web "$@" ;;
+    dev)   shift; [ "${1:-}" = web ] || die "usage: nexus nsh dev web [--no-open] [--port N] [--dev-port N]"; shift; nsh_dev_web "$@" ;;
     macos) shift; native macos "$@" ;;
     pwa)   shift; if [ "${1:-}" = stop ]; then shift; pwa_stop "$@"; else pwa "$@"; fi ;;
     ios)   shift
@@ -775,7 +825,7 @@ nsh() {
       fi ;;
     build) shift; nsh_build "$@" ;;
     tui|t) die "nexus nsh tui is retired; use nexus tui (archive/nsh-terminal-backend preserves the old target)" ;;
-    *) die "usage: nexus nsh web|macos|pwa|ios|build (the TUI is nexus tui)" ;;
+    *) die "usage: nexus nsh web|dev|macos|pwa|ios|build (the TUI is nexus tui)" ;;
   esac
 }
 
@@ -793,7 +843,7 @@ case "${1:-}" in
   rune)                shift; rune "$@" ;;
   ios)                 shift; ios "$@" ;;
 
-  dev)                 shift; [ "${1:-}" = web ] || die "usage: nexus dev web [--no-open] [--port N] [--dev-port N]"; shift; dev_web "$@" ;;
+  dev)                 shift; [ "${1:-}" = web ] || die "usage: nexus dev web [--no-open] [--port N]"; shift; rune_dev_web "$@" ;;
   restart|r)           shift; restart "$@" ;;
   stop)                shift; ensure_home; core daemon stop "$@" ;;
   status|s)            shift; status_all "$@" ;;
