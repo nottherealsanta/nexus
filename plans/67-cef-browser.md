@@ -230,14 +230,17 @@ Each step lands as its own commit (in the repository that owns the change) with 
    `GET /api/browser/tabs`, `GET /api/browser/tabs/{id}/screenshot` (21147 B JPEG), `DELETE /api/browser/tabs/{id}`
    (204), and clean shutdown (`Browser.close` + terminate, no orphan `opencode-browser-engine` processes) all passed;
    `uv run pytest tests/test_browser.py tests/test_browser_control.py tests/test_browser_install.py` passed (103 tests).
-2. **Core integration (in progress — Core side ready with fakes; real engine check pending rebuild).** Engine
-   discovery (`NEXUS_BROWSER_ENGINE`), `browser_launcher.py` (spawn with `--socket` under `$NEXUS10_HOME/run/` and
-   `NEXUS_BROWSER_VIEWER_TOKEN`, `NexusEngine.getInfo`/`getViewers`/`viewersChanged` tracking, phone engine without
-   viewer), `GET /api/browser/viewer` (loopback-only, 404 when remote/stopped/non-engine, token lifetime), and the
-   `nexus-rune --browser-window` opening/hide/show rule (§4.2).
+2. **Core integration (complete — verified against rebuilt engine `70abee9`).** Engine discovery
+   (`NEXUS_BROWSER_ENGINE`), `browser_launcher.py` (spawn with `--socket` under `$NEXUS10_HOME/run/` and
+   `NEXUS_BROWSER_VIEWER_TOKEN`, `NEXUS_BROWSER_MOCK_KEYCHAIN=1`, `NexusEngine.getInfo`/`getViewers`/`viewersChanged`
+   tracking, phone engine without viewer), `GET /api/browser/viewer` (loopback-only, 404 when remote/stopped/non-engine,
+   token lifetime), and the `nexus-rune --browser-window` opening/hide/show rule (§4.2; guarded by `NEXUS_RUNE_BIN`
+   until step 5 adds `--browser-window` to Rune).
    *Accept:* `uv run pytest tests/test_browser.py tests/test_browser_control.py tests/test_browser_install.py` passed
-   (106 tests, including viewer route, gateway token, window rule, and crash/restart notice tests with fakes).
-   Real-engine verification awaits the rebuilt engine binary with `nexus-browser-engine` / `NexusEngine.*`.
+   (106 tests). Real-engine check against `nexus-browser-engine` (`70abee9`): `new_tab` worked, `GET /api/browser/viewer`
+   returned `{socket, token, engine_version: "0.1.0"}`, wrong-token socket connection closed immediately, valid viewer
+   handshake returned `hello_ok` and raised viewer count to `1` (suppressing window launch), disconnecting returned
+   count to `0` and triggered `--browser-window`, and shutdown left no orphan `nexus-browser-engine` processes.
 3. **Release and install.** Engine repo scripts, first release (macOS arm64/x86_64), `install.sh` download and
    verify, `--uninstall`, `NEXUS_BROWSER_ENGINE_BASE`, `scripts/test-install.sh` coverage, `nexus browser init`
    as the fallback.
