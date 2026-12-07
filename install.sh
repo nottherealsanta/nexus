@@ -19,10 +19,13 @@ set -eu
 PREFIX="${PREFIX:-$HOME/.local}"
 BIN="$PREFIX/bin"
 WEB="$PREFIX/share/nexus/web"
+ENGINE_DIR="$PREFIX/lib/nexus/browser-engine"
 BASE="${NEXUS_RELEASE_BASE:-https://github.com/nottherealsanta/nexus/releases}"
 # Pinned where the binaries are published, outside this repository; Core pins the same version for the protocol it speaks.
 FC_VERSION=0.1.1
 FC_BASE="${NEXUS_FIRECRAWL_BASE:-https://github.com/nottherealsanta/firecrawl-local-builds/releases/download}"
+ENGINE_VERSION=0.1.0
+ENGINE_BASE="${NEXUS_BROWSER_ENGINE_BASE:-https://github.com/nottherealsanta/nexus-browser-engine/releases/download}"
 
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 warn() { printf 'install: warning: %s\n' "$*" >&2; }
@@ -43,9 +46,9 @@ while [ $# -gt 0 ]; do
     --uninstall)
       command -v uv >/dev/null 2>&1 && uv tool uninstall nexus10 >/dev/null 2>&1 || true
       rm -f "$BIN/nexus-tui" "$BIN/firecrawl-local"
-      rm -rf "$WEB"
-      printf 'Removed the nexus10 tool, %s/nexus-tui, %s/firecrawl-local and %s.\nYour data in %s is untouched.\n' \
-        "$BIN" "$BIN" "$WEB" "${NEXUS10_HOME:-$HOME/.nexus}"
+      rm -rf "$WEB" "$ENGINE_DIR"
+      printf 'Removed the nexus10 tool, %s/nexus-tui, %s/firecrawl-local, %s and %s.\nYour data in %s is untouched.\n' \
+        "$BIN" "$BIN" "$WEB" "$ENGINE_DIR" "${NEXUS10_HOME:-$HOME/.nexus}"
       exit 0 ;;
     --source) MODE=source ;;
     --release) MODE=release
@@ -114,6 +117,7 @@ install_source() {
   WORK="$(mktemp -d)"
   trap 'rm -rf "$WORK"' EXIT INT TERM
   download_firecrawl
+  download_browser_engine
 
   step "Core (uv tool)"
   uv tool install --quiet --force --reinstall "$ROOT/nexus-core"
@@ -126,6 +130,7 @@ install_source() {
     step "firecrawl-local $FC_VERSION"
     install -m 755 "$WORK/$FC_ASSET" "$BIN/firecrawl-local"
   fi
+  install_browser_engine
 
   step "NSH web bundle"
   (cd "$ROOT/nexus-nsh" && { [ -d node_modules ] || npm install; } && npm run build)
@@ -214,6 +219,46 @@ download_firecrawl() {
   FC_ASSET="$fc"
 }
 
+ENGINE_ASSET=""
+download_browser_engine() {
+  ENGINE_ASSET=""
+  command -v curl >/dev/null 2>&1 || { warn "curl is not on PATH; nexus-browser-engine is not installed"; return 0; }
+  if ! fc_platform; then
+    warn "no nexus-browser-engine $ENGINE_VERSION build for $(uname -s) $(uname -m); Nexus Browser will use Chrome if available"
+    return 0
+  fi
+  eng="nexus-browser-engine-$ENGINE_VERSION-$fc_os-$fc_arch.tar.gz"
+  sums="$WORK/engine-SHA256SUMS"
+  if ! fetch_url "$ENGINE_BASE/v$ENGINE_VERSION/SHA256SUMS" "$sums" "nexus-browser-engine $ENGINE_VERSION SHA256SUMS"; then
+    warn "could not download the nexus-browser-engine $ENGINE_VERSION checksums; Nexus Browser will use Chrome if available"
+    return 0
+  fi
+  if ! awk -v f="$eng" '$2 == f || $2 == "*" f { found = 1 } END { exit !found }' "$sums"; then
+    warn "nexus-browser-engine $ENGINE_VERSION has no build for $fc_os-$fc_arch; Nexus Browser will use Chrome if available"
+    return 0
+  fi
+  if ! fetch_url "$ENGINE_BASE/v$ENGINE_VERSION/$eng" "$WORK/$eng" "$eng"; then
+    warn "could not download $eng; Nexus Browser will use Chrome if available"
+    return 0
+  fi
+  want="$(awk -v f="$eng" '$2 == f || $2 == "*" f { print $1 }' "$sums")"
+  [ "$(sha256_of "$WORK/$eng")" = "$want" ] \
+    || die "the checksum of $eng does not match nexus-browser-engine's SHA256SUMS; nothing was installed"
+  ENGINE_ASSET="$eng"
+}
+
+install_browser_engine() {
+  [ -n "$ENGINE_ASSET" ] || return 0
+  step "nexus-browser-engine $ENGINE_VERSION"
+  mkdir -p "$ENGINE_DIR"
+  stage="$ENGINE_DIR/.install-$$"
+  rm -rf "$stage"
+  mkdir -p "$stage"
+  tar -xzf "$WORK/$ENGINE_ASSET" -C "$stage"
+  rm -rf "$ENGINE_DIR/$ENGINE_VERSION"
+  mv "$stage" "$ENGINE_DIR/$ENGINE_VERSION"
+}
+
 install_release() {
   need curl
   need uv "install it with: curl -LsSf https://astral.sh/uv/install.sh | sh"
@@ -246,6 +291,7 @@ install_release() {
   web=""
   if listed nexus-web.tar.gz; then web=nexus-web.tar.gz; fetch "$web"; verify "$web"; fi
   download_firecrawl
+  download_browser_engine
 
   step "Core (uv tool)"
   uv tool install --quiet --force --reinstall "$WORK/$wheel"
@@ -256,6 +302,7 @@ install_release() {
     step "firecrawl-local $FC_VERSION"
     install -m 755 "$WORK/$FC_ASSET" "$BIN/firecrawl-local"
   fi
+  install_browser_engine
   if [ -n "$web" ]; then
     step "Web bundle"
     rm -rf "$WEB"

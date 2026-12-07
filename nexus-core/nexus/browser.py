@@ -1524,7 +1524,7 @@ class BrowserService:
         launched = self.nexus.launched
         if launched is None or not launched.alive():
             raise BrowserNotRunning("the Nexus browser is not running")
-        if launched.headless and not (launched.is_engine and browser_launcher.has_display()):
+        if launched.headless and not (getattr(launched, "is_engine", False) and browser_launcher.has_display()):
             raise TabHidden("the browser is hidden; turn on Show browser window")
         return launched
 

@@ -289,7 +289,12 @@ checksum before installing it in `$PREFIX/bin`. A missing release, platform asse
 without the tool; a mismatch stops the install. `NEXUS_FIRECRAWL_BASE` overrides the download base (a mirror, or
 `file://` for tests). `nexus firecrawl init` remains the cargo fallback for a release with no binary ([tools.md](tools.md#firecrawl)).
 
-Nexus CI no longer builds or serves `firecrawl-local`: `build-artifacts.yml` has no firecrawl job and `release.yml` no
+Both install paths also download the pinned **0.1.0** `nexus-browser-engine-<os>-<arch>.tar.gz` and `SHA256SUMS`
+from [nottherealsanta/nexus-browser-engine](https://github.com/nottherealsanta/nexus-browser-engine), verify the
+checksum, and unpack it atomically under `$PREFIX/lib/nexus/browser-engine/<ver>/` (`--uninstall` removes it).
+`NEXUS_BROWSER_ENGINE_BASE` overrides the download base (`file://` in `scripts/test-install.sh`). A missing release or
+platform warns and falls back to Chrome if available; a checksum mismatch stops the install. `nexus browser init`
+installs the same pinned engine release (falling back to Chrome for Testing only on platforms without an engine asset).
 longer attaches the binary or its notice to a Nexus release. The separate public build repository is the source.
 `scripts/test-install.sh` covers an external download, ignoring a legacy Nexus asset, a missing release (warn and continue)
 and a checksum mismatch (stop) offline.

@@ -304,7 +304,8 @@ existed learn it too.
   `Browser(headless=...)` from `NEXUS_BROWSER_HEADLESS=1|0` and disables browser-use's
   automatic Playwright Chromium download. `[browser] use_my_chrome` is gone as a mode switch; a config file
   that has it `true` reads as `always_allow_chrome = true` ([config.md](config.md#browser)).
-  When `NEXUS_BROWSER_ENGINE` points at the CEF engine binary (or `.app`), Core launches the engine with
+  When `NEXUS_BROWSER_ENGINE` points at the CEF engine binary (or `.app`), or when `install.sh` / `nexus browser init`
+  has installed the pinned engine under `$PREFIX/lib/nexus/browser-engine/<ver>/`, Core launches the engine with
   `--profile $NEXUS10_HOME/browser/profile/`, `--socket $NEXUS10_HOME/run/browser-<id>.sock` (0700 `run/`),
   `NEXUS_BROWSER_CDP_TOKEN`, `NEXUS_BROWSER_VIEWER_TOKEN`, and `NEXUS_BROWSER_MOCK_KEYCHAIN=1`, exposes
   `GET /api/browser/viewer` to local clients, and opens `nexus-rune --browser-window` (via `NEXUS_RUNE_BIN` or
