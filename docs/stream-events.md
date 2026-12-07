@@ -285,7 +285,7 @@ first user message. Its `worktree_request` state is carried by `session.created`
 
 `browser.front` (`{tab, browser, activate}`, session-scoped to the tab's owner) says Core brought a tab forward (`POST /api/browser/tabs/{id}/front`, the TUI's `f`, or `show_browser()`) or a browser call opened a new tab in a window that is already open. `tab` is null when Core only wants the window itself activated. `activate: false` means select the tab without taking focus (a newly opened tab); the local `nexus-rune --browser-window` selects the tab and, when `activate` is true, raises its window.
 
-`browser.pick` is session-scoped to the tab owner. `{tab, kind: "pick", pin: {n, x, y, w, h, selector, role, name, html, region}}` reports a selected element or region in viewport CSS pixels. `{tab, kind: "pin_moved", n, x, y, w, h}` updates its position; `{tab, kind: "cancel"}` reports Escape.
+`browser.pick` is session-scoped to the tab owner and is also delivered on the unfiltered global `GET /api/event` stream (omit `session`); the browser-only window can subscribe there without an open session. `{tab, kind: "pick", pin: {n, x, y, w, h, selector, role, name, html, region}}` reports a selected element or region in viewport CSS pixels. `{tab, kind: "pin_moved", n, x, y, w, h}` updates its position; `{tab, kind: "cancel"}` reports Escape.
 
 A user message with `origin: "browser"` (a point-and-comment from the extension, [tools.md](tools.md#browser-tools)) arrives as an ordinary `message` event, or as `input.added` first while the session's turn runs, with `origin: "browser"` at the message level; clients label it `via Browser`. The extension's own channel (`/api/browser/ext/…`) is not part of the event stream.
 
