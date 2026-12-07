@@ -178,13 +178,14 @@ library in this order:
 3. macOS and iOS: download the pinned official
    `ghostty-vt-1.0.2.xcframework.zip`, verify its SHA-256, extract the target
    slice and cache it. No Zig.
-4. `wasm32-unknown-unknown` and Linux: download a Nexus-built prebuilt when one
-   is pinned in `build.rs`. The first release does not exist yet, so the pinned
-   SHA-256 entries are empty and this step is skipped.
+4. `wasm32-unknown-unknown` and Linux: download the Nexus-built prebuilt from
+   the pinned prerelease `nexus-vt-prebuilt-1.0.2` and verify its SHA-256. The
+   archive names are `libghostty-vt-1.0.2-<rust-target>.a`.
 5. Fallback: download the pinned source and dependency tarballs, verify their
    SHA-256, download Zig 0.17 into the same cache (never a global install) and
    build `-Demit-lib-vt` for the target. This is how maintainers produce the
-   step 4 archives with `nexus-vt/scripts/build-prebuilts.sh`.
+   step 4 archives with `nexus-vt/scripts/build-prebuilts.sh`; `--upload`
+   publishes or replaces the release assets with `gh`.
 
 Cold macOS/iOS builds need network unless `GHOSTTY_VT_LIB` is set. The Zig
 fallback is cached under `~/.cache/nexus/ghostty-vt/zig-aarch64-macos-0.17.0`

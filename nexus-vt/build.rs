@@ -27,14 +27,16 @@ const XCFRAMEWORK_MAX_BYTES: u64 = 64 << 20;
 const SOURCE_MAX_BYTES: u64 = GHOSTTY_TARBALL_MAX_BYTES;
 const DEPS_MAX_BYTES: u64 = 64 << 20;
 
-/// The Nexus prebuilt release. Set these once `scripts/build-prebuilts.sh`
-/// has produced and published the archives. Empty SHA-256 means "not
-/// published yet": step 4 is skipped and the Zig fallback runs.
+/// The Nexus prebuilt release. Empty SHA-256 means "not published yet": step
+/// 4 is skipped and the Zig fallback runs.
 const NEXUS_PREBUILT_BASE: &str =
-    "https://github.com/nottherealsanta/nexus/releases/download/nexus-vt-prebuilts";
-const NEXUS_PREBUILT_WASM32_UNKNOWN_UNKNOWN_SHA256: &str = "";
-const NEXUS_PREBUILT_X86_64_UNKNOWN_LINUX_GNU_SHA256: &str = "";
-const NEXUS_PREBUILT_AARCH64_UNKNOWN_LINUX_GNU_SHA256: &str = "";
+    "https://github.com/nottherealsanta/nexus/releases/download/nexus-vt-prebuilt-1.0.2";
+const NEXUS_PREBUILT_WASM32_UNKNOWN_UNKNOWN_SHA256: &str =
+    "6b89dd297974437c3ea76376018f2a044575dfc9f9c57ced7be7224fd35438d3";
+const NEXUS_PREBUILT_X86_64_UNKNOWN_LINUX_GNU_SHA256: &str =
+    "02572a9720b10cafa5971028549985542aa9d1967f9ef5bf1b34b013f08246ed";
+const NEXUS_PREBUILT_AARCH64_UNKNOWN_LINUX_GNU_SHA256: &str =
+    "484a2ff9267f0bad4c8fa2eb20b5edadd06291c150b459e3a25a0b555436ffed";
 
 const TAR_EXTRACT_TIMEOUT: Duration = Duration::from_secs(180);
 const ZIG_BUILD_TIMEOUT: Duration = Duration::from_secs(900);
@@ -163,10 +165,14 @@ fn produce_archive(cache_root: &Path, host: &str, target: &str, dest: &Path) -> 
         if let Err(e) = fetch_official_xcframework(cache_root, target, dest) {
             println!("cargo:warning=nexus-vt: official XCFramework unavailable ({e}); trying Zig");
         }
-    } else if let Some((url, sha)) = nexus_prebuilt(target)
-        && fetch_prebuilt(url, sha, dest).is_err()
-    {
-        println!("cargo:warning=nexus-vt: Nexus prebuilt unavailable; trying Zig");
+    } else if let Some((url, sha)) = nexus_prebuilt(target) {
+        match fetch_prebuilt(&url, sha, dest) {
+            Ok(()) => println!("cargo:warning=nexus-vt: using Nexus prebuilt {url}"),
+            Err(e) => {
+                let e = e.replace('\n', " | ");
+                println!("cargo:warning=nexus-vt: Nexus prebuilt unavailable ({e}); trying Zig")
+            }
+        }
     }
 
     if archive_present(dest) {
@@ -202,11 +208,16 @@ fn nexus_prebuilt(target: &str) -> Option<(String, &'static str)> {
     Some((format!("{NEXUS_PREBUILT_BASE}/{name}"), sha))
 }
 
-fn fetch_prebuilt(url: String, sha: &str, dest: &Path) -> Result<(), String> {
+fn fetch_prebuilt(url: &str, sha: &str, dest: &Path) -> Result<(), String> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("nexus-vt build: create `{}` failed ({e})", parent.display()))?;
+    }
     let work = dest.with_extension("part");
     let _ = fs::remove_file(&work);
     let policy = FetchPolicy::for_archive(64 << 20);
-    let result = fetch_verified_archive("nexus-vt prebuilt", &[url], sha, &work, &policy);
+    let result =
+        fetch_verified_archive("nexus-vt prebuilt", &[url.to_owned()], sha, &work, &policy);
     if result.is_ok() {
         if dest.exists() {
             fs::remove_file(dest).ok();
