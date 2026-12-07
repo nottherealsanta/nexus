@@ -7,8 +7,8 @@ import contextlib
 import json
 import os
 import signal
-import subprocess
 import struct
+import subprocess
 import sys
 import tempfile
 import time
