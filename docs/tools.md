@@ -308,10 +308,16 @@ existed learn it too.
   has installed the pinned engine under `$PREFIX/lib/nexus/browser-engine/<ver>/`, Core launches the engine with
   `--profile $NEXUS10_HOME/browser/profile/`, `--socket $NEXUS10_HOME/run/browser-<id>.sock` (0700 `run/`),
   `NEXUS_BROWSER_CDP_TOKEN`, `NEXUS_BROWSER_VIEWER_TOKEN`, and `NEXUS_BROWSER_MOCK_KEYCHAIN=1`, exposes
-  `GET /api/browser/viewer` to local clients, and opens `nexus-rune --browser-window` (via `NEXUS_RUNE_BIN` or
-  installed/built `nexus-rune`) on a display host when a tab opens or fronts with 0 attached viewers (unless the user
-  closed the window, until the next new tab/front/show). The phone-emulation engine runs on a temp profile with no
-  viewer socket or token.
+  `GET /api/browser/viewer` to local clients, and opens `nexus-rune --browser-window` on a display host when a tab
+  opens or fronts with 0 attached viewers (unless the user closed the window, until the next new tab/front/show).
+  Core finds `nexus-rune` through `NEXUS_RUNE_BIN`, `$PREFIX/bin/nexus-rune`, or a checkout's
+  `nexus-rune/target/{release,debug}/nexus-rune`, and only uses a binary whose `--browser-window --probe` prints the
+  capability line (so an older Rune never opens as the full app). The window shows the Nexus browser's tab strip,
+  title/URL, live surface and Take control / Hand back / Close tab; it selects a new tab without taking focus, comes
+  forward and selects the tab Core fronts (`POST /api/browser/tabs/{id}/front`, the TUI's `f`), and closing it leaves
+  the tabs open. It opens at the top of the right half of the main screen where that fits, else the top-right of the
+  work area (macOS placement is best effort). The phone-emulation engine runs on a temp profile with no viewer socket
+  or token.
 - **Tab ownership and takeover.** Tabs are owned by (session, browser); a session may own several, in both.
   A tab a session opens is its own. `switch_tab(id)` with the tab id written in the call's code takes a tab over:
   a tab no session owns (yours, or one left behind) is adopted at once; a tab another session owns moves to the

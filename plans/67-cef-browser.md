@@ -264,10 +264,26 @@ Each step lands as its own commit (in the repository that owns the change) with 
    *Accept:* a page scrolls and animates smoothly in the pane, typing works including IME, and resizing follows.
    The agent and user keep alternating control correctly. Web and phone still show screenshots. Checked visually
    with the nexus-ui-parity screenshot flow.
-5. **Browser window (macOS).** `nexus-rune --browser-window`; Core opens it per §4.2; `install.sh` installs
-   `nexus-rune`.
-   *Accept:* with only the TUI running, the agent's first tab opens a live window beside the terminal; the user can
-   click, type and take control; closing the window keeps the tabs; `f` in Resources brings it back.
+5. **Browser window (macOS) — Done (2026-12-07).** `nexus-rune --browser-window` draws the browser-only
+   window (`nexus-rune/src/browser_window.rs`): the Nexus browser's tab strip, selected tab's title/URL, the live
+   pane surface, and Take control / Hand back / Close tab. It reuses the step 4 viewer/input code; a quiet empty
+   state covers no tabs. Closing the window exits 0. Core selects a new tab in an open window without focus, and
+   publishes `browser.front` so `POST /api/browser/tabs/{id}/front` (the TUI's `f`) selects the tab and raises the
+   window (`AppHandle::open`); `NEXUS_BROWSER_TAB` picks the tab when Core starts the window. Placement is best
+   effort: the top of the right half of the main screen, else the top-right of its work area. `find_rune_binary()`
+   now checks `NEXUS_RUNE_BIN`, `$PREFIX/bin/nexus-rune`, then a checkout build, and only accepts a binary whose
+   `--browser-window --probe` prints `nexus-rune browser-window` (the old `NEXUS_RUNE_BIN` guard is gone).
+   `install.sh` builds/installs `nexus-rune` on macOS in source mode, downloads `nexus-rune-<os>-<arch>` in release
+   mode (warning when absent), and `--uninstall` removes it; `scripts/test-install.sh` covers it. The release
+   workflow builds it on both macOS runners.
+   *Accept:* scratch Core + engine with only the TUI path: `browser_exec` `new_tab` launched
+   `nexus-rune --browser-window` (pid observed, window `Nexus Browser` through `CGWindowList`), the engine reported
+   `NexusEngine.getViewers {count: 1}`, `front` returned 204, take/hand back flipped the controller, `hide` closed
+   the window, `front` reopened a new process, tabs survived both user close and hide, and shutdown left no window or
+   engine process. `cargo test`, the wasm build, Core browser tests (111 passed), `ruff`, and
+   `scripts/test-install.sh` passed. Rune snapshots (light/dark) checked with the parity flow; OS-level screen
+   capture was unavailable (no Screen Recording permission), so the live frames were confirmed through the viewer
+   count and the headless layout snapshot. The TUI is unchanged (D8).
 6. **Point and comment without the extension.** Injected picker (§4.5), viewer overlay bar, comment UI with Stack,
    Send and voice, idle detection, Core comment route over the viewer channel.
    *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message

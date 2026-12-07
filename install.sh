@@ -1,6 +1,7 @@
 #!/bin/sh
-# Install Nexus 0.10: the Core `nexus` command (a uv tool), the TUI binary, `firecrawl-local` (downloaded from its own
-# public release, checksum-verified) and, when the release has one, the web bundle.
+# Install Nexus 0.10: the Core `nexus` command (a uv tool), the TUI binary, `nexus-rune` on macOS (the
+# browser window), `firecrawl-local` (downloaded from its own public release, checksum-verified) and, when
+# the release has one, the web bundle.
 #
 #   curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh | sh
 #   ./install.sh                  from a checkout: build everything here (needs uv, cargo, npm and nsh)
@@ -10,7 +11,8 @@
 #   ./install.sh --uninstall      remove them; $NEXUS10_HOME is never touched
 #
 # With no checkout beside this file the default is the latest GitHub release: the files are downloaded, checked against the
-# release's SHA256SUMS, and installed. PREFIX (default ~/.local) holds bin/nexus-tui, bin/firecrawl-local and share/nexus/web.
+# release's SHA256SUMS, and installed. PREFIX (default ~/.local) holds bin/nexus-tui, bin/nexus-rune (macOS),
+# bin/firecrawl-local and share/nexus/web.
 # NEXUS_RELEASE_BASE overrides https://github.com/nottherealsanta/nexus/releases (a mirror, or file:// for tests).
 # NEXUS_FIRECRAWL_BASE overrides the download base of
 # https://github.com/nottherealsanta/firecrawl-local-builds/releases (the pinned firecrawl-local binaries).
@@ -45,10 +47,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --uninstall)
       command -v uv >/dev/null 2>&1 && uv tool uninstall nexus10 >/dev/null 2>&1 || true
-      rm -f "$BIN/nexus-tui" "$BIN/firecrawl-local"
+      rm -f "$BIN/nexus-tui" "$BIN/nexus-rune" "$BIN/firecrawl-local"
       rm -rf "$WEB" "$ENGINE_DIR"
-      printf 'Removed the nexus10 tool, %s/nexus-tui, %s/firecrawl-local, %s and %s.\nYour data in %s is untouched.\n' \
-        "$BIN" "$BIN" "$WEB" "$ENGINE_DIR" "${NEXUS10_HOME:-$HOME/.nexus}"
+      printf 'Removed the nexus10 tool, %s/nexus-tui, %s/nexus-rune, %s/firecrawl-local, %s and %s.\nYour data in %s is untouched.\n' \
+        "$BIN" "$BIN" "$BIN" "$WEB" "$ENGINE_DIR" "${NEXUS10_HOME:-$HOME/.nexus}"
       exit 0 ;;
     --source) MODE=source ;;
     --release) MODE=release
@@ -126,6 +128,12 @@ install_source() {
   (cd "$ROOT/nexus-tui" && cargo build --release)
   mkdir -p "$BIN"
   install -m 755 "$ROOT/nexus-tui/target/release/nexus-tui" "$BIN/nexus-tui"
+  if [ "$(uname -s)" = Darwin ]; then
+    # The browser window for TUI-only users (plan 67 §4.4) is a small Rune app.
+    step "Rune"
+    (cd "$ROOT/nexus-rune" && cargo build --release)
+    install -m 755 "$ROOT/nexus-rune/target/release/nexus-rune" "$BIN/nexus-rune"
+  fi
   if [ -n "$FC_ASSET" ]; then
     step "firecrawl-local $FC_VERSION"
     install -m 755 "$WORK/$FC_ASSET" "$BIN/firecrawl-local"
@@ -268,6 +276,7 @@ install_release() {
     die "musl (Alpine) is not supported; use a glibc distribution"
   fi
   tui="nexus-tui-$os-$(uname -m)"
+  rune="nexus-rune-$os-$(uname -m)"
 
   WORK="$(mktemp -d)"
   trap 'rm -rf "$WORK"' EXIT INT TERM
@@ -288,6 +297,8 @@ install_release() {
   step "Download and verify"
   fetch "$wheel"; verify "$wheel"
   fetch "$tui"; verify "$tui"
+  rune_asset=""
+  if listed "$rune"; then rune_asset="$rune"; fetch "$rune_asset"; verify "$rune_asset"; fi
   web=""
   if listed nexus-web.tar.gz; then web=nexus-web.tar.gz; fetch "$web"; verify "$web"; fi
   download_firecrawl
@@ -298,6 +309,12 @@ install_release() {
   step "TUI"
   mkdir -p "$BIN"
   install -m 755 "$WORK/$tui" "$BIN/nexus-tui"
+  if [ -n "$rune_asset" ]; then
+    step "Rune"
+    install -m 755 "$WORK/$rune_asset" "$BIN/nexus-rune"
+  else
+    printf 'This release has no nexus-rune build; the TUI browser window is unavailable.\n'
+  fi
   if [ -n "$FC_ASSET" ]; then
     step "firecrawl-local $FC_VERSION"
     install -m 755 "$WORK/$FC_ASSET" "$BIN/firecrawl-local"
