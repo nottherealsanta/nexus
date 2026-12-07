@@ -4135,7 +4135,7 @@ class Runtime:
                     elif isinstance(event, ToolEnd):
                         finished[event.call.id] = event.result
                         await w.mark_tool_finished(turn_id, session_id, event.call, event.result)
-                        self.cache_blocked[session_id] = False
+                        self.cache_blocked[session_id] = len(started) > len(finished)
                         await self._cache_waiting(session_id)
                     elif isinstance(event, RetryScheduled):
                         if active_attempt is not None:

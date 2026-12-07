@@ -41,6 +41,7 @@ from .tools import DEFAULT_TOOLS, Tool, ToolContext, ToolError
 
 MAX_STEPS = 500
 TOOL_BUDGET_STOP = "tool_budget"
+CONCURRENT_TOOLS = frozenset({"session", "fork"})  # child launches: siblings in one message start together
 
 STEP_BUDGET_NOTICE = (
     "[Nexus notice: step budget] About 80% of this turn's step budget has been used. "
@@ -405,30 +406,82 @@ class Agent:
                     yield self._add(Message("user", tuple(Text(n) for n in self._flush_notes())))
                 yield TurnEnd(turn_stop, step)
                 return
-            results: list[ToolResult] = []
-            for call in calls:
-                if self.refresh is not None:
-                    self.refresh(self)
-                args = _parse_args(call.arguments)
-                yield ToolStart(call, args)
-                if final:
-                    result = ToolResult(call.id, STEP_LIMIT_REFUSAL, is_error=True)
-                    results.append(result)
-                    yield ToolEnd(call, result)
-                    continue
-                async for event in self.execute_tool(call, args):
-                    if isinstance(event, ToolResult):
-                        result = event
-                    else:
+            done: dict[str, ToolResult] = {}
+            pending: set[str] = set()
+            tasks: list[asyncio.Task] = []
+            queue: asyncio.Queue = asyncio.Queue()
+            try:
+                if not final and sum(c.name in CONCURRENT_TOOLS for c in calls) > 1:
+                    # Sibling child launches start together; `wait` only holds the parent for the answers.
+                    for call in calls:
+                        if call.name in CONCURRENT_TOOLS:
+                            if self.refresh is not None:
+                                self.refresh(self)
+                            args = _parse_args(call.arguments)
+                            yield ToolStart(call, args)
+                            pending.add(call.id)
+                            tasks.append(asyncio.create_task(self._run_concurrent(call, args, queue)))
+                for call in calls:
+                    if call.id in pending:
+                        continue
+                    if self.refresh is not None:
+                        self.refresh(self)
+                    args = _parse_args(call.arguments)
+                    yield ToolStart(call, args)
+                    if final:
+                        result = ToolResult(call.id, STEP_LIMIT_REFUSAL, is_error=True)
+                        done[call.id] = result
+                        yield ToolEnd(call, result)
+                        continue
+                    async for event in self.execute_tool(call, args):
+                        if isinstance(event, ToolResult):
+                            result = event
+                        else:
+                            yield event
+                    for event in self._nested_events:
                         yield event
-                for event in self._nested_events:
-                    yield event
-                self._nested_events.clear()
-                results.append(result)
-                yield ToolEnd(call, result)
+                    self._nested_events.clear()
+                    done[call.id] = result
+                    yield ToolEnd(call, result)
+                    while not queue.empty():
+                        settled = self._settle(queue.get_nowait(), pending, done)
+                        if settled is not None:
+                            yield settled
+                while pending:
+                    settled = self._settle(await queue.get(), pending, done)
+                    if settled is not None:
+                        yield settled
+            finally:
+                for task in tasks:
+                    task.cancel()
+                if tasks:
+                    await asyncio.gather(*tasks, return_exceptions=True)
+            results = [done[call.id] for call in calls]
             yield self._add(Message("tool", tuple(results)))
         yield TurnEnd(TOOL_BUDGET_STOP if self.retain_tools_on_budget and self._budget_notified else "max_steps",
                       self.max_steps)
+
+    async def _run_concurrent(self, call: ToolCall, args: dict[str, Any] | None, queue: asyncio.Queue) -> None:
+        """Run one tool call beside its siblings, handing its events to the turn through `queue`."""
+        try:
+            async for event in self.execute_tool(call, args):
+                queue.put_nowait((call, event))
+            queue.put_nowait((call, None))
+        except Exception as exc:
+            queue.put_nowait((call, exc))
+
+    @staticmethod
+    def _settle(item: tuple[ToolCall, Any], pending: set[str], done: dict[str, ToolResult]) -> Event | None:
+        call, event = item
+        if isinstance(event, Exception):
+            raise event
+        if isinstance(event, ToolResult):
+            done[call.id] = event
+            return None
+        if event is None:
+            pending.discard(call.id)
+            return ToolEnd(call, done[call.id])
+        return event
 
     async def _stream_with_retry(self) -> AsyncIterator[Event | RetryScheduled | RetryStarted | RetryExhausted]:
         """One provider request, retried only before any response stream event.
