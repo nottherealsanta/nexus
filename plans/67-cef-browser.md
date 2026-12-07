@@ -1,33 +1,38 @@
 # 67 — CEF browser engine, launched by Core
 
-**Status: planning** (user decisions 2026-12-07). Nothing is implemented. Reference: `references/opencode-rune`
+**Status: planning** (user decisions 2026-12-07, §2). Nothing is implemented. Reference: `references/opencode-rune`
 (`apps/browser-engine`, `crates/browser-pane`; MIT, CEF is BSD-3-Clause), clone with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
 ## 1. Goal
 
-Replace Chrome for Testing as the **Nexus browser** on macOS with a CEF engine ported from opencode-rune:
+Replace Chrome for Testing as the **Nexus browser**, on every platform, with a CEF engine ported from
+opencode-rune:
 
 - **Core launches and owns it**, as it owns Chrome today. The agent keeps driving it with `browser_exec` /
   `browser_screenshot` through browser-use over CDP.
-- The **macOS Rune app shows live tabs** in its browser pane: real frames shared through IOSurface, with mouse,
-  keyboard, scroll and IME passed through. Today the pane shows a screenshot refreshed every 2 s.
-- A **TUI-only user can still see the browser**, click in it, take control and **point and comment**, through a
-  browser window Core opens on request (§4.4).
+- The **Rune desktop app shows live tabs** in its browser pane. Frames are shared on the GPU (IOSurface on macOS),
+  with mouse, keyboard, scroll and IME passed through. Today the pane shows a screenshot refreshed every 2 s.
+- **TUI-only users see the browser without asking.** When the agent opens a tab and no live viewer is attached,
+  Core opens a browser window (§4.4). There the user can click, take control and **point and comment**.
 - Web, PWA and phone clients, and remote Cores, keep today's screenshot pane.
+- **The engine ships with Nexus.** It is built in its own repository and installed by `install.sh`, like
+  `firecrawl-local` (§4.6).
 
-`nexus` with no arguments still launches the TUI (user, 2026-12-07).
+`nexus` with no arguments still launches the TUI.
 
 ## 2. Decisions
 
 | # | Decision |
 |---|---|
-| D1 | Core starts the CEF engine; it is not owned by the Rune app (user, 2026-12-07). |
+| D1 | Core starts the CEF engine; the Rune app does not own it (user, 2026-12-07). |
 | D2 | The TUI stays the default client for now (user, 2026-12-07). |
-| D3 | macOS first. Linux, Windows, displayless macOS (SSH) and the user's own Chrome (`browser: "chrome"`) keep today's paths until a later step says otherwise. |
+| D3 | **CEF everywhere** (user, 2026-12-07): macOS, Linux, Windows, displayless hosts (SSH, servers) and the phone-emulation browser. Chrome for Testing and the Nexus Chrome extension are removed once CEF covers every path. The user's own Chrome (`browser: "chrome"`, attach with approval) is a different feature and stays. |
 | D4 | One browser identity: the CEF engine *is* "Nexus Browser". Same tools, same profile location, same API routes and events; the engine is an implementation detail behind them. |
-
-Open decisions for the user are in §8.
+| D5 | The TUI user's browser window is a small **Rune window** that reuses the pane's code (user took the recommendation, 2026-12-07). |
+| D6 | **Point and comment moves out of the extension** into the viewer, with a picker injected through CDP (user took the recommendation, 2026-12-07). |
+| D7 | **The engine is part of the Nexus install**, built and released from its own repository, `nottherealsanta/nexus-browser-engine`, the same way as `firecrawl-local-builds`. No separate consent download (user, 2026-12-07). |
+| D8 | **No "Show browser" command in the TUI**: the window just opens when it is needed (user, 2026-12-07). |
 
 ## 3. What exists
 
@@ -48,18 +53,23 @@ Open decisions for the user are in §8.
   loopback token.
 - Clients: Rune `browser_pane.rs` (screenshot, show/hide, front, take/hand back, close), TUI Resources modal
   (screenshot preview, `x` close, `f` front), NSH (frozen) the same.
+- Install model to copy: `install.sh` downloads `firecrawl-local` pinned at 0.1.1 from
+  `nottherealsanta/firecrawl-local-builds` releases and verifies it (`docs/development.md` 280–292,
+  `docs/tools.md` 764ff). `NEXUS_FIRECRAWL_BASE` overrides the source; `nexus firecrawl init` is the build
+  fallback.
 
 **opencode-rune** (scout brief 2026-12-07):
 
 - `apps/browser-engine`: separate Rust binary and helpers, in their own `.app`, pinned to `cef`/`cef-dll-sys`
   156.4.0 (CEF 156.0.26, Chromium 156.0.8078.88; Spotify's prebuilt minimal CEF distribution, hash-pinned in
-  `scripts/package-release.sh`). Release archive is about 128 MB on macOS.
+  `scripts/package-release.sh`). Release archives are about 128 / 131 / 142 MB (macOS / Linux / Windows).
 - **Every browser is windowless (OSR).** macOS frames are IOSurfaces sent over Mach ports
-  (`crates/browser-pane/src/mach_pipe.rs`), with a BGRA fallback. Our Rune pin already has
-  `rune_media::NativeSurface::from_iosurface` (`crates/rune-media/src/native_surface/macos.rs:35`).
-- Control protocol: line-delimited JSON over a private Unix socket (`crates/browser-pane/src/protocol.rs`,
-  `transport.rs`, engine mirror in `apps/browser-engine/src/wire.rs`): tabs, navigation, resize, input, prompts,
-  downloads, permissions, popups, find, CDP calls, frames.
+  (`crates/browser-pane/src/mach_pipe.rs`); Linux uses dmabuf, Windows D3D11 shared textures; BGRA bytes are the
+  fallback everywhere. Our Rune pin already has `rune_media::NativeSurface::from_iosurface`
+  (`crates/rune-media/src/native_surface/macos.rs:35`).
+- Control protocol: line-delimited JSON over a private Unix socket (AF_UNIX on Windows too)
+  (`crates/browser-pane/src/protocol.rs`, `transport.rs`, engine mirror in `apps/browser-engine/src/wire.rs`):
+  tabs, navigation, resize, input, prompts, downloads, permissions, popups, find, CDP calls, frames.
 - **CDP is internal only:** `--remote-debugging-pipe` inside the engine; external debugging switches are stripped
   (`cef_runtime.rs` 188–209). Extensions are an MV3 shim over that pipe, not Chrome's own extension system.
 - Lifecycle: lazy start, 15 s reconnect grace, exits after 60 s with no tabs; locked profile falls back to a
@@ -70,24 +80,25 @@ Open decisions for the user are in §8.
 
 ```mermaid
 flowchart LR
-  Core -->|spawn, profile, token| Engine[Nexus Browser Engine.app - CEF, all tabs OSR]
+  Core -->|spawn, profile, tokens| Engine[nexus-browser-engine - CEF, all tabs OSR]
   BU[browser-use] -->|CDP ws + token| GW[CDP gateway in engine]
   CoreCDP[Core browser_cdp] -->|CDP ws + token| GW
   GW --> Engine
-  Engine -->|frames: IOSurface over Mach; input back| Mac[Rune macOS pane]
-  Engine -->|frames + input| Win[Rune browser window, for TUI users]
-  Core -->|screenshots via CDP| Remote[Rune web / phone / TUI preview]
+  Engine -->|GPU frames, input back| Pane[Rune desktop pane]
+  Engine -->|GPU frames, input back| Win[Rune browser window, TUI users]
+  Core -->|screenshots via CDP| Remote[Rune web / phone / remote, TUI preview]
 ```
 
-### 4.1 The engine (`nexus-browser-engine/`)
+### 4.1 The engine (`nottherealsanta/nexus-browser-engine`)
 
-A new Rust crate at the repo root, ported from `apps/browser-engine`. It has its own `Cargo.toml` and lockfile,
-like opencode-rune's, so CEF never enters the Rune or TUI build.
+A new repository, ported from `apps/browser-engine`, with the matching engine-side protocol types. It is a
+separate repository because CEF is large, builds slowly and releases on its own schedule, the same reasons
+`firecrawl-local-builds` is separate. CEF never enters the Nexus, Rune or TUI build.
 
-- Keep: CEF runtime setup, helpers, OSR handlers, IOSurface/Mach frame sender, input, downloads, permissions,
-  dialogs, popups, find, profile lock handling.
-- Drop: the MV3 extension shim (§4.5), opencode-specific installer/trust code (§4.6), the 60 s no-tab exit (Core
-  decides lifetime).
+- Keep: CEF runtime setup, helpers, OSR handlers, frame senders for all three platforms (IOSurface/Mach, dmabuf,
+  D3D11, BGRA), input, downloads, permissions, dialogs, popups, find, profile lock handling.
+- Drop: the MV3 extension shim (§4.5), opencode-specific installer/trust code, the 60 s no-tab exit (Core decides
+  lifetime).
 - Add:
   - **`--control-socket <path>`**: the JSON protocol, served on a Unix socket under `$NEXUS10_HOME/run/` (mode
     0600). A **viewer** (the Rune pane, or the window from §4.4) authenticates with a per-launch token that Core
@@ -98,58 +109,62 @@ like opencode-rune's, so CEF never enters the Rune or TUI build.
     operations, so new tabs are OSR tabs the viewers can show. It writes the port and token to a 0600 file, so Core
     finds it the way it reads `DevToolsActivePort` today. This is stricter than today's unauthenticated Chrome port.
   - **Tab ids**: the gateway reports CEF's DevTools target ids, so the API keeps "tab id = CDP target id".
+  - **Displayless mode**: on hosts with no display (SSH on macOS, Linux servers), the engine runs CEF OSR without
+    a window server (Linux: Ozone headless). Tabs render, screenshots and input work, and no viewer can attach.
 - Headless by default: with no viewer attached, tabs still render offscreen, so `Page.captureScreenshot` and agent
   input work. This replaces both "headed but minimized" and `--headless=new`.
+- Same engine binary for the phone-emulation browser: a second process with a temporary profile.
 
 ### 4.2 Core
 
-- `browser_install.py`: download a **Nexus-published engine archive** (built by us from the pinned CEF, SHA-256
-  pinned in the repo, about 130 MB) into `$NEXUS10_HOME/browser/engine/<engine-ver>/`, after the same consent as
-  today. Dev builds can point `NEXUS_BROWSER_ENGINE=<path to .app>` at a local build. Chrome for Testing stays
-  installable for the non-macOS paths (D3).
-- `browser_launcher.py`: on macOS with a display, spawn the engine with the persistent profile, control socket and
-  tokens. Read the gateway port, set `BU_CDP_URL` to the gateway URL, and keep graceful shutdown (`Browser.close`,
-  then terminate). The restart and crash notices stay as they are.
+- `browser_install.py` / `browser_launcher.py`: find the engine where `install.sh` put it
+  (`$PREFIX/lib/nexus/browser-engine/<ver>/`). `NEXUS_BROWSER_ENGINE=<path>` points at a local build. The consented
+  Chrome for Testing download, `Nexus Browser.app` copying and the system-Chrome fallback are removed in step 8.
+  `nexus browser init` stays as the repair/fallback install (download the pinned release, like
+  `nexus firecrawl init`).
+- `browser_launcher.py`: spawn the engine with the persistent profile, control socket and tokens. Read the gateway
+  port, set `BU_CDP_URL` to the gateway URL, and keep graceful shutdown (`Browser.close`, then terminate). The
+  restart and crash notices stay as they are.
 - **Phone emulation**: a second engine process with a temporary profile, as today with Chrome. No viewer ever
   attaches to it.
 - **New API for viewers:** `GET /api/browser/viewer` returns the control socket path and a viewer token. Only
-  local clients get it (the request comes over loopback and Core and the client share a machine); remote clients
-  get `404` and keep screenshots. The token dies with the engine.
-- `POST /api/browser/show` (TUI's "show browser", Rune's show button) opens the browser window from §4.4 when no
-  local viewer is attached. `hide` closes it.
+  local clients get it (loopback, same machine as Core). Remote clients get `404` and keep screenshots. The token
+  dies with the engine.
+- **Opening the window (D8):** when the agent opens or fronts a tab in the Nexus browser, the host has a display,
+  and no viewer is attached, Core starts the browser window (§4.4). The existing `show_browser()` /
+  `hide_browser()` helpers and `POST /api/browser/show|hide` open and close it as they do the Chrome window today.
+  The TUI's existing **front** (`f` in Resources) brings it forward. If the user closes the window, it stays closed
+  until the next new tab, front or `show_browser()`. No new TUI command.
 - The existing routes (tabs, front, close, control, screenshot) and `browser.*` events keep their shapes, so the
   TUI, web and phone clients need no protocol change.
 
-### 4.3 Rune macOS pane
+### 4.3 Rune desktop pane
 
 - `browser_pane.rs`: when `/api/browser/viewer` answers, connect to the control socket and show the tab's
   `NativeSurface` instead of the screenshot. Send pointer, wheel, key, IME and resize (with backing scale). Use the
   pane's existing controls: front, take/hand back, close.
-- Port from `crates/browser-pane`: `protocol.rs` / `transport.rs` (client side), `mach_pipe.rs`, `frame.rs`,
-  `surface.rs`, input mapping. Leave out `installer.rs`, `source.rs` and `sidecar.rs` (Core launches the engine).
-  Adapt to our Rune pin `e071ec47`; opencode-rune's pin `08c30955` is not in the public Rune history, so port by
-  hand.
+- Port from `crates/browser-pane`: `protocol.rs` / `transport.rs` (client side), `mach_pipe.rs`, `dmabuf.rs`,
+  `frame.rs`, `surface.rs`, input mapping. Leave out `installer.rs`, `source.rs` and `sidecar.rs` (Core launches
+  the engine). Adapt to our Rune pin `e071ec47`; opencode-rune's pin `08c30955` is not in the public Rune history,
+  so port by hand.
 - **Input ownership:** typing in the live pane is user input. It follows today's control rules: on an agent-owned
-  tab, the first input asks for or takes control (`POST .../control take`) the way the extension's **Take control**
-  does now. Hand back works the same.
+  tab, the first input takes control (`POST .../control take`) the way the extension's **Take control** does now.
+  Hand back works the same.
 - On wasm, phone, or a remote Core: the screenshot pane is unchanged.
+- macOS is the first target. Native Rune on Linux and Windows (needed for the pane and the window there) is its own
+  step (§5 step 7).
 
-### 4.4 The browser window for TUI-only users
+### 4.4 The browser window for TUI-only users (D5, D8)
 
-CEF browsers are either windowed or OSR from creation; the engine keeps every tab OSR, so a "normal Chrome window"
-does not exist. The window is a **second viewer**:
+CEF browsers are either windowed or OSR from creation, and the engine keeps every tab OSR, so a "normal Chrome
+window" does not exist. The window is a **second viewer**: `nexus-rune --browser-window` runs a small Rune window
+that contains only the browser view (tab strip, URL/title, the live surface, the control bar and comment tools). It
+uses the same code as the pane, so the look and behaviour match by construction. Core starts it (§4.2) and places it
+beside the terminal running Nexus where it can (the open placement item from plan 62).
 
-- **Recommended:** `nexus-rune --browser-window` runs a small Rune window that contains only the browser view
-  (tab strip, URL/title, the live surface, control and comment buttons). It uses the same code as the pane, so the
-  look and behaviour match by construction. Core starts it for `POST /api/browser/show` when no viewer is attached,
-  and places it beside the terminal running Nexus where it can (today's open placement item).
-- Alternative: a minimal native NSWindow inside the engine process that shows the IOSurface in a CALayer. It
-  avoids needing the Rune binary but duplicates UI and comment code.
+`install.sh` therefore installs the `nexus-rune` binary alongside the TUI on desktop platforms.
 
-The TUI gets a **Show browser** action (Resources modal and the command palette), which calls the existing show
-route. The window is closed with the window's close button or **Hide browser**.
-
-### 4.5 Point and comment, overlay and control without the extension
+### 4.5 Point and comment, overlay and control without the extension (D6)
 
 The engine does not run Chrome's extension system, so the Nexus extension's job moves:
 
@@ -158,81 +173,107 @@ The engine does not run Chrome's extension system, so the Nexus extension's job 
   picked element (selector, role, name, text, box, clipped `outerHTML`) through a `Runtime.addBinding` binding.
   The page cannot see or call it. This is the extension's content script ported to plain JS.
 - **Viewer side:** the overlay bar (agent working / your turn / Take control / Hand back), comment popovers, Stack,
-  Send, voice comments (held Space; the viewer records with Rune's audio input, so the page never gets the mic) live
-  in the Rune viewer as native UI, in the pane and the browser window alike.
+  Send and voice comments (held Space) become native UI in the Rune viewer, in the pane and the window alike. The
+  viewer records voice with Rune's audio input, so the page never gets the mic.
 - **Core side:** comments arrive at the existing comment route and become the same ordered message parts as today
   (`docs/tools.md` 366–410). The extension's token-guarded WebSocket is replaced by the viewer's authenticated
   control channel, and Core checks ownership the same way.
-- The Chrome extension stays for the Chrome for Testing path (D3) until that path is retired.
+- Idle detection (the user's real input in a controlled page) is reported by the viewer, which sees the input
+  first.
 
-### 4.6 Building and shipping the engine
+### 4.6 Building and shipping (D7)
 
-- `nexus-browser-engine/scripts/fetch-cef.sh` downloads the pinned CEF minimal distribution (hash-pinned, as
-  opencode-rune's `package-release.sh` does) into `~/.cache/nexus/cef/<ver>/`.
-- `scripts/build-app.sh` builds the engine and helper binaries and assembles `Nexus Browser Engine.app` (CEF
-  framework, helper apps for GPU/renderer/plugin/alerts, entitlements from opencode-rune's `entitlements.plist`:
-  JIT, unsigned executable memory, disabled library validation, audio input, camera). It strips unused locales and
-  SwiftShader (opencode-rune saves about 40 MiB) and signs ad hoc. Developer ID signing and notarization are a
-  later step, once Nexus itself is signed.
-- `scripts/publish.sh` uploads the archive as a Nexus GitHub release asset and writes the pinned SHA-256 into
-  `nexus-core/nexus/browser_install.py`. It runs by hand (CI is deferred).
-- `nexus browser init` installs the published archive; `nexus dev browser` builds and points Core at the local one.
-- Licences: keep opencode-rune's MIT notice in file headers and add `nexus-browser-engine/NOTICE` with CEF's
-  BSD-3-Clause and Chromium's notices.
+In `nottherealsanta/nexus-browser-engine`:
+
+- `scripts/fetch-cef.sh` downloads the pinned CEF minimal distribution for the target (hash-pinned, as
+  opencode-rune's `package-release.sh` does).
+- `scripts/build.sh` builds the engine and its helpers and assembles the platform package. On macOS that is
+  `Nexus Browser Engine.app`: the CEF framework, helper apps (GPU/renderer/plugin/alerts) and the entitlements from
+  opencode-rune's `entitlements.plist` (JIT, unsigned executable memory, disabled library validation, audio input,
+  camera). Linux gets a directory, Windows a zip. It strips unused locales and SwiftShader (opencode-rune saves
+  about 40 MiB) and signs ad hoc on macOS. Developer ID signing and notarization come with signing Nexus itself.
+- GitHub releases carry `nexus-browser-engine-<ver>-<os>-<arch>.tar.zst` per platform and a `SHA256SUMS`.
+- Licences: keep opencode-rune's MIT notice in file headers; ship `NOTICE` with CEF's BSD-3-Clause and Chromium's
+  notices.
+
+In Nexus:
+
+- `install.sh` (checkout and release installs) downloads the pinned engine release for the platform from the
+  engine repo, verifies `SHA256SUMS` and unpacks it under `$PREFIX/lib/nexus/browser-engine/<ver>/`, exactly as it
+  does `firecrawl-local`. `NEXUS_BROWSER_ENGINE_BASE` overrides the source (mirror or `file://` for
+  `scripts/test-install.sh`). A failed engine download warns and continues (Nexus works without a browser) instead
+  of failing the install.
+- `--uninstall` removes it.
+- `nexus dev browser` builds a local checkout of the engine repo and points Core at it with
+  `NEXUS_BROWSER_ENGINE`.
+
+**Why a download at all, and not just a file in the repo:** a CEF build is about 130 MB per platform and takes
+hours to build from Chromium source. Even from the prebuilt CEF distribution, building it needs the ~1 GB CEF SDK.
+Shipping a built engine in the install is the same trade-off already made for `firecrawl-local`.
 
 ## 5. Steps
 
-Each step lands as its own commit with its checks, and updates this file.
+Each step lands as its own commit (in the repository that owns the change) with its checks, and updates this file.
 
-1. **Spike: engine + browser-use.** Port the engine minimally (OSR tabs, internal pipe, CDP gateway with token,
-   `Target.*` mapped to tabs). Build it locally from fetched CEF. Point a scratch Core
-   (`NEXUS10_HOME=/tmp/...`) at it.
+1. **Spike: engine + browser-use (macOS).** Create `nexus-browser-engine`; port the engine minimally (OSR tabs,
+   internal pipe, CDP gateway with token, `Target.*` mapped to tabs); build it locally from fetched CEF. Point a
+   scratch Core (`NEXUS10_HOME=/tmp/...`, `NEXUS_BROWSER_ENGINE=...`) at it.
    *Accept:* browser-use 1.0.2 runs `new_tab`, `goto_url`, `click_at_xy`, `type_text`, `js`, `cdp`,
    `capture_screenshot` and `new_phone_tab` against it; `nexus-core` browser tests pass with the engine as Nexus
-   Browser. Record what browser-use needed that CEF lacked, the cold start time and the archive size here.
+   Browser. Record what browser-use needed that CEF lacked, the cold start time and the package size here.
    **Go/no-go point:** if browser-use cannot work through the gateway, stop and bring options to the user.
-2. **Core integration.** `browser_install.py` (engine archive, consent, `NEXUS_BROWSER_ENGINE`),
-   `browser_launcher.py` (spawn, tokens, gateway URL, shutdown, crash notice), the phone engine, and
-   `GET /api/browser/viewer`. Chrome for Testing stays for D3 paths.
+2. **Core integration.** Engine discovery, `browser_launcher.py` (spawn, tokens, gateway URL, shutdown, crash
+   notice), the phone engine, `GET /api/browser/viewer`, the window-opening rule (§4.2).
    *Accept:* `uv run pytest tests/test_browser.py tests/test_browser_control.py tests/test_browser_install.py`
-   pass, plus new tests for the viewer route (loopback only, token lifetime) and the gateway token (refused without).
-3. **Live Rune pane.** Viewer client in `nexus-rune` (protocol, Mach frames, `NativeSurface`, input, IME, resize,
-   HiDPI), and the control rules in §4.3.
-   *Accept:* on macOS, a page scrolls and animates smoothly in the pane, typing works including IME, and resizing
-   follows. The agent and user keep alternating control correctly. Web and phone still show screenshots. The
-   check is visual, through the nexus-ui-parity screenshot flow.
-4. **Browser window + TUI "Show browser".** `nexus-rune --browser-window`; Core opens and closes it from
-   `show`/`hide`; TUI action and palette entry; manifest rows (`interface/manifest.toml`, `check_manifest.py`).
-   *Accept:* with only the TUI running, **Show browser** opens a live window and the user can click, type and take
-   control; closing the window does not close tabs.
-5. **Point and comment without the extension.** Injected picker (§4.5), viewer comment UI with Stack, Send and
-   voice, Core comment route over the viewer channel.
-   *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message parts
-   match today's byte for byte for the same pins (Core test); the page cannot see the binding (test page check).
-6. **Packaging and release.** `fetch-cef.sh`, `build-app.sh`, `publish.sh`, NOTICE, first published archive,
-   pinned hash.
-   *Accept:* on a clean scratch home, `nexus browser init` downloads, verifies and installs the engine, and the
-   first `browser_exec` launches it.
-7. **Switch the default and clean up.** The engine becomes Nexus Browser on macOS. Update `docs/tools.md`,
-   `docs/api.md`, `docs/porting-ledger.md` (screenshot → live pane, extension → native overlay, the TUI browser
-   window), `plans/README.md`. Keep the Chrome path for D3.
+   pass, plus new tests for the viewer route (loopback only, token lifetime), the gateway token (refused without)
+   and when the window opens.
+3. **Release and install.** Engine repo scripts, first release (macOS arm64/x86_64), `install.sh` download and
+   verify, `--uninstall`, `NEXUS_BROWSER_ENGINE_BASE`, `scripts/test-install.sh` coverage, `nexus browser init`
+   as the fallback.
+   *Accept:* on a clean scratch prefix and home, `./install.sh` installs the engine, and the first `browser_exec`
+   launches it; `nexus check` (which runs `test-install.sh`) passes.
+4. **Live Rune pane (macOS).** Viewer client in `nexus-rune` (protocol, Mach frames, `NativeSurface`, input, IME,
+   resize, HiDPI), and the control rules in §4.3.
+   *Accept:* a page scrolls and animates smoothly in the pane, typing works including IME, and resizing follows.
+   The agent and user keep alternating control correctly. Web and phone still show screenshots. Checked visually
+   with the nexus-ui-parity screenshot flow.
+5. **Browser window (macOS).** `nexus-rune --browser-window`; Core opens it per §4.2; `install.sh` installs
+   `nexus-rune`.
+   *Accept:* with only the TUI running, the agent's first tab opens a live window beside the terminal; the user can
+   click, type and take control; closing the window keeps the tabs; `f` in Resources brings it back.
+6. **Point and comment without the extension.** Injected picker (§4.5), viewer overlay bar, comment UI with Stack,
+   Send and voice, idle detection, Core comment route over the viewer channel.
+   *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message
+   parts match the extension's byte for byte for the same pins (Core test); the page cannot see the binding (test
+   page check).
+7. **Linux and Windows.** Engine builds and releases for linux-x86_64/aarch64 and windows-x86_64; displayless
+   mode (Ozone headless) for servers and SSH; native `nexus-rune` builds there with the dmabuf / D3D11 / BGRA
+   frame paths, for the pane and the window.
+   *Accept:* on a Linux desktop and a Windows machine the agent browses and the window shows live tabs; on a
+   headless Linux server and over SSH on macOS, the agent browses and the screenshot pane works.
+8. **Retire Chrome for Testing and the extension.** Remove the Chrome for Testing install, the `Nexus Browser.app`
+   copy, the system-Chrome fallback, the extension and its routes. Keep the user's-own-Chrome mode (D3). Update
+   `docs/tools.md`, `docs/api.md`, `docs/development.md`, `docs/porting-ledger.md` (screenshot → live pane,
+   extension → native overlay, browser window instead of a Chrome window), `interface/manifest.toml` Browser
+   settings (download/status wording), `plans/README.md`.
    *Accept:* `nexus check` passes; the real-hardware checks below are done or listed as open.
 
 Real-hardware checks to keep honest: Retina scaling, two displays, sleep/wake with tabs open, crash and restart of
-the engine while the pane is open, IME (Japanese/Chinese), clipboard, file upload and downloads, permission
+the engine while a viewer is open, IME (Japanese/Chinese), clipboard, file upload and downloads, permission
 prompts (camera, mic, location), popups and `window.open`, video playback, a long session's memory use.
 
 ## 6. Parity
 
-| Surface | macOS Rune | TUI | Web / phone / remote |
+| Surface | Rune desktop | TUI | Web / phone / remote |
 |---|---|---|---|
 | Tab list, close, front | yes | yes (Resources) | yes |
-| Viewing a tab | live pane | **Show browser** window (live) | screenshot pane |
+| Viewing a tab | live pane | browser window, opened automatically (live) | screenshot pane |
 | Take / hand back control | pane bar | window bar; Resources keeps the API action | pane buttons |
 | Point and comment | pane | window | not available (as today) |
 
-The TUI gets the same capabilities through the window. The TUI-specific **Show browser** entry needs the user's
-approval and a [porting ledger](../docs/porting-ledger.md) row (§8).
+There is no new TUI command (D8). The window replaces today's minimized Chrome window, so the TUI's behaviour is
+"a browser window appears when the agent browses", as it is today. Step 8 records the change from Chrome window to
+Rune window in the porting ledger.
 
 ## 7. Risks
 
@@ -240,20 +281,12 @@ approval and a [porting ledger](../docs/porting-ledger.md) row (§8).
   contexts, `Browser.*` window calls and downloads. The gateway can cover some of it; we may need to pin or patch
   browser-use calls.
 - **Agent-authored `cdp(...)` calls** can use anything; some will behave differently from Chrome.
-- **Binary size and updates:** about 130 MB per CEF version; CEF updates mean rebuilding and republishing.
+- **Displayless CEF** on Linux servers (Ozone headless) and macOS over SSH is less trodden than Chrome's
+  `--headless=new`; step 7 proves it.
+- **Native Rune on Linux and Windows** is new work for `nexus-rune` (today macOS and wasm only).
+- **Install size:** about 130 MB more per install; CEF updates mean rebuilding and republishing the engine.
 - **Signing:** ad hoc is fine locally; Gatekeeper and notarization for other users come with signing Nexus itself.
-- **Viewer auth:** the control socket and Mach frames are local only; the viewer token and 0600 socket are the
-  boundary. They need a review once step 3 lands.
-- **Extension behaviour drift** while two paths exist (D3): the Chrome extension and the native overlay must produce
-  the same comment messages; step 5's byte-for-byte test guards this.
-
-## 8. Open questions for the user
-
-1. **TUI browser window:** a small Rune window (recommended: same UI and comment code as the pane) or a minimal
-   native window inside the engine?
-2. **Point and comment:** move it out of the extension into the viewer, with an injected picker (recommended), or try
-   to run the extension through an MV3 shim as opencode-rune does?
-3. **Distribution:** publish our own engine archive (about 130 MB, a GitHub release asset, downloaded on the same
-   consent as today), as recommended?
-4. **Scope of D3:** keep Chrome for Testing for Linux/Windows/SSH-only macOS for now, or plan CEF there too?
-5. Approve the TUI's **Show browser** action and window as the TUI's way of seeing the browser (a ledger row)?
+- **Viewer auth:** the control socket and GPU frame handles are local only; the viewer token and 0600 socket are
+  the boundary. They need a review once step 4 lands.
+- **Two comment paths** until step 8: the Chrome extension and the native overlay must produce the same comment
+  messages; step 6's byte-for-byte test guards this.
