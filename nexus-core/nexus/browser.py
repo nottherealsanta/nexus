@@ -742,7 +742,7 @@ class BrowserProcess:
         self.changed: Callable[[], None] = lambda: None  # something the extension shows changed (tabs, a call began or ended)
         self.extension_config: Callable[[], dict[str, str] | None] = lambda: None  # written into the extension at launch
         self.stopped: Callable[[], None] = lambda: None  # the browser went away: the extension token stops working
-        self.on_new_tab: Callable[[], Any] | None = None
+        self.on_new_tab: Callable[[list[str]], Any] | None = None
         self.on_front: Callable[[], Any] | None = None
         self.on_stop: Callable[[], Any] | None = None
         self.lock = asyncio.Lock()  # one browser_exec at a time, so a call's new tabs belong to exactly its session
@@ -941,6 +941,7 @@ class BrowserProcess:
                                 self._announce(moved)
                             was = {sid: {t: self.info.get(t) for t in tabs} for sid, tabs in self.owned.items()}
                             new = set(after) - set(before) if before is not None else set()
+                            opened_tabs = set(new)
                             self.owned.setdefault(session_id, set()).update(new)
                             self.opened |= new
                             opened_now = bool(new)
@@ -952,6 +953,7 @@ class BrowserProcess:
                                         and before[tab][1] in ("", "about:blank") and url not in ("", "about:blank")):
                                     self.owned.setdefault(session_id, set()).add(tab)
                                     opened_now = True
+                                    opened_tabs.add(tab)
                                     if tab != startup:  # the browser's own startup page is never closed
                                         self.opened.add(tab)
                             for tabs in self.owned.values():
@@ -968,7 +970,7 @@ class BrowserProcess:
                                            if was.get(sid, {}) != {t: self.info.get(t) for t in self.owned.get(sid, ())})
                             if opened_now and self.on_new_tab is not None:
                                 with contextlib.suppress(Exception):
-                                    await self.on_new_tab()
+                                    await self.on_new_tab(sorted(opened_tabs))
                     if extra + more and hasattr(result, "content"):
                         result.content = [*result.content, *extra, *more]
             else:
@@ -1350,6 +1352,11 @@ class BrowserProcess:
                 await self._internal(conn, ENSURE_PAGE, 5.0)
         self._announce([sid])
 
+    def _publish_front(self, tab: str | None, *, activate: bool = True) -> None:
+        """Tell local Rune viewers which tab came forward; the browser window selects and activates on it."""
+        session_id = self._owner_of(tab) if tab else None
+        self.publish("browser.front", {"tab": tab, "browser": self.name, "activate": activate}, session_id)
+
     async def front(self, tab_id: str) -> None:
         self._owner(tab_id)
         conn = self._running()
@@ -1380,6 +1387,7 @@ class BrowserProcess:
         if conn is None:
             raise TabUnavailable("the browser is not running")
         await self._internal(conn, FRONT_TAB.format(id=tab_id), 5.0)
+        self._publish_front(tab_id)
 
     async def screenshot(self, tab_id: str) -> tuple[bytes, str]:
         """`(image bytes, content type)` of that tab, at most `SHOT_WIDTH` wide, without activating anything."""
@@ -1483,7 +1491,7 @@ class BrowserService:
             "engine_version": launched.engine_version,
         }
 
-    async def _maybe_open_window(self, *, force: bool = False) -> bool:
+    async def _maybe_open_window(self, *, force: bool = False, tab: str | None = None) -> bool:
         launched = self.nexus.launched
         if launched is None or not launched.alive() or not launched.is_engine:
             return False
@@ -1504,17 +1512,22 @@ class BrowserService:
         if viewers > 0:
             return False
         url, token = self.core_env()
-        opened = await self.browser_window.open(url or None, token or None)
+        opened = await self.browser_window.open(url or None, token or None, tab)
         if opened:
             self.nexus.window_state = "normal"
             self.nexus._window_changed()
         return opened
 
-    async def _on_new_tab(self) -> None:
-        await self._maybe_open_window(force=False)
+    async def _on_new_tab(self, tabs: list[str] | None = None) -> None:
+        tab = tabs[-1] if tabs else None
+        opened = await self._maybe_open_window(force=False, tab=tab)
+        # Select the new tab in a window that is already open, without stealing focus from the user.
+        if tab and opened and self.browser_window.alive():
+            self.nexus._publish_front(tab, activate=False)
 
-    async def _on_front(self) -> None:
-        await self._maybe_open_window(force=True)
+    async def _on_front(self, tab: str | None = None) -> None:
+        await self._maybe_open_window(force=True, tab=tab)
+        self.nexus._publish_front(tab)
 
     async def _on_stop(self) -> None:
         await self.browser_window.close()
@@ -1551,10 +1564,11 @@ class BrowserService:
         if tab is None and live:
             tab = process._newest(live)  # no owned tab left: any live page restores the window
         if getattr(launched, "is_engine", False):
-            await self._maybe_open_window(force=True)
+            await self._maybe_open_window(force=True, tab=tab)
             if tab and launched.cdp is not None:
                 with contextlib.suppress(Exception):
                     await launched.cdp.send("Target.activateTarget", {"targetId": tab}, timeout=4)
+            process._publish_front(tab)
             process.window_state = "normal"
             process._window_changed()
             return process.window_state

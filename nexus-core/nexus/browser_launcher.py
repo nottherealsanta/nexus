@@ -24,6 +24,7 @@ import plistlib
 import secrets
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -38,6 +39,8 @@ DEVTOOLS_TIMEOUT = 30.0
 START_URL = "about:blank"
 ENGINE_ENV = "NEXUS_BROWSER_ENGINE"
 RUNE_BIN_ENV = "NEXUS_RUNE_BIN"
+RUNE_PROBE = "nexus-rune browser-window"
+RUNE_PROBE_TIMEOUT = 5.0
 GATEWAY_PORT_FILE = "NexusGatewayPort"
 ENGINE_PROFILE_LOCKED_EXIT = 101
 
@@ -334,12 +337,40 @@ class Launched:
                 self.control_socket.unlink()
 
 
-def find_rune_binary() -> Path | None:
-    """Locate `nexus-rune` for `--browser-window` (guarded by `NEXUS_RUNE_BIN` until step 5 adds the flag)."""
+def supports_browser_window(binary: Path) -> bool:
+    """Whether this `nexus-rune` really has `--browser-window` (an older build would open the full app)."""
+    try:
+        result = subprocess.run(
+            [str(binary), "--browser-window", "--probe"],
+            capture_output=True, text=True, timeout=RUNE_PROBE_TIMEOUT, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and RUNE_PROBE in result.stdout
+
+
+def rune_candidates() -> list[Path]:
+    """Where `nexus-rune` may be: `NEXUS_RUNE_BIN`, the install prefix, then a checkout build."""
     override = os.environ.get(RUNE_BIN_ENV, "").strip()
     if override:
-        path = Path(override).expanduser()
-        return path if path.is_file() else None
+        return [Path(override).expanduser()]
+    prefix = os.environ.get("PREFIX")
+    base = Path(prefix).expanduser() if prefix else Path.home() / ".local"
+    root = Path(__file__).resolve().parents[2]
+    return [
+        base / "bin" / "nexus-rune",
+        root / "nexus-rune" / "target" / "release" / "nexus-rune",
+        root / "nexus-rune" / "target" / "debug" / "nexus-rune",
+    ]
+
+
+def find_rune_binary() -> Path | None:
+    """Locate a `nexus-rune` that supports `--browser-window`; an explicit override is not replaced by another."""
+    override = bool(os.environ.get(RUNE_BIN_ENV, "").strip())
+    for path in rune_candidates():
+        if path.is_file() and supports_browser_window(path):
+            return path
+        if override:
+            return None
     return None
 
 
@@ -353,7 +384,8 @@ class BrowserWindow:
     def alive(self) -> bool:
         return self.process is not None and self.process.returncode is None
 
-    async def open(self, core_url: str | None = None, core_token: str | None = None) -> bool:
+    async def open(self, core_url: str | None = None, core_token: str | None = None,
+                   tab: str | None = None) -> bool:
         """Start `nexus-rune --browser-window` if not already running and the binary is present."""
         if self.alive():
             self.closed_by_user = False
@@ -362,7 +394,7 @@ class BrowserWindow:
             return False
         binary = await asyncio.to_thread(find_rune_binary)
         if binary is None:
-            LOG.debug("nexus-rune binary not found; skipping browser window launch")
+            LOG.debug("a nexus-rune with --browser-window was not found; skipping browser window launch")
             return False
         self.closed_by_user = False
         env = dict(os.environ)
@@ -370,6 +402,9 @@ class BrowserWindow:
             env["NEXUS_URL"] = core_url
         if core_token:
             env["NEXUS_TOKEN"] = core_token
+        env.pop("NEXUS_BROWSER_TAB", None)
+        if tab:
+            env["NEXUS_BROWSER_TAB"] = tab
         kwargs: dict[str, Any] = {}
         if os.name != "nt":
             kwargs["start_new_session"] = True
