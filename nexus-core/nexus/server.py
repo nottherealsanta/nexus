@@ -1166,7 +1166,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def browser_status(request: Request) -> Response:
         from . import browser as browser_control
         from . import browser_install
-        always_allow = bool(ConfigFile().read()["values"]["browser"]["always_allow_chrome"])
+        always_allow = bool(ConfigFile().read()["values"]["browser"]["always_allow_user"])
         body = await asyncio.to_thread(browser_control.requirements, always_allow)
         body["install"] = browser_install.status()
         try:
@@ -2752,7 +2752,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/search/service", route(search_service_status)),
         Route("/api/browser", route(browser_status)),
         Route("/api/session/{id}/browser", route(session_browser)),
-        Route("/api/session/{id}/browser/chrome", route(session_browser_chrome), methods=["DELETE"]),
+        Route("/api/session/{id}/browser/user", route(session_browser_chrome), methods=["DELETE"]),
         Route("/api/browser/install", route(browser_install), methods=["POST"]),
         Route("/api/browser/clear", route(browser_clear), methods=["POST"]),
         Route("/api/browser/show", route(browser_show), methods=["POST"]),

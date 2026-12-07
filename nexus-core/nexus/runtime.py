@@ -4521,7 +4521,7 @@ class Runtime:
     def chrome_allowed(self, session_id: str) -> bool:
         """The session may use the user's Chrome: a session grant, or `[browser] always_allow_chrome`."""
         return (browser_control.CHROME_GRANT in self.grants.get(session_id, ())
-                or bool(ConfigFile().read()["values"]["browser"]["always_allow_chrome"]))
+                or bool(ConfigFile().read()["values"]["browser"]["always_allow_user"]))
 
     def browser_state(self, session_id: str) -> dict[str, Any]:
         """The browsers this session's calls went to (this daemon, or its history), and whether it holds a Chrome grant."""
@@ -4529,7 +4529,7 @@ class Runtime:
         if browser_control.CHROME not in used:
             for stored in self.store.messages(session_id):
                 if any(isinstance(part, ToolCall) and part.name in browser_control.BROWSER_TOOLS
-                       and f'"{browser_control.BROWSER_ARG}"' in str(part.arguments) and '"chrome"' in str(part.arguments)
+                       and f'"{browser_control.BROWSER_ARG}"' in str(part.arguments) and '"user"' in str(part.arguments)
                        for part in stored.message.parts):
                     used.add(browser_control.CHROME)
                     break
@@ -4636,11 +4636,11 @@ class Runtime:
         if call.name in browser_control.BROWSER_TOOLS:
             which = args.get(browser_control.BROWSER_ARG, browser_control.NEXUS)
             if which not in browser_control.BROWSERS:
-                raise ToolError(f"browser must be \"nexus\" or \"chrome\", not {which!r}")
+                raise ToolError(f"browser must be \"nexus\" or \"user\", not {which!r}")
             chrome = which == browser_control.CHROME
             reason = args.get(browser_control.REASON_ARG)
             if chrome and not (isinstance(reason, str) and reason.strip()):
-                raise ToolError("browser \"chrome\" needs a `reason` (why the user's own Chrome is needed); "
+                raise ToolError("browser \"user\" needs a `reason` (why the user's browser is needed); "
                                 "the user reads it when approving. Nexus's own browser needs none.")
         always_ask = self._always_asks(session, call.name, args)
         if call.name == agent_files.AUTOMATION_TOOL and not always_ask:
@@ -4678,7 +4678,7 @@ class Runtime:
             # The reason leads the args (a compact card shows the first value); `title` names the card.
             shown = {browser_control.REASON_ARG: str(args[browser_control.REASON_ARG]).strip(),
                      **{k: v for k, v in args.items() if k != browser_control.REASON_ARG}}
-            request.update(args=shown, title="Use your Chrome", reason=shown[browser_control.REASON_ARG],
+            request.update(args=shown, title="Use your browser", reason=shown[browser_control.REASON_ARG],
                            browser=browser_control.CHROME)
         if verdict is not None:
             request["rule"] = verdict.rule

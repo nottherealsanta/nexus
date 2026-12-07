@@ -35,7 +35,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "usage": {"refresh_minutes": 10},
     "ui": {"detail": "medium", "time_format": "24h", "reduced_motion": False, "favorite_models": [], "onboarded": False},
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
-    "browser": {"always_allow_chrome": False, "show_window": False},
+    "browser": {"always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
     "voice": {"stt_model": "moondream/parakeet-redux"},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
@@ -88,9 +88,10 @@ SCHEMA: dict[str, dict[str, Any]] = {
                                 "batch: auto when a file names none; empty uses context.title_models in turn"},
     "web.search_url": {"type": "string", "description": "SearXNG /search endpoint for web_search"},
     "web.fetch_timeout_s": {"type": "number", "minimum": 1, "maximum": 60},
-    "browser.always_allow_chrome": {"type": "boolean", "description": "off (default): a browser_exec or browser_screenshot call with "
-                              "browser=chrome asks the user, with its reason, once per session; on: your Chrome (its tabs and sign-ins, "
-                              "when Chrome's remote debugging is on) is allowed in every session without asking. Read at every call"},
+    "browser.always_allow_user": {"type": "boolean", "description": "Allow the selected user browser without asking each session"},
+    "browser.user_browser": {"type": "string", "description": "Selected Chromium browser"},
+    "browser.user_browser_path": {"type": "string", "description": "Custom browser executable path"},
+    "browser.user_browser_profile": {"type": "string", "description": "Custom browser user-data directory"},
     "browser.show_window": {"type": "boolean", "description": "off (default): the Nexus browser is launched headed and minimised on a display host "
                             "(headless on a displayless one); on: the window is restored at launch. Read at every browser call"},
     "mcp.full_definitions": {"type": "boolean", "description": "new sessions put every MCP tool's full definition in the context; "
@@ -208,7 +209,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
     if section in ("voice", "speech"):
         return isinstance(value, str) and bool(re.fullmatch(r"[\w.-]+/[\w.-]+", value))
     if section == "browser":
-        return isinstance(value, bool)
+        return isinstance(value, str) and len(value) <= 4096 if key in ("user_browser", "user_browser_path", "user_browser_profile") else isinstance(value, bool)
     if section == "mcp":
         if key == "full_definitions":
             return isinstance(value, bool)
@@ -294,7 +295,7 @@ class ConfigFile:
             if not isinstance(table, dict):
                 errors.append(f"{section}: expected a table")
                 continue
-            legacy = {"use_my_chrome"} if section == "browser" else set()  # migrated below, not an error
+            legacy = {"use_my_chrome", "always_allow_chrome"} if section == "browser" else set()  # migrated below, not an error
             for unknown in table.keys() - keys.keys() - legacy - ({"servers"} if section == "mcp" else set()):
                 errors.append(f"{section}.{unknown}: unknown setting")
             for key in keys:
@@ -313,8 +314,10 @@ class ConfigFile:
                     else:
                         errors.append(f"{section}.{key}: invalid value")
         browser = doc.get("browser")
-        if isinstance(browser, dict) and "always_allow_chrome" not in browser and browser.get("use_my_chrome") is True:
-            values["browser"]["always_allow_chrome"] = True  # 62.3: the old either/or switch is now the global allow
+        if isinstance(browser, dict) and "always_allow_user" not in browser:
+            old = browser.get("always_allow_chrome", browser.get("use_my_chrome", False))
+            if isinstance(old, bool):
+                values["browser"]["always_allow_user"] = old
         # `[workers]` is canonical; `[zmx]` is its alias. A key written in the canonical table wins, and the
         # alias projection keeps older clients seeing the value they understand.
         doc_workers = doc.get("workers") if isinstance(doc.get("workers"), dict) else {}

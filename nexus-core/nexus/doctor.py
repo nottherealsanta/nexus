@@ -159,7 +159,7 @@ def check_firecrawl() -> Row:
 def check_browser() -> Row:
     """What browser_exec and browser_screenshot need: uvx and a browser for Nexus's own, and Google Chrome for `browser: "chrome"`."""
     from . import browser
-    always = bool(ConfigFile().read()["values"]["browser"]["always_allow_chrome"])
+    always = bool(ConfigFile().read()["values"]["browser"]["always_allow_user"])
     needed = browser.requirements(always)
     if needed["problems"]:
         return _row("browser", "warn", "; ".join(needed["problems"]))

@@ -199,19 +199,19 @@ async def test_login_and_feedback_are_not_offered_even_though_upstream_has_them(
 async def test_the_legacy_setting_migrates_to_always_allow_and_is_not_settable(env):
     rt, client, _, _, home = env
     config = (await client.get("/api/config")).json()
-    assert config["values"]["browser"] == {"always_allow_chrome": False, "show_window": False}
+    assert config["values"]["browser"] == {"always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""}
     patched = await client.patch("/api/config", json={"expected_revision": config["revision"],
-                                                      "set": {"browser.always_allow_chrome": True}, "unset": []})
+                                                      "set": {"browser.always_allow_user": True}, "unset": []})
     assert patched.status_code == 200, patched.text
-    assert (await client.get("/api/config")).json()["values"]["browser"]["always_allow_chrome"] is True
+    assert (await client.get("/api/config")).json()["values"]["browser"]["always_allow_user"] is True
     from nexus.config import ConfigFile
     (home / "config.toml").write_text("[browser]\nuse_my_chrome = true\n")
     read = ConfigFile().read()
-    assert read["values"]["browser"]["always_allow_chrome"] is True and not read["errors"]
-    (home / "config.toml").write_text("[browser]\nuse_my_chrome = true\nalways_allow_chrome = false\n")
-    assert ConfigFile().read()["values"]["browser"]["always_allow_chrome"] is False  # an explicit new key wins
+    assert read["values"]["browser"]["always_allow_user"] is True and not read["errors"]
+    (home / "config.toml").write_text("[browser]\nuse_my_chrome = true\nalways_allow_user = false\n")
+    assert ConfigFile().read()["values"]["browser"]["always_allow_user"] is False  # an explicit new key wins
     (home / "config.toml").write_text("[browser]\nuse_my_chrome = false\n")
-    assert ConfigFile().read()["values"]["browser"]["always_allow_chrome"] is False
+    assert ConfigFile().read()["values"]["browser"]["always_allow_user"] is False
     await rt.shutdown()
 
 
@@ -279,7 +279,7 @@ async def test_after_a_daemon_restart_the_first_call_says_the_browser_restarted(
 def test_definitions_are_nexus_own_and_name_only_the_two_tools():
     assert browser_control.BROWSER_TOOLS == ("browser_exec", "browser_screenshot")
     text = json.dumps([browser_control.definition(n) for n in browser_control.BROWSER_TOOLS])
-    assert "start_remote_daemon" not in text and "browser_login" not in text and "chrome" in text
+    assert "start_remote_daemon" not in text and "browser_login" not in text and "user" in text
 
 
 def _bare_machine(monkeypatch, tmp_path, *, uvx=False, chrome=False):
@@ -354,9 +354,9 @@ async def test_a_call_says_what_is_missing_instead_of_a_failed_start(env, monkey
 async def test_api_and_doctor_report_the_requirements(env, monkeypatch):
     rt, client, _, _, _ = env
     from nexus import doctor
-    await _set(client, always_allow_chrome=True)
+    await _set(client, always_allow_user=True)
     monkeypatch.setattr(browser_control, "requirements", lambda mine=False: {
-        "ok": True, "mode": "chrome" if mine else "own", "always_allow_chrome": mine, "uvx": "/bin/uvx", "problems": [], "note": "n",
+        "ok": True, "mode": "chrome" if mine else "own", "always_allow_user": mine, "uvx": "/bin/uvx", "problems": [], "note": "n",
         "browser": {"name": "Google Chrome", "path": "/c"}, "chrome": {"name": "Google Chrome", "path": "/c"}, "package": browser_control.PACKAGE})
     body = (await client.get("/api/browser")).json()
     assert body["ok"] and body["mode"] == "chrome" and body["browser"]["name"] == "Google Chrome"
@@ -412,7 +412,7 @@ async def test_default_is_own_chromium_headless_and_show_window_is_headed(env):
     rt, client, _, _, _ = env
     sid = await _session(env)
     values = (await client.get("/api/config")).json()["values"]["browser"]
-    assert values == {"always_allow_chrome": False, "show_window": False}
+    assert values == {"always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""}
     out = await _go(env, sid, "print(FLAG, 'headless=' + HEADLESS)")
     assert "--mcp headless=1" in out
     await _set(client, show_window=True)
@@ -616,11 +616,11 @@ async def test_front_needs_a_visible_browser(env):
 async def test_front_works_for_the_users_chrome(env):
     rt, client, provider, _, _ = env
     sid = await _session(env)
-    await _set(client, always_allow_chrome=True)
+    await _set(client, always_allow_user=True)
     await _run(rt, client, provider, sid, [[ToolCall("c", "browser_exec", json.dumps(
-        {"code": "new_tab('https://a.example/')", "browser": "chrome", "reason": "check"}))], [Text("ok")]])
+        {"code": "new_tab('https://a.example/')", "browser": "user", "reason": "check"}))], [Text("ok")]])
     tab = (await _tabs(client))[0]
-    assert tab["mode"] == "chrome" and tab["browser"] == "chrome"
+    assert tab["mode"] == "chrome" and tab["browser"] == "user"
     assert (await client.post(f"/api/browser/tabs/{tab['id']}/front")).status_code == 204
     await rt.shutdown()
 
@@ -799,15 +799,15 @@ async def test_definitions_are_fixed_and_declare_browser_and_reason(env):
     exec_props = browser_control.definition("browser_exec")["parameters"]["properties"]
     shot_props = browser_control.definition("browser_screenshot")["parameters"]["properties"]
     for props in (exec_props, shot_props):
-        assert props["browser"]["enum"] == ["nexus", "chrome"] and props["browser"]["default"] == "nexus"
+        assert props["browser"]["enum"] == ["nexus", "user"] and props["browser"]["default"] == "nexus"
         assert "reason" in props
     assert "reason" not in browser_control.definition("browser_exec")["parameters"]["required"]
     assert "needs a `reason`" in browser_control.definition("browser_exec")["description"]
-    await _set(client, always_allow_chrome=True)
+    await _set(client, always_allow_user=True)
     await _run(rt, client, provider, sid, [
-        [ToolCall("c1", "browser_exec", _call(browser="chrome", reason="x"))],
-        [ToolCall("c2", "browser_exec", _call(browser="chrome"))],  # refused for its missing reason
-        [ToolCall("c3", "browser_screenshot", json.dumps({"browser": "chrome", "reason": "y"}))],
+        [ToolCall("c1", "browser_exec", _call(browser="user", reason="x"))],
+        [ToolCall("c2", "browser_exec", _call(browser="user"))],  # refused for its missing reason
+        [ToolCall("c3", "browser_screenshot", json.dumps({"browser": "user", "reason": "y"}))],
         [Text("ok")]])
     assert json.dumps(rt.store.snapshot(sid)["tool_definitions"], sort_keys=True) == before
     await rt.shutdown()
@@ -816,14 +816,14 @@ async def test_definitions_are_fixed_and_declare_browser_and_reason(env):
 async def test_chrome_needs_a_reason_and_a_known_browser(env):
     rt, client, provider, _, _ = env
     sid = await _session(env)
-    for args in ({"code": "1", "browser": "chrome"}, {"code": "1", "browser": "chrome", "reason": "  "},
-                 {"code": "1", "browser": "chrome", "reason": 3}):
+    for args in ({"code": "1", "browser": "user"}, {"code": "1", "browser": "user", "reason": "  "},
+                 {"code": "1", "browser": "user", "reason": 3}):
         with pytest.raises(runtime_module.ToolError, match="needs a `reason`"):
             await rt._approve(sid, ToolCall("c", "browser_exec", json.dumps(args)), args)
     with pytest.raises(runtime_module.ToolError, match="nexus"):
         await rt._approve(sid, ToolCall("c", "browser_exec", "{}"), {"code": "1", "browser": "firefox"})
     assert not rt.pending_approvals(sid) and not rt.browser.nexus.connections and not rt.browser.chrome.connections
-    results = await _run(rt, client, provider, sid, [[ToolCall("c1", "browser_exec", _call(browser="chrome"))], [Text("ok")]])
+    results = await _run(rt, client, provider, sid, [[ToolCall("c1", "browser_exec", _call(browser="user"))], [Text("ok")]])
     assert "needs a `reason`" in results[0] and not rt.browser.chrome.connections
     await rt.shutdown()
 
@@ -835,15 +835,15 @@ async def test_chrome_always_asks_even_in_an_allow_session_and_shows_the_reason(
     nexus = {"code": "1"}
     assert await asyncio.wait_for(rt._approve(sid, ToolCall("c", "browser_exec", "{}"), nexus), 1) is True  # no prompt
     rt.grants.setdefault(sid, set()).add("browser_exec")  # a generic grant never covers Chrome
-    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "check my inbox"})
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "user", "reason": "check my inbox"})
     assert pending is not None, "a Chrome call must ask"
-    assert pending["grant"] == "browser:chrome" and pending["tool"] == "browser_exec"
-    assert pending["title"] == "Use your Chrome" and pending["reason"] == "check my inbox" and pending["browser"] == "chrome"
+    assert pending["grant"] == "browser:user" and pending["tool"] == "browser_exec"
+    assert pending["title"] == "Use your browser" and pending["reason"] == "check my inbox" and pending["browser"] == "user"
     assert next(iter(pending["args"])) == "reason" and pending["args"]["code"] == "1"
     rt.reply(sid, pending["id"], True)  # allow once
     assert await asyncio.wait_for(task, 1) is True
-    assert "browser:chrome" not in rt.session_grants(sid)
-    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "again"})
+    assert "browser:user" not in rt.session_grants(sid)
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "user", "reason": "again"})
     assert pending is not None  # once means once
     rt.reply(sid, pending["id"], False)
     assert await asyncio.wait_for(task, 1) is False
@@ -854,7 +854,7 @@ async def test_a_denied_chrome_call_is_a_tool_error_and_never_starts_chrome(env)
     rt, client, provider, _, _ = env
     sid = await _session(env)
     results = await _run(rt, client, provider, sid, [
-        [ToolCall("c1", "browser_exec", _call(browser="chrome", reason="read mail"))], [Text("ok")]], permission=False)
+        [ToolCall("c1", "browser_exec", _call(browser="user", reason="read mail"))], [Text("ok")]], permission=False)
     assert "declined" in results[0] and not rt.browser.chrome.connections
     await rt.shutdown()
 
@@ -863,11 +863,11 @@ async def test_allow_for_session_grants_chrome_only_for_this_session(env):
     rt, _, _, _, _ = env
     a, b = await _session(env), await _session(env)
     rt.update_session(a, permission="ask")
-    chrome = {"code": "1", "browser": "chrome", "reason": "r"}
+    chrome = {"code": "1", "browser": "user", "reason": "r"}
     task, pending = await _ask(rt, a, chrome)
     rt.reply(a, pending["id"], True, scope="session")
     assert await task is True
-    assert rt.session_grants(a) == ["browser:chrome"]
+    assert rt.session_grants(a) == ["browser:user"]
     assert await asyncio.wait_for(rt._approve(a, ToolCall("c", "browser_exec", "{}"), chrome), 1) is True  # no new ask
     assert rt.chrome_allowed(a) and not rt.chrome_allowed(b)
     # it grants nothing else: a Nexus call and other tools still ask in an `ask` session
@@ -897,11 +897,11 @@ async def test_allow_for_session_grants_chrome_only_for_this_session(env):
 async def test_always_allow_skips_the_question(env):
     rt, client, _, _, _ = env
     sid = await _session(env)
-    await _set(client, always_allow_chrome=True)
-    args = {"code": "1", "browser": "chrome", "reason": "r"}
+    await _set(client, always_allow_user=True)
+    args = {"code": "1", "browser": "user", "reason": "r"}
     assert await asyncio.wait_for(rt._approve(sid, ToolCall("c", "browser_exec", "{}"), args), 1) is True
     assert not rt.pending_approvals(sid)
-    await _set(client, always_allow_chrome=False)
+    await _set(client, always_allow_user=False)
     task, pending = await _ask(rt, sid, args)
     assert pending is not None
     rt.reply(sid, pending["id"], False)
@@ -913,9 +913,9 @@ async def test_a_deny_rule_beats_the_chrome_grant(env):
     rt, _, _, _, home = env
     (home / "config.toml").write_text('[tools.permission]\nbrowser_exec = "deny"\n')
     sid = await _session(env)
-    rt.grants[sid] = {"browser:chrome"}
+    rt.grants[sid] = {"browser:user"}
     with pytest.raises(runtime_module.ToolError, match="refused"):
-        await rt._approve(sid, ToolCall("c", "browser_exec", "{}"), {"code": "1", "browser": "chrome", "reason": "r"})
+        await rt._approve(sid, ToolCall("c", "browser_exec", "{}"), {"code": "1", "browser": "user", "reason": "r"})
     await rt.shutdown()
 
 
@@ -928,34 +928,34 @@ async def test_session_browser_state_revoke_and_events(env):
     assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": [], "chrome_granted": False}
     await _run(rt, client, provider, sid, [[ToolCall("c1", "browser_exec", _call())], [Text("ok")]])
     assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus"], "chrome_granted": False}
-    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "r"})
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "user", "reason": "r"})
     rt.reply(sid, pending["id"], True, scope="session")
     await task
-    await _run(rt, client, provider, sid, [[ToolCall("c2", "browser_exec", _call(browser="chrome", reason="r"))], [Text("ok")]])
-    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus", "chrome"], "chrome_granted": True}
-    assert ("browser.session", {"session_id": sid, "browsers": ["nexus", "chrome"], "chrome_granted": True}) in events
-    assert (await client.delete(f"/api/session/{sid}/browser/chrome")).status_code == 204
-    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus", "chrome"], "chrome_granted": False}
-    assert events[-1] == ("browser.session", {"session_id": sid, "browsers": ["nexus", "chrome"], "chrome_granted": False})
+    await _run(rt, client, provider, sid, [[ToolCall("c2", "browser_exec", _call(browser="user", reason="r"))], [Text("ok")]])
+    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus", "user"], "chrome_granted": True}
+    assert ("browser.session", {"session_id": sid, "browsers": ["nexus", "user"], "chrome_granted": True}) in events
+    assert (await client.delete(f"/api/session/{sid}/browser/user")).status_code == 204
+    assert (await client.get(f"/api/session/{sid}/browser")).json() == {"browsers": ["nexus", "user"], "chrome_granted": False}
+    assert events[-1] == ("browser.session", {"session_id": sid, "browsers": ["nexus", "user"], "chrome_granted": False})
     assert rt.browser.chrome.connections  # revoking closes nothing
-    task, pending = await _ask(rt, sid, {"code": "1", "browser": "chrome", "reason": "r"})
+    task, pending = await _ask(rt, sid, {"code": "1", "browser": "user", "reason": "r"})
     assert pending is not None  # the next call asks again
     rt.reply(sid, pending["id"], False)
     await task
-    assert (await client.delete("/api/session/nope/browser/chrome")).status_code == 404
+    assert (await client.delete("/api/session/nope/browser/user")).status_code == 404
     await rt.shutdown()
 
 
 async def test_calls_route_to_their_own_browser_and_keep_separate_namespaces(env):
     rt, client, provider, _, _ = env
     sid = await _session(env)
-    await _set(client, always_allow_chrome=True)
+    await _set(client, always_allow_user=True)
     out = await _run(rt, client, provider, sid, [
         [ToolCall("c1", "browser_exec", _call("x = 'N'\nprint(FLAG)"))],
-        [ToolCall("c2", "browser_exec", _call("x = 'C'\nprint(FLAG)", browser="chrome", reason="r"))],
+        [ToolCall("c2", "browser_exec", _call("x = 'C'\nprint(FLAG)", browser="user", reason="r"))],
         [ToolCall("c3", "browser_exec", _call("print(x, FLAG)", browser="nexus"))],
-        [ToolCall("c4", "browser_exec", _call("print(x, FLAG)", browser="chrome", reason="r"))],
-        [ToolCall("c5", "browser_screenshot", json.dumps({"browser": "chrome", "reason": "r"}))],
+        [ToolCall("c4", "browser_exec", _call("print(x, FLAG)", browser="user", reason="r"))],
+        [ToolCall("c5", "browser_screenshot", json.dumps({"browser": "user", "reason": "r"}))],
         [Text("ok")]])
     assert "--mcp" in out[0] and "--cli-mcp" not in out[0]
     assert "--cli-mcp" in out[1]
@@ -980,7 +980,7 @@ async def test_both_browsers_run_at_the_same_time_without_cross_talk(env):
     )
     nexus, chrome = await asyncio.gather(
         rt.browser.call(sid, "browser_exec", {"code": code}),
-        rt.browser.call(sid, "browser_exec", {"code": code, "browser": "chrome", "reason": "r"}))
+        rt.browser.call(sid, "browser_exec", {"code": code, "browser": "user", "reason": "r"}))
     assert "flag --mcp overlap True" in _text(nexus[0])
     assert "flag --cli-mcp overlap True" in _text(chrome[0])
     assert rt.browser.nexus.lock is not rt.browser.chrome.lock
@@ -994,14 +994,14 @@ def _text(result):
 async def test_tabs_are_owned_per_session_and_browser_and_listed_with_both(env):
     rt, client, _, _, _ = env
     sid, other = await _session(env), await _session(env)
-    await _set(client, always_allow_chrome=True)
+    await _set(client, always_allow_user=True)
     await rt.browser.call(sid, "browser_exec", {"code": "new_tab('n1'); new_tab('n2')"})
-    await rt.browser.call(sid, "browser_exec", {"code": "new_tab('c1')", "browser": "chrome", "reason": "r"})
+    await rt.browser.call(sid, "browser_exec", {"code": "new_tab('c1')", "browser": "user", "reason": "r"})
     await rt.browser.call(other, "browser_exec", {"code": "new_tab('n3')"})
     tabs = await _tabs(client)
     by = {(t["session"], t["browser"]): [x for x in tabs if x["session"] == t["session"] and x["browser"] == t["browser"]] for t in tabs}
-    assert len(by[(sid, "nexus")]) == 2 and len(by[(sid, "chrome")]) == 1 and len(by[(other, "nexus")]) == 1
-    assert {t["mode"] for t in by[(sid, "chrome")]} == {"chrome"} and {t["mode"] for t in by[(sid, "nexus")]} == {"own"}
+    assert len(by[(sid, "nexus")]) == 2 and len(by[(sid, "user")]) == 1 and len(by[(other, "nexus")]) == 1
+    assert {t["mode"] for t in by[(sid, "user")]} == {"chrome"} and {t["mode"] for t in by[(sid, "nexus")]} == {"own"}
     await rt.browser.release([sid])
     assert [t["session"] for t in await _tabs(client)] == [other]
     await rt.shutdown()
@@ -1061,12 +1061,12 @@ async def test_an_unowned_tab_is_adopted_and_stays_open_when_the_session_ends(en
 async def test_chrome_never_falls_back_to_browser_uses_own_chromium(env):
     rt, client, provider, _, _ = env
     sid = await _session(env)
-    await _set(client, always_allow_chrome=True)
+    await _set(client, always_allow_user=True)
     own = "Browser: this server's own Chromium on a temp profile, not your Chrome (your Chrome has remote debugging off)."
     rt.browser.chrome.extra_env = {"FIXTURE_NOTE": own}
     out = await _run(rt, client, provider, sid, [
-        [ToolCall("c1", "browser_exec", _call("print('RAN')", browser="chrome", reason="r"))],
-        [ToolCall("c2", "browser_screenshot", json.dumps({"browser": "chrome", "reason": "r"}))],
+        [ToolCall("c1", "browser_exec", _call("print('RAN')", browser="user", reason="r"))],
+        [ToolCall("c2", "browser_screenshot", json.dumps({"browser": "user", "reason": "r"}))],
         [ToolCall("c3", "browser_exec", _call("print('N', FLAG)"))], [Text("ok")]])
     for text in out[:2]:
         assert "remote debugging" in text and "chrome://inspect/#remote-debugging" in text and 'browser: \\"nexus\\"' in text.replace('"nexus"', '\\"nexus\\"') or "nexus" in text
@@ -1074,7 +1074,7 @@ async def test_chrome_never_falls_back_to_browser_uses_own_chromium(env):
     assert "N --mcp" in out[2]  # the Nexus browser is unaffected
     assert not rt.browser.chrome.connections and not rt.browser.chrome.owned  # nothing was kept in the fallback
     rt.browser.chrome.extra_env = {}  # remote debugging is on now: the next call goes through
-    ok = await _run(rt, client, provider, sid, [[ToolCall("c4", "browser_exec", _call(browser="chrome", reason="r"))], [Text("ok")]])
+    ok = await _run(rt, client, provider, sid, [[ToolCall("c4", "browser_exec", _call(browser="user", reason="r"))], [Text("ok")]])
     assert "--cli-mcp" in ok[-1]
     await rt.shutdown()
 
@@ -1082,10 +1082,10 @@ async def test_chrome_never_falls_back_to_browser_uses_own_chromium(env):
 async def test_chrome_fallback_reports_the_actual_connection_reason(env):
     rt, client, provider, _, _ = env
     sid = await _session(env)
-    await _set(client, always_allow_chrome=True)
+    await _set(client, always_allow_user=True)
     rt.browser.chrome.extra_env = {"FIXTURE_NOTE": "Browser: this server's own Chromium on a temp profile, not your Chrome (discovery file is inaccessible)."}
     out = await _run(rt, client, provider, sid, [
-        [ToolCall("c", "browser_exec", _call("print('RAN')", browser="chrome", reason="r"))], [Text("ok")]])
+        [ToolCall("c", "browser_exec", _call("print('RAN')", browser="user", reason="r"))], [Text("ok")]])
     assert "discovery file is inaccessible" in out[0]
     assert "must enable" not in out[0]
     assert "RAN" not in out[0]

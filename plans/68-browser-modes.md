@@ -25,7 +25,7 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
 1. [ ] Show/hide semantics (D1): pages start hidden; Rune tab on show; standalone window only without the app. *(in progress with the item-2 build: Rune tab instead of the standalone window)*
 2. [ ] Soft-yield shared control (D2): Core `browser.py`/`runtime.py` control state and approval removed; Rune `browser_ui.rs`, `browser_live/viewer.rs` input gating; agent-activity marker; docs/tools.md handover section rewritten.
 3. [ ] Native comment mode + Agentation toolbar (D3, D4): Core hit-test endpoints (point, rect, text selection, pause animations); Rune `browser_comment.rs` overlay/toolbar/pending list; picker JS reduced to what is still needed.
-4. [ ] User browser (D5–D7): brand detection (macOS first), Settings rows, `"user"` tool value, attach via the running browser's remote debugging, clear error when debugging is not enabled; verify Chrome, Brave, Edge, Arc. Discovery is exposed as `user_browsers` in browser requirements; selection and attach are not yet implemented.
+4. [x] User browser (D5–D7): brand detection (macOS first), Settings rows, `"user"` tool value, attach via the running browser's remote debugging, clear errors. All eight macOS profiles are covered with mock endpoints; live attach and each brand's toggle remain unverified. Custom executables use an explicit user-data directory (user decision 2026-12-07).
 5. [ ] Docs: docs/tools.md, porting-ledger rows for the removed handover and `chrome` → `user`.
 
 ## Not verified

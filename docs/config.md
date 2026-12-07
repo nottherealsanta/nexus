@@ -234,17 +234,11 @@ Core never starts it on its own.
 
 ## `[browser]`
 
-`always_allow_chrome` (default `false`; Settings > Browser > Always allow your Chrome) lets every
-session use your real Chrome (`browser: "chrome"` in `browser_exec` and `browser_screenshot`),
-with its tabs and sign-ins, once Chrome's remote debugging is on, without asking. Off: such a call
-asks, with its reason, once per session ([tools.md](tools.md#browser-tools)). Nexus's own browser
-(`browser: "nexus"`, the default) needs no permission: Nexus Chromium (installed on consent with
-`nexus browser init` or Settings > Browser) when present, otherwise a system Chrome, Chromium
-or Edge launched with the same flags, on the persistent Nexus profile. **Migration:** the old
-`use_my_chrome` is no longer a setting or a mode switch; a file with `use_my_chrome = true` and no
-`always_allow_chrome` reads as `always_allow_chrome = true` (the file is not rewritten, and the old key is
-ignored without an error). Set it with `PATCH /api/config`
-`{"expected_revision": <revision>, "set": {"browser.always_allow_chrome": true}, "unset": []}`. `show_window` (default
+`always_allow_user` (default `false`) lets sessions use the selected real browser (`browser: "user"`)
+without asking. Otherwise the call asks with its reason once per session. `user_browser` chooses a detected
+brand or `Custom`; the custom choice uses `user_browser_path` and `user_browser_profile`. Nexus's own browser
+(`browser: "nexus"`) needs no permission. The old `always_allow_chrome` and `use_my_chrome` values are read
+as `always_allow_user` when the new key is absent; the file is not rewritten. `show_window` (default
 `false`; Settings > Browser > Show browser window): off, the Nexus browser is headed and
 minimised on a display host (headless on a displayless one); on, the window is restored at
 launch. All sessions share one Nexus browser process (and one Chrome process), so only one of each is ever
