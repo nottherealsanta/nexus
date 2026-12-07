@@ -1,7 +1,7 @@
 # 66 — Ghostty terminal engine for Rune (and the TUI)
 
-**Status: planning** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing"). Nothing is
-implemented. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
+**Status: step 1 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
+`nexus-vt/` builds and tests on macOS from the official prebuilt; steps 2–6 remain. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
 ## 1. Goal
@@ -149,6 +149,47 @@ Each step lands as its own commit with its checks.
 6. **Cleanup and docs.** Remove `vt100` from `nexus-rune`; update `docs/terminals.md` (client emulator),
    `docs/development.md` (Zig, cache, `GHOSTTY_VT_LIB`), this file and `plans/README.md`.
    *Accept:* `nexus check` passes on a Mac with no Zig, with a cold cache and with a warm one.
+
+### Step 1 result (2026-12-07)
+
+**Pin:** libghostty-vt `vt-1.0.2`, the latest standalone release. XCFramework
+SHA-256 `15477209ce86ad1c944f217e925c84acf796ecc51aba7a935aaa1a7769890bd6`;
+source tarball `1dcafa8a3357f3a6bbf4f2696e61de611400c5469518716793dfffd35f008b3e`;
+dependency tarball `c56156dbea82fdf71f13bf0d704cdf4393b6a04208d7f9691e0d7f60c7f9ca4d`.
+
+**FFI decision: keep our own `ffi.rs` and `build.rs`, not `ghostty-vt-sys`.**
+The crate `ghostty-vt-sys` 0.9.0 is well built and has a SHA-locked XCFramework
+download, but it pins `vt-1.0.1`, while the decision here is the latest `vt-1.0.2`.
+Its generated bindings also use the new C names (`ghostty_key_encoder_set`,
+`GhosttyStyle { flags }`, sized-struct rules), which would mean changing the
+ported emulator anyway. Owning the small FFI file lets the emulator stay close to
+opencode-rune's code and lets `build.rs` implement Nexus's exact lookup order and
+cache. Ghostty 1.4.0's ABI is *not* compatible with `vt-1.0.2`: terminal option
+and data ids moved, `GhosttyStyle` changed from bool fields to a flags word,
+`GhosttyGridRef`/`GhosttySelection` lost their `size` fields, formatter options
+moved from a struct to `ghostty_formatter_set`, and the search select options
+became `ghostty_search_select_next/prev`. `ffi.rs` was updated from the release
+headers; the ported modules keep thin `setopt`/UTF-8 wrappers.
+
+**Sizes:** macOS arm64+x86_64 static archive 26,928,272 bytes (26 MB); official
+XCFramework zip 15 MB. Zig-built archives: wasm32 7,283,830 bytes (6.9 MB),
+x86_64 Linux 22,483,544 bytes (21 MB), aarch64 Linux 22,490,514 bytes (21 MB).
+Their SHA-256s (not uploaded, not pinned in `build.rs` yet):
+`6b89dd297974437c3ea76376018f2a044575dfc9f9c57ced7be7224fd35438d3`,
+`02572a9720b10cafa5971028549985542aa9d1967f9ef5bf1b34b013f08246ed`,
+`484a2ff9267f0bad4c8fa2eb20b5edadd06291c150b459e3a25a0b555436ffed`.
+`nexus-vt/scripts/build-prebuilts.sh` reproduces them; it does not upload.
+
+**Tests/checks:** `cargo test` in `nexus-vt` (11 unit tests: SGR 16/256/truecolor,
+wide chars and emoji graphemes, alt screen, RIS, scrollback, cursor, resize,
+selection, key and mouse encoding). Cold macOS cache: 3.25 s including the
+XCFramework download; warm: 0.07 s. `GHOSTTY_VT_LIB` override verified. Zig
+fallback: first wasm build (including Rust deps and the Zig download) 1 m 33 s;
+warm Zig wasm rebuild 29.6 s; Linux x86_64 46.5 s; Linux aarch64 54.8 s. All with
+no Zig on `PATH` before the build.
+
+**Wasm:** `wasm32-unknown-unknown` links from the Zig-built static archive.
+The official `.wasm` is a standalone module and is not used.
 
 ## 6. Risks
 
