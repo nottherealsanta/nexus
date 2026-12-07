@@ -289,7 +289,7 @@ checksum before installing it in `$PREFIX/bin`. A missing release, platform asse
 without the tool; a mismatch stops the install. `NEXUS_FIRECRAWL_BASE` overrides the download base (a mirror, or
 `file://` for tests). `nexus firecrawl init` remains the cargo fallback for a release with no binary ([tools.md](tools.md#firecrawl)).
 
-Both install paths also download the pinned **0.1.2** `nexus-browser-engine-<os>-<arch>.tar.gz` and `SHA256SUMS`
+Both install paths also download the pinned **0.1.3** `nexus-browser-engine-<os>-<arch>.tar.gz` and `SHA256SUMS`
 from [nottherealsanta/nexus-browser-engine](https://github.com/nottherealsanta/nexus-browser-engine), verify the
 checksum, and unpack it atomically under `$PREFIX/lib/nexus/browser-engine/<ver>/` (`--uninstall` removes it).
 `NEXUS_BROWSER_ENGINE_BASE` overrides the download base (`file://` in `scripts/test-install.sh`). A missing release or

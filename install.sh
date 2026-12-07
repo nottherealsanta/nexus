@@ -26,7 +26,7 @@ BASE="${NEXUS_RELEASE_BASE:-https://github.com/nottherealsanta/nexus/releases}"
 # Pinned where the binaries are published, outside this repository; Core pins the same version for the protocol it speaks.
 FC_VERSION=0.1.1
 FC_BASE="${NEXUS_FIRECRAWL_BASE:-https://github.com/nottherealsanta/firecrawl-local-builds/releases/download}"
-ENGINE_VERSION=0.1.2
+ENGINE_VERSION=0.1.3
 ENGINE_BASE="${NEXUS_BROWSER_ENGINE_BASE:-https://github.com/nottherealsanta/nexus-browser-engine/releases/download}"
 
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }

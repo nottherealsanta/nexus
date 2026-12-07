@@ -825,10 +825,20 @@ class BrowserProcess:
             line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
             extra = list(getattr(result, "content", None) or [])[1:]
             self._note_kind(extra)
-            found = {t[0]: (str(t[1]), str(t[2])) for t in json.loads(line[len(TAB_MARK):])} if line else None
+            found = self._tab_infos(json.loads(line[len(TAB_MARK):])) if line else None
             return found, extra
         except Exception:  # noqa: BLE001 - tab tracking must never fail the call
             return None, []
+
+    def _tab_infos(self, rows: list[Any]) -> dict[str, tuple[str, str]]:
+        found = {}
+        for row in rows:
+            target, title, url = str(row[0]), str(row[1]), str(row[2])
+            if (getattr(self.launched, "is_engine", False)
+                    and url.startswith("data:text/html,nexus-gateway-")):
+                title, url = self.info.get(target, ("", "about:blank"))
+            found[target] = (title, url)
+        return found
 
     def _note_kind(self, blocks: list[Any]) -> None:
         if self.name == NEXUS:
@@ -1303,7 +1313,7 @@ class BrowserProcess:
         if not line:
             return None
         try:
-            return {str(t[0]): (str(t[1]), str(t[2])) for t in json.loads(line[len(TAB_MARK):])}
+            return self._tab_infos(json.loads(line[len(TAB_MARK):]))
         except (IndexError, KeyError, TypeError, ValueError):
             return None
 
@@ -1690,7 +1700,7 @@ class BrowserService:
             try:
                 targets = (await launched.cdp.send("Target.getTargets", timeout=3)).get("targetInfos", [])
                 page = next(item for item in targets if item.get("targetId") == target and item.get("type") == "page")
-                info = (str(page.get("title", "")), str(page.get("url", "")))
+                info = self.nexus._tab_infos([[target, page.get("title", ""), page.get("url", "")]])[target]
             except StopIteration:
                 raise TabNotFound(f"tab {target} is closed") from None
         body: dict[str, Any] = {"target": target, "title": info[0], "url": info[1], "pins": pins}

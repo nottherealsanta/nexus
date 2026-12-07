@@ -291,8 +291,8 @@ Each step lands as its own commit (in the repository that owns the change) with 
    confirmed an element pick, main-world binding isolation, closed shadow root, navigation and a second target.
    Core browser suites and picker tests passed (150 tests). Rune integration and full step acceptance remain open.
    A real local client on the unfiltered `GET /api/event` stream received `browser.pick`; no session filter is
-   required. Non-mocked route tests cover stored parts, root routing and busy queue. A real `window.open` probe
-   did not produce a page target with engine 0.1.2; popup picker acceptance remains open.
+   required. Non-mocked route tests cover stored parts, root routing and busy queue. Engine 0.1.3 replaces the
+   0.1.2 popup limitation; a real gesture-triggered `window.open` probe verifies picker attachment to the new target.
    *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message
    parts match the extension's byte for byte for the same pins (Core test); the page cannot see the binding (test
    page check).
@@ -331,6 +331,8 @@ Rune window in the porting ledger.
   contexts, `Browser.*` window calls and downloads. The gateway can cover some of it; we may need to pin or patch
   browser-use calls.
 - **Agent-authored `cdp(...)` calls** can use anything; some will behave differently from Chrome.
+- **Popup opener identity:** engine 0.1.3 managed popups do not preserve CDP `openerId` or `window.opener`; pages
+  depending on an opener relationship can behave differently from Chrome.
 - **Displayless CEF** on Linux servers (Ozone headless) and macOS over SSH is less trodden than Chrome's
   `--headless=new`; step 7 proves it.
 - **Native Rune on Linux and Windows** is new work for `nexus-rune` (today macOS and wasm only).
