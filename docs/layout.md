@@ -30,6 +30,9 @@ The Sessions sidebar sorts each of its active and archived sections by the time 
 first. Before the first user message it uses the session's creation time. Agent replies, structured notices, and
 metadata updates do not move rows.
 New session and Search sessions stay above the list; Show archived stays pinned to the bottom of the sidebar.
+Rune keeps only those two controls at the top: it has no inline title/message filter and no Project/All projects
+chips, and its scope stays reachable through the `sessions.scope_toggle` command and the `appearance.session_scope`
+setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps its scope control and inline filter.
 
 | Kind | Shows |
 | --- | --- |
