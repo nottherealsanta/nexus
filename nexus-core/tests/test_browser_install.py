@@ -605,7 +605,7 @@ async def test_engine_window_rule_and_crash_restart_notice(env, tmp_path, monkey
             return await self._waiter
 
     fake_rune = tmp_path / "nexus-rune"
-    fake_rune.write_text("#!/bin/sh\n", encoding="utf-8")
+    fake_rune.write_text("#!/bin/sh\ncase \"$*\" in *--probe*) echo 'nexus-rune browser-window 1';; esac\n", encoding="utf-8")
     fake_rune.chmod(0o755)
     monkeypatch.setenv(browser_launcher.RUNE_BIN_ENV, str(fake_rune))
     monkeypatch.setattr(browser_launcher, "has_display", lambda: True)
@@ -675,3 +675,72 @@ async def test_engine_window_rule_and_crash_restart_notice(env, tmp_path, monkey
     assert browser_control.RESTART_NOTICE in second
 
     await rt.shutdown()
+
+
+def _rune_script(path: Path, output: str = "nexus-rune browser-window 1", code: int = 0) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n[ \"$*\" = '--browser-window --probe' ] && printf '%s\\n' '{output}'\nexit {code}\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def test_rune_browser_window_probe_and_search_order(tmp_path, monkeypatch):
+    good = _rune_script(tmp_path / "good-rune")
+    silent = _rune_script(tmp_path / "silent-rune", output="")
+    failing = _rune_script(tmp_path / "failing-rune", code=3)
+    assert browser_launcher.supports_browser_window(good)
+    assert not browser_launcher.supports_browser_window(silent)
+    assert not browser_launcher.supports_browser_window(failing)
+
+    # An explicit override that lacks the mode is refused (never fall back to a full-app Rune).
+    monkeypatch.setenv(browser_launcher.RUNE_BIN_ENV, str(silent))
+    monkeypatch.setenv("PREFIX", str(tmp_path / "prefix"))
+    installed = _rune_script(tmp_path / "prefix" / "bin" / "nexus-rune")
+    assert browser_launcher.find_rune_binary() is None
+
+    # Without the override, the install prefix's bin/nexus-rune is used.
+    monkeypatch.delenv(browser_launcher.RUNE_BIN_ENV)
+    assert browser_launcher.find_rune_binary() == installed
+
+    # Then a checkout build: nexus-rune/target/<profile>/nexus-rune beside nexus-core.
+    monkeypatch.setenv("PREFIX", str(tmp_path / "empty-prefix"))
+    monkeypatch.setattr(browser_launcher, "__file__", str(tmp_path / "checkout" / "nexus-core" / "nexus" / "browser_launcher.py"))
+    checkout = _rune_script(tmp_path / "checkout" / "nexus-rune" / "target" / "release" / "nexus-rune")
+    assert browser_launcher.find_rune_binary() == checkout
+
+
+async def test_browser_window_receives_the_tab_core_fronts(tmp_path, monkeypatch):
+    spawned = []
+
+    class FakeProc:
+        returncode = None
+        def terminate(self): self.returncode = 0
+        def kill(self): self.terminate()
+        async def wait(self): return self.returncode
+
+    async def fake_exec(*cmd, **kwargs):
+        spawned.append((list(cmd), dict(kwargs["env"])))
+        return FakeProc()
+
+    monkeypatch.setattr(browser_launcher, "has_display", lambda: True)
+    monkeypatch.setattr(browser_launcher.asyncio, "create_subprocess_exec", fake_exec)
+    monkeypatch.setenv(browser_launcher.RUNE_BIN_ENV, str(_rune_script(tmp_path / "rune")))
+    window = browser_launcher.BrowserWindow()
+    assert await window.open("http://test", "tok", "tab-7")
+    assert spawned[0][0] == [str(tmp_path / "rune"), "--browser-window"]
+    assert spawned[0][1]["NEXUS_BROWSER_TAB"] == "tab-7"
+    assert spawned[0][1]["NEXUS_URL"] == "http://test"
+    await window.close()
+
+
+async def test_front_event_names_the_tab_and_whether_to_activate(env, monkeypatch):
+    rt, _client, _home = env
+    seen = []
+    monkeypatch.setattr(rt.browser.nexus, "publish",
+                        lambda kind, data, session_id: seen.append((kind, data, session_id)))
+    rt.browser.nexus._publish_front("tab-1")
+    rt.browser.nexus._publish_front("tab-1", activate=False)
+    assert seen == [
+        ("browser.front", {"tab": "tab-1", "browser": "nexus", "activate": True}, None),
+        ("browser.front", {"tab": "tab-1", "browser": "nexus", "activate": False}, None),
+    ]
