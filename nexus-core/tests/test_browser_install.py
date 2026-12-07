@@ -254,3 +254,121 @@ def test_launch_args_load_the_theme_next_to_the_extension(tmp_path):
 def test_prepare_app_is_a_noop_without_a_mac_app(scratch):
     linux = browser_install.Build("linux64", "chrome-linux64.zip", ("chrome-linux64", "chrome"))
     assert browser_install.prepare_app(VERSION, linux) is None
+
+
+def test_engine_discovery_handles_binary_app_bundle_and_missing(tmp_path, monkeypatch):
+    monkeypatch.delenv(browser_launcher.ENGINE_ENV, raising=False)
+    assert browser_launcher.engine_binary() is None
+
+    exe = tmp_path / "opencode-browser-engine"
+    exe.write_text("#!/bin/sh\n")
+    monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(exe))
+    assert browser_launcher.engine_binary() == exe
+    assert browser_launcher.find_browser() == ("Nexus Browser", exe, True)
+
+    app = tmp_path / "Nexus Browser Engine.app"
+    macos = app / "Contents" / "MacOS"
+    macos.mkdir(parents=True)
+    app_exe = macos / "opencode-browser-engine"
+    app_exe.write_text("#!/bin/sh\n")
+    import plistlib
+    with (app / "Contents" / "Info.plist").open("wb") as handle:
+        plistlib.dump({"CFBundleExecutable": "opencode-browser-engine"}, handle)
+    monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(app))
+    assert browser_launcher.engine_binary() == app_exe
+
+    monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(tmp_path / "missing"))
+    with pytest.raises(browser_launcher.LaunchError):
+        browser_launcher.engine_binary()
+
+
+def test_parse_gateway_port_and_cdp_url(tmp_path):
+    port_file = tmp_path / "NexusGatewayPort"
+    assert browser_launcher.parse_gateway_port(port_file) is None
+    port_file.write_text("bad\n/devtools/tok/browser\n", encoding="utf-8")
+    assert browser_launcher.parse_gateway_port(port_file) is None
+    port_file.write_text("54321\n/devtools/abc_123/browser\n", encoding="utf-8")
+    assert browser_launcher.parse_gateway_port(port_file) == (54321, "ws://127.0.0.1:54321/devtools/abc_123/browser")
+
+    launched = browser_launcher.Launched(None, None, 54321, "t1", Path("/e"), "Nexus Browser", False, "headless", True,  # type: ignore[arg-type]
+                                         cdp_token="abc_123")
+    assert launched.cdp_url == "http://127.0.0.1:54321/devtools/abc_123"
+    plain = browser_launcher.Launched(None, None, 54321, "t1", Path("/c"), "Chrome", False, "headless", True)  # type: ignore[arg-type]
+    assert plain.cdp_url == "http://127.0.0.1:54321"
+
+
+async def test_engine_launch_reports_exit_101_as_profile_in_use(tmp_path, monkeypatch, scratch):
+    fake_engine = tmp_path / "fake-engine"
+    fake_engine.write_text("#!/bin/sh\nexit 101\n", encoding="utf-8")
+    fake_engine.chmod(0o755)
+    monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(fake_engine))
+
+    with pytest.raises(browser_launcher.LaunchError, match="already in use"):
+        await browser_launcher.launch()
+    with pytest.raises(browser_launcher.LaunchError, match="already in use"):
+        await browser_launcher.launch_phone(tmp_path / "phone-prof")
+
+
+async def test_engine_launch_connects_builds_cdp_url_and_closes(tmp_path, monkeypatch, scratch):
+    import websockets
+    from websockets.asyncio.server import serve
+
+    seen_tokens = []
+
+    async def handler(ws):
+        async for raw in ws:
+            msg = json.loads(raw)
+            method = msg.get("method")
+            if method == "Target.setAutoAttach":
+                await ws.send(json.dumps({"id": msg["id"], "result": {}}))
+            elif method == "Target.createTarget":
+                await ws.send(json.dumps({"id": msg["id"], "result": {"targetId": "T-1"}}))
+            elif method == "Target.attachToTarget":
+                await ws.send(json.dumps({"id": msg["id"], "result": {"sessionId": "S-1"}}))
+            elif method == "Emulation.setFocusEmulationEnabled":
+                await ws.send(json.dumps({"id": msg["id"], "result": {}}))
+            elif method == "Browser.close":
+                await ws.send(json.dumps({"id": msg["id"], "result": {}}))
+                break
+
+    async with serve(handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+
+        class FakeProc:
+            returncode = None
+
+            def terminate(self):
+                self.returncode = 0
+
+            def kill(self):
+                self.returncode = -9
+
+            async def wait(self):
+                return self.returncode
+
+        async def fake_exec(*cmd, **kwargs):
+            env = kwargs["env"]
+            token = env["NEXUS_BROWSER_CDP_TOKEN"]
+            seen_tokens.append(token)
+            profile = Path(cmd[cmd.index("--profile") + 1])
+            (profile / "NexusGatewayPort").write_text(f"{port}\n/devtools/{token}/browser\n", encoding="utf-8")
+            return FakeProc()
+
+        fake_engine = tmp_path / "fake-engine"
+        fake_engine.write_text("#!/bin/sh\n", encoding="utf-8")
+        fake_engine.chmod(0o755)
+        monkeypatch.setenv(browser_launcher.ENGINE_ENV, str(fake_engine))
+        monkeypatch.setattr(browser_launcher.asyncio, "create_subprocess_exec", fake_exec)
+
+        launched = await browser_launcher.launch()
+        assert launched.target == "T-1"
+        assert launched.headless is True and launched.extension is False
+        assert launched.cdp_url == f"http://127.0.0.1:{port}/devtools/{seen_tokens[0]}"
+        await launched.close()
+
+        phone_launched, phone_profile = await browser_launcher.launch_phone()
+        assert phone_launched.cdp_url == f"http://127.0.0.1:{port}/devtools/{seen_tokens[1]}"
+        assert phone_profile.exists()
+        await phone_launched.close()
+        import shutil
+        shutil.rmtree(phone_profile, ignore_errors=True)
