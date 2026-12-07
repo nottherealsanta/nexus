@@ -154,9 +154,9 @@ separate repository because CEF is large, builds slowly and releases on its own 
   `frame.rs`, `surface.rs`, input mapping. Leave out `installer.rs`, `source.rs` and `sidecar.rs` (Core launches
   the engine). Adapt to our Rune pin `e071ec47`; opencode-rune's pin `08c30955` is not in the public Rune history,
   so port by hand.
-- **Input ownership:** typing in the live pane is user input. It follows today's control rules: on an agent-owned
-  tab, the first input takes control (`POST .../control take`) the way the extension's **Take control** does now.
-  Hand back works the same.
+- **Input ownership:** typing in the live pane is user input. Control is shared (plan 68 D2, which supersedes the
+  take/hand-back rule this step first assumed): input goes straight to the page, and Core soft-yields agent actions
+  around recent user input.
 - On wasm, phone, or a remote Core: the screenshot pane is unchanged.
 - macOS is the first target. Native Rune on Linux and Windows (needed for the pane and the window there) is its own
   step (§5 step 7).

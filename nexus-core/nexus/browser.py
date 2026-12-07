@@ -41,7 +41,6 @@ import asyncio
 import contextlib
 import hashlib
 import json
-import math
 import os
 import re
 import secrets
@@ -182,20 +181,29 @@ del _nexus_guard
 """
 # The agent overlay (plan 62.4), Nexus browser only: the namespace's pointer and typing helpers are wrapped (once) so each
 # one first dispatches a `nexus-agent` event on the page's window, which the extension's content script turns into the
-# agent cursor and click ripple. It runs inside the same browser_exec call (one more CDP evaluate, never another
-# browser-use call) and leaves no global: the wrappers replace the helpers' own names. `fill_input` and the others that
-# call helpers internally are wrapped too, because the helpers call each other through browser-use's module, not here.
+# agent cursor and click ripple, and records the action (target tab and viewport point) for the live viewer's activity
+# marker. It runs inside the same browser_exec call (one more CDP evaluate, never another browser-use call) and leaves no
+# global: the wrappers replace the helpers' own names. `fill_input` and the others that call helpers internally are
+# wrapped too, because the helpers call each other through browser-use's module, not here.
 POINTER = """def _nexus_pointer():
     g = globals()
     js = g.get('js')
     if js is None:
         return
+    def note(tab, kind, x, y):
+        fn = g.get('current_tab')
+        if tab is None or fn is None:
+            return
+        actions = getattr(fn, '_nexus_actions', None)
+        if actions is None:
+            actions = []
+            setattr(fn, '_nexus_actions', actions)
+        actions.append({'target': tab, 'action': kind, 'x': x, 'y': y})
     def wrap(name, kind):
         fn = g.get(name)
         if fn is None or getattr(fn, '_nexus', False):
             return
         def act(*a, **k):
-            refused = False
             try:
                 import json
                 d = {'k': kind}
@@ -208,12 +216,16 @@ POINTER = """def _nexus_pointer():
                 elif kind == 'key':
                     key = a[0] if a else k.get('key')
                     d['key'] = str(key)[:20]
-                # the content script cancels the event while the user has control of this tab (plan 62.6)
-                refused = js("window.dispatchEvent(new CustomEvent('nexus-agent',{cancelable:true,detail:" + json.dumps(json.dumps(d)) + "}))") is False
+                try:
+                    from browser_harness import helpers
+                    meta = helpers._send({'meta': 'current_tab'}) or {}
+                except Exception:
+                    cur = g.get('current_tab')
+                    meta = (cur() or {}) if cur is not None else {}
+                note(meta.get('targetId'), kind, d.get('x'), d.get('y'))
+                js("window.dispatchEvent(new CustomEvent('nexus-agent',{cancelable:true,detail:" + json.dumps(json.dumps(d)) + "}))")
             except Exception:
                 pass
-            if refused:
-                raise RuntimeError('the user took control of this browser tab, so the action was not run; ask in chat or try again later')
             return fn(*a, **k)
         act._nexus = True
         act.__name__ = getattr(fn, '__name__', name)
@@ -231,11 +243,15 @@ del _nexus_pointer
 OVERLAY_EVENT = "window.dispatchEvent(new CustomEvent('nexus-agent',{detail:'{\"k\":\"%s\"}'}))"
 PINS = ("def _nexus_pins():\n    import json\n    fn = globals().get('switch_tab')\n    pins = list(getattr(fn, '_nexus_pins', []))\n"
         "    if pins:\n        fn._nexus_pins.clear()\n    print('" + PINS_MARK + "' + json.dumps(pins))\n_nexus_pins()\ndel _nexus_pins\n")
+ACTIVITY_MARK = "NEXUS-ACTIVITY "
+ACTIVITY = ("def _nexus_actions():\n    import json\n    fn = globals().get('current_tab')\n"
+            "    actions = list(getattr(fn, '_nexus_actions', []))\n    if actions:\n        fn._nexus_actions.clear()\n"
+            "    print('" + ACTIVITY_MARK + "' + json.dumps(actions))\n_nexus_actions()\ndel _nexus_actions\n")
 EMULATION_RESET_MARK = "NEXUS-EMULATION "
 EMULATION_SETTERS = ("Emulation.setDeviceMetricsOverride", "Emulation.setTouchEmulationEnabled",
                      "Emulation.setEmulatedMedia", "Emulation.setSafeAreaInsetsOverride")
-PAGE_SIZE_NOTICE = ("[Nexus notice: page size reset] the user took control or started a comment, so the page's device "
-                    "emulation was cleared; it now fills the real window.")
+PAGE_SIZE_NOTICE = ("[Nexus notice: page size reset] the user started a comment, so the page's device emulation was "
+                    "cleared; it now fills the real window.")
 PHONE_IDLE_SECONDS = 600.0
 PHONE_USE = re.compile(r"\b(?:new_phone_tab|use_phone)\s*\(")
 PHONE_CLOSE = re.compile(r"\bclose_phone\s*\(")
@@ -492,12 +508,11 @@ BROWSER_TOOLS = (EXEC, SCREENSHOT)
 # Anthropic rejects any image over 2000 px a side once a request holds more than 20 images.
 SCREENSHOT_MAX_DIM = 1800
 
-CONTROL_IDLE = 60.0
-CONTROL_COUNTDOWN = 15.0
+YIELD_PAUSE = 1.5  # an agent action waits for this long without user input in the tab
+YIELD_MAX = 30.0  # after this long of continuous user input the call gives up with a clear tool message
 NEXUS, CHROME = "nexus", "user"
 BROWSERS = (NEXUS, CHROME)
 BROWSER_ARG, REASON_ARG = "browser", "reason"
-CONTROL_GRANT = "browser:control"  # the "Hand the browser back?" card: never grantable for the session
 CHROME_GRANT = "browser:user"  # the session grant key and the approval's tool name for the user's Chrome
 BROWSER_PROP = {"type": "string", "enum": list(BROWSERS), "default": NEXUS,
                 "description": "nexus (default): Nexus's own browser, no permission. user: the browser chosen in Settings, "
@@ -902,18 +917,21 @@ class BrowserProcess:
         self.publish("browser.window", {"browser": self.name, "window": self.window_state, "extension": self.extension}, None)  # type: ignore[arg-type]
 
     async def _targets(self, conn: Any, blocked: list[str] | None = None, pins: bool = False, pointer: bool = False,
-                       tracked: bool = False) -> tuple[dict[str, tuple[str, str]] | None, list[Any]]:
+                       tracked: bool = False, activity: bool = False) -> tuple[dict[str, tuple[str, str]] | None, list[Any]]:
         """The page targets now open (id -> (title, url)), and any extra result blocks (browser-use's browser note).
         With `blocked`, first sets the tabs `switch_tab` must refuse; with `pins`, also reads (into `self.pinned`)
-        the tabs `switch_tab` pinned since the last look."""
+        the tabs `switch_tab` pinned since the last look; with `activity`, reads (into `self.actions`) the pointer
+        and typing helpers' actions since the last look."""
         app = (self.launched.binary.stem if self.name == NEXUS and self.launched is not None
                and not getattr(self.launched, "is_engine", False) and sys.platform == "darwin" else "")
         code = self._visible_sync() + ((GUARD.format(blocked=blocked, setters=EMULATION_SETTERS, nexus=self.name == NEXUS,
                               headless=self._hidden(), app=app) + (POINTER if pointer else ""))
                 if blocked is not None else "") \
-            + LIST_TABS + ("\n" + PINS if pins else "") + ("\n" + TRACKED_EMULATION if tracked else "")
+            + LIST_TABS + ("\n" + PINS if pins else "") + ("\n" + TRACKED_EMULATION if tracked else "") \
+            + ("\n" + ACTIVITY if activity else "")
         self.pinned: list[str] = []
         self.tracked: list[str] = []
+        self.actions: list[dict[str, Any]] = []
         try:
             result = await conn.call(EXEC, {"code": code})
             pin_line = next((ln for ln in _output(result).splitlines() if ln.startswith(PINS_MARK)), None)
@@ -922,6 +940,10 @@ class BrowserProcess:
             tracked_line = next((ln for ln in _output(result).splitlines() if ln.startswith(TRACKED_MARK)), None)
             if tracked_line:
                 self.tracked = [t for t in json.loads(tracked_line[len(TRACKED_MARK):]) if isinstance(t, str)]
+            activity_line = next((ln for ln in _output(result).splitlines() if ln.startswith(ACTIVITY_MARK)), None)
+            if activity_line:
+                self.actions = [a for a in json.loads(activity_line[len(ACTIVITY_MARK):])
+                                if isinstance(a, dict) and isinstance(a.get("target"), str)]
             line = next((ln for ln in _output(result).splitlines() if ln.startswith(TAB_MARK)), None)
             extra = list(getattr(result, "content", None) or [])[1:]
             self._note_kind(extra)
@@ -939,6 +961,20 @@ class BrowserProcess:
                 title, url = self.info.get(target, ("", "about:blank"))
             found[target] = (title, url)
         return found
+
+    def _publish_action(self, session_id: str, action: dict[str, Any]) -> None:
+        """One agent pointer or typing action, for the live viewer's marker (viewport CSS px when known)."""
+        if self.name != NEXUS:
+            return
+        target = action["target"]
+        owner = self._owner_of(target) or session_id
+        x, y = action.get("x"), action.get("y")
+        self.publish("browser.activity", {
+            "target": target, "session": owner, "state": "acting", "action": action.get("action"),
+            "x": x if isinstance(x, (int, float)) else None,
+            "y": y if isinstance(y, (int, float)) else None,
+            "at": time.time(),
+        }, owner)
 
     def _note_kind(self, blocks: list[Any]) -> None:
         if self.name == NEXUS:
@@ -1049,14 +1085,16 @@ class BrowserProcess:
         try:
             if tool == EXEC:
                 async with self.lock:
-                    before, extra = await self._targets(conn, self._blocked(session_id), pointer=self.extension)
+                    before, extra = await self._targets(conn, self._blocked(session_id), pointer=self.name == NEXUS)
                     self._unreachable()
                     self._refuse_literal(session_id, original_code, before)
                     try:
                         result = await conn.call(tool, arguments)
                     finally:
-                        after, more = await self._targets(conn, pins=True, tracked=True)
+                        after, more = await self._targets(conn, pins=True, tracked=True, activity=True)
                         if after is not None:
+                            for action in self.actions:
+                                self._publish_action(session_id, action)
                             moved = self._takeover(session_id, self.pinned, after)
                             if moved:
                                 self._announce(moved)
@@ -1548,17 +1586,13 @@ class BrowserService:
         self.processes = {name: BrowserProcess(name, publish, command, show_window, busy, forward_notice)
                           for name in BROWSERS}
         self.nexus, self.chrome = self.processes[NEXUS], self.processes[CHROME]
-        self.control: dict[str, dict[str, Any]] = {}  # target -> {since (wall), input (monotonic), session}: pages the user controls
-        self.control_idle = CONTROL_IDLE  # seconds without user input before control returns to the agent
-        self.control_countdown = CONTROL_COUNTDOWN  # the banner counts down for this many seconds before that
-        self.control_interval = 1.0
-        self.on_release: Callable[[str, list[str], str], None] = lambda sid, targets, reason: None
-        self.control_wants: Callable[[str], bool] = lambda sid: False  # whether the session waits for the user to hand back
-        self._control_task: asyncio.Task[None] | None = None
+        self.input: dict[str, float] = {}  # target -> monotonic time of the user's last real input
+        self.input_wall: dict[str, float] = {}  # target -> wall-clock time of it, for clients
+        self.yield_pause = YIELD_PAUSE  # an agent action waits while the user touched the tab this recently
+        self.yield_max = YIELD_MAX  # continuous user input longer than this fails the call with a tool message
         self.reset_notices: dict[str, list[str]] = {}  # session -> page-size reset notices for its next browser call
-        self._reset_tasks: set[asyncio.Task[None]] = set()
         self.ext = browser_ext.ExtensionHub(self._ext_state)
-        self.ext.on_input = self.touch
+        self.ext.on_input = self.note_input
         self.ext.on_inspect = self.inspect_target
         self.nexus.extension_config = self.ext.new_launch
         self.nexus.changed = self.ext.poke
@@ -1593,8 +1627,7 @@ class BrowserService:
         """What the extension shows: each owned page of the Nexus browser, its session, title and whether it is working."""
         process = self.nexus
         return {"targets": {tab: {"session": sid, "title": str(self.title_of(sid) or ""),
-                                  "working": bool(self.busy(sid)) or sid in process.active,
-                                  "control": self._control_view(tab, sid)}
+                                  "working": bool(self.busy(sid)) or sid in process.active}
                             for sid, tabs in process.owned.items() for tab in sorted(tabs)}}
 
     def owner_of_target(self, target: str) -> str | None:
@@ -1759,32 +1792,32 @@ class BrowserService:
 
     async def tabs(self) -> list[dict[str, Any]]:
         found = await asyncio.gather(*(p.tabs() for p in self.processes.values()))
-        return [{**tab, "control": self.control_json(tab["id"]) if tab["browser"] == NEXUS else None}
-                for tabs in found for tab in tabs]
+        return [{**tab} for tabs in found for tab in tabs]
 
-    # -- take control (plan 62.6): the user drives a Nexus-browser tab ---------------------------------------------
+    # -- shared control (plan 68 D2): the user and the agent use the same tab -----------------------------------------
 
-    def control_json(self, target: str) -> dict[str, Any]:
-        held = self.control.get(target)
-        return {"controller": "user" if held else "agent", "since": held["since"] if held else None}
-
-    def _publish_control(self, target: str, session_id: str) -> None:
-        self.publish("browser.control", {"target": target, "session": session_id, **self.control_json(target)}, session_id)
+    def note_input(self, target: str) -> None:
+        """The user did something real in this owned Nexus-browser page (the viewer or extension reports it)."""
+        if self.nexus._owner_of(target) is None:
+            return
+        self.input[target] = self.nexus.clock()
+        self.input_wall[target] = time.time()
         self.ext.poke()
 
-    def take(self, target: str) -> dict[str, Any]:
-        """The user takes control of this owned Nexus-browser page: the owning session's browser calls wait."""
-        sid = self.nexus._owner_of(target)
-        if sid is None:
-            raise TabNotFound(f"no session owns tab {target}")
-        self._reset_page_size_soon(target)
-        if target not in self.control:
-            self.control[target] = {"since": time.time(), "input": self.nexus.clock(), "session": sid}
-            self._publish_control(target, sid)
-            self._ensure_control_loop()
-        else:
-            self.touch(target)
-        return {"target": target, "session": sid, **self.control_json(target)}
+    def last_input(self, target: str) -> float | None:
+        return self.input.get(target)
+
+    def user_active(self, session_id: str) -> str | None:
+        """The session's owned tab with user input within `yield_pause`, if any (the most recent one)."""
+        now = self.nexus.clock()
+        live = [(self.input.get(tab, 0.0), tab) for tab in self.nexus.owned.get(session_id, ())
+                if now - self.input.get(tab, 0.0) < self.yield_pause]
+        return max(live)[1] if live else None
+
+    def publish_yield(self, target: str, session_id: str, state: str) -> None:
+        """Tell clients the agent is waiting for the user to pause (`waiting`) or no longer is (`idle`)."""
+        self.publish("browser.activity", {"target": target, "session": session_id, "state": state,
+                                          "action": None, "x": None, "y": None, "at": time.time()}, session_id)
 
     async def inspect_target(self, target: str) -> None:
         """Point-and-comment started on this page: clear any page-size emulation an agent left on it."""
@@ -1877,66 +1910,6 @@ class BrowserService:
             self.reset_notices.setdefault(sid, []).append(PAGE_SIZE_NOTICE)
         return changed
 
-    def _reset_page_size_soon(self, target: str) -> None:
-        """`take` is sync; the browser-use call that clears the emulation runs just after the control event."""
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
-        task = loop.create_task(self.reset_page_size(target), name="browser-reset-emulation")
-        self._reset_tasks.add(task)
-        task.add_done_callback(self._reset_tasks.discard)
-
-    def release_control(self, target: str, reason: str = "user") -> bool:
-        """Control of this page returns to the agent (`reason`: user, idle, closed, handback)."""
-        held = self.control.pop(target, None)
-        if held is None:
-            return False
-        sid = self.nexus._owner_of(target) or str(held["session"])
-        self._publish_control(target, sid)
-        self.on_release(sid, [target], reason)
-        return True
-
-    def release_session_control(self, session_id: str, reason: str) -> list[str]:
-        gone = [t for t in sorted(self.control) if self.control[t]["session"] == session_id]
-        for target in gone:
-            self.release_control(target, reason)
-        return gone
-
-    def touch(self, target: str) -> None:
-        """The user did something in the controlled page (the extension reports it, throttled)."""
-        if target in self.control:
-            self.control[target]["input"] = self.nexus.clock()
-
-    def user_controlled(self, session_id: str) -> list[str]:
-        """The pages of this session the user controls now (a page that closed or changed owner is released)."""
-        for target in [t for t in self.control if self.nexus._owner_of(t) is None]:
-            self.release_control(target, "closed")
-        return sorted(t for t in self.control if self.nexus._owner_of(t) == session_id)
-
-    def _control_view(self, target: str, owner: str) -> dict[str, Any]:
-        held = self.control.get(target)
-        if not held:
-            return {"controller": "agent", "wants": False, "countdown": None, "since": None}
-        left = self.control_idle - (self.nexus.clock() - held["input"])
-        return {"controller": "user", "since": held["since"], "wants": bool(self.control_wants(owner)),
-                "countdown": max(0, math.ceil(left)) if left <= self.control_countdown else None}
-
-    def _ensure_control_loop(self) -> None:
-        if self._control_task is None or self._control_task.done():
-            self._control_task = asyncio.get_running_loop().create_task(self._control_loop(), name="browser-control")
-
-    async def _control_loop(self) -> None:
-        while self.control:
-            await asyncio.sleep(self.control_interval)
-            now = self.nexus.clock()
-            for target, held in list(self.control.items()):
-                if self.nexus._owner_of(target) is None:
-                    self.release_control(target, "closed")
-                elif now - held["input"] >= self.control_idle:
-                    self.release_control(target, "idle")
-            self.ext.poke()
-
     def _holder(self, tab_id: str) -> BrowserProcess:
         for process in self.processes.values():
             if process._owner_of(tab_id) is not None:
@@ -1968,8 +1941,5 @@ class BrowserService:
         await asyncio.gather(*(p.stop() for p in self.processes.values()))
 
     async def close(self) -> None:
-        task, self._control_task = self._control_task, None
-        if task is not None:
-            task.cancel()
         await asyncio.gather(*(p.close() for p in self.processes.values()))
         await self.ext.close()

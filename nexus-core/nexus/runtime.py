@@ -47,7 +47,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import contextlib
 import copy
 import hashlib
 import json
@@ -395,8 +394,6 @@ class Runtime:
             busy=lambda sid: sid in self.turns,
             forward_notice=self._forward_notice,
             title_of=self._session_title)
-        self.browser.on_release = self._control_released
-        self.browser.control_wants = lambda sid: any(r.get("control") for r in self.pending_approvals(sid))
         self.inboxes: dict[str, list[str | Notice]] = {}  # session id -> notices waiting for its next model call
         self.notify: dict[str, str] = {}  # child id -> parent id, for children started with wait: false
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
@@ -1854,93 +1851,45 @@ class Runtime:
         self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
         return text
 
-    # -- take control (plan 62.6) ----------------------------------------------------------------------------------
+    # -- shared browser control (plan 68 D2) ------------------------------------------------------------------------
 
-    def control_browser(self, target: str, action: str, source: str = "api") -> dict[str, Any]:
-        """The user takes (`take`) or hands back (`release`) a Nexus-browser page. `source` is `api` (a client) or
-        `extension`; a hand back answers the waiting "Hand the browser back?" card as allowed."""
-        if action not in ("take", "release"):
-            raise ValueError("action must be take or release")
-        sid = self.browser.nexus._owner_of(target)
-        if sid is None:
-            if self.browser.chrome._owner_of(target) is not None:
-                raise Conflict("only the Nexus browser can be taken over, not your Chrome")
-            raise NotFound(f"no session owns tab {target}")
-        if action == "take":
-            return self.browser.take(target)
-        self.browser.release_control(target, source)
-        return {"target": target, "session": sid, **self.browser.control_json(target)}
-
-    def _control_released(self, session_id: str, targets: list[str], reason: str) -> None:
-        """Control went back to the agent: a waiting card is answered as allowed (once nothing is held)."""
-        if self.browser.user_controlled(session_id):
-            return
-        for approval_id, (sid, future, request) in list(self.approvals.items()):
-            if sid == session_id and request.get("control") and not future.done():
-                request["handback"] = reason
-                self.reply(sid, approval_id, True, via="browser" if reason in ("extension", "idle") else None)
-
-    async def _await_browser_control(self, session_id: str, call_id: str | None, tool: str,
-                                     args: dict[str, Any]) -> str | None:
-        """While the user controls a Nexus-browser page of this session, its browser calls wait here behind a
-        "Hand the browser back?" card (Allow hands back, Deny keeps control and fails the call). Returns the notice
-        the result starts with when the call had to wait."""
-        from . import browser_ext
-        waited, reason, target = False, "user", ""
-        while True:
-            held = self.browser.user_controlled(session_id)
-            if not held:
-                break
-            waited, target = True, held[0]
-            tab = (self.browser.nexus.info.get(target) or ("", ""))
-            title = browser_ext._line(tab[0] or tab[1] or "a tab", 80)
-            agent = self.session(session_id).agent or "The agent"
-            approval_id = new_id("per")
-            shown = {k: v for k, v in args.items() if k not in (browser_control.BROWSER_ARG, browser_control.REASON_ARG)}
-            request = {"id": approval_id, "session_id": session_id, "tool": tool, "call_id": call_id, "args": shown,
-                       "grant": browser_control.CONTROL_GRANT, "grantable": False,
-                       "title": "Hand the browser back?", "reason": f"{agent} wants to continue in {title}",
-                       "browser": browser_control.NEXUS, "control": {"target": target, "tab": title}}
-            future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-            self.approvals[approval_id] = (session_id, future, request)
-            self.bus.publish("permission.asked", request, session_id=session_id)
-            self.browser.ext.poke()  # the extension's banner now says the agent wants control back
-            try:
-                allowed = await future
-            finally:
-                removed = self.approvals.pop(approval_id, None)
-                answered = future.done() and not future.cancelled()
-                if not future.done():
-                    future.cancel()
-                if removed is not None and not answered:
-                    self.bus.publish("permission.replied", {
-                        "id": approval_id, "session_id": session_id, "allow": False,
-                        "outcome": "cancelled", "reason": "the turn ended before this approval was answered",
-                    }, session_id=session_id)
-                self.browser.ext.poke()
-            if not allowed:
-                raise ToolError("the user is still using the browser (they kept control), so this call did not run. "
-                                "Ask them in chat to hand it back, or try again later.")
-            reason = request.get("handback") or "user"
-            self.browser.release_session_control(session_id, "handback")
-        if not waited:
-            return None
-        where = ""
-        with contextlib.suppress(Exception):
-            for entry in await self.browser.tabs():
-                if entry["id"] == target:
-                    where = f"; now at {browser_ext._line(entry['url'], 300)} (\"{browser_ext._line(entry['title'], 120)}\")"
-        had = "the user had the browser and was idle, so control returned to you" if reason == "idle" else "the user had the browser"
-        return f"[Nexus notice: {had}{where}]"
+    async def _yield_to_user(self, session_id: str) -> None:
+        """Soft yield: while the user has touched one of this session's Nexus-browser tabs in the last
+        `yield_pause` seconds, wait for them to pause, then run the agent action. No prompt, no button. After
+        `yield_max` seconds of continuous user input the call does not run and the model gets a clear message."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self.browser.yield_max
+        waiting: str | None = None
+        now = self.browser.nexus.clock()
+        try:
+            while True:
+                target = self.browser.user_active(session_id)
+                if target is None:
+                    return
+                if target != waiting:
+                    if waiting is not None:
+                        self.browser.publish_yield(waiting, session_id, "idle")
+                    waiting = target
+                    self.browser.publish_yield(target, session_id, "waiting")
+                now = self.browser.nexus.clock()
+                left = self.browser.yield_pause - (now - (self.browser.last_input(target) or now))
+                if loop.time() >= deadline:
+                    raise ToolError(
+                        "the user has been actively using this Nexus browser tab for over "
+                        f"{self.browser.yield_max:g} s, so the action did not run. Ask them in chat or try again "
+                        "when they pause.")
+                await asyncio.sleep(max(0.02, min(left, 0.2, deadline - loop.time())))
+        finally:
+            if waiting is not None:
+                self.browser.publish_yield(waiting, session_id, "idle")
 
     async def _browser_call(self, session_id: str, tool: str, args: dict[str, Any],
                             call_id: str | None = None) -> str | ToolOutput:
         from .mcp import bridge as mcp_bridge
         save, media = self._media_saver(session_id, f"{browser_control.SERVER}/{tool}")
         before = self.browser.uses(session_id)
-        control_notice = None
-        if (args.get(browser_control.BROWSER_ARG) or browser_control.NEXUS) == browser_control.NEXUS:
-            control_notice = await self._await_browser_control(session_id, call_id, tool, args)
+        if tool == browser_control.EXEC and (args.get(browser_control.BROWSER_ARG) or browser_control.NEXUS) == browser_control.NEXUS:
+            await self._yield_to_user(session_id)
         try:
             result, notice = await self.browser.call(
                 session_id, tool, args, used_before=lambda browser: self._used_browser(session_id, browser))
@@ -1957,8 +1906,6 @@ class Runtime:
         text = browser_control.scrub(text)
         if notice:
             text = f"{notice}\n{text}"
-        if control_notice:
-            text = f"{control_notice}\n{text}"
         if is_error:
             raise ToolError(text)
         return ToolOutput(text, tuple(media)) if media else text

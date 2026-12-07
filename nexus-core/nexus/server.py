@@ -46,10 +46,9 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/browser/show | `{tab?}`: reconcile owned tabs, then restore and focus the Nexus window and bring that tab forward (another live tab of its session, else any live page, when it closed) → 204; 409 when headless, 404 unowned tab, 503 when the browser is not running (never starts it); publishes `browser.window` and `browser.tabs` for dropped stale tabs |
 | POST | /api/browser/hide | minimise the Nexus window → 204 (409 headless, 503 not running); publishes `browser.window` |
 | POST | /api/browser/client | `{stream_id}`: a local Rune app registers its event stream as able to show browser tabs, so Core opens them in a pane instead of `nexus-rune --browser-window`; 204 (404 remote, 409 stream gone) |
-| WS | /api/browser/ext/connect | the Nexus extension's live channel: first frame `{type: "hello", token}` with the per-launch extension token (never the main token), then `{type: "state", targets, control}` out, `ping`/`pong`; loopback only |
+| WS | /api/browser/ext/connect | the Nexus extension's live channel: first frame `{type: "hello", token}` with the per-launch extension token (never the main token), then `{type: "state", targets}` out, `ping`/`pong`; loopback only |
 | POST | /api/browser/ext/comment | the extension's point-and-comment post (extension token only) → one `origin: "browser"` user message in the tab's session; 404 unowned tab |
-| POST | /api/browser/ext/control | `{target, action: take\|release}` from the extension (extension token only): the user takes or hands back that tab |
-| POST | /api/browser/tabs/{id}/control | `{action: "take"\|"release"}`: the user takes control of an owned Nexus-browser tab, or hands it back → `{target, session, controller, since}`; 404 unowned (409 for a tab in your Chrome) |
+| POST | /api/browser/tabs/{id}/input | loopback only, main token: the user's real input in an owned Nexus-browser tab (soft yield) → `{target, input}`; 404 remote or unowned |
 | GET | /api/browser/ext/state | the state the extension is pushed (extension token only) |
 | GET | /api/browser/tabs | the tabs sessions own, in both browsers: `{tabs: [{id, session, browser, title, url, mode}]}`; never starts a browser |
 | DELETE | /api/browser/tabs/{id} | close a session-owned tab → 204 (404 if none owns it) |
@@ -1275,21 +1274,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 return _error(400, str(exc))
         return inner
 
-    async def browser_tab_control(request: Request) -> Response:
-        body = await _body(request)
-        action = body.get("action")
-        if action == "input":
-            peer = request.client
-            if peer is None or not _loopback(peer.host) or _proxied(request.headers):
-                return _error(404, "not found")
-            target = p(request, "id")
-            if runtime.browser.owner_of_target(target) is None:
-                return _error(404, "no session owns that tab")
-            runtime.browser.touch(target)
-            return JSONResponse(runtime.browser.control_json(target))
-        if action not in ("take", "release"):
-            raise ValueError("action must be 'take' or 'release'")
-        return JSONResponse(runtime.control_browser(p(request, "id"), action, "api"))
+    async def browser_tab_input(request: Request) -> Response:
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            return _error(404, "not found")
+        target = p(request, "id")
+        if runtime.browser.owner_of_target(target) is None:
+            return _error(404, "no session owns that tab")
+        runtime.browser.note_input(target)
+        return JSONResponse({"target": target, "input": runtime.browser.input_wall.get(target)})
 
     async def browser_tab_pick(request: Request) -> Response:
         from . import browser as browser_control
@@ -1372,13 +1365,6 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if action not in ("pause", "resume", "state"):
             raise ValueError("action must be pause, resume or state")
         return await hit_test(request, {"action": "animations", "animations": action})
-
-    async def browser_ext_control(request: Request) -> Response:
-        body = await _body(request)
-        target, action = body.get("target"), body.get("action")
-        if not isinstance(target, str) or action not in ("take", "release"):
-            raise ValueError("target must be a string and action 'take' or 'release'")
-        return JSONResponse(runtime.control_browser(target, action, "extension"))
 
     async def browser_ext_comment(request: Request) -> Response:
         return JSONResponse(runtime.browser_comment(await _body(request)), status_code=202)
@@ -2833,12 +2819,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/ext/comment", ext_route(browser_ext_comment), methods=["POST"]),
         Route("/api/browser/ext/transcribe", ext_route(browser_ext_transcribe), methods=["POST"]),
         Route("/api/browser/ext/state", ext_route(browser_ext_state)),
-        Route("/api/browser/ext/control", ext_route(browser_ext_control), methods=["POST"]),
         WebSocketRoute("/api/browser/ext/connect", browser_ext_connect),
         Route("/api/browser/tabs", route(browser_tabs)),
         Route("/api/browser/tabs/{id}", route(browser_tab), methods=["DELETE"]),
         Route("/api/browser/tabs/{id}/front", route(browser_tab_front), methods=["POST"]),
-        Route("/api/browser/tabs/{id}/control", route(browser_tab_control), methods=["POST"]),
+        Route("/api/browser/tabs/{id}/input", route(browser_tab_input), methods=["POST"]),
         Route("/api/browser/tabs/{id}/pick", route(browser_tab_pick), methods=["POST"]),
         Route("/api/browser/tabs/{id}/comment", route(browser_tab_comment), methods=["POST"]),
         Route("/api/browser/tabs/{id}/hit-test/point", route(browser_tab_hit_point), methods=["POST"]),

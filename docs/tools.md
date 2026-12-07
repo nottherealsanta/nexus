@@ -321,7 +321,7 @@ existed learn it too.
   through `NEXUS_RUNE_BIN`, `$PREFIX/bin/nexus-rune`, or a checkout's
   `nexus-rune/target/{release,debug}/nexus-rune`, and only uses a binary whose `--browser-window --probe` prints the
   capability line (so an older Rune never opens as the full app). The window shows the Nexus browser's tab strip,
-  title/URL, live surface and Take control / Hand back / Close tab; it selects a new tab without taking focus, comes
+  title/URL, live surface and Close tab; it selects a new tab without taking focus, comes
   forward and selects the tab Core fronts (`POST /api/browser/tabs/{id}/front`, the TUI's `f`), and closing it leaves
   the tabs open. It opens at the top of the right half of the main screen where that fits, else the top-right of the
   work area (macOS placement is best effort). The phone-emulation engine runs on a temp profile with no viewer socket
@@ -440,30 +440,24 @@ existed learn it too.
   rule). Page-supplied text is one short line (whitespace collapsed, quotes softened, truncated) and the html snippet
   is one line clipped to 400 characters by Core, but both are still untrusted page data; the url and title come from
   the browser's own tab, not the page.
-- **Take control** (plan 62.6; Nexus browser only). Each owned page has a controller, `agent` or `user`. The user takes
-  it with the bar's **Take control** button in the extension or `POST /api/browser/tabs/{id}/control
-  {action: "take"|"release"}`; the same top bar then switches to **You have control · Hand back** (the agent state
-  and user control never show as two bars). Taking control also clears any device metrics, touch emulation or
-  emulated media an agent left on the page (in browser-use's own CDP session, so the clear really applies), and the
-  owning session's next browser call starts with `[Nexus notice: page size reset]`. While the
-  user controls any Nexus page owned by session S, S's Nexus `browser_exec` and `browser_screenshot` calls (not your
-  Chrome's, not other sessions') wait before they run, behind an ordinary approval card (`permission.asked`, so every
-  client, the phone included, shows it): `title: "Hand the browser back?"`, `reason: "<agent> wants to continue in
-  <tab title>"`, `tool`, `call_id`, `args` (the call's own), `browser: "nexus"`, `grant: "browser:control"`,
-  `grantable: false` (an answer is never remembered for the session; "Allow for session" is a 400) and
-  `control: {target, tab}`. **Allow hands the browser back** (all of S's controlled pages) and the call runs; **Deny**
-  keeps control and the call fails with a tool error: the user is still using the browser, ask in chat or try later.
-  The extension bar then says **Agent wants control back · Hand back**; its Hand back (or `release` from a client)
-  answers the same card as allowed. **Idle:** the extension reports the user's real input in the controlled page (at
-  most once a second, never the agent's); after 60 s without any, control returns to the agent by itself (a waiting
-  card is answered as allowed, `permission.replied` with `origin: "browser"`), the bar counts down for the last 15 s
-  (`CONTROL_IDLE`, `CONTROL_COUNTDOWN` in `browser.py`; both are attributes of `BrowserService` for tests). A closed
-  or reassigned page is released too. **After a hand back**, a call that had waited starts its result with `[Nexus
-  notice: the user had the browser; now at <url> ("<title>")]` (idle: `… the user had the browser and was idle, so
-  control returned to you; now at …`). Agent actions never run while the user controls: besides the pre-call wait,
-  the wrapped helpers (`click_at_xy`, `type_text`, …) raise if the page's content script cancels their `nexus-agent`
-  event, which it does while the user controls that tab (a control change in the middle of a call). A click on the
-  bar within 1.5 s of an agent action counts as the agent's and is ignored.
+- **Shared control: soft yield** (plan 68 D2; Nexus browser only). The agent and the user use the same Nexus tab; there
+  is no take control, no hand back and no prompt. Core records the time of the user's last real input per tab: Rune's
+  live pane forwards pointer, wheel, key and IME input, and the Chrome extension reports it at most once a second.
+  A `browser_exec` call waits while any Nexus tab owned by its session had user input within the last 1.5 s
+  (`YIELD_PAUSE` in `browser.py`; `BrowserService.yield_pause` for tests) until that user has paused for 1.5 s, then
+  runs. The wait is per session rather than per tab, so a call may wait for a different tab of the same session; the
+  alternative would need the tab before the code runs. `browser_screenshot` and comment/hit-test requests do not wait.
+  **Cap:** after 30 s of continuous user input (`YIELD_MAX`; `BrowserService.yield_max`) the call does not run and the
+  model gets a clear tool message: the user has been actively using the tab, ask in chat or try again when they pause.
+  The wait is checked when the call starts, so input that arrives during a long-running call does not restart it.
+  There is no notice prepended to a call that waited. While it waits Core publishes `browser.activity
+  {state: "waiting"}` and `idle` when it stops waiting, so Rune shows **Agent is waiting for you to pause**. The
+  pointer and typing helpers record each action's target tab and viewport point; Core publishes `browser.activity
+  {state: "acting", action, x, y}` and Rune draws a fading ring at that point. Clicks and scrolls have a point;
+  `type_text`, `press_key` and fills do not (`x`/`y` are null), so their marker uses the last known point or none.
+  Starting point-and-comment still clears device metrics, touch emulation or emulated media an agent left on the page
+  (in browser-use's own CDP session) and the owning session's next browser call starts with `[Nexus notice: page size
+  reset]`.
 - **Installing Nexus Browser.** It is an explicit, consented download: `nexus browser
   init`, or the Settings > Browser download (`POST /api/browser/install`, progress as
   `browser.install`). Core downloads the pinned version for this platform into
