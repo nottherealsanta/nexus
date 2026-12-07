@@ -1,11 +1,18 @@
 # AGENTS.md
 
-This repository (`main`, Nexus 0.10) rebuilds Nexus from the provider wire up. Read
-[plans/README.md](plans/README.md) first for outstanding work (one file per item); see
-[docs/porting-ledger.md](docs/porting-ledger.md) for deliberate changes from old Nexus.
+This repository is **Nexus Prime** (`main`, Nexus 0.10): one composition of Nexus, rebuilt from the provider wire up.
+The clients, shared Rust crates and interface are separate repositories included as submodules
+([docs/components.md](docs/components.md)). Read [plans/README.md](plans/README.md) first for outstanding work (one
+file per item); see [docs/porting-ledger.md](docs/porting-ledger.md) for deliberate changes from old Nexus.
 
 - Commit and push every substantial change to the current branch (`main` on `main`, otherwise the active
   branch or worktree). Keep unrelated changes out; report commit or push failures.
+- **A component is its own repository.** Edit, test, commit and push inside `nexus-tui/`, `nexus-rune/`,
+  `nexus-nsh/`, `interface/`, `nexus-vt/`, `nexus-mermaid/`, `nexus-annotate/`, `nexus-recorder-spool/` or
+  `nexus-search/` first, then bump its pin in Prime (`git -C <component> checkout <sha>`, `git add <component>`).
+  Never edit a component file only in Prime. Changing a shared crate also means bumping the dependent clients'
+  Cargo `rev` in their repositories, then their pins. `nexus components status` checks pins; `nexus components link`
+  patches the shared crates to the local checkouts for cross-component work (never commit `.cargo/link.toml`).
 - Old Nexus is reference only: branch `nexus01` (tag `v0.7.2`) at `~/repos/nexus-old`
   (`git worktree add ~/repos/nexus-old nexus01`). Copy deliberately and record behavior changes in
   [docs/porting-ledger.md](docs/porting-ledger.md). Its AGENTS.md and docs do not apply here.
@@ -18,12 +25,19 @@ This repository (`main`, Nexus 0.10) rebuilds Nexus from the provider wire up. R
 - TUI and Rune (`nexus-rune`) are peers: every UI change lands in both in the same change, including layout,
   styling, wording, pickers, modals, sidebars, shortcuts and interactions
   ([.agents/skills/nexus-ui-parity/SKILL.md](.agents/skills/nexus-ui-parity/SKILL.md); commands and settings are
-  checked by `interface/check_manifest.py`). A client-specific difference needs the user's approval first and a
+  checked by `interface/check_manifest.py`). The clients are separate repositories now: land both client commits,
+  then bump both pins in one Prime commit. A client-specific difference needs the user's approval first and a
   [docs/porting-ledger.md](docs/porting-ledger.md) row.
 - **Nexus now uses Rune as its client** (user decision 2026-12-05, [plans/64-rune-client.md](plans/64-rune-client.md)):
   `nexus web|macos|build|pwa|ios` in `scripts/nexus` launch Rune; the frozen `nexus-nsh` (no new features; keep it
   building) is reachable as `nexus nsh web|macos|pwa|ios` for reference. Port NSH features to `nexus-rune`, phone and
-  iOS included.
+  iOS included. NSH is its own repository and pins the interface in `vendor/nexus-interface`; do not bump that pin
+  casually (it is frozen), and leave its screenshot output in its own `reports/`.
+- The interface (manifest, theme, scenarios, validators) lives in the `interface/` submodule
+  (repository `nexus-interface`). Rust clients use the `nexus_interface` crate (`MANIFEST`, `THEME`,
+  `scenarios::{get, ALL}`, `dictation_fx`), not an `include_str!` path; Prime's validators still read
+  `interface/manifest.toml`, `theme.toml` and `scenarios/`. `check_manifest.py` scans client sources from Prime's
+  sibling roots or `NEXUS_CLIENT_ROOTS`.
 - **Mobile is a cut-down client.** Its scope list and decision log live in
   [plans/05-mobile-and-design.md](plans/05-mobile-and-design.md#mobile-scope); adding to it needs the user's approval.
 - One timeline: the timeline a UI shows reflects the agent's context. Everything the model receives is shown in

@@ -1,9 +1,20 @@
 # Core and clients
 
-Status: design note (2026-10-28). It states how Nexus Core and its clients
-divide the work, what "several clients on one session" must mean, and where
-Rust comes into Core to keep it fast. Nothing here is built yet unless it says
-so; the steps at the end are proposals for PLAN.md.
+Status: design note (2026-10-28; composition updated 2026-12-08). It states how
+Nexus Core and its clients divide the work, what "several clients on one
+session" must mean, and where Rust comes into Core to keep it fast. The
+boundaries described here are built; the steps at the end remain proposals.
+
+## Where the pieces live
+
+The pieces are separate repositories composed by Nexus Prime: Core is in the
+Prime checkout and the clients, the shared Rust crates and the interface are
+git submodules at their old paths ([components.md](docs/components.md)). Every
+client reaches Core over the same HTTP API and event stream, so composition
+changes where code is checked out and versioned, not where data lives. The
+shared interface reaches Rust clients through the `nexus_interface` crate
+(`MANIFEST`, `THEME`, `scenarios`) pinned by Cargo git rev; the frozen NSH
+client pins its own `vendor/nexus-interface` submodule.
 
 ## The idea in one paragraph
 
@@ -18,8 +29,8 @@ move into a Rust engine inside Core, behind the same HTTP API.
 
 ```
             ┌──────────┐ ┌──────────┐ ┌──────────────┐ ┌───────────┐
- clients    │   CLI    │ │   TUI    │ │ NSH web/app  │ │ inspector │
- (views)    │ (Python) │ │  (Rust)  │ │    (TSX)     │ │  (page)   │
+ clients    │   CLI    │ │   TUI    │ │ Rune / NSH   │ │ inspector │
+ (views)    │ (Python) │ │  (Rust)  │ │ (Rust / TSX) │ │  (page)   │
             └────┬─────┘ └────┬─────┘ └──────┬───────┘ └─────┬─────┘
                  │  HTTP /api/* (queries, mutations) + one SSE stream
             ┌────┴────────────┴──────────────┴───────────────┴─────┐

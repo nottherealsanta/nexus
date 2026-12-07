@@ -3,30 +3,40 @@
 ## Repo layout
 
 ```
-PLAN.md           remaining work; docs/porting-ledger.md records porting decisions
+plans/            remaining work; docs/porting-ledger.md records porting decisions
 AGENTS.md         instructions for agents; points to docs/
-docs/             this documentation
-nexus-core/       Python (uv): everything that is not a UI
-nexus-tui/        Rust Ratatui client (its README has build, run and test steps)
-nexus-rune/       Rust client on Rune: web, macOS and iOS, plus the phone layout (plans/64)
-nexus-vt/         shared headless libghostty-vt terminal emulator (plans/66)
-nexus-nsh/        frozen NSH web/macOS/iOS client, kept building for reference (TSX; its README has build and test steps)
-nexus-mermaid/    shared Rust Mermaid rendering (text rows, Ondine SVG, PNG raster)
-nexus-annotate/   shared Rust image markup (stroke geometry, live tiles, flattening)
-interface/        shared command manifest, theme and capability matrix for both clients
-scripts/nexus     development launcher (tui, web, build, restart, checks)
+docs/             this documentation (docs/components.md describes the composition)
+nexus-core/       Python (uv): everything that is not a UI (lives in Prime)
+nexus-tui/        Rust Ratatui client (submodule; its README has build, run and test steps)
+nexus-rune/       Rust client on Rune: web, macOS and iOS, plus the phone layout (submodule; plans/64)
+nexus-vt/         shared headless libghostty-vt terminal emulator (submodule; plans/66)
+nexus-nsh/        frozen NSH web/macOS/iOS client, kept building for reference (submodule; TSX; its README has build and test steps)
+nexus-mermaid/    shared Rust Mermaid rendering (submodule; text rows, Ondine SVG, PNG raster)
+nexus-annotate/   shared Rust image markup (submodule; stroke geometry, live tiles, flattening)
+nexus-recorder-spool/  shared durable recorder spool (submodule)
+nexus-search/     local SearXNG deployment; Core vendors its settings.yml (submodule)
+interface/        shared manifest, theme, scenarios, validators and the nexus_interface crate (submodule)
+scripts/nexus     development launcher (tui, web, build, restart, checks, components)
 ```
+
+Nexus Prime composes these paths as git submodules; each one is its own repository and the only files Prime owns
+are Core, the GPUI host, `nexus-browser/` (a README), `scripts/`, `docs/`, `plans/` and `eval/`. [components.md](components.md) has the full
+table, the pin update workflow and how to assemble a different variant. Clone with `--recurse-submodules`;
+`scripts/nexus` and `install.sh` initialise empty submodules. A shared crate is consumed by Cargo git revision, not a
+path, so standalone builds and Prime's build agree; `nexus components link` patches them to the local checkouts while
+working across components, and `nexus components status` reports pins and dirty checkouts. Track a component change in
+its repository first, then bump the gitlink in one Prime commit.
 
 The clients speak only the HTTP API ([api.md](api.md)). They never read SQLite,
 provider credentials or Nexus state files; only the local bootstrap discovers and
-starts the daemon. Both build from `interface/manifest.toml` and
-`interface/theme.toml`; check edits with `python3 interface/check_manifest.py` and
+starts the daemon. Both build from the interface (the `nexus_interface` crate in Rust, `interface/manifest.toml` and
+`interface/theme.toml` for the generators); check edits with `python3 interface/check_manifest.py` and
 `python3 interface/check_theme.py`. NSH's Void palette is `nexus-nsh/theme-void.toml`, merged
 over the shared file by `nexus-nsh/scripts/gen.py`; check it with
 `python3 interface/check_theme.py --overlay nexus-nsh/theme-void.toml`. These checks require Python
 3.11 or newer; `nexus check` uses Core's uv-managed Python. The TUI reads only the shared file.
 `python3 scripts/check_md_links.py` checks that every relative link in tracked Markdown points at a tracked file;
-`nexus check` and CI run it, including on documentation-only changes.
+it includes submodule files, and `nexus check` and CI run it, including on documentation-only changes.
 
 NSH uses bundled theme-tinted SVG control icons on web and native targets. The
 system UI font (SF Pro on Apple platforms, `system-ui` on web) carries all
@@ -304,8 +314,9 @@ Then, from any directory:
 | `nexus ps` | Core daemon status only |
 | `nexus logs` | Follow `$NEXUS10_HOME/logs/daemon.log` |
 | `nexus test` | Core, TUI and shared Mermaid test suites |
-| `nexus check` | Tests, lints, shared Mermaid checks, shared theme/manifest checks, Markdown links, NSH checks |
+| `nexus check` | Tests, lints, shared Mermaid checks, shared theme/manifest checks, vendored-copy comparisons (`settings.yml`, the Mermaid fixture), component-pin warnings, Markdown links, NSH checks |
 | `nexus fmt` | `cargo fmt` for the TUI and Mermaid crates, and regenerate the shared NSH files |
+| `nexus components [status\|link\|unlink]` | Component pins and dirty state; `link`/`unlink` build the shared crates from the local submodule checkouts ([components.md](components.md#nexus-components-status-link-and-unlink)) |
 | `nexus doctor` | Versions and paths, then Core's `nexus doctor` rows |
 | `nexus update` | Updates an installed Nexus. A release install runs the latest release's `install.sh`, pinned to that tag and verified against its `SHA256SUMS` (the installer then verifies every asset); a checkout install fast-forwards its upstream branch and runs the checkout's `./install.sh --source`. It refuses a dirty checkout (untracked files included), local commits, a detached HEAD, a missing upstream and an install it cannot classify, and never discards changes. A checkout is rebuilt even if already up to date, so an earlier pull or failed build can be installed. Either path restarts a running Core daemon and interrupts active turns. The installer uses `$PREFIX` (default `~/.local`); set it to the original prefix for a custom installation. `--check` and `--json` report only; `--yes` skips the confirmation for automation |
 | `./install.sh` | In a checkout, builds and installs the `nexus` uv tool (Claude's SDK built from source, so no bundled CLI), `nexus-tui` and the NSH bundle under `$PREFIX` (default `~/.local`), and downloads `firecrawl-local` from its own release (below); `--release [vX.Y.Z]` installs a GitHub release instead; `--uninstall` removes them and never touches `$NEXUS10_HOME`. Without a checkout (`curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh \| sh`) it installs the latest release: it downloads the Core wheel, the TUI binary for this platform and the web bundle if the release has one, checks each against the release's `SHA256SUMS`, then installs. Downloads retry (curl retries GitHub's `5xx`/timeout answers, then the script retries the whole file) because the release asset edge sometimes answers `504`; a released asset stays checksummed, so a retried download is either verified or refused. Either way, a Core daemon that is running is then restarted with the new `nexus` (a stopped one stays stopped), so it never keeps serving the old code. It is POSIX `sh`; Alpine/musl is refused. `NEXUS_RELEASE_BASE` points it at a mirror or a `file://` directory, which is how `scripts/test-install.sh` (run by `nexus test`, `nexus check` and CI, with a stub `curl` that answers `504` twice) exercises it offline. On Linux it warns when `libasound.so.2` is missing, since the TUI links it |

@@ -4,6 +4,9 @@ Plan: 45 (archived in git history). Status: the manifest, this page and the TUI 
 alongside (see each client's section for its differences). terminals.md keeps its migration note until both clients
 have been verified together.
 
+The clients are separate repositories composed by Prime ([components.md](components.md)); the `Code:` paths below are
+their submodule paths, so a layout change is committed in `nexus-tui` and `nexus-rune` and then pinned in Prime.
+
 Desktop and web only: the TUI, NSH on desktop and web, and the iPad (it runs the desktop client). The phone client
 keeps its three tabs and ignores all of this. The model sees none of it: tabs, splits and open files are UI state, not
 context, so the timeline rule is unchanged.
