@@ -233,12 +233,18 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
 | `browser_exec` | `code`, `browser?`, `reason?` | Run Python that drives the browser (`new_tab`, `goto_url`, `page_info`, `click_at_xy`, `type_text`, `js`, `cdp`, …); the namespace persists, one per browser |
 | `browser_screenshot` | `full?`, `max_dim?`, `browser?`, `reason?` | The current page as an image (saved as an artifact and sent to the model). No side exceeds 1800 px: `max_dim` defaults to 1800 and larger values are clamped, because Anthropic rejects images over 2000 px once a request has more than 20 |
 
-`browser` is `"nexus"` (default) or `"chrome"`; `reason` is required when it is `"chrome"`. Both are declared in the
-frozen definitions from the start: the schemas never change in a session, and whether a `chrome` call is allowed is
+`browser` is `"nexus"` (default) or `"user"`; `reason` is required when it is `"user"`. Both are declared in the
+frozen definitions from the start: the schemas never change in a session, and whether a `user` call is allowed is
 checked when it runs (the prefix rule in [AGENTS.md](../AGENTS.md)).
 
 The browser requirements response includes `user_browsers`, an inventory of installed Chromium-family browsers.
-This inventory is discovery only: selecting or attaching to a brand other than Chrome is not yet supported.
+Settings selects one of these or a custom executable and user-data directory. The browser must already be running with
+remote debugging enabled; Nexus attaches to its DevToolsActivePort and does not launch a separate profile.
+Google documents the [Chrome 144+ remote-debugging toggle and consent prompt](https://developer.chrome.com/blog/chrome-devtools-mcp-debug-your-browser-session).
+[Microsoft's Edge DevTools MCP guide](https://learn.microsoft.com/en-us/microsoft-edge/web-ai/devtools-mcp-server)
+describes Edge remote debugging. [Brave's flag reference](https://support.brave.app/hc/en-us/articles/360044860011-How-Do-I-Use-Command-Line-Flags-in-Brave)
+documents debugging flags, not a confirmed default-profile toggle. The equivalent flows for Brave, Chromium, Arc,
+Vivaldi and Opera are unverified; their inspect URLs are suggestions, not verified instructions.
 
 `browser_exec` also provides `show_browser()` and `hide_browser()` (Nexus browser only, installed with the namespace's
 other helpers): they restore or minimise the window on the current page, like `POST /api/browser/show` / `hide`, and
@@ -262,28 +268,13 @@ existed learn it too.
   profile never leak. Phone tabs are not owned tabs and never appear in `/api/browser/tabs`, the resources view, Show
   or Bring to front.
 
-- **Two browsers in one session** (plan 62.3). `nexus` is Nexus's own browser and needs no permission.
-  `chrome` is the user's real Chrome, with its tabs and sign-ins, reached through Chrome's remote debugging
-  (`chrome://inspect/#remote-debugging`; `browser-use --cli-mcp`). **It never falls back:** when browser-use
-  reports it could not reach Chrome and would use its own temporary Chromium instead, the
-  call fails before running anything, preserving the browser-use connection note and suggesting remote-debugging,
-  approval-prompt and profile-access checks, or `browser: "nexus"` instead; the Chrome process is
-  stopped so the next call tries again. Each browser has its own browser-use
-  process (two browsers in one process cross-talk), its own lock, namespace, idle reaping and restart notice, and
-  its own browser-harness CDP daemon name. Names include a short hash of the Core home and a fresh random connection
-  generation, with distinct Nexus, Chrome and phone names. A restart chooses a new name instead of reusing a stale
-  daemon attached to an earlier CDP endpoint; Core stops its own daemon when possible and never stops the legacy shared
-  names. Calls run in parallel across the two browsers and one at a time within each.
-- **Chrome permission.** A `chrome` call with no non-blank `reason` is a tool error. Otherwise it **always asks**
-  unless the session holds a Chrome grant or `[browser] always_allow_chrome` is on: also in an `allow` session
-  and whatever grants (even `browser_exec`) the session holds. A deny rule still wins. The card is the ordinary
-  approval ([loop.md](loop.md#approval)); `permission.asked` carries `tool` (`browser_exec` or
-  `browser_screenshot`), `args` (the reason first, then the model's own), `title: "Use your Chrome"`, `reason`,
-  `browser: "chrome"` and `grant: "browser:chrome"`. "Allow for this session" grants `browser:chrome` only: in
-  memory, lost on restart, never covering the Nexus browser or any other tool, and allowing a Nexus call never
-  grants Chrome. A denial is a tool error ("the user declined this tool call"). `GET /api/session/{id}/browser`
-  reports the browsers the session used and whether it holds the grant; `DELETE …/browser/chrome` revokes it
-  (it closes nothing, and the next `chrome` call asks again); `browser.session` tells clients it changed.
+- **Two browsers in one session.** `nexus` is Nexus's own browser and needs no permission. `user` attaches to the
+  selected running browser with its tabs and sign-ins, through its existing remote debugging endpoint. It never
+  deliberately falls back to a temporary browser. Each has its own process, lock, namespace and CDP daemon.
+- **User-browser permission.** A `user` call needs a non-blank `reason` and always asks unless the session holds
+  `browser:user` or `[browser] always_allow_user` is on. A deny rule still wins. The approval is titled
+  "Use your browser". A session grant is in memory only; `DELETE …/browser/user` revokes it without closing tabs.
+  The old `always_allow_chrome` config value is read as `always_allow_user` unless the new key is present.
 - **Which Nexus browser.** On macOS with the CEF engine installed (`install.sh`, plan 67 steps 1–6), Nexus Browser is
   that engine: see the engine paragraph at the end of this item, the live Rune pane and window, and point and comment
   in the viewer. Elsewhere (Linux, Windows, no engine installed) it is still Chrome for Testing with the extension, as

@@ -583,13 +583,41 @@ clients = "both"
 note = "Whether the browser tools can run here, and which browser they will use. They need uvx and Nexus Chromium (or a Chrome, Chromium or Edge installed on Core's machine)."
 
 [[settings.section.row]]
-id = "browser.always_allow_chrome"
-label = "Always allow your Chrome"
+id = "browser.always_allow_user"
+label = "Always allow your browser"
 kind = "toggle"
 scope = "core"
 clients = "both"
 default = false
-note = "On: agents may use your real Chrome, with your sign-ins, without asking each session. Off (default): they must ask, with a reason, before using it. Applies on the next browser call."
+note = "On: agents may use your selected browser without asking each session. Off: they must ask, with a reason."
+
+[[settings.section.row]]
+id = "browser.user_browser"
+label = "Your browser"
+kind = "choice"
+scope = "core"
+clients = "both"
+options = ["Google Chrome", "Custom"]
+default = "Google Chrome"
+note = "Choose a detected browser, or Custom to enter an executable and user-data directory."
+
+[[settings.section.row]]
+id = "browser.user_browser_path"
+label = "Custom browser executable"
+kind = "text"
+scope = "core"
+clients = "both"
+default = ""
+note = "Absolute path to the Chromium-based executable."
+
+[[settings.section.row]]
+id = "browser.user_browser_profile"
+label = "Custom browser user-data directory"
+kind = "text"
+scope = "core"
+clients = "both"
+default = ""
+note = "The running browser's user-data directory, containing DevToolsActivePort."
 
 [[settings.section.row]]
 id = "browser.show_window"

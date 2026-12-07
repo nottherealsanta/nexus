@@ -46,6 +46,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Callable
@@ -55,6 +56,7 @@ from typing import Any
 from mcp_types import TextContent
 
 from . import browser_ext, browser_install, browser_launcher
+from .config import ConfigFile
 from .llmhub.types import ToolSpec
 from .mcp.config import ServerConfig
 from .mcp.manager import Connection, McpUnavailable
@@ -492,15 +494,15 @@ SCREENSHOT_MAX_DIM = 1800
 
 CONTROL_IDLE = 60.0
 CONTROL_COUNTDOWN = 15.0
-NEXUS, CHROME = "nexus", "chrome"
+NEXUS, CHROME = "nexus", "user"
 BROWSERS = (NEXUS, CHROME)
 BROWSER_ARG, REASON_ARG = "browser", "reason"
 CONTROL_GRANT = "browser:control"  # the "Hand the browser back?" card: never grantable for the session
-CHROME_GRANT = "browser:chrome"  # the session grant key and the approval's tool name for the user's Chrome
+CHROME_GRANT = "browser:user"  # the session grant key and the approval's tool name for the user's Chrome
 BROWSER_PROP = {"type": "string", "enum": list(BROWSERS), "default": NEXUS,
-                "description": "nexus (default): Nexus's own browser, no permission. chrome: the user's real Chrome, "
+                "description": "nexus (default): Nexus's own browser, no permission. user: the browser chosen in Settings, "
                                "needs `reason` and the user's approval"}
-REASON_PROP = {"type": "string", "description": "Required when browser is chrome: why the user's own Chrome is needed; the user reads it"}
+REASON_PROP = {"type": "string", "description": "Required when browser is user: why the user's browser is needed; the user reads it"}
 
 _DEFINITIONS: dict[str, dict[str, Any]] = {
     EXEC: {
@@ -513,8 +515,8 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
             "itself). First navigation should be new_tab(url). When the user asks to open, show or look at "
             "something, or would benefit from seeing it, call show_browser(); otherwise keep working with the window "
             "minimized. Which browser: `browser: \"nexus\"` (default) is "
-            "Nexus's own browser on its persistent profile, no permission needed; `browser: \"chrome\"` is the user's real "
-            "Chrome with their tabs and sign-ins, and needs a `reason` (shown to the user, who must approve it, once per "
+            "Nexus's own browser on its persistent profile, no permission needed; `browser: \"user\"` is the browser chosen "
+            "in Settings with its tabs and sign-ins, and needs a `reason` (shown to the user, who must approve it, once per "
             "session). A session may use both; each keeps its own tabs and namespace. switch_tab(id) to a tab another "
             "session owns takes it over, unless that session is working. Use it for pages that need JavaScript, forms, "
             "clicks or a visual check; use web_fetch or web_search for plain reading. The visible Nexus browser always "
@@ -530,7 +532,7 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
     SCREENSHOT: {
         "name": SCREENSHOT,
         "description": ("Capture the current browser page and return it as an image. Prefer this over capture_screenshot() in "
-                        "browser_exec. `browser` and `reason` work as in browser_exec: `chrome` (the user's real Chrome) "
+                        "browser_exec. `browser` and `reason` work as in browser_exec: `user` (the user's selected browser) "
                         "needs a `reason` and the user's approval."),
         "parameters": {"type": "object", "properties": {
             BROWSER_ARG: BROWSER_PROP, REASON_ARG: REASON_PROP,
@@ -647,6 +649,57 @@ def detected_user_browsers() -> list[dict[str, str]]:
     return found
 
 
+def user_browser_endpoint() -> tuple[str, str]:
+    """Resolve a selected running browser's existing debugging endpoint; never launch a profile."""
+    settings = ConfigFile().read()["values"]["browser"]
+    name = settings["user_browser"]
+    path = (settings["user_browser_path"] if name == "Custom" else
+            next((item["path"] for item in detected_user_browsers() if item["name"] == name), ""))
+    page = {"Google Chrome": "chrome://inspect/#remote-debugging", "Google Chrome Canary": "chrome://inspect/#remote-debugging",
+            "Chromium": "chrome://inspect/#remote-debugging", "Microsoft Edge": "edge://inspect/#remote-debugging",
+            "Brave Browser": "brave://inspect/#remote-debugging", "Vivaldi": "vivaldi://inspect/#remote-debugging",
+            "Opera": "opera://inspect/#remote-debugging", "Arc": "chrome://inspect/#remote-debugging"}.get(name)
+    hint = (f"In {name}, open {page}, enable remote debugging if available, then allow the connection."
+            if page else "Enable remote debugging in this browser's inspect page if supported, and allow the connection.")
+    if not path or not Path(path).is_file():
+        raise ChromeUnreachable(f"{name} is not installed or its executable was not found. {hint}")
+    try:
+        if sys.platform == "win32":
+            processes = subprocess.check_output(["powershell", "-NoProfile", "-Command",
+                "Get-CimInstance Win32_Process | ForEach-Object { $_.ExecutablePath }"], text=True, timeout=10).splitlines()
+        else:
+            processes = subprocess.check_output(["ps", "-axo", "command"], text=True, timeout=5).splitlines()
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ChromeUnreachable(f"Could not check whether {name} is running: {exc}. {hint}") from exc
+    if not any(line.strip().casefold() == path.casefold() if sys.platform == "win32"
+               else line == path or line.startswith(path + " ") for line in processes):
+        raise ChromeUnreachable(f"{name} is not running. Start it with your usual profile. {hint}")
+    mac = {"Google Chrome": "Google/Chrome", "Google Chrome Canary": "Google/Chrome Canary",
+           "Chromium": "Chromium", "Brave Browser": "BraveSoftware/Brave-Browser", "Microsoft Edge": "Microsoft Edge",
+           "Arc": "Arc/User Data", "Vivaldi": "Vivaldi", "Opera": "com.operasoftware.Opera"}
+    linux = {"Google Chrome": "google-chrome", "Google Chrome Canary": "google-chrome-unstable", "Chromium": "chromium",
+             "Brave Browser": "BraveSoftware/Brave-Browser", "Microsoft Edge": "microsoft-edge", "Vivaldi": "vivaldi", "Opera": "opera"}
+    windows = {"Google Chrome": "Google/Chrome/User Data", "Google Chrome Canary": "Google/Chrome SxS/User Data",
+               "Chromium": "Chromium/User Data", "Brave Browser": "BraveSoftware/Brave-Browser/User Data",
+               "Microsoft Edge": "Microsoft/Edge/User Data", "Vivaldi": "Vivaldi/User Data"}
+    relative = (mac if sys.platform == "darwin" else windows if sys.platform == "win32" else linux).get(name)
+    if relative is None and not settings["user_browser_profile"].strip():
+        raise ChromeUnreachable(f"Set the custom user-data directory in Settings for {name}. {hint}")
+    root = (Path.home() / "Library/Application Support" if sys.platform == "darwin" else
+            Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) if sys.platform == "win32" else
+            Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")))
+    profile = Path(settings["user_browser_profile"]).expanduser() if name == "Custom" else root / relative
+    try:
+        lines = (profile / "DevToolsActivePort").read_text().splitlines()
+        port = int(lines[0])
+        endpoint = lines[1]
+        if not 1 <= port <= 65535 or not re.fullmatch(r"/devtools/browser/[A-Za-z0-9-]+", endpoint):
+            raise ValueError("invalid debugging endpoint")
+    except (OSError, ValueError, IndexError) as exc:
+        raise ChromeUnreachable(f"{name} remote debugging is not enabled or its port cannot be read. {hint}") from exc
+    return name, f"ws://127.0.0.1:{port}{endpoint}"
+
+
 def find_browser(*, chrome_only: bool = False) -> dict[str, str] | None:
     """The browser browser-use 1.0.2 would launch: an installed Chrome, Chromium or Edge, then Playwright's
     Chromium. `{name, path}`, or None. `chrome_only`: Google Chrome alone (what "Use my Chrome profile" drives)."""
@@ -756,6 +809,7 @@ class BrowserProcess:
         self.publish = publish
         self.show_window = show_window
         self.extra_env: dict[str, str] = {}  # added to browser-use's environment (dev/test: point `--cli-mcp` at a stand-in Chrome)
+        self.user_settings: tuple[str, str, str] | None = None
         self.busy = busy  # session -> whether it has a turn running
         self.forward_notice = forward_notice  # (session, text): tell a session's timeline something happened to its tab
         self.command = command
@@ -802,6 +856,10 @@ class BrowserProcess:
             self._generation = secrets.token_hex(6)
             env = {"BH_TAB_MARKER": "0", "NEXUS_BROWSER_HEADLESS": "0" if headed else "1", **self.extra_env,
                    "BH_RUNTIME_DIR_SHARED": "1", "BU_NAME": self._daemon_name()}
+            if self._checking() and self.name == CHROME:
+                _, env["BU_CDP_URL"] = user_browser_endpoint()
+                settings = ConfigFile().read()["values"]["browser"]
+                self.user_settings = tuple(settings[k] for k in ("user_browser", "user_browser_path", "user_browser_profile"))
             if self._checking() and self.name == NEXUS:
                 await self._launch_own(headed)
             if self.launched is not None:
@@ -898,9 +956,9 @@ class BrowserProcess:
         """A `chrome` call never runs in browser-use's own fallback Chromium: it fails with how to fix it."""
         if self.name == CHROME and self.kind == "own":
             raise ChromeUnreachable(
-                "your Chrome could not be attached; nothing was run. "
+                "your selected browser could not be attached; nothing was run. "
                 f"Browser connection reported: {self.chrome_failure or 'no further details'}. "
-                "Check Chrome's remote debugging at chrome://inspect/#remote-debugging and any Chrome approval prompt; "
+                "Check the selected browser's remote debugging and any approval prompt; "
                 "an inaccessible browser profile or a connection problem can also prevent discovery. "
                 "Retry, or use browser: \"nexus\" instead (Nexus's own browser).")
 
@@ -958,6 +1016,11 @@ class BrowserProcess:
                 arguments = {**arguments, "max_dim": SCREENSHOT_MAX_DIM}
         headed = bool(self.show_window()) if self.name == NEXUS else False
         conn = self.connections.get(SHARED)
+        if conn is not None and self.name == CHROME and self._checking():
+            settings = ConfigFile().read()["values"]["browser"]
+            if self.user_settings != tuple(settings[k] for k in ("user_browser", "user_browser_path", "user_browser_profile")):
+                await self.stop()
+                conn = None
         if conn is not None and (conn.state == "failed" or (self.name == NEXUS and self.windows.get(SHARED) != headed)
                                  or (self.launched is not None and not self.launched.alive())):
             await self.stop()
@@ -967,8 +1030,6 @@ class BrowserProcess:
             needed = requirements()
             if not needed["ok"] and self.name == NEXUS or (self.name == CHROME and needed["uvx"] is None):
                 raise McpUnavailable("the browser tools cannot start: " + "; ".join(needed["problems"]))
-            if self.name == CHROME and needed["chrome"] is None:
-                raise McpUnavailable("the browser tools cannot start: your Chrome is requested but Google Chrome is not installed")
         again = fresh and (session_id in self.started or used_before())
         conn = await self._connection(session_id, headed)
         self._touch(session_id)

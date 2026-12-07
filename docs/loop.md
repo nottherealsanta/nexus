@@ -185,7 +185,7 @@ still applies). Nested code calls go through the same approval
 callback. Permission rules (`[tools.permission]` and the agent's `permission:`, [tools.md](tools.md#permission-rules)) are checked first: a `deny` becomes an error result the model sees, an `ask` waits even in an `allow` session, and an `allow` skips the wait. For the other tools (including background `bash`) it approves when the
 session's permission is `allow` (the default for new sessions); otherwise it
 publishes `permission.asked` and waits for a client's reply. The CLI answers with `allow <tool>? [y/N]`; `--yes`
-sets the session to `allow`. A `browser_exec` or `browser_screenshot` call with `browser: "chrome"` (your real Chrome) always asks, also in an `allow` session and over any other grant, unless the session holds the `browser:chrome` grant or `[browser] always_allow_chrome` is on; with no `reason` it is an error before any prompt ([tools.md](tools.md#browser-tools)). `ask` has its own `question.asked` wait, not an
+sets the session to `allow`. A `browser_exec` or `browser_screenshot` call with `browser: "user"` (your selected browser) always asks, also in an `allow` session and over any other grant, unless the session holds the `browser:user` grant or `[browser] always_allow_user` is on; with no `reason` it is an error before any prompt ([tools.md](tools.md#browser-tools)). `ask` has its own `question.asked` wait, not an
 approval.
 
 A Nexus-browser call also waits for the user's approval while the user has taken control of one of the session's

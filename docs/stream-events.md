@@ -291,7 +291,7 @@ A user message with `origin: "browser"` (a point-and-comment from the extension,
 
 `browser.session` (`{session_id, browsers, chrome_granted}`, session-scoped) says which browsers the session has used (`nexus`, `chrome`, in that order) or whether it holds the Chrome grant changed: it first used a browser, an "Allow for this session" answer granted Chrome, or the grant was revoked (`DELETE /api/session/{id}/browser/chrome` or `DELETE …/grant`). Same shape as `GET /api/session/{id}/browser` plus `session_id`.
 
-`permission.asked` for a `chrome` browser call also carries `title: "Use your Chrome"`, `reason`, `browser: "chrome"` and `grant: "browser:chrome"`; its `args` lead with `reason`.
+`permission.asked` for a `user` browser call also carries `title: "Use your browser"`, `reason`, `browser: "user"` and `grant: "browser:user"`; its `args` lead with `reason`.
 
 `browser.install` (`{state, bytes, total, error?}`, global) reports the consented Nexus Browser download: `state` is `downloading`, `ready` or `broken`; `bytes`/`total` are download progress and `error` explains a failure. The same state is in `GET /api/browser` under `install` ([tools.md](tools.md#browser-tools)).
 
