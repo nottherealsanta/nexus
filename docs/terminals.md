@@ -7,6 +7,12 @@ resize operations described below; see their READMEs for current limitations.
 Rune (`nexus-rune/src/terminal.rs`) is the GUI client now: its status and gaps are in
 [plans/64-rune-client.md](../plans/64-rune-client.md) (item 3).
 
+Both desktop clients render terminal output with `nexus-vt`, the shared headless
+`libghostty-vt` `vt-1.0.2` emulator (Rune's `terminal.rs`, the TUI's
+`terminal_screen.rs`). Core's PTY and HTTP contract are unchanged; Core keeps its own
+`pyte` checkpoint for diagnostics and model context, so exotic sequences can render
+slightly differently there.
+
 ## Client behaviour
 
 > **Being migrated (plan 45, 2026-11-13).** This section describes the target: terminals are tabs in the layout

@@ -1,8 +1,8 @@
 # 66 — Ghostty terminal engine for Rune (and the TUI)
 
-**Status: step 5 landed 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
-`nexus-vt/`, `nexus-rune/` and `nexus-tui` build and test on macOS and wasm32; step 6 (cleanup
-and docs) remains. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
+**Status: done 2026-12-07** (user request 2026-12-07: "for terminal, copy what opencode-rune is doing").
+`nexus-vt/`, `nexus-rune/` and `nexus-tui` use libghostty-vt and are covered by `nexus check`;
+the remaining follow-ups are listed under the step 6 result. Reference clone: `references/opencode-rune` (commit `f52088d16`, MIT), not tracked in git; clone it with
 `git clone https://github.com/anomalyco/opencode-rune references/opencode-rune`.
 
 ## 1. Goal
@@ -339,9 +339,38 @@ result.
 **Checks:** `cargo test` in `nexus-tui` (all suites), `cargo clippy --all-targets` clean and
 `python3 interface/check_manifest.py` pass. Screenshots
 `/tmp/tui-terminal-shots/terminal-find-{dark,light}.png` show the find line, hit count and all
-three hits with the selected one stronger. The box-drawing "open right side" in the 5a shot was
+three hits clearly visible (non-selected 32%, selected 55%); numbering starts at the newest,
+bottom-most match in both clients. The box-drawing "open right side" in the 5a shot was
 the fed content (a 5-cell `│A│B│` row under a 9-cell border), not a renderer fault; a render test
 asserts every box cell, and `/tmp/tui-terminal-shots/terminal-box-dark.png` is the clean feed.
+
+### Step 6 result (2026-12-07)
+
+**Cleanup:** no `vt100` dependency or source use remains in `nexus-rune`, `nexus-tui` or the
+Cargo lockfiles; remaining mentions are history in this plan, plan 64 and unrelated `TERM=vt100`
+detection. The stale `vt100` doc comment in `nexus-rune/src/terminal.rs` now says `nexus-vt`.
+
+**`nexus check`:** the script now runs `nexus-vt`'s `cargo test`, `cargo clippy --all-targets --
+-D warnings` and `cargo fmt --check` in `check`, `cargo test` in `test`, and `cargo fmt` in `fmt`,
+beside the TUI, Mermaid and annotation crates.
+
+**Docs:** `docs/terminals.md` names `nexus-vt`/libghostty-vt as both clients' emulator and keeps
+Core's pyte checkpoint caveat; `docs/development.md` documents the prebuilt-first lookup,
+`GHOSTTY_VT_LIB`, machine/Zig caches, `nexus-vt/scripts/build-prebuilts.sh --upload` and Zig only
+as the fallback.
+
+**Checks:** cold (`~/.cache/nexus/ghostty-vt` removed and `cargo clean -p nexus-vt`, no Zig on
+`PATH`): the `nexus-vt` check sequence passed, extracting the official macOS XCFramework from the
+pinned download. Warm: the same sequence passed. The full `./scripts/nexus check` does not reach
+the Rust sections on this tree because of two unrelated, pre-existing Core failures: cold it
+stops at `ruff I001` in `nexus-core/nexus/claude_usage.py` (import order `struct`), warm it stops
+at the Core pytest teardown of
+`tests/test_mutations.py::test_a_crash_between_acceptance_and_task_creation_replays_visibly`
+(event loop blocked 631 ms in `doctor.source_fingerprint`). Not fixed here.
+
+**Remaining follow-ups:** the user's live check of vim, htop, `less` and `nexus` in the terminal;
+edge auto-scroll while drag-selecting past the pane; OSC 8 mismatch confirmation; file-reference
+opening.
 
 ## 6. Risks
 
