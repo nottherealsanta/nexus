@@ -303,7 +303,7 @@ existed learn it too.
   `uvx --from 'browser-use[cli]==1.0.2' python browser_launch.py <flag>`, also defaults
   `Browser(headless=...)` from `NEXUS_BROWSER_HEADLESS=1|0` and disables browser-use's
   automatic Playwright Chromium download. `[browser] use_my_chrome` is gone as a mode switch; a config file
-  that has it `true` reads as `always_allow_chrome = true` ([config.md](config.md#browser)).
+  that has it `true` reads as `always_allow_user = true` ([config.md](config.md#browser)).
   When `NEXUS_BROWSER_ENGINE` points at the CEF engine binary (or `.app`), or when `install.sh` / `nexus browser init`
   has installed the pinned engine under `$PREFIX/lib/nexus/browser-engine/<ver>/`, Core launches the engine with
   `--profile $NEXUS10_HOME/browser/profile/`, `--socket $NEXUS10_HOME/run/browser-<id>.sock` (0700 `run/`),
