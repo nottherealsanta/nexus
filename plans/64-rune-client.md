@@ -429,6 +429,11 @@ A full NSH→Rune parity pass landed on `main` (through `c5dbb9a2`):
 The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame took about 2.6 ms CPU at p50 on a
 ~1000-node timeline before the NSH layout.
 
+NSH vs Rune benchmark (2026-12-07, release builds, 3 runs, web and macOS native): see
+[reports/client-benchmark-2026-12-07.md](../reports/client-benchmark-2026-12-07.md). At `3a3881b6` Rune scrolls a
+2,000-message session at p95 18 ms (NSH 67 ms) and matches NSH idle and typing; streaming one long paragraph is still
+worse (p95 lag 727 ms vs 72 ms, 13% dropped frames).
+
 ## Next step
 
 Verify device/hardware behaviour (real iPhone / simulator, OS notifications, real microphone/STT), table and marquee
