@@ -42,6 +42,16 @@ mkdir -p "$FCREL"
 printf 'external scraper\n' > "$FCREL/$FC"
 (cd "$FCREL" && sums "$FC" > SHA256SUMS)
 
+# The external contract: nexus-browser-engine-0.1.0-{darwin|linux}-{arm64|amd64}.tar.gz and SHA256SUMS under v0.1.0.
+ENG="nexus-browser-engine-0.1.0-$(uname -s | tr '[:upper:]' '[:lower:]')-$FC_ARCH.tar.gz"
+ENGREL="$TMP/engine/releases/download/v0.1.0"
+mkdir -p "$ENGREL" "$TMP/eng-src/Nexus Browser Engine.app/Contents/MacOS"
+printf '#!/bin/sh\necho engine\n' > "$TMP/eng-src/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine"
+chmod +x "$TMP/eng-src/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine"
+ln -s "nexus-browser-engine" "$TMP/eng-src/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine-link"
+tar -C "$TMP/eng-src" -czf "$ENGREL/$ENG" "Nexus Browser Engine.app"
+(cd "$ENGREL" && sums "$ENG" > SHA256SUMS)
+
 cat > "$TMP/bin/uv" <<'EOF'
 #!/bin/sh
 printf 'uv %s\n' "$*" >> "$UV_LOG"
@@ -75,6 +85,7 @@ run() { # prefix
     NEXUS_TEST_DAEMON_LOG="$TMP/daemon.log" UV_LOG="$TMP/uv.log" PATH="$TMP/bin:$PATH" PREFIX="$1" \
     NEXUS_RELEASE_BASE="file://$TMP/releases" \
     NEXUS_FIRECRAWL_BASE="${NEXUS_FIRECRAWL_BASE:-file://$TMP/firecrawl/releases/download}" \
+    NEXUS_BROWSER_ENGINE_BASE="${NEXUS_BROWSER_ENGINE_BASE:-file://$TMP/engine/releases/download}" \
     sh "$ROOT/install.sh" --release "$VERSION"
 }
 
@@ -97,6 +108,10 @@ run "$TMP/one" > "$TMP/out" 2> "$TMP/err" || { cat "$TMP/err"; fail "a transient
 [ "$(cat "$TMP/one/bin/nexus-tui")" = binary ] || fail "the TUI was not installed"
 [ "$(cat "$TMP/one/bin/firecrawl-local")" = 'external scraper' ] || fail "firecrawl-local was not installed from its own release"
 [ -x "$TMP/one/bin/firecrawl-local" ] || fail "firecrawl-local is not executable"
+ENG_BIN="$TMP/one/lib/nexus/browser-engine/0.1.0/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine"
+[ -x "$ENG_BIN" ] || fail "nexus-browser-engine was not installed under lib/nexus/browser-engine/0.1.0"
+[ -L "$TMP/one/lib/nexus/browser-engine/0.1.0/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine-link" ] \
+  || fail "nexus-browser-engine symlink was not preserved"
 [ "$(cat "$TMP/one/share/nexus/web/Nexus/index.html")" = 'nsh web' ] || fail "the NSH web client was not installed"
 [ "$(cat "$TMP/one/share/nexus/web/serve.mjs")" = 'nsh host' ] || fail "the NSH web host was not installed"
 [ "$(cat "$TMP/attempts")" = 3 ] || fail "the TUI was downloaded $(cat "$TMP/attempts") times, not 3"
@@ -163,17 +178,39 @@ grep -q 'firecrawl-local 0.1.1 checksums' "$TMP/err" || { cat "$TMP/err"; fail "
 [ "$(cat "$TMP/no-fc/bin/nexus-tui")" = binary ] || fail "a missing firecrawl-local release skipped the TUI"
 [ ! -e "$TMP/no-fc/bin/firecrawl-local" ] || fail "a missing firecrawl-local release installed a binary"
 
-# Uninstall removes the TUI, the web bundle and firecrawl-local, keeping user data.
-mkdir -p "$TMP/un/bin" "$TMP/un/share/nexus/web" "$TMP/un/data"
+# A nexus-browser-engine that does not match SHA256SUMS must stop before uv installs anything.
+cp "$ENGREL/$ENG" "$TMP/eng.orig"
+printf 'tampered\n' > "$ENGREL/$ENG"
+curl_stub 1
+: > "$TMP/uv.log"
+if run "$TMP/eng-checksum" > "$TMP/out" 2> "$TMP/err"; then fail "a nexus-browser-engine with the wrong checksum was installed"; fi
+mv "$TMP/eng.orig" "$ENGREL/$ENG"
+grep -q "does not match nexus-browser-engine's SHA256SUMS" "$TMP/err" \
+  || { cat "$TMP/err"; fail "the nexus-browser-engine checksum failure was not reported"; }
+[ ! -e "$TMP/eng-checksum/lib/nexus/browser-engine/0.1.0" ] || fail "a nexus-browser-engine checksum failure installed the engine"
+[ ! -s "$TMP/uv.log" ] || fail "a nexus-browser-engine checksum failure still installed the Core wheel"
+
+# An unavailable nexus-browser-engine release only warns: Nexus still installs without it.
+curl_stub 1
+NEXUS_BROWSER_ENGINE_BASE="file://$TMP/no-engine" run "$TMP/no-eng" > "$TMP/out" 2> "$TMP/err" \
+  || { cat "$TMP/err"; fail "a missing nexus-browser-engine release sank the install"; }
+grep -q 'nexus-browser-engine 0.1.0 checksums' "$TMP/err" || { cat "$TMP/err"; fail "the missing engine release was not reported"; }
+[ "$(cat "$TMP/no-eng/bin/nexus-tui")" = binary ] || fail "a missing engine release skipped the TUI"
+[ ! -e "$TMP/no-eng/lib/nexus/browser-engine/0.1.0" ] || fail "a missing engine release installed an engine"
+
+# Uninstall removes the TUI, the web bundle, firecrawl-local and browser-engine, keeping user data.
+mkdir -p "$TMP/un/bin" "$TMP/un/share/nexus/web" "$TMP/un/lib/nexus/browser-engine/0.1.0" "$TMP/un/data"
 printf 'old\n' > "$TMP/un/bin/nexus-tui"
 printf 'old\n' > "$TMP/un/bin/firecrawl-local"
 printf 'old\n' > "$TMP/un/share/nexus/web/index.html"
+printf 'old\n' > "$TMP/un/lib/nexus/browser-engine/0.1.0/engine"
 : > "$TMP/uv.log"
 UV_LOG="$TMP/uv.log" PREFIX="$TMP/un" NEXUS10_HOME="$TMP/un/data" PATH="$TMP/bin:$PATH" \
   sh "$ROOT/install.sh" --uninstall > "$TMP/out" 2> "$TMP/err" || { cat "$TMP/err"; fail "uninstall failed"; }
 [ ! -e "$TMP/un/bin/nexus-tui" ] || fail "uninstall left nexus-tui behind"
 [ ! -e "$TMP/un/bin/firecrawl-local" ] || fail "uninstall left firecrawl-local behind"
 [ ! -e "$TMP/un/share/nexus/web" ] || fail "uninstall left the web bundle behind"
+[ ! -e "$TMP/un/lib/nexus/browser-engine" ] || fail "uninstall left browser-engine behind"
 [ -d "$TMP/un/data" ] || fail "uninstall removed the data directory"
 grep -q 'tool uninstall nexus10' "$TMP/uv.log" || fail "uninstall did not remove the nexus10 tool"
 printf 'install test: ok\n'

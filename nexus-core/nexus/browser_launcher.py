@@ -167,10 +167,10 @@ def allow_extension_microphone(profile: Path, extension: Path) -> None:
 
 
 def engine_binary() -> Path | None:
-    """The CEF engine executable from `NEXUS_BROWSER_ENGINE` (file or `.app` bundle), or None when unset."""
+    """The CEF engine executable from `NEXUS_BROWSER_ENGINE`, else the installed release under `$PREFIX`, or None."""
     raw = os.environ.get(ENGINE_ENV, "").strip()
     if not raw:
-        return None
+        return browser_install.installed_engine_binary()
     path = Path(raw).expanduser()
     if path.is_dir() and path.suffix == ".app":
         macos = path / "Contents" / "MacOS"

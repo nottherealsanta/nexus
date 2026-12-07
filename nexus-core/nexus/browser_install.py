@@ -43,6 +43,9 @@ import httpx
 from .paths import home
 
 VERSION = "158.0.8127.107"
+ENGINE_VERSION = "0.1.0"
+ENGINE_BASE = "https://github.com/nottherealsanta/nexus-browser-engine/releases/download"
+ENGINE_BASE_ENV = "NEXUS_BROWSER_ENGINE_BASE"
 BUCKET = "chrome-for-testing-public"
 BASE = f"https://storage.googleapis.com/{BUCKET}"
 OBJECT_API = "https://storage.googleapis.com/storage/v1/b/{bucket}/o/{name}"
@@ -92,6 +95,30 @@ def build(platform_name: str | None = None, machine: str | None = None) -> Build
     if platform_name == "win32" and machine not in ("AMD64", "x86"):
         machine = "AMD64"
     return _BUILDS.get((platform_name, machine))
+
+
+def engine_root() -> Path:
+    """Where `install.sh` (or `nexus browser init`) unpacks the CEF engine: `$PREFIX/lib/nexus/browser-engine`."""
+    prefix = os.environ.get("PREFIX")
+    base = Path(prefix).expanduser() if prefix else Path.home() / ".local"
+    return base / "lib" / "nexus" / "browser-engine"
+
+
+def engine_dir(version: str = ENGINE_VERSION) -> Path:
+    return engine_root() / version
+
+
+def installed_engine_binary(version: str = ENGINE_VERSION) -> Path | None:
+    """The installed `nexus-browser-engine` executable under `$PREFIX/lib/nexus/browser-engine/<ver>/`, or None."""
+    root_dir = engine_dir(version)
+    candidates = (
+        root_dir / "Nexus Browser Engine.app" / "Contents" / "MacOS" / "nexus-browser-engine",
+        root_dir / "nexus-browser-engine",
+    )
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
 
 
 def root() -> Path:
@@ -223,6 +250,12 @@ def _write_failure(error: str, version: str = VERSION) -> None:
 
 def disk_status(version: str = VERSION) -> dict[str, Any]:
     """The install as it is on disk: ready, broken (an attempt failed or is partial) or missing."""
+    try:
+        installed_engine = installed_engine_binary()
+        if installed_engine is not None:
+            return {"state": "ready", "version": ENGINE_VERSION, "path": str(installed_engine)}
+    except OSError:
+        pass
     try:
         builds = build()
         directory = install_dir(version)
@@ -482,8 +515,138 @@ def _ensure_copy(source: Path | None, destination: Path) -> Path | None:
         return destination if (destination / "manifest.json").is_file() else None
 
 
+def _engine_platform() -> tuple[str, str] | None:
+    os_name = sys.platform
+    if os_name == "darwin":
+        eng_os = "darwin"
+    elif os_name.startswith("linux"):
+        eng_os = "linux"
+    else:
+        return None
+    machine = platform.machine().lower()
+    if machine in ("arm64", "aarch64"):
+        eng_arch = "arm64"
+    elif machine in ("x86_64", "amd64"):
+        eng_arch = "amd64"
+    else:
+        return None
+    return eng_os, eng_arch
+
+
+def _engine_base() -> str:
+    return (os.environ.get(ENGINE_BASE_ENV) or ENGINE_BASE).rstrip("/")
+
+
+async def _fetch_engine_bytes(url: str) -> bytes:
+    if url.startswith("file://"):
+        from urllib.parse import unquote, urlsplit
+        path = Path(unquote(urlsplit(url).path))
+        return await asyncio.to_thread(path.read_bytes)
+    async with httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(30.0, read=300.0)) as client:
+        response = await client.get(url)
+        response.raise_for_status()
+        return response.content
+
+
+async def _fetch_engine_to(url: str, destination: Path, publish: Callable[[int, int | None], Any] | None = None) -> None:
+    if url.startswith("file://"):
+        from urllib.parse import unquote, urlsplit
+        source = Path(unquote(urlsplit(url).path))
+        data = await asyncio.to_thread(source.read_bytes)
+        await asyncio.to_thread(destination.write_bytes, data)
+        if publish is not None:
+            publish(len(data), len(data))
+        return
+    async with (
+        httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(30.0, read=300.0)) as client,
+        client.stream("GET", url) as response,
+    ):
+            response.raise_for_status()
+            total_hdr = response.headers.get("content-length")
+            total = int(total_hdr) if total_hdr and total_hdr.isdigit() else None
+            received = 0
+            with destination.open("wb") as sink:
+                async for chunk in response.aiter_bytes():
+                    sink.write(chunk)
+                    received += len(chunk)
+                    if publish is not None:
+                        publish(received, total)
+
+
+async def install_engine(version: str = ENGINE_VERSION, publish: Callable[[int, int | None], Any] | None = None) -> Path | None:
+    """Download, verify against SHA256SUMS, and atomically unpack the pinned CEF engine.
+
+    Returns the installed executable path, or None when no asset is published for this platform."""
+    plat = _engine_platform()
+    if plat is None:
+        return None
+    eng_os, eng_arch = plat
+    asset = f"nexus-browser-engine-{version}-{eng_os}-{eng_arch}.tar.gz"
+    base = f"{_engine_base()}/v{version}"
+    sums_text = (await _fetch_engine_bytes(f"{base}/SHA256SUMS")).decode("utf-8")
+    expected: str | None = None
+    for line in sums_text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1].lstrip("*") == asset:
+            expected = parts[0]
+            break
+    if expected is None:
+        return None
+    dest_root = engine_root()
+    await asyncio.to_thread(dest_root.mkdir, parents=True, exist_ok=True)
+    temporary = dest_root / f".install-{secrets.token_hex(6)}"
+    await asyncio.to_thread(temporary.mkdir, parents=True)
+    try:
+        archive = temporary / asset
+        await _fetch_engine_to(f"{base}/{asset}", archive, publish)
+        digest = hashlib.sha256()
+        with archive.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        if digest.hexdigest() != expected:
+            raise VerifyError(f"the checksum of {asset} does not match SHA256SUMS; nothing was installed")
+        stage = temporary / "stage"
+        await asyncio.to_thread(stage.mkdir)
+        import tarfile
+
+        def _unpack() -> None:
+            with tarfile.open(archive, "r:gz") as tar:
+                tar.extractall(stage, filter="tar")
+
+        await asyncio.to_thread(_unpack)
+        destination = engine_dir(version)
+        await asyncio.to_thread(shutil.rmtree, destination, ignore_errors=True)
+        os.replace(stage, destination)
+    finally:
+        await asyncio.to_thread(shutil.rmtree, temporary, ignore_errors=True)
+    found = installed_engine_binary(version)
+    if found is None:
+        raise VerifyError(f"{asset} did not contain the expected nexus-browser-engine executable")
+    return found
+
+
 def init() -> int:
-    """`nexus browser init`: download and verify Nexus Browser, printing progress."""
+    """`nexus browser init`: install the pinned CEF engine (fallback to Chrome for Testing if unavailable)."""
+    def engine_progress(received: int, total: int | None) -> None:
+        if total:
+            print(f"\r› Downloading Nexus Browser Engine {ENGINE_VERSION}: {received * 100 // total}% "
+                  f"({received / 1_000_000:.1f}/{total / 1_000_000:.1f} MB)", end="", flush=True)
+        else:
+            print(f"\r› Downloading Nexus Browser Engine {ENGINE_VERSION}: {received / 1_000_000:.1f} MB",
+                  end="", flush=True)
+
+    try:
+        found = asyncio.run(install_engine(ENGINE_VERSION, engine_progress))
+        if found is not None:
+            print()
+            print(f"Nexus Browser Engine {ENGINE_VERSION} installed at {found}.")
+            print(f"It starts with the first browser tool call; its profile lives under {profile_dir()}.")
+            return 0
+    except (OSError, VerifyError, httpx.HTTPError, ValueError) as exc:
+        print(f"\nNexus Browser Engine install failed: {exc}", file=sys.stderr)
+        return 1
+
+    # Engine is unavailable for this platform: fall back to the legacy Chrome for Testing download.
     instance = Installer()
 
     def progress(data: dict[str, Any]) -> None:

@@ -282,6 +282,67 @@ def test_engine_discovery_handles_binary_app_bundle_and_missing(tmp_path, monkey
         browser_launcher.engine_binary()
 
 
+def test_installed_engine_discovery_and_pin_match(tmp_path, monkeypatch, scratch):
+    monkeypatch.delenv(browser_launcher.ENGINE_ENV, raising=False)
+    prefix = tmp_path / "prefix"
+    monkeypatch.setenv("PREFIX", str(prefix))
+    assert browser_launcher.engine_binary() is None
+
+    install_sh = Path(__file__).resolve().parents[2] / "install.sh"
+    pinned = next(
+        line.split("=", 1)[1].strip()
+        for line in install_sh.read_text(encoding="utf-8").splitlines()
+        if line.startswith("ENGINE_VERSION=")
+    )
+    assert pinned == browser_install.ENGINE_VERSION
+
+    exe = prefix / "lib" / "nexus" / "browser-engine" / browser_install.ENGINE_VERSION / "Nexus Browser Engine.app" / "Contents" / "MacOS" / "nexus-browser-engine"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    assert browser_launcher.engine_binary() == exe
+    assert browser_launcher.find_browser() == ("Nexus Browser", exe, True)
+    assert browser_install.disk_status()["state"] == "ready"
+    assert browser_control.requirements()["ok"] is True
+
+
+async def test_install_engine_and_browser_init_from_file_base(tmp_path, monkeypatch, scratch):
+    import io
+    import tarfile
+
+    prefix = tmp_path / "prefix"
+    monkeypatch.setenv("PREFIX", str(prefix))
+    monkeypatch.delenv(browser_launcher.ENGINE_ENV, raising=False)
+
+    eng_os = "darwin" if sys.platform == "darwin" else "linux"
+    import platform as plat_mod
+    arch = "arm64" if plat_mod.machine().lower() in ("arm64", "aarch64") else "amd64"
+    asset = f"nexus-browser-engine-{browser_install.ENGINE_VERSION}-{eng_os}-{arch}.tar.gz"
+    rel = tmp_path / "mirror" / f"v{browser_install.ENGINE_VERSION}"
+    rel.mkdir(parents=True)
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        data = b"#!/bin/sh\necho ok\n"
+        info = tarfile.TarInfo("Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine")
+        info.size = len(data)
+        info.mode = 0o755
+        tar.addfile(info, io.BytesIO(data))
+    payload = buf.getvalue()
+    (rel / asset).write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (rel / "SHA256SUMS").write_text(f"{digest}  {asset}\n", encoding="utf-8")
+
+    monkeypatch.setenv(browser_install.ENGINE_BASE_ENV, f"file://{tmp_path / 'mirror'}")
+    found = await browser_install.install_engine()
+    assert found is not None and found.is_file()
+    assert browser_install.installed_engine_binary() == found
+
+    # Tampered archive must fail verification and leave nothing installed
+    (rel / asset).write_bytes(b"bad")
+    with pytest.raises(browser_install.VerifyError, match="SHA256SUMS"):
+        await browser_install.install_engine()
+
+
 def test_parse_gateway_port_and_cdp_url(tmp_path):
     port_file = tmp_path / "NexusGatewayPort"
     assert browser_launcher.parse_gateway_port(port_file) is None
@@ -310,7 +371,6 @@ async def test_engine_launch_reports_exit_101_as_profile_in_use(tmp_path, monkey
 
 
 async def test_engine_launch_connects_builds_cdp_url_and_closes(tmp_path, monkeypatch, scratch):
-    import websockets
     from websockets.asyncio.server import serve
 
     seen_tokens = []
@@ -377,6 +437,7 @@ async def test_engine_launch_connects_builds_cdp_url_and_closes(tmp_path, monkey
 
 async def test_engine_launch_sets_socket_viewer_token_and_reads_engine_domain(tmp_path, monkeypatch, scratch):
     import asyncio
+
     from websockets.asyncio.server import serve
 
     seen_envs = []

@@ -192,7 +192,7 @@ In `nottherealsanta/nexus-browser-engine`:
   opencode-rune's `entitlements.plist` (JIT, unsigned executable memory, disabled library validation, audio input,
   camera). Linux gets a directory, Windows a zip. It strips unused locales and SwiftShader (opencode-rune saves
   about 40 MiB) and signs ad hoc on macOS. Developer ID signing and notarization come with signing Nexus itself.
-- GitHub releases carry `nexus-browser-engine-<ver>-<os>-<arch>.tar.zst` per platform and a `SHA256SUMS`.
+- GitHub releases carry `nexus-browser-engine-<ver>-<os>-<arch>.tar.gz` per platform and a `SHA256SUMS`.
 - Licences: keep opencode-rune's MIT notice in file headers; ship `NOTICE` with CEF's BSD-3-Clause and Chromium's
   notices.
 
@@ -241,11 +241,18 @@ Each step lands as its own commit (in the repository that owns the change) with 
    returned `{socket, token, engine_version: "0.1.0"}`, wrong-token socket connection closed immediately, valid viewer
    handshake returned `hello_ok` and raised viewer count to `1` (suppressing window launch), disconnecting returned
    count to `0` and triggered `--browser-window`, and shutdown left no orphan `nexus-browser-engine` processes.
-3. **Release and install.** Engine repo scripts, first release (macOS arm64/x86_64), `install.sh` download and
-   verify, `--uninstall`, `NEXUS_BROWSER_ENGINE_BASE`, `scripts/test-install.sh` coverage, `nexus browser init`
-   as the fallback.
-   *Accept:* on a clean scratch prefix and home, `./install.sh` installs the engine, and the first `browser_exec`
-   launches it; `nexus check` (which runs `test-install.sh`) passes.
+3. **Release and install (complete — verified against published `v0.1.0` release).** `install.sh` downloads pinned
+   `ENGINE_VERSION=0.1.0` (`nexus-browser-engine-<ver>-<os>-<arch>.tar.gz` + `SHA256SUMS`, overridable via
+   `NEXUS_BROWSER_ENGINE_BASE`), verifies checksums before installing, unpacks atomically under
+   `$PREFIX/lib/nexus/browser-engine/<ver>/` (warning on missing release/platform), and removes it on `--uninstall`.
+   Core (`browser_install.py` / `browser_launcher.py`) discovers the installed engine by default when
+   `NEXUS_BROWSER_ENGINE` is unset, and `nexus browser init` installs the pinned engine (falling back to Chrome for
+   Testing only when no engine asset is published for the platform).
+   *Accept:* `scripts/test-install.sh`, browser unit tests (108 passed), and `ruff check` passed. Real-release check
+   against `nottherealsanta/nexus-browser-engine` `v0.1.0`: `./install.sh` into a scratch `PREFIX` and `NEXUS10_HOME`
+   installed `lib/nexus/browser-engine/0.1.0/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine`, and a
+   scratch Core's first `browser_exec` launched that installed engine (with `NEXUS_BROWSER_ENGINE` unset) and shut down
+   cleanly with no orphan processes.
 4. **Live Rune pane (macOS).** Viewer client in `nexus-rune` (protocol, Mach frames, `NativeSurface`, input, IME,
    resize, HiDPI), and the control rules in §4.3.
    *Accept:* a page scrolls and animates smoothly in the pane, typing works including IME, and resizing follows.
