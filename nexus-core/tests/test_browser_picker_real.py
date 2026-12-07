@@ -80,7 +80,7 @@ async def test_real_popup_and_global_sse(env, monkeypatch, check_popup):  # noqa
             picker = launched.picker
             await asyncio.wait_for(picker.ready[launched.target], 10)
             session = picker.sessions[launched.target]
-            markup = '<button style="width:200px;height:100px" onclick="window.open(\'https://example.com/\',\'_blank\')">Open</button>'
+            markup = '<button style="width:200px;height:100px" onclick="window.popupAttempted=true;window.open(\'https://example.com/\',\'_blank\')">Open</button>'
             await launched.cdp.send('Runtime.evaluate', {
                 'expression': 'document.body.innerHTML=' + json.dumps(markup),
             }, session_id=session)
@@ -113,6 +113,10 @@ async def test_real_popup_and_global_sse(env, monkeypatch, check_popup):  # noqa
                 await launched.cdp.send('Input.dispatchMouseEvent', {
                     'type': kind, 'x': 30, 'y': 30, 'button': 'left', 'clickCount': 1,
                 }, session_id=session)
+            attempted = await launched.cdp.send('Runtime.evaluate', {
+                'expression': 'window.popupAttempted === true', 'returnByValue': True,
+            }, session_id=session)
+            assert attempted['result']['value'] is True
             for _ in range(100):
                 new = set(picker.ready) - before
                 if new:
