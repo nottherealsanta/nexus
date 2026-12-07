@@ -7,6 +7,12 @@ resize operations described below; see their READMEs for current limitations.
 Rune (`nexus-rune/src/terminal.rs`) is the GUI client now: its status and gaps are in
 [plans/64-rune-client.md](../plans/64-rune-client.md) (item 3).
 
+Both desktop clients render terminal output with `nexus-vt`, the shared headless
+`libghostty-vt` `vt-1.0.2` emulator (Rune's `terminal.rs`, the TUI's
+`terminal_screen.rs`). Core's PTY and HTTP contract are unchanged; Core keeps its own
+`pyte` checkpoint for diagnostics and model context, so exotic sequences can render
+slightly differently there.
+
 ## Client behaviour
 
 > **Being migrated (plan 45, 2026-11-13).** This section describes the target: terminals are tabs in the layout
@@ -60,6 +66,16 @@ when focused and by Nexus otherwise. Applications that request mouse reports rec
 write the clipboard or open URLs or files by themselves. Resizing the screen
 resizes the PTY only while this attachment has control. Interactive terminal contents
 are never automatically added to model context.
+
+Rune's terminal pane adds find, links and guarded paste. **Ctrl+Shift+F** (**Cmd+F** on macOS)
+opens its find bar over the grid; matches include scrollback, the bar reports `n of total`, Enter
+steps to the next older match and Shift+Enter to the newer one, and Esc closes it. **Cmd-click**
+opens a cell's OSC 8 hyperlink or a detected `http(s)://`/`file://` URL; hovering one underlines
+it and shows the pointer cursor. A paste is sent as bracketed paste when the program requested
+it; without bracketed paste, a multi-line or control-bearing paste asks before sending, with a
+bounded preview, and a confirmed paste drops its last line break so the shell waits for Enter.
+The TUI uses the same libghostty-vt emulator and now has the same find line, OSC 8/plain-link
+opening (Ctrl-click, or `o` on a selection) and guarded paste rules (plan 66 steps 5a–5b).
 
 ### Explicit evidence capture
 

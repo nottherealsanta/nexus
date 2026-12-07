@@ -221,6 +221,8 @@ def _event_summary(row: Any, data: Any) -> str:
         model = data.get("model") or (body.get("model") if isinstance(body, dict) else None)
     size = row["payload_bytes"]
     bits = [row["type"] + (f" {model}" if model else "")]
+    if isinstance(data, dict) and data.get("cache_refresh"):
+        bits.append("cache refresh")
     if row["type"] in ERROR_EVENTS and isinstance(data, dict):
         failure = _error_text({"error": data if row["type"] == "session.error" else data.get("reason")})
         if failure:

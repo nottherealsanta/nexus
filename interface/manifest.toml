@@ -1443,6 +1443,18 @@ unavailable_reason = "The terminal screen does not have focus."
 placement = ["panel"]
 note = "Ctrl+] hands the keys from the terminal screen back to the group strip (plan 45: there is no resource list or dock)."
 
+[[command]]
+id = "terminal.find"
+title = "Find in terminal"
+category = "navigation"
+keys = { tui = "ctrl+shift+f", nsh = "ctrl+shift+f" }
+key_aliases = { nsh = ["cmd+f"] }
+key_context = "terminal"
+when = ["terminal.selected"]
+unavailable_reason = "Select a terminal first."
+placement = ["panel", "palette"]
+note = "Opens the terminal find bar with a short single-line selection as its query. Enter/next goes to the next older match, Shift+Enter/previous to the newer one; Esc closes it. Ctrl+Shift+F leaves Ctrl+F to vim, less and shells, and matches the TUI's find line; Rune also accepts Cmd+F."
+
 # --- Tabs and splits (plan 45, docs/layout.md) ----------------------------------
 # Leader keys follow Ctrl+X. Taken before: shift+/, s, r, shift+n, l, n, o b, m, t, g,
 # v. Chosen free: backslash split right, `-` split down, `w` close tab, `.` group

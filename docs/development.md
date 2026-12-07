@@ -9,6 +9,7 @@ docs/             this documentation
 nexus-core/       Python (uv): everything that is not a UI
 nexus-tui/        Rust Ratatui client (its README has build, run and test steps)
 nexus-rune/       Rust client on Rune: web, macOS and iOS, plus the phone layout (plans/64)
+nexus-vt/         shared headless libghostty-vt terminal emulator (plans/66)
 nexus-nsh/        frozen NSH web/macOS/iOS client, kept building for reference (TSX; its README has build and test steps)
 nexus-mermaid/    shared Rust Mermaid rendering (text rows, Ondine SVG, PNG raster)
 nexus-annotate/   shared Rust image markup (stroke geometry, live tiles, flattening)
@@ -163,6 +164,36 @@ these prerequisites before installing anything. Monty starts through
 Release installs use the prebuilt TUI and need the ALSA runtime library on Linux,
 not its development headers. The full Linux x86_64/aarch64 platform matrix remains
 unverified on this macOS host.
+
+## libghostty-vt (`nexus-vt`)
+
+`nexus-vt` wraps libghostty-vt `vt-1.0.2`. Its `build.rs` resolves the static
+library in this order:
+
+1. `GHOSTTY_VT_LIB=/path/to/libghostty-vt.a`: an offline override. The file is
+   linked as-is (a differently named file is staged as `libghostty-vt.a`).
+2. The machine cache `~/.cache/nexus/ghostty-vt/<key>/libghostty-vt.a` (or
+   `$XDG_CACHE_HOME/nexus/ghostty-vt`; `GHOSTTY_VT_CACHE_DIR` overrides the
+   root). Keys are `vt-1.0.2-<rust-target>`.
+3. macOS and iOS: download the pinned official
+   `ghostty-vt-1.0.2.xcframework.zip`, verify its SHA-256, extract the target
+   slice and cache it. No Zig.
+4. `wasm32-unknown-unknown` and Linux: download the Nexus-built prebuilt from
+   the pinned prerelease `nexus-vt-prebuilt-1.0.2` and verify its SHA-256. The
+   archive names are `libghostty-vt-1.0.2-<rust-target>.a`.
+5. Fallback: download the pinned source and dependency tarballs, verify their
+   SHA-256, download Zig 0.17 into the same cache (never a global install) and
+   build `-Demit-lib-vt` for the target. This is how maintainers produce the
+   step 4 archives with `nexus-vt/scripts/build-prebuilts.sh`; `--upload`
+   publishes or replaces the release assets with `gh`.
+
+Cold macOS/iOS builds need network unless `GHOSTTY_VT_LIB` is set. Zig is only
+the fallback when a prebuilt is unavailable. The Zig cache lives under
+`~/.cache/nexus/ghostty-vt/zig-aarch64-macos-0.17.0` (and `zig-pkg-cache`);
+removing the cache directory forces a fresh resolve. The official XCFramework is
+15 MB; the extracted macOS archive is 26 MB, the wasm archive 6.9 MB and each
+Linux archive about 21 MB. `nexus check` runs `nexus-vt`'s tests, clippy and
+`cargo fmt --check` beside the TUI and the other Rust crates.
 
 ## Shared Rust build folder
 

@@ -223,6 +223,22 @@ def test_retried_request_sums_its_attempts_and_the_ledger_counts_both(tmp_path):
         store.close()
 
 
+def test_cache_refresh_usage_does_not_change_a_turn_request(tmp_path):
+    workspace = tmp_path / "proj"
+    workspace.mkdir()
+    store = Store(tmp_path / "nexus.db")
+    try:
+        session, turn, request = _request(store, workspace)
+        store.record_usage(request["id"], None, Usage(10, 2, 3, 1))
+        store.record_cache_refresh_usage(session.id, "scripted/m", Usage(8, 7, 0, 0))
+        assert store.request(request["id"])["usage"] == {"input": 10, "cached": 2, "output": 3, "reasoning": 1}
+        assert len(store.requests_for_turn(turn["id"])) == 1
+        assert store.session_usage(session.id)["models"]["scripted/m"] == {
+            "requests": 2, "input": 18, "cached": 9, "output": 3, "reasoning": 1}
+    finally:
+        store.close()
+
+
 def test_ledger_survives_pruned_turns_and_the_floor_announces_them(tmp_path):
     workspace = tmp_path / "proj"
     workspace.mkdir()

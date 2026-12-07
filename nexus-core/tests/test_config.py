@@ -269,6 +269,17 @@ def test_session_auto_archive_threshold_defaults_and_bounds(tmp_path):
     assert config.read()["values"]["sessions"]["auto_archive_idle_seconds"] == 7200
 
 
+def test_cache_warming_setting_defaults_on_and_validates(tmp_path):
+    config = ConfigFile(tmp_path / "config.toml")
+    state = config.read()
+    assert state["values"]["sessions"]["keep_cache_warm"] is True
+    result = config.patch(state["revision"], {"sessions.keep_cache_warm": False}, [])
+    assert result["values"]["sessions"]["keep_cache_warm"] is False
+    for bad in (0, "false", None):
+        with pytest.raises(ValueError):
+            config.patch(config.read()["revision"], {"sessions.keep_cache_warm": bad}, [])
+
+
 def test_shared_ui_preferences_validate_independently(tmp_path):
     config = ConfigFile(tmp_path / "config.toml")
     result = config.patch(config.read()["revision"], {

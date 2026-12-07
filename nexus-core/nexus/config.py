@@ -30,7 +30,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "zmx": {"claude_backend": "sdk", "antigravity": False},
     "tools": {"disabled": [], "permission": {}, "shared_rust_builds": True},
     "context": {"handoff_percent": 80, "title_models": ["copilot/gpt-6-luna", "codex/gpt-6-luna"]},
-    "sessions": {"auto_archive_idle_seconds": 3600},
+    "sessions": {"auto_archive_idle_seconds": 3600, "keep_cache_warm": True},
     "automations": {"enabled": True, "check_model": ""},
     "usage": {"refresh_minutes": 10},
     "ui": {"detail": "medium", "time_format": "24h", "reduced_motion": False, "favorite_models": [], "onboarded": False},
@@ -79,6 +79,9 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "sessions.auto_archive_idle_seconds": {"type": "integer", "minimum": 0, "maximum": 315360000,
                                            "description": "archive a whole root session tree after it has been idle this long; "
                                            "0 turns automatic archiving off"},
+    "sessions.keep_cache_warm": {"type": "boolean",
+                                 "description": "while a session waits, resend its last Anthropic request with zero output to keep "
+                                 "the prompt cache warm; off stops the refreshes"},
     "automations.enabled": {"type": "boolean", "description": "run automations (docs/automations.md); off stops every "
                             "scheduled check without changing the files"},
     "automations.check_model": {"type": "string", "description": "provider/model for plain-words conditions and "
@@ -166,6 +169,8 @@ def _valid(section: str, key: str, value: Any) -> bool:
     if section == "context":
         return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100
     if section == "sessions":
+        if key == "keep_cache_warm":
+            return isinstance(value, bool)
         return (isinstance(value, int) and not isinstance(value, bool)
                 and 0 <= value <= 3650 * 86400)
     if section == "automations":
