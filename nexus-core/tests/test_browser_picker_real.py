@@ -1,5 +1,6 @@
 """Opt-in real-engine comment screenshot probe."""
 import asyncio
+import json
 import os
 import tempfile
 
@@ -25,6 +26,19 @@ async def test_real_comment_screenshot(monkeypatch):
             'expression': 'typeof window.__nexusPick', 'returnByValue': True,
         }, session_id=session)
         assert result['result']['value'] == 'undefined'
+        await launched.cdp.send('Runtime.evaluate', {
+            'expression': 'document.body.innerHTML=' + json.dumps('<button onclick="window.open(\'about:blank\')">Open</button>'),
+        }, session_id=session)
+        before = set(picker.sessions)
+        for kind in ('mousePressed', 'mouseReleased'):
+            await launched.cdp.send('Input.dispatchMouseEvent', {
+                'type': kind, 'x': 20, 'y': 20, 'button': 'left', 'clickCount': 1,
+            }, session_id=session)
+        for _ in range(100):
+            if set(picker.ready) - before:
+                break
+            await asyncio.sleep(.05)
+        assert set(picker.ready) - before, 'engine did not create a popup target'
     finally:
         await launched.close()
         home.cleanup()

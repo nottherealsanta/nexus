@@ -7,6 +7,7 @@ from typing import Any
 
 from .browser_cdp import CDP
 
+
 class Picker:
     def __init__(self, cdp: CDP) -> None:
         self.cdp = cdp
