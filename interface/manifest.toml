@@ -2047,7 +2047,7 @@ keys = { tui = "ctrl+v", nsh = "ctrl+v" }
 key_context = "composer"
 when = ["always"]
 placement = ["palette"]
-note = "Pastes the local clipboard into the composer: an image if there is one (it wins when the clipboard holds both), otherwise text, which follows the normal paste path (long text collapses into a paste preview). An empty clipboard shows a toast. Over SSH the TUI cannot read the clipboard and says to use the terminal's paste shortcut. The platform paste key (Cmd+V on macOS, Ctrl+V elsewhere in NSH web) works as before."
+note = "Pastes the local clipboard into the composer: an image if there is one (it wins when the clipboard holds both), otherwise text, which follows the normal paste path (long text collapses into a paste preview). An empty clipboard shows a toast. Over SSH the TUI cannot read the clipboard and says to use the terminal's paste shortcut. The platform paste key (Cmd+V on macOS, Ctrl+V elsewhere) works as before; Rune web also reads the clipboard for Ctrl+V in a text field on macOS, where it fires no browser paste event, while Cmd+V stays native."
 
 [[command]]
 id = "composer.undo"
