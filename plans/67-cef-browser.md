@@ -286,6 +286,10 @@ Each step lands as its own commit (in the repository that owns the change) with 
    count and the headless layout snapshot. The TUI is unchanged (D8).
 6. **Point and comment without the extension.** Injected picker (§4.5), viewer overlay bar, comment UI with Stack,
    Send and voice, idle detection, Core comment route over the viewer channel.
+   Core: isolated-world picker and binding, local pick/comment routes and viewer input heartbeat are implemented;
+   the existing comment pipeline supplies ownership, root-session and queue semantics. A real 0.1.2 engine probe
+   confirmed an element pick, main-world binding isolation, closed shadow root, navigation and a second target.
+   Core browser suites and picker tests passed (150 tests). Rune integration and full step acceptance remain open.
    *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message
    parts match the extension's byte for byte for the same pins (Core test); the page cannot see the binding (test
    page check).

@@ -788,7 +788,15 @@ class BrowserProcess:
             raise McpUnavailable(f"the browser tools cannot start: {exc}") from exc
         self.window_state = self.launched.window
         self.extension = self.launched.extension
+        picker = getattr(self.launched, "picker", None)
+        if picker is not None:
+            picker.on_event = self._picker_event
         self._window_changed()
+
+    def _picker_event(self, target: str, data: dict[str, Any]) -> None:
+        owner = self._owner_of(target)
+        if owner is not None:
+            self.publish("browser.pick", {"tab": target, **data}, owner)
 
     def _window_changed(self) -> None:
         self.publish("browser.window", {"browser": self.name, "window": self.window_state, "extension": self.extension}, None)  # type: ignore[arg-type]
@@ -1647,6 +1655,63 @@ class BrowserService:
         """Point-and-comment started on this page: clear any page-size emulation an agent left on it."""
         if self.nexus._owner_of(target) is not None:
             await self.reset_page_size(target)
+
+    def picker_for(self, target: str) -> Any:
+        if self.nexus._owner_of(target) is None:
+            raise TabNotFound(f"no session owns tab {target}")
+        launched = self.nexus.launched
+        picker = getattr(launched, "picker", None)
+        if launched is None or not launched.alive() or picker is None:
+            raise TabNotFound("picker is unavailable for this browser")
+        return picker
+
+    async def pick(self, target: str, command: dict[str, Any]) -> None:
+        picker = self.picker_for(target)
+        if command.get("mode") in ("element", "region", "off") and len(command) == 1:
+            if command["mode"] != "off":
+                await self.inspect_target(target)
+        elif (command.get("action") == "clear" and len(command) == 1 or
+              command.get("action") == "remove" and len(command) == 2 and type(command.get("pin")) is int and command["pin"] > 0):
+            pass
+        else:
+            raise ValueError("expected mode element, region or off, or action clear or remove with pin")
+        await picker.command(target, command)
+
+    async def comment_body(self, target: str, pins: Any) -> dict[str, Any]:
+        import base64
+        import io
+
+        from PIL import Image
+
+        picker = self.picker_for(target)
+        info = self.nexus.info.get(target, ("", ""))
+        launched = self.nexus.launched
+        if launched is not None and getattr(launched, "cdp", None) is not None:
+            try:
+                targets = (await launched.cdp.send("Target.getTargets", timeout=3)).get("targetInfos", [])
+                page = next(item for item in targets if item.get("targetId") == target and item.get("type") == "page")
+                info = (str(page.get("title", "")), str(page.get("url", "")))
+            except StopIteration:
+                raise TabNotFound(f"tab {target} is closed") from None
+        body: dict[str, Any] = {"target": target, "title": info[0], "url": info[1], "pins": pins}
+        browser_ext.comment_message(body)
+        try:
+            raw, viewport_width, viewport_height = await picker.screenshot(target)
+            image = Image.open(io.BytesIO(raw)).convert("RGB")
+            sx, sy = image.width / viewport_width, image.height / viewport_height
+            x0 = max(0, int((min(p["x"] for p in pins) - 24) * sx))
+            y0 = max(0, int((min(p["y"] for p in pins) - 24) * sy))
+            x1 = min(image.width, int((max(p["x"] + p["w"] for p in pins) + 24) * sx))
+            y1 = min(image.height, int((max(p["y"] + p["h"] for p in pins) + 24) * sy))
+            if x1 - x0 > 8 and y1 - y0 > 8:
+                image = image.crop((x0, y0, x1, y1))
+            image.thumbnail((1600, 1600))
+            out = io.BytesIO()
+            image.save(out, format="JPEG", quality=85)
+            body["image"] = {"mime": "image/jpeg", "data": base64.b64encode(out.getvalue()).decode()}
+        except Exception:  # noqa: BLE001, S110 - a capture failure must not lose the comment
+            pass
+        return body
 
     async def reset_page_size(self, target: str) -> bool:
         """Clear the owning session's page-size emulation and leave it a notice for its next browser call."""
