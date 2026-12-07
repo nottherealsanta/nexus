@@ -253,7 +253,7 @@ Each step lands as its own commit (in the repository that owns the change) with 
    installed `lib/nexus/browser-engine/0.1.0/Nexus Browser Engine.app/Contents/MacOS/nexus-browser-engine`, and a
    scratch Core's first `browser_exec` launched that installed engine (with `NEXUS_BROWSER_ENGINE` unset) and shut down
    cleanly with no orphan processes.
-4. **Live Rune pane (macOS).** A1: macOS viewer protocol, authenticated socket transport and Mach IOSurface receiver are implemented; engine install pin is 0.1.1. These are not yet connected to the pane or verified against the real engine. Next: pane integration (A2), followed by input and control. Viewer client in `nexus-rune` (protocol, Mach frames, `NativeSurface`, input, IME,
+4. **Live Rune pane (macOS).** A1–A2: the pane connects to the local 0.1.1 engine, matches CDP target IDs, receives IOSurface frames, and resizes with the pane and backing scale; screenshot fallback remains. Real check with a scratch Core and locally built arm64 archive: two Rune frames 0.5 s apart showed a 100 ms counter advance from 473 to 478, and `NexusEngine.getViewers` returned 1. The engine's default macOS background is dark, so a page without an explicit background renders dark behind black text; the check set the page background white. Next: input and control. Viewer client in `nexus-rune` (protocol, Mach frames, `NativeSurface`, input, IME,
    resize, HiDPI), and the control rules in §4.3.
    *Accept:* a page scrolls and animates smoothly in the pane, typing works including IME, and resizing follows.
    The agent and user keep alternating control correctly. Web and phone still show screenshots. Checked visually
