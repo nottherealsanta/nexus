@@ -751,7 +751,7 @@ def requirements(always_allow_chrome: bool = False) -> dict[str, Any]:
         "ok": uvx is not None and browser is not None,
         "mode": "chrome" if always_allow_chrome else "own",
         "uvx": uvx, "browser": browser, "chrome": chrome, "user_browsers": detected_user_browsers(), "package": PACKAGE, "problems": problems,
-        "always_allow_chrome": always_allow_chrome,
+        "always_allow_chrome": always_allow_chrome, "always_allow_user": always_allow_chrome,
         "note": ("Nexus Browser uses its own persistent profile; your Chrome profile is never touched. Your Chrome is "
                  "used only when a session is allowed to (per session, or Always allow) and its remote debugging is on "
                  "(chrome://inspect/#remote-debugging); Nexus cannot check that switch."),
