@@ -293,6 +293,11 @@ Each step lands as its own commit (in the repository that owns the change) with 
    A real local client on the unfiltered `GET /api/event` stream received `browser.pick`; no session filter is
    required. Non-mocked route tests cover stored parts, root routing and busy queue. Engine 0.1.3 replaces the
    0.1.2 popup limitation; a real gesture-triggered `window.open` probe verifies picker attachment to the new target.
+   Rune overlay and comment implementation is in progress; acceptance remains open. A scratch 0.1.3 engine run
+   connected the browser-window viewer but showed the screenshot fallback rather than a live surface, so the
+   comment controls and end-to-end message parts have not yet been verified. Verify reconnect and transient pick
+   delivery, element and region picks, stacking and sending in both surfaces, Escape, heartbeat, and light/dark
+   snapshots before marking this step done. Held-Space voice comments still need a real microphone check.
    *Accept:* the comment behaviours in `docs/tools.md` 366–410 work in the pane and in the window; the message
    parts match the extension's byte for byte for the same pins (Core test); the page cannot see the binding (test
    page check).
