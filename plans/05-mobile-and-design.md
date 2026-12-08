@@ -33,7 +33,11 @@ files that session touched, which open in a read-only viewer with a Share action
 itself). Approved (2026-12-03, later): the Files button browses all of the session's workspace files read-only
 (folders, search, the session's changed files marked), with the same viewer and Share; still no editor or file
 operations. On the phone the composer shows the agent as its first 3 letters, no chevrons, the model name, and the
-effort abbreviated.
+effort abbreviated. Approved (2026-12-08): the phone composer's slash, mention, agent/model/effort and pending-input
+popups float on the composer's top edge at its width, clipped there and sliding up out of its border in about 100 ms
+(Reduce Motion: they just appear), so they never move the conversation or its scroll; the phone Sessions list uses the
+desktop row marks, the red failed dot and the blue finished-unread dot, with the same clearing rules (unread clears
+when the session is opened; failed clears when it runs again).
 
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 
