@@ -11,6 +11,10 @@ file per item); see [docs/porting-ledger.md](docs/porting-ledger.md) for deliber
   Never edit a component file only in Prime. Changing a shared crate also means bumping the dependent clients'
   Cargo `rev` in their repositories, then their pins. `nexus components status` checks pins; `nexus components link`
   patches the shared crates to the local checkouts for cross-component work (never commit `.cargo/link.toml`).
+- **Prime always pins the latest version of every component.** After a component change, push it to its `origin/main`
+  (a pin must point at a pushed commit), then bump the pin in Prime. Before finishing work, check that every
+  submodule is at its `origin/main` head (`git -C <component> fetch` and compare); `nexus components status` checks
+  pins.
 - Old Nexus is reference only: branch `nexus01` (tag `v0.7.2`) at `~/repos/nexus-old`
   (`git worktree add ~/repos/nexus-old nexus01`). Copy deliberately and record behavior changes in
   [docs/porting-ledger.md](docs/porting-ledger.md). Its AGENTS.md and docs do not apply here.
