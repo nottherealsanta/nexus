@@ -39,6 +39,8 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
      deliberately disabled until native viewport pins can track page scroll. Step 2 removed the legacy viewer input queue.
    - **Overlay polish (2026-12-08):** toolbar spacing and collapse affordance, readable editor guidance and disabled
      controls, and a subtler hover outline without the raw element tag. Live visual verification remains open.
+   - **Live pane (2026-12-08):** remove the redundant title, URL, browser status and Close tab strip above the live page;
+     the tab strip remains. Screenshot fallback controls remain available when no live surface is connected.
 4. [x] User browser (D5–D7): brand detection (macOS first), Settings rows, `"user"` tool value, attach via the running browser's remote debugging, clear errors. All eight macOS profiles are covered with mock endpoints; live attach and each brand's toggle remain unverified. Custom executables use an explicit user-data directory (user decision 2026-12-07).
 5. [ ] Docs: docs/tools.md, porting-ledger rows for the removed handover and `chrome` → `user`.
 
