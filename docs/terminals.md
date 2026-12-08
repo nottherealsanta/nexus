@@ -13,6 +13,9 @@ Both desktop clients render terminal output with `nexus-vt`, the shared headless
 `pyte` checkpoint for diagnostics and model context, so exotic sequences can render
 slightly differently there.
 
+Rune renders terminal text in 14 pt OpenMono with an 18 pt line height. The TUI uses
+the font and size configured in the user's terminal emulator.
+
 ## Client behaviour
 
 > **Being migrated (plan 45, 2026-11-13).** This section describes the target: terminals are tabs in the layout
