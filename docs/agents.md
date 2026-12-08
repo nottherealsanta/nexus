@@ -232,10 +232,14 @@ automatically launch agents, and the orchestrator keeps all its tools:
    prompt is archived in git history). A `plan.md` (or an older `orchestrate.md`)
    copied into `<home>/agents` earlier still overrides this until it is deleted; `nexus agents reinit` moves global
    copies of built-in agents into `<home>/backups/agents-<time>/`.
-4. **Build bounded outcomes.** Each assignment carries the outcome, evidence, owned files / boundaries, dependencies,
-   acceptance criteria, validation and expected return. Independent work may run in parallel only with disjoint edit
-   ownership; shared integration points have one owner. Builders inspect current targets, run focused checks and
-   surface blockers or unexpected scope growth early.
+4. **Build small, precise outcomes.** Several small tasks run in parallel beat one broad task with much agency: each
+   has one outcome, the exact files to change, every design choice and file owner already decided, and a concrete
+   done-when; merging, live testing and landing go to one integration owner. Each assignment carries the outcome,
+   evidence, owned files / boundaries, dependencies, acceptance criteria, validation and expected return. Independent
+   work may run in parallel only with disjoint edit ownership, each builder in its own worktree; shared integration
+   points have one owner. A builder's deliverable is the committed change, not a read-through; builders inspect
+   current targets, run focused checks and surface blockers or unexpected scope growth early. Debugging tasks ask a
+   specific question or test a named hypothesis.
 5. **Accept the result.** The orchestrator checks the actual diff and evidence against the criteria, coordinates one
    integration pass after edits settle, and reports unmet or unverified criteria honestly. An independent review is
    optional, not another required stage. Existing children handle corrections through `message_session`, unless a child's reported size (context % full,
