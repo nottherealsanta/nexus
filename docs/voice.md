@@ -147,7 +147,9 @@ sounds is the per-client switch; it is on by default. The TUI plays them through
 
 In both desktop clients, a keypress in the composer stops active dictation and leaves the
 transcript in the editable draft. This includes navigation keys that don't change
-the text. Typed text still applies; Esc stops without sending. Enter finishes
+the text. Typed text still applies. Esc cancels dictation: the microphone stops and
+the live and final transcript are discarded, while text the user typed before or
+during dictation stays (also while a final transcript is still pending). Enter finishes
 transcription and sends the final transcript, just like the **Send** button. A keypress
 keeps the latest live preview, or uses the final transcript if no preview has
 arrived yet. Pasting text also takes over from dictation. Use **Stop** to keep the final
