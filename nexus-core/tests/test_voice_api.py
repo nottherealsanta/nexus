@@ -11,7 +11,7 @@ from conftest import remembering
 
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
-from nexus.voice.audio import silence
+from nexus.voice.audio import SAMPLE_RATE, pcm_wav, silence
 from nexus.voice.manager import VoiceManager
 from nexus.voice.store import EXPECTED_SIZES, MODEL_ID, ModelPaths
 
@@ -105,6 +105,19 @@ async def test_transcribe_returns_editable_text_and_never_sends_it(setup) -> Non
     response = await client.post("/api/voice/transcribe", content=silence(0.3))
     assert response.status_code == 200 and response.json() == {"text": "editable transcript"}
     assert voice.loaded
+
+
+@pytest.mark.asyncio
+async def test_transcribe_long_audio_and_reject_over_an_hour(setup) -> None:
+    _, client, _, _ = setup
+    response = await client.post("/api/voice/transcribe", content=silence(120))
+    assert response.status_code == 200
+    assert response.json()["text"].startswith("editable transcript editable transcript")
+    response = await client.post(
+        "/api/voice/transcribe", content=pcm_wav(bytes(3601 * SAMPLE_RATE * 2))
+    )
+    assert response.status_code == 413
+    assert response.json()["code"] == "voice_too_long"
 
 
 @pytest.mark.asyncio

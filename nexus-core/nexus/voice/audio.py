@@ -9,6 +9,8 @@ Adapted from old Nexus nexus/voice/audio.py.
 from __future__ import annotations
 
 import struct
+import sys
+from array import array
 from dataclasses import dataclass
 from math import isfinite
 
@@ -16,7 +18,7 @@ SAMPLE_RATE = 16_000
 CHANNELS = 1
 BITS_PER_SAMPLE = 16
 MIN_DURATION_S = 0.2
-DEFAULT_MAX_SECONDS = 120.0
+DEFAULT_MAX_SECONDS = 3600.0
 _BYTES_PER_SECOND = SAMPLE_RATE * CHANNELS * (BITS_PER_SAMPLE // 8)
 MAX_WAV_BYTES = 44 + int(_BYTES_PER_SECOND * DEFAULT_MAX_SECONDS)
 
@@ -46,7 +48,7 @@ def parse_wav(data: bytes, *, max_seconds: float = DEFAULT_MAX_SECONDS) -> PcmIn
     if not isinstance(data, bytes):
         raise VoiceAudioError("voice_bad_audio", "audio must be bytes")
     if not isfinite(max_seconds) or not 0 < max_seconds <= DEFAULT_MAX_SECONDS:
-        raise ValueError("max_seconds must be between 0 and 120")
+        raise ValueError("max_seconds must be between 0 and 3600")
     max_bytes = 44 + int(_BYTES_PER_SECOND * max_seconds)
     if len(data) > max_bytes:
         raise VoiceAudioError("voice_too_long", "audio exceeds the size limit")
@@ -106,10 +108,41 @@ def parse_wav(data: bytes, *, max_seconds: float = DEFAULT_MAX_SECONDS) -> PcmIn
 def silence(seconds: float) -> bytes:
     """Build a valid PCM16 WAV containing bounded digital silence."""
     if not 0 <= seconds <= DEFAULT_MAX_SECONDS:
-        raise ValueError("seconds must be between 0 and 120")
+        raise ValueError("seconds must be between 0 and 3600")
     frames = int(SAMPLE_RATE * seconds)
     pcm = bytes(frames * 2)
     fmt = struct.pack("<HHIIHH", 1, CHANNELS, SAMPLE_RATE, _BYTES_PER_SECOND, 2, BITS_PER_SAMPLE)
     body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt
     body += b"data" + struct.pack("<I", len(pcm)) + pcm
     return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def pcm_wav(pcm: bytes) -> bytes:
+    """Wrap validated PCM16 samples in a canonical WAV header."""
+    return (b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt "
+            + struct.pack("<IHHIIHH", 16, 1, CHANNELS, SAMPLE_RATE, _BYTES_PER_SECOND, 2, BITS_PER_SAMPLE)
+            + b"data" + struct.pack("<I", len(pcm)) + pcm)
+
+
+def dictation_windows(pcm: bytes):
+    """Split on the quietest 20 ms frame near each deterministic window end."""
+    frame_bytes = SAMPLE_RATE * 2 // 50
+    limit = SAMPLE_RATE * 2 * 60
+    start = 0
+    while len(pcm) - start > limit:
+        # Reserve 0.2 seconds so even a just-over-60-second recording has a valid tail.
+        first = start + 45 * SAMPLE_RATE * 2
+        last = start + limit - int(MIN_DURATION_S * SAMPLE_RATE * 2)
+        best_energy = None
+        cut = last
+        for pos in range(first, last, frame_bytes):
+            samples = array("h", pcm[pos : pos + frame_bytes])
+            if sys.byteorder != "little":
+                samples.byteswap()
+            energy = sum(sample * sample for sample in samples)
+            if best_energy is None or energy <= best_energy:
+                best_energy = energy
+                cut = pos + frame_bytes
+        yield pcm[start:cut]
+        start = cut
+    yield pcm[start:]
