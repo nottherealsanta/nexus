@@ -11,7 +11,7 @@ tools and their one natural key. A rule is `tool` (every call) or
     web_fetch                 = "ask"
     "edit(src/*)"             = "allow"
 
-The key is `bash`: the command; `read`, `grep`, `glob`, `ls`, `edit`, `patch`,
+The key is `bash`: the command; `read`, `grep`, `glob`, `edit`, `patch`,
 `write`: the path (relative to the session directory with symlinks resolved,
 or absolute when outside it; a `patch` has one key per file it touches, and an
 `edit(...)` rule also governs `patch`);
@@ -52,7 +52,7 @@ ACTIONS = ("allow", "ask", "deny")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_*?]{0,63}\Z")
 MAX_PATTERN = 1024
 MAX_RULES = 256
-PATH_TOOLS = ("read", "grep", "glob", "ls", "edit", "patch", "write")
+PATH_TOOLS = ("read", "grep", "glob", "edit", "patch", "write")
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +157,7 @@ def call_keys(tool: str, args: dict[str, Any], workspace: str | Path) -> list[st
                 return None  # the tool will refuse it
             paths = [p for op in ops for p in (op.path, op.move_to) if p]
             return [path_key(workspace, p) for p in paths] or None
-        raw = args.get("path", ".") if tool in ("grep", "glob", "ls") else args.get("path")
+        raw = args.get("path", ".") if tool in ("grep", "glob") else args.get("path")
         return [path_key(workspace, raw or ".")] if isinstance(raw, str) else None
     if tool in ("web_fetch", "firecrawl"):
         url = args.get("url")

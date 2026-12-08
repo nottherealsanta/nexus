@@ -1,6 +1,6 @@
 # Tools
 
-`nexus/tools/` holds the thirteen task tools (read, grep, glob, ls, bash, edit,
+`nexus/tools/` holds the twelve task tools (read, grep, glob, bash, edit,
 patch, write, web_search, web_fetch, firecrawl, ask, code) and the two companion tools for background bash. They act on the workspace, except `ask`, which asks the user a
 question and returns the answer as data. Changing Nexus itself (session,
 workspace, worktree, model) is never a task tool; it is the control plane
@@ -8,7 +8,7 @@ workspace, worktree, model) is never a task tool; it is the control plane
 control tools: they are defined in `nexus/workspace.py`, executed by the daemon,
 and are not part of `DEFAULT_TOOLS` or `nexus/tools/`.
 
-`DEFAULT_TOOLS = (read, grep, glob, ls, bash, edit, patch, write, web_search, web_fetch, firecrawl, ask, code)`.
+`DEFAULT_TOOLS = (read, grep, glob, bash, edit, patch, write, web_search, web_fetch, firecrawl, ask, code)`.
 The [terminal dock authority boundary](terminals.md#agent-control-boundary)
 keeps the dock user-only: `bash`, foreground or background, never creates a terminal
 resource and the agent has no raw keystroke access.
@@ -29,7 +29,7 @@ guard and whether the result is model-visible.
 | `tools/read.py`, `bash.py`, `edit.py`, `patch.py`, `write.py` | Workspace tools |
 | `tools/web_search.py`, `web_fetch.py`, `_html_markdown.py`, `net.py`; `searchservice.py` | Web tools, the HTML-to-Markdown converter, the public-only HTTP client, and the status and start of the local SearXNG |
 | `tools/firecrawl.py`, `firecrawl.py` | The `firecrawl` tool, and the process and HTTP client of the local Firecrawl binary installed from its own release |
-| `tools/grep.py`, `glob.py`, `ls.py`, `walk.py`, `_grep_scan.py` | Search and listing tools, the shared walk and the fallback scan worker |
+| `tools/grep.py`, `glob.py`, `walk.py`, `_grep_scan.py` | Search tools, the shared walk and the fallback scan worker |
 | `tools/ask.py`, `questions.py` | `ask` spec and the validated question/reply contract |
 | `tools/code.py`, `kernels.py` | Code spec and daemon-owned Monty kernels |
 | `bash_jobs.py` | Daemon-owned background bash jobs |
@@ -55,15 +55,15 @@ web_fetch = "ask"
 
 The session's `permission` (`allow` or `ask`, set per new session in Settings)
 only decides calls for tools that can ask: `bash`, `web_search`, `web_fetch` and `firecrawl`.
-`read`, `grep`, `glob`, `ls`, `edit`, `patch`, `write`, `code` and `ask` are
+`read`, `grep`, `glob`, `edit`, `patch`, `write`, `code` and `ask` are
 auto-approved, so Settings groups the permission choice with those three tools
 rather than presenting one switch per tool. A `[tools.permission]` rule can
 still make any tool ask or deny it.
 
 * **Key.** The pattern is matched against the call's key: `bash`, the command;
-  `read`, `grep`, `glob`, `ls`, `edit`, `patch`, `write`, the path (relative
+  `read`, `grep`, `glob`, `edit`, `patch`, `write`, the path (relative
   to the session directory with `..` and symlinks resolved, or absolute when
-  outside it; a missing `grep`/`glob`/`ls` path is the workspace, `.`); an
+  outside it; a missing `grep`/`glob` path is the workspace, `.`); an
   `patch` has one key per file it touches (an `edit(...)` rule governs `patch` too); `web_fetch` and `firecrawl`, the URL without
   credentials, query or fragment and with a lowercased host; `web_search`, the
   query with spaces collapsed. Every other tool has no key, so only a bare
@@ -112,7 +112,7 @@ still make any tool ask or deny it.
 Relative paths are relative to the workspace. The path is resolved (symlinks
 followed) and must be the workspace or inside it, otherwise `ToolError("... is
 outside the workspace ...")`. `edit`, `patch` and `write` use it as is. The read-only tools `read`, `grep`,
-`glob` and `ls` may reach any path outside the workspace (allowed by default; the key is the absolute path, so
+`glob` may reach any path outside the workspace (allowed by default; the key is the absolute path, so
 a rule such as `"read(/Users/*)" = "ask"` or `"grep(/Users/*)" = "deny"` gates it). `bash` is
 not sandboxed: it starts in the workspace but can reach anything the user can
 (PLAN.md, known gaps).
@@ -172,50 +172,27 @@ started with. Explicit updates are rebound before each subsequent model/tool
 call, including calls later in the same turn. Nested code cells see exactly the effective task tools, so a
 disabled tool is not callable there either.
 
-## Workspace control tools (on demand)
+## Workspace control tools
 
-Ordinary new sessions start with one lightweight control entry point,
-`expose_workspace_tools`. The detailed controls (`change_session_directory` and
-`worktree`) are absent from the request schemas and from the system prompt until
-the model asks for them. They are control tools, never task tools, and they
-never ask for approval or an `ask` question.
+New sessions start with `change_session_directory` and `worktree` in their
+request schemas. They are control tools, never task tools, and they never ask
+for approval or an `ask` question.
 
 | Tool | Arguments | Effect |
 | --- | --- | --- |
-| `expose_workspace_tools` | none | Activate the two tools below for this session |
 | `change_session_directory` | `directory` | Move where this session's tools run |
 | `worktree` | `action` (`list`/`create`/`delete`), `path?`, `branch?`, `base?` | List, create or delete Git worktrees |
 
-### Activation
+### Availability and older sessions
 
-- **New sessions** get the entry point automatically, whether root or child,
-  unless `disabled_tools` contains it. An agent's `tools` list does not grant or
-  remove it. `expose_workspace_tools` is not in `DEFAULT_TOOLS`; it is added by
-  the session snapshot.
-- **Started in a worktree** (`worktree: true` on create, plan 48): the session starts with
-  `workspace.activated` set and both definitions stored, so the starting notice can be acted on in
-  the first call; the draft context with the switch on shows the same tools and counts.
-- **Existing sessions** keep their stored snapshot and do not silently gain the
-  entry point or the two tools. `POST /api/session/{id}/workspace-tools`
-  activates them explicitly (also for a reconstructed old session).
-- The first call sets `workspace.activated` in the session snapshot, adds both
-  definitions to the stored tool definitions and returns both **descriptions,
-  JSON schemas** as its model-visible result. The next provider
-  request carries both schemas. Printing definitions alone would not make them
-  callable.
-- Activation is **idempotent**: a second call changes nothing and returns one
-  short sentence. It is persisted with the snapshot, so it survives turns and
-  daemon restarts.
-- Activation does **not** rewrite the frozen system prompt. The entry point's own
-  guidance is frozen there; the tool result is the forward guidance for the two
-  new tools.
-- Children activate independently. A parent's activation does not reach a child,
-  and a child's does not reach the parent.
-- `disabled_tools` can switch any of the three off individually. Activation
-  never re-enables a disabled tool.
-- The control tools are never bound inside `code`: a cell can call only the
-  caller's task tools. `session`, `fork`, `message_session`, `expose_workspace_tools`,
-  `change_session_directory`, `worktree` and the two browser tools are all excluded
+- Both controls are present from the first request of new root and child sessions,
+  including sessions started in a worktree. An agent's task-tool list does not grant
+  or remove them; `disabled_tools` can switch either off individually.
+- Existing sessions keep their frozen tool definitions. Older snapshots that
+  contain `expose_workspace_tools` can still call it to activate the controls;
+  the `POST /api/session/{id}/workspace-tools` endpoint also activates them for
+  older sessions. Activation is idempotent and never rewrites the frozen prompt.
+- Control tools, including the legacy entry point, are not bound inside `code`
   (`agents.NEXUS_CONTROL_TOOLS`).
 
 ## Browser tools
@@ -641,7 +618,10 @@ Read a text file with line numbers, view an image file, or list a directory.
 * `offset` and `limit` below 1 raise `ToolError`, and so does an `offset` past the
   last line of a non-empty file.
 * A directory returns `"<path> is a directory (N entries):"` and the sorted
-  names, directories with a trailing `/`.
+  names, directories with a trailing `/`. It includes hidden and ignored entries.
+  The standalone `ls` tool was removed; use `read` on the directory instead.
+  Existing session snapshots retain their frozen `ls` definition so the request prefix
+  stays intact; a call to it returns an error directing the agent to `read`.
 * An image file (PNG, JPEG, GIF or WebP, recognised by its bytes) is stored as a session artifact and returned to the
   model as an image beside a one-line text, like an MCP image ([llm-providers.md](llm-providers.md)). A model without
   image input gets the text and a "not sent" note. Inside a `code` cell it is an error.
@@ -654,13 +634,13 @@ Read a text file with line numbers, view an image file, or list a directory.
   with `[… line clipped at 2000 of N characters]`.
 * A footer `[lines A–B of N]` is added when the window is not the whole file.
 * After a directory move, the result starts with `[path: <absolute path>]` and
-  errors/listings use the absolute path ([tools.md](tools.md#workspace-control-tools-on-demand)).
+  errors/listings use the absolute path ([tools.md](tools.md#workspace-control-tools)).
 * The whole output is also subject to the 30,000-character clip, and the clip is stated in the result.
 * File bytes are decoded as UTF-8 with replacement.
 
-## grep, glob, ls
+## grep, glob
 
-Adapted from old Nexus. All three are read-only and auto-approved. Like `read`,
+Adapted from old Nexus. Both are read-only and auto-approved. Like `read`,
 an explicit `path` outside the session directory is allowed (since 2026-11-12;
 old Nexus refused it): the walk or search is rooted there and results are
 absolute paths, so they go straight into `read` and permission rules match
@@ -701,13 +681,6 @@ so a runaway pattern is killed, not run in the daemon.
 A shell glob relative to `path`; `**` spans directories and a trailing `/` matches
 directories only. Returns up to 200 sorted paths (directories end in `/`); more
 adds `[showing 200 of N matches …]`. At most 4 `**` segments and 1024 characters.
-
-### `ls {path?, include_hidden?}`
-
-One directory as it is on disk (it does not apply `.gitignore`). Directories end
-in `/`, a symlink in `@` (`@ -> target` only when the target is inside the
-workspace). At most 1000 entries, then a clip notice. An empty directory returns
-`(empty directory)`.
 
 ## web_search
 
@@ -950,7 +923,7 @@ An `edits` array runs sequentially against an in-memory copy and writes only aft
 every replacement validates. A later failure leaves the file unchanged. Top-level
 replacement fields cannot be mixed with `edits`. Errors include not found,
 ambiguous, identical strings, invalid replacement objects and missing file (with
-likely paths, see [grep, glob, ls](#grep-glob-ls)). Within an `edits` array an
+likely paths, see [grep and glob](#grep-glob)). Within an `edits` array an
 entry whose `old_string` equals its `new_string` must still match, but is skipped
 instead of failing the whole call; the result adds `skipped N entr(y|ies) whose
 old_string and new_string are identical`. A lone no-op edit, or an array of only

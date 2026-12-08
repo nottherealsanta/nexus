@@ -1,4 +1,4 @@
-"""The shared workspace walk for `grep`, `glob` and `ls`.
+"""The shared workspace walk for `grep` and `glob`.
 
 Adapted from old Nexus nexus/tools/builtin/read.py (`_walk_entries`, `_glob_match`).
 In a Git work tree the walk is what Git would show (tracked plus untracked, minus

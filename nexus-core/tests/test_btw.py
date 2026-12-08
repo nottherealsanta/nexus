@@ -45,7 +45,7 @@ async def test_btw_is_hidden_and_keeps_the_parent_prefix_and_context(env):
 
 async def test_btw_refuses_the_eleventh_call_in_one_batch(env):
     rt, client, provider, workspace, _ = env
-    provider.replies = [[_call(str(i), "ls", path=".") for i in range(12)], [Text("done")]]
+    provider.replies = [[_call(str(i), "read", path=".") for i in range(12)], [Text("done")]]
     parent = await _parent(client, workspace)
     r = await client.post(f"/api/session/{parent['id']}/btw", json={"question": "look around"})
     await _idle(rt)
@@ -80,7 +80,7 @@ async def test_btw_hard_refusals(env, name, args):
 
 async def test_btw_nested_code_calls_share_the_budget(env):
     rt, client, provider, workspace, _ = env
-    provider.replies = [[_call("code", "code", code='for i in range(12):\n    print(await ls(path="."))')], [Text("done")]]
+    provider.replies = [[_call("code", "code", code='for i in range(12):\n    print(await read(path="."))')], [Text("done")]]
     parent = await _parent(client, workspace)
     r = await client.post(f"/api/session/{parent['id']}/btw", json={"question": "check"})
     await _idle(rt)

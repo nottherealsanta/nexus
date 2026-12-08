@@ -22,7 +22,7 @@ from nexus.store import Store
 from nexus.tools import Tool, ToolError
 
 TOKEN = "t0ken"
-TASK_TOOLS = ["read", "grep", "glob", "ls", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork", "automation"]
+TASK_TOOLS = ["read", "grep", "glob", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork", "automation"]
 
 
 class Scripted:
@@ -141,7 +141,7 @@ def test_workspace_control_names_are_consistent_everywhere():
 # -- activation -----------------------------------------------------------------
 
 
-async def test_workspace_tools_are_hidden_until_exposed_and_then_callable(env):
+async def test_workspace_tools_are_available_from_the_first_request(env):
     destination = env.tmp_path / "elsewhere"
     destination.mkdir()
     (destination / "AGENTS.md").write_text("Elsewhere rules.\n")
@@ -150,49 +150,43 @@ async def test_workspace_tools_are_hidden_until_exposed_and_then_callable(env):
 
     context = await _context(env.client, sid)
     names = [t["name"] for t in context["tools"]]
-    assert names == TASK_TOOLS + ["expose_workspace_tools", "message_session"]
+    assert names == TASK_TOOLS + ["change_session_directory", "worktree", "message_session"]
     assert "`expose_workspace_tools`" not in context["instructions"]
     assert "`change_session_directory`" not in context["instructions"]
     assert "`worktree`" not in context["instructions"]
-    assert session["workspace"] == {"entry": True, "active": False}
+    assert session["workspace"] == {"entry": False, "active": True}
     assert session["tools"] == names
 
     env.provider.replies = [
-        [ToolCall("e1", "expose_workspace_tools", "{}")],
         [ToolCall("d1", "change_session_directory", json.dumps({"directory": str(destination)}))],
         [Text("moved")],
     ]
     await env.client.post(f"/api/session/{sid}/prompt", json={"text": "work elsewhere"})
     await _idle(env.rt, sid)
 
-    # The call that activated did not see the new schemas; the next model call did.
-    assert env.provider.requests[0].tools and "change_session_directory" not in [
-        t.name for t in env.provider.requests[0].tools]
+    assert "change_session_directory" in [t.name for t in env.provider.requests[0].tools]
+    assert "worktree" in [t.name for t in env.provider.requests[0].tools]
     assert "change_session_directory" in [t.name for t in env.provider.requests[1].tools]
     assert "worktree" in [t.name for t in env.provider.requests[1].tools]
 
-    messages = await _messages_of(env.client, sid)
-    activation = next(output for output in _texts(messages) if "workspace control tools activated" in (output or ""))
-    assert "### `change_session_directory`" in activation and "Parameters:" in activation
-    assert "### `worktree`" in activation
-    assert "List, create or delete" in activation
-
     refreshed = (await env.client.get(f"/api/session/{sid}")).json()
-    assert refreshed["workspace"] == {"entry": True, "active": True}
+    assert refreshed["workspace"] == {"entry": False, "active": True}
     assert "change_session_directory" in refreshed["tools"] and "worktree" in refreshed["tools"]
     context = await _context(env.client, sid)
     assert "change_session_directory" in [t["name"] for t in context["tools"]]
-    # The frozen prompt still names only the entry point.
     assert "`change_session_directory`" not in context["instructions"]
-    # The tool from the second model call really ran.
     assert Path(refreshed["directory"]) == destination.resolve()
-    assert not await _events(env.client, sid, "permission.asked")  # activation and moving never ask
+    assert not await _events(env.client, sid, "permission.asked")
     await env.rt.shutdown()
 
 
 async def test_activation_is_idempotent_and_survives_restart(env):
     session = await _create(env.client, env.workspace)
     sid = session["id"]
+    snapshot = env.store.snapshot(sid)
+    snapshot["workspace"] = {"entry": True, "activated": False}
+    env.rt._sync_tool_definitions(snapshot, env.rt.session(sid))
+    env.store.set_snapshot(sid, snapshot)
     first = (await env.client.post(f"/api/session/{sid}/workspace-tools", json={})).json()
     assert first["workspace"] == {"entry": True, "active": True}
     messages_before = await _messages_of(env.client, sid)
@@ -223,9 +217,32 @@ async def test_activation_is_idempotent_and_survives_restart(env):
     await client.aclose()
 
 
+async def test_old_snapshot_can_still_call_the_frozen_entry_point(env):
+    session = await _create(env.client, env.workspace)
+    sid = session["id"]
+    snapshot = env.store.snapshot(sid)
+    snapshot["workspace"] = {"entry": True, "activated": False}
+    env.rt._sync_tool_definitions(snapshot, env.rt.session(sid))
+    env.store.set_snapshot(sid, snapshot)
+    env.provider.replies = [[ToolCall("old", "expose_workspace_tools", "{}")], [Text("done")]]
+    await env.client.post(f"/api/session/{sid}/prompt", json={"text": "activate controls"})
+    await _idle(env.rt, sid)
+    first = [t.name for t in env.provider.requests[0].tools]
+    assert "expose_workspace_tools" in first and "worktree" not in first
+    second = [t.name for t in env.provider.requests[1].tools]
+    assert {"change_session_directory", "worktree"} <= set(second)
+    assert any("workspace control tools activated" in (s or "") for s in _texts(await _messages_of(env.client, sid)))
+    await env.rt.shutdown()
+
+
 async def test_parent_and_child_activation_are_independent(env):
     parent = await _create(env.client, env.workspace, agent="orchestrate")
     child = (await env.client.post("/api/session", json={"parent": parent["id"], "agent": "build"})).json()
+    for sid in (parent["id"], child["id"]):
+        snapshot = env.store.snapshot(sid)
+        snapshot["workspace"] = {"entry": True, "activated": False}
+        env.rt._sync_tool_definitions(snapshot, env.rt.session(sid))
+        env.store.set_snapshot(sid, snapshot)
     await env.client.post(f"/api/session/{parent['id']}/workspace-tools", json={})
 
     parent_context = await _context(env.client, parent["id"])
@@ -469,7 +486,7 @@ async def test_tool_switches_work_after_activation_and_agent_switch_keeps_the_mo
 
     changed_agent = (await env.client.post(f"/api/session/{sid}/agent", json={"agent": "orchestrate"})).json()
     assert changed_agent["directory"] == str(destination.resolve())
-    assert changed_agent["workspace"] == {"entry": True, "active": True}
+    assert changed_agent["workspace"] == {"entry": False, "active": True}
     snapshot = (await env.client.get(f"/api/session/{sid}/snapshot")).json()
     assert snapshot["current_instruction_file"]["path"] == str(destination / "AGENTS.md")
     assert len(snapshot["directory_changes"]) == 1
@@ -830,6 +847,10 @@ async def test_older_sessions_keep_their_snapshot_until_explicit_activation(env)
 
 async def test_activation_describes_only_enabled_tools(env):
     sid = (await _create(env.client, env.workspace, disabled_tools=["worktree"]))["id"]
+    snapshot = env.store.snapshot(sid)
+    snapshot["workspace"] = {"entry": True, "activated": False}
+    env.rt._sync_tool_definitions(snapshot, env.rt.session(sid))
+    env.store.set_snapshot(sid, snapshot)
     text = env.rt.activate_workspace_tools(sid, source="api")
     assert "### `change_session_directory`" in text
     assert "### `worktree`" not in text
@@ -991,11 +1012,11 @@ async def test_worktree_switch_adds_the_nudge_before_the_first_message_and_activ
     assert draft["notice"].startswith(runtime_module.WORKTREE_NOTICE)
     assert {"worktree", "change_session_directory"} <= set(draft["tools"])
     plain = (await env.client.post("/api/draft/context", json={"directory": str(env.workspace)})).json()
-    assert plain["worktree"]["on"] is False and "worktree" not in plain["tools"] and "notice" not in plain
+    assert plain["worktree"]["on"] is False and "worktree" in plain["tools"] and "notice" not in plain
 
     session = await _create(env.client, env.workspace, worktree=True)
     sid = session["id"]
-    assert session["workspace"] == {"entry": True, "active": True}
+    assert session["workspace"] == {"entry": False, "active": True}
     assert session["tools"] == draft["tools"]  # the draft preview is what the session starts with
     assert session["worktree_request"]["state"] == "requested"
     assert session["directory"] == str(env.workspace.resolve())  # Core never creates or moves into a worktree
