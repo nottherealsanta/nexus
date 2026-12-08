@@ -11,8 +11,6 @@ references/
 node_modules/
 .DS_Store
 /target/
-nexus-gpui/build/
-nexus-gpui/target/
 !nexus-core/tests/fixtures/**/*.jsonl
 
 # Reference checkouts of other agents (not ours)

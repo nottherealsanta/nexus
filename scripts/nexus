@@ -12,7 +12,6 @@
 #   nexus dev web [flags]     rebuild and reload the Rune web app on changes
 #   nexus dev macos [flags]   run Rune's guarded macOS hot-patching development host
 #   nexus macos [flags]       run the Rune client in a macOS window
-#   nexus gpui                experimental GPUI host for the NSH app
 #   nexus rune web|macos|pwa  alias for the Rune client commands above
 #   nexus ios [flags]         build/run the Rune iOS app (`--target sim|device|both`, `--core ADDR`)
 #   nexus nsh web|macos|pwa|ios
@@ -200,15 +199,6 @@ native() {
   ensure_nsh
   local target="$1"; shift
   (cd "$NSH" && npm run gen && nsh run App.tsx --target "$target" "$@")
-}
-
-gpui() {
-  [ "$#" -eq 0 ] || die "usage: nexus gpui"
-  ensure_nsh
-  ensure_npm
-  ensure_cargo
-  (cd "$NSH" && npm run gen && nsh build App.tsx -o "$ROOT/nexus-gpui/build")
-  cargo run --manifest-path "$ROOT/nexus-gpui/Cargo.toml" -- "$ROOT/nexus-gpui/build/bundle.js"
 }
 
 ### The experimental Rune client (plans/64-rune-client.md): one Rust UI on Rune, in the browser
@@ -986,7 +976,7 @@ nsh() {
 }
 
 case "${1:-}" in
-  ""|tui|t|once|build|b|web|w|pwa|nsh|macos|gpui|rune|ios|dev|check|test|fmt) ensure_components ;;
+  ""|tui|t|once|build|b|web|w|pwa|nsh|macos|rune|ios|dev|check|test|fmt) ensure_components ;;
 esac
 
 case "${1:-}" in
@@ -999,7 +989,6 @@ case "${1:-}" in
   pwa)                 shift; if [ "${1:-}" = "stop" ]; then shift; pwa_stop "$@"; else rune_pwa "$@"; fi ;;
   nsh)                 shift; nsh "$@" ;;
   macos)               shift; rune_macos "$@" ;;
-  gpui)                shift; gpui "$@" ;;
   rune)                shift; rune "$@" ;;
   ios)                 shift; ios "$@" ;;
 

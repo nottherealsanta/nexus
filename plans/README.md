@@ -63,4 +63,4 @@ Archived plans and their outstanding verification are in git history. Archiving 
 Today: the `nexus.santa.build` install script and docs site, [multiplayer](planning/multiplayer.md) (voice, and sharing a session or project), and the [NSH restart input-response fix](planning/nsh-restart-inputs.md).
 
 Section 7 of the old plan (the backlog overview) is now the top of [09-backlog.md](09-backlog.md). The GPUI host spike
-is in [decisions.md](decisions.md).
+(removed 2026-12-08) is recorded in [decisions.md](decisions.md).

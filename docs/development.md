@@ -20,7 +20,7 @@ scripts/nexus     development launcher (tui, web, build, restart, checks, compon
 ```
 
 Nexus Prime composes these paths as git submodules; each one is its own repository and the only files Prime owns
-are Core, the GPUI host, `scripts/`, `docs/`, `plans/` and `eval/`. [components.md](components.md) has the full
+are Core, `scripts/`, `docs/`, `plans/` and `eval/`. [components.md](components.md) has the full
 table, the pin update workflow and how to assemble a different variant. Clone with `--recurse-submodules`;
 `scripts/nexus` and `install.sh` initialise empty submodules. A shared crate is consumed by Cargo git revision, not a
 path, so standalone builds and Prime's build agree; `nexus components link` patches them to the local checkouts while
@@ -209,7 +209,7 @@ Linux archive about 21 MB. `nexus check` runs `nexus-vt`'s tests, clippy and
 
 The repo-root `.cargo/config.toml` sets Cargo's `build.build-dir` to
 `{cargo-cache-home}/build/nexus` (`~/.cargo/build/nexus` by default). Every checkout and
-worktree of this repository, and every crate in it (TUI, Mermaid, annotation, GPUI host and
+worktree of this repository, and every crate in it (TUI, Mermaid, annotation and
 the Rust that NSH builds), puts its intermediate artifacts there, so a new worktree reuses
 what the others already compiled instead of starting cold. Final binaries stay in each
 crate's own `target/`, so worktrees never overwrite each other's `nexus-tui`.
@@ -304,7 +304,6 @@ Then, from any directory:
 | `nexus dev macos` | Start Core and Rune's guarded macOS hot-patching loop. Install Dioxus CLI 0.7.10 with `cargo install dioxus-cli --version 0.7.10 --locked` (or point `RUNE_DX` at it). The first build can take several minutes. Eligible Rust function-body edits patch the open window; structural changes and shared `interface/` edits rebuild and restart it, potentially losing transient state. Ctrl-C stops the watcher and app, not Core. `--port N` selects Rune's patch server port (default 18744). |
 | `nexus nsh dev web` | The frozen NSH development host and API proxy; `--no-open`, `--port N`, `--dev-port N` (defaults 4820 and 8790). The development host may also be reachable on the local network. |
 | `nexus macos` | Build (if stale) and run the Rune client in a macOS window; both it and the web client start Core. |
-| `nexus gpui` | Experimental additive GPUI host: generate and build the same NSH app, then `cargo run` the Rust host. Requires the pinned NSH 0.7.0 revision, Node and Rust; it does not start Core. Uses the same native Core discovery as the AppKit app. Runtime rendering and connectivity are not yet verified; the AppKit launcher is unchanged. |
 | `nexus rune web` / `nexus rune macos` / `nexus rune pwa` | Aliases for the Rune commands above ([plan 64](../plans/64-rune-client.md)). Needs rustup (Rune pins Rust 1.99.1) and, for web, the matching `wasm-bindgen-cli`, installed on first use. |
 | `nexus ios` | Build the Rune iOS app with Rune's `scripts/ios-app`: `--target sim|device|both` (default sim), `--release`, `--core ADDRESS` and `--no-install`. On a simulator with a runtime installed it installs and launches; otherwise it prints how to install one. A device bundle is unsigned unless `NEXUS_IOS_SIGN` names a signing identity; with `NEXUS_IOS_PROFILE` (a development `.mobileprovision` covering `NEXUS_RUNE_BUNDLE_ID` and the phone) its entitlements are signed in, and the signed bundle is installed and launched on the connected iPhone (`NEXUS_IOS_DEVICE` picks one). The Info.plist gets the UIScene manifest (`NexusSceneDelegate`, `nexus-rune/src/ios_scene.rs`), without which iOS 27 stops the app at launch. |
 | `nexus nsh web|macos|pwa|ios` | The frozen NSH client, reachable explicitly for reference (`nexus nsh build` builds the TUI and NSH web app). |
