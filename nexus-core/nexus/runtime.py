@@ -153,6 +153,13 @@ DATA_URL_CACHE_CHARS = 64_000_000  # encoded history images kept between request
 WORKTREE_NOTICE = "[Nexus notice: start in a worktree]"
 
 
+async def _retired_ls(args: dict[str, Any], ctx: ToolContext) -> str:
+    raise ToolError("The ls tool has been removed; use read with the directory path instead.")
+
+
+_RETIRED_LS = Tool(ToolSpec("ls", "Retired; use read on a directory.", {"type": "object", "properties": {}}), _retired_ls)
+
+
 def _worker_attention_why(worker: dict[str, Any]) -> str:
     """Why an external worker child needs attention, without claiming Nexus cannot answer ACP prompts."""
     from .workers.antigravity import ACP_TRANSPORT
@@ -932,7 +939,7 @@ class Runtime:
 
     def _registry(self) -> dict[str, Tool]:
         """Every task tool this build can execute and describe, by name."""
-        return {tool.spec.name: tool for tool in (*DEFAULT_TOOLS, *BASH_JOB_TOOLS, *browser_control.TOOLS)}
+        return {tool.spec.name: tool for tool in (*DEFAULT_TOOLS, _RETIRED_LS, *BASH_JOB_TOOLS, *browser_control.TOOLS)}
 
     @staticmethod
     def granted_tool_names(spec: agent_files.AgentDef, extra: Iterable[str] = ()) -> list[str]:
@@ -941,7 +948,7 @@ class Runtime:
 
     @staticmethod
     def builtin_names() -> frozenset[str]:
-        return frozenset([t.spec.name for t in DEFAULT_TOOLS + BASH_JOB_TOOLS] + list(agent_files.CONTROL_TOOLS)
+        return frozenset([t.spec.name for t in DEFAULT_TOOLS + BASH_JOB_TOOLS] + ["ls"] + list(agent_files.CONTROL_TOOLS)
                          + list(agent_files.NEXUS_CONTROL_TOOLS) + ["code", skill_files.SKILL_TOOL, *mcp_files.MCP_TOOLS])
 
     def extensions(self, project_path: str | None) -> extension_files.ExtensionSet:
@@ -1267,7 +1274,7 @@ class Runtime:
                 f"agent {spec.name} lists unknown tools: {', '.join(unknown)}; available: {', '.join([*registry, *user_tools])}"
             )
         child_agents = [snapshots.agent_summary(a) for a in found.allowed(child=True)]
-        state = dict(workspace) if workspace is not None else {"entry": True, "activated": False}
+        state = dict(workspace) if workspace is not None else {"entry": False, "activated": True}
         # Do not retrofit the tool into reconstructed history with an unknown request prefix.
         messaging = {"activated": origin != "reconstructed" and not child
                      and ("session" in spec.control or agent_files.FORK_TOOL in spec.control)}
@@ -1472,7 +1479,7 @@ class Runtime:
         snapshot = self._build_snapshot(
             project=project, directory=directory, spec=spec, found=found, disabled=set(disabled_tools or []),
             child=parent is not None, project_path=project.path, carry=carry,
-            workspace={"entry": True, "activated": True} if worktree else None,
+            workspace={"entry": False, "activated": True} if worktree else None,
         )
         return {"model": model, "permission": permission, "effort": effort, "agent": agent, "disabled_tools": disabled_tools,
                 "directory": directory, "snapshot": snapshot, "spec": spec, "parent": parent}

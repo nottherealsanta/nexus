@@ -78,7 +78,7 @@ def _outputs(rt, session_id):
 async def test_fork_repeats_the_parents_request_prefix(env):
     rt, client, provider, workspace, _ = env
     provider.replies = [
-        [_call("c0", "ls", path=".")],
+        [_call("c0", "read", path=".")],
         [Text("forking"), _call("c1", agent="fork", prompt="check the readme")],
         [Text("fork report")],
         [Text("parent done")],
@@ -235,7 +235,7 @@ async def test_a_fork_has_a_small_step_budget(env, monkeypatch):
     monkeypatch.setattr(runtime_module, "FORK_MAX_STEPS", 3)
     provider.replies = [
         [_call("c1", agent="fork", prompt="loop")],
-        [_call("f1", "ls", path=".")], [_call("f2", "ls", path=".")], [Text("out of steps")],
+        [_call("f1", "read", path=".")], [_call("f2", "read", path=".")], [Text("out of steps")],
         [Text("parent done")],
     ]
     parent = await _parent(client, workspace)

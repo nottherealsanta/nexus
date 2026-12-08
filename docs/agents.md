@@ -26,7 +26,7 @@ You review code. Point out bugs and risks; do not edit files.
 | `model` | `provider/model` | A new root session uses this unless the user chose a model for this agent or supplied one for the new session (see [daemon.md](daemon.md#model-selection)); a subagent without a configured pool uses it. |
 | `effort` | string | Used when the session has no effort of its own. |
 | `tools` | list of tool names | The only tools the model is offered. Omit it for every tool. An unknown name makes session creation fail with a clear error. |
-| `control` | list | Control tools an agent may grant explicitly: `session` (starts named sub agents) and `fork` (starts a fork of the calling session; `build` grants it) and `automation` (manages automations; `build` and `orchestrate` grant it, and its writes always ask the user, [automations.md](automations.md#creating-and-changing-automations)). Never implied: omitting `tools` does not grant it. Ignored in sub agents. The workspace controls are not granted here: new sessions always start with the `expose_workspace_tools` entry point (see below). |
+| `control` | list | Control tools an agent may grant explicitly: `session` (starts named sub agents) and `fork` (starts a fork of the calling session; `build` grants it) and `automation` (manages automations; `build` and `orchestrate` grant it, and its writes always ask the user, [automations.md](automations.md#creating-and-changing-automations)). Never implied: omitting `tools` does not grant it. Ignored in sub agents. Workspace controls are granted separately to new sessions (see below). |
 | `steps` | 1–500 | Max model calls per turn. |
 | `permission` | map `rule: ask \| deny` | Rules that narrow what the user's config allows: `"bash(git push*)": deny`, `web_fetch: ask`. `allow` is refused here, since an agent never widens. Frozen into the session snapshot. See [tools.md](tools.md#permission-rules). |
 
@@ -90,8 +90,8 @@ The snapshot contains:
   `project`), absolute path, file fingerprint (`sha256:…`) and prompt body;
 - the ordered tool list, with each enabled tool's request description, JSON
   and parameters; a switched-off tool has none of these. A new
-  session's list ends with `expose_workspace_tools`; its workspace state
-  (`{"entry": true, "activated": false}`) is stored beside it;
+  session includes `change_session_directory` and `worktree`; its workspace state
+  (`{"entry": false, "activated": true}`) is stored beside it;
 - the child-agent catalog (name, description, mode, source, path and
   fingerprint) used by the `session` tool's enum and description;
 - the rendered agent prompt and the final `system_prompt` sent as the provider's
@@ -176,9 +176,8 @@ otherwise the first loaded agent allowed as a root is used (normally
   `GET /api/session/{id}/context` shows the full text.
 - **tools** = the agent's `tools`, or all task tools, minus the session's
   `disabled_tools`; explicitly granted control tools follow the same switch. A
-  new session also gets the `expose_workspace_tools` entry point unless it is
-  switched off; activating it adds `change_session_directory` and `worktree`
-  for subsequent calls. Disabled tools are absent from the stored definitions,
+  new session also gets `change_session_directory` and `worktree` unless switched
+  off. Disabled tools are absent from the stored definitions,
   the request schemas.
 - **model** = the session's model if the user set one. For a new child with no
   explicit model, a configured `agents.models` pool for its agent is sampled
@@ -198,7 +197,7 @@ otherwise the first loaded agent allowed as a root is used (normally
 | `orchestrate` | primary | every `build` tool + `session` | Owns the plan, the important decisions and acceptance; delegates discovery to scout, small errands to quick and implementation to build. Does small, understood work directly; reuses existing briefs and children. The only agent with the `session` tool. Give it a strong model and its delegates cheaper ones. |
 | `build` (default) | all | all | Writes and edits code, runs and checks it. Delegated work stays within assigned ownership and acceptance criteria, surfaces blockers or scope growth early, and returns exact validation results. Prompt adapted from OpenCode's GPT system prompt (MIT; see `builtin_agents/NOTICE`). |
 | `quick` | subagent | all (effort low, 20 steps) | Small self-contained tasks whose details the parent should not carry in its context. Returns only what the parent needs. |
-| `scout` | subagent | read, grep, glob, ls, code (150 tool calls per turn) | Focused evidence gathering: current behavior, paths and quotes, dependencies, constraints, likely edit locations, validation commands, and blocking uncertainties. Stops when the next step is supported, not when every file or the tool budget is exhausted. |
+| `scout` | subagent | read, grep, glob, code (150 tool calls per turn) | Focused evidence gathering: current behavior, paths and quotes, dependencies, constraints, likely edit locations, validation commands, and blocking uncertainties. Stops when the next step is supported, not when every file or the tool budget is exhausted. |
 
 So a root session runs `orchestrate` or `build`, and a sub agent runs
 `build`, `quick` or `scout`. Prompts are advice: bash is not sandboxed,
@@ -479,16 +478,12 @@ names the tools now available (with their descriptions), the tools switched off,
 says the notice is authoritative where the frozen prompt mentions an old tool.
 Clearing a switch adds the tool's definition back and uses the same notice.
 
-Workspace controls are on demand. A new session's prompt and request contain
-only `expose_workspace_tools`; `change_session_directory` and `worktree` are
-absent. The model calls the entry point when it needs them, and the tool result
-contains both descriptions and schemas. Their executable schemas are
-added to the next request and persisted with the snapshot, so activation
-survives turns and restarts. Existing snapshots are not changed; activate an
-older session explicitly with `POST /api/session/{id}/workspace-tools` or
-`nexus workspace expose --session …`. Children activate independently. None of
-the workspace controls is callable inside `code`. See
-[tools.md](tools.md#workspace-control-tools-on-demand).
+New sessions receive `change_session_directory` and `worktree` directly in their
+request schemas. Existing snapshots are not changed; older sessions can still
+use their frozen `expose_workspace_tools` entry point or activate explicitly with
+`POST /api/session/{id}/workspace-tools` or `nexus workspace expose --session …`.
+None of the workspace controls is callable inside `code`. See
+[tools.md](tools.md#workspace-control-tools).
 
 Switching agents (`POST /api/session/{id}/agent`) is the deliberate prompt
 replacement: the agent prompt, tool definitions and child catalog are rebuilt

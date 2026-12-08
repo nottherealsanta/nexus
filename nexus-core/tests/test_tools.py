@@ -25,7 +25,6 @@ async def test_write_read_round_trip(ctx):
 async def test_missing_paths_name_likely_ones(tmp_path):
     """Real guesses from 2026-11 sessions, in a miniature of their repo."""
     from nexus.tools.grep import run as grep
-    from nexus.tools.ls import run as ls
 
     ctx = ToolContext(tmp_path / "ws")
     (tmp_path / "neighbour").mkdir()
@@ -37,7 +36,7 @@ async def test_missing_paths_name_likely_ones(tmp_path):
         (read, {"path": "nexus-nsh/src/App.tsx"}, "nexus-nsh/src/App.tsx does not exist; did you mean nexus-nsh/App.tsx?"),
         (read, {"path": "core/nexus/loop/types.py"}, "did you mean core/nexus/llmhub/types.py?"),
         (grep, {"pattern": "x", "path": "core/tests/test_terminal_api.py"}, "did you mean core/tests/test_terminals_http.py?"),
-        (ls, {"path": "core/nexus/loop"}, "core/nexus/loop does not exist; did you mean core/nexus/loop.py?"),
+        (read, {"path": "core/nexus/loop"}, "core/nexus/loop does not exist; did you mean core/nexus/loop.py?"),
         (edit, {"path": "nexus-nsh/src/App.tsx", "old_string": "a", "new_string": "b"}, "did you mean nexus-nsh/App.tsx?"),
         (patch_tool, {"patch": "*** Begin Patch\n*** Update File: src/App.tsx\n@@\n-a\n+b\n*** End Patch"},
          "Update File src/App.tsx: does not exist; did you mean nexus-nsh/App.tsx?"),

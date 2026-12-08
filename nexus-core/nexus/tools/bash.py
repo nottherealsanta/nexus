@@ -177,7 +177,7 @@ TOOL = Tool(
             "If an earlier stage of a pipeline fails (`cmd | tail`), the status line says so. "
             "Do not wrap commands in `timeout` (missing on macOS); use the timeout parameter. "
             "Use it for git, tests, linters and builds, and for "
-            "anything the other tools cannot do; use `read`, `grep`, `glob` and `ls` rather than cat, rg or find. "
+            "anything the other tools cannot do; use `read`, `grep` and `glob` rather than cat, rg or find. "
             "Never change a file from the shell (`sed -i`, redirects, heredocs, python scripts that rewrite it); "
             "use `edit`, `patch` or `write`. A script is acceptable only for a mechanical change across many files "
             "or an encoding transform those tools cannot express. Foreground timeout defaults to 120 seconds, maximum 600. "

@@ -137,9 +137,9 @@ sends on a background worker thread. The contract is in
     the system prompt; `directory_changed` says whether they differ.
     The new-session location strip reads the project checkout's current branch afresh
     when opened; Git change notifications refresh the clients' worktree listings.
-  - `workspace`: `{"entry": bool, "active": bool}`. A new session has the
-    `expose_workspace_tools` entry point; activating it makes the two detailed
-    controls available. `directory_change` is the pending move while a running
+  - `workspace`: `{"entry": bool, "active": bool}`. New sessions have both
+    workspace controls active and no entry point; older snapshots retain their
+    previous state. `directory_change` is the pending move while a running
     turn has not reached a safe boundary yet.
   - `agent`: default `build`.
   - `model`: `provider/model`. There is no default model ([Model selection](#model-selection)): a root
@@ -957,16 +957,14 @@ recompiles). Builds in two worktrees at once wait on Cargo's lock for the shared
 
 ## Workspace controls
 
-The daemon owns the three workspace control tools (`nexus/workspace.py`): the
-`expose_workspace_tools` entry point, `change_session_directory`, and `worktree`.
+The daemon owns the workspace controls (`nexus/workspace.py`):
+`change_session_directory` and `worktree`, plus the legacy activation entry point.
 They are control-plane operations with API endpoints and stored events, not task
 tools. No permission mode, approval, or `ask` question gates them.
 
-- **Activation.** A new session's snapshot contains the entry point; the two
-  detailed tools are absent until it is called. Activation adds their definitions
-  to the snapshot and the model-visible result, and persists across restarts.
-  Older sessions keep their snapshot and are activated explicitly through the
-  API. The entry point is never available inside `code`.
+- **Availability.** New sessions contain both controls from the first request.
+  Older sessions keep their snapshots and can activate them through the legacy
+  entry point or API. None of the controls is available inside `code`.
 - **Directory moves.** A validated move is applied at a call boundary, never
   inside a running tool call. While a turn runs, `POST …/directory` returns 202
   with `directory_change.status: "pending"`; the move lands before the next

@@ -6,6 +6,10 @@ superseded. Section numbers keep the old plan's names. Verify current behavior a
 
 ## 9.1 Real-world verification (old section 2)
 
+- [ ] **Workspace tools:** verify new real sessions receive directory and worktree controls directly; old snapshots
+  retain their on-demand entry point to preserve the request prefix.
+- [ ] **Directory reads:** after removing the standalone `ls` tool, verify a real session uses `read` on directories;
+  older frozen snapshots keep their tool definition and receive a retired-tool error if they call `ls`.
 - [ ] **Real daemon with both clients:** no-default-model draft asks for one; a remembered model whose provider is
   signed out shows, not replaced; sign-in from each Providers pane, one device-flow and one browser-flow provider;
   steer/queue ordering and interrupt returning pending steer/queue oldest first; project-tab isolation; a `wait: false`

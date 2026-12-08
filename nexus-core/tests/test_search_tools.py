@@ -1,4 +1,4 @@
-"""grep, glob, ls: confinement, .gitignore, clipping notices."""
+"""grep and glob: confinement, .gitignore, clipping notices."""
 from __future__ import annotations
 
 import shutil
@@ -9,7 +9,7 @@ import pytest
 from nexus.tools import DEFAULT_TOOLS, ToolContext, ToolError
 from nexus.tools.glob import run as glob
 from nexus.tools.grep import run as grep
-from nexus.tools.ls import run as ls
+from nexus.tools.read import run as read
 from nexus.tools.walk import glob_match
 
 
@@ -41,7 +41,8 @@ def git(root, *args):
 
 def test_registered_with_the_other_task_tools():
     names = [tool.spec.name for tool in DEFAULT_TOOLS]
-    assert {"grep", "glob", "ls", "patch"} <= set(names)
+    assert {"read", "grep", "glob", "patch"} <= set(names)
+    assert "ls" not in names
     assert names[-1] == "code"
 
 
@@ -99,7 +100,7 @@ async def test_search_tools_read_outside_the_workspace(ctx, tmp_path_factory, en
     assert found == f"{outside}/pkg/worker.py:1:class Worker:"
     assert await grep({"pattern": "pass", "path": str(outside / "pkg" / "worker.py")}, ctx) == f"{outside}/pkg/worker.py:2:    pass"
     assert await glob({"pattern": "**/*.py", "path": str(outside)}, ctx) == f"{outside}/pkg/worker.py"
-    assert await ls({"path": str(outside / "pkg")}, ctx) == "worker.py"
+    assert "worker.py" in await read({"path": str(outside / "pkg")}, ctx)
     with pytest.raises(ToolError, match="did you mean"):
         await grep({"pattern": "x", "path": str(outside / "pkg" / "workr.py")}, ctx)
 
@@ -155,28 +156,12 @@ async def test_glob_announces_clipping_and_refuses_bad_patterns(glob_clipping_wo
         await glob({"pattern": "/".join(["**"] * 6)}, ctx)
 
 
-async def test_ls_lists_one_directory(ctx, tmp_path_factory):
-    outside = tmp_path_factory.mktemp("outside")
-    (ctx.workspace / "out").symlink_to(outside)
-    (ctx.workspace / "in").symlink_to(ctx.workspace / "src")
-    lines = (await ls({}, ctx)).splitlines()
-    assert lines == ["bin.dat", "in@ -> src", "notes.md", "out@", "src/"]
-    assert ".hidden" in await ls({"include_hidden": True}, ctx)
-    assert (await ls({"path": "src"}, ctx)).splitlines() == ["a.py", "deep/"]
+async def test_read_lists_one_directory(ctx):
+    lines = (await read({"path": "."}, ctx)).splitlines()
+    assert lines == [". is a directory (4 entries):", ".hidden", "bin.dat", "notes.md", "src/"]
+    assert (await read({"path": "src"}, ctx)).splitlines() == ["src is a directory (2 entries):", "a.py", "deep/"]
     (ctx.workspace / "empty").mkdir()
-    assert await ls({"path": "empty"}, ctx) == "(empty directory)"
+    assert await read({"path": "empty"}, ctx) == "empty is a directory (0 entries):\n"
     with pytest.raises(ToolError):
-        await ls({"path": "missing"}, ctx)
-    with pytest.raises(ToolError, match="is not a directory"):
-        await ls({"path": "notes.md"}, ctx)
-
-
-@pytest.fixture
-def ls_clipping_workspace(ctx):
-    for i in range(1005):
-        (ctx.workspace / "src" / "deep" / f"{i}.t").write_text("")
-    return ctx
-
-
-async def test_ls_announces_clipping(ls_clipping_workspace):
-    assert "showing 1000 of 1006 entries" in await ls({"path": "src/deep"}, ls_clipping_workspace)
+        await read({"path": "missing"}, ctx)
+    assert "needle" in await read({"path": "notes.md"}, ctx)

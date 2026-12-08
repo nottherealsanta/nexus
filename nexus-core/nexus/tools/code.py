@@ -12,7 +12,7 @@ SPEC = ToolSpec(
         "Tools are already bound: use await tool_name(keyword=value), never import functions. Results are strings. "
         "import asyncio and asyncio.gather allow concurrent calls; OS/CPython modules such as subprocess, sqlite3 and pprint are unavailable. "
         "No filesystem or network access except through these tools. Control tools and code are unavailable inside. "
-        "Example: import asyncio; results = await asyncio.gather(grep(pattern='TODO', path='src'), ls(path='tests')); print(results[0]). "
+        "Example: import asyncio; results = await asyncio.gather(grep(pattern='TODO', path='src'), read(path='tests')); print(results[0]). "
         "Inspect current affected text before editing: retained-but-unprinted results have not been inspected by the model. "
         "Print only relevant excerpts or summaries, not every result. A failing call raises RuntimeError and stops the cell; gather has no "
         "return_exceptions, so for a path you have not confirmed wrap the call: async def safe(c):\\n try: return await c\\n except RuntimeError as e: return str(e). "

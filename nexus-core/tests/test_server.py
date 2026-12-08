@@ -50,6 +50,25 @@ async def _wait_idle(rt, session_id):
     await until(lambda: session_id not in rt.turns, f"turn {session_id} to finish")
 
 
+async def test_retired_ls_keeps_old_snapshot_runnable(setup):
+    rt, client, provider, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    snapshot = rt.store.snapshot(sid)
+    assert "ls" not in snapshot["tools"]
+    snapshot["granted_tools"].append("ls")
+    snapshot["tools"].append("ls")
+    definition = {"description": "Old directory listing tool", "parameters": {"type": "object", "properties": {}}}
+    snapshot["tool_definitions"]["ls"] = definition
+    rt.store.set_snapshot(sid, snapshot)
+    provider.replies = [[ToolCall("old-ls", "ls", '{}')], [Text("done")]]
+    await client.post(f"/api/session/{sid}/prompt", json={"text": "list files"})
+    await _wait_idle(rt, sid)
+    messages = (await client.get(f"/api/session/{sid}/message")).json()
+    assert any("ls tool has been removed" in p.get("output", "") for m in messages for p in m["parts"])
+    assert rt.store.snapshot(sid)["tool_definitions"]["ls"] == definition
+    await rt.shutdown()
+
+
 async def test_token_is_required(setup):
     _, client, _, _ = setup
     response = await client.get("/api/info", headers={"authorization": "Bearer wrong"})
@@ -219,7 +238,7 @@ async def test_write_in_workspace_needs_no_permission_and_saves_messages(setup):
     assert messages[1]["parts"][0] == {"type": "tool_call", "id": "c1", "name": "write", "arguments": '{"path": "x.txt", "content": "hi"}', "origin": None, "raw": None}
     assert (await client.get(f"/api/session/{session['id']}")).json()["title"] == "make x.txt"
     context = (await client.get(f"/api/session/{session['id']}/context")).json()
-    assert (context["model"], context["messages"], context["tools"]) == ("m", 4, ["read", "grep", "glob", "ls", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork", "automation", "expose_workspace_tools", "message_session"])
+    assert (context["model"], context["messages"], context["tools"]) == ("m", 4, ["read", "grep", "glob", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "fork", "automation", "change_session_directory", "worktree", "message_session"])
     assert context["instructions"].startswith("You are an AI agent running in Nexus") and "# Environment" in context["instructions"]
 
 
@@ -291,7 +310,7 @@ async def test_project_agent_sets_prompt_tools_model_and_effort(setup):
     session = (await client.post("/api/session", json={"directory": str(workspace), "agent": "review"})).json()
     assert (session["model"], session["model_source"], session["effort"], session["effort_source"]) == ("scripted/big", "agent", "high", "agent")
     context = (await client.get(f"/api/session/{session['id']}/context")).json()
-    assert (context["model"], context["tools"], context["effort"]) == ("big", ["read", "expose_workspace_tools"], "high")
+    assert (context["model"], context["tools"], context["effort"]) == ("big", ["read", "change_session_directory", "worktree"], "high")
     instructions = context["instructions"]
     assert instructions.startswith("You review code.\n\n# Environment\n")
     assert "# Tools" not in instructions and "`bash`" not in instructions
@@ -441,7 +460,7 @@ async def test_disabled_tools_roundtrip_and_context(setup):
         'directory': str(workspace), 'disabled_tools': ['bash', 'write', 'bash']})).json()
     sid = session['id']
     assert session['disabled_tools'] == ['bash', 'write']
-    assert session['tools'] == ['read', 'grep', 'glob', 'ls', 'edit', 'patch', 'web_search', 'web_fetch', 'firecrawl', 'ask', 'code', 'browser_exec', 'browser_screenshot', 'fork', 'automation', 'expose_workspace_tools', 'message_session']
+    assert session['tools'] == ['read', 'grep', 'glob', 'edit', 'patch', 'web_search', 'web_fetch', 'firecrawl', 'ask', 'code', 'browser_exec', 'browser_screenshot', 'fork', 'automation', 'change_session_directory', 'worktree', 'message_session']
     assert rt.store.session(sid).disabled() == {'bash', 'write'}
     context = (await client.get(f'/api/session/{sid}/context')).json()
     assert context['tools'] == session['tools']

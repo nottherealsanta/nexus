@@ -87,7 +87,7 @@ def test_path_keys_resolve_traversal_and_symlinks(tmp_path):
     outside = tmp_path.parent / (tmp_path.name + "-outside")
     outside.mkdir()
     (tmp_path / "out").symlink_to(outside)
-    deny = rules(**{"read(src/*)": "deny", f"read({outside.resolve()}/*)": "deny", "read(.env*)": "deny", "ls(.)": "deny"})
+    deny = rules(**{"read(src/*)": "deny", f"read({outside.resolve()}/*)": "deny", "read(.env*)": "deny", "read(.)": "deny"})
 
     def check(tool, path):
         return verdict(tool, {"path": path}, deny, workspace=tmp_path)
@@ -97,7 +97,7 @@ def test_path_keys_resolve_traversal_and_symlinks(tmp_path):
     assert check("read", "out/passwd")[0] == "deny"  # a link out of the workspace shows its real place
     assert check("read", str(tmp_path / ".env.local"))[0] == "deny"
     assert check("read", "docs/a.md") is None
-    assert verdict("ls", {}, deny, workspace=tmp_path)[0] == "deny"  # a missing path means the workspace
+    assert verdict("read", {"path": "."}, deny, workspace=tmp_path)[0] == "deny"
 
 
 def test_edit_patch_has_a_key_per_file():

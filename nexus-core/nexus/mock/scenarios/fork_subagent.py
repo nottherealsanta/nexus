@@ -8,7 +8,7 @@ SCENARIO = Scenario(
     "Builds context, then launches two forks that share it",
     {
         "main": [
-            calls(call("ls", path="."), text="Looking at the workspace before splitting the work."),
+            calls(call("read", path="."), text="Looking at the workspace before splitting the work."),
             calls(
                 call("fork", prompt="List the files you saw and say which one to read first.",
                      title="Pick a file", wait=True),

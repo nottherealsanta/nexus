@@ -5,8 +5,6 @@ The clients, shared Rust crates and interface are separate repositories included
 ([docs/components.md](docs/components.md)). Read [plans/README.md](plans/README.md) first for outstanding work (one
 file per item); see [docs/porting-ledger.md](docs/porting-ledger.md) for deliberate changes from old Nexus.
 
-- Commit and push every substantial change to the current branch (`main` on `main`, otherwise the active
-  branch or worktree). Keep unrelated changes out; report commit or push failures.
 - **A component is its own repository.** Edit, test, commit and push inside `nexus-tui/`, `nexus-rune/`,
   `nexus-nsh/`, `interface/`, `nexus-vt/`, `nexus-mermaid/`, `nexus-annotate/`, `nexus-recorder-spool/` or
   `nexus-search/` first, then bump its pin in Prime (`git -C <component> checkout <sha>`, `git add <component>`).

@@ -17,7 +17,7 @@ doc and the code disagree, the code wins: fix the doc.
 | [models.md](models.md) | models.dev catalog, cache, filters, `provider/model` refs |
 | [stream-events.md](stream-events.md) | Conversation types, provider stream events, loop events, JSON codec |
 | [timeline-copy.md](timeline-copy.md) | Turn and Markdown table clipboard formats in the desktop clients |
-| [tools.md](tools.md) | read, bash (background jobs too), edit, write, ask (questions), code and kernels; workspace controls (expose, directory moves, worktrees); parameters, bounds, confinement, approval, read freshness |
+| [tools.md](tools.md) | read, bash (background jobs too), edit, write, ask (questions), code and kernels; workspace controls (directory moves, worktrees); parameters, bounds, confinement, approval, read freshness |
 | [hooks.md](hooks.md) | Command hooks in `config.toml`: events, decisions, limits, what reaches the context |
 | [mcp.md](mcp.md) | MCP servers in `config.toml`, entry dialects, `mcp_tool_search` and `mcp_call`, fencing, lifecycle, API |
 | [voice.md](voice.md) | HF-cache model status, speech-to-text downloads and transcription, text-to-speech API and clients |
@@ -54,7 +54,7 @@ doc and the code disagree, the code wins: fix the doc.
 | Voice models, dictation, speech downloads or TTS playback | [voice.md](voice.md), [api.md](api.md) |
 | The patch format | [tools.md](tools.md) |
 | File mutation lock, how `edit`, `patch` and `write` act on a file (no read-before-edit guard) | [tools.md](tools.md#file-mutations) |
-| On-demand workspace tools, moving a session's directory, Git worktrees | [tools.md](tools.md#workspace-control-tools-on-demand), [api.md](api.md#workspace-controls) |
+| Workspace tools, moving a session's directory, Git worktrees | [tools.md](tools.md#workspace-control-tools), [api.md](api.md#workspace-controls) |
 | Steps, max steps, approval callback, tool errors | [loop.md](loop.md) |
 | Running tests, lint, uv, repo layout | [development.md](development.md) |
 | Agents, their prompts, tools and preferred models | [agents.md](agents.md) |

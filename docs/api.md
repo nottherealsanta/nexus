@@ -339,7 +339,7 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
  "worker": null,  // an external worker child (external-workers.md): {provider, label, model, status, permission_mode, context_complete: false, disclosure, not_applied, …}; its `tools`, `skills` and `mcp` are []
  "model": "codex/gpt-6.1-terra", "model_source": "session",   // session | agent | parent | none (default: only before models were remembered)
  "effort": "high", "effort_source": "agent",                    // session | agent | provider
- "tools": ["read", "edit", "write", "ask", "code", "expose_workspace_tools"], "disabled_tools": ["bash"],
+ "tools": ["read", "edit", "write", "ask", "code", "change_session_directory", "worktree"], "disabled_tools": ["bash"],
  "workspace": {"entry": true, "active": false},   // on-demand control state
  "starting_directory": "/abs/path",               // frozen into the system prompt
  "directory_changed": false, "directory_change": null,  // or {from, to, status: "pending", source}
@@ -571,9 +571,8 @@ question, holding pending input or running a background job are left alone
 
 `POST /api/session/{id}/workspace-tools` activates `change_session_directory` and
 `worktree` (idempotent; also for sessions whose stored snapshot predates them)
-and returns the session. The activation is stored with the snapshot. A new
-session starts with only `expose_workspace_tools`, so `tools` reports it; older
-sessions do not gain it until this call.
+and returns the session. The activation is stored with the snapshot. New
+sessions already contain both controls; older sessions keep their frozen tools.
 
 `POST /api/session/{id}/directory {directory}` validates an existing directory
 (absolute, or relative to the current session directory) and moves the session.
@@ -593,7 +592,7 @@ does not change `directory`. Delete refuses the main checkout, dirty, locked or
 missing worktrees, and paths used by a session, a project or a pending move; it
 never deletes a branch. 400 carries Git's or the validation message; 404 is an
 unknown session.
-Limits and intent: [tools.md](tools.md#workspace-control-tools-on-demand).
+Limits and intent: [tools.md](tools.md#workspace-control-tools).
 
 ### Manual continuation
 
@@ -1817,11 +1816,11 @@ frozen system prompt is not rewritten. An agent switch rebuilds the snapshot
 from the current files and appends `[Nexus notice: agent changed]`. An already-running call keeps its configuration; explicit changes apply to
 subsequent model/tool calls, including within the same turn.
 
-`disabled_tools` accepts task tools, `session`, `message_session`, the three
-workspace control names and the two browser tool names. New sessions offer `expose_workspace_tools`; activating it adds
-`change_session_directory` and `worktree` to later request schemas and to the
-model-visible tool result, never to the frozen prompt. Activation persists with
-the snapshot, and a pending directory move is visible in `directory_change`.
+`disabled_tools` accepts task tools, `session`, `message_session`, the workspace
+control names and the two browser tool names. New sessions offer
+`change_session_directory` and `worktree` directly. Older snapshots retain their
+frozen entry point and can activate the controls without rewriting the prompt.
+A pending directory move is visible in `directory_change`.
 
 A session created before snapshots existed returns `snapshot.origin:
 "reconstructed"` after its first use and carries a visible snapshot note. It is

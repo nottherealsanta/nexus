@@ -1,15 +1,13 @@
-"""Workspace control: on-demand tools, session-directory moves and worktrees.
+"""Workspace control: session-directory moves and worktrees.
 
 These are control-plane tools, not task tools: they change Nexus state (where a
 session works, which Git worktrees exist), never files. They reach the model
-through `expose_workspace_tools`, which starts a new session with one
-lightweight entry point and adds the other two definitions to the conversation
-when the model asks for them; a client can activate them explicitly for an older
-session through the API. Execution is bound by the daemon
+directly in new sessions. Older snapshots retain their on-demand entry point and
+can still be activated through the API. Execution is bound by the daemon
 (`nexus/runtime.py`); the Git work itself is in `nexus/worktrees.py`.
 
-No permission setting guards them. Activation only makes tools available; it
-never asks a question, moves the session or changes its frozen system prompt.
+No permission setting guards them. Legacy activation never asks a question,
+moves the session or changes its frozen system prompt.
 """
 
 from __future__ import annotations
