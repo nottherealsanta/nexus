@@ -110,6 +110,10 @@ if os.environ.get("NEXUS10_DEV", "").lower() in {"1", "true", "yes", "on"}:
     )
 
 
+COPILOT_RESPONSES = ResponsesQuirks(encrypted_reasoning=True, replay_raw=True, prompt_cache_key=True,
+                                    initiator_header=True, vision_header=True)
+
+
 def copilot_uses_responses(model: str | None) -> bool:
     """Copilot serves its GPT models on `/responses` only (`/chat/completions` answers
     `unsupported_api_for_model`). models.dev marks those with `provider.npm = @ai-sdk/openai`."""
@@ -135,7 +139,7 @@ def make(provider_id: str, auth: HeaderSource, model: str | None = None) -> Prov
 
         return AnthropicProvider(auth)
     if provider_id == "copilot" and copilot_uses_responses(model):
-        return ResponsesProvider(info.id, info.base_url, auth, ResponsesQuirks(initiator_header=True, vision_header=True))
+        return ResponsesProvider(info.id, info.base_url, auth, COPILOT_RESPONSES)
     if isinstance(info.quirks, ResponsesQuirks):
         return ResponsesProvider(info.id, info.base_url, auth, info.quirks)
     base_url = getattr(auth, "base_url", None) or info.base_url
