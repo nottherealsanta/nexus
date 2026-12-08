@@ -1842,6 +1842,14 @@ class BrowserService:
 
     async def hit_test(self, target: str, command: dict[str, Any]) -> dict[str, Any]:
         tester = self.hittest_for(target)
+        if command.get("action") == "animations":
+            pauser = getattr(self.nexus.launched, "pauser", None)
+            if pauser is None:
+                from .browser_pause import AnimationPause
+
+                pauser = AnimationPause(self.nexus.launched.cdp, tester)
+                self.nexus.launched.pauser = pauser
+            return await pauser.command(target, command.get("animations", "state"))
         return await tester.command(target, command)
 
     async def comment_body(self, target: str, pins: Any) -> dict[str, Any]:

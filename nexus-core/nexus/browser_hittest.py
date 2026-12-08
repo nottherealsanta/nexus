@@ -1,7 +1,7 @@
 """Isolated-world hit testing for the native browser comment overlay (plan 68 step 3).
 
 Rune draws the hover box, drag rectangle, text selection and markers itself; this module answers what is at a
-viewport point or inside a rectangle, which text is selected and which animations can be paused. Every command
+viewport point or inside a rectangle, which text is selected. Pausing animations lives in `browser_pause.py`. Every command
 runs in a named isolated world through Core's engine CDP connection, so it creates no DOM and the page's main
 world can neither see nor call it. All coordinates and sizes are viewport CSS pixels.
 """
@@ -16,7 +16,7 @@ from .browser_cdp import CDP, CDPError
 
 SOURCE = Path(__file__).with_name('browser_hittest.js').read_text(encoding='utf-8')
 WORLD = 'nexus-hittest'
-ACTIONS = ('point', 'rect', 'selection', 'animations')
+ACTIONS = ('point', 'rect', 'selection')
 
 
 class HitTest:

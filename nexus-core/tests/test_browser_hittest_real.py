@@ -9,6 +9,7 @@ from test_browser import _session, env  # noqa: F401
 
 from nexus import browser_launcher
 from nexus.browser_hittest import HitTest
+from nexus.browser_pause import AnimationPause
 
 MARKUP = """
 <style>
@@ -77,12 +78,12 @@ async def test_real_hit_test(monkeypatch):
         current = await hit.command(target, {'action': 'selection'})
         assert current['text'] == selected['text']
 
-        # CSS animations pause and resume; the world keeps that state between commands.
-        paused = await hit.command(target, {'action': 'animations', 'animations': 'pause'})
+        # Pausing lives in browser_pause: the CSS animation freezes, `state` agrees and resume lets it run again.
+        pauser = AnimationPause(launched.cdp, hit)
+        paused = await pauser.command(target, 'pause')
         assert paused['paused'] is True and paused['animations'] >= 1, paused
-        state = await hit.command(target, {'action': 'animations', 'animations': 'state'})
-        assert state['paused'] is True and state['animations'] == paused['animations']
-        resumed = await hit.command(target, {'action': 'animations', 'animations': 'resume'})
+        assert (await pauser.command(target, 'state'))['paused'] is True
+        resumed = await pauser.command(target, 'resume')
         assert resumed['paused'] is False and resumed['animations'] == paused['animations']
 
         after = (await launched.cdp.send('Runtime.evaluate', {

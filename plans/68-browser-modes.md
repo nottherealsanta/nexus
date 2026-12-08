@@ -33,6 +33,16 @@ State: **Planning, decisions taken** (user, 2026-12-07). Builds on [67](67-cef-b
      viewport CSS px with `latency_ms` (in-page) and `roundtrip_ms` (CDP included). `…/comment` now also renders
      `kind: "group"` (1–20 elements) and `kind: "text"` selection pins in the existing chip style; element and
      region pins are unchanged. Docs: tools.md, api.md. Real-engine probe in `tests/test_browser_hittest_real.py`.
+   - **Pause animations really freezes the page (2026-12-08).** `browser_pause.py` / `browser_pause.js` replace the
+     isolated-world snapshot: CDP `Animation.setPlaybackRate(0)` (covers animations and transitions started later),
+     a main-world shim holding rAF/`setTimeout`/`setInterval` callbacks (flushed on resume), SVG `pauseAnimations`,
+     `<video>`/`<audio>` and GIFs (canvas still). Borrowed from Agentation's `freeze-animations.ts`: queue timer and
+     rAF callbacks while frozen and replay them on unfreeze, pause `getAnimations`/media, skip interval ticks. Not
+     borrowed: its page-wide CSS `transition: none` injection (CDP playback rate keeps transitions resumable) and
+     its always-on timer patch (it ships inside the page; we patch only while paused). CDP virtual time was tried and
+     dropped (no rAF/CSS effect; leaving `pause` fast-forwards timers). A navigation/reload resets the pause in Core;
+     Rune shows "Paused" and returns to "Pause". Known gaps: `setInterval`s and cached rAF references from before the
+     pause, cross-origin iframes, APNG/WebP animations. Probe: `tests/test_browser_pause_real.py`.
    - **Rune integration (2026-12-07).** The native overlay and collapsible toolbar are integrated. The injected picker UI, its events and `/pick` route are removed; screenshot capture remains for comment delivery.
    - **Rune interaction work (2026-12-07):** the native overlay handles point, rectangle/group, Cmd-click group,
      and Option-drag text pins; surface input including IME and wheel is blocked during comment mode. Scrolling is
