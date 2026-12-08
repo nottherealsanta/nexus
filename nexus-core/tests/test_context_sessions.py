@@ -350,9 +350,24 @@ async def test_draft_context_matches_the_first_request_and_stores_nothing(env):
     off = await client.post("/api/draft/context", json={"directory": str(workspace), "disabled_tools": ["bash"]})
     assert "bash" in data["tools"] and "bash" not in off.json()["tools"]
     assert off.json()["used"] < data["used"]
+    order = data["snapshot"]["tool_order"]
+    # A switched-off tool keeps its definition-order place; only the live list loses it.
+    assert "bash" in order and off.json()["snapshot"]["tool_order"] == order
+    assert order.index("bash") == order.index("read") + 3  # read, grep, glob, bash
 
     sid = await _session(client, workspace)
     await _turn(rt, client, sid)
     first = provider.requests[0]
     assert first.instructions and list(data["tools"]) == [t.name for t in first.tools]
     assert first.instructions == details["system_prompt"]
+
+
+async def test_started_snapshot_keeps_a_switched_off_tool_in_definition_order(env):
+    rt, client, _provider, workspace = env
+    sid = await _session(client, workspace)
+    before = (await client.get(f"/api/session/{sid}/snapshot")).json()
+    assert "bash" in before["tools"] and "bash" in before["tool_order"]
+    patched = (await client.patch(f"/api/session/{sid}", json={"disabled_tools": ["bash"]})).json()
+    assert "bash" not in patched["tools"] and "bash" in patched["snapshot"]["tool_order"]
+    after = (await client.get(f"/api/session/{sid}/snapshot")).json()
+    assert "bash" not in after["tools"] and after["tool_order"] == before["tool_order"]
