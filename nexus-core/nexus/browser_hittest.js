@@ -6,7 +6,6 @@
   const MAX_SELECTION = 2000;
   const CONTROL = new Set(['a', 'button', 'input', 'select', 'textarea', 'label', 'summary', 'details']);
   const SKIP = new Set(['html', 'head', 'body', 'script', 'style', 'link', 'meta', 'noscript', 'template', 'br']);
-  let paused = null;  // {animations, videos} while paused; lost on navigation with this world
 
   const now = () => performance.now();
   const clip = (s, n) => { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s; };
@@ -219,36 +218,11 @@
       rects: boxes, x: r4(u.x), y: r4(u.y), w: r4(u.w), h: r4(u.h), latency_ms: r4(now() - t0)};
   };
 
-  const animations = action => {
-    if (action === 'pause') {
-      if (paused) return {paused: true, animations: paused.animations.length, videos: paused.videos.length};
-      const running = [], videos = [];
-      for (const a of (document.getAnimations ? document.getAnimations() : [])) {
-        try { if (a.playState === 'running') { a.pause(); running.push(a); } } catch (_) {}
-      }
-      for (const v of document.querySelectorAll('video')) {
-        if (!v.paused) { try { v.pause(); videos.push(v); } catch (_) {} }
-      }
-      paused = {animations: running, videos};
-      return {paused: true, animations: running.length, videos: videos.length};
-    }
-    if (action === 'resume') {
-      const was = paused || {animations: [], videos: []};
-      paused = null;
-      for (const a of was.animations) { try { a.play(); } catch (_) {} }
-      for (const v of was.videos) { try { v.play().catch(() => {}); } catch (_) {} }
-      return {paused: false, animations: was.animations.length, videos: was.videos.length};
-    }
-    return {paused: !!paused, animations: paused ? paused.animations.length : 0,
-      videos: paused ? paused.videos.length : 0};
-  };
-
   globalThis.__nexusHitTest = command => {
     const action = command && command.action;
     if (action === 'point') return point(Number(command.x), Number(command.y));
     if (action === 'rect') return rects(Number(command.x), Number(command.y), Number(command.w), Number(command.h));
     if (action === 'selection') return selection(command.start || null, command.end || null);
-    if (action === 'animations') return animations(command.animations || 'state');
     throw new Error('unknown hit-test action');
   };
 })();
