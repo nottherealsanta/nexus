@@ -288,7 +288,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/btw` | child session id | `{session, head, inherited, calls, running, error, messages, partial, events}`: reconnect checkpoint for a side run. Messages exclude the inherited prefix; events are compact tool/nested-call progress. 400 for a non-btw session |
 | POST | `/api/session/{id}/handoff` | `{}` | 201 `{from, to, reason, session, summary}`. Writes a summary with one tool-free request, then starts a new root session of the same agent, model, directory and switches whose first message (`delivery: "handoff"`) is that summary; `continued_from` links back. Like any new root session it reloads the global and project MCP configuration and connects enabled project servers; explicit MCP switches carry over, but servers that were only automatically switched off after a failed connect are retried. The new session then starts a turn at once, as `/continue` does, so the agent works from the summary without waiting for a message (`session.handoff_failed` on the new session if that start was refused). The old session is not changed, but takes no new messages while the summary is written (`handing_off`; both clients show a braille-wave "Compacting · a new session opens soon" row and lock the composer). 409 busy/archived/already handing off, 400 child or empty session |
 | POST | `/api/draft/context` | session-creation fields | the first request a new session would send, with nothing stored ([Configuration](#configuration-provider-login-and-context-budget)) |
-| GET | `/api/session/{id}/context` | `?summary=1` | the provider request body plus `used`, `window`, `exact` context budget; with `summary` only `{used, window, exact, totals}` (and `context_complete` for an external worker child); `totals` is the session's whole-lifetime `{input, cached, output, reasoning, requests, cost}` from the spend ledger, `cost` being `{input, cached, output, total}` in USD at the models.dev base rates, or `null` when a model used has no price. A few bytes instead of the whole request (about 500 KB on a long session). When the newest request's measured input applies (`exact`), `used` is that number and the request body is not built at all; only the character estimate (no measurement yet) builds it |
+| GET | `/api/session/{id}/context` | `?summary=1&breakdown=1` | the provider request body plus `used`, `window`, `exact` context budget; with `summary` only `{used, window, exact, totals}` (and `context_complete` for an external worker child); `totals` is the session's whole-lifetime `{input, cached, output, reasoning, requests, cost}` from the spend ledger, `cost` being `{input, cached, output, total}` in USD at the models.dev base rates, or `null` when a model used has no price. A few bytes instead of the whole request (about 500 KB on a long session). When the newest request's measured input applies (`exact`), `used` is that number and the request body is not built at all; only the character estimate (no measurement yet) builds it. With `breakdown` it also returns `parts`, `parts_exact` and `stats` for the context popover (below); without the flag nothing changes |
 | GET | `/api/session/{id}/snapshot` | | the full frozen session snapshot (agent, prompt, tools, instruction file, child catalog) |
 | GET | `/api/session/{id}/export` | `?format=markdown\|json&scope=session\|tree` | a read-only Markdown transcript or JSON document; see [Session export](#session-export) |
 | GET | `/api/session/{id}/permission` | | pending approvals |
@@ -1995,6 +1995,32 @@ refers to that request, rather than tokenizing newly appended context. Clients
 label estimates with `~`. The estimate counts the context-bearing request: the
 reasoning effort (`reasoning_effort`, `reasoning.effort` or Claude's `effort`)
 is a request option, not context, so changing it does not move `used`.
+
+Add `breakdown=1` (with `summary=1`, for the composer's context popover) to that
+answer for an existing session:
+
+```json
+"parts": {"instructions": 1043, "instruction_file": 312, "tools": 8120, "skills": 402, "mcp": 918, "messages": 2110},
+"parts_exact": false,
+"stats": {"turns": 4, "tool_calls": 11, "requests": 12, "created": 1765152000.0,
+          "model": "codex/gpt-5.1", "cost": 0.0421, "usage_since": 1765152003.4}
+```
+
+`parts` estimates the next request body's tokens by category: the system prompt
+(`instructions`) without the AGENTS.md section, that section (`instruction_file`),
+tool definitions (`tools`) without the skill and MCP schemas, `skills` and `mcp`
+(each omitted when no such tool is present, as the draft does), and the
+conversation (`messages`, the remainder, including the body's small fixed
+fields). They sum to the character estimate of the request; `parts_exact` is
+always false, and they are estimates even when `used` is provider-measured
+(which stays exact and is not scaled). `breakdown` therefore always builds the
+request body. `stats.turns` and `stats.tool_calls` are session-wide counts of
+retained turns and tool calls (indexed `COUNT`s); turn pruning removes old
+terminal turns and their tool calls, so they can be smaller than the lifetime
+figures. `stats.requests` and `stats.usage_since` come from the spend ledger and
+outlive pruning; `created` is the session's stored epoch seconds and `model` its
+current model. `stats.cost` is the ledger cost in USD, or `null` when a model
+used has no models.dev price.
 
 `POST /api/draft/context` (session drafts, PLAN K4) takes the fields of a
 session-creation request (`project` or `directory`, and optionally `agent`,
