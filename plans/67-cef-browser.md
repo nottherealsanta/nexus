@@ -153,7 +153,13 @@ separate repository because CEF is large, builds slowly and releases on its own 
 
 - `browser_pane.rs`: when `/api/browser/viewer` answers, connect to the control socket and show the tab's
   `NativeSurface` instead of the screenshot. Send pointer, wheel, key, IME and resize (with backing scale). Use the
-  pane's existing controls: front, take/hand back, close.
+  toolbar above the page, in live and screenshot modes: refresh, title/URL with loading, error and agent status,
+  open in browser, browser-wide pages-prefer-dark, comment/animation/Send all and a pins dropdown, then
+  show/hide/front and close. Refresh, dark preference and commenting need the live viewer. The dark preference
+  lives in memory in the viewer and is re-sent on reconnect, as is the display-refresh frame rate (`SetFrameRate`,
+  from `FrameEncoded::refresh_hz`, rounded and clamped to 30..=240). The live surface is full-bleed under the strip
+  (`surface_unscaled`, top-left anchor); the view resizes only for >0.5 pt or >0.01 scale changes. A narrow strip
+  collapses Pause / Send all / Pins (then the window actions) into a ⋯ menu instead of clipping.
 - Port from `crates/browser-pane`: `protocol.rs` / `transport.rs` (client side), `mach_pipe.rs`, `dmabuf.rs`,
   `frame.rs`, `surface.rs`, input mapping. Leave out `installer.rs`, `source.rs` and `sidecar.rs` (Core launches
   the engine). Adapt to our Rune pin `e071ec47`; opencode-rune's pin `08c30955` is not in the public Rune history,
@@ -161,7 +167,7 @@ separate repository because CEF is large, builds slowly and releases on its own 
 - **Input ownership:** typing in the live pane is user input. Control is shared (plan 68 D2, which supersedes the
   take/hand-back rule this step first assumed): input goes straight to the page, and Core soft-yields agent actions
   around recent user input.
-- On wasm, phone, or a remote Core: the screenshot pane is unchanged.
+- On wasm, phone, or a remote Core: the screenshot pane with the same toolbar, live-only controls disabled.
 - macOS is the first target. Native Rune on Linux and Windows (needed for the pane and the window there) is its own
   step (§5 step 7).
 
