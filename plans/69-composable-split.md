@@ -1,7 +1,8 @@
 # 69 — Composable Nexus (Nexus Prime)
 
-**Status: done on `composable-split`** (user request 2026-12-08); merge to `main` and the remaining items below are
-open. Reference: [docs/components.md](../docs/components.md), [docs/porting-ledger.md](../docs/porting-ledger.md).
+**Status: done, merged to `main`** (user request 2026-12-08; fast-forwarded to `bf7ed519` the same day after a green
+`nexus check`); the remaining items below are open. Reference: [docs/components.md](../docs/components.md),
+[docs/porting-ledger.md](../docs/porting-ledger.md).
 
 ## 1. Decision
 
@@ -85,9 +86,12 @@ Mechanics that landed with the split:
   re-run). Make it wait for the condition, as was done for `files_smoke` in v0.1.1.
 - **NSH's frozen interface pin.** NSH pins `vendor/nexus-interface` at `7facaf9` (v0.1.0) while Prime pins
   `09c109c`. Intentional for the frozen client; `nexus components status` prints it as a note, not a warning.
-- **Merge to `main` and port in-flight branches.** `composable-split` is not merged. Branches with work under
-  component directories (several `rune-*` worktrees) port with `git format-patch --relative=<dir> <base>..<branch>`
-  and `git am` in the component repository; a multi-component commit must be split.
+- **Port in-flight branches.** `composable-split` is merged (2026-12-08); at merge time every other local branch was
+  already in `main` (`rune-comment-bar` had landed; `release/0.18-prep` was deleted at the user's request). Any later
+  branch cut from a pre-split `main` with work under component directories ports with
+  `git format-patch --relative=<dir> <base>..<branch>` and `git am` in the component repository; a multi-component
+  commit must be split. An existing pre-split checkout must move its ignored build output (`target/`, `dist/`,
+  `node_modules/`) out of the component directories before `git submodule update --init` can clone into them.
 - **Crates.io versus git pins.** The shared crates are `publish = false` and consumed by git rev. Publishing
   `nexus-vt`, `nexus-mermaid`, `nexus-annotate`, `nexus-recorder-spool` and `nexus-interface` to crates.io would make
   first builds offline-friendly and versioned, at the cost of release management and the privacy/ownership questions
