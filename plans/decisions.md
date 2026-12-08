@@ -6,6 +6,7 @@ Made (user):
 
 | Date | Decision |
 | --- | --- |
+| 2026-12-08 | **GPUI host and `nexus-browser/` removed (user):** the `nexus-gpui` spike (a GPUI window hosting the frozen NSH app, never verified past compiling) and `nexus gpui` are deleted, as Rune is the native client; the README-only `nexus-browser/` folder was folded into [docs/tools.md](../docs/tools.md#browser-tools). |
 | 2026-12-08 | **Nexus becomes composable (user, plan 69):** extract the TUI, Rune, NSH, the shared Rust crates, the interface and the search deployment with their history into public repositories and compose them at their old paths as git submodules in **Nexus Prime**; Core, GPUI, scripts, docs, plans and eval stay in Prime. Rust components depend on each other by Cargo git revision, not paths; Prime pins the composition and `nexus components link` patches local checkouts for cross-component work. Firecrawl and the CEF browser engine stay external installs, and the browser becomes selectable (`browser.engine`: `auto`/`cef`/`chrome-for-testing`/`system`, keeping Chrome for Testing). Components version independently. |
 | 2026-11-28 | **Automation notifications and run tools (user, plan 56 (archived in git history)):** the automation decides when to notify: a run's agent has a `notify` tool, and a file's `notify:` (agent, failures, off) overrides it; notifications show in-app, as terminal/system notifications and with the notification sound, on desktop and web. Run sessions never have the `automation` tool: an automation always requires a person's approval. The phone waits for an overhaul to be dated later ([plan 57](57-phone-overhaul.md)); notifications as a whole will be redesigned later. |
 | 2026-11-28 | **Automations (user, plan 56 (archived in git history)):** scheduled automations gate on a condition (a deterministic MCP check by default, or a natural-language check by a small model) and start an agent only when it passes; each automation chooses its repeat policy (default: once per new match). Several matches go to one session by default, or a small model splits them. Runs use `allow`. Creating an automation, including by an agent, needs the user's approval; files under `<repo>/.nexus/automations/` and `~/.nexus/automations/` are trusted as found. The Automations list has Project/All scopes; runs default to the project checkout (worktree optional) and appear in the session list behind a toggle that is off by default. |
@@ -40,6 +41,8 @@ Made (user):
 | 2026-11-06 | **macOS GPUI direction:** spike a Rust GPUI host embedding the existing NSH app; keep the current AppKit client intact and expose the spike separately as `nexus gpui`. |
 
 ## GPUI host spike
+
+**Removed 2026-12-08 (user):** `nexus-gpui/` and `nexus gpui` are gone; the notes below are history.
 
 - [~] Added an independent `nexus-gpui` host and launcher. The NSH 0.4.0 bundle and host compile; window rendering, Core connectivity, theme and parity remain unverified. `nsh run App.tsx --target gpui --port 0` produced no output before a 45-second timeout, so its development host is not confirmed working.
 - The host pins the same NSH 0.4.0 revision as `nexus-nsh/native` and the installed CLI, rather than the tag, so their registry types match. It registers the app's native Mermaid, annotation and microphone modules. GPUI uses runtime Metal shaders.

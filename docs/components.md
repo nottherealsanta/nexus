@@ -3,7 +3,7 @@
 Nexus Prime is the composition repository: it assembles Nexus from independently versioned components. Each
 component lives in its own public repository under
 [github.com/nottherealsanta](https://github.com/nottherealsanta) and keeps its history; Prime includes it at its old
-path as a git submodule. Prime itself stays small: Core, the GPUI host, the launcher scripts and the documentation.
+path as a git submodule. Prime itself stays small: Core, the launcher scripts and the documentation.
 A component is built, tested, tagged and released on its own; Prime records which revision of each one a working
 Nexus is made of.
 
@@ -28,7 +28,6 @@ is the component's own repository.
 | `nexus-annotate/` | [nexus-annotate](https://github.com/nottherealsanta/nexus-annotate) | image markup: stroke geometry, live tiles, flattening | submodule; crate dependency of the TUI, Rune and NSH native |
 | `nexus-recorder-spool/` | [nexus-recorder-spool](https://github.com/nottherealsanta/nexus-recorder-spool) | durable, bounded recorder spool and recovery planning | submodule; crate dependency of the TUI and Rune |
 | `nexus-search/` | [nexus-search](https://github.com/nottherealsanta/nexus-search) | local SearXNG deployment: Compose file and `searxng/settings.yml` | submodule; Core vendors the same `settings.yml` and the container is started from either copy |
-| `nexus-gpui/` | in Prime | experimental GPUI host for the NSH app | path dependency on `nexus-nsh/native`; `nexus gpui` |
 | `eval/`, `scripts/`, `docs/`, `plans/`, `references/` | in Prime | evaluation notes, the dev launcher and installer helpers, docs, plans, reference checkouts | used directly by Prime |
 
 Two components are installed rather than checked out, the same way as before:
