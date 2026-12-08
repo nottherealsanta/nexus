@@ -29,7 +29,6 @@ is the component's own repository.
 | `nexus-recorder-spool/` | [nexus-recorder-spool](https://github.com/nottherealsanta/nexus-recorder-spool) | durable, bounded recorder spool and recovery planning | submodule; crate dependency of the TUI and Rune |
 | `nexus-search/` | [nexus-search](https://github.com/nottherealsanta/nexus-search) | local SearXNG deployment: Compose file and `searxng/settings.yml` | submodule; Core vendors the same `settings.yml` and the container is started from either copy |
 | `nexus-gpui/` | in Prime | experimental GPUI host for the NSH app | path dependency on `nexus-nsh/native`; `nexus gpui` |
-| `nexus-browser/` | in Prime | notes and launcher explanation for the browser tools | documentation only |
 | `eval/`, `scripts/`, `docs/`, `plans/`, `references/` | in Prime | evaluation notes, the dev launcher and installer helpers, docs, plans, reference checkouts | used directly by Prime |
 
 Two components are installed rather than checked out, the same way as before:
