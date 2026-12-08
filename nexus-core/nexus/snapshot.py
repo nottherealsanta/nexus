@@ -210,6 +210,9 @@ def summary(snapshot: dict[str, Any]) -> dict[str, Any]:
         "granted_tools": list(snapshot["granted_tools"]),
         "child_agents": snapshot["child_agents"],
     }
+    if snapshot.get("tool_order") is not None:
+        # Display order: every tool the session could have, switched-off ones included in place.
+        data["tool_order"] = list(snapshot["tool_order"])
     if snapshot.get("model_pick"):
         data["model_pick"] = snapshot["model_pick"]
     if snapshot.get("model_fallbacks"):

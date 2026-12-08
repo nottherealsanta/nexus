@@ -1273,6 +1273,9 @@ class Runtime:
                      and ("session" in spec.control or agent_files.FORK_TOOL in spec.control)}
         names = self.enabled_names(granted, list(spec.control), disabled, child, state, messaging, escalation=child,
                                    automation=automation)
+        # Display order: the same list with nothing switched off, so a disabled tool keeps its place.
+        tool_order = self.enabled_names(granted, list(spec.control), set(), child, state, messaging,
+                                        escalation=child, automation=automation)
         definitions = {n: user_tools[n].record(source=False) if n in user_tools
                        else self._definition(n, registry, child_agents, skill_items, mcp_book) for n in names}
         if instruction_file is None:
@@ -1288,6 +1291,7 @@ class Runtime:
             "granted_tools": granted,
             "control": list(spec.control),
             "tools": names,
+            "tool_order": tool_order,
             "tool_definitions": definitions,
             "extensions": {n: user_tools[n].record() for n in granted if n in user_tools},
             "skills": skill_book,
@@ -1358,6 +1362,11 @@ class Runtime:
                         name, registry, snapshot["child_agents"], (snapshot.get("skills") or {}).get("items"),
                         snapshot.get("mcp")))
         snapshot["tools"] = names
+        # The display order includes switched-off tools, so it does not depend on the current switches.
+        snapshot["tool_order"] = self.enabled_names(
+            snapshot["granted_tools"], snapshot["control"], set(), self.is_child(session),
+            snapshot.get("workspace"), snapshot.get("messaging"), bool(snapshot.get("escalation")),
+            snapshot.get("automation"))
 
     def session(self, session_id: str) -> Session:
         session = self.store.session(session_id)
