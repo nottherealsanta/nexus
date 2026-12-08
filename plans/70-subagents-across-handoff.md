@@ -1,7 +1,7 @@
 # 70 — Sub agents survive a handoff
 
-**Status: planning only** (user request 2026-12-08). Nothing is implemented. Needs the user's answers in §6 before
-step 1.
+**Status: planning, decisions taken** (user request and answers 2026-12-08, §6). Nothing is implemented. Roster
+size (§6.4) is still open.
 
 ## 1. Why
 
@@ -73,7 +73,7 @@ restart gap from §1 and makes B survive restarts too.
    cannot.
 4. **Clients check** (TUI + Rune, parity): a mock scenario with a handoff whose message carries a roster; screenshots in
    both clients via the screenshot skills. Change rendering only if the section reads badly.
-5. **Durable routes** (§2.D), if the user wants it in this plan.
+5. **Durable routes** (§2.D).
 6. **Docs:** [api.md](../docs/api.md#handoff-titles-and-btw) (handoff message contents, report routing),
    [agents.md](../docs/agents.md) (orchestration: children across a handoff), the `message_session` tool description
    in `runtime.py:1128–1144` if its wording says "a sub agent you launched", and this plan's status in
@@ -97,11 +97,9 @@ Validation: `cd nexus-core && uv run pytest -q tests/test_children.py tests/test
 - Moving `notify` at handoff races a child finishing at the same moment: do both under the runtime's existing
   session lock or event loop step, and test it.
 
-## 6. Questions for the user
+## 6. Decisions
 
-1. **Ownership (B):** should the new session inherit the old session's children (recommended), or should the roster
-   be read-only information, so old children cannot be steered after a handoff?
-2. **Automatic handoff with running children:** proceed and route their reports to the new session (recommended,
-   with B), or postpone automatic handoff until no child is running?
-3. **Durable routes (D):** include them in this plan, or file them separately?
-4. **Roster size:** OpenCode's numbers (all active + 10 recent idle, 20 max), or smaller?
+1. **Ownership (B): yes** (user, 2026-12-08). The new session inherits the old session's children.
+2. **Automatic handoff with running children: proceed** (user, 2026-12-08); their reports go to the new session.
+3. **Durable routes (D): in this plan** (user, 2026-12-08); step 5 is in scope.
+4. **Roster size:** open. Proposed: OpenCode's numbers (all active + 10 recent idle, 20 max).
