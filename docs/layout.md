@@ -43,7 +43,16 @@ setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps i
 | `file` | The editor, with today's Markdown / Mermaid preview toggle |
 | `diff` | A Git change |
 | `terminal` | A user terminal ([terminals.md](terminals.md)) |
-| `browser` | Live Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved); placeholder in NSH |
+| `browser` | Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved), live where available and screenshot otherwise; placeholder in NSH |
+
+The Rune browser pane has one toolbar strip above the page in both modes. It never wraps, scrolls or clips: refresh,
+title / URL (the URL ellipsizes first) with loading, error and agent-driving status, a Live / Screenshot chip, icon
+buttons for open in browser and a browser-wide "pages prefer dark" toggle (not the OS theme), comment on/off, pause /
+resume animations, Send all and a pins dropdown (list and Clear all), then Show/Hide, Bring to front and Close tab.
+When the pane is narrow, Pause, Send all and Pins move into a ⋯ overflow menu, then the browser-window actions and the
+chip follow; Close tab always stays. Refresh, the dark preference and commenting need the live viewer and show
+disabled in the screenshot fallback. The live page is shown full-bleed directly under the strip, unscaled and anchored
+top-left; Rune sends the display refresh rate to the engine (`SetFrameRate`) on connect and when it changes.
 
 The inspector stays its own web page.
 
