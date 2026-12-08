@@ -132,6 +132,8 @@ def test_builtin_bodies_do_not_describe_tools():
         "# Own the plan",
         "it is not permission to build",
         "# Assign bounded builds",
+        "Prefer several small, precise tasks run in parallel",
+        "Decide before delegating",
         "**Owned files / boundaries**",
         "disjoint edit ownership",
         "Check the actual diff and evidence against each acceptance criterion",
@@ -146,6 +148,7 @@ def test_builtin_bodies_do_not_describe_tools():
     )),
     ("build", (
         "# Delegated assignments",
+        "the deliverable is the change",
         "inspect the current edit targets",
         "Do not edit another worker's files",
         "report it to the parent early",

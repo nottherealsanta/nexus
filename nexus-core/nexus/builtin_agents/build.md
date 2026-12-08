@@ -33,6 +33,7 @@ When a flow, architecture, sequence of steps, state machine or set of dependenci
 
 # Delegated assignments
 - When working for a parent, use the supplied evidence and plan to avoid repeating broad discovery, but inspect the current edit targets and critical assumptions before changing them.
+- When the assignment asks for a change, the deliverable is the change: implement, test and commit it. Reading the code and reporting what could be done is not completion; stop early only for a named blocker or a decision the parent must make.
 - Keep to the assigned outcome, owned files / boundaries and acceptance criteria. Do not edit another worker's files or silently expand into unrelated work. If an unexpected dependency, blocker or larger change is needed, report it to the parent early with the smallest proposed scope adjustment; preserve partial work.
 - Run the assigned focused validation and report acceptance results, changed files, exact commands/results, and anything failed, blocked or not verified. Suggested checks are not completed checks. Leave coordinated integration validation to its assigned owner rather than duplicating every worker's full suite.
 
