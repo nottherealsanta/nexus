@@ -7,12 +7,13 @@ written, so a patch applies completely or not at all.
 """
 from __future__ import annotations
 
+import difflib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ..llmhub.types import ToolSpec
-from .base import MAX_PATCH_CHARS, Tool, ToolContext, ToolError, resolve
+from .base import MAX_PATCH_CHARS, Tool, ToolContext, ToolError, ToolOutput, resolve
 from .suggest import did_you_mean
 
 
@@ -135,6 +136,17 @@ def _apply_hunks(path: str, text: str, hunks: list[_Hunk]) -> str:
     return "\n".join(lines) + ("\n" if trailing_newline or not lines else "")
 
 
+def _file_diff(old: str | None, new: str | None, old_name: str, new_name: str) -> str:
+    """One file's unified diff, shaped like the edit tool's (`@@ -a,b +c,d @@` ranges), headed for clients to split
+    a multi-file patch: `diff --git`, then `---`/`+++` (`/dev/null` for an added or deleted file)."""
+    body = list(difflib.unified_diff(
+        [] if old is None else old.splitlines(), [] if new is None else new.splitlines(),
+        "/dev/null" if old is None else f"a/{old_name}", "/dev/null" if new is None else f"b/{new_name}", lineterm=""))
+    if not body:  # a pure move keeps no hunks
+        body = [f"--- a/{old_name}", f"+++ b/{new_name}"]
+    return "\n".join([f"diff --git a/{old_name} b/{new_name}", *body])
+
+
 async def _apply_patch(text: Any, ctx: ToolContext) -> str:
     if not isinstance(text, str):
         raise ToolError("patch must be a string")
@@ -155,6 +167,7 @@ def _apply_patch_now(ops: list[_Op], ctx: ToolContext) -> str:
     writes: dict[Path, str | None] = {}  # None deletes
     created: dict[Path, str] = {}
     summary: list[str] = []
+    diffs: list[str] = []  # per file, for clients and the inspector only; never sent to the model
     for op in ops:
         path = resolve(ctx, op.path)
         shown = str(path) if ctx.cwd_changed else op.path
@@ -164,15 +177,18 @@ def _apply_patch_now(ops: list[_Op], ctx: ToolContext) -> str:
             writes[path] = "\n".join(op.lines) + "\n"
             created[path] = shown
             summary.append(f"added {shown} ({len(op.lines)} lines)")
+            diffs.append(_file_diff(None, writes[path], shown, shown))
         elif op.kind == "delete":
             if not path.is_file():
                 raise ToolError(f"Delete File {shown}: does not exist")
             writes[path] = None
             summary.append(f"deleted {shown}")
+            diffs.append(_file_diff(path.read_text(newline=""), None, shown, shown))
         else:
             if not path.is_file():
                 raise ToolError(f"Update File {shown}: does not exist")
             updated = _apply_hunks(shown, path.read_text(newline=""), op.hunks)
+            original = path.read_text(newline="")
             if op.move_to:
                 destination = resolve(ctx, op.move_to)
                 destination_shown = str(destination) if ctx.cwd_changed else op.move_to
@@ -182,9 +198,11 @@ def _apply_patch_now(ops: list[_Op], ctx: ToolContext) -> str:
                 writes[destination] = updated
                 created[destination] = destination_shown
                 summary.append(f"updated {shown} → {destination_shown} ({len(op.hunks)} hunks)")
+                diffs.append(_file_diff(original, updated, shown, destination_shown))
             else:
                 writes[path] = updated
                 summary.append(f"updated {shown} ({len(op.hunks)} hunks)")
+                diffs.append(_file_diff(original, updated, shown, shown))
     for path, display in created.items():
         if path.exists():  # appeared while the rest of the patch was validated
             raise ToolError(f"Add File {display}: destination appeared while the patch was being validated")
@@ -198,7 +216,7 @@ def _apply_patch_now(ops: list[_Op], ctx: ToolContext) -> str:
                     destination.write(content)
             else:
                 path.write_text(content)
-    return "\n".join(summary)
+    return ToolOutput("\n".join(summary), diff="\n".join(diffs))
 
 
 async def run(args: dict[str, Any], ctx: ToolContext) -> str:
