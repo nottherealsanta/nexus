@@ -3058,6 +3058,19 @@ class Store:
                 + ", ".join(f"{c} = {c} + ?" for c in USAGE_COLUMNS) + " where session_id = ? and model = ?",
                 (*values, session_id, model))
 
+    def session_counts(self, session_id: str) -> dict[str, int]:
+        """Retained turns and tool calls for a session, in two indexed counts.
+
+        `prune_turns` removes old terminal turns (and their requests and tool calls) once a session holds more than
+        its keep count, so these are session-wide over what is retained, not lifetime totals. Spend is the durable
+        lifetime figure (`session_usage`).
+        """
+        row = self.db.execute(
+            "select (select count(*) from turn where session_id = ?) as turns,"
+            " (select count(*) from turn_tool where session_id = ?) as tool_calls",
+            (session_id, session_id)).fetchone()
+        return {"turns": row["turns"], "tool_calls": row["tool_calls"]}
+
     def session_usage(self, session_id: str) -> dict[str, Any]:
         """The session's spend ledger, which outlives pruned turns."""
         rows = self.db.execute(
@@ -3634,7 +3647,8 @@ class Store:
 # it spends a slice of the deferred index backfill (a write), so it goes through the writer.
 READ_METHODS = frozenset({
     "messages", "messages_page", "messages_after_seq", "events", "event_counts", "replay", "turn_summaries",
-    "turn_summary", "state_snapshot", "sessions", "session", "children", "session_usage", "prompt_history",
+    "turn_summary", "state_snapshot", "sessions", "session", "children", "session_usage", "session_counts",
+    "prompt_history",
     "artifacts", "artifact", "audit", "compaction", "wait_lifecycle", "projects", "project", "turns_for_session",
     "requests_for_turn", "tools_for_turn", "log_head", "log_floor", "snapshot", "continuation_of", "running_turns",
     "descendants", "tree_ids", "handles", "preference", "mutation", "snapshots_shared", "session_links",

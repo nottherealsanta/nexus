@@ -2453,11 +2453,19 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def context(request: Request) -> Response:
         sid = p(request, "id")
         summary = request.query_params.get("summary") in ("1", "true")
-        data = await runtime.context_usage(sid, summary=summary)
+        breakdown = request.query_params.get("breakdown") in ("1", "true")
+        data = await runtime.context_usage(sid, summary=summary, breakdown=breakdown)
         if summary:  # the figures only, not the request body
-            data = {k: data[k] for k in ("used", "window", "exact", "context_complete") if k in data}
+            keys = ("used", "window", "exact", "context_complete")
+            keys += ("parts", "parts_exact", "stats") if breakdown else ()
+            data = {k: data[k] for k in keys if k in data}
+        if summary or breakdown:
             ledger = await runtime.read_session(sid, lambda: runtime.store.session_usage(sid))
-            data["totals"] = await session_totals(ledger)
+            totals = await session_totals(ledger)
+            if summary:
+                data["totals"] = totals
+            if breakdown:
+                data["stats"]["cost"] = (totals.get("cost") or {}).get("total")
         return await ajson(data)
 
     async def open_session(request: Request) -> Response:

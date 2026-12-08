@@ -2554,12 +2554,19 @@ class Runtime:
         return {"session_id": session_id, "cache_lost": bool(reasons) and bool(cached), "reasons": reasons,
                 "cached_tokens": cached, "input_tokens": row["input_tokens"] if row else None}
 
-    async def context_usage(self, session_id: str, *, summary: bool = False) -> dict[str, Any]:
+    async def context_usage(self, session_id: str, *, summary: bool = False,
+                            breakdown: bool = False) -> dict[str, Any]:
         """`context()` plus `used`, `window` and `exact` (PLAN A3).
 
         With `summary` the caller keeps only `used`, `window`, `exact` and `context_complete`. When the newest
         request's measured input applies (`exact`), `used` is that number and the body is never built; otherwise
         the body is built as usual because the estimate is a size of the whole serialized request.
+
+        `breakdown` adds `parts` (the next request body's estimated tokens by category: system instructions,
+        AGENTS.md, tool definitions, the skill and MCP tool schemas, and the conversation) with `parts_exact`
+        false, plus `stats` (retained turns and tool calls, spend-ledger requests and start, session created and
+        model). It always builds the body, even when `used` is measured, because the parts are estimates of that
+        request; `used` itself stays exact. `stats.cost` is filled by the API from the catalog.
 
         The request body (the whole history, images prepared for the provider) is built on a reader thread: on the
         loop it stalled every client for up to seconds. The Manager's agent is built on the loop, as for its turns.
@@ -2569,12 +2576,13 @@ class Runtime:
             model = self.session_json(self.session(session_id))["model"]
             return body, model, self.measured_input(session_id, model)
 
-        def state() -> tuple[Session, bool]:
+        def state() -> tuple[Session, dict[str, Any] | None]:
             session = self.session(session_id)
-            return session, self.store.snapshot(session_id) is not None
+            return session, self.store.snapshot(session_id)
 
-        session, has_snapshot = await self.read_session(session_id, state)
-        if summary and session.kind != "manager" and has_snapshot:
+        session, snapshot = await self.read_session(session_id, state)
+        has_snapshot = snapshot is not None
+        if summary and not breakdown and session.kind != "manager" and has_snapshot:
             def quick() -> tuple[str, int | None]:
                 model = self.session_json(self.session(session_id))["model"]
                 return model, self.measured_input(session_id, model)
@@ -2587,12 +2595,58 @@ class Runtime:
         else:
             if not has_snapshot:
                 # Reconstruct just the legacy snapshot on the loop, not the expensive body via read's fallback.
-                self.snapshot_for(session)
+                snapshot = self.snapshot_for(session)
             body, model, measured = await self.read_session(session_id, view)
+        extra: dict[str, Any] = {}
+        if breakdown:
+            parts = await asyncio.to_thread(self._context_parts, body, snapshot or {})
+            stats = await self.read_session(session_id, lambda: self._context_stats(session_id, model))
+            extra = {"parts": parts, "parts_exact": False, "stats": stats}
         if body.get("backend") == "external-cli":
-            return body | {"used": None, "window": None, "exact": False, "context_complete": False}
+            return body | {"used": None, "window": None, "exact": False, "context_complete": False} | extra
         window = await self.window_for(model)
-        return body | await asyncio.to_thread(budget, body, window, measured)  # pure CPU: token estimate of a big body
+        return body | await asyncio.to_thread(budget, body, window, measured) | extra  # pure CPU: token estimate of a big body
+
+    @staticmethod
+    def _context_parts(body: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, int]:
+        """Estimated tokens of the next request body by category, a partition summed to its estimate.
+
+        `instructions` excludes the AGENTS.md section and `tools` excludes the skill and MCP schemas, each
+        reported separately (the draft's `parts` instead reports those sub-parts inside their parents). The
+        conversation is the remainder, which also carries the body's small fixed fields. Real provider bodies
+        serialize the same text these estimates measure, so the sum is the character estimate, not a tokenizer.
+        """
+        file = snapshot.get("instruction_file") or {}
+        system = body.get("instructions")
+        if not isinstance(system, str):
+            wire_system = body.get("system")
+            if isinstance(wire_system, str):
+                system = wire_system
+            elif isinstance(wire_system, list):
+                system = "".join(block.get("text", "") for block in wire_system
+                                 if isinstance(block, dict) and isinstance(block.get("text"), str))
+        if not isinstance(system, str):
+            system = snapshot.get("system_prompt") or ""
+        file_tokens = estimate_tokens(file.get("content") or "")
+        parts = {"instructions": max(0, estimate_tokens(system) - file_tokens), "instruction_file": file_tokens}
+        parts["tools"] = estimate_tokens(body.get("tools") or [])
+        definitions = snapshot.get("tool_definitions") or {}
+        for key, names in (("skills", (skill_files.SKILL_TOOL,)), ("mcp", mcp_files.MCP_TOOLS)):
+            present = [definitions[n] for n in names if n in definitions]
+            if present:
+                parts[key] = estimate_tokens([[d["description"], d["parameters"]] for d in present])
+                parts["tools"] = max(0, parts["tools"] - parts[key])
+        total = budget(body, None)["used"]
+        parts["messages"] = max(0, total - sum(parts.values()))
+        return parts
+
+    def _context_stats(self, session_id: str, model: str) -> dict[str, Any]:
+        """Session-wide counts and provenance for the context popover; the API adds the priced `cost`."""
+        counts = self.store.session_counts(session_id)
+        ledger = self.store.session_usage(session_id)
+        return {"turns": counts["turns"], "tool_calls": counts["tool_calls"],
+                "requests": sum(int(row.get("requests") or 0) for row in ledger["models"].values()),
+                "created": self.session(session_id).created, "model": model, "usage_since": ledger["since"]}
 
     async def draft_context(self, project: Project, *, model: str | None = None, effort: str | None = None,
                             agent: str | None = None, disabled_tools: list[str] | None = None,
