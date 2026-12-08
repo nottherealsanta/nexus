@@ -20,7 +20,7 @@ scripts/nexus     development launcher (tui, web, build, restart, checks, compon
 ```
 
 Nexus Prime composes these paths as git submodules; each one is its own repository and the only files Prime owns
-are Core, the GPUI host, `nexus-browser/` (a README), `scripts/`, `docs/`, `plans/` and `eval/`. [components.md](components.md) has the full
+are Core, the GPUI host, `scripts/`, `docs/`, `plans/` and `eval/`. [components.md](components.md) has the full
 table, the pin update workflow and how to assemble a different variant. Clone with `--recurse-submodules`;
 `scripts/nexus` and `install.sh` initialise empty submodules. A shared crate is consumed by Cargo git revision, not a
 path, so standalone builds and Prime's build agree; `nexus components link` patches them to the local checkouts while

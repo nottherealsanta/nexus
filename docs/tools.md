@@ -224,7 +224,7 @@ ordinary grantable tools, like `bash` or `web_fetch`: an agent without a `tools`
 list (such as `build`) has them, and an agent with a list has them only if it names
 them (`scout` does not). `disabled_tools` switches either off. They run on upstream
 browser-use (pinned `browser-use[cli]==1.0.2`, started with `uvx`; see
-`nexus/browser.py` and `nexus-browser/README.md`), which is not an MCP server in
+`nexus/browser.py`), which is not an MCP server in
 Settings. browser-use's other tools (`browser_login` for its cloud, and
 `browser_feedback`, which reports to its team) are not offered.
 
@@ -525,6 +525,10 @@ existed learn it too.
   `~/.nexus/logs/browser/shared.log`.
 - **Definitions** are Nexus's own, frozen in `nexus/browser.py`, so they never change
   within a session.
+- **Upgrading browser-use.** The pin is `PACKAGE` in `nexus/browser.py` (1.0.2 since 2026-11-12, from 0.13.14).
+  To upgrade, change it and check that the launcher flags (`--mcp`, `--cli-mcp`), the `Browser(headless=...)`
+  default in `browser_launch.py` and the tool names still hold. Last exercised end to end on 2026-11-13: a real
+  model used both tools on a live site.
 - **Output** is untrusted page data, in the same fence as MCP output
   (`server: browser-use`), whose warning line says it came from the browser tools.
   Images are saved as artifacts (`source: mcp:browser-use/<tool>`).

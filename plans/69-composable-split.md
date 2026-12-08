@@ -40,8 +40,9 @@ Extracted repositories (each keeps its history and tags independently; Prime pin
 
 Already external before this plan: [firecrawl-local-builds](https://github.com/nottherealsanta/firecrawl-local-builds)
 (a located binary, pinned 0.1.1) and [nexus-browser-engine](https://github.com/nottherealsanta/nexus-browser-engine)
-(CEF, installed by `install.sh`, pinned 0.1.3). Staying in Prime: `nexus-core`, `nexus-gpui`, `nexus-browser`
-(README), `eval`, `scripts`, `docs`, `plans`, `references`.
+(CEF, installed by `install.sh`, pinned 0.1.3). Staying in Prime: `nexus-core`, `nexus-gpui`, `eval`, `scripts`,
+`docs`, `plans`, `references`. (`nexus-browser/`, a README only, was folded into
+[docs/tools.md](../docs/tools.md#browser-tools) and removed on 2026-12-08.)
 
 Mechanics that landed with the split:
 
