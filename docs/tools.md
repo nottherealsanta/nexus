@@ -147,9 +147,10 @@ The one guard is optional and stateless: an `edit` with `version` + `lines` carr
 (`read`'s first line, `[version abcdef]`: the first 6 hex digits of SHA-256 over the whole file's bytes, computed on
 every read and never stored) and is rejected, under the file lock, if the file's current version differs
 ([edit](#edit)). **UI-only diff (approved 2026-12-02, plan 60):** a successful `version` + `lines` edit records the exact
-unified diff of the changed lines as `ToolResult.diff`, for clients and the inspector only. It is never sent to the
-model in any provider request (the model gets the one-line result), which is a narrow, approved exception to the
-rule that the UI shows nothing the model does not have; the version check proves the removed lines are what the model
+unified diff of the changed lines as `ToolResult.diff`, and a successful `patch` records one unified diff per file
+([patch](#patch-apply_patch-format)). Both are for clients and the inspector only. They are never sent to the model in
+any provider request (the model gets the one-line result), which is a narrow, approved exception to the rule that the
+UI shows nothing the model does not have; for the edit the version check proves the removed lines are what the model
 read. See [stream-events.md](stream-events.md) and [api.md](api.md#tool-result-diff).
 The Files tab, the editor and the Git actions are user surfaces, not task tools: they use the file routes in [api.md](api.md#project-files-and-git), and no task or control tool reaches the Git action route ([daemon.md](daemon.md#files-git-and-the-editor-desktop-and-web-only)).
 
@@ -1026,6 +1027,14 @@ Format:
 * Result: one line per operation, e.g. `updated src/app.py (1 hunks)`,
   `added notes/todo.txt (2 lines)`, `deleted old.txt`,
   `updated a.py → b.py (1 hunks)`.
+* The result's `diff` (UI-only, never sent to the model) is one unified diff per
+  file, shaped like `git diff`: a `diff --git a/<old> b/<new>` line, then
+  `---`/`+++` headers (`/dev/null` on the missing side of an added or deleted
+  file) and hunks with real `@@ -a,b +c,d @@` ranges in that file's own
+  numbering. A pure move keeps only the `diff --git` and `---`/`+++` lines.
+  Clients show a section per file with a `path +N −N` header when the patch
+  touches more than one file, the real old/new line numbers, and no
+  `*** Begin Patch`, `*** Update File` or `diff --git` scaffolding row.
 * All paths, including `Move to`, go through the workspace check. Operations are
   checked against the files as they are on disk, not against earlier operations
   of the same patch.

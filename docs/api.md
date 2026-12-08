@@ -1969,11 +1969,12 @@ Markers must be unique and present in `text`. A prompt allows at most eight
 pastes, 1,000,000 characters each and 4,000,000 in total. Ordinary text parts
 keep their existing JSON shape; only a collapsed part includes the flag.
 
-The TUI and NSH collapse a paste of at least 500 characters, independent of line
+The TUI and Rune collapse a paste of at least 500 characters, independent of line
 count, so shorter multiline pastes stay inline. The composer shows only the
 marker; pasting the same text again reveals it in place. Immediately reversing
 an edit to the marker restores the full paste, including in a new session's first prompt.
-After sending, the user message shows a marker chip that opens the full text.
+After sending, the user message shows the marker inline at its place in the text;
+clicking it opens the full text.
 A failed send restores the collapsed draft.
 
 ## Configuration, provider login and context budget
