@@ -18,10 +18,12 @@ Adapted from old Nexus nexus/voice/manager.py.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import math
 import re
 import time
+from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
@@ -152,6 +154,7 @@ class VoiceManager:
         self._max_recorder_finals = max_recorder_finals
         self.recorder_execute_timeout_s = recorder_execute_timeout_s
         self._engine: Engine | None = None
+        self._dictation_cache: OrderedDict[tuple[str, bytes], str] = OrderedDict()
         self._lock = asyncio.Lock()
         self._pending = 0
         self._condition = asyncio.Condition()
@@ -457,7 +460,10 @@ class VoiceManager:
                 timeout = asyncio.timeout(self.recorder_execute_timeout_s)
             try:
                 if timeout is None:
-                    text = await engine.transcribe(wav)
+                    if job.kind in ("interactive", "interactive_preview"):
+                        text = await self._transcribe_dictation(engine, wav, info.pcm)
+                    else:
+                        text = await engine.transcribe(wav)
                 else:
                     async with timeout:
                         text = await engine.transcribe(wav)
@@ -481,6 +487,26 @@ class VoiceManager:
             raise VoiceError("voice_failed", "Voice transcription failed")
         self._last_error = None
         return _Completed(text=text, info=info, elapsed_s=time.monotonic() - job.started)
+
+    async def _transcribe_dictation(self, engine: Engine, wav: bytes, pcm: bytes) -> str:
+        from .audio import SAMPLE_RATE, dictation_windows, pcm_wav
+
+        short = len(pcm) <= 60 * SAMPLE_RATE * 2
+        texts = []
+        for window in dictation_windows(pcm):
+            key = (self._repo(), hashlib.sha256(window).digest())
+            if key in self._dictation_cache:
+                text = self._dictation_cache[key]
+                self._dictation_cache.move_to_end(key)
+            else:
+                text = await engine.transcribe(wav if short else pcm_wav(window))
+                if not isinstance(text, str):
+                    raise ValueError("The engine returned an invalid transcript")
+                self._dictation_cache[key] = text
+                if len(self._dictation_cache) > 256:
+                    self._dictation_cache.popitem(last=False)
+            texts.append(text.strip())
+        return " ".join(text for text in texts if text)
 
     async def _ensure_engine(self) -> Engine:
         reason = unsupported_reason(self._repo())

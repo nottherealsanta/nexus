@@ -1056,7 +1056,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def voice_transcribe(request: Request) -> Response:
         raw = await request.body()
         if len(raw) > MAX_WAV_BYTES:
-            return JSONResponse({"error": "audio exceeds the 120 second limit", "code": "voice_too_long"}, status_code=413)
+            return JSONResponse({"error": "audio exceeds the 60 minute limit", "code": "voice_too_long"}, status_code=413)
         partial_value = request.query_params.get("partial")
         if partial_value not in (None, "0", "1"):
             return _error(400, "partial must be 0 or 1")
@@ -1369,7 +1369,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def browser_ext_transcribe(request: Request) -> Response:
         raw = await request.body()
         if len(raw) > MAX_WAV_BYTES:
-            return _error(400, "audio exceeds the 120 second limit")
+            return _error(400, "audio exceeds the 60 minute limit")
         partial = request.query_params.get("partial")
         if partial not in (None, "0", "1"):
             return _error(400, "partial must be 0 or 1")

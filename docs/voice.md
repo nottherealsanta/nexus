@@ -56,11 +56,15 @@ after updating Nexus and restart the daemon to repair an existing environment.
 ## Speech to text
 
 `POST /api/voice/transcribe` takes a raw WAV body (not JSON): mono, 16 kHz,
-PCM16, 0.2–120 seconds. It returns `{text}`. The transcript is only a response;
+PCM16, 0.2 seconds–60 minutes. It returns `{text}`. The transcript is only a response;
 Core never adds it to a prompt or sends it to a model. The client can place it
 in the editable composer. `?partial=1` requests a live preview; if any inference
 is already running, Core immediately returns 409 `{error, code: "voice_busy"}`
 instead of queuing the preview. Invalid WAVs return a 4xx JSON `{error, code}`.
+
+Recordings longer than 60 seconds are transcribed in consecutive windows, cut near quiet
+audio and joined in order. Core caches window transcripts in memory so live previews and
+the final request can reuse unchanged audio; the cache is bounded and does not survive restart.
 
 Composer dictation shows a static **Listening…** placeholder in an empty draft before live words arrive;
 the recording controls continue to indicate capture when the draft or preview has text. Both clients request a partial
