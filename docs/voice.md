@@ -157,7 +157,28 @@ during dictation stays (also while a final transcript is still pending). Enter f
 transcription and sends the final transcript, just like the **Send** button. A keypress
 keeps the latest live preview, or uses the final transcript if no preview has
 arrived yet. Pasting text also takes over from dictation. Use **Stop** to keep the final
-transcript as a draft. The Ctrl+Space hold shortcut continues to work on release.
+transcript as a draft.
+
+### Option key
+
+In the TUI and Rune, either Option key pressed on its own is the dictation key
+(Settings › Dictation › **Option key dictation**, on by default):
+
+- **Double-tap** (two taps under 300 ms each, the second within 400 ms of the first)
+  toggles dictation like `voice.dictate`.
+- **Hold** (300 ms with no other key) is push-to-talk, the quick-edit dictation: the
+  words land at the cursor without the voice-transcript note, and letting go stops and
+  keeps them. Another key pressed during the hold cancels that dictation and acts as an
+  Option chord.
+- Option with any other key is never dictation.
+
+The TUI sees a bare Option key only through the kitty keyboard protocol (Ghostty, kitty,
+WezTerm, iTerm2); other terminals keep Ctrl+D and Ctrl+X V. To see it, the TUI asks those
+terminals for kitty flags 1|2|4|8 (all keys as escape codes, event types, alternate keys).
+crossterm cannot request or read the associated-text field (flag 16), so in those terminals
+Option-composed characters (⌥e → é), dead keys and most IME text are lost while the setting is
+on; the user accepted this (2026-12-08). Turning **Option key dictation** off restores the
+previous terminal mode. The Ctrl+Space hold was removed (2026-12-08).
 
 ## Transcript provenance
 
@@ -286,11 +307,9 @@ if the device cannot be opened, a warning appears and dictation still works. Set
 `cargo test --lib plays_dictation_cues_on_real_output -- --ignored` in `nexus-tui`.
 Real microphone capture is not yet checked.
 
-Holding Ctrl+Space is the quick-edit dictation: it adds the words without the voice-transcript note
-(the toggle `voice.dictate` follows the 10-second provenance rule). It also dictates (whatever is in the composer; the words land at the cursor), and letting go
-stops and keeps the words (like Esc). A terminal reports no key release, so the hold is the auto-repeat:
-the key is swallowed until its repeats begin (the first within 1.2 s, then each within 250 ms), dictation
-starts on the third, and 400 ms without a repeat ends it.
+The Option key hold is the quick-edit dictation (see [Option key](#option-key)): it adds the
+words without the voice-transcript note (the toggle `voice.dictate` follows the 10-second
+provenance rule).
 
 ## NSH (browser and desktop)
 
