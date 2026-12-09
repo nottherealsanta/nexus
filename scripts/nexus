@@ -331,17 +331,54 @@ rune_pwa() {
   (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs ${args[@]+"${args[@]}"})
 }
 
+### macOS takes the Dock, Cmd-Tab and Finder icon from an app bundle, not from a bare executable,
+### so `nexus macos` assembles one next to the built binary and runs the binary from inside it.
+rune_macos_bundle() {
+  local bin="$1" app="$2" icns="$ROOT/interface/brand/nexus.icns" version bundle
+  [ -f "$icns" ] || die "rune macos: $icns is missing (render it with nexus-core/.venv/bin/python interface/brand/make_macos_icon.py)"
+  version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$RUNE/Cargo.toml" | head -1)"
+  bundle="${NEXUS_RUNE_BUNDLE_ID:-dev.nexus10.rune}"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+  if [ ! -x "$app/Contents/MacOS/nexus-rune" ] || [ "$bin" -nt "$app/Contents/MacOS/nexus-rune" ]; then
+    cp -f "$bin" "$app/Contents/MacOS/nexus-rune"
+  fi
+  if [ ! -f "$app/Contents/Resources/nexus.icns" ] || [ "$icns" -nt "$app/Contents/Resources/nexus.icns" ]; then
+    cp -f "$icns" "$app/Contents/Resources/nexus.icns"
+  fi
+  cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleDisplayName</key><string>Nexus</string>
+  <key>CFBundleName</key><string>Nexus</string>
+  <key>CFBundleExecutable</key><string>nexus-rune</string>
+  <key>CFBundleIconFile</key><string>nexus</string>
+  <key>CFBundleIdentifier</key><string>$bundle</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
+  <key>CFBundleVersion</key><string>$version</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
+PLIST
+}
+
 rune_macos() {
   ensure_home
   ensure_uv
   [ "$(uname -s)" = Darwin ] || die "rune macos: needs macOS"
-  local bin="$RUNE/target/release/nexus-rune"
+  local bin="$RUNE/target/release/nexus-rune" app="$RUNE/target/release/Nexus.app"
   if ! rune_fresh "$bin"; then
     printf '› building the Rune macOS client (first build takes a few minutes)\n'
     rune_cargo build --release
   fi
+  rune_macos_bundle "$bin" "$app"
   core daemon start >/dev/null || true
-  exec "$bin" "$@"
+  exec "$app/Contents/MacOS/nexus-rune" "$@"
 }
 
 rune_dev_macos() {
