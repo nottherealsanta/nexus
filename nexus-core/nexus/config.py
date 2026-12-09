@@ -35,6 +35,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "automations": {"enabled": True, "check_model": ""},
     "usage": {"refresh_minutes": 10},
     "ui": {"detail": "medium", "time_format": "24h", "reduced_motion": False, "favorite_models": [], "onboarded": False},
+    "links": {"open_in": "nexus"},
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
     "browser": {"engine": browser_engines.DEFAULT, "always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
@@ -56,6 +57,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "ui.time_format": {"type": "string", "enum": ["24h", "12h", "system"],
                        "description": "how clients show clock times: 24h (default), 12h, or follow the system"},
     "ui.reduced_motion": {"type": "boolean"},
+    "links.open_in": {"type": "string", "enum": ["nexus", "system"],
+                      "description": "where timeline links open by default"},
     "ui.onboarded": {"type": "boolean", "description": "the first-run onboarding was finished or skipped; both clients open it until this is true"},
     "ui.favorite_models": {"type": "array", "items": {"type": "string"},
                            "description": "provider/model refs the model picker lists first, even while filtering"},
@@ -117,6 +120,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
 
 
 def _valid(section: str, key: str, value: Any) -> bool:
+    if section == "links":
+        return isinstance(value, str) and value in ("nexus", "system")
     if section in ("workers", "zmx"):
         return isinstance(value, bool) if key == "antigravity" else value in ("sdk", "cli", "zmx")
     if section == "usage":

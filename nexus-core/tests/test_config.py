@@ -292,6 +292,23 @@ def test_shared_ui_preferences_validate_independently(tmp_path):
     assert "ui.detail: invalid value" in result["errors"]
 
 
+def test_links_open_in_defaults_to_nexus_and_validates(tmp_path):
+    config = ConfigFile(tmp_path / "config.toml")
+    state = config.read()
+    assert state["values"]["links"]["open_in"] == "nexus"
+    assert state["schema"]["links.open_in"]["enum"] == ["nexus", "system"]
+    for good in ("system", "nexus"):
+        result = config.patch(config.read()["revision"], {"links.open_in": good}, [])
+        assert result["values"]["links"]["open_in"] == good
+    for bad in ("other", "", True, 0):
+        with pytest.raises(ValueError):
+            config.patch(config.read()["revision"], {"links.open_in": bad}, [])
+    config.path.write_text('[links]\nopen_in = "other"\n')
+    result = config.read()
+    assert result["values"]["links"]["open_in"] == "nexus"
+    assert "links.open_in: invalid value" in result["errors"]
+
+
 def test_ui_time_format_defaults_to_24h_and_validates(tmp_path):
     config = ConfigFile(tmp_path / "config.toml")
     state = config.read()
