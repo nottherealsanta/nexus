@@ -1410,6 +1410,24 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         await runtime.browser.ext.serve(websocket)
 
     async def browser_tabs(request: Request) -> Response:
+        if request.method == "POST":
+            from urllib.parse import urlsplit
+
+            from . import browser as browser_control
+            from .mcp.manager import McpUnavailable
+
+            body = await _body(request)
+            sid = _view_text(body.get("session_id"), "session_id", required=True) or ""
+            url = _view_text(body.get("url"), "url", required=True) or ""
+            parsed = urlsplit(url)
+            if parsed.scheme not in ("http", "https") or not parsed.hostname or any(c.isspace() for c in url):
+                raise ValueError("url must be an HTTP or HTTPS URL")
+            runtime.session(sid)
+            try:
+                tab = await runtime.browser.open_user_tab(sid, url)
+            except (McpUnavailable, browser_control.TabUnavailable, browser_control.browser_launcher.LaunchError) as exc:
+                return _error(503, f"the Nexus browser could not open the link: {exc}")
+            return JSONResponse({"tab_id": tab})
         return JSONResponse({"tabs": await runtime.browser.tabs()})
 
     async def browser_tab(request: Request) -> Response:
@@ -2842,7 +2860,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/browser/ext/transcribe", ext_route(browser_ext_transcribe), methods=["POST"]),
         Route("/api/browser/ext/state", ext_route(browser_ext_state)),
         WebSocketRoute("/api/browser/ext/connect", browser_ext_connect),
-        Route("/api/browser/tabs", route(browser_tabs)),
+        Route("/api/browser/tabs", route(browser_tabs), methods=["GET", "POST"]),
         Route("/api/browser/tabs/{id}", route(browser_tab), methods=["DELETE"]),
         Route("/api/browser/tabs/{id}/front", route(browser_tab_front), methods=["POST"]),
         Route("/api/browser/tabs/{id}/input", route(browser_tab_input), methods=["POST"]),
