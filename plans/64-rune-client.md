@@ -62,8 +62,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    waiting sessions, mark all read) and Manager (state from `GET /api/manager`; opens its typed dropdown).
 7. **Done 2026-12-06**: the provider usage popup (`GET /api/usage`: plan, per-window bars, reset countdowns,
    reserve, reset credits, notes, errors, Refresh via `POST /api/usage` and `r`, Escape to close; the same row
-   filtering, empty and unavailable states, snapshot age) in `src/usage_ui.rs`; `project.add` opens a folder picker
-   (`Tx::open_folder`) and `POST /api/project`;
+   filtering, empty and unavailable states, snapshot age) in `src/usage_ui.rs`; `project.add` asks Core to open the
+   native folder picker on its host (`POST /api/project/pick`, shared with the TUI; `Tx::open_folder` is refused on
+   web), falling back to a typed-path dialog when Core has no picker, then `POST /api/project`;
    `project.remove` confirms and `DELETE`s; project order already moves from the palette
    (`POST /api/project/{id}/move`). **Dictation** (`src/voice.rs`, `voice.dictate`, the composer's mic): the first
    press records 48 kHz mono through `rune-media`, and while recording it shows partial transcripts about every
