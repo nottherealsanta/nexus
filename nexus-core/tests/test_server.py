@@ -50,6 +50,41 @@ async def _wait_idle(rt, session_id):
     await until(lambda: session_id not in rt.turns, f"turn {session_id} to finish")
 
 
+async def test_project_picker(setup, monkeypatch):
+    from nexus import folder_picker
+
+    _, client, _, workspace = setup
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def pick(directory):
+        assert directory == str(workspace)
+        started.set()
+        await release.wait()
+        return str(workspace)
+
+    monkeypatch.setattr(folder_picker, "pick", pick)
+    first = asyncio.create_task(client.post("/api/project/pick", json={"directory": str(workspace)}))
+    await started.wait()
+    conflict = await client.post("/api/project/pick", json={})
+    assert conflict.status_code == 409
+    assert conflict.json() == {"error": "A folder picker is already open"}
+    release.set()
+    assert (await first).json() == {"path": str(workspace)}
+
+    async def cancel(directory):
+        return None
+
+    monkeypatch.setattr(folder_picker, "pick", cancel)
+    assert (await client.post("/api/project/pick", json={})).json() == {"path": None}
+
+    async def unavailable(directory):
+        raise folder_picker.PickerUnavailable("No display")
+
+    monkeypatch.setattr(folder_picker, "pick", unavailable)
+    response = await client.post("/api/project/pick", json={})
+    assert response.status_code == 501 and response.json() == {"error": "No display"}
+
+
 async def test_retired_ls_keeps_old_snapshot_runnable(setup):
     rt, client, provider, workspace = setup
     sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]

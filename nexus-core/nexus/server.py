@@ -63,6 +63,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/voice/speak/stop | stop the active speech stream |
 | GET | /api/project | all projects |
 | POST | /api/project | `{path, name?}` → the project at that path (created if new; an existing inactive one restored to `current` in place) |
+| POST | /api/project/pick | open a folder picker on the Core host → `{path}` or `{path: null}` |
 | GET/PATCH/DELETE | /api/project/{id} | one project; PATCH `{name}` |
 | GET | /api/project/{id}/worktrees | the project checkout's worktrees, before any session exists |
 | GET | /api/project/{id}/worktree/review | `?worktree=`, `?base=`: what integrating the worktree's branch into its base would do (commits, files, conflicts, blockers) |
@@ -500,6 +501,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             # A file vanished or changed while being read: say nothing until the next ask.
             return code_fingerprint
     config_lock = asyncio.Lock()
+    picker_lock = asyncio.Lock()
     config_revision = config.read()["revision"]
     client_views = ClientViews()
     runtime.manager.attach_views(client_views)
@@ -1813,6 +1815,21 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 runtime.open_project(body["path"], body.get("name"), restore=True)))
         return JSONResponse(await runtime.read(lambda: [project_json(x) for x in runtime.store.projects()]))
 
+    async def project_pick(request: Request) -> Response:
+        from . import folder_picker
+
+        body = await _body(request)
+        directory = body.get("directory")
+        if directory is not None and not isinstance(directory, str):
+            raise ValueError("directory must be a string")
+        if picker_lock.locked():
+            return _error(409, "A folder picker is already open")
+        async with picker_lock:
+            try:
+                return JSONResponse({"path": await folder_picker.pick(directory)})
+            except folder_picker.PickerUnavailable as exc:
+                return _error(501, str(exc))
+
     async def project(request: Request) -> Response:
         pid = p(request, "id")
         if request.method == "PATCH":
@@ -2860,6 +2877,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/skill/install", route(skill_install), methods=["POST"]),
         Route("/api/skill/{name}", route(skill_one)),
         Route("/api/project", route(projects), methods=["GET", "POST"]),
+        Route("/api/project/pick", route(project_pick), methods=["POST"]),
         Route("/api/project/{id}", route(project), methods=["GET", "PATCH", "DELETE"]),
         Route("/api/project/{id}/move", route(project_move), methods=["POST"]),
         Route("/api/project/{id}/remove", route(project_remove), methods=["POST"]),
