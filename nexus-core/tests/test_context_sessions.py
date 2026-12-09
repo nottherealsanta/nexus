@@ -363,7 +363,7 @@ async def test_draft_context_matches_the_first_request_and_stores_nothing(env):
 
 
 async def test_started_snapshot_keeps_a_switched_off_tool_in_definition_order(env):
-    rt, client, _provider, workspace = env
+    _rt, client, _provider, workspace = env
     sid = await _session(client, workspace)
     before = (await client.get(f"/api/session/{sid}/snapshot")).json()
     assert "bash" in before["tools"] and "bash" in before["tool_order"]
