@@ -15,6 +15,10 @@ file per item); see [docs/porting-ledger.md](docs/porting-ledger.md) for deliber
   (a pin must point at a pushed commit), then bump the pin in Prime. Before finishing work, check that every
   submodule is at its `origin/main` head (`git -C <component> fetch` and compare); `nexus components status` checks
   pins.
+- **Always merge finished work.** When a change is done and checked, merge it to `main` and push it (components:
+  their `origin/main`, then bump the pin); never leave finished work sitting on a branch or worktree waiting to be
+  asked. Sub agents working in worktrees commit on their branch; the orchestrator merges each one as soon as it is
+  reviewed.
 - Old Nexus is reference only: branch `nexus01` (tag `v0.7.2`) at `~/repos/nexus-old`
   (`git worktree add ~/repos/nexus-old nexus01`). Copy deliberately and record behavior changes in
   [docs/porting-ledger.md](docs/porting-ledger.md). Its AGENTS.md and docs do not apply here.
