@@ -116,6 +116,8 @@ Shared `ui.detail` (`low`, `medium`, `high`), `ui.time_format` and `ui.reduced_m
 read and written by both clients. `ui.time_format` (`24h` default, `12h`, `system`) sets how both clients show clock times (`18:03` or `6:03 PM`); `system` follows the OS (Rune uses the macOS locale's preferred hour cycle, or `Intl` in the browser; the TUI uses macOS `AppleICUForce12HourTime`) and falls back to 24h when unknown. Ages such as `3h` are unchanged. `ui.onboarded` (boolean, default `false`) says the first-run tour ([plan 52](../plans/README.md) (archived in git history)) was finished or skipped: both desktop clients open it while it is `false` and write `true`, so it runs once per Nexus home. `ui.favorite_models` (list of `provider/model`) holds the
 model picker's favorites, which both pickers list first, even while filtering. Client layout preferences remain local.
 
+`links.open_in` stores the shared default for timeline links: `nexus` (default) or `system`. Clients must implement this preference; adding the setting to Core does not by itself change link behavior.
+
 `[tools.permission]` holds permission rules, `"bash(git push*)" = "deny"`; see
 [tools.md](tools.md#permission-rules). Rules that do not parse are listed in `errors`
 and skipped, and the others still apply.
