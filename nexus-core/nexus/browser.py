@@ -1770,6 +1770,28 @@ class BrowserService:
     def uses(self, session_id: str) -> list[str]:
         return [b for b in BROWSERS if b in self.used.get(session_id, ())]
 
+    async def open_user_tab(self, session_id: str, url: str) -> str:
+        marker = "NEXUS-USER-TAB "
+        result, _ = await self.nexus.call(session_id, EXEC, {
+            "code": ("def _nexus_open_user_tab():\n"
+                     "    before = {t['targetId']: t.get('url', '') for t in "
+                     "cdp('Target.getTargets')['targetInfos'] if t.get('type') == 'page'}\n"
+                     f"    new_tab({url!r})\n"
+                     "    after = [t for t in cdp('Target.getTargets')['targetInfos'] "
+                     "if t.get('type') == 'page' and (t['targetId'] not in before or "
+                     "before[t['targetId']] != t.get('url', ''))]\n"
+                     f"    print({marker!r} + (after[-1]['targetId'] if after else ''))\n"
+                     "_nexus_open_user_tab()\ndel _nexus_open_user_tab"),
+        })
+        if getattr(result, "is_error", False):
+            raise TabUnavailable("the browser could not open the link: " + _output(result)[:200])
+        line = next((line for line in _output(result).splitlines() if line.startswith(marker)), None)
+        tab = line[len(marker):].strip() if line else ""
+        if not tab or self.nexus._owner_of(tab) != session_id:
+            raise TabUnavailable("the browser did not report an owned tab for the link")
+        await self._on_front(tab)
+        return tab
+
     async def call(self, session_id: str, tool: str, arguments: dict[str, Any],
                    *, used_before: Callable[[str], bool] = lambda browser: False) -> tuple[Any, str | None]:
         browser = arguments.get(BROWSER_ARG) or NEXUS

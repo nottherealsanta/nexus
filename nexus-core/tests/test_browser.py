@@ -65,6 +65,34 @@ async def _tools(client, sid):
     return [t["name"] for t in (await client.get(f"/api/session/{sid}/context")).json()["tools"]]
 
 
+async def test_user_can_open_a_session_owned_browser_tab(env):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    events = []
+    rt.browser.nexus.publish = lambda kind, data, session: events.append((kind, data, session))
+    response = await client.post('/api/browser/tabs', json={'session_id': sid, 'url': 'https://example.test/path'})
+    assert response.status_code == 200, response.text
+    tab = response.json()['tab_id']
+    assert rt.browser.owner_of_target(tab) == sid
+    assert any(kind == 'browser.open' and data['tab'] == tab and session == sid for kind, data, session in events)
+    assert any(t['id'] == tab and t['url'] == 'https://example.test/path' for t in (await client.get('/api/browser/tabs')).json()['tabs'])
+    await rt.shutdown()
+
+
+async def test_user_browser_tab_rejects_bad_inputs_and_reports_startup_failure(env, monkeypatch):
+    rt, client, _, _, _ = env
+    sid = await _session(env)
+    for url in ('file:///tmp/a', 'javascript:alert(1)', 'https://', 'https://bad host/'):
+        assert (await client.post('/api/browser/tabs', json={'session_id': sid, 'url': url})).status_code == 400
+    assert (await client.post('/api/browser/tabs', json={'session_id': 'missing', 'url': 'https://example.test'})).status_code == 404
+    async def fail(*args, **kwargs):
+        raise browser_control.McpUnavailable('startup failed')
+    monkeypatch.setattr(rt.browser.nexus, 'call', fail)
+    response = await client.post('/api/browser/tabs', json={'session_id': sid, 'url': 'https://example.test'})
+    assert response.status_code == 503 and 'startup failed' in response.json()['error']
+    await rt.shutdown()
+
+
 async def test_the_two_tools_are_offered_directly_and_start_the_process_lazily(env):
     rt, client, provider, workspace, _ = env
     sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
