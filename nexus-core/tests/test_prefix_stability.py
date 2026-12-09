@@ -1,5 +1,6 @@
 """The request prefix stays byte-identical as an agent turn progresses, on every wire dialect, so provider prompt
 caches keep hitting. Copilot's Responses route also carries the cache key and replays reasoning."""
+import itertools
 import json
 
 import pytest
@@ -54,7 +55,7 @@ async def test_each_step_extends_the_previous_request(tmp_path, dialect):
         history = "input"
         assert all(b["prompt_cache_key"] == "conv" for b in bodies)
     assert len(bodies) == 3
-    for earlier, later in zip(bodies, bodies[1:]):
+    for earlier, later in itertools.pairwise(bodies):
         assert {k: v for k, v in earlier.items() if k != history} == {k: v for k, v in later.items() if k != history}
         assert json.dumps(later[history][:len(earlier[history])]) == json.dumps(earlier[history])
         assert len(later[history]) > len(earlier[history])
