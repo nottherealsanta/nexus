@@ -228,6 +228,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/agent/{name}/reset` | | 200 `{backup}`: move `<home>/agents/<name>.md` to `backups/agents-<time>/` and forget it; 404 no built-in or no copy |
 | GET | `/api/project` | | `[Project]`, most recently used first |
 | POST | `/api/project` | `{path, name?}` | the project at `path`, created if new; an existing inactive project is restored to `current` in place |
+| POST | `/api/project/pick` | `{directory?}` | Open a native folder picker on the Core host; `{path}` is the resolved absolute path, or null on cancel. The optional initial directory expands `~` and is ignored if it does not exist. 409 if a picker is already open; 501 if unavailable or it fails. No server-side timeout. |
 | GET | `/api/project/{id}` | | `Project` |
 | PATCH | `/api/project/{id}` | `{name?, status?, expected_revision?}` or `If-Match`; at least one of `name`, `status` | `Project`; a stale revision is 409; `status` is `current`, `passive` or `inactive` (see [Project rail](#project-rail-order-status-and-removal)) |
 | POST | `/api/project/{id}/move` | exactly one of `{before: id\|null}` or `{after: id\|null}` | `{projects}`: every visible project in the new order. `before: null` is the end, `after: null` the start |
