@@ -213,3 +213,24 @@ async def test_status_reports_line_counts_for_staged_and_unstaged(repo):
     by_path = {c["path"]: c for c in (await git_ops.status(repo, repo))["changes"]}
     assert (by_path["tracked"]["added"], by_path["tracked"]["removed"]) == (3, 1)
     assert (by_path["new.txt"]["added"], by_path["new.txt"]["removed"]) == (0, 0)
+
+
+async def test_diff_synthesises_untracked_text_and_binary_new_file_patches(repo):
+    (repo / "nested").mkdir()
+    (repo / "nested" / "notes.txt").write_text("hello\nworld\n")
+    result = await git_ops.diff(repo, repo, "nested/notes.txt")
+    assert result["staged"] == ""
+    assert "diff --git a/nested/notes.txt b/nested/notes.txt" in result["unstaged"]
+    assert "new file mode" in result["unstaged"]
+    assert "--- /dev/null" in result["unstaged"]
+    assert "+++ b/nested/notes.txt" in result["unstaged"]
+    assert "+hello\n+world\n" in result["unstaged"]
+    assert not result["unstaged_clipped"]
+
+    (repo / "blob.bin").write_bytes(b"\0binary")
+    binary = await git_ops.diff(repo, repo, "blob.bin")
+    assert "Binary files /dev/null and b/blob.bin differ" in binary["unstaged"]
+
+    (repo / "large.txt").write_text("x" * (1024 * 1024 + 1))
+    large = await git_ops.diff(repo, repo, "large.txt")
+    assert large["unstaged_clipped"] and len(large["unstaged"].encode()) <= 1024 * 1024

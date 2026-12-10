@@ -136,15 +136,18 @@ import hmac
 import json
 import logging
 import math
+import mimetypes
 import os
 import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
+from email.utils import formatdate
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from anyio import CancelScope
 from starlette.applications import Starlette
@@ -2016,9 +2019,77 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         try:
             return await ajson(await asyncio.to_thread(files.read_file, file_root(request), request.query_params.get("path", "")))
         except files.NotText as exc:
-            return JSONResponse({"error": str(exc), "code": "not_text"}, status_code=415)
+            return JSONResponse({"error": str(exc), "code": "not_text", "mime": exc.mime,
+                                 "size": exc.size, "reason": exc.reason}, status_code=415)
         except ValueError as exc:
             raise (_missing(exc) or exc) from exc
+
+    async def project_file_raw(request: Request) -> Response:
+        """Serve a workspace file's raw bytes, streaming it and honouring one HTTP byte range."""
+        from nexus import files
+        path = request.query_params.get("path", "")
+        try:
+            fd, size, mtime = await asyncio.to_thread(files.open_raw, file_root(request), path)
+        except ValueError as exc:
+            raise (_missing(exc) or exc) from exc
+        media_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+        filename = Path(path).name
+        header_name = filename.replace("\\", "\\\\").replace('"', '\\"')
+        try:
+            disposition = f'inline; filename="{header_name}"'
+            disposition.encode("latin-1")
+        except UnicodeEncodeError:
+            disposition = f"inline; filename*=utf-8''{quote(filename)}"
+        headers = {
+            "content-disposition": disposition,
+            "x-content-type-options": "nosniff",
+            "content-security-policy": "sandbox",
+            "cache-control": "no-cache",
+            "accept-ranges": "bytes",
+            "etag": f'"{size:x}-{int(mtime * 1_000_000):x}"',
+            "last-modified": formatdate(mtime, usegmt=True),
+        }
+        start, end = 0, size - 1
+        status = 200
+        range_header = request.headers.get("range", "")
+        if range_header:
+            spec = range_header.removeprefix("bytes=").strip()
+            start_text, sep, end_text = spec.partition("-")
+            try:
+                if "," in spec or not sep or not spec:
+                    raise ValueError
+                if not start_text:
+                    start = max(0, size - int(end_text))
+                    end = size - 1
+                else:
+                    start = int(start_text)
+                    end = int(end_text) if end_text else size - 1
+            except ValueError:
+                start = end = -1
+            if start < 0 or end < start or start >= size:
+                os.close(fd)
+                return Response(status_code=416, headers={"content-range": f"bytes */{size}",
+                                                          "accept-ranges": "bytes"})
+            end = min(end, size - 1)
+            status = 206
+            headers["content-range"] = f"bytes {start}-{end}/{size}"
+        length = max(0, end - start + 1) if size else 0
+        headers["content-length"] = str(length)
+        os.lseek(fd, start, os.SEEK_SET)
+
+        async def body() -> AsyncIterator[bytes]:
+            remaining = length
+            try:
+                while remaining > 0:
+                    chunk = await asyncio.to_thread(os.read, fd, min(65536, remaining))
+                    if not chunk:
+                        break
+                    remaining -= len(chunk)
+                    yield chunk
+            finally:
+                os.close(fd)
+
+        return StreamingResponse(body(), status_code=status, headers=headers, media_type=media_type)
 
     async def project_file_open(request: Request) -> Response:
         """Open a workspace file with the system's default application, or with `reveal=1` show a file, folder or the root in the file manager, on the machine Core runs on."""
@@ -2913,6 +2984,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/files", route(project_files), methods=["GET", "POST"]),
         Route("/api/project/{id}/watch", route(project_watch), methods=["POST"]),
         Route("/api/project/{id}/file", route(project_file), methods=["GET", "PUT"]),
+        Route("/api/project/{id}/file/raw", route(project_file_raw)),
         Route("/api/project/{id}/file/open", route(project_file_open), methods=["POST"]),
         Route("/api/project/{id}/files/search", route(project_file_search)),
         Route("/api/project/{id}/prompts", route(project_prompts)),
