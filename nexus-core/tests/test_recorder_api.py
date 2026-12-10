@@ -356,6 +356,21 @@ async def test_recording_peaks_active_and_stopped(api) -> None:
     assert (await client.get(path, params={"buckets": 16})).json() == result
 
 
+def test_peaks_uneven_buckets_across_blocks() -> None:
+    class Store:
+        def stream_wav(self, recording_id):
+            header = bytearray(44)
+            header[24:28] = (16000).to_bytes(4, "little")
+            header[40:44] = (22).to_bytes(4, "little")
+            yield bytes(header)
+            yield array("h", [0, -32768, 100, 200]).tobytes()
+            yield array("h", [300, 400, -16000, 500, 600, 700, 800]).tobytes()
+
+    result = recorder_api_module._peaks(Store(), "id", 3)
+    assert result["samples"] == 11
+    assert result["buckets"] == [1.0, 0.488, 0.024]
+
+
 @pytest.mark.asyncio
 async def test_create_chunks_stop_and_download_exact_wav(api) -> None:
     _, app, client, _ = api
