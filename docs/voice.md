@@ -71,6 +71,8 @@ the recording controls continue to indicate capture when the draft or preview ha
 transcript about every 0.4 s of new audio and show its words plainly at the cursor where
 recording began. The preview is transient: editing, copying and sending use the real
 draft. On stop the final transcript replaces the preview and is committed into the draft.
+In Rune, the composer switches from Interrupt to Send as soon as dictation starts, or when the draft has
+text or an attachment. Sending during capture waits for the final transcript before delivering the message.
 
 The Nexus Browser extension captures its own audio and uses the extension-only `/api/browser/ext/transcribe` route; Core returns the transcript without posting a comment. At Nexus Browser launch, Core grants microphone access to that extension's origin in the browser profile, not to web origins.
 
