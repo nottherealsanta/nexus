@@ -66,6 +66,8 @@ The inspector stays its own web page.
 
 - **Open** goes to the focused group; an existing tab there is activated. **Open to the side** (Ctrl/Cmd+click, or the
   action) opens in the group to the right, creating it if needed.
+- Opening a subagent or returning to its root stays within that group's root session tab; it does not add tabs to
+  the other groups.
 - **Split right / down** shows the active file, diff or session again in a new group beside or below (same buffer). A
   terminal tab creates a **new terminal** in the new group, because one PTY's control and size cannot serve two views.
 - **Join right / down** moves the focused group's tabs into its neighbour that way (appended; the moved active tab

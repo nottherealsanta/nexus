@@ -57,7 +57,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    down, move tabs between groups, focus and close groups, and a nested row/column layout tree with draggable
    dividers (updated 2026-12-05: NSH's arbitrary nesting, no four-group or single-direction limit); file tabs (read-only, line numbers, Markdown preview/source) from the Files pane, diff tabs
    (staged and unstaged) from the Git pane, whose rows also stage/unstage; a session in a group that is not focused
-   shows its own live timeline. The right sidebar's Session info (status, agent, model, directory, turns and calls,
+   shows its own live timeline. Subagent navigation is scoped to the group, including when the same root tab is split
+   (2026-12-10). The right sidebar's Session info (status, agent, model, directory, turns and calls,
    tools used, children, token totals, context in use). Desktop layouts persist per project/worktree in `src/layout_store.rs`,
    with restored session tabs and asynchronous file/terminal reconciliation. Unsaved file tabs are carried into the
    newly selected layout (and keep the project/worktree root they were read from). Header: Record, `● N` notifications (a list of finished and
