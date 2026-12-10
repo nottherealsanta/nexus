@@ -206,9 +206,24 @@ from dictation and from the Manager. The phone shell has no recorder entry or
 modal, and the recorder commands are desktop-only; the iOS native capture module
 reports itself unavailable. The header entry (`Record`, or the active capture's
 label) sits right of Notifications and Manager, against the right sidebar toggle, and works with Manager disabled and
-with no notifications. Opening it lists recent recordings and the current
-recording's state; it never opens the microphone, starts a capture or starts the
-Manager. Capture begins only on an explicit `Start recording`.
+with no notifications. Opening it (with no capture active) shows the Recordings
+library: recent recordings newest first (title or date, date · duration), and a
+red round `New recording` control at the bottom. Hovering or selecting a row
+reveals delete (confirmed) and a `⋯` menu: Copy transcript, Rename
+(`PATCH /api/recordings/{id}`), Export audio and Export transcript (saved to
+`~/Downloads` with ` (2)`-style collision names on native clients, a browser
+download on web; unavailable on iOS). Opening a recording shows its detail page:
+`←` back and the name, a thin waveform of the whole recording
+(`GET /api/recordings/{id}/peaks`) that seeks on click and drag, play/pause with
+`m:ss / m:ss` (audio from `audio.wav`, only once the recording is sealed), and
+the transcript, whose segment under the playhead is highlighted and kept in view
+(auto-follow pauses for about 3 s after a manual scroll; clicking a segment
+seeks). Highlighting is per segment: the transcript has no word timings. Space
+toggles playback and ←/→ seek 5 s; Esc returns to the list, and Esc on the list
+closes. Opening never opens the microphone, starts a capture or starts the
+Manager. Capture begins only on `New recording`, which shows the live view below;
+stopping returns to the library. The TUI draws the waveform with block
+characters and plays through its rodio output.
 
 The modal keeps three independent statuses: capture (`Recording · 12:34`, then
 `Stopping`/`Stopped`/`Interrupted`), audio (`Saved to Core through …`, with
