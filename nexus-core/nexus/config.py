@@ -39,6 +39,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
     "browser": {"engine": browser_engines.DEFAULT, "always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
+    "pwa": {"enabled": False},
     "voice": {"stt_model": "moondream/parakeet-redux"},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
     "manager": {"enabled": False, "mode": "pipeline", "model": "copilot/gpt-6-luna", "idle_episode_minutes": 30,
@@ -104,6 +105,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
                              "off lists names and descriptions (or only servers past max_listed_tools) and the model uses mcp_tool_search"},
     "mcp.max_listed_tools": {"type": "integer", "minimum": 1, "maximum": 1000,
                              "description": "with full_definitions off: at most this many tools (all servers together) are listed by name"},
+    "pwa.enabled": {"type": "boolean",
+                    "description": "serve the Rune phone app on loopback and through Tailscale HTTPS; off until you turn it on"},
     "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
@@ -186,6 +189,8 @@ def _valid(section: str, key: str, value: Any) -> bool:
         if key == "enabled":
             return isinstance(value, bool)
         return isinstance(value, str) and len(value) <= 200 and (value == "" or "/" in value)
+    if section == "pwa":
+        return isinstance(value, bool)
     if section == "web":
         if key == "search_url":
             return isinstance(value, str) and value.startswith(("http://", "https://")) and len(value) <= 2048

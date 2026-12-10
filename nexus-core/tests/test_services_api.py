@@ -40,8 +40,11 @@ async def test_services_reports_the_runtime_and_the_search_row(env, monkeypatch)
     assert response.status_code == 200
     body = response.json()
     assert body["runtime"] == {"kind": "container", "state": "ready", "detail": "Apple container"}
-    assert body["services"] == [{"id": "search", "label": "Web search", "state": "absent",
-                                 "url": body["services"][0]["url"], "detail": None}]
+    assert body["services"] == [
+        {"id": "search", "label": "Web search", "state": "absent",
+         "url": body["services"][0]["url"], "detail": None},
+        {"id": "pwa", "label": "Phone app (PWA)", "state": "off", "url": None, "error": None, "note": None},
+    ]
     await rt.shutdown()
 
 

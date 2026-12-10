@@ -299,6 +299,29 @@ rune_pwa_fresh() {
   [ -z "$(find "$RUNE/src" "$RUNE/icons" "$RUNE/scripts" "$ROOT/interface/manifest.toml" "$RUNE/Cargo.toml" "$RUNE/Cargo.lock" -newer "$index" -print -quit 2>/dev/null)" ]
 }
 
+### Build the Rune PWA bundle only. Core's supervised PWA host calls this in the background.
+rune_pwa_build() {
+  ensure_home
+  ensure_uv
+  rune_build_web dist-pwa 1
+}
+
+### The URL of a PWA host Core is already supervising, so the launcher never starts a second one on 4830.
+core_pwa_url() {
+  local file="$HOME_DIR/daemon.json"
+  [ -f "$file" ] || return 1
+  command -v node >/dev/null 2>&1 || return 1
+  node -e '
+    const fs = require("fs");
+    const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+    const headers = d.token ? {authorization: "Bearer " + d.token} : {};
+    fetch(d.url + "/api/services", {headers, signal: AbortSignal.timeout(2000)})
+      .then(r => r.ok ? r.json() : null)
+      .then(b => { const s = b?.services?.find(x => x.id === "pwa"); if (s?.state === "running" && s.url) process.stdout.write(s.url); })
+      .catch(() => {});
+  ' "$file"
+}
+
 rune_pwa() {
   ensure_home
   ensure_uv
@@ -311,10 +334,16 @@ rune_pwa() {
     esac
     shift
   done
+  core daemon start >/dev/null || true
+  local core_url
+  core_url="$(core_pwa_url)" || true
+  if [ -n "$core_url" ]; then
+    printf '› iPhone: %s (served by Core; turn it off in Settings)\n' "$core_url"
+    return 0
+  fi
   if ! rune_pwa_fresh; then
     rune_build_web dist-pwa 1
   fi
-  core daemon start >/dev/null || true
   local name='' ts=''
   if [ "$use_tailscale" = 1 ]; then
     ts="$(tailscale_cli)" || die "rune pwa: the Tailscale CLI was not found (set NEXUS_TAILSCALE to its path)"
@@ -409,7 +438,11 @@ rune() {
   case "${1:-}" in
     web)   shift; rune_web "$@" ;;
     macos) shift; rune_macos "$@" ;;
-    pwa)   shift; rune_pwa "$@" ;;
+    pwa)   shift
+      case "${1:-}" in
+        build) shift; rune_pwa_build "$@" ;;
+        *) rune_pwa "$@" ;;
+      esac ;;
     ios)   shift; ios "$@" ;;
     *)     die "usage: nexus rune web [--no-open] [--port N] | nexus rune macos | nexus rune pwa [--no-tailscale] [--port N] | nexus rune ios [--target sim|device|both]" ;;
   esac
@@ -1023,7 +1056,12 @@ case "${1:-}" in
   once)                shift; tui --once "$@" ;;
   build|b)             shift; build_all "$@" ;;
   web|w)               shift; rune_web "$@" ;;
-  pwa)                 shift; if [ "${1:-}" = "stop" ]; then shift; pwa_stop "$@"; else rune_pwa "$@"; fi ;;
+  pwa)                 shift
+    case "${1:-}" in
+      stop) shift; pwa_stop "$@" ;;
+      build) shift; rune_pwa_build "$@" ;;
+      *) rune_pwa "$@" ;;
+    esac ;;
   nsh)                 shift; nsh "$@" ;;
   macos)               shift; rune_macos "$@" ;;
   rune)                shift; rune "$@" ;;

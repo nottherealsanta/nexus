@@ -234,6 +234,14 @@ start the local container when the URL is a local address
 [tools.md](tools.md#web_search) for the packaged settings and supported runtimes).
 Core never starts it on its own.
 
+## `[pwa]`
+
+`enabled` (default `false`; Settings → Tools → **Phone app (PWA)**) lets Core supervise the Rune phone host:
+build `nexus-rune/dist-pwa` when stale, serve it on loopback, and publish it through Tailscale HTTPS. Turning it
+off stops the host and removes the Tailscale serve entry Core created. The services API reports the state and URL
+as the `pwa` row, and `pwa.changed` announces changes. See
+[development.md](development.md#phone-pwa) and [api.md](api.md#events).
+
 ## `[browser]`
 
 `engine` (default `auto`) chooses the agent's Nexus browser: `auto` uses the CEF

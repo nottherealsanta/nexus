@@ -185,6 +185,7 @@ from .oneshot import OneshotError
 from .paths import home
 from .perf import Perf
 from .push import PushService, SessionInfo
+from .pwa_host import PwaHost
 from .recorder.host import RecorderHost
 from .recorder.scheduler import RecorderScheduler
 from .recorder_api import MAX_RECORDER_JSON
@@ -520,6 +521,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     file_watches = FileWatches(runtime.bus.publish)
     push = PushService()
+    pwa = PwaHost(runtime.bus)
 
     def push_session(session_id: str | None) -> SessionInfo | None:
         """A session's title and its root's, for a push notification (a deleted session is simply absent)."""
@@ -573,6 +575,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 return JSONResponse({"error": str(exc), "code": "revision_conflict"}, status_code=409)
             config_revision = result["revision"]
             runtime.bus.publish("config.changed", {"revision": config_revision})
+            await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
             return JSONResponse({**result, "workers_unavailable": reason, "zmx_unavailable": reason})
 
     def project_paths() -> list[str]:
@@ -622,6 +625,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 if revision != config_revision:
                     runtime.bus.publish("config.changed", {"revision": revision})
                     config_revision = revision
+                    await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
 
     login_tasks: dict[str, asyncio.Task[None]] = {}
     login_states: dict[str, dict[str, Any]] = {}
@@ -1478,7 +1482,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def services_status(request: Request) -> Response:
         from . import searchservice
-        return JSONResponse(await asyncio.to_thread(searchservice.services))
+        found = await asyncio.to_thread(searchservice.services)
+        found["services"].append(pwa.service_row())
+        return JSONResponse(found)
 
     async def services_start(request: Request) -> Response:
         from . import searchservice
@@ -3079,6 +3085,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         perf_watcher = asyncio.create_task(perf.watch())
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
         push_watcher = asyncio.create_task(watch_push())
+        await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         try:
             yield
         finally:
@@ -3096,6 +3103,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             with suppress(asyncio.CancelledError):
                 await push_watcher
             await push.close()
+            await pwa.shutdown()
             with suppress(asyncio.CancelledError):
                 await watcher
             # `recorder.close()` closes the scheduler first, so no recorder inference can still be queued when

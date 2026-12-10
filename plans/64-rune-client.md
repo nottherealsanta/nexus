@@ -728,3 +728,9 @@ row on desktop and phone: no border and no fill, only a hover tint.
        context. Attachments register their optimization before send can observe them and send waits briefly for it, so
        phone sends keep the optimized image and timeline updates. Both clients cover the shared
        `scenarios/optimistic-send.json` (interface a954d29) with tests.
+   19. **Core-owned PWA host 2026-12-10** (`nexus-core/nexus/pwa_host.py`, `config.py`, `server.py`, `scripts/nexus`;
+       interface manifest): `pwa.enabled` (default off, Settings → Tools → Phone app (PWA)) makes Core build a stale
+       Rune PWA bundle, supervise the existing `nexus-nsh` static host on 4830, configure and remove Tailscale HTTPS,
+       restart a crashed child with backoff, and report the row through `GET /api/services` as
+       `{state, url, error, note}` with `pwa.changed`. `nexus pwa` now prints Core's URL when Core already serves it;
+       `nexus pwa build` builds only the bundle. The clients still need to draw the toggle and status row.

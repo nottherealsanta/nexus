@@ -368,6 +368,12 @@ is not a release gate.
 
 ## Phone PWA
 
+Settings → Tools → **Phone app (PWA)** (`pwa.enabled`, off by default) lets Core own the phone host. Turn it on and
+Core builds the bundle when stale, starts the static host on loopback, configures `tailscale serve --https=8443`,
+and reports the `https://<node>.ts.net:8443` address in Settings and the services API. Turning it off stops the host
+and removes the Tailscale serve entry Core made. Core retries a crashed host a few times before reporting `failed`,
+and a release install without the Rune bundle fails with a message that says how to build it.
+
 `nexus pwa` builds the Rune wasm bundle into `nexus-rune/dist-pwa/`, posts Nexus's PWA files into it with
 `nexus-rune/scripts/pwa-assets.mjs`, and serves it on `127.0.0.1:4830`. It also runs
 `tailscale serve --bg --https=8443 http://127.0.0.1:4830`, detects this node's `Self.DNSName` through
@@ -375,7 +381,9 @@ is not a release gate.
 **Add to Home Screen**. The host stays loopback-only and keeps injecting the daemon token server-side.
 `nexus pwa stop` removes the Tailscale HTTPS configuration. The launcher path for the Tailscale CLI is
 `/Applications/Tailscale.app/Contents/MacOS/Tailscale`; set `NEXUS_TAILSCALE` to another path, `NEXUS_PWA_PORT` to
-change 4830, or use `--no-tailscale` for a local-only check. `nexus nsh pwa` serves the frozen NSH PWA instead.
+change 4830, or use `--no-tailscale` for a local-only check. When Core is already serving the PWA (the setting is
+on), `nexus pwa` prints Core's URL instead of starting a second host on 4830. `nexus pwa build` builds only the
+bundle; Core runs that in the background when it finds it stale. `nexus nsh pwa` serves the frozen NSH PWA instead.
 
 The manifest, 192/512/maskable icons, `apple-touch-icon`, iOS standalone meta tags and `sw.js` reuse NSH's PWA content
 (`interface/brand`, the shared theme colours). `sw.js` is at scope `/` and precaches Rune's complete shell (`index`,
