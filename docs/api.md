@@ -2022,8 +2022,9 @@ and code on the provider's row. A browser flow has a `verification_uri` and no
 `used`, `window` and `exact`. The newest request's measured input is used when
 its model matches the current model; otherwise `used` is a character-based
 estimate and `exact` is false. A missing catalog window is null. Measured usage
-refers to that request, rather than tokenizing newly appended context. Clients
-label estimates with `~`. The estimate counts the context-bearing request: the
+refers to that request, rather than tokenizing newly appended context. The right sidebar
+labels a fallback **Estimated context** rather than prefixing each number with `~`.
+The estimate counts the context-bearing request: the
 reasoning effort (`reasoning_effort`, `reasoning.effort` or Claude's `effort`)
 is a request option, not context, so changing it does not move `used`.
 

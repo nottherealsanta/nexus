@@ -258,6 +258,8 @@ and usage totals. **Cached input** is cache-read tokens divided by total session
 fraction of the current context window. Rune shows a window grid, cache bar, and breakdown bars; the
 TUI shows the figures as text. The breakdown separates conversation and tool calls and results from the
 tool definitions. The estimated breakdown and the measured window need not match.
+Sidebar token figures have no `~` prefix: an estimated window is labeled **Estimated context**,
+and the breakdown has a single estimate note for all its figures.
 In Rune, the copy icon beside the session ID copies it to the clipboard.
 
 **Subagents** lists the descendants of the viewed session with live state, agent and model, the last measured
