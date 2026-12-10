@@ -1,0 +1,26 @@
+# Core loop and store-lock stalls
+
+Status 2026-12-10: in progress. A live stall investigation found retention's wire expiry holding the store lock while loop-side SQLite callers waited. A deferred index on `event_body_child(child)` reduces foreign-key work during body deletion; expiry remains bounded to ten events per call. Terminal collection reads run on a WAL reader, and the scheduled auto-archive sweep uses a reader for candidate selection and the writer for its rechecked transition. A prompt publishes its user message before waiting on image-capability lookup. These changes do not remove all loop-side lock waits.
+
+## Remaining lock audit
+
+`nexus-core/nexus/storeio.py:92-129` serializes every direct connection operation and transaction with the Python writer lock. `nexus-core/nexus/store.py:3684-3707` wraps Store methods: known read methods can use a WAL side reader if contended, but direct `.db` operations and all mutation methods can wait. The following are confirmed call-site families, not a proof of a complete inventory; audit callers of `Store`, `Inputs`, `LockedConnection` and durable `Bus.publish` as work proceeds.
+
+| Site | Frequency and work | Follow-up |
+| --- | --- | --- |
+| `nexus-core/nexus/runtime.py:3885-3897`, `server.py:2462` | Every sent prompt: start turn, status event | Move acceptance and durable publishing to the writer without changing idempotency, event order or input reservation. |
+| `nexus-core/nexus/runtime.py:3364`, `inputs.py:66-75` | Every agent step: enumerate steering via direct connection | Move to a reader or maintain a loop-owned index; preserve claim-before-yield semantics. |
+| `nexus-core/nexus/runtime.py:4315`, `inputs.py:137-152` | Each delivered steer: claim input | Move the claim to the writer while preventing edits/removals from racing it. |
+| `nexus-core/nexus/runtime.py:4326-4497` | Every turn completion; interruption/error and input cleanup | Move ordered turn finalization and publishes off loop; retain cancellation shielding and recovery ordering. |
+| `nexus-core/nexus/bus.py:101-105,127-134` and synchronous `bus.publish` callers in `runtime.py` and `server.py` | Durable events on user actions, approvals, tools and background notifications | Replace loop-side durable publishers with `apublish` or a safe ordered async boundary. The bus lock can also be held by an asynchronous writer commit. |
+| `nexus-core/nexus/inputs.py:50-58,77-152`, `server.py:2483-2512` | Queue, edit, remove and hold inputs | Move direct reads to WAL and writes/publishes to writer; preserve mutation atomicity. |
+| `nexus-core/nexus/terminals.py:174-176,270,301,321,359,454-458,490-513`, `terminal_api.py:177-237` | Terminal lifecycle, metadata, rename/control/input; output/lifecycle callbacks | Keep terminal state on loop while persisting without synchronously waiting; move resource lookups to readers. Collection was moved in commit 89246a44. |
+| `nexus-core/nexus/runtime.py:2303-2361`, `server.py:2426-2430` | Explicit archive/unarchive requests | Migrate to a race-safe async transition; scheduled archive uses its own async path. |
+| `nexus-core/nexus/runtime.py:2250-2285,635-671` | Session/project deletion and associated input reads | Move DB work and event commits to writer; preserve closing reservations and cleanup ordering. |
+| `nexus-core/nexus/runtime.py:2622,2649,3047,3749` | Direct SQL in context/cache and turn-related helpers | Determine which callers execute on the loop; reader-thread callers do not wait for the writer lock. |
+| `nexus-core/nexus/runtime.py:438-455` | Startup reconciliation | Move or explicitly document startup-only lock and I/O work. |
+| `nexus-core/nexus/manager/service.py:837`, `nexus-core/nexus/recovery.py:173,492` | Manager/recovery direct reads | Audit async call paths and move SQLite off loop. |
+
+## Measurement follow-ups
+
+The 15-second `GET context`/mock-turn outlier did not recur in six serial small 15-second trials (three each on origin/main and this branch), so its wait is not identified. `Runtime.context_usage` awaits both reader-pool jobs and `window_for`, and the latter can await the shared `catalog.load` network download (30-second HTTP timeout). `context_usage` now logs stages taking at least one second (reader waits, catalog, breakdown and budget); capture those timings and executor queue/worker stacks on the next outlier. Do not infer thread-pool saturation or catalog delay from route time alone. Slow mock turns occurred on both revisions; investigate their variable rate separately with per-turn stages and a larger sample.

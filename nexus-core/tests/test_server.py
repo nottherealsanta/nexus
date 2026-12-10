@@ -74,6 +74,22 @@ async def test_prompt_published_before_catalog_lookup_finishes(setup):
         await rt.shutdown()
 
 
+@pytest.mark.slow("checks the one-second slow context stage diagnostic")
+async def test_slow_context_catalog_stage_is_logged(setup, caplog):
+    rt, client, _, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+
+    async def slow_window(model):
+        await asyncio.sleep(1.01)
+
+    rt.window_for = slow_window
+    try:
+        assert (await client.get(f"/api/session/{sid}/context")).status_code == 200
+        assert "context stage catalog window took" in caplog.text
+    finally:
+        await rt.shutdown()
+
+
 async def test_project_picker(setup, monkeypatch):
     from nexus import folder_picker
 
