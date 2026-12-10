@@ -294,8 +294,10 @@ SQLite work must not run on the event loop. The store has **one write connection
   sleeps for the normal interval. While idle it tells the checkpointer (`Store.set_wal_truncate`) to run
   `wal_checkpoint(truncate)` when the WAL exceeds `wal_truncate_bytes` (32 MiB); it waits at most ~50 ms for
   readers/writers and otherwise skips. The checkpointer also truncates at clean shutdown. The deferred indexes
-  (`DEFERRED_INDEXES`, now including `message_user_created`) are built by maintenance, one per pass, and are re-checked
+  (`DEFERRED_INDEXES`, including the `event_body_child.child` foreign-key index) are built by maintenance, one per pass, and are re-checked
   on every pass, so an index added by a newer build is built on an already-migrated database; no query names them.
+- **Terminal collection.** The project check and stored terminal metadata query run on a reader thread using a WAL
+  snapshot; live terminal metadata is applied on the loop, without waiting on the writer connection's Python lock.
 - **The turn loop.** `Runtime._run` handles each loop event (message saves, request/attempt/tool rows, partial
   checkpoints, `note_wire`, and the durable publish) with `await store.w...` and `apublish`; live-only deltas stay
   synchronous `publish` (no storage), and deltas with no checkpoint due are handled inline rather than scheduling
@@ -304,7 +306,8 @@ SQLite work must not run on the event loop. The store has **one write connection
   events as it did when all of it was synchronous: the cancel handler first waits for that task (and closes the
   provider stream), then runs its synchronous cleanup, so cleanup never overtakes a queued write and the timeline
   order is unchanged. The turn's opening (`_agent`) and closing bookkeeping (status, summary, inputs) are still
-  synchronous.
+  synchronous. For a new user prompt, `message.added` is committed and delivered before waiting for the model's
+  image-capability catalog lookup; the lookup still finishes before request construction.
 - **Request bodies.** `GET /api/session/{id}/context` builds the next request body (`Runtime.context`: the agent, the
   history, images prepared for the provider) on a reader thread; Manager sessions build theirs on the loop.
   `POST /api/draft/context` builds its body and estimates on a worker thread after planning on the loop.
