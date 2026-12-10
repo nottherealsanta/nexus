@@ -67,7 +67,7 @@ audio and joined in order. Core caches window transcripts in memory so live prev
 the final request can reuse unchanged audio; the cache is bounded and does not survive restart.
 
 Composer dictation shows a static **Listening…** placeholder in an empty draft before live words arrive;
-the recording controls continue to indicate capture when the draft or preview has text. Both clients request a partial
+starting dictation focuses the composer so typing can take over. The recording controls continue to indicate capture when the draft or preview has text. Both clients request a partial
 transcript about every 0.4 s of new audio and show its words plainly at the cursor where
 recording began. The preview is transient: editing, copying and sending use the real
 draft. On stop the final transcript replaces the preview and is committed into the draft.
@@ -142,7 +142,8 @@ offline (`HF_HUB_OFFLINE=1`), unloaded after 10 idle minutes. Errors are JSON
 Both clients play two generated cues, best effort through the default audio
 device: a single note when a session finishes, and a higher two-note cue
 when a session waits for an approval or an answer. The finished cue follows the
-session state, sounding only when the root and its whole tree are idle. Replayed events, snapshots
+root agent's own turn: sub-agent completions and synthetic parent-idle events do not sound it,
+and the root can finish while sub-agents are still running. Replayed events, snapshots
 and services without an output device stay silent. `NEXUS_COMPLETION_SOUNDS=off`
 (also `0` or `false`) disables both cues. Settings › Notifications › Notification
 sounds is the per-client switch; it is on by default. The TUI plays them through
@@ -185,7 +186,7 @@ previous terminal mode. The Ctrl+Space hold was removed (2026-12-08).
 ## Transcript provenance
 
 When Nexus inserts a nonempty final dictation result, both clients prepend
-`[Voice transcript — may contain errors.]` to the draft, once per message, if the
+`[ transcribed voice ]` to the draft, once per message, if the
 recording that produced that final transcript lasted at least 10 seconds. Shorter
 recordings insert their words as ordinary text with no note; the note is
 prepended when a later recording in the same draft reaches the threshold. The

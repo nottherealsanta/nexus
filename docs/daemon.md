@@ -592,6 +592,10 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   session from before this existed has no `escalation` flag and does not gain
   the tool. Pending escalations are in memory: a daemon restart interrupts the
   turn that would have carried them.
+- **`list_session`.** Offered beside `message_session` in new sessions' starting
+  snapshot (the `messaging.listing` flag; older snapshots do not gain it). It takes no
+  arguments and lists the caller's direct children: id, `fork` or `agent <name>`,
+  `working` or `idle`, title and last update. A fork's call is refused.
 - **`message_session`.** New root sessions with `session` or `fork` include
   `message_session {session, message}` in the starting snapshot unless disabled.
   Creating a child never adds a tool to the prefix. Older snapshots retain

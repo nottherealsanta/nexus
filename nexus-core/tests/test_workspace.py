@@ -132,7 +132,7 @@ def test_workspace_control_names_are_consistent_everywhere():
     from nexus import browser as browser_module
     from nexus import workspace as workspace_module
 
-    assert set(agents_module.NEXUS_CONTROL_TOOLS) == {"session", "fork", "message_session", "escalate", "automation", "notify", *workspace_module.CONTROL_NAMES,
+    assert set(agents_module.NEXUS_CONTROL_TOOLS) == {"session", "fork", "message_session", "list_session", "escalate", "automation", "notify", *workspace_module.CONTROL_NAMES,
                                                     *browser_module.BROWSER_TOOLS}
     assert workspace_module.WORKSPACE_TOOLS == ("change_session_directory", "worktree")
     assert workspace_module.EXPOSE == "expose_workspace_tools"
@@ -150,7 +150,7 @@ async def test_workspace_tools_are_available_from_the_first_request(env):
 
     context = await _context(env.client, sid)
     names = [t["name"] for t in context["tools"]]
-    assert names == TASK_TOOLS + ["change_session_directory", "worktree", "message_session"]
+    assert names == TASK_TOOLS + ["change_session_directory", "worktree", "message_session", "list_session"]
     assert "`expose_workspace_tools`" not in context["instructions"]
     assert "`change_session_directory`" not in context["instructions"]
     assert "`worktree`" not in context["instructions"]
