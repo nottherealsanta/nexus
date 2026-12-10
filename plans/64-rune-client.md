@@ -720,3 +720,11 @@ row on desktop and phone: no border and no fill, only a hover tint.
        Benchmarks: `/tmp/rune-scroll-bench/bench_scroll.mjs` and the NSH variant `/tmp/rune-scroll-bench/bench_scroll_nsh.mjs`
        with `/tmp/rune-scroll-bench/bench-home`. Not changed: the row list is still fully built (no virtualization), so
        flattening all rows remains the floor; the rail fix targets that cost rather than removing it.
+   18. **Optimistic send and phone attachment speed 2026-12-10** (`src/compose.rs`, `src/app.rs`, `src/rows.rs`,
+       `src/ui.rs`, `src/phone_ui.rs`, `src/timeline_images.rs`; TUI `src/app.rs`, `src/timeline.rs`, `src/render.rs`,
+       `src/actions.rs`): a sent, steered or queued message shows a dimmed local row with its text and images until Core
+       confirms it with `message.added` / `input.added`; the confirmation replaces the row, a failure removes it and
+       restores the draft when the composer is empty, and pending rows are FIFO per session and never enter model
+       context. Attachments register their optimization before send can observe them and send waits briefly for it, so
+       phone sends keep the optimized image and timeline updates. Both clients cover the shared
+       `scenarios/optimistic-send.json` (interface a954d29) with tests.
