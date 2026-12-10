@@ -128,7 +128,9 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    - Desktop surfaces are unreachable on the phone: `phone::desktop_only` (NSH's list) makes the palette and keys say
      "Not available on a phone", and `app.settings` / `manager.header` / `nav.back` run as tab and Back actions.
    - Insets: the view pads with `Cx::safe_area()` and `keyboard_inset()` (`phone::shell_bottom_inset`; the tab bar
-     takes the home-indicator inset, a conversation takes the keyboard's or the safe area).
+     takes the home-indicator inset, a conversation takes the keyboard's or the safe area). 2026-12-10: the home-screen
+     PWA no longer adds 44 pt for iOS's form accessory bar (the measured keyboard already includes it; on device it
+     left a 44 pt gap under the composer), and the composer card centres its draft (16 pt top padding, 4 pt spacer).
    - **Phone polish done 2026-12-05:** the session row's long-press menu, the conversation's overflow menu, pull
      to refresh on Sessions (top-edge pull), the Manager tab's attention dot, and the bottom sheet's
      `max(safeArea.bottom, 12)` inset. **Phone remainder done 2026-12-05:** the Connect/pairing screen (`src/phone_connect.rs`:
