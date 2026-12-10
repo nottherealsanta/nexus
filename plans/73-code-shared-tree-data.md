@@ -1,0 +1,77 @@
+# Share `code` data between root and sub agents
+
+Status 2026-12-10: **planning, decisions taken** (user, 2026-12-10). This was split from
+[plan 72](72-code-tool-usage.md), which covers the fixes found by reviewing past sessions. Implementation lives in
+`nexus-core/nexus/kernels.py` (Monty kernels, `pydantic-monty==1.1.0`), the child launch in
+`nexus-core/nexus/runtime.py`, and the inspector.
+
+## Problem
+
+Every session has its own private default kernel, keyed by its own ID (`runtime.py:3356` passes
+`root=session.id, caller=session.id`). The only way to share data is to hand a child the parent's `kernel_id`. That
+has three costs:
+
+- The sessions' cells run one at a time (`kernel.lock`), so parallel children block each other.
+- Names collide without any error.
+- The shared kernel helps only with data; the parent model still knows a value only once it prints it.
+
+## Design
+
+- **Copy the parent's variables at launch** (user, 2026-12-10: copied at launch, not at the child's first cell).
+  - When a sub agent is launched, Core copies the launching parent's kernel snapshot (`worker.dump()`, or the stored
+    `kernel.snapshot` if the kernel is idle).
+  - The child's default kernel is created lazily on its first cell. It loads that copy with `worker.load_session`.
+  - The child sees the parent's variables, runs in parallel, and cannot change the parent's.
+  - If the parent has no kernel yet, the child starts empty.
+  - Forks get the same copy. That is allowed because it is a copy, not a borrow.
+- **A store for the session tree.** Core holds one in-memory key-value store per root session, shared by the root and
+  all of its descendants.
+  - Every kernel gets two built-ins from creation: `share(name, value)` and `shared(name)`. They are kernel
+    built-ins, not tools, so the request prefix stays the same.
+  - Values are plain data (str, int, float, bool, None, list, dict) and are copied when written.
+  - Each entry records which session wrote it and when; a later write replaces the value.
+  - The cap is **16 MB per tree** (user, 2026-12-10). A write that would exceed it fails with a clear error naming
+    the current size.
+  - `shared()` with no argument lists the entries: name, type and size, and writer.
+  - Reading a missing name raises an error that lists the names that do exist.
+- **Published names in the report.** When a child finishes, Core appends one line to its report, e.g.
+  `shared: call_sites (list, 42 items)`. The parent knows what exists without printing it. The parent model still only
+  knows a value once it prints it.
+- **Lifetime: in memory only, while the tree is live** (user, 2026-12-10).
+  - After a Core restart, `shared(name)` raises a clear "lost in a Core restart" error, and the child's text report is
+    the fallback.
+  - The store is dropped when the root session is deleted or archived.
+  - Revisit durable storage with [plan 70](70-subagents-across-handoff.md) (sub agents surviving a handoff).
+- **Inspector.** The inspector lists the tree's store (names, writer, size, preview) so users can see it.
+- **Explicit `kernel_id` sharing stays** as an advanced option (user, 2026-12-10). The `code` description mentions it in
+  one sentence after `share` and `shared`.
+
+## Steps
+
+1. Store and built-ins in `kernels.py`: a per-root store, `share`/`shared`, copy on write, the 16 MB cap, listing, and
+   the restart error.
+2. Snapshot copy at launch: the child launch path in `runtime.py` passes the parent's snapshot to the child's kernel
+   entry, which loads it on the first cell.
+3. Report line for published names, appended by Core when a child finishes.
+4. Inspector view of the store.
+5. Description and docs: `tools/code.py` (written together with plan 72's item 5), `docs/tools.md` and
+   `docs/agents.md`.
+
+## Tests (`nexus-core/tests/test_kernels.py`, plus a runtime launch test)
+
+- A child sees the parent's variables, and its writes do not reach the parent.
+- Parallel children share data without blocking each other.
+- Copy semantics on write and read.
+- The 16 MB cap.
+- `shared()` listing.
+- The "lost in a Core restart" error.
+- The report line.
+- A fork gets a copy.
+
+Gate: `nexus check`.
+
+## Overlap with plan 72
+
+Plan 72's items 1–4 also change `kernels.py`. Sequence the two plans, or give one builder ownership of `kernels.py`
+for both. Plan 72's description rewrite (item 5) should land after this plan, so the description covers `share` and
+`shared`.
