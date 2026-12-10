@@ -601,11 +601,12 @@ class RecorderService:
             record = self._record_for(recording_id, _doc(state))
             return self._public(record, state)
 
-    def set_title(self, recording_id: str, title: str) -> dict[str, Any]:
-        """Give an untitled recording a generated title and announce the new state."""
+    def set_title(self, recording_id: str, title: str, *, only_if_empty: bool = True) -> dict[str, Any]:
+        """Set a title and announce the new state; generated titles only fill an empty title."""
         with self._lock:
             self._ensure_started_locked()
-            state = self.store.set_title(recording_id, _optional_text(title, "title", MAX_TITLE) or "")
+            state = self.store.set_title(recording_id, _optional_text(title, "title", MAX_TITLE) or "",
+                                         only_if_empty=only_if_empty)
             record = self._record_for(recording_id, _doc(state))
             self._publish_state_locked(record, state, force=True, reason="titled")
             return self._public(record, state)

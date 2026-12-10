@@ -297,6 +297,66 @@ def wav_samples(data: bytes) -> int:
 
 
 @pytest.mark.asyncio
+async def test_rename_and_inflight_auto_title(api, monkeypatch) -> None:
+    _, app, client, _ = api
+    await open_stream(app, client)
+    created = await create(client)
+    recording_id = created.json()["id"]
+    path = f"/api/recordings/{recording_id}"
+    for title in ("", "   ", "x" * 201, None):
+        assert (await client.patch(path, json={"title": title})).status_code == 400
+    assert (await client.patch(f"/api/recordings/{'0' * 32}", json={"title": "Name"})).status_code == 404
+
+    host = app.state.recorder
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def text(*args):
+        return "transcript"
+
+    async def titler(_text):
+        started.set()
+        await finish.wait()
+        return "Generated"
+
+    monkeypatch.setattr(recorder_api_module, "_transcript_text", text)
+    monkeypatch.setattr(recorder_api_module, "_transcript_snapshot", lambda *args: {"state": "complete"})
+    task = asyncio.create_task(recorder_api_module._title_after_stop(host, recording_id, titler))
+    await asyncio.wait_for(started.wait(), 2)
+    response = await client.patch(path, json={"title": "  My title  "})
+    assert response.status_code == 200 and response.json()["title"] == "My title"
+    finish.set()
+    await task
+    assert (await client.get(path)).json()["title"] == "My title"
+    assert (await client.patch(path, json={"title": "Renamed"})).json()["title"] == "Renamed"
+
+
+@pytest.mark.asyncio
+async def test_recording_peaks_active_and_stopped(api) -> None:
+    _, app, client, _ = api
+    await open_stream(app, client)
+    created = await create(client)
+    recording_id, lease = created.json()["id"], created.json()["lease_token"]
+    path = f"/api/recordings/{recording_id}/peaks"
+    assert (await client.get(path)).json()["buckets"] == []
+    audio = b"\x00\x00" * 160 + b"\x00\x80" * 160
+    assert (await chunk(client, recording_id, 0, audio, 0, lease)).status_code == 200
+    response = await client.get(path, params={"buckets": 16})
+    result = response.json()
+    assert response.status_code == 200
+    assert result == {"recording_id": recording_id, "sample_rate": 16000, "samples": 320,
+                      "buckets": [0.0] * 8 + [1.0] * 8}
+    assert len((await client.get(path)).json()["buckets"]) == 320
+    assert len((await client.get(path, params={"buckets": 1})).json()["buckets"]) == 16
+    assert (await client.get(path, params={"buckets": "no"})).status_code == 400
+    assert (await client.get(f"/api/recordings/{'0' * 32}/peaks")).status_code == 404
+    stopped = await client.post(f"/api/recordings/{recording_id}/stop",
+                                json={"stream_id": "s1", "final_sample_count": 320},
+                                headers={"x-recorder-lease": lease})
+    assert stopped.status_code == 200
+    assert (await client.get(path, params={"buckets": 16})).json() == result
+
+
+@pytest.mark.asyncio
 async def test_create_chunks_stop_and_download_exact_wav(api) -> None:
     _, app, client, _ = api
     await open_stream(app, client)
