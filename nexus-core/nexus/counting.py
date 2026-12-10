@@ -26,11 +26,30 @@ def _without_images(value: Any, *, native_images: bool = False) -> Any:
     return value
 
 
-def estimate_tokens(value: Any) -> int:
+def estimate_tokens(value: Any, *, native_images: bool = False) -> int:
     """The character-based estimate `budget` falls back to, for one part of a request."""
-    native = isinstance(value, dict) and _direct_body(value)
+    native = native_images or (isinstance(value, dict) and _direct_body(value))
     text = value if isinstance(value, str) else dumps(_without_images(value, native_images=native)).decode()
     return math.ceil(len(text) / 4)
+
+
+def tool_history_tokens(body: dict[str, Any]) -> int:
+    """Estimate tool traffic in the request history, not the available tool definitions."""
+    blocks = []
+    for item in body.get("input") or body.get("messages") or body.get("history") or ():
+        if not isinstance(item, dict):
+            continue
+        if item.get("type") in ("function_call", "function_call_output") or item.get("role") == "tool":
+            blocks.append(item)
+            continue
+        blocks.extend(item.get("tool_calls") or ())
+        content = item.get("content")
+        if isinstance(content, list):
+            blocks.extend(b for b in content if isinstance(b, dict) and b.get("type") in ("tool_use", "tool_result"))
+        # The mock provider serializes canonical parts by their dataclass names.
+        if str(body.get("model", "")).startswith("mock/"):
+            blocks.extend(p for p in item.get("parts", ()) if isinstance(p, str) and p.startswith("ToolCall("))
+    return estimate_tokens(blocks, native_images=True) if blocks else 0
 
 
 def _direct_body(body: dict[str, Any]) -> bool:

@@ -82,7 +82,7 @@ from .cache_warmer import CacheWarmer
 from .codec import message_to_json, to_json
 from .config import ConfigFile
 from .continuation import ContextInvalid, Reconciliation, predecessor, reconcile
-from .counting import budget, estimate_tokens
+from .counting import budget, estimate_tokens, tool_history_tokens
 from .hooks import HookRunner, config_hooks
 from .kernels import Kernels
 from .live import EPHEMERAL, PART_EVENTS, LivePartial
@@ -2682,7 +2682,7 @@ class Runtime:
         the body is built as usual because the estimate is a size of the whole serialized request.
 
         `breakdown` adds `parts` (the next request body's estimated tokens by category: system instructions,
-        AGENTS.md, tool definitions, the skill and MCP tool schemas, and the conversation) with `parts_exact`
+        AGENTS.md, tool definitions, the skill and MCP tool schemas, conversation and tool history) with `parts_exact`
         false, plus `stats` (retained turns and tool calls, spend-ledger requests and start, session created and
         model). It always builds the body, even when `used` is measured, because the parts are estimates of that
         request; `used` itself stays exact. `stats.cost` is filled by the API from the catalog.
@@ -2741,8 +2741,8 @@ class Runtime:
 
         `instructions` excludes the AGENTS.md section and `tools` excludes the skill and MCP schemas, each
         reported separately (the draft's `parts` instead reports those sub-parts inside their parents). The
-        conversation is the remainder, which also carries the body's small fixed fields. Real provider bodies
-        serialize the same text these estimates measure, so the sum is the character estimate, not a tokenizer.
+        conversation is the remainder after separating tool calls and results, and includes request overhead.
+        `messages` is the legacy aggregate of conversation and tool history, not an additional category.
         """
         file = snapshot.get("instruction_file") or {}
         system = body.get("instructions")
@@ -2765,7 +2765,10 @@ class Runtime:
                 parts[key] = estimate_tokens([[d["description"], d["parameters"]] for d in present])
                 parts["tools"] = max(0, parts["tools"] - parts[key])
         total = budget(body, None)["used"]
-        parts["messages"] = max(0, total - sum(parts.values()))
+        history = max(0, total - sum(parts.values()))
+        parts["tool_history"] = min(history, tool_history_tokens(body))
+        parts["conversation"] = history - parts["tool_history"]
+        parts["messages"] = history
         return parts
 
     def _context_stats(self, session_id: str, model: str) -> dict[str, Any]:
