@@ -344,6 +344,9 @@ async def test_disabled_tools_are_absent_from_prompt_schema_and_nested_code(env)
     assert "`bash`" not in context["instructions"] and "`write`" not in context["instructions"]
     snapshot = store.snapshot(sid)
     assert "bash" not in snapshot["tool_definitions"] and "write" not in snapshot["tool_definitions"]
+    code_description = snapshot["tool_definitions"]["code"]["description"]
+    initially_bound = code_description.split(" Initially bound tools: ")[1].removesuffix(".").split(", ")
+    assert "read" in initially_bound and "bash" not in initially_bound and "write" not in initially_bound
 
     provider.replies = [[ToolCall("c1", "code", json.dumps({
         "code": 'try:\n    await write(path="forbidden", content="no")\nexcept Exception as e:\n    print(type(e).__name__, e)'}))],
@@ -358,6 +361,7 @@ async def test_disabled_tools_are_absent_from_prompt_schema_and_nested_code(env)
     # Clearing a switch adds the schema and forward guidance, without rewriting the frozen prompt.
     enabled = (await client.patch(f"/api/session/{sid}", json={"disabled_tools": []})).json()
     assert "write" in enabled["tools"] and "write" in store.snapshot(sid)["tool_definitions"]
+    assert store.snapshot(sid)["tool_definitions"]["code"]["description"] == code_description
     context = await _context(client, sid)
     assert "`write`" not in context["instructions"]  # the starting prompt stays frozen
     messages = (await client.get(f"/api/session/{sid}/message")).json()

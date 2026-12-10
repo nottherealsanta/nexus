@@ -1301,6 +1301,9 @@ class Runtime:
                                         escalation=child, automation=automation)
         definitions = {n: user_tools[n].record(source=False) if n in user_tools
                        else self._definition(n, registry, child_agents, skill_items, mcp_book) for n in names}
+        inner = [n for n in names if n != "code" and n not in agent_files.NEXUS_CONTROL_TOOLS]
+        if "code" in definitions:
+            definitions["code"]["description"] += " Initially bound tools: " + (", ".join(inner) or "none") + "."
         if instruction_file is None:
             instruction_file = snapshots.read_instruction_file(directory)
         agent_prompt = agent_files.render_prompt(spec, names, Path(directory))
@@ -1316,6 +1319,7 @@ class Runtime:
             "tools": names,
             "tool_order": tool_order,
             "tool_definitions": definitions,
+            "code_initial_tools": inner,
             "extensions": {n: user_tools[n].record() for n in granted if n in user_tools},
             "skills": skill_book,
             "mcp": mcp_book,
@@ -1384,6 +1388,9 @@ class Runtime:
                     if name in frozen else self._definition(
                         name, registry, snapshot["child_agents"], (snapshot.get("skills") or {}).get("items"),
                         snapshot.get("mcp")))
+                if name == "code" and "code_initial_tools" in snapshot:
+                    inner = snapshot["code_initial_tools"]
+                    snapshot["tool_definitions"][name]["description"] += " Initially bound tools: " + (", ".join(inner) or "none") + "."
         snapshot["tools"] = names
         # The display order includes switched-off tools, so it does not depend on the current switches.
         snapshot["tool_order"] = self.enabled_names(

@@ -1209,6 +1209,9 @@ omitted from the model's context.
 Results label the kernel id, cell number, duration and call count, followed by
 stdout, the final expression's repr and a summary of nested calls. Errors show
 the exception's last line. Stdout and results are clipped with explicit notices.
+Clipped stdout is kept as `last_stdout` when it fits the 300,000-character
+retention budget; print a slice or filter it in the next cell. Larger stdout is
+not retained, and its head and tail are shown. Large prints get a filtering hint.
 
 The whole-cell timeout defaults to 300 seconds (greater than zero, maximum
 600), including tool calls. A timeout or interrupt cancels the cell's nested
@@ -1253,30 +1256,28 @@ Tools are already bound; do not import `functions`. Modules such as `subprocess`
 Python is needed. Inspect printed current text before editing; there is no separate
 read-coverage mechanism. Do not print every result by default.
 
-For independent lookups where a failure is expected, keep successful evidence:
+For independent lookups, gather keeps successful evidence even if a tool fails:
 
 ```python
 import asyncio
-async def inspect(path):
-    try:
-        return await read(path=path, limit=60)
-    except RuntimeError as error:
-        return str(error)
-results = await asyncio.gather(inspect("README.md"), inspect("optional.md"))
+results = await asyncio.gather(read(path="README.md", limit=60), read(path="optional.md", limit=60))
 print(results[0][:1200])
 print(results[1][:300])
 ```
 
-Monty's `asyncio.gather` takes no keyword arguments, so `return_exceptions=True`
-is unavailable; the tool description gives a generic `safe(coroutine)` wrapper
-instead. Models still often skip the wrapper (2026-11: 70 cells in two weeks
-stopped on one uncaught tool error, usually a guessed path). When a cell stops at
+Monty's `asyncio.gather` takes no keyword arguments. Uncaught inner tool errors
+in gathered coroutines become strings prefixed `[error]`; the cell's call summary
+still marks them as errors and its footer counts gathered failures. A directly
+awaited tool call still raises `RuntimeError`, and errors raised by user code are
+not converted. Core routes `import asyncio` and imports of `gather`, `sleep` or
+`run` through a sandbox proxy; aliases persist across cells. When a cell stops at
 an uncaught error, the kernel stores the outputs of the calls that **completed** in
-the variable `last_outputs`, a dict keyed by the call numbers listed in the error.
+the variable `last_outputs`, a list indexed by the call numbers listed in the error.
+Index zero and slots for failed or unretained calls contain `None`; slicing works.
 The error text names them, so the next cell prints what it needs instead of
 re-running tools; a call that may have changed the workspace is never repeated
 blindly. The total kept is bounded (`MAX_KEPT_CHARS`, 300,000 characters); the
-variable is replaced by the next failed cell. A call still running when the cell
+variable is replaced by the next failed cell with retained outputs. A call still running when the cell
 stops is labelled `cancelled when the cell stopped at an uncaught error`, not
 `interrupted or timed out`.
 

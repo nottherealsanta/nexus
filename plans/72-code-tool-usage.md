@@ -1,12 +1,25 @@
 # Better use of the `code` tool
 
-Status 2026-12-10: **planning, decisions taken** (user, 2026-12-10: all proposals accepted; plain `gather` becomes
+Status 2026-12-10: **implementation landed; follow-up measurement pending** (user, 2026-12-10: all proposals accepted; plain `gather` becomes
 tolerant). Sharing data between sessions is [plan 73](73-code-shared-tree-data.md). This plan comes from a read-only
 analysis of `~/.nexus/nexus.db`, covering
 2026-11-23 to 2026-12-10, every session that used `code` and the direct tool calls around them. Implementation:
 `nexus-core/nexus/tools/code.py` (spec and description) and `nexus-core/nexus/kernels.py` (Monty kernels,
 `pydantic-monty==1.1.0`). Behavior docs: [docs/tools.md](../docs/tools.md) (code section) and
 [docs/agents.md](../docs/agents.md).
+
+Progress: implementation is in place, including tolerant gather, indexed recovery,
+clipped-stdout recovery, syntax hints, descriptions, batching guidance and the
+read-only usage report. Monty's module cannot be patched, so supported asyncio
+imports are routed through a sandbox proxy. The report's text-based failure and
+clipping classifications are estimates; rerun it two weeks after landing.
+The 2026-12-10 `nexus check` run passed Core and, after a stale TUI test and
+Clippy warnings were fixed, the TUI and terminal-emulator checks. It then stopped
+at five pre-existing Rune headless tests. The full gate and subsequent two-week
+measurement remain open.
+User decision 2026-12-10: land the Core work with the unrelated Rune gate failures
+documented rather than expanding this plan into UI changes. Rerun the report on or
+after 2026-12-24 to compare the two-week window.
 
 ## What the sessions show
 

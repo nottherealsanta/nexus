@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""Read-only code-tool usage report. Run with --since 14 to compare two-week windows."""
+import argparse
+import json
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--since", type=float, default=14, help="look back this many days (default 14)")
+    args = parser.parse_args()
+    if args.since <= 0:
+        parser.error("--since must be positive")
+    home = Path(os.environ.get("NEXUS10_HOME", Path.home() / ".nexus"))
+    with sqlite3.connect((home / "nexus.db").resolve().as_uri() + "?mode=ro", uri=True) as db:
+        since = time.time() - args.since * 86400
+        results = {}
+        for session, parts in db.execute("select session_id, parts from message where created >= ?", (since,)):
+            for part in json.loads(parts):
+                if part.get("type") == "tool_result":
+                    results[(session, part.get("call_id"))] = part.get("output", "")
+        rows = db.execute(
+            "select session_id, turn_id, call_id, name, output, is_error from turn_tool "
+            "where started >= ? order by session_id, turn_id, started, rowid",
+            (since,),
+        )
+        cells = errors = aborts = last_errors = clipped = code_bytes = total_bytes = 0
+        runs = run_calls = streak = 0
+        turn = None
+        for session, turn_id, call_id, name, output, error in rows:
+            output = output if output is not None else results.get((session, call_id), "")
+            size = len(output.encode("utf-8"))
+            current = (session, turn_id)
+            if current != turn:
+                if streak >= 4:
+                    runs += 1
+                    run_calls += streak
+                streak = 0
+                turn = current
+            total_bytes += size
+            if name in ("read", "grep", "glob"):
+                streak += 1
+            else:
+                if streak >= 4:
+                    runs += 1
+                    run_calls += streak
+                streak = 0
+            if name == "code":
+                cells += 1
+                code_bytes += size
+                errors += bool(error)
+                aborts += bool(error and ("RuntimeError: ToolError" in output or "cancelled when the cell stopped at an uncaught error" in output))
+                last_errors += bool(error and "last_outputs" in output and ("TypeError" in output or "KeyError" in output or "IndexError" in output))
+                clipped += "clipped" in output.lower()
+        if streak >= 4:
+            runs += 1
+            run_calls += streak
+    def ratio(n, d):
+        return f"{n} / {d} ({n / d:.1%})" if d else f"{n} / {d} (n/a)"
+    print(f"Window: last {args.since:g} days")
+    print(f"Code errors: {ratio(errors, cells)}")
+    print(f"Likely inner-tool aborts: {aborts}; last_outputs errors: {last_errors}")
+    print(f"Code results containing a clipping notice: {ratio(clipped, cells)}")
+    print(f"Code output bytes / all tool output bytes: {ratio(code_bytes, total_bytes)}")
+    print(f"Direct read/grep/glob runs of 4+: {runs} runs, {run_calls} calls")
+    print("Abort and clipping counts are text-based estimates; review definitions when comparing versions.")
+
+
+if __name__ == "__main__":
+    main()

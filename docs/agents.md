@@ -340,7 +340,8 @@ API: `GET /api/agent?directory=…`, `GET /api/agent/{name}`,
 The default task tools include `ask` and `code`. An explicit `tools` list must
 include them to enable questions or cells. Inside code, only that caller's other
 task tools are exposed, with the caller's directory and approval policy; control
-tools are excluded. Session trees share a default kernel. See
+tools are excluded. Each session has its own default kernel; eligible sessions can
+share one explicitly by kernel ID. See
 [tools.md](tools.md#ask) and [tools.md](tools.md#code). A question is not an
 approval and never grants a tool.
 
