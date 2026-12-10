@@ -5,6 +5,9 @@ service, scheduler, HTTP surface and both clients' recorder controllers/UI exist
 tree, but no milestone is ticked, no real-hardware check has run and the client create/recovery
 adapter is still being updated. See section 8.
 
+Core also exposes recording rename and bounded waveform peaks routes for the redesigned recordings modal; see
+the recorder section of `docs/api.md`. This does not complete the remaining client or hardware work.
+
 ## 1. User request and scope
 
 User requirements (2026-11-26):

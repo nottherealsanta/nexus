@@ -27,7 +27,9 @@ import functools
 import json
 import logging
 import re
+import sys
 import time
+from array import array
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import suppress
 from typing import Any
@@ -545,6 +547,32 @@ def _next_block(iterator: Iterator[bytes]) -> Any:
         return _DONE
 
 
+def _peaks(store: Any, recording_id: str, count: int) -> dict[str, Any]:
+    """Compute peaks from the store's verified, bounded contiguous-prefix stream."""
+    stream = store.stream_wav(recording_id)
+    try:
+        header = next(stream)
+        samples = int.from_bytes(header[40:44], "little") // 2
+        rate = int.from_bytes(header[24:28], "little")
+        count = min(count, samples)
+        peaks = [0] * count
+        position = 0
+        for block in stream:
+            values = array("h")
+            values.frombytes(block)
+            if sys.byteorder != "little":
+                values.byteswap()
+            for value in values:
+                # Boundaries are floor(i * samples / count), including uneven shares.
+                index = ((position + 1) * count - 1) // samples
+                peaks[index] = max(peaks[index], abs(value))
+                position += 1
+        return {"recording_id": recording_id, "sample_rate": rate, "samples": samples,
+                "buckets": [round(value / 32768, 3) for value in peaks]}
+    finally:
+        stream.close()
+
+
 async def _wav_body(iterator: Iterator[bytes], first: bytes,
                     release: Callable[[], None]) -> AsyncIterator[bytes]:
     """Yield the primed header, then stream verified chunks off the anyio threadpool."""
@@ -667,6 +695,13 @@ def routes(host: RecorderHost, wrap: Callable[[Callable[..., Any]], Callable[...
 
     async def recording(request: Request) -> Response:
         recording_id = _recording_id(request)
+        if request.method == "PATCH":
+            data = await _bounded_json(request)
+            title = data.get("title")
+            if not isinstance(title, str) or not 1 <= len(title.strip()) <= 200:
+                raise HttpError(400, "bad_request", "title must be a nonempty string of at most 200 characters")
+            state = await host.call(host.service.set_title, recording_id, title.strip(), only_if_empty=False)
+            return _json(state)
         if request.method == "DELETE":
             if exports.active(recording_id):
                 raise HttpError(409, "recording_export_active",
@@ -677,6 +712,22 @@ def routes(host: RecorderHost, wrap: Callable[[Callable[..., Any]], Callable[...
             return Response(status_code=204, headers=_cache_headers())
         state = await host.call(host.service.get, recording_id)
         return _json(state)
+
+    async def peaks(request: Request) -> Response:
+        recording_id = _recording_id(request)
+        raw = request.query_params.get("buckets", "400")
+        try:
+            count = int(raw)
+        except ValueError as exc:
+            raise HttpError(400, "bad_request", "buckets must be an integer") from exc
+        count = max(16, min(4000, count))
+        if not exports.acquire(recording_id):
+            raise HttpError(503, "recording_export_busy", "too many recorder exports; retry shortly",
+                            headers={"retry-after": "1"})
+        try:
+            return _json(await run_in_threadpool(_peaks, host.service.store, recording_id, count))
+        finally:
+            exports.release(recording_id)
 
     async def chunk(request: Request) -> Response:
         recording_id = _recording_id(request)
@@ -937,7 +988,8 @@ def routes(host: RecorderHost, wrap: Callable[[Callable[..., Any]], Callable[...
 
     return [
         Route("/api/recordings", wrap(checked(recordings)), methods=["GET", "POST"]),
-        Route("/api/recordings/{id}", wrap(checked(recording)), methods=["GET", "DELETE"]),
+        Route("/api/recordings/{id}", wrap(checked(recording)), methods=["GET", "PATCH", "DELETE"]),
+        Route("/api/recordings/{id}/peaks", wrap(checked(peaks)), methods=["GET"]),
         Route("/api/recordings/{id}/chunks/{seq}", wrap(checked(chunk)), methods=["PUT"]),
         Route("/api/recordings/{id}/heartbeat", wrap(checked(heartbeat)), methods=["POST"]),
         Route("/api/recordings/{id}/rebind", wrap(checked(rebind)), methods=["POST"]),
