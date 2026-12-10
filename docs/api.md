@@ -2265,7 +2265,7 @@ provider. Codex, Copilot, OpenCode, Grok and Claude are asked for their plan win
 window is `{label, used_percent, resets_at, period_seconds, kind, detail}`. Providers that expose no plan limits
 (OpenAI, Groq, NVIDIA, Ollama) still get a row with a note saying so and no windows. A provider that fails has an
 `error` in its row and the others still answer. Nothing in the response is a credential. Both clients open the
-usage modal immediately, show the snapshot age, and offer `r` to refresh; closing it does not wait for the response.
+usage modal immediately via `/usage` or Ctrl+U, show the snapshot age, and offer `r` to refresh; closing it does not wait for the response. Rune also accepts Cmd+Shift+U.
 The clients hide xAI prepaid credits and Copilot chat, completions and AI-credit details, including in older saved
 snapshots; the API retains those details.
 The planned usage table shows a ten-cell usage gauge, percent left, reserve and expiry. Window `detail` remains
