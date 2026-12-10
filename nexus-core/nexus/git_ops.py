@@ -5,6 +5,7 @@ revalidates the target against Git's registered worktrees while holding it.
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import stat
 from pathlib import Path, PurePosixPath
@@ -204,6 +205,36 @@ async def discard(project: str | Path, target: str | Path, paths: list[str]) -> 
     return await status(project, root)
 
 
+async def _untracked_diff(root: Path, name: str) -> tuple[str, bool]:
+    """Synthesise git's new-file patch for one untracked path, bounded like `diff`."""
+    limit = 1024 * 1024
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--", "/dev/null", name,
+            cwd=root, env=worktrees.ENV, stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    except OSError as exc:
+        raise worktrees.WorktreeError(f"git is not available: {exc}") from exc
+    assert proc.stdout is not None
+    chunks: list[bytes] = []
+    size, clipped = 0, False
+    try:
+        while chunk := await proc.stdout.read(65536):
+            if size < limit:
+                chunks.append(chunk[:limit - size])
+            size += len(chunk)
+            if size > limit:
+                clipped = True
+                proc.kill()
+                break
+        await proc.wait()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    return b"".join(chunks).decode("utf-8", "replace"), clipped
+
+
 async def diff(project: str | Path, target: str | Path, path: str) -> dict[str, Any]:
     """Bounded staged and unstaged diffs for one literal worktree path."""
     root = await registered(project, target)
@@ -215,5 +246,10 @@ async def diff(project: str | Path, target: str | Path, path: str) -> dict[str, 
         return raw[:1024 * 1024].decode("utf-8", "replace"), len(raw) > 1024 * 1024
     unstaged, unstaged_clipped = await read()
     staged, staged_clipped = await read("--cached")
+    if not unstaged and not staged:
+        tracked, _ = await worktrees._git_ok("--literal-pathspecs", "ls-files", "--error-unmatch", "--",
+                                             name, cwd=root)
+        if not tracked:
+            unstaged, unstaged_clipped = await _untracked_diff(root, name)
     return {"path": name, "staged": staged, "unstaged": unstaged,
             "staged_clipped": staged_clipped, "unstaged_clipped": unstaged_clipped}

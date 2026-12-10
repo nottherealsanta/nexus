@@ -237,12 +237,13 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | DELETE | `/api/project/{id}` | | 204; **permanently deletes** the project and its sessions (the rail uses `remove` instead) |
 | GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git |
 | GET | `/api/project/{id}/git` | `?worktree=` | registered checkout status and changed paths |
-| GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each |
+| GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each; an untracked file's synthesized new-file patch is in `unstaged` |
 | GET | `/api/project/{id}/git/live` | `?worktree=` | working and idle sessions associated with the registered checkout |
 | POST | `/api/project/{id}/git/action` | keyed; `{action, worktree?, paths?, value?, confirmed_live?}` | stage, unstage, commit, fetch, pull, push, switch or branch action |
 | POST | `/api/project/{id}/files` | `?session=` | create, rename or delete a workspace entry |
 | GET | `/api/project/{id}/files` | `?path=`, `?session=` | one directory level ([Project files and Git](#project-files-and-git)) |
-| GET | `/api/project/{id}/file` | `?path=`, `?session=` | UTF-8 text, a SHA-256 `revision` and a language hint; binary, not UTF-8 or over 1 MiB is rejected with 415 `not_text` |
+| GET | `/api/project/{id}/file` | `?path=`, `?session=` | UTF-8 text, a SHA-256 `revision` and a language hint; binary, not UTF-8 or over 1 MiB is rejected with 415 `not_text`; the body also has `mime` (guessed type or null), `size` (bytes) and `reason` (`binary` or `too_large`) |
+| GET | `/api/project/{id}/file/raw` | `?path=`, `?session=` | the file's raw bytes, streamed with its guessed `content-type` (fallback `application/octet-stream`), `content-disposition: inline`, `nosniff`, `sandbox`, `no-cache`, `etag`, `last-modified` and single HTTP `Range` support (206, `accept-ranges: bytes`) |
 | PUT | `/api/project/{id}/file` | `?path=`, `?session=`; `{content, expected_revision}` | writes only if the revision still matches; `"new"` creates; 409 `stale_file` ([File writes](#file-writes-k10)) |
 | POST | `/api/project/{id}/file/open` | `?path=`, `?session=` | hands a regular workspace file to the OS default application (`open`, `xdg-open`, `startfile`) on Core's machine; refused unless the request comes straight from loopback; with `?reveal=1` it instead shows a file, a folder, or (empty `path`) the workspace root in the file manager (`open -R`, `xdg-open` on the folder or the file's parent, `explorer /select,`; the root itself opens as a folder) and returns `{revealed}` |
 | GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths containing `q` |
@@ -1842,8 +1843,16 @@ the project directory or the named session's directory. Entries report name,
 kind, byte size, modification time, Git status and ignored status. Symlinks are
 listed as links and are not followed when opening files or directories. `GET /api/project/{id}/file?path=&session=` returns UTF-8 text,
 a SHA-256 content revision and a MIME-based language hint. Reads reject binary
-or non-UTF-8 data and files over 1 MiB. Paths are relative to the selected root;
-the session must belong to the project. Writes are `PUT /api/project/{id}/file` and publish `files.changed` ([File writes](#file-writes-k10)).
+or non-UTF-8 data and files over 1 MiB with 415 `not_text`; the JSON body also
+reports `mime` (the guessed type, or null), `size` in bytes and `reason`
+(`binary` or `too_large`). `GET /api/project/{id}/file/raw?path=&session=`
+serves the same confined file as raw bytes, streaming it rather than reading it
+into memory: the content type comes from the path (falling back to
+`application/octet-stream`), with `content-disposition: inline`, `nosniff`,
+`sandbox`, `no-cache`, `etag` and `last-modified`. It accepts one HTTP `Range`
+(`206` with `content-range`; an unsatisfiable range is `416`) and always sends
+`accept-ranges: bytes`. Paths are relative to the selected root; the session
+must belong to the project. Writes are `PUT /api/project/{id}/file` and publish `files.changed` ([File writes](#file-writes-k10)).
 
 `GET /api/project/{id}/files?path=<directory>&count=true&session=` returns the number of descendant entries without following symlinks for a delete confirmation. Counting stops with an error after 50,000 entries or three seconds; it never presents a partial count as exact.
 
@@ -1893,6 +1902,13 @@ porcelain branch header, NUL-safe changed paths and local/remote branch rows (`n
 `local`, `current`, `upstream`). Live returns `working` and
 `idle` session records; active turns, approvals, questions and running jobs
 count as working, including children of sessions in the checkout.
+
+`GET /api/project/{id}/git/diff?path=&worktree=` returns `path`, `staged`,
+`unstaged`, `staged_clipped` and `unstaged_clipped`, each diff capped at 1 MiB.
+For an untracked file, `unstaged` carries Git's synthesized new-file patch
+(equivalent to `git diff --no-index /dev/null <path>`, with `a/<path>` and
+`b/<path>` headers); a binary file yields `Binary files /dev/null and b/<path>
+differ`. `staged` stays empty.
 
 `POST /api/project/{id}/git/action` requires `Idempotency-Key`. Its `action` is
 `stage` or `unstage` with a nonempty `paths` array, or `commit`, `fetch`,

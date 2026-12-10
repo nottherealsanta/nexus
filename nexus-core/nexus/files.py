@@ -22,6 +22,13 @@ MAX_FILE_BYTES = 1024 * 1024
 
 class NotText(ValueError):
     """A file the built-in editor cannot show: binary, not UTF-8, or over the size limit."""
+
+    def __init__(self, message: str, *, mime: str | None = None, size: int | None = None,
+                 reason: str = "binary") -> None:
+        super().__init__(message)
+        self.mime = mime
+        self.size = size
+        self.reason = reason
 MAX_FILE_SEARCH_QUERY = 256
 MAX_FILE_SEARCH_LIMIT = 100
 MAX_FILE_SEARCH_ENTRIES = 50_000
@@ -168,22 +175,37 @@ def reveal_in_file_manager(root: Path, name: str) -> str:
     return target
 
 
+def open_raw(root: Path, name: str) -> tuple[int, int, float]:
+    """Open a workspace file for raw streaming without following symlinks; returns fd, size and mtime."""
+    fd = _open(root, name, directory=False)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("path is not a regular file")
+        return fd, info.st_size, info.st_mtime
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def read_file(root: Path, name: str) -> dict:
     fd = _open(root, name, directory=False)
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
             raise ValueError("path is not a regular file")
+        mime = mimetypes.guess_type(name)[0]
         with os.fdopen(fd, "rb", closefd=False) as handle:
             data = handle.read(MAX_FILE_BYTES + 1)
         if len(data) > MAX_FILE_BYTES:
-            raise NotText(f"file exceeds {MAX_FILE_BYTES} bytes")
+            raise NotText(f"file exceeds {MAX_FILE_BYTES} bytes", mime=mime, size=info.st_size, reason="too_large")
         if b"\0" in data:
-            raise NotText("file is binary")
+            raise NotText("file is binary", mime=mime, size=info.st_size)
         try:
             content = data.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise NotText("file is not UTF-8 text") from exc
-        return {"path": name, "content": content, "revision": "sha256:" + hashlib.sha256(data).hexdigest(), "language": mimetypes.guess_type(name)[0]}
+            raise NotText("file is not UTF-8 text", mime=mime, size=info.st_size) from exc
+        return {"path": name, "content": content, "revision": "sha256:" + hashlib.sha256(data).hexdigest(), "language": mime}
     except OSError as exc:
         raise ValueError(str(exc)) from exc
     finally:
