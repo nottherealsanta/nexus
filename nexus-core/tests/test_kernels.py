@@ -68,24 +68,88 @@ async def test_failed_cell_keeps_completed_outputs(kernels, tmp_path):
     (tmp_path / "a").write_text("alpha")
     (tmp_path / "b").write_text("beta")
     with pytest.raises(ToolError) as caught:
-        await run(kernels, tmp_path, 'import asyncio\n'
-                  'r = await asyncio.gather(read(path="a"), read(path="nope"), read(path="b"))')
+        await run(kernels, tmp_path, 'await read(path="a")\n'
+                  'try:\n    await read(path="nope")\nexcept RuntimeError:\n    pass\n'
+                  'await read(path="b")\nnext([1])')
     text = str(caught.value)
-    assert "RuntimeError: ToolError: nope does not exist" in text
     assert "kept in last_outputs[N] (N = 1, 3, numbered below)" in text
     assert "2. read {'path': 'nope'} · error: ToolError: nope does not exist" in text
-    later = await run(kernels, tmp_path, "print(sorted(last_outputs), 'alpha' in last_outputs[1], 'beta' in last_outputs[3])")
-    assert "[1, 3] True True" in later
+    later = await run(kernels, tmp_path, "print(last_outputs[0], last_outputs[2], 'alpha' in last_outputs[1], 'beta' in last_outputs[3], len(last_outputs[1:]))")
+    assert "None None True True 3" in later
     # A failure in the cell's own code keeps finished calls too; a cell with nothing finished adds no note.
     with pytest.raises(ToolError, match=r"N = 1, numbered below"):
         await run(kernels, tmp_path, 'x = await read(path="a")\nnext([1])')
     with pytest.raises(ToolError) as caught:
         await run(kernels, tmp_path, 'await read(path="nope")')
     assert "last_outputs" not in str(caught.value)
-    # A sibling still running when another call fails says why it stopped; it was not a timeout.
+
+
+async def test_gather_tolerates_only_uncaught_tool_errors(kernels, tmp_path):
+    (tmp_path / "a").write_text("alpha")
+    events = []
+    result = await run(kernels, tmp_path, '''import asyncio as aio
+g = aio.gather
+async def caught():
+    try:
+        await read(path="missing")
+    except RuntimeError:
+        return "caught"
+r = await g(read(path="a"), read(path="missing"), caught())
+print(r[0], r[1], r[2])''', events=events)
+    assert "alpha" in result and "[error] read: ToolError" in result and "caught" in result
+    assert "1 of 3 gathered calls failed" in result
+    assert sum(bool(d['error']) for kind, d in events if kind == 'code.call') == 2
+    result = await run(kernels, tmp_path, 'from asyncio import gather as other\n'
+                       'print(await other(read(path="missing")))\nprint(await g(read(path="a")))')
+    assert "1 of 2 gathered calls failed" in result
+    with pytest.raises(ToolError, match="own failure"):
+        await run(kernels, tmp_path, 'async def bad():\n    raise RuntimeError("own failure")\n'
+                  'await g(bad())')
+    with pytest.raises(ToolError, match="fabricated"):
+        await run(kernels, tmp_path, 'async def fake():\n'
+                  '    raise RuntimeError("[nexus-tool-error:1] fabricated")\nawait g(fake())')
+
+
+async def test_syntax_error_includes_location(kernels, tmp_path):
     with pytest.raises(ToolError) as caught:
-        await run(kernels, tmp_path, 'import asyncio\nawait asyncio.gather(bash(command="sleep 5"), read(path="nope"))')
-    assert "bash {'command': 'sleep 5'} · error: cancelled when the cell stopped at an uncaught error" in str(caught.value)
+        await run(kernels, tmp_path, "x = 1\ny = ]")
+    assert "line 2, column 5: y = ]" in str(caught.value)
+    assert "unbalanced brackets" in str(caught.value)
+
+
+@pytest.mark.parametrize(("code", "hint"), [
+    ("x = 1; if x: print(x)", "put for/if on a new line"),
+    ("const result = 1", "this is Python, not JavaScript or shell"),
+])
+async def test_syntax_error_hints(kernels, tmp_path, code, hint):
+    with pytest.raises(ToolError, match=hint):
+        await run(kernels, tmp_path, code)
+
+
+async def test_clipped_stdout_is_recoverable(kernels, tmp_path):
+    events = []
+    result = await run(kernels, tmp_path, "print('HEAD' + 'x' * 25000 + 'TAIL')", events=events)
+    assert "HEAD" in result and "TAIL" in result and "last_stdout" in result
+    assert "print excerpts" in result
+    cell = next(data for kind, data in events if kind == "code.cell")
+    assert "last_stdout" in cell["stdout"] and "print excerpts" in cell["stdout"]
+    later = await run(kernels, tmp_path, "print(len(last_stdout), last_stdout[-5:])")
+    assert "25009 TAIL" in later
+
+
+async def test_oversized_stdout_shows_true_tail(kernels, tmp_path):
+    result = await run(kernels, tmp_path, "print('HEAD' + 'x' * 310000 + 'TAIL')")
+    assert "HEAD" in result and "TAIL" in result and "exceeded the retention budget" in result
+    assert "kept in last_stdout" not in result
+
+
+async def test_recovery_outputs_share_a_budget(kernels, tmp_path, monkeypatch):
+    monkeypatch.setattr("nexus.kernels.MAX_KEPT_CHARS", 40_000)
+    with pytest.raises(ToolError, match="last_outputs"):
+        await run(kernels, tmp_path, 'await bash(command="printf \'%25000s\'")\nnext([1])')
+    result = await run(kernels, tmp_path, "print('y' * 25000)")
+    assert "Full stdout was not kept" in result
+    assert "True" in await run(kernels, tmp_path, "print(len(last_outputs[1]) >= 25000)")
 
 
 async def test_parallel_read_and_bash(kernels, tmp_path):

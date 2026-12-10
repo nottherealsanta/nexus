@@ -39,6 +39,55 @@ MAX_KEPT_CHARS = 300_000  # completed outputs a failed cell keeps in `last_outpu
 LIMITS = {"max_feed_duration_secs": 10, "max_memory": 64 * 1024 * 1024,
           "max_recursion_depth": 200, "max_suspensions": 1024}
 
+_GATHER_PRELUDE = '''import asyncio as _nexus_real_asyncio
+async def _nexus_safe(c):
+    try:
+        return await c
+    except RuntimeError as e:
+        text = str(e)
+        if not text.startswith("[nexus-tool-error:"):
+            raise
+        return await _nexus_gather_failure(text)
+class _NexusAsyncio:
+    async def gather(self, *args):
+        await _nexus_gather_begin(len(args))
+        return await _nexus_real_asyncio.gather(*[_nexus_safe(c) for c in args])
+    def sleep(self, *args, **kwargs):
+        return _nexus_real_asyncio.sleep(*args, **kwargs)
+    def run(self, coro):
+        return _nexus_real_asyncio.run(coro)
+_nexus_asyncio = _NexusAsyncio()
+'''
+
+
+def _gather_imports(code: str) -> str:
+    """Route supported asyncio imports through the sandbox proxy, without rewriting other code."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+    lines = code.encode().splitlines(keepends=True)
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line))
+    changes: list[tuple[int, int, bytes]] = []
+    for node in ast.walk(tree):
+        replacement = None
+        if isinstance(node, ast.Import) and any(a.name == "asyncio" for a in node.names):
+            replacement = "; ".join(
+                f"{a.asname or 'asyncio'} = _nexus_asyncio" if a.name == "asyncio"
+                else ast.unparse(ast.Import(names=[a])) for a in node.names)
+        elif (isinstance(node, ast.ImportFrom) and node.module == "asyncio" and not node.level
+              and all(a.name in {"gather", "sleep", "run"} for a in node.names)):
+            replacement = "; ".join(f"{a.asname or a.name} = _nexus_asyncio.{a.name}" for a in node.names)
+        if replacement is not None:
+            changes.append((starts[node.lineno - 1] + node.col_offset,
+                            starts[node.end_lineno - 1] + node.end_col_offset, replacement.encode()))
+    result = code.encode()
+    for start, end, replacement in sorted(changes, reverse=True):
+        result = result[:start] + replacement + result[end:]
+    return result.decode()
+
 
 def write_launcher(directory: Path, binary: str) -> Path:
     """A helper that starts the Monty worker with an empty environment in an empty directory.
@@ -76,6 +125,9 @@ class Kernel:
     snapshot: bytes | None = None
     last_used: float = field(default_factory=time.monotonic)
     holds_slot: bool = False  # counted against MAX_WORKERS while it has a worker
+    gather_ready: bool = False
+    kept_outputs_chars: int = 0
+    kept_stdout_chars: int = 0
 
     def json(self, *, summary: bool = False) -> dict[str, Any]:
         """Kernel metadata; `summary` omits retained cell bodies for compact listings."""
@@ -324,26 +376,28 @@ class Kernels:
     async def _keep_outputs(self, k: Kernel, calls: list[dict[str, Any]]) -> str:
         """After a failed cell, keep its completed calls' outputs in `last_outputs` instead of losing them.
 
-        In two weeks of sessions (2026-11) 58 of 70 cells that died on one uncaught tool error (usually a
-        guessed path inside `asyncio.gather`) had other calls that had already completed; the model then
-        re-ran all of them. Monty's gather has no `return_exceptions`. Returns the note for the error text."""
-        kept: dict[int, str] = {}
+        Returns the note for the error text. An uncaught non-tool error can still stop a gathered cell."""
+        kept: list[str | None] = [None] * (len(calls) + 1)
+        indices: list[int] = []
         size = 0
         for record in calls:
             output = str(record["output"])
-            if record["error"] or not output or size + len(output) > MAX_KEPT_CHARS:
+            if record["error"] or not output or size + len(output) + k.kept_stdout_chars > MAX_KEPT_CHARS:
                 continue
             kept[record["index"]] = output
+            indices.append(record["index"])
             size += len(output)
-        if not kept:
+        if not indices:
             return ""
         try:
             await k.worker.feed_run(f"last_outputs = {kept!r}", print_callback=lambda *_: None)
         except (MontyError, OSError, ValueError, RuntimeError):
             return ""
         k.names.add("last_outputs")
-        return (f"\nOutputs of the calls that completed are kept in last_outputs[N] (N = {', '.join(map(str, kept))}, "
-                "numbered below); print what you need from them instead of re-running those calls. Wrap a call "
+        k.kept_outputs_chars = size
+        return (f"\nOutputs of the calls that completed are kept in last_outputs[N] (N = {', '.join(map(str, indices))}, "
+                f"numbered below); for example, print(last_outputs[{indices[0]}][:2000]). "
+                "Print what you need instead of re-running those calls. Wrap a call "
                 "that may fail in try/except RuntimeError.")
 
     async def _cell(self, k: Kernel, code: str, caller: str, ctx: ToolContext,
@@ -358,16 +412,42 @@ class Kernels:
         available = {t.spec.name: t for t in tools if t.spec.name != "code"}
         printed: list[str] = []
         printed_size = 0
-        dropped = 0
+        retained_size = 0
+        stdout_over_budget = False
+        large_print = False
+        stdout_tail = ""
         inflight: dict[int, asyncio.Task[str]] = {}
         published: set[int] = set()
+        gathered = {"calls": 0, "failures": 0}
+        error_nonce = new_id("gather")
+
+        async def gather_begin(count: int) -> None:
+            gathered["calls"] += count
+
+        async def gather_failure(text: str) -> str:
+            prefix = f"[nexus-tool-error:{error_nonce}:"
+            if not text.startswith(prefix):
+                raise RuntimeError(text)
+            try:
+                number, message = text[len(prefix):].split("] ", 1)
+                record = cell["calls"][int(number) - 1]
+                if number != str(record["index"]) or message != f"{record['tool']}: {record['error']}":
+                    raise ValueError
+            except (ValueError, IndexError):
+                raise RuntimeError(text) from None
+            gathered["failures"] += 1
+            return "[error] " + message
 
         def capture(stream: str, text: str) -> None:
-            nonlocal printed_size, dropped
-            room = max(0, 30_000 - printed_size)
-            printed.append(text[:room]) if room else None
-            printed_size += min(len(text), room)
-            dropped += max(0, len(text) - room)
+            nonlocal printed_size, retained_size, stdout_over_budget, large_print, stdout_tail
+            large_print |= len(text) > 10_000
+            stdout_tail = (stdout_tail + text)[-10_000:]
+            printed_size += len(text)
+            room = max(0, MAX_KEPT_CHARS - retained_size)
+            if room:
+                printed.append(text[:room])
+                retained_size += min(room, len(text))
+            stdout_over_budget |= len(text) > room
 
         def close(record: dict[str, Any]) -> None:
             """Publish each nested call once, whichever path (normal, error, abort) finishes it."""
@@ -413,7 +493,7 @@ class Kernels:
                 raise
             except Exception as exc:
                 record["error"] = f"{type(exc).__name__}: {exc}"
-                raise RuntimeError(record["error"]) from exc
+                raise RuntimeError(f"[nexus-tool-error:{error_nonce}:{index}] {name}: {record['error']}") from exc
             finally:
                 inflight.pop(index, None)
                 close(record)
@@ -451,13 +531,29 @@ class Kernels:
         value = None
         error = None
         try:
-            value = await k.worker.feed_run(code, external_lookup={n: binding(n) for n in available}, print_callback=capture)
+            lookup = {n: binding(n) for n in available}
+            lookup.update(_nexus_gather_begin=gather_begin, _nexus_gather_failure=gather_failure)
+            if not k.gather_ready:
+                await k.worker.feed_run(_GATHER_PRELUDE, external_lookup=lookup, print_callback=lambda *_: None)
+                k.gather_ready = True
+            value = await k.worker.feed_run(_gather_imports(code), external_lookup=lookup, print_callback=capture)
         except asyncio.CancelledError:
             error = "interrupted or timed out"
             raise
         except (MontyError, OSError, ValueError, RuntimeError) as exc:
             abort_reason["text"] = "cancelled when the cell stopped at an uncaught error"
             error = (str(exc).strip().splitlines() or [type(exc).__name__])[-1]
+            try:
+                ast.parse(code)
+            except SyntaxError as syntax:
+                source = (syntax.text or "").rstrip()
+                error += f"\n  line {syntax.lineno}, column {syntax.offset}: {source}"
+                if "was never closed" in syntax.msg or "unmatched" in syntax.msg:
+                    error += "\nHint: check for unbalanced brackets."
+                elif ";" in source and any(f"; {word} " in source or f";{word} " in source for word in ("for", "if")):
+                    error += "\nHint: put for/if on a new line, not after a semicolon."
+                elif any(token in source for token in ("const ", "let ", "=>", "&&", "||", "$(")):
+                    error += "\nHint: this is Python, not JavaScript or shell."
             if isinstance(exc, (MontyCrashedError, MontyDisconnectError)) or any(
                 marker in error for marker in ("MemoryError", "TimeoutError", "RecursionError", "suspension limit")
             ):
@@ -468,11 +564,31 @@ class Kernels:
             k.dispatch = None
             await abort_calls()
             cell.update(duration_s=time.time() - cell["started"], error=error)
-            cell["stdout"] = "".join(printed) + (f"\n[… clipped {dropped} stdout characters …]" if dropped else "")
+            stdout = "".join(printed)
+            if stdout_over_budget:
+                cell["stdout"] = (stdout[:10_000] + f"\n[… clipped {printed_size - 20_000} stdout characters; "
+                                  "full stdout exceeded the retention budget …]\n" + stdout_tail)
+            else:
+                cell["stdout"] = clip(stdout, 20_000)
             cell["value"] = clip(repr(value)) if value is not None else None
-            publish("code.cell", {"kernel_id": k.id, **cell})
+            if error == "interrupted or timed out":
+                publish("code.cell", {"kernel_id": k.id, **cell})
         if error and k.id in self.items:
             error += await self._keep_outputs(k, cell["calls"])
+        if (printed_size > 20_000 and not stdout_over_budget and k.id in self.items
+                and printed_size + k.kept_outputs_chars <= MAX_KEPT_CHARS):
+            try:
+                await k.worker.feed_run(f"last_stdout = {stdout!r}", print_callback=lambda *_: None)
+                k.names.add("last_stdout")
+                k.kept_stdout_chars = len(stdout)
+                cell["stdout"] += "\nFull stdout is kept in last_stdout; slice or filter it instead of re-running."
+            except (MontyError, OSError, ValueError, RuntimeError):
+                pass
+        elif printed_size > 20_000 and not stdout_over_budget:
+            cell["stdout"] += "\nFull stdout was not kept: the retention budget was exceeded or the kernel was discarded."
+        if large_print or printed_size > 10_000:
+            cell["stdout"] += "\nHint: print excerpts or use re or splitlines() to filter large results."
+        publish("code.cell", {"kernel_id": k.id, **cell})
         # Monty has no globals()/dir(). Track assigned names with Python's parser,
         # then ask the sandbox for type names and bounded reprs; never evaluate on host.
         try:
@@ -497,6 +613,8 @@ class Kernels:
         for record in cell["calls"]:
             lines.append(f"{record['index']}. {record['tool']} {clip(repr(record['arguments']), 300)} · "
                          f"{'error: ' + record['error'] if record['error'] else 'ok'} · {len(record['output'])} chars")
+        if gathered["failures"]:
+            lines.append(f"{gathered['failures']} of {gathered['calls']} gathered calls failed")
         result = clip("\n".join(line for line in lines if line))
         if error:
             raise ToolError(result)
