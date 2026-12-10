@@ -209,7 +209,7 @@ MAX_SPEAK_CHARS = 1200  # one Manager sentence is at most 400; this leaves room 
 # The HTTP API contract clients check before sending anything else. A change
 # that a client written for an older major cannot survive is a new major; new
 # fields and endpoints are a minor bump.
-API_VERSION = {"major": 1, "minor": 7}
+API_VERSION = {"major": 1, "minor": 8}
 INSPECTOR = Path(__file__).parent / "inspector" / "index.html"
 INSPECTOR_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:"
 MAX_BODY_BYTES = 1024 * 1024
@@ -2832,6 +2832,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             reason[:300] if reason else None)
         return Response(status_code=204)  # an unknown or late request id is ignored
 
+    async def presence(request: Request) -> Response:
+        body = await _body(request)
+        client = _view_text(body.get("client"), "client", required=True)
+        if body.get("active") is not True:
+            raise ValueError("active must be true")
+        push.record_presence(client or "")
+        return Response(status_code=204)
+
     async def push_vapid(request: Request) -> Response:
         return JSONResponse({"publicKey": await asyncio.to_thread(push.public_key)},
                             headers={"cache-control": "no-store"})
@@ -2914,6 +2922,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/voice/{target}", route(voice_remove), methods=["DELETE"]),
         Route("/api/voice/speak", route(voice_speak), methods=["POST"]),
         Route("/api/voice/speak/stop", route(voice_speak_stop), methods=["POST"]),
+        Route("/api/presence", route(presence), methods=["POST"]),
         Route("/api/push/vapid", route(push_vapid)),
         Route("/api/push/subscriptions", route(push_subscriptions), methods=["POST", "DELETE"]),
         Route("/api/push/test", route(push_test), methods=["POST"]),

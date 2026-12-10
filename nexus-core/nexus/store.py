@@ -168,6 +168,7 @@ create table if not exists event_body_child (
   child text not null references event_body(sha),
   primary key (parent, child)
 );
+create index if not exists event_body_child_child on event_body_child(child);
 create trigger if not exists body_child_insert after insert on event_body_child begin
   update event_body set refs = refs + 1 where sha = new.child;
 end;
@@ -443,6 +444,7 @@ create table if not exists manager_audit (
 LIFECYCLE_TYPES_SQL = ("'bash.started', 'bash.finished', 'permission.asked', 'permission.replied',"
                       " 'question.asked', 'question.replied'")
 DEFERRED_INDEXES = (
+    ("event_body_child_child", "create index if not exists event_body_child_child on event_body_child(child)"),
     # Only a hint for user-message lookups; no query names it, so reads stay correct (just unaided) until built.
     ("message_user_created",
      ("create index if not exists message_user_created on message(session_id, created)"
@@ -488,7 +490,7 @@ def _migration_schema() -> str:
 
     Existing databases must not spend their startup opening on a table-wide
     index build. The tables, columns and triggers are still created here; the
-    four partial indexes are built one per maintenance pass by
+    indexes are built one per maintenance pass by
     `Store.ensure_payload_indexes`, and their progress is reported in metrics.
     """
     names = {name for name, _ in DEFERRED_INDEXES}
