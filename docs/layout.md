@@ -248,3 +248,14 @@ and `prefs.rs` (`layouts`).
   Ctrl+click on a session, file or changed-file row opens it in the group to the right, as does **Open to the side**
   in the row menu.
 - **Terminals:** the PTY resizes with the pane, controller only; see Live content above.
+
+## Right sidebar
+
+In Rune desktop and the TUI, the composer’s context meter opens a compact readout with used tokens,
+window size and percentage. **More** opens the right sidebar’s **Context** tab, which shows the estimated
+breakdown, session counts and usage totals. The breakdown estimates and the window reading are separate
+measurements and need not match. Rune visualizes them separately; the TUI uses text and numbers.
+
+**Subagents** lists the descendants of the viewed session with live state, agent and model. Select an
+entry to open it. The composer’s subagent count and `/subagents` open that tab directly. In the TUI,
+Left/Right switch tabs when the sidebar is focused; Up/Down scroll or select a subagent, and Enter opens it.
