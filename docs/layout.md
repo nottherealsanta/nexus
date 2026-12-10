@@ -253,10 +253,11 @@ and `prefs.rs` (`layouts`).
 
 In Rune desktop and the TUI, click the composer’s context meter to see occupancy, remaining tokens,
 price tiers when known, and session token usage and cost. Hovering does not open a second readout.
-**More** opens the right sidebar’s **Context** tab, which shows the estimated breakdown, session counts
+The **More** button opens the right sidebar’s **Context** tab, which shows the estimated breakdown, session counts
 and usage totals. **Cached input** is cache-read tokens divided by total session input tokens, not the
 fraction of the current context window. Rune shows a window grid, cache bar, and breakdown bars; the
 TUI shows the figures as text. The estimated breakdown and the measured window need not match.
+In Rune, the copy icon beside the session ID copies it to the clipboard.
 
 **Subagents** lists the descendants of the viewed session with live state, agent and model. Select an
 entry to open it. The composer’s subagent count and `/subagents` open that tab directly. In the TUI,

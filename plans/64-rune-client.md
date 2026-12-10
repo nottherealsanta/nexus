@@ -13,7 +13,7 @@ NSH as the reference. After trying it the user decided that **Nexus moves from N
 - `nexus dev macos` uses Rune's guarded native hot-patching loop, including the shared `interface/` files in its mirror.
 - Mobile (the phone PWA and iOS) moves to Rune too, within the mobile scope of plan 05.
 - The TUI and Rune are the UI peers (AGENTS.md, the parity skill); `nexus-nsh` is frozen but kept and building.
-- Rune desktop and the TUI share a click-only composer context readout with cached-input share, plus **Context** and **Subagents** in the right sidebar. Rune adds a window grid and usage bars; see [layout](../docs/layout.md#right-sidebar).
+- Rune desktop and the TUI share a click-only composer context readout with cached-input share and a **More** button, plus **Context** and **Subagents** in the right sidebar. Rune adds a window grid, usage bars and a session ID copy icon; see [layout](../docs/layout.md#right-sidebar).
 
 ## Port order and status
 
