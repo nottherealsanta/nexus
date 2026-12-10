@@ -22,6 +22,12 @@ and the first-run tour ask it to. Status is polled, so its runtime probe (`conta
 and container check are reused for 5 s and shared by concurrent pollers. Whether it answers is checked every time,
 and a start clears the probes.
 
+With `pwa.enabled` on, Core supervises the Rune phone host (`nexus/pwa_host.py`): it builds a stale
+`nexus-rune/dist-pwa` in the background, serves it through `nexus-nsh/scripts/serve.mjs` on loopback, configures
+`tailscale serve --https=8443`, and restarts a crashed host with backoff. Stopping it (setting off or Core shutdown)
+terminates the child and removes the Tailscale serve entry Core made. The `pwa` row in `GET /api/services` reports
+`off`, `building`, `starting`, `running` or `failed`; `pwa.changed` publishes each change.
+
 The daemon also keeps the latest provider-usage snapshot in its database, refreshing it every 10 minutes by default
 while running. `[usage] refresh_minutes` changes the interval (1–1440); clients can request an immediate refresh.
 

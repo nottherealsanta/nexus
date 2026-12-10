@@ -229,7 +229,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/browser/tabs/{id}/comment` | `{pins: [{kind?: "element"\|"region"\|"group"\|"text", n?, comment, x, y, w, h, selector?, role?, name?, html?, region?, text?, elements?: [{selector, role, name, x, y, w, h}]}]}` | Local direct loopback only, main API authentication. Sends the browser comment to the owner's root session, with a screenshot crop when available; 202. `kind` defaults to `region` when `region` is true, else `element` (an element pin without a selector is a region). A `group` pin lists 1–20 elements and an overall `x, y, w, h`; a `text` pin carries the selected `text` and its bounds. 404 unowned; 400 malformed (1–20 pins, one comment at least, group/text shape) |
 | GET | `/api/search/service` | | `{state, url, runtime, detail}` for the local SearXNG behind `web_search`; `state` is `running`, `starting`, `stopped` (set up but not answering), `absent` (never set up) or `unavailable`, and `detail` explains an unavailable service or a failed start |
 | POST | `/api/search/service/start` | empty | starts it (Apple `container`, else Docker; pinned image; copies the packaged settings to `<home>/search/`) and waits until it answers, so a first start can take minutes; concurrent starts are serialized, and an existing Apple container is rechecked after starting its system; the status, or 422 `search_start_failed` |
-| GET | `/api/services` | | `{runtime: {kind, state, detail}, services: [{id, label, state, url, detail}]}` for Core's managed local services (`search` today); reads only, starts nothing |
+| GET | `/api/services` | | `{runtime: {kind, state, detail}, services: [...]}` for Core's managed local services; reads only, starts nothing. Each row is `{id, label, state, url, detail}` for `search`, and `{id: "pwa", label: "Phone app (PWA)", state, url, error, note}` for the phone PWA (`state`: `off`, `building`, `starting`, `running` or `failed`; `url` is the HTTPS tailnet address when running, else loopback or null) |
 | POST | `/api/services/{id}/start` | empty | 202 with the service row (`starting`, or its current state when already running or starting); starts `search` in the background, so poll `GET /api/services`; 404 for an unknown id, 422 `search_start_failed` when it cannot start here |
 | POST | `/api/voice/speak` | `{session_id}` | streams the latest completed answer as `audio/wav` ([voice.md](voice.md#speech)) |
 | POST | `/api/voice/speak/stop` | empty | `{stopped}` |
@@ -1193,6 +1193,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | Type | Data |
 | --- | --- |
 | `config.changed` | `{revision}`: global, stored; clients reload `/api/config` |
+| `pwa.changed` | the `pwa` service row `{id, label, state, url, error, note}`: global, live only; clients update the Settings status line and the phone-app toggle |
 | `agents.changed` | `{}`: an agent file was added, removed or edited; global, live only; clients reload `/api/agent` |
 | `extensions.changed` | `{}`: a user tool file changed; global, live only; reload `/api/extension` |
 | `skills.changed` | `{}`: a skill file changed; global, live only; reload `/api/skill` |
