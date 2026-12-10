@@ -41,7 +41,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
 4. **Done 2026-12-05** (`src/compose.rs`): Enter sends (steers while busy), Tab queues and Alt+Enter interrupts and
    sends while busy; the pending stack over the composer (`GET …/input`, refreshed on `input.*` events) with edit
    (restores the draft), move up/down, steer now, remove and Send next when held; slash completion from the
-   manifest's `slash` names (↑↓, Tab completes, Enter runs; `/search`, `/model`, `/rename` take an argument);
+   manifest's `slash` names (↑↓, Tab completes, Enter runs the highlighted command before normal send handling;
+   `/search`, `/model`, `/rename` take an argument);
    pastes of 500+ characters collapse to `[Pasted ~N tokens]` markers sent as `pastes`; pasted images and (native)
    dropped image files are sent as `images`, other dropped files insert `@path`; user bands show paste chips and
    image thumbnails. User and tool-result images load from Core artifacts and open in a larger preview.
