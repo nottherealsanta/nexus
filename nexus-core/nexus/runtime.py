@@ -4057,7 +4057,11 @@ class Runtime:
         try:
             agent = self._agent(self.session(session_id))
             agent.turn_id = turn_id
-            self.vision[agent.model] = await self.image_input(self.session_json(self.session(session_id))["model"])
+            model_ref = self.session_json(self.session(session_id))["model"]
+            vision_ready = False
+            if isinstance(user_text, NoUserMessage):
+                self.vision[agent.model] = await self.image_input(model_ref)
+                vision_ready = True
 
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
@@ -4220,6 +4224,9 @@ class Runtime:
                 else:
                     current = asyncio.ensure_future(handle(event))
                     await asyncio.shield(current)
+                if not vision_ready and isinstance(event, MessageAdded) and event.message.role == "user":
+                    self.vision[agent.model] = await self.image_input(model_ref)
+                    vision_ready = True
             self.store.finish_turn(turn_id, "completed", steps=step)
             completed = True
             closed = True

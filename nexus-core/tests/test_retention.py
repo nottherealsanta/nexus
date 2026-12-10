@@ -920,6 +920,19 @@ def test_a_database_marked_ready_still_gets_a_newly_deferred_index(tmp_path):
     store.close()
 
 
+def test_child_foreign_key_index_is_built_on_existing_databases(tmp_path):
+    store, _ = _store(tmp_path)
+    store.db.execute("drop index event_body_child_child")
+    store.db.commit()
+    store.close()
+    store, _ = _store(tmp_path)
+    assert store.db.execute("select 1 from sqlite_master where name='event_body_child_child'").fetchone() is None
+    assert store.ensure_payload_indexes(limit=1)["built"] == 1
+    plan = store.db.execute("explain query plan select 1 from event_body_child where child=?", ("sha",)).fetchall()
+    assert any("event_body_child_child" in row[3] for row in plan)
+    store.close()
+
+
 def test_idle_checkpointer_truncates_a_large_wal(tmp_path):
     import time
 

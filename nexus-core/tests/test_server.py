@@ -50,6 +50,30 @@ async def _wait_idle(rt, session_id):
     await until(lambda: session_id not in rt.turns, f"turn {session_id} to finish")
 
 
+async def test_prompt_published_before_catalog_lookup_finishes(setup):
+    rt, client, provider, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    provider.replies = [[Text("done")]]
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_catalog(ref):
+        started.set()
+        await release.wait()
+        return True
+
+    rt.image_input = slow_catalog
+    try:
+        assert (await client.post(f"/api/session/{sid}/prompt", json={"text": "hello"})).status_code == 202
+        await asyncio.wait_for(started.wait(), 5)
+        events = rt.store.events(sid)
+        assert any(event["type"] == "message.added" for event in events)
+        assert sid in rt.turns
+    finally:
+        release.set()
+        await _wait_idle(rt, sid)
+        await rt.shutdown()
+
+
 async def test_project_picker(setup, monkeypatch):
     from nexus import folder_picker
 
