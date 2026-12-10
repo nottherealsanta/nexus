@@ -15,6 +15,13 @@
 - Let users provide custom free-text answers to every `ask` question in the Core API, TUI, and NSH.
 - Running `nexus` or `nexus tui` opens the terminal client directly, passing through command-line flags.
 
+## [0.23.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.23.0) (2026-12-10)
+
+
+### Features
+
+* experimental Rune client (nexus rune web|macos) ([46dbd3c](https://github.com/nottherealsanta/nexus/commit/46dbd3cb5a9f7c57db52b99d413177fe0ab58246))
+
 ## [0.22.1](https://github.com/nottherealsanta/nexus/compare/v0.22.0...v0.22.1) (2026-12-04)
 
 
