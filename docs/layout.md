@@ -24,6 +24,7 @@ While a session's history is loading and no content is available yet, its timeli
 Tabs have square corners in both clients.
 The viewed session keeps its full timeline and composer when focus moves to a terminal, file or diff group;
 its contents and colors do not change just because another group has focus.
+The desktop composer's draft, agent label and folder line share the same left edge in Rune and the TUI.
 The workspace header does not repeat the active session's name; session names remain in the group tabs. Open session
 tabs update when a session's title changes, including changes from another client or automatic naming.
 When a parent has finished its own turn but a subagent is still running, its sidebar and tab keep the running
