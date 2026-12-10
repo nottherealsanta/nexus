@@ -2580,6 +2580,45 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 data["stats"]["cost"] = (totals.get("cost") or {}).get("total")
         return await ajson(data)
 
+    async def subagent_usage(request: Request) -> Response:
+        sid = p(request, "id")
+
+        def read():
+            rows = {}
+            for child in runtime.store.descendants(sid):
+                model = runtime.session_json(child)["model"] or ""
+                measured = (runtime.measured_input(child.id, model)
+                            if model.partition("/")[0] not in ("claude-code", "agy") else None)
+                rows[child.id] = (model, measured, runtime.store.session_counts(child.id)["tool_calls"],
+                                  runtime.store.session_usage(child.id)["models"])
+            return rows
+
+        rows = await runtime.read_session(sid, read)
+        if not rows:
+            return JSONResponse({})
+        try:
+            catalog_data, _ = await catalog.load()
+        except (OSError, ValueError, TypeError):
+            catalog_data = {}
+
+        def summarize():
+            windows = {}
+            result = {}
+            for child_id, (model, used, calls, ledger) in rows.items():
+                if used is not None and model not in windows:
+                    try:
+                        provider, _, model_id = model.partition("/")
+                        windows[model] = next((m.context for m in catalog.models_for(catalog_data, provider)
+                                               if m.id == model_id), None)
+                    except (ValueError, TypeError, KeyError):
+                        windows[model] = None
+                cost = catalog.ledger_totals(catalog_data, ledger)["cost"] if ledger else None
+                result[child_id] = {"used": used, "window": windows.get(model) if used is not None else None,
+                                    "tool_calls": calls, "cost": cost["total"] if cost is not None else None}
+            return result
+
+        return await ajson(await asyncio.to_thread(summarize), headers={"cache-control": "no-store"})
+
     async def open_session(request: Request) -> Response:
         """One bounded bundle to open a session: row, starting context, newest messages and their turns."""
         try:
@@ -3038,6 +3077,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/session/{id}/children", route(children)),
         Route("/api/session/{id}/tree", route(tree)),
         Route("/api/session/{id}/context", route(context)),
+        Route("/api/session/{id}/subagent-usage", route(subagent_usage)),
         Route("/api/session/{id}/btw", route(btw), methods=["GET", "POST"]),
         Route("/api/session/{id}/handoff", route(handoff), methods=["POST"]),
         Route("/api/session/{id}/snapshot", route(session_snapshot_json)),
