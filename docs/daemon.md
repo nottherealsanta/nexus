@@ -310,6 +310,8 @@ SQLite work must not run on the event loop. The store has **one write connection
   image-capability catalog lookup; the lookup still finishes before request construction.
 - **Request bodies.** `GET /api/session/{id}/context` builds the next request body (`Runtime.context`: the agent, the
   history, images prepared for the provider) on a reader thread; Manager sessions build theirs on the loop.
+  Context stages that take at least one second log their stage name and elapsed time, without request contents,
+  distinguishing reader waits, catalog lookups and the budget calculation.
   `POST /api/draft/context` builds its body and estimates on a worker thread after planning on the loop.
   Legacy snapshots are reconstructed separately before the threaded context build. Child creation through
   `create_session_ready` probes connected providers on a worker thread rather than blocking the loop.
@@ -485,6 +487,10 @@ is re-read every sweep, so changing it does not require a daemon restart. A
 sweep considers at most 500 roots per pass. Unarchiving refreshes the tree's
 activity time, so an explicitly restored session gets a fresh idle window
 instead of being archived again on the next sweep.
+
+The scheduled sweep finds candidates on a reader thread, reserves each tree on the loop and rechecks its membership,
+activity and pending inputs on the writer before archiving. It publishes the transition asynchronously and releases
+the reservation after the events and kernel cleanup; it does not wait for the writer lock on the event loop.
 
 ## Session export
 

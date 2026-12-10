@@ -60,10 +60,19 @@ class AutoArchive:
         self.last_archived = archived
         return archived
 
+    async def sweep_async(self, *, now: float | None = None, older_than: float | None = None) -> list[str]:
+        threshold = await asyncio.to_thread(configured_idle_seconds) if older_than is None else older_than
+        archived = await self.runtime.archive_stale_sessions_async(older_than=threshold, now=now)
+        if archived:
+            log.info("auto-archived %d idle session tree(s)", len(archived))
+        self.last_sweep = time.time() if now is None else now
+        self.last_archived = archived
+        return archived
+
     async def run_forever(self) -> None:
         while True:
             try:
-                self.sweep()
+                await self.sweep_async()
                 self.last_error = None
             except asyncio.CancelledError:
                 raise
