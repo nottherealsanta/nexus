@@ -287,7 +287,9 @@ SQLite work must not run on the event loop. The store has **one write connection
 - **Retention.** `Retention.run_once_async` runs the whole pass on the writer thread (`run_once` is the same pass on
   the calling thread, for tests); the announcements it committed are delivered on the loop afterwards. The loop first waits
   `startup_delay_seconds` (5 s) so launch is not contended, and long steps (wire-expiry scheduling and expiry) run in
-  chunks of `chunk_rows` (200) rows, each its own store call, so turn writes interleave. Reclaiming free pages counts as
+  chunks of `chunk_rows` (200) rows, each its own store call, so turn writes interleave. Wire expiry is additionally
+  capped at 10 rows per call because individual updates can perform expensive body cleanup under the writer lock.
+  Reclaiming free pages counts as
   work only when the freelist actually shrank, so once the backlog is gone a pass reports `worked: false` and the loop
   sleeps for the normal interval. While idle it tells the checkpointer (`Store.set_wal_truncate`) to run
   `wal_checkpoint(truncate)` when the WAL exceeds `wal_truncate_bytes` (32 MiB); it waits at most ~50 ms for

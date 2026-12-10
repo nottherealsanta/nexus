@@ -494,7 +494,7 @@ def test_existing_v1_event_rows_gain_payload_storage_in_resumable_batches(tmp_pa
     store.close()
 
 
-def test_maintenance_catches_up_many_batches_without_one_giant_transaction(tmp_path):
+def test_maintenance_catches_up_many_batches_without_one_giant_transaction(tmp_path, monkeypatch):
     from nexus.retention import Retention, Settings
 
     store, bus = _store(tmp_path)
@@ -518,6 +518,14 @@ def test_maintenance_catches_up_many_batches_without_one_giant_transaction(tmp_p
                         mutation_lifetime=10**9, batch_size=500, event_batches=4,
                         interval_seconds=10**9)
     retention = Retention(runtime, settings)
+    expiry_sizes = []
+    expire = store.expire_wire_payloads
+
+    def bounded_expire(**kwargs):
+        expiry_sizes.append(kwargs["batch_size"])
+        return expire(**kwargs)
+
+    monkeypatch.setattr(store, "expire_wire_payloads", bounded_expire)
     removed = 0
     passes = 0
     while store.log_floor() < store.log_head() and passes < 50:
@@ -527,6 +535,7 @@ def test_maintenance_catches_up_many_batches_without_one_giant_transaction(tmp_p
     assert removed == 20_000
     assert store.log_floor() >= 20_000
     assert passes > 1  # bounded short batches, not one unbounded delete
+    assert expiry_sizes and max(expiry_sizes) <= 10
     store.close()
 
 

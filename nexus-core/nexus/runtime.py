@@ -3040,7 +3040,7 @@ class Runtime:
         from .llmhub.anthropic import AnthropicProvider
 
         self.cache_blocked[session_id] = False
-        prepared = (provider.cache_refresh(request)
+        prepared = (await asyncio.to_thread(provider.cache_refresh, request)
                     if self._cache_warming_enabled() and isinstance(provider, AnthropicProvider) else None)
         if prepared is None:
             await self._stop_cache_warmer(session_id)
