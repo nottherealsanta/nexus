@@ -184,7 +184,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     one, live deltas rebuild only live rows;
   - composer: NSH's placeholders, agent (agent colour) · model and provider · effort, context use, mic, send or a
     stop square, the mono location line (`~/repos/nexus ⌥ branch`, `Working · 1m 10s`); approvals and questions
-    docked above; pending inputs, slash list and pickers stacked over it. Compact selector padding keeps the first
+    docked above; pending steers and queues reserve space above the composer, while slash and pickers stay
+    overlays. Compact selector padding keeps the first
     label aligned with the draft and folder line in both desktop clients;
   - right sidebar (Session info) and the Settings page in the centre column.
 - `NEXUS_RUNE_SESSION=<id>` (native) opens a given session first, for headless snapshots.
