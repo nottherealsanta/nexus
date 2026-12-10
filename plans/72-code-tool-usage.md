@@ -1,6 +1,7 @@
 # Better use of the `code` tool
 
-Status 2026-12-10: **planning**. This plan comes from a read-only analysis of `~/.nexus/nexus.db`, covering
+Status 2026-12-10: **planning, decisions taken** (user, 2026-12-10: all proposals accepted; plain `gather` becomes
+tolerant; kernel sharing per item 10). This plan comes from a read-only analysis of `~/.nexus/nexus.db`, covering
 2026-11-23 to 2026-12-10, every session that used `code` and the direct tool calls around them. Implementation:
 `nexus-core/nexus/tools/code.py` (spec and description) and `nexus-core/nexus/kernels.py` (Monty kernels,
 `pydantic-monty==1.1.0`). Behavior docs: [docs/tools.md](../docs/tools.md) (code section) and
@@ -43,10 +44,16 @@ Every change keeps the frozen request prefix. A tool description or agent prompt
 so changes apply to new sessions only. The bound tool list must be computed at construction and never change
 mid-session.
 
-1. **Tolerant gather by default** (`kernels.py`). Bind a built-in `safe(call)` and a `gather_safe(*calls)` into every
-   kernel. `gather_safe` returns the error string in place of a failed result. Rewrite the description to lead with
-   `gather_safe` for any batch with unconfirmed paths, and keep plain `gather` for when the agent wants fail-fast
-   behavior. Target: inner-error aborts drop from 346 toward the ~13 that remain even with a hand-written wrapper.
+1. **Plain `asyncio.gather` tolerates failures** (`kernels.py`; user decision 2026-12-10).
+   - Inside `gather`, a failed inner call no longer stops the cell. Its slot holds an error string with a fixed,
+     recognizable prefix, e.g. `[error] grep: src/x does not exist`.
+   - Its cell summary line stays marked `error`, and the cell result ends with "N of M gathered calls failed" so a
+     failure is never silent.
+   - A single call awaited outside `gather` still raises `RuntimeError`, as today.
+   - First check how to hook Monty's `gather`: override `asyncio.gather` with a kernel-built-in wrapper, or feed a
+     prelude. If neither works in pydantic-monty 1.1.0, mark nested results by call context host-side.
+   - Drop the `safe()` advice from the description. Target: inner-error aborts drop from 346 toward the ~13 that
+     remain even with a hand-written wrapper.
 2. **Index `last_outputs` by call number** (`kernels.py:_keep_outputs`). Store it as a list where index = call number,
    with `None` for failed or not-kept calls, so `last_outputs[3]`, slicing and loops all work. The error footer should
    print one concrete example, e.g. `print(last_outputs[3][:2000])`.
@@ -68,26 +75,55 @@ mid-session.
    - Note that `glob` returns one newline-separated string.
    - Trim the sharing and kernel_id text that few calls need.
 6. **Prompt for batching** (agent prompts for build, scout, quick and orchestrate). Add one line: "three or more
-   independent reads or searches → one `code` cell with `gather_safe`, printing only what you need". Scout's tool set
+   independent reads or searches → one `code` cell with `asyncio.gather`, printing only what you need". Scout's tool set
    is already mostly read-only inner tools, so it gains the most.
 7. **Polling inside cells.** One cell ran 552 s, looping `bash_output` with `asyncio.sleep(10)`. Document in the
    description that long jobs belong to `bash(background=true)` outside a cell. Optionally cap the number of `sleep`
    calls in a cell.
-8. **Docs.** Fix the stale "session trees share a default kernel" sentence in `docs/agents.md:340-345`: sharing needs
-   an explicit `kernel_id`. Update `docs/tools.md` for items 1–5.
+8. **Docs.** Fix the stale "session trees share a default kernel" sentence in `docs/agents.md:340-345`. Each session
+   has its own default kernel, keyed by its own ID (`runtime.py:3356` passes `root=session.id`). Sharing is by explicit
+   `kernel_id`, or through item 10. Update `docs/tools.md` for items 1–5 and 10.
 9. **Measure again.** Check in the analysis queries as a read-only script (`scripts/code-usage-report`, read-only
    SQLite against `$NEXUS10_HOME`). Rerun it two weeks after landing and compare: error rate, aborts on inner errors,
    `last_outputs` errors, clipped-stdout rate, output share of bytes, and direct-call runs.
+10. **Share data between root and sub agents without sharing a kernel** (user decision 2026-12-10). Today each
+    session has a private default kernel, and the only way to share is handing over a `kernel_id`. That serializes
+    the sessions' cells (`kernel.lock`), lets their names collide, and blocks parallel children. Instead:
+    - **Copy the parent's variables at launch.** A sub agent's default kernel is created lazily on its first cell.
+      At that point it loads a copy of the launching parent's kernel snapshot (`kernel.snapshot` /
+      `worker.dump()`, loaded with `worker.load_session`), taken when the child is launched. The child sees the
+      parent's variables, runs in parallel, and cannot change the parent's. Forks get the same copy, which is
+      allowed because it is a copy, not a borrow.
+    - **A store for the session tree.** Core holds one in-memory key-value store per root session, shared by the
+      root and all its descendants. Every kernel gets two built-ins from creation: `share(name, value)` and
+      `shared(name)`. They are kernel built-ins, not tools, so the request prefix is unchanged.
+      - Values are plain data (str, int, float, bool, None, list, dict), copied when written.
+      - Each entry records the session that wrote it and the time; a later write replaces the value.
+      - Cap the store's size, e.g. 4 MB per tree, with a clear error when it is full.
+      - Calling `shared()` with no name lists the entries (name, type and size, writer).
+    - **Published names in the report.** When a child finishes, Core appends one line to its report, e.g.
+      `shared: call_sites (list, 42 items)`, so the parent knows what exists without printing it. The parent model
+      still only knows a value once it prints it.
+    - **Lifetime: memory only while the tree is live** (user, 2026-12-10). After a Core restart, `shared(name)`
+      raises a clear "lost in a Core restart" error, and the text report is the fallback. Revisit durable storage
+      with [plan 70](70-subagents-across-handoff.md) (sub agents surviving a handoff).
+    - **Inspector.** The inspector lists the tree's store (names, writer, size, preview) so users can see it.
+    - **Explicit `kernel_id` sharing stays** as an advanced option (user, 2026-12-10). The description mentions it in
+      one sentence after `share` and `shared`.
+    - **Tests** (`test_kernels.py`): a child sees the parent's variables, and its writes do not reach the parent;
+      parallel children share without blocking; copy semantics; size cap; listing; restart error; report line.
 
 ## Order and checks
 
-Items 1, 2 and 3 are kernel changes with tests in `nexus-core/tests/test_kernels.py`, covering gather_safe, list
+Items 1, 2 and 3 are kernel changes with tests in `nexus-core/tests/test_kernels.py`, covering tolerant gather, list
 `last_outputs`, `last_stdout` and parse-error location. Item 4 depends on what Monty's errors expose; check that
-first. Items 5 and 6 are prompt text and should land together after 1–3, so the description matches behavior. Then
-come 8 and 9. Gate: `nexus check`.
+first. Item 10 is independent kernel and runtime work (`kernels.py`, the session launch in `runtime.py`, the
+inspector) and can run in parallel with 1–4, but it shares `kernels.py`, so either sequence them or give them one
+owner. Items 5 and 6 are prompt text and should land after 1–4 and 10, so the description matches behavior. Then come
+8 and 9. Gate: `nexus check`.
 
 ## Open decisions
 
-- Should plain `asyncio.gather` itself become tolerant (failed calls return an error string), instead of adding
-  `gather_safe`? That is simpler for models but hides failures from code that expects fail-fast behavior.
 - Should `code` become the recommended default for scout's discovery, or stay one option among several?
+- Item 10: the size cap (4 MB per tree is a guess), and whether a child's snapshot copy is taken when it is launched
+  (proposed) or on its first cell.
