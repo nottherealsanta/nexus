@@ -390,6 +390,9 @@ payloads NSH uses). `scripts/pwa-assets.test.mjs` checks the manifest, the push 
 Core sends pushes for approvals, questions, root-session finishes and `automation.notified` (both a run's `notify`
 and Nexus failure notices). Automation pushes use the notification title or automation name, the message as body,
 and the run session for the click link when available. Manager proactive speech does not generate separate pushes.
+Core suppresses ordinary phone pushes while a desktop client has reported user input via `/api/presence` in the
+last 180 seconds; phone-only activity does not suppress them, and test pushes always send. Clients throttle input
+reports to at most one per 30 seconds. Presence is in memory and is not tied to a session.
 
 The phone Settings page has a **Core connection** row and the first-run **Connect** screen (also `nexus ios` on a
 device with no bundled/saved address): a `nexus pair` link or an address is checked with `GET /api/info`, then saved

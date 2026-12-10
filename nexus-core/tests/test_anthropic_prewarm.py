@@ -1,4 +1,5 @@
 import json
+import threading
 
 import httpx
 import pytest
@@ -52,6 +53,28 @@ def test_cache_refresh_is_the_same_request_as_a_prewarm():
     assert retention == "long"
     assert isinstance(refresh, DirectRequest) and refresh.prewarm
     assert provider.body(refresh) == {**provider.body(request()), "max_tokens": 0, "stream": False}
+
+
+async def test_cache_dispatch_builds_refresh_off_loop(monkeypatch):
+    from nexus.runtime import Runtime
+
+    runtime = Runtime.__new__(Runtime)
+    runtime.cache_blocked = {}
+    runtime._cache_warming_enabled = lambda: True
+    seen = []
+    loop_thread = threading.get_ident()
+    provider = AnthropicProvider(Auth())
+
+    def prepare(req):
+        seen.append(threading.get_ident())
+
+    async def stop(session_id):
+        pass
+
+    monkeypatch.setattr(provider, "cache_refresh", prepare)
+    runtime._stop_cache_warmer = stop
+    await runtime._cache_dispatch("s", provider, request(), "claude/model")
+    assert seen and seen[0] != loop_thread
 
 
 @pytest.mark.asyncio

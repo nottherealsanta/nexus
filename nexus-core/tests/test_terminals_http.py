@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import socket
+import threading
 
 import httpx
 import pytest
@@ -38,6 +39,29 @@ def _terminal_client(app, *, peer=("127.0.0.1", 40000), base_url="http://127.0.0
     # The ASGI peer is the actual TCP peer; the base URL only supplies Host.
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=peer), base_url=base_url,
                              headers=headers, timeout=5)
+
+
+async def test_collection_reads_while_writer_lock_is_held(terminal_runtime, terminal_app):
+    runtime, project, _ = terminal_runtime
+    app, _, _ = terminal_app
+    locked, release = threading.Event(), threading.Event()
+
+    def hold():
+        with runtime.store._lock:
+            locked.set()
+            release.wait(5)
+
+    task = asyncio.create_task(asyncio.to_thread(hold))
+    try:
+        assert await asyncio.to_thread(locked.wait, 5)
+        async with _terminal_client(app) as client:
+            response = await asyncio.wait_for(client.get("/api/terminal", params={"project_id": project.id}), 2)
+            assert response.status_code == 200
+            assert response.json() == []
+    finally:
+        release.set()
+        await task
+        await runtime.shutdown()
 
 
 @pytest.fixture
