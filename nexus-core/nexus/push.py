@@ -2,9 +2,8 @@
 
 The phone's service worker can be woken while the app is closed, so Core sends a
 small JSON notification over the browser's push service. This module only sends;
-the event bus watcher in `server.py` decides *when* (a root session finishing, a
-new `permission.asked` or `question.asked`), mirroring the native client's
-notifications without coupling the turn loop to push.
+the event bus watcher in `server.py` observes root session finishes, approvals,
+questions and automation notifications without coupling the turn loop to push.
 
 State lives under `$NEXUS10_HOME/push/`: `vapid.json` (private key and the
 public key browsers use as `applicationServerKey`) and `subscriptions.json`.
@@ -52,7 +51,7 @@ class SessionInfo:
 
 @dataclass(frozen=True)
 class Notification:
-    kind: str  # permission | question | finished | test
+    kind: str  # permission | question | finished | automation | test
     title: str
     body: str
     session_id: str | None
@@ -301,6 +300,15 @@ class PushService:
         kind = event.get("type")
         data = event.get("data") if isinstance(event.get("data"), Mapping) else {}
         sid = event.get("session_id")
+        if kind == "automation.notified":
+            run_session = data.get("session")
+            self._submit(Notification(
+                kind="automation", title=_one_line(data.get("title"), MAX_TITLE)
+                or _one_line(data.get("name"), MAX_TITLE) or "Automation",
+                body=data.get("message") if isinstance(data.get("message"), str) else "",
+                session_id=run_session if isinstance(run_session, str) and run_session else None,
+                tag=f"automation:{secrets.token_hex(8)}"))
+            return
         if kind == "permission.asked" and sid:
             info = session(sid)
             if info is not None:

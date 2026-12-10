@@ -6,7 +6,8 @@ the native iOS app's functionality as the web target allows. The native iOS app 
 (`nexus web`, 4820) stay as they are. This is not a replacement for the native app and is not in the release
 installer. **Update:** `nexus pwa` and `nexus web` now build/serve the Rune client
 (`nexus-rune/scripts/pwa-assets.mjs` reuses this experiment's manifest, icons and service-worker rules); the NSH PWA
-described here remains reachable as `nexus nsh pwa`. The Rune PWA does not yet handle Web Push.
+described here remains reachable as `nexus nsh pwa`. Rune Web Push works on device once enabled in Settings
+(user confirmed 2026-12-10).
 
 ## What it is
 
