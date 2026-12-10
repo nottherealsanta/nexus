@@ -186,7 +186,8 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
     stop square, the mono location line (`~/repos/nexus ⌥ branch`, `Working · 1m 10s`); approvals and questions
     docked above; pending steers and queues reserve space above the composer, while slash and pickers stay
     overlays. Compact selector padding keeps the first
-    label aligned with the draft and folder line in both desktop clients;
+    label aligned with the draft and folder line in both desktop clients. The context readout is smaller and
+    optically centred beside the mic and send controls in Rune, and muted on the same row in the TUI;
   - right sidebar (Session info) and the Settings page in the centre column.
 - `NEXUS_RUNE_SESSION=<id>` (native) opens a given session first, for headless snapshots.
 
