@@ -191,6 +191,41 @@ async def test_no_subscriptions_is_a_no_op(tmp_path: Path) -> None:
     assert calls == []
 
 
+@pytest.mark.parametrize("kind", ["rune-desktop", "rune-web", "tui", "other-client"])
+async def test_recent_desktop_presence_suppresses_push_but_not_test(tmp_path, monkeypatch, kind):
+    from nexus import push as push_module
+
+    now = [1000.0]
+    monkeypatch.setattr(push_module.time, "monotonic", lambda: now[0])
+    sent = []
+    service = PushService(tmp_path, sender=lambda sub, data, vapid, claims: sent.append(json.loads(data)))
+    service.subscribe(SUB)
+    service.record_presence(kind)
+    service.observe({"type": "question.asked", "session_id": "s1", "data": {}},
+                    session=lambda sid: _info(), busy=lambda root: False)
+    await service.drain()
+    assert sent == []
+    assert await service.send_test() == {"sent": 1, "failed": 0}
+    now[0] += push_module.PRESENCE_WINDOW
+    service.observe({"type": "question.asked", "session_id": "s1", "data": {}},
+                    session=lambda sid: _info(), busy=lambda root: False)
+    await service.drain()
+    assert [item["kind"] for item in sent] == ["test", "question"]
+    await service.close()
+
+
+async def test_phone_presence_does_not_suppress(tmp_path):
+    sent = []
+    service = PushService(tmp_path, sender=lambda sub, data, vapid, claims: sent.append(json.loads(data)))
+    service.subscribe(SUB)
+    service.record_presence("rune-phone")
+    service.observe({"type": "question.asked", "session_id": "s1", "data": {}},
+                    session=lambda sid: _info(), busy=lambda root: False)
+    await service.drain()
+    assert [item["kind"] for item in sent] == ["question"]
+    await service.close()
+
+
 async def test_push_http_endpoints(tmp_path: Path, monkeypatch) -> None:
     import httpx
 
@@ -216,6 +251,11 @@ async def test_push_http_endpoints(tmp_path: Path, monkeypatch) -> None:
         assert (await client.post("/api/push/subscriptions", json=SUB)).status_code == 204
         assert len(json.loads((tmp_path / "home" / "push" / "subscriptions.json").read_text())) == 1
 
+        assert (await client.post("/api/presence", json={"client": "tui", "active": True})).status_code == 204
+        for bad in [{}, {"client": 42, "active": True}, {"client": "", "active": True},
+                    {"client": "x" * 129, "active": True}, {"client": "tui", "active": False},
+                    {"client": "tui", "active": 1}]:
+            assert (await client.post("/api/presence", json=bad)).status_code == 400
         test = await client.post("/api/push/test")
         assert test.json() == {"sent": 1, "failed": 0}
         assert sent[0]["kind"] == "test" and sent[0]["sessionId"] is None

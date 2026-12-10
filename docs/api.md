@@ -6,6 +6,8 @@ the TUI (`nexus-tui/`) and NSH (`nexus-nsh/`). The shape follows OpenCode's
 `/api/*` (opencode.ai/v2/docs/api), cut down to what exists. Code:
 `nexus-core/nexus/server.py`.
 
+API 1.8 adds `POST /api/presence` for recent client input and suppresses ordinary phone pushes while a desktop is active.
+
 API 1.7 stores a user's image by reference: a stored message's `image` part is `{type: "image", name,
 artifact, mime}` with no bytes, and a client fetches `GET /api/artifact/{id}` when it shows it (once; both clients
 cache it). Message pages, `/open` bundles, `message.added` events and the snapshot no longer carry image bytes. A part
@@ -76,6 +78,13 @@ bearer token. Code: `nexus-core/nexus/push.py`.
 | POST | `/api/push/subscriptions` | the browser's `PushSubscription.toJSON()`: `{"endpoint", "keys": {"p256dh", "auth"}}` | 204; added or replaced by `endpoint` (idempotent). Extra fields such as `expirationTime` are ignored |
 | DELETE | `/api/push/subscriptions` | `{"endpoint": "..."}` | 204; an unknown endpoint is a no-op |
 | POST | `/api/push/test` | | `{"sent": n, "failed": m}`: a test notification to every stored subscription |
+| POST | `/api/presence` | `{"client": "rune-desktop", "active": true}` | 204; record recent user input for this client kind (API 1.8). `client` is 1–128 printable ASCII characters without spaces; `active` must be `true`. Invalid input returns 400 |
+
+Use `rune-desktop` for native desktop Rune, `rune-web` for Rune in a desktop browser, `tui` for the TUI,
+and `rune-phone` for the phone. On actual user input (keys, clicks, scroll, typing), report at most once
+per 30 seconds per client. All kinds except `rune-phone` count as desktop. Presence is in memory only;
+ordinary pushes are suppressed if any desktop kind reported activity less than 180 seconds ago. Test pushes
+always send. This is global, not tied to a session or event-stream connection.
 
 A subscription needs a non-empty `endpoint` and both `keys`; anything else is a
 400. The `GET` response has `Cache-Control: no-store`.
