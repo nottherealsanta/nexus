@@ -18,6 +18,7 @@ import logging
 import os
 import secrets
 import threading
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,6 +38,7 @@ DEFAULT_SUBJECT = "mailto:nexus@example.com"
 MAX_TITLE = 80
 MAX_BODY = 200
 QUEUE_MAX = 64
+PRESENCE_WINDOW = 180
 
 
 @dataclass(frozen=True)
@@ -182,6 +184,7 @@ class PushService:
         self._keys: Vapid | None = None
         self._subscriptions: dict[str, dict[str, Any]] | None = None
         self._busy_roots: set[str] = set()
+        self.last_active: dict[str, float] = {}
         self._queue: asyncio.Queue[dict[str, Any] | None] | None = None
         self._worker: asyncio.Task[None] | None = None
 
@@ -343,6 +346,9 @@ class PushService:
 
     # -- delivery --------------------------------------------------------------
 
+    def record_presence(self, client: str) -> None:
+        self.last_active[client] = time.monotonic()
+
     def _ensure_worker(self) -> None:
         if self._worker is not None and not self._worker.done():
             return
@@ -392,6 +398,15 @@ class PushService:
             kind="test", title="Nexus", body="Test notification", session_id=None, tag="test").payload())
 
     async def _deliver(self, payload: dict[str, Any]) -> dict[str, int]:
+        if payload.get("kind") != "test":
+            now = time.monotonic()
+            for client, last_active in list(self.last_active.items()):
+                age = now - last_active
+                if age >= PRESENCE_WINDOW:
+                    del self.last_active[client]
+                elif client != "rune-phone":
+                    log.debug("push: suppressed for active %s (age %.1fs)", client, age)
+                    return {"sent": 0, "failed": 0}
         subscriptions = self.subscriptions()
         if not subscriptions:
             return {"sent": 0, "failed": 0}

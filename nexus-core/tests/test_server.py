@@ -50,6 +50,46 @@ async def _wait_idle(rt, session_id):
     await until(lambda: session_id not in rt.turns, f"turn {session_id} to finish")
 
 
+async def test_prompt_published_before_catalog_lookup_finishes(setup):
+    rt, client, provider, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    provider.replies = [[Text("done")]]
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_catalog(ref):
+        started.set()
+        await release.wait()
+        return True
+
+    rt.image_input = slow_catalog
+    try:
+        assert (await client.post(f"/api/session/{sid}/prompt", json={"text": "hello"})).status_code == 202
+        await asyncio.wait_for(started.wait(), 5)
+        events = rt.store.events(sid)
+        assert any(event["type"] == "message.added" for event in events)
+        assert sid in rt.turns
+    finally:
+        release.set()
+        await _wait_idle(rt, sid)
+        await rt.shutdown()
+
+
+@pytest.mark.slow("checks the one-second slow context stage diagnostic")
+async def test_slow_context_catalog_stage_is_logged(setup, caplog):
+    rt, client, _, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+
+    async def slow_window(model):
+        await asyncio.sleep(1.01)
+
+    rt.window_for = slow_window
+    try:
+        assert (await client.get(f"/api/session/{sid}/context")).status_code == 200
+        assert "context stage catalog window took" in caplog.text
+    finally:
+        await rt.shutdown()
+
+
 async def test_project_picker(setup, monkeypatch):
     from nexus import folder_picker
 
@@ -159,7 +199,7 @@ async def test_an_anonymous_server_answers_without_a_token(anonymous_app):
 async def test_info_reports_the_api_contract_clients_check(setup):
     _, client, _, _ = setup
     info = (await client.get("/api/info")).json()
-    assert info["name"] == "nexus" and info["api_version"] == {"major": 1, "minor": 7}
+    assert info["name"] == "nexus" and info["api_version"] == {"major": 1, "minor": 8}
     assert info["version"] == version("nexus10")
     assert set(info) >= {"version", "pid", "home", "url", "log", "retention", "retention_status",
                          "retry", "idempotency"}

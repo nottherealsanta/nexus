@@ -48,6 +48,8 @@ MIB = 1024 * 1024
 TOOL_OUTPUT_BATCH = 100
 # Older user messages whose inline images one pass moves to the artifact store (each up to 8 MiB of image bytes).
 IMAGE_MESSAGE_BATCH = 4
+# Updating each wire event can trigger expensive body cleanup under the writer lock.
+WIRE_EXPIRY_CHUNK = 10
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,13 +218,14 @@ class Retention:
         protected |= extra_protected
         wire = {"expired": 0, "expired_bytes": 0, "wire_bytes": 0, "over_budget": False,
                 "blocked": False, "batches": 0}
-        for _ in range(max(1, settings.batch_size // chunk)):
+        expiry_chunk = min(chunk, WIRE_EXPIRY_CHUNK)
+        for _ in range(max(1, settings.batch_size // expiry_chunk)):
             one = store.expire_wire_payloads(
-                now=now, byte_budget=settings.wire_bytes, protect_sessions=protected, batch_size=chunk)
+                now=now, byte_budget=settings.wire_bytes, protect_sessions=protected, batch_size=expiry_chunk)
             for key in ("expired", "expired_bytes", "batches"):
                 wire[key] += one[key]
             wire.update(wire_bytes=one["wire_bytes"], over_budget=one["over_budget"], blocked=one["blocked"])
-            if one["expired"] < chunk:
+            if one["expired"] < expiry_chunk:
                 break
         if not wire["over_budget"]:
             store._pressure_notified = False

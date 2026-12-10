@@ -152,8 +152,13 @@ def routes(service: TerminalService, runtime: Runtime, wrap: Callable[..., Any],
     async def collection(request: Request) -> Response:
         if request.method == "GET":
             project_id = request.query_params.get("project_id", "")
-            runtime.project(project_id)
-            return JSONResponse(service.list(project_id), headers={"cache-control": "no-store"})
+            def read_rows() -> list[Any]:
+                runtime.project(project_id)
+                return runtime.store.db.execute("select metadata from terminal_resource").fetchall() if service.db else []
+
+            rows = await runtime.read(read_rows)
+            result = service.list_from_rows(project_id, rows) if service.db else service.list(project_id)
+            return JSONResponse(result, headers={"cache-control": "no-store"})
         data = await body(request)
         project_id = text(data, "project_id")
         project = runtime.project(project_id)

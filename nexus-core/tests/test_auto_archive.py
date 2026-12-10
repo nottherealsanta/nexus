@@ -1,7 +1,9 @@
 """Automatic archive of root session trees idle longer than the configured threshold."""
 import asyncio
+import threading
 
 import pytest
+from waiting import until
 
 from nexus.autoarchive import AutoArchive, configured_idle_seconds
 from nexus.bus import Bus
@@ -177,7 +179,7 @@ async def test_the_scheduler_sweeps_on_start_and_stops_cleanly():
         def __init__(self):
             self.calls = []
 
-        def archive_stale_sessions(self, *, older_than, now=None):
+        async def archive_stale_sessions_async(self, *, older_than, now=None):
             self.calls.append(older_than)
             return []
 
@@ -192,6 +194,73 @@ async def test_the_scheduler_sweeps_on_start_and_stops_cleanly():
     assert runtime.calls == [HOUR]
     assert auto.last_error is None
     assert auto._task is None
+
+
+async def test_async_sweep_keeps_loop_responsive_while_writer_locked(env):
+    rt, store, project, _ = env
+    stale = _session(store, project, "stale", idle=5 * HOUR)
+    locked, release = threading.Event(), threading.Event()
+
+    def hold():
+        with store._lock:
+            locked.set()
+            release.wait(5)
+
+    holder = asyncio.create_task(asyncio.to_thread(hold))
+    try:
+        assert await asyncio.to_thread(locked.wait, 5)
+        sweep = asyncio.create_task(rt.autoarchive.sweep_async(now=NOW, older_than=HOUR))
+        await until(lambda: stale.id in rt.closing_sessions, "archive transition to wait on writer")
+        assert not sweep.done()
+        release.set()
+        assert await asyncio.wait_for(sweep, 5) == [stale.id]
+        assert store.session(stale.id).archived
+    finally:
+        release.set()
+        await holder
+        await rt.shutdown()
+
+
+async def test_async_sweep_rechecks_pending_input_on_writer(env, monkeypatch):
+    rt, store, project, _ = env
+    stale = _session(store, project, "stale", idle=5 * HOUR)
+    entered, release = asyncio.Event(), asyncio.Event()
+    original = store.w._run
+
+    async def delayed(*args, **kwargs):
+        entered.set()
+        await release.wait()
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(store.w, "_run", delayed)
+    sweep = asyncio.create_task(rt.autoarchive.sweep_async(now=NOW, older_than=HOUR))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        rt.inputs.add(stale.id, "queue", [{"type": "text", "text": "later"}])
+        release.set()
+        assert await asyncio.wait_for(sweep, 5) == []
+        assert not store.session(stale.id).archived
+        assert stale.id not in rt.closing_sessions
+    finally:
+        release.set()
+        await rt.shutdown()
+
+
+async def test_async_sweep_archives_tree_and_publishes_revisions(env):
+    rt, store, project, _ = env
+    root = _session(store, project, "root", idle=5 * HOUR)
+    child = store.create_session(project, title="child", agent="build", parent=root)
+    with store.db:
+        store.db.execute("update session set updated = ? where id in (?, ?)", (NOW - 5 * HOUR, root.id, child.id))
+    try:
+        assert await rt.autoarchive.sweep_async(now=NOW, older_than=HOUR) == [root.id]
+        assert store.session(root.id).archived and store.session(child.id).archived
+        events = [event for event in store.events(root.id) if event["type"] == "session.archived"]
+        assert len(events) == 1
+        assert events[0]["data"]["revisions"] == {
+            root.id: store.session(root.id).revision, child.id: store.session(child.id).revision}
+    finally:
+        await rt.shutdown()
 
 
 def test_unreadable_config_keeps_the_default(env, tmp_path):

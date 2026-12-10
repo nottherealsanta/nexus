@@ -399,6 +399,10 @@ approved client-specific difference recorded in the porting ledger.
 - [ ] **D — Both desktop clients together.** Implement separate recorder capture controllers, pending
   spools, shared modal/header semantics and commands in TUI + NSH. Include failure/degraded states,
   copy/retry/recovery and accessibility. Keep ordinary dictation behavior unchanged.
+  - 2026-12-10: the modal is now a Recordings library (list, row `⋯` menu with copy/rename/export,
+    red `New recording`) with a detail player (waveform scrub, playback, synced transcript) in Rune
+    (`cb66981`) and the TUI (`5d09ade`); Core gained `PATCH /api/recordings/{id}` (title) and
+    `GET /api/recordings/{id}/peaks`. See [docs/voice.md](../docs/voice.md#standalone-recorder).
 - [ ] **E — End-to-end hardening.** Execute ten-minute and sixty-minute real capture runs with consent;
   worker crash, Core restart, reconnect, disk-full, device removal and client-close recovery. Compare
   audio sample counts/checksums and transcript coverage against the source. Record actual latency
