@@ -2248,6 +2248,8 @@ class Runtime:
         return clip(workspace_control.worktree_text(action, data))
 
     async def delete_session(self, session_id: str, *, drop_inputs: bool = False) -> None:
+        if session_id in self.closing_sessions:
+            raise Conflict("session tree is closing")
         ids = [session_id, *(child.id for child in self.store.descendants(session_id))]
         pending = [item for sid in ids for item in self.inputs.list(sid)]
         if pending and not drop_inputs:
@@ -2307,6 +2309,8 @@ class Runtime:
         anywhere in the tree refuses the operation. Data, directories, worktrees,
         snapshots and background jobs are untouched; live jobs refuse archive and idle owned kernels are released.
         """
+        if session_id in self.closing_sessions:
+            raise Conflict("session tree is closing")
         session = self.session(session_id)
         if session.parent_id is not None:
             root = self._root(session)
@@ -2360,14 +2364,14 @@ class Runtime:
                                  session_id=session_id)
         return self.session(session_id)
 
-    def _fire_session_end(self, session_id: str) -> None:
+    def _fire_session_end(self, session_id: str, root: Session | None = None) -> None:
         """Run `SessionEnd` hooks for an archived root, off the caller's path (side effects only).
 
         Archiving is synchronous and also called by the sweep and the Manager, so the hook runs as a
         tracked background task; its failure never undoes or delays the archive.
         """
         try:
-            root = self.session(session_id)
+            root = root or self.session(session_id)
             runner = self._hook_runner(root, Path(root.directory))
             loop = asyncio.get_running_loop()
         except (NotFound, RuntimeError, OSError):
@@ -2417,6 +2421,89 @@ class Runtime:
             except (Conflict, ValueError):
                 continue  # a race left it busy or already archived; the next sweep retries
             archived.append(root)
+        return archived
+
+    async def archive_stale_sessions_async(self, *, older_than: float, now: float | None = None) -> list[str]:
+        """Archive idle trees without waiting for SQLite or the writer lock on the loop."""
+        if older_than <= 0:
+            return []
+        before = (time.time() if now is None else now) - older_than
+
+        def loop_busy() -> set[str]:
+            busy = set(self.turns)
+            busy |= {sid for sid, _, _ in self.approvals.values()}
+            busy |= {request.session_id for request in self.questions.values()}
+            busy |= {job.root for job in self.jobs.list() if job.finished is None}
+            return busy
+
+        busy = loop_busy()
+
+        def candidates() -> list[tuple[str, list[str]]]:
+            pending = {item["session_id"] for item in self.inputs.list()}
+            excluded = set()
+            for sid in busy | pending:
+                ancestors = self.store.ancestors(sid)
+                excluded.add(ancestors[-1] if ancestors else sid)
+            return [(root, self.store.tree_ids(root))
+                    for root in self.store.stale_root_sessions(before=before, exclude=excluded)]
+
+        roots = await self.read(candidates)
+        archived = []
+        for root, ids in roots:
+            members = set(ids)
+            if not ids or members & (loop_busy() | self.closing_sessions):
+                continue
+            if any(k.lock.locked() for k in self.kernels.owned_by_tree(root, members)):
+                continue
+            self.closing_sessions.update(members)
+
+            async def transition(root: str = root, ids: list[str] = ids, members: set[str] = members) -> bool:
+                def commit(store: Store) -> tuple[Session, list[str], dict[str, int]] | None:
+                    current = store.tree_ids(root)
+                    if current != ids:
+                        return None
+                    marks = ", ".join("?" * len(current))
+                    rows = store.db.execute(
+                        f"select id, updated, archived, revision from session where id in ({marks})", current).fetchall()
+                    if len(rows) != len(current) or any(row["archived"] or row["updated"] >= before for row in rows):
+                        return None
+                    if store.db.execute(
+                            f"select 1 from pending_input where state = 'pending' and session_id in ({marks}) limit 1",
+                            current).fetchone():
+                        return None
+                    session = store.session(root)
+                    if session is None:
+                        return None
+                    actual, changed = store.set_tree_archived(root, True)
+                    if not changed:
+                        return None
+                    revisions = {row["id"]: row["revision"] + 1 for row in rows}
+                    return session, actual, revisions
+
+                try:
+                    result = await self._store.w.run(commit)
+                    if result is None:
+                        return False
+                    session, actual, revisions = result
+                    self.background.add(task := asyncio.create_task(self.browser.release(list(actual))))
+                    task.add_done_callback(self.background.discard)
+                    await self.bus.apublish("session.archived", {"root": root, "sessions": actual, "archived": True,
+                                                                 "revisions": revisions}, session_id=root)
+                    self._fire_session_end(root, session)
+                    for kid in self.kernels.release_tree(root, set(actual)):
+                        await self.bus.apublish("kernel.deleted", {"id": kid, "reason": "session tree archived; state discarded"},
+                                                session_id=root)
+                    return True
+                finally:
+                    self.closing_sessions.difference_update(members)
+
+            task = asyncio.create_task(transition())
+            try:
+                if await asyncio.shield(task):
+                    archived.append(root)
+            except asyncio.CancelledError:
+                await task
+                raise
         return archived
 
     def context(self, session_id: str) -> dict[str, Any]:
@@ -2587,6 +2674,15 @@ class Runtime:
         The request body (the whole history, images prepared for the provider) is built on a reader thread: on the
         loop it stalled every client for up to seconds. The Manager's agent is built on the loop, as for its turns.
         """
+        async def timed(stage: str, operation: Any) -> Any:
+            started = time.monotonic()
+            try:
+                return await operation
+            finally:
+                elapsed = time.monotonic() - started
+                if elapsed >= 1:
+                    logging.getLogger(__name__).warning("context stage %s took %.0f ms", stage, elapsed * 1000)
+
         def view() -> tuple[dict[str, Any], str, int | None]:
             body = self.context(session_id)
             model = self.session_json(self.session(session_id))["model"]
@@ -2596,32 +2692,32 @@ class Runtime:
             session = self.session(session_id)
             return session, self.store.snapshot(session_id)
 
-        session, snapshot = await self.read_session(session_id, state)
+        session, snapshot = await timed("state reader", self.read_session(session_id, state))
         has_snapshot = snapshot is not None
         if summary and not breakdown and session.kind != "manager" and has_snapshot:
             def quick() -> tuple[str, int | None]:
                 model = self.session_json(self.session(session_id))["model"]
                 return model, self.measured_input(session_id, model)
 
-            model, measured = await self.read_session(session_id, quick)
+            model, measured = await timed("measured reader", self.read_session(session_id, quick))
             if measured is not None and model.partition("/")[0] not in ("claude-code", "agy"):
-                return {"used": measured, "window": await self.window_for(model), "exact": True}
+                return {"used": measured, "window": await timed("catalog window", self.window_for(model)), "exact": True}
         if session.kind == "manager":
             body, model, measured = view()
         else:
             if not has_snapshot:
                 # Reconstruct just the legacy snapshot on the loop, not the expensive body via read's fallback.
                 snapshot = self.snapshot_for(session)
-            body, model, measured = await self.read_session(session_id, view)
+            body, model, measured = await timed("body reader", self.read_session(session_id, view))
         extra: dict[str, Any] = {}
         if breakdown:
-            parts = await asyncio.to_thread(self._context_parts, body, snapshot or {})
-            stats = await self.read_session(session_id, lambda: self._context_stats(session_id, model))
+            parts = await timed("breakdown", asyncio.to_thread(self._context_parts, body, snapshot or {}))
+            stats = await timed("stats reader", self.read_session(session_id, lambda: self._context_stats(session_id, model)))
             extra = {"parts": parts, "parts_exact": False, "stats": stats}
         if body.get("backend") == "external-cli":
             return body | {"used": None, "window": None, "exact": False, "context_complete": False} | extra
-        window = await self.window_for(model)
-        return body | await asyncio.to_thread(budget, body, window, measured) | extra  # pure CPU: token estimate of a big body
+        window = await timed("catalog window", self.window_for(model))
+        return body | await timed("budget", asyncio.to_thread(budget, body, window, measured)) | extra
 
     @staticmethod
     def _context_parts(body: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, int]:
@@ -3040,7 +3136,7 @@ class Runtime:
         from .llmhub.anthropic import AnthropicProvider
 
         self.cache_blocked[session_id] = False
-        prepared = (provider.cache_refresh(request)
+        prepared = (await asyncio.to_thread(provider.cache_refresh, request)
                     if self._cache_warming_enabled() and isinstance(provider, AnthropicProvider) else None)
         if prepared is None:
             await self._stop_cache_warmer(session_id)
@@ -4057,7 +4153,11 @@ class Runtime:
         try:
             agent = self._agent(self.session(session_id))
             agent.turn_id = turn_id
-            self.vision[agent.model] = await self.image_input(self.session_json(self.session(session_id))["model"])
+            model_ref = self.session_json(self.session(session_id))["model"]
+            vision_ready = False
+            if isinstance(user_text, NoUserMessage):
+                self.vision[agent.model] = await self.image_input(model_ref)
+                vision_ready = True
 
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
@@ -4220,6 +4320,9 @@ class Runtime:
                 else:
                     current = asyncio.ensure_future(handle(event))
                     await asyncio.shield(current)
+                if not vision_ready and isinstance(event, MessageAdded) and event.message.role == "user":
+                    self.vision[agent.model] = await self.image_input(model_ref)
+                    vision_ready = True
             self.store.finish_turn(turn_id, "completed", steps=step)
             completed = True
             closed = True

@@ -465,6 +465,22 @@ class TerminalService:
                 if (row := json.loads(raw))["project_id"] == project_id]
         return [self.metadata(row["id"]) for row in rows]
 
+    def list_from_rows(self, project_id: str, rows: list[Any]) -> list[dict[str, Any]]:
+        result = []
+        for (raw,) in rows:
+            metadata = json.loads(raw)
+            if metadata["project_id"] != project_id:
+                continue
+            terminal_id = metadata["id"]
+            if terminal_id in self.terminals:
+                metadata = self.terminals[terminal_id].metadata()
+            elif terminal_id in self.retired:
+                metadata = self.retired[terminal_id]
+            else:
+                metadata.setdefault("name", DEFAULT_NAME)
+            result.append(metadata)
+        return result
+
     def metadata(self, terminal_id: str) -> dict[str, Any]:
         if terminal_id in self.terminals:
             return self.terminals[terminal_id].metadata()

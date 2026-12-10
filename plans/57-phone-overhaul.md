@@ -18,6 +18,9 @@ needs the user's yes when the overhaul is planned (AGENTS.md, mobile rule).
   notifications (system notifications, a notification list, what each one opens) belong in that design.
   Manager pushes were considered and not added (user decision, 2026-12-10): proactive speech only occurs during an
   active call and duplicates approval, question and finish pushes.
+- **Desktop presence (2026-12-10).** Core accepts input reports at `/api/presence` and suppresses ordinary phone
+  pushes for 180 seconds after desktop activity; test pushes bypass this. Desktop and phone clients still need to
+  report their kind on user input, throttled to at most once per 30 seconds.
 
 ## Open
 
