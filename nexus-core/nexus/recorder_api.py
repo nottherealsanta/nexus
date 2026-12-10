@@ -557,16 +557,22 @@ def _peaks(store: Any, recording_id: str, count: int) -> dict[str, Any]:
         count = min(count, samples)
         peaks = [0] * count
         position = 0
+        index = 0
         for block in stream:
             values = array("h")
             values.frombytes(block)
             if sys.byteorder != "little":
                 values.byteswap()
-            for value in values:
-                # Boundaries are floor(i * samples / count), including uneven shares.
-                index = ((position + 1) * count - 1) // samples
-                peaks[index] = max(peaks[index], abs(value))
-                position += 1
+            offset = 0
+            while offset < len(values):
+                boundary = (index + 1) * samples // count
+                end = min(len(values), offset + boundary - position)
+                segment = values[offset:end]
+                peaks[index] = max(peaks[index], max(segment), min(32768, -min(segment)))
+                position += end - offset
+                offset = end
+                if position == boundary:
+                    index += 1
         return {"recording_id": recording_id, "sample_rate": rate, "samples": samples,
                 "buckets": [round(value / 32768, 3) for value in peaks]}
     finally:
