@@ -25,6 +25,8 @@ Tabs have square corners in both clients.
 The viewed session keeps its full timeline and composer when focus moves to a terminal, file or diff group;
 its contents and colors do not change just because another group has focus.
 The desktop composer's draft, agent label and folder line share the same left edge in Rune and the TUI.
+The context readout stays on the controls' row with less emphasis than the selectors: smaller type in Rune,
+muted text in the TUI's fixed-size cells.
 Pending steer and queue cards take up space above the composer instead of covering the timeline. When following
 the latest output, the timeline ends above the dock; reading further up keeps its scroll position.
 The workspace header does not repeat the active session's name; session names remain in the group tabs. Open session
