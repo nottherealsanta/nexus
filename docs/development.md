@@ -387,6 +387,9 @@ existing window (or opens one) at
 `/?session=<id>`. The page sets `window.__NEXUS_PWA__`, and Settings → Notifications enables, tests and disables the
 subscription through Core's `/api/push/vapid`, `/api/push/subscriptions` and `/api/push/test` (the same endpoints and
 payloads NSH uses). `scripts/pwa-assets.test.mjs` checks the manifest, the push handlers and the marker.
+Core sends pushes for approvals, questions, root-session finishes and `automation.notified` (both a run's `notify`
+and Nexus failure notices). Automation pushes use the notification title or automation name, the message as body,
+and the run session for the click link when available. Manager proactive speech does not generate separate pushes.
 
 The phone Settings page has a **Core connection** row and the first-run **Connect** screen (also `nexus ios` on a
 device with no bundled/saved address): a `nexus pair` link or an address is checked with `GET /api/info`, then saved

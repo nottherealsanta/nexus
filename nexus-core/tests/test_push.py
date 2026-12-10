@@ -121,6 +121,33 @@ async def test_finished_sends_once_when_the_root_goes_idle(tmp_path: Path) -> No
                      "tag": "finished:root", "kind": "finished"}]
 
 
+async def test_automation_notifications_link_to_run_and_preserve_message(tmp_path: Path) -> None:
+    sent: list[dict] = []
+
+    def sender(subscription, data, vapid, claims):
+        sent.append(json.loads(data))
+
+    service = PushService(tmp_path / "push", sender=sender)
+    service.subscribe(SUB)
+    for data in [
+        {"id": "a1", "name": "Daily report", "title": "Report ready", "message": "First line\nSecond line",
+         "session": "run1", "source": "agent"},
+        {"id": "a1", "name": "Daily report", "message": "Run failed", "session": None, "source": "nexus"},
+    ]:
+        service.observe({"type": "automation.notified", "data": data},
+                        session=lambda sid: None, busy=lambda root: False)
+    await service.drain()
+
+    assert len(sent) == 2
+    tags = [payload.pop("tag") for payload in sent]
+    assert all(tag.startswith("automation:") for tag in tags) and tags[0] != tags[1]
+    assert sent == [
+        {"title": "Report ready", "body": "First line\nSecond line", "sessionId": "run1", "kind": "automation"},
+        {"title": "Daily report", "body": "Run failed", "sessionId": None, "kind": "automation"},
+    ]
+    await service.close()
+
+
 class _Response:
     def __init__(self, status_code: int) -> None:
         self.status_code = status_code
