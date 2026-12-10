@@ -70,9 +70,10 @@ CONTROL_TOOLS = ("session", FORK_TOOL, AUTOMATION_TOOL)  # the control tools an 
 # Every control tool, whether granted by an agent or always available: none of these
 # is ever bound inside a `code` cell.
 MESSAGE_TOOL = "message_session"  # offered with session/fork from the start, never granted directly by an agent file
+LIST_TOOL = "list_session"  # offered with message_session (new sessions only); lists the caller's child agents
 ESCALATE_TOOL = "escalate"  # every sub agent has it; a root session never does; never granted by an agent file
 NOTIFY_TOOL = "notify"  # an automation's run session only (plan 56); never granted by an agent file
-NEXUS_CONTROL_TOOLS = ("session", FORK_TOOL, MESSAGE_TOOL, ESCALATE_TOOL, AUTOMATION_TOOL, NOTIFY_TOOL, "expose_workspace_tools", "change_session_directory", "worktree",
+NEXUS_CONTROL_TOOLS = ("session", FORK_TOOL, MESSAGE_TOOL, LIST_TOOL, ESCALATE_TOOL, AUTOMATION_TOOL, NOTIFY_TOOL, "expose_workspace_tools", "change_session_directory", "worktree",
                        # Grantable task tools, but bound to the session's browser process, so not inside `code` either.
                        "browser_exec", "browser_screenshot")
 

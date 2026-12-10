@@ -142,7 +142,7 @@ from .tools.base import clip
 from .worker_labels import display_worker
 from .workers.base import diagnostic_text
 
-AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, mcp_files.MCP_SEARCH, "bash_output", "bash_kill", "session", agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL,
+AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, mcp_files.MCP_SEARCH, "bash_output", "bash_kill", "session", agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL,
                  agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL, "code", "ask", "edit", "write",
                  *workspace_control.CONTROL_NAMES}
 CHILD_RESULT_CHARS = 30_000
@@ -1047,6 +1047,8 @@ class Runtime:
         if ((messaging or {}).get("activated") and ("session" in names or agent_files.FORK_TOOL in names)
                 and agent_files.MESSAGE_TOOL not in disabled):
             names.append(agent_files.MESSAGE_TOOL)
+            if messaging.get("listing") and agent_files.LIST_TOOL not in disabled:
+                names.append(agent_files.LIST_TOOL)
         # Children report a block to their parent. Snapshots from before `escalate` existed lack the flag.
         if child and escalation and agent_files.ESCALATE_TOOL not in disabled:
             names.append(agent_files.ESCALATE_TOOL)
@@ -1146,6 +1148,17 @@ class Runtime:
         }
 
     @staticmethod
+    def _list_definition() -> dict[str, Any]:
+        return {
+            "name": agent_files.LIST_TOOL,
+            "description": (
+                "List the sub agents you launched with `session` or `fork`: id, agent, status (working or idle), title "
+                "and last update. Use it to find a child's id for `message_session` or to check what is still running."
+            ),
+            "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
+        }
+
+    @staticmethod
     def _escalate_definition() -> dict[str, Any]:
         return {
             "name": agent_files.ESCALATE_TOOL,
@@ -1181,6 +1194,8 @@ class Runtime:
             return self._fork_definition()
         if name == agent_files.MESSAGE_TOOL:
             return self._message_definition()
+        if name == agent_files.LIST_TOOL:
+            return self._list_definition()
         if name == agent_files.ESCALATE_TOOL:
             return self._escalate_definition()
         if name == agent_files.AUTOMATION_TOOL:
@@ -1277,7 +1292,8 @@ class Runtime:
         state = dict(workspace) if workspace is not None else {"entry": False, "activated": True}
         # Do not retrofit the tool into reconstructed history with an unknown request prefix.
         messaging = {"activated": origin != "reconstructed" and not child
-                     and ("session" in spec.control or agent_files.FORK_TOOL in spec.control)}
+                     and ("session" in spec.control or agent_files.FORK_TOOL in spec.control),
+                     "listing": True}
         names = self.enabled_names(granted, list(spec.control), disabled, child, state, messaging, escalation=child,
                                    automation=automation)
         # Display order: the same list with nothing switched off, so a disabled tool keeps its place.
@@ -3038,7 +3054,7 @@ class Runtime:
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
             raise ValueError("disabled_tools must be a list of tool names")
         known = ([t.spec.name for t in DEFAULT_TOOLS + BASH_JOB_TOOLS] + list(agent_files.CONTROL_TOOLS)
-                 + [agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL,
+                 + [agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL, agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL,
                     skill_files.SKILL_TOOL, *mcp_files.MCP_TOOLS] + list(workspace_control.CONTROL_NAMES)
                  + list(browser_control.BROWSER_TOOLS) + list(extra))
         unknown = [n for n in names if n not in known]
@@ -3249,6 +3265,9 @@ class Runtime:
         async def run_message(args: dict[str, Any], ctx: ToolContext) -> str:
             return self._message_child(session.id, args)
 
+        async def run_list(args: dict[str, Any], ctx: ToolContext) -> str:
+            return self._list_children(session.id)
+
         async def run_escalate(args: dict[str, Any], ctx: ToolContext) -> str:
             return self._escalate(session, args)
 
@@ -3308,7 +3327,8 @@ class Runtime:
 
         bound: dict[str, Any] = {mcp_files.MCP_SEARCH: run_mcp_search, mcp_files.MCP_CALL: run_mcp_call,
                  skill_files.SKILL_TOOL: run_skill, "bash": run_bash, "bash_output": run_bash_output, "bash_kill": run_bash_kill,
-                 "session": run_session, agent_files.FORK_TOOL: run_fork, agent_files.MESSAGE_TOOL: run_message, agent_files.ESCALATE_TOOL: run_escalate,
+                 "session": run_session, agent_files.FORK_TOOL: run_fork, agent_files.MESSAGE_TOOL: run_message, agent_files.LIST_TOOL: run_list,
+                 agent_files.ESCALATE_TOOL: run_escalate,
                  agent_files.AUTOMATION_TOOL: run_automation, agent_files.NOTIFY_TOOL: run_notify,
                  "ask": run_ask,
                  workspace_control.EXPOSE: run_expose,
@@ -3711,6 +3731,19 @@ class Runtime:
         self.prompt(child_id, message)
         return (f"Sub agent {child_id} ({self._child_label(child)}) was idle; started a new turn with your message. Its "
                 "answer will arrive as a message when it finishes.")
+
+    def _list_children(self, parent_id: str) -> str:
+        if self.session(parent_id).fork:
+            raise ToolError("refused: a fork has no sub agents to list.")
+        children = self.store.children(parent_id)
+        if not children:
+            return "No sub agents launched by this session."
+        rows = []
+        for child in children:
+            status = "working" if child.id in self.turns else "idle"
+            title = " ".join((child.title or "").split()) or "(untitled)"
+            rows.append(f"- {child.id} ({self._child_label(child)}) {status}: {title} [updated {child.updated}]")
+        return f"{len(rows)} sub agent(s):\n" + "\n".join(rows)
 
     def _escalate(self, child: Session, args: dict[str, Any]) -> str:
         """`escalate`: record a block for the parent. It grants nothing and asks the user nothing."""

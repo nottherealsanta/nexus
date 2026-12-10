@@ -517,6 +517,26 @@ async def test_message_session_follows_up_an_idle_child_and_rejects_others(env):
     assert ("user", "now the second thing") in child_texts and child_texts[-1] == ("assistant", "answer two")
 
 
+async def test_list_session_lists_children_with_status(env):
+    rt, client, providers, workspace = env
+    gate = asyncio.Event()
+    providers["child"] = Scripted([[Text("first")]], gate=gate)
+    parent = await _start_parent(client, workspace)
+    assert "list_session" in parent["tools"]
+    assert rt._list_children(parent["id"]) == "No sub agents launched by this session."
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")], [Text("started")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+
+    listing = rt._list_children(parent["id"])
+    assert listing.startswith("1 sub agent(s):") and f"- {child['id']} (agent helper) working: Worker" in listing
+    providers["parent"].replies = [[Text("noted")]]
+    gate.set()
+    await _idle(rt)
+    assert f"- {child['id']} (agent helper) idle" in rt._list_children(parent["id"])
+
+
 async def test_message_session_steers_a_working_child(env):
     rt, client, providers, workspace = env
     gate = asyncio.Event()
