@@ -4,7 +4,9 @@
 #   nexus                     launch the TUI
 #   nexus tui [flags]         launch the TUI, release build (flags: --dark, --light,
 #                             --256, --debug for a debug binary, ...)
-#   nexus build [--debug]     sync Core, build the TUI (release) and the Rune web client
+#   nexus build [--debug] [--no-update]
+#                             move every component to its latest origin/main, sync Core,
+#                             build the TUI (release) and the Rune web client
 #                             (after `nexus voice init`, syncs keep the voice extra)
 #   nexus web [flags]         serve the Rune web client and open it (`--no-open`, `--port N`)
 #   nexus pwa [flags]         serve the Rune phone PWA over Tailscale (`--no-tailscale`, `--port N`)
@@ -149,14 +151,16 @@ tui() {
 }
 
 build_all() {
-  local release=1
+  local release=1 update=1
   for arg in "$@"; do
     case "$arg" in
       --release) release=1 ;;
       --debug) release=0 ;;
+      --no-update) update=0 ;;
       *) die "build: unknown argument $arg" ;;
     esac
   done
+  [ "$update" = 0 ] || update_components
   ensure_uv
   ensure_cargo
   printf '› Core dependencies\n'
@@ -937,6 +941,54 @@ EOF
 }
 
 component_pin() { git -C "$ROOT" ls-tree HEAD "$1" | awk '{print $3}'; }
+
+# `nexus build` first moves each component checkout to its latest origin/main (fetched in parallel), on its
+# `main` branch. A component is left as it is, with a warning, when it has uncommitted changes to tracked files,
+# commits not on origin/main (on HEAD or its local main), or cannot be fetched. Prime is not committed: the moved
+# components show as changed pins until you commit the bump.
+update_components() {
+  local path repo crate dir head target moved=""
+  [ -e "$ROOT/.git" ] || return 0
+  printf '› updating components to their latest origin/main\n'
+  while read -r path repo crate; do
+    [ -e "$ROOT/$path/.git" ] || continue
+    git -C "$ROOT/$path" fetch --quiet origin 2>/dev/null &
+  done <<EOF
+$COMPONENTS
+EOF
+  wait
+  while read -r path repo crate; do
+    dir="$ROOT/$path"
+    [ -e "$dir/.git" ] || continue
+    if ! target="$(git -C "$dir" rev-parse -q --verify origin/main^{commit})"; then
+      printf '  warning: %s has no origin/main; left as is\n' "$path" >&2; continue
+    fi
+    head="$(git -C "$dir" rev-parse HEAD)"
+    if [ -n "$(git -C "$dir" status --porcelain --untracked-files=no)" ]; then
+      [ "$head" = "$target" ] || printf '  warning: %s has uncommitted changes; left at %s\n' "$path" "${head:0:9}" >&2
+      continue
+    fi
+    if ! git -C "$dir" merge-base --is-ancestor HEAD "$target"; then
+      printf '  warning: %s has commits not on origin/main; left at %s\n' "$path" "${head:0:9}" >&2; continue
+    fi
+    if git -C "$dir" show-ref -q --verify refs/heads/main && ! git -C "$dir" merge-base --is-ancestor main "$target"; then
+      printf '  warning: %s has local main commits not on origin/main; left at %s\n' "$path" "${head:0:9}" >&2; continue
+    fi
+    if [ "$head" != "$target" ] || [ "$(git -C "$dir" symbolic-ref -q --short HEAD)" != main ]; then
+      git -C "$dir" checkout --quiet -B main "$target" && git -C "$dir" branch --quiet --set-upstream-to=origin/main main \
+        || { printf '  warning: could not update %s\n' "$path" >&2; continue; }
+    fi
+    [ "$head" = "$target" ] || printf '  %s %s -> %s\n' "$path" "${head:0:9}" "${target:0:9}"
+    [ "$(component_pin "$path")" = "$target" ] || moved="$moved $path"
+  done <<EOF
+$COMPONENTS
+EOF
+  if [ -n "$moved" ]; then
+    printf '  Prime pins older commits for:%s (commit the bump: git add%s && git commit)\n' "$moved" "$moved"
+  else
+    printf '  all components are at their latest origin/main\n'
+  fi
+}
 
 # The rev a client's Cargo.toml pins for a shared crate's repository.
 cargo_pin() { sed -n "s|.*$COMPONENT_ORG/$2\"[^}]*rev = \"\([0-9a-f]*\)\".*|\1|p" "$ROOT/$1" | head -1; }
