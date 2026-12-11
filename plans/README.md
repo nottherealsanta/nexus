@@ -33,6 +33,7 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 81 | [Where real sessions stop or lose time](81-session-outcomes.md) | **Research and planning** (2026-12-12): outcomes across 4,474 turns; distinguish post-stream stalls, quota failures, polling and recovery | Add three synthetic cases to 75; prioritize stream diagnosis and 74's wait/cursor work |
 | 75 | [Harness research and evaluation roadmap — start here](75-harness-lab.md) | **Planning** (2026-12-12): offline experiments, source comparisons and proposed outcome tests for 75–80 | Freeze six paired cases and negative controls before tuning |
 | 76 | [Model compatibility and tool selection](76-model-contracts.md) | **Planning**: three wire formats, measured schema costs, stable profiles and local endpoints | Read-only compatibility report, then synthetic stream conformance |
 | 77 | [Task continuity and evidence](77-task-continuity.md) | **Planning**: read coverage experiment, verification, handoff and delegation | Coordinate contiguous paging with 74; prove restart and steering before fan-out |
