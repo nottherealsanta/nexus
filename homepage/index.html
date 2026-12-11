@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexus — One agent loop. Any model.</title>
+<meta name="description" content="Run coding agents from your terminal, browser or phone with Nexus. Choose a model, inspect its context and approve tool calls.">
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="style.css">
+<script defer src="page.js"></script>
+</head>
+<body id="top">
+<header><div class="wrap bar">
+  <a class="brand" href="#top"><img src="mark.svg" alt="">Nexus</a>
+  <nav id="links"><a href="#features">Features</a><a href="#providers">Providers</a><a href="#clients">Clients</a><a href="https://github.com/nottherealsanta/nexus/tree/main/docs">Docs ↗</a></nav>
+  <a class="button dark small" href="#install">Get started <span>↗</span></a>
+  <button id="menu" aria-expanded="false" aria-controls="links" aria-label="Navigation">☰</button>
+</div></header>
+<main>
+<section class="wrap hero">
+  <div class="intro">
+    <div class="label"><i></i> Provider-agnostic agent harness</div>
+    <h1>Nexus</h1>
+    <h2>One agent loop. Any model.</h2>
+    <p>Run AI agents in your terminal or browser. Choose your provider, see exactly what the model sees, and approve actions before they run.</p>
+    <div class="actions"><a href="#install" class="button orange">Get started <span>→</span></a><a class="button" href="https://github.com/nottherealsanta/nexus"><img src="icons/github.svg" alt="">View on GitHub</a></div>
+  </div>
+  <figure>
+    <canvas aria-hidden="true"></canvas>
+    <div class="cross"></div><div class="cross"></div>
+    <figcaption>Fig. 01 &nbsp; / &nbsp; Agent loop</figcaption>
+    <button id="motion" aria-label="Pause animation"></button>
+  </figure>
+</section>
+<section id="providers" class="wrap">
+  <a class="label" href="https://github.com/nottherealsanta/nexus/blob/main/docs/llm-providers.md">Supported providers ↗</a>
+  <div class="logos">
+    <b><img src="icons/openai.svg" alt="">OpenAI</b><b><img src="icons/claude.svg" alt="">Claude</b><b><img src="icons/githubcopilot.svg" alt="">GitHub Copilot</b><b><img src="icons/grok.svg" alt="">Grok</b><b><img src="icons/ollama.svg" alt="">Ollama</b><b><img src="icons/nvidia.svg" alt="">NVIDIA</b>
+  </div>
+</section>
+<section class="wrap block" id="features">
+  <div class="label"><i></i> Features</div><h2>Inside the agent loop.</h2>
+  <div class="grid">
+    <article><div class="sample"><code>01 &nbsp; Find the failing test</code><code>02 &nbsp; $ pytest -q</code><code>03 &nbsp; 1 failed, 28 passed</code></div><h3>Visible context</h3><p>Follow prompts, tool calls and results in the order the model receives them. Nexus flags clipped output in the timeline.</p></article>
+    <article><div class="sample"><code>Run this command?</code><code>$ npm install</code><code>Allow once &nbsp; / &nbsp; Deny</code></div><h3>Tool approvals</h3><p>Set rules for what agents can do on their own. Review commands and file changes that need your permission before they run.</p></article>
+    <article><div class="sample"><code>main</code><code>├── review-api</code><code>└── update-tests</code></div><h3>Parallel sessions</h3><p>Delegate a review to a child agent or split independent changes across Git worktrees to keep edits separate.</p></article>
+  </div>
+  <details><summary>Browser and search</summary><p>Search the web, fetch documentation, and have the agent check a page in a browser, including at phone sizes. <a href="https://github.com/nottherealsanta/nexus/tree/main/docs">Browse the guides ↗</a></p></details>
+  <details><summary>Custom agents and MCP</summary><p>Give each agent its own instructions and tool access. Connect MCP servers to bring project-specific tools into the loop. <a href="https://github.com/nottherealsanta/nexus/blob/main/docs/mcp.md">Configure MCP ↗</a></p></details>
+  <details><summary>Voice and automation</summary><p>Dictate a prompt, ask the Manager about running sessions, or schedule a recurring check that starts an agent when a condition is met. <a href="https://github.com/nottherealsanta/nexus/blob/main/docs/manager.md">Meet the Manager ↗</a></p></details>
+</section>
+<section id="clients" class="wrap block">
+  <div class="label"><i></i> Clients</div><h2>One session, multiple screens.</h2>
+  <div class="grid">
+    <article><h3>Terminal</h3><p>Launch <code>nexus</code> in your project for a keyboard-driven workspace with tabs and splits.</p></article>
+    <article><h3>Web & macOS</h3><p>Run <code>nexus web</code> to open Rune in your browser, or use the macOS app. Both connect to the same Nexus Core.</p></article>
+    <article><h3>iOS & mobile web</h3><p>Pair your phone with Core to follow sessions and respond to approval requests away from your desk.</p></article>
+  </div>
+</section>
+<section id="install"><div class="wrap block">
+  <div class="label"><i></i> Quick start</div><h2>Get started with Nexus.</h2>
+  <p>On macOS or Linux, install <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> first. Then run:</p>
+  <div class="command"><code>curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh | sh</code><button>Copy</button></div>
+  <p>Sign in with your provider (Codex shown here), then launch the terminal client.</p>
+  <div class="command"><code>nexus login codex<br>nexus</code><button>Copy</button></div>
+  <a href="https://github.com/nottherealsanta/nexus#quick-start">More sign-in options ↗</a>
+</div></section>
+</main>
+<footer class="wrap bar"><a class="brand" href="#top"><img src="mark.svg" alt="">Nexus</a><a href="https://github.com/nottherealsanta/nexus/releases">Releases ↗</a><a href="#top">Back to top ↑</a></footer>
+</body></html>
