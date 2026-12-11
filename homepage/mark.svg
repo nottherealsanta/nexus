@@ -1,1 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 34" fill="#fa5021"><path d="M0 33V1h9l18 32H17L8 17v16zm36-32v32h-6L12 1h10l6 11V1z"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 52" stroke="#e8a46e" stroke-width="3.2" fill="none">
+  <defs><path id="stroke" d="M0 10h6l5-10"/></defs>
+  <use href="#stroke" x="24" y="2"/><use href="#stroke" x="72" y="2"/>
+  <use href="#stroke" x="18" y="12"/><use href="#stroke" x="30" y="12"/><use href="#stroke" x="66" y="12"/>
+  <use href="#stroke" x="12" y="22"/><use href="#stroke" x="36" y="22"/><use href="#stroke" x="60" y="22"/>
+  <use href="#stroke" x="6" y="32"/><use href="#stroke" x="42" y="32"/><use href="#stroke" x="54" y="32"/>
+  <use href="#stroke" x="0" y="42"/><use href="#stroke" x="48" y="42"/>
+</svg>
