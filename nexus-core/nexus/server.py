@@ -139,6 +139,7 @@ import math
 import mimetypes
 import os
 import re
+import stat as stat_module
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 from contextlib import asynccontextmanager, suppress
@@ -147,7 +148,7 @@ from email.utils import formatdate
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from anyio import CancelScope
 from starlette.applications import Starlette
@@ -1194,6 +1195,69 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         sid = p(request, "id")
         runtime.session(sid)
         return JSONResponse(runtime.browser_state(sid))
+
+    async def session_image(request: Request) -> Response:
+        """Serve a local image a session's own messages reference by markdown `src` (outside the root-confined file API)."""
+        session = runtime.session(p(request, "id"))
+        src = request.query_params.get("src", "")
+        if not src:
+            raise ValueError("src is required")
+        text = src[7:] if src.lower().startswith("file://") else src
+        text = unquote(text)
+        if re.match(r"^[A-Za-z][A-Za-z0-9+.\-]+:", text):
+            raise ValueError("only local image paths are served")
+        if "\0" in text:
+            raise ValueError("invalid src")
+        base = Path(session.directory or runtime.project(session.project_id).path)
+        target = Path(os.path.normpath(Path(text).expanduser() if text.startswith("~") else base / text))
+
+        def referenced() -> bool:
+            rows = runtime.store.db.execute("select parts from message where session_id = ?", (session.id,))
+
+            def has(node: Any) -> bool:
+                if isinstance(node, str):
+                    return src in node
+                if isinstance(node, list):
+                    return any(has(item) for item in node)
+                if isinstance(node, dict):
+                    return any(has(item) for item in node.values())
+                return False
+
+            for row in rows:
+                if has(json.loads(row["parts"])):
+                    return True
+            return False
+
+        if not await asyncio.to_thread(referenced):
+            return _error(403, "src is not referenced by this session's messages")
+        media_type = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                      ".webp": "image/webp"}.get(target.suffix.lower())
+        if media_type is None:
+            return _error(415, "only png, jpg, jpeg, gif and webp images are served")
+        try:
+            fd = await asyncio.to_thread(os.open, target, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+        except OSError as exc:
+            if isinstance(exc, FileNotFoundError | NotADirectoryError):
+                raise NotFound("image not found") from exc
+            raise ValueError(f"cannot open image: {exc.strerror}") from exc
+        info = os.fstat(fd)
+        if not stat_module.S_ISREG(info.st_mode):
+            os.close(fd)
+            raise ValueError("not a regular file")
+        if info.st_size > 64 * 1024 * 1024:
+            os.close(fd)
+            return _error(413, "image exceeds 64 MiB")
+
+        async def body() -> AsyncIterator[bytes]:
+            try:
+                while chunk := await asyncio.to_thread(os.read, fd, 65536):
+                    yield chunk
+            finally:
+                os.close(fd)
+
+        return StreamingResponse(body(), media_type=media_type, headers={
+            "content-length": str(info.st_size), "x-content-type-options": "nosniff",
+            "cache-control": "private, max-age=60", "content-security-policy": "sandbox"})
 
     async def session_browser_chrome(request: Request) -> Response:
         runtime.revoke_chrome(p(request, "id"))
@@ -2974,6 +3038,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/search/service", route(search_service_status)),
         Route("/api/browser", route(browser_status)),
         Route("/api/session/{id}/browser", route(session_browser)),
+        Route("/api/session/{id}/image", route(session_image)),
         Route("/api/session/{id}/browser/user", route(session_browser_chrome), methods=["DELETE"]),
         Route("/api/browser/install", route(browser_install), methods=["POST"]),
         Route("/api/browser/clear", route(browser_clear), methods=["POST"]),
