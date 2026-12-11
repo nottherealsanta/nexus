@@ -253,6 +253,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/files` | `?path=`, `?session=` | one directory level ([Project files and Git](#project-files-and-git)) |
 | GET | `/api/project/{id}/file` | `?path=`, `?session=` | UTF-8 text, a SHA-256 `revision` and a language hint; binary, not UTF-8 or over 1 MiB is rejected with 415 `not_text`; the body also has `mime` (guessed type or null), `size` (bytes) and `reason` (`binary` or `too_large`) |
 | GET | `/api/project/{id}/file/raw` | `?path=`, `?session=` | the file's raw bytes, streamed with its guessed `content-type` (fallback `application/octet-stream`), `content-disposition: inline`, `nosniff`, `sandbox`, `no-cache`, `etag`, `last-modified` and single HTTP `Range` support (206, `accept-ranges: bytes`) |
+| GET | `/api/session/{id}/image` | `?src=` (the markdown src as written, URL-encoded) | a local image a session message references, streamed with an image `content-type`, `nosniff`, `sandbox` and `cache-control: private, max-age=60` ([Session images](#session-images)) |
 | PUT | `/api/project/{id}/file` | `?path=`, `?session=`; `{content, expected_revision}` | writes only if the revision still matches; `"new"` creates; 409 `stale_file` ([File writes](#file-writes-k10)) |
 | POST | `/api/project/{id}/file/open` | `?path=`, `?session=` | hands a regular workspace file to the OS default application (`open`, `xdg-open`, `startfile`) on Core's machine; refused unless the request comes straight from loopback; with `?reveal=1` it instead shows a file, a folder, or (empty `path`) the workspace root in the file manager (`open -R`, `xdg-open` on the folder or the file's parent, `explorer /select,`; the root itself opens as a folder) and returns `{revealed}` |
 | GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths containing `q` |
@@ -1866,6 +1867,20 @@ into memory: the content type comes from the path (falling back to
 (`206` with `content-range`; an unsatisfiable range is `416`) and always sends
 `accept-ranges: bytes`. Paths are relative to the selected root; the session
 must belong to the project. Writes are `PUT /api/project/{id}/file` and publish `files.changed` ([File writes](#file-writes-k10)).
+
+### Session images
+
+`GET /api/session/{id}/image?src=` serves the image behind a markdown `![alt](src)` in a session's messages, even
+when it lives outside the session directory (for example `../Spiral-v4-images/…`, a sibling worktree). Unlike
+`file/raw`, which is confined to a root and rejects `..`, this endpoint is bounded by the conversation instead:
+the raw `src` string must occur in the text of that session's own messages, otherwise 403. That keeps it from being
+an arbitrary file read for anyone holding the API token, while still resolving what the model actually wrote.
+
+`src` is resolved by stripping an optional `file://` prefix, percent-decoding, expanding a leading `~`, joining a
+relative path to the session directory (project path as fallback) and normalizing. Any other scheme (`http(s):`,
+`data:`, …) or an empty `src` is 400. Status codes: 404 unknown session or missing file; 403 `src` not referenced;
+415 extension not png, jpg, jpeg, gif or webp (case-insensitive); 400 not a regular file; 413 over 64 MiB. Symlinks
+are followed. There is no `Range` support. Ordinary Bearer authentication applies (no query token).
 
 `GET /api/project/{id}/files?path=<directory>&count=true&session=` returns the number of descendant entries without following symlinks for a delete confirmation. Counting stops with an error after 50,000 entries or three seconds; it never presents a partial count as exact.
 
