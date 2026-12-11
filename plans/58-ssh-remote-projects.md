@@ -19,18 +19,29 @@ User, 2026-12-11 (these replace the 2026-11-30 decisions where they differ):
   install prompt.
 - **The rail's `+` asks Local or Remote first** (§8), then continues with the matching flow.
 - **One project, one look.** A remote project is a normal project on the local Core's rail and in every list, with a
-  cable icon and a connection state. Clients still talk only to their local Core.
+  cable icon and a connection state.
+- **Change as little as possible** (user, 2026-12-11, second round). Both sides stay ordinary Nexus; the new work is
+  connecting them. Remote home: the remote's normal Nexus home (`~/.nexus`). **If Nexus is already installed and
+  running there, Nexus just connects to it**; install or upgrade only when it is missing or incompatible.
+- **Short-lived credentials** are fine: OAuth access-token leases, copied API keys (§5).
+- **Connect on demand.** An idle remote project does nothing in the background. Clicking it shows a *Connect to
+  `<host>`* prompt; Connect opens the link. Once open, a dropped link retries while a client has the project open.
+- **Anyone with a shell on the remote as that user may reach the remote Core** (same as a local Core).
+- **Disconnected composer:** the draft is kept. Sending queues the message and delivers it when the remote is
+  connected again, if the existing queue can hold it without much change; otherwise sending is disabled with the
+  reason and the draft stays.
 
 Kept from 2026-11-30:
 
-- **The local Core owns the SSH connection and proxies the remote Core** to every client (TUI, Rune desktop/web,
-  phone).
+- **The local Core owns the SSH connection** and the credential leases. Whether it also proxies the remote Core to
+  every client (TUI, Rune desktop/web, phone), as §6 describes, or clients reach the remote Core directly through its
+  tunnel, is §10 Q1.
 - **System `ssh`.** `~/.ssh/config`, ssh-agent, host aliases, keys and ProxyJump work as they already do. Nexus
   stores only the host alias, the remote path and the connection state.
 - **v1 scope:** agent tools, file explorer and editor, Git panel and worktrees, the integrated terminal, and remote
   projects on the phone like any other project. **Not in v1:** external workers (Claude Code, Antigravity).
-- **Disconnects:** a running remote turn keeps running on the remote. Clients show the project as *disconnected*,
-  Nexus reconnects automatically, and clients catch up on reconnect.
+- **Disconnects:** a running remote turn keeps running on the remote. Clients show the project as *disconnected* and
+  catch up on reconnect.
 - **The Manager** sees and acts on remote sessions as on local ones.
 
 Considered and rejected (2026-12-11): a local Core with a small remote execution helper, the way Zed and Cursor
@@ -134,7 +145,10 @@ Each step is shown to the client as a progress row, with the SSH stderr on failu
 1. **Connect** the ControlMaster. SSH prompts (host key, key passphrase) are shown in the client.
 2. **Probe** with a fixed script: OS and architecture, `uv`, `nexus --version`, the remote home's marker, and a running
    remote Core (`daemon.json`).
-3. **Install or upgrade** to the local Core's exact version when missing or different:
+   - **Nexus already running there, compatible:** adopt it; skip to step 5 without restarting it.
+   - **Installed, not running, compatible:** skip to step 5.
+3. **Install or upgrade** only when Nexus is missing or incompatible (different `api_version.major`), to the local
+   Core's version:
    - Release build: run the release `install.sh --release v<local> --core-only` there (checksum-verified; a new
      Core-only mode that skips the TUI, Rune, the web bundle and firecrawl-local).
    - Dev build or a remote without internet: build the Core wheel locally, copy it over the master and
@@ -142,10 +156,9 @@ Each step is shown to the client as a progress row, with the SSH stderr on failu
    - `uv` missing: install it with Astral's installer; without internet, upload the `uv` binary for the remote's
      architecture.
    - Browser engine: installed with the displayless CEF engine where plan 67 supports the platform.
-4. **Compatibility:** the same `api_version.major` is required. The local Core always installs its own version, so a
-   mismatch only occurs with a remote Core started by hand, which is upgraded after asking because it may have
-   running turns.
-5. **Start** the remote Core detached on its unix socket with `--host 127.0.0.1`, wait for `/api/info`, open the
+4. **Compatibility:** the same `api_version.major` is required; a newer or older minor is accepted, and the client
+   reports what is missing. Upgrading a remote Core that is running asks first, because it may have running turns.
+5. **Start** the remote Core, unless it is already running, detached on its unix socket with `--host 127.0.0.1`, wait for `/api/info`, open the
    tunnels, push credentials.
 6. **Register the project:** forward `POST /api/project {path}`; the remote validates the path. The local Core then
    creates the local `project` row. The remote path field completes through the remote's file API once connected.
@@ -159,8 +172,11 @@ Each step is shown to the client as a progress row, with the SSH stderr on failu
 - **Rail and sidebar:** a remote project shows a **cable icon** and a connection dot (connected, connecting,
   disconnected), with the host label in its tooltip and header (`api · devbox`). Context menu: Reconnect, Disconnect,
   Upgrade Nexus there, Remove.
-- **Session view:** a *disconnected* banner with the last error and the next retry; the composer is disabled with that
-  reason (§10 Q5). Terminal tabs and the context header name the host.
+- **Opening a remote project that is not connected** shows a *Connect to `<host>`* prompt with Connect and Cancel;
+  Connect runs §7 with its progress rows. Nothing connects in the background before that.
+- **Session view:** a *disconnected* banner with the last error. The composer keeps the draft; sending queues the
+  message for delivery on reconnect, or is disabled with the reason (§1). Terminal tabs and the context header name
+  the host.
 - **Phone:** remote projects and sessions appear as on desktop, with the cable icon and state. The phone cannot add a
   remote.
 - The cable icon needs a new entry in the interface manifest and theme; `check_manifest.py` covers both clients.
@@ -168,29 +184,28 @@ Each step is shown to the client as a progress row, with the SSH stderr on failu
 
 ## 9. Connection lifecycle
 
-- States: `connecting`, `installing`, `connected`, `disconnected` (last error, next retry), `incompatible`. Published
-  as a new local event, `remote.status`.
-- Reconnect backoff: 1 s, 2 s, 5 s, 10 s, then every 30 s, plus an immediate retry when a client opens a remote
-  project. Resume the remote SSE from the stored cursor; a `410` falls back to a snapshot resync.
-- Local Core restart: connected remotes reconnect on start; a running remote Core is adopted, never restarted.
+- States: `idle` (never connected or disconnected by the user), `connecting`, `installing`, `connected`,
+  `disconnected` (last error, next retry), `incompatible`. Published as a new local event, `remote.status`.
+- **On demand:** a remote connects only when the user clicks Connect (§8). After a drop, it retries (1 s, 2 s, 5 s,
+  10 s, then every 30 s) while a client has one of its projects open, and returns to `idle` otherwise. Resume the remote
+  SSE from the stored cursor; a `410` falls back to a snapshot resync.
+- Local Core restart: remotes start `idle`. The remote Core keeps running on the host; the next Connect adopts it.
 - **Browser, web search and Firecrawl in remote sessions:** the browser runs on the remote (displayless CEF, plan 67);
   screenshots work through the normal tool path. The live browser pane over the proxy is a later milestone. Web search
   and Firecrawl use the local services through `ssh -R`, so the remote needs neither.
 
-## 10. Open questions (recommended answer first)
+## 10. Open questions
 
-1. **Remote home:** the remote's normal `~/.nexus` when it is empty or already a Nexus 0.10 home, so the user can also
-   use Nexus directly there; `~/.nexus-remote` when an old-Nexus `~/.nexus` exists (never touched). Or always a
-   dedicated home?
-2. **Credentials:** leases for OAuth plus copied API keys (§5), or copy refresh tokens too (simpler, but both machines
-   refreshing can sign one out)?
-3. **Remote Core lifetime:** start detached on each connect and keep it running while it has projects; stop it when the
-   last remote project is removed. Install a user service (launchd/systemd) instead?
-4. **Who can reach the remote Core:** it listens on a unix socket with a token, so anyone with a shell as that user on
-   the host can reach it, as with a local Core today. Acceptable?
-5. **Sending while disconnected:** disable the composer (recommended), or queue locally and deliver on reconnect?
-6. **Remote sessions while disconnected:** show the last known state read-only (recommended), or mirror remote history
+Answered by the user on 2026-12-11 (§1): remote home (`~/.nexus`, adopt an existing Nexus), short-lived credentials,
+connect on demand, shell access on the remote is acceptable, disconnected composer keeps the draft and queues.
+
+1. **Routing (decides the size of D and E):** the local Core proxies the remote Core to clients (clients unchanged
+   apart from UI; the Manager and phone see remote projects for free), or clients connect to both Cores directly
+   through the tunnel the local Core opens (no proxy layer in Core, but both clients must hold two Cores' state).
+2. **Remote sessions while disconnected:** show the last known state read-only (recommended), or mirror remote history
    into the local log so it stays fully readable offline?
+3. **The remote Core's lifetime** once started: keep it running until the user removes the last project on that host
+   (recommended), or stop it after an idle period?
 
 ## 11. Milestones (each checked before the next)
 
