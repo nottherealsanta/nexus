@@ -671,10 +671,10 @@ _BRANDS: dict[str, dict[str, Any]] = {
                 "win": r"Vivaldi\Application\vivaldi.exe", "win_profile": "Vivaldi/User Data",
                 "linux": ("vivaldi-stable", "vivaldi"), "linux_profile": "vivaldi", "scheme": "vivaldi"},
     "Opera": {"mac": ("Opera", "Opera"), "mac_profile": "com.operasoftware.Opera",
-              "win": r"Programs\Opera\opera.exe", "win_profile": "Opera Software/Opera Stable",
+              "win": r"Programs\Opera\opera.exe", "win_profile": "@Roaming/Opera Software/Opera Stable",
               "linux": ("opera",), "linux_profile": "opera", "scheme": "opera"},
     "Opera GX": {"mac": ("Opera GX", "Opera"), "mac_profile": "com.operasoftware.OperaGX",
-                 "win": r"Programs\Opera GX\opera.exe", "win_profile": "Opera Software/Opera GX Stable", "scheme": "opera"},
+                 "win": r"Programs\Opera GX\opera.exe", "win_profile": "@Roaming/Opera Software/Opera GX Stable", "scheme": "opera"},
     "Thorium": {"mac": ("Thorium", "Thorium"), "mac_profile": "Thorium",
                 "win": r"Thorium\Application\thorium.exe", "win_profile": "Thorium/User Data",
                 "linux": ("thorium-browser",), "linux_profile": "thorium"},
@@ -736,6 +736,8 @@ def user_browser_endpoint() -> tuple[str, str]:
     root = (Path.home() / "Library/Application Support" if sys.platform == "darwin" else
             Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) if sys.platform == "win32" else
             Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")))
+    if relative and relative.startswith("@Roaming/"):
+        root, relative = Path(os.environ.get("APPDATA", Path.home() / "AppData/Roaming")), relative[len("@Roaming/"):]
     profile = Path(settings["user_browser_profile"]).expanduser() if name == "Custom" else root / relative
     try:
         lines = (profile / "DevToolsActivePort").read_text().splitlines()
