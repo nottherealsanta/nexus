@@ -33,6 +33,12 @@ Re-audited 2026-11-11. New requests from the user on 2026-11-11 are marked **new
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 75 | [Harness research and evaluation roadmap — start here](75-harness-lab.md) | **Planning** (2026-12-12): offline experiments, source comparisons and proposed outcome tests for 75–80 | Freeze six paired cases and negative controls before tuning |
+| 76 | [Model compatibility and tool selection](76-model-contracts.md) | **Planning**: three wire formats, measured schema costs, stable profiles and local endpoints | Read-only compatibility report, then synthetic stream conformance |
+| 77 | [Task continuity and evidence](77-task-continuity.md) | **Planning**: read coverage experiment, verification, handoff and delegation | Coordinate contiguous paging with 74; prove restart and steering before fan-out |
+| 78 | [Interaction quality](78-interaction-quality.md) | **Planning**: seeded TUI findings, first session, steering, review, accessibility and performance | Capture paired Rune/TUI baselines and test three journeys |
+| 79 | [Trust and recovery](79-trust-and-recovery.md) | **Planning**: permission boundaries, containment and uncertain effects | Audit dispatch and crash cases; no change to defaults |
+| 80 | [Workload trials](80-workload-trials.md) | **Planning**: coding, research, analysis, browser, voice, automation, remote and extension trials | Start with disposable repository, sources and local app |
 | 74 | [Tool improvements from session history](74-tool-usage-improvements.md) | **Planning** (2026-12-10): from an analysis of ~88,900 tool calls; honest read clipping, retained bash output and cargo-noise collapse, waiting and incremental `bash_output`, near-miss context for edit/patch, `/tmp` writes, smaller images, clearer web/browser errors, no duplicate `AGENTS.md` | User decisions (image size, `/tmp`, defaults), then Batch 1 |
 | 73 | [Share `code` data between root and sub agents](73-code-shared-tree-data.md) | **Planning, decisions taken** (user, 2026-12-10): a child's kernel starts as a copy of the parent's snapshot taken at launch; an in-memory store for the session tree via `share`/`shared` (16 MB cap); published names in the child's report; explicit `kernel_id` sharing kept | Steps 1–5; coordinate `kernels.py` with 72 |
 | 72 | [Better use of the `code` tool](72-code-tool-usage.md) | **Implemented**; full gate has unrelated Rune failures (user accepted landing, 2026-12-10) | Rerun the usage report after 2026-12-24 |
