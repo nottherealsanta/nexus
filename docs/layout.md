@@ -24,6 +24,7 @@ While a session's history is loading and no content is available yet, its timeli
 Tabs have square corners in both clients.
 The viewed session keeps its full timeline and composer when focus moves to a terminal, file or diff group;
 its contents and colors do not change just because another group has focus.
+When the composer itself is unfocused, its fill is a darker gray in dark mode and a subtle light gray in light mode.
 The desktop composer's draft, agent label and folder line share the same left edge in Rune and the TUI.
 When the draft fills the composer, inserting a newline keeps the caret and the new empty line visible.
 The context readout stays on the controls' row with less emphasis than the selectors: smaller type in Rune,
