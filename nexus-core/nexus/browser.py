@@ -626,37 +626,79 @@ def _playwright() -> list[tuple[str, str]]:
     return [("Chromium (Playwright cache)", str(path)) for build in builds for rel in rels for path in build.glob(rel)]
 
 
+# Chromium browsers a user may drive: name -> (macOS app and executable, macOS profile, Windows executable under
+# Program Files or %LOCALAPPDATA% and its profile, Linux commands and profile under ~/.config, inspect URL scheme).
+# Profiles are relative to Application Support, %LOCALAPPDATA% and ~/.config. None: not shipped there.
+_BRANDS: dict[str, dict[str, Any]] = {
+    "Google Chrome": {"mac": ("Google Chrome", "Google Chrome"), "mac_profile": "Google/Chrome",
+                      "win": r"Google\Chrome\Application\chrome.exe", "win_profile": "Google/Chrome/User Data",
+                      "linux": ("google-chrome-stable", "google-chrome"), "linux_profile": "google-chrome"},
+    "Google Chrome Beta": {"mac": ("Google Chrome Beta", "Google Chrome Beta"), "mac_profile": "Google/Chrome Beta",
+                           "win": r"Google\Chrome Beta\Application\chrome.exe", "win_profile": "Google/Chrome Beta/User Data",
+                           "linux": ("google-chrome-beta",), "linux_profile": "google-chrome-beta"},
+    "Google Chrome Canary": {"mac": ("Google Chrome Canary", "Google Chrome Canary"), "mac_profile": "Google/Chrome Canary",
+                             "win": r"Google\Chrome SxS\Application\chrome.exe", "win_profile": "Google/Chrome SxS/User Data",
+                             "linux": ("google-chrome-canary", "google-chrome-unstable"), "linux_profile": "google-chrome-unstable"},
+    "Chromium": {"mac": ("Chromium", "Chromium"), "mac_profile": "Chromium",
+                 "win": r"Chromium\Application\chrome.exe", "win_profile": "Chromium/User Data",
+                 "linux": ("chromium", "chromium-browser"), "linux_profile": "chromium"},
+    "Brave Browser": {"mac": ("Brave Browser", "Brave Browser"), "mac_profile": "BraveSoftware/Brave-Browser",
+                      "win": r"BraveSoftware\Brave-Browser\Application\brave.exe", "win_profile": "BraveSoftware/Brave-Browser/User Data",
+                      "linux": ("brave-browser", "brave"), "linux_profile": "BraveSoftware/Brave-Browser", "scheme": "brave"},
+    "Brave Browser Beta": {"mac": ("Brave Browser Beta", "Brave Browser Beta"), "mac_profile": "BraveSoftware/Brave-Browser-Beta",
+                           "win": r"BraveSoftware\Brave-Browser-Beta\Application\brave.exe", "win_profile": "BraveSoftware/Brave-Browser-Beta/User Data",
+                           "linux": ("brave-browser-beta",), "linux_profile": "BraveSoftware/Brave-Browser-Beta", "scheme": "brave"},
+    "Brave Browser Nightly": {"mac": ("Brave Browser Nightly", "Brave Browser Nightly"), "mac_profile": "BraveSoftware/Brave-Browser-Nightly",
+                              "win": r"BraveSoftware\Brave-Browser-Nightly\Application\brave.exe", "win_profile": "BraveSoftware/Brave-Browser-Nightly/User Data",
+                              "linux": ("brave-browser-nightly",), "linux_profile": "BraveSoftware/Brave-Browser-Nightly", "scheme": "brave"},
+    "Microsoft Edge": {"mac": ("Microsoft Edge", "Microsoft Edge"), "mac_profile": "Microsoft Edge",
+                       "win": r"Microsoft\Edge\Application\msedge.exe", "win_profile": "Microsoft/Edge/User Data",
+                       "linux": ("microsoft-edge-stable", "microsoft-edge"), "linux_profile": "microsoft-edge", "scheme": "edge"},
+    "Microsoft Edge Beta": {"mac": ("Microsoft Edge Beta", "Microsoft Edge Beta"), "mac_profile": "Microsoft Edge Beta",
+                            "win": r"Microsoft\Edge Beta\Application\msedge.exe", "win_profile": "Microsoft/Edge Beta/User Data",
+                            "linux": ("microsoft-edge-beta",), "linux_profile": "microsoft-edge-beta", "scheme": "edge"},
+    "Microsoft Edge Dev": {"mac": ("Microsoft Edge Dev", "Microsoft Edge Dev"), "mac_profile": "Microsoft Edge Dev",
+                           "win": r"Microsoft\Edge Dev\Application\msedge.exe", "win_profile": "Microsoft/Edge Dev/User Data",
+                           "linux": ("microsoft-edge-dev",), "linux_profile": "microsoft-edge-dev", "scheme": "edge"},
+    "Arc": {"mac": ("Arc", "Arc"), "mac_profile": "Arc/User Data"},
+    "Dia": {"mac": ("Dia", "Dia"), "mac_profile": "Dia/User Data"},
+    "Comet": {"mac": ("Comet", "Comet"), "mac_profile": "Comet",
+              "win": r"Perplexity\Comet\Application\comet.exe", "win_profile": "Perplexity/Comet/User Data"},
+    "Helium": {"mac": ("Helium", "Helium"), "mac_profile": "net.imput.helium",
+               "win": r"imput\Helium\Application\chrome.exe", "win_profile": "imput/Helium/User Data",
+               "linux": ("helium", "helium-browser"), "linux_profile": "net.imput.helium"},
+    "Vivaldi": {"mac": ("Vivaldi", "Vivaldi"), "mac_profile": "Vivaldi",
+                "win": r"Vivaldi\Application\vivaldi.exe", "win_profile": "Vivaldi/User Data",
+                "linux": ("vivaldi-stable", "vivaldi"), "linux_profile": "vivaldi", "scheme": "vivaldi"},
+    "Opera": {"mac": ("Opera", "Opera"), "mac_profile": "com.operasoftware.Opera",
+              "win": r"Programs\Opera\opera.exe", "win_profile": "Opera Software/Opera Stable",
+              "linux": ("opera",), "linux_profile": "opera", "scheme": "opera"},
+    "Opera GX": {"mac": ("Opera GX", "Opera"), "mac_profile": "com.operasoftware.OperaGX",
+                 "win": r"Programs\Opera GX\opera.exe", "win_profile": "Opera Software/Opera GX Stable", "scheme": "opera"},
+    "Thorium": {"mac": ("Thorium", "Thorium"), "mac_profile": "Thorium",
+                "win": r"Thorium\Application\thorium.exe", "win_profile": "Thorium/User Data",
+                "linux": ("thorium-browser",), "linux_profile": "thorium"},
+    "Yandex Browser": {"mac": ("Yandex", "Yandex"), "mac_profile": "Yandex/YandexBrowser",
+                       "win": r"Yandex\YandexBrowser\Application\browser.exe", "win_profile": "Yandex/YandexBrowser/User Data",
+                       "linux": ("yandex-browser",), "linux_profile": "yandex-browser"},
+    "Sidekick": {"mac": ("Sidekick", "Sidekick"), "mac_profile": "Sidekick"},
+}
+
+
 def detected_user_browsers() -> list[dict[str, str]]:
     """Installed user-facing Chromium browsers, not Nexus or Playwright builds."""
-    apps = {
-        "Google Chrome": "Google Chrome",
-        "Google Chrome Canary": "Google Chrome Canary",
-        "Chromium": "Chromium",
-        "Brave Browser": "Brave Browser",
-        "Microsoft Edge": "Microsoft Edge",
-        "Arc": "Arc",
-        "Vivaldi": "Vivaldi",
-        "Opera": "Opera",
-    }
     candidates: list[tuple[str, str]] = []
-    if sys.platform == "darwin":
-        candidates = [(name, str(root / f"{name}.app/Contents/MacOS/{exe}"))
-                      for name, exe in apps.items() for root in (Path('/Applications'), Path.home() / 'Applications')]
-    elif sys.platform == "win32":
-        rels = {"Google Chrome": r"Google\Chrome\Application\chrome.exe",
-                "Google Chrome Canary": r"Google\Chrome SxS\Application\chrome.exe",
-                "Chromium": r"Chromium\Application\chrome.exe",
-                "Brave Browser": r"BraveSoftware\Brave-Browser\Application\brave.exe",
-                "Microsoft Edge": r"Microsoft\Edge\Application\msedge.exe",
-                "Vivaldi": r"Vivaldi\Application\vivaldi.exe", "Opera": r"Programs\Opera\opera.exe"}
-        roots = [r for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if (r := os.environ.get(k))]
-        candidates = [(name, str(Path(root) / rel)) for name, rel in rels.items() for root in roots]
-    else:
-        commands = {"Google Chrome": ("google-chrome-stable", "google-chrome"),
-                    "Google Chrome Canary": ("google-chrome-canary",), "Chromium": ("chromium", "chromium-browser"),
-                    "Brave Browser": ("brave-browser", "brave"), "Microsoft Edge": ("microsoft-edge-stable", "microsoft-edge"),
-                    "Vivaldi": ("vivaldi-stable", "vivaldi"), "Opera": ("opera",)}
-        candidates = [(name, path) for name, names in commands.items() for command in names if (path := shutil.which(command))]
+    for name, brand in _BRANDS.items():
+        if sys.platform == "darwin":
+            app, exe = brand["mac"]
+            candidates += [(name, str(root / f"{app}.app/Contents/MacOS/{exe}"))
+                           for root in (Path("/Applications"), Path.home() / "Applications")]
+        elif sys.platform == "win32":
+            roots = [r for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA") if (r := os.environ.get(k))]
+            if brand.get("win"):
+                candidates += [(name, str(Path(root) / brand["win"])) for root in roots]
+        else:
+            candidates += [(name, path) for command in brand.get("linux", ()) if (path := shutil.which(command))]
     found: list[dict[str, str]] = []
     for name, path in candidates:
         if Path(path).is_file() and not _snap(path) and not any(item['name'] == name for item in found):
@@ -670,10 +712,8 @@ def user_browser_endpoint() -> tuple[str, str]:
     name = settings["user_browser"]
     path = (settings["user_browser_path"] if name == "Custom" else
             next((item["path"] for item in detected_user_browsers() if item["name"] == name), ""))
-    page = {"Google Chrome": "chrome://inspect/#remote-debugging", "Google Chrome Canary": "chrome://inspect/#remote-debugging",
-            "Chromium": "chrome://inspect/#remote-debugging", "Microsoft Edge": "edge://inspect/#remote-debugging",
-            "Brave Browser": "brave://inspect/#remote-debugging", "Vivaldi": "vivaldi://inspect/#remote-debugging",
-            "Opera": "opera://inspect/#remote-debugging", "Arc": "chrome://inspect/#remote-debugging"}.get(name)
+    brand = _BRANDS.get(name, {})
+    page = f"{brand.get('scheme', 'chrome')}://inspect/#remote-debugging" if brand else None
     hint = (f"In {name}, open {page}, enable remote debugging if available, then allow the connection."
             if page else "Enable remote debugging in this browser's inspect page if supported, and allow the connection.")
     if not path or not Path(path).is_file():
@@ -689,15 +729,8 @@ def user_browser_endpoint() -> tuple[str, str]:
     if not any(line.strip().casefold() == path.casefold() if sys.platform == "win32"
                else line == path or line.startswith(path + " ") for line in processes):
         raise ChromeUnreachable(f"{name} is not running. Start it with your usual profile. {hint}")
-    mac = {"Google Chrome": "Google/Chrome", "Google Chrome Canary": "Google/Chrome Canary",
-           "Chromium": "Chromium", "Brave Browser": "BraveSoftware/Brave-Browser", "Microsoft Edge": "Microsoft Edge",
-           "Arc": "Arc/User Data", "Vivaldi": "Vivaldi", "Opera": "com.operasoftware.Opera"}
-    linux = {"Google Chrome": "google-chrome", "Google Chrome Canary": "google-chrome-unstable", "Chromium": "chromium",
-             "Brave Browser": "BraveSoftware/Brave-Browser", "Microsoft Edge": "microsoft-edge", "Vivaldi": "vivaldi", "Opera": "opera"}
-    windows = {"Google Chrome": "Google/Chrome/User Data", "Google Chrome Canary": "Google/Chrome SxS/User Data",
-               "Chromium": "Chromium/User Data", "Brave Browser": "BraveSoftware/Brave-Browser/User Data",
-               "Microsoft Edge": "Microsoft/Edge/User Data", "Vivaldi": "Vivaldi/User Data"}
-    relative = (mac if sys.platform == "darwin" else windows if sys.platform == "win32" else linux).get(name)
+    key = "mac_profile" if sys.platform == "darwin" else "win_profile" if sys.platform == "win32" else "linux_profile"
+    relative = brand.get(key)
     if relative is None and not settings["user_browser_profile"].strip():
         raise ChromeUnreachable(f"Set the custom user-data directory in Settings for {name}. {hint}")
     root = (Path.home() / "Library/Application Support" if sys.platform == "darwin" else

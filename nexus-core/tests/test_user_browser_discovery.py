@@ -21,10 +21,16 @@ def test_user_browser_discovery_reports_installed_brands_once(tmp_path, monkeypa
 def test_macos_user_browser_discovery_includes_all_supported_brands(monkeypatch):
     monkeypatch.setattr(browser.sys, "platform", "darwin")
     monkeypatch.setattr(browser.Path, "is_file", lambda self: str(self).startswith("/Applications/"))
-    assert [item["name"] for item in browser.detected_user_browsers()] == [
-        "Google Chrome", "Google Chrome Canary", "Chromium", "Brave Browser",
-        "Microsoft Edge", "Arc", "Vivaldi", "Opera",
-    ]
+    names = [item["name"] for item in browser.detected_user_browsers()]
+    assert names == list(browser._BRANDS)
+    assert {"Helium", "Brave Browser", "Vivaldi", "Arc", "Dia", "Comet"} <= set(names)
+
+
+def test_helium_is_found_by_its_executable_name(monkeypatch):
+    monkeypatch.setattr(browser.sys, "platform", "darwin")
+    monkeypatch.setattr(browser.Path, "is_file", lambda self: str(self) == "/Applications/Helium.app/Contents/MacOS/Helium")
+    assert browser.detected_user_browsers() == [
+        {"name": "Helium", "path": "/Applications/Helium.app/Contents/MacOS/Helium"}]
 
 
 def test_custom_browser_endpoint_and_errors(tmp_path, monkeypatch):
@@ -71,7 +77,7 @@ def test_old_allow_setting_migrates_and_new_key_takes_precedence(tmp_path):
     ("Google Chrome", "Google/Chrome"), ("Google Chrome Canary", "Google/Chrome Canary"),
     ("Chromium", "Chromium"), ("Brave Browser", "BraveSoftware/Brave-Browser"),
     ("Microsoft Edge", "Microsoft Edge"), ("Arc", "Arc/User Data"),
-    ("Vivaldi", "Vivaldi"), ("Opera", "com.operasoftware.Opera"),
+    ("Vivaldi", "Vivaldi"), ("Opera", "com.operasoftware.Opera"), ("Helium", "net.imput.helium"),
 ])
 def test_detected_brand_attaches_its_profile(name, directory, tmp_path, monkeypatch):
     executable = tmp_path / "browser"
