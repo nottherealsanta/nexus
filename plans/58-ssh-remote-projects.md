@@ -2,7 +2,7 @@
 
 User request (2026-11-30, revised 2026-12-11): Nexus can connect to another machine over SSH and work on a project
 there. The project appears in the project rail like any other, marked with a remote (cable) icon. **Planning only:
-nothing is built until the user approves this plan.**
+every question in §10 is answered; nothing is built until the user approves starting milestone A.**
 
 ## 1. Decisions
 
@@ -33,9 +33,8 @@ User, 2026-12-11 (these replace the 2026-11-30 decisions where they differ):
 
 Kept from 2026-11-30:
 
-- **The local Core owns the SSH connection** and the credential leases. Whether it also proxies the remote Core to
-  every client (TUI, Rune desktop/web, phone), as §6 describes, or clients reach the remote Core directly through its
-  tunnel, is §10 Q1.
+- **The local Core owns the SSH connection** and the credential leases, **and proxies the remote Core** to every
+  client (TUI, Rune desktop/web, phone) (§6, §10 Q1).
 - **System `ssh`.** `~/.ssh/config`, ssh-agent, host aliases, keys and ProxyJump work as they already do. Nexus
   stores only the host alias, the remote path and the connection state.
 - **v1 scope:** agent tools, file explorer and editor, Git panel and worktrees, the integrated terminal, and remote
@@ -102,7 +101,11 @@ flowchart LR
   and credential leases all travel over this one master. Short commands (probe, install, start) run as
   `ssh <alias> -- <argv>` on the same master. Nexus never builds a shell string from user input.
 - **Remote Core** listens only on a unix socket or `127.0.0.1` with its token, which the local Core reads over SSH from
-  the remote `daemon.json`. It runs detached (`setsid`/`nohup`, or a user service, §10 Q3) so turns outlive the link.
+  the remote `daemon.json`. It runs detached (`setsid nohup nexus serve …`) so turns outlive the link, and keeps
+  running until the last project on that host is removed (§9).
+- **Remote identity.** The local Core stores the remote home's id (from `/api/info`) with the remote record. If the
+  alias later reaches a different home (the host was rebuilt or the alias changed), the remote goes `incompatible`
+  with "this is a different Nexus" instead of silently mixing sessions.
 
 ## 5. Credentials passed to the remote
 
@@ -119,12 +122,28 @@ flowchart LR
   as "from <local machine>". Signing out locally revokes the remote's lease and deletes copied keys.
 - **Ollama:** the remote uses its own `$OLLAMA_HOST`; forwarding the local one is not in v1.
 - The remote's `auth.json` holds only API keys and leases, mode 0600, under the remote home.
+- **Mechanics.** The local Core serves a small credential endpoint on a unix socket that reaches the remote only
+  through `ssh -R`, guarded by a per-remote token. The remote Core is started with
+  `NEXUS_CREDENTIAL_SOURCE=<socket>,<token>`; its sign-in classes then run in lease mode. A lease is
+  `{provider, access_token, expires_at, account fields the adapter needs}`; the remote asks for a new one about
+  5 minutes before expiry, and the local Core pushes one immediately after any local refresh or sign-in change.
+- **Claude CLI profile** (`cli-profile`): leased like any other OAuth provider; the remote never reads a Claude CLI on
+  the host.
+- **An adopted remote Core started by hand** (no `NEXUS_CREDENTIAL_SOURCE`) keeps its own sign-ins and the local Core
+  pushes nothing to it; the remote's Providers page says so. Restarting it under Nexus switches it to leases (asked
+  first, because it may have running turns).
+- **Two local machines on one remote** (a desktop and a laptop): the most recently connected local Core supplies the
+  leases. Each local Core lists the same remote sessions. Recorded as accepted for v1.
 
 ## 6. The local Core as proxy
 
-- **Routing.** API calls naming a project, session, terminal, turn, approval or file are resolved through a routing
-  table: local ids are served locally, remote ids are forwarded with the remote's token and the response is passed
-  through. Lists (projects, sessions, rail, search, usage) merge local and remote results; every remote object carries
+- **One generic relay, not per-route code** (user, 2026-12-11). A single forwarding layer in the local server looks
+  up the id in each request path or body (project, session, terminal, turn, approval, file) in the id → remote map.
+  Local ids are served locally as today. Remote ids are forwarded unchanged (method, path, query, body, streaming)
+  with the remote's token, and the response is passed through, including status codes (401, 404, 409, 410) and
+  streamed bodies. Existing route handlers stay as they are. A remote that is not connected answers `503
+  remote_disconnected` with the remote's state, which the clients turn into the Connect prompt or the disconnected
+  banner. Lists (projects, sessions, rail, search, usage) merge local and remote results; every remote object carries
   `remote: {id, label, state}`.
 - **Ids.** Remote objects keep their own ids; the local Core keeps an id → remote map filled from responses and
   events. A collision with a local id is prefixed `r<remote>~<id>` outward and unprefixed inward.
@@ -135,6 +154,18 @@ flowchart LR
   its clients, so the phone gets no more access to a remote terminal than to a local one.
 - **Files, Git, worktrees, watcher, MCP and automations** are forwarded routes; the remote Core does the work.
 - **Not forwarded:** voice, recorder, Manager state, client views, onboarding, provider login, the local inspector.
+- **Inspector for remote sessions:** the inspector routes for a remote session are forwarded, so it shows the remote
+  Core's wire log as the remote built it.
+- **Queued messages while disconnected.** Sending in a disconnected remote session puts the message in a per-remote
+  outbox in the local store (session id, text, attachments, client id, time). The client shows it as *queued* beside
+  the composer, with Cancel; it is **not** shown in the timeline, because the model does not have it yet. On
+  reconnect the local Core delivers the outbox in order through the normal send route; each message then appears in
+  the timeline when the remote accepts it. A message the remote rejects (session archived, busy policy) returns to the
+  composer with the reason. If reusing the existing send queue turns out to need more than a small change, v1 disables
+  sending with the reason and keeps the draft instead (§1).
+- **Adopting a Nexus that already has projects.** The remote's own projects and sessions are not imported wholesale.
+  Adding a remote project whose path the remote Core already knows reuses that remote project, and its existing
+  sessions appear in the list.
 - **Manager:** its tool calls go through the same routing, so remote sessions work like local ones; `via Manager` is
   set by the remote Core from the forwarded origin.
 
@@ -142,11 +173,14 @@ flowchart LR
 
 Each step is shown to the client as a progress row, with the SSH stderr on failure.
 
-1. **Connect** the ControlMaster. SSH prompts (host key, key passphrase) are shown in the client.
-2. **Probe** with a fixed script: OS and architecture, `uv`, `nexus --version`, the remote home's marker, and a running
-   remote Core (`daemon.json`).
+1. **Connect** the ControlMaster. SSH prompts (host key, key passphrase, one-time code) are shown in the client
+   through `SSH_ASKPASS` pointing at a Nexus helper that relays the prompt as an event and waits for the answer.
+2. **Probe** with a fixed script: OS and architecture, `uv`, `nexus --version`, the remote home's marker, systemd-logind
+   `KillUserProcesses`, and a running remote Core (`daemon.json`).
    - **Nexus already running there, compatible:** adopt it; skip to step 5 without restarting it.
    - **Installed, not running, compatible:** skip to step 5.
+   - **`~/.nexus` belongs to old Nexus (not migrated):** stop as `incompatible` with "run `nexus migrate` on
+     `<host>`". Nexus never migrates or touches that home itself.
 3. **Install or upgrade** only when Nexus is missing or incompatible (different `api_version.major`), to the local
    Core's version:
    - Release build: run the release `install.sh --release v<local> --core-only` there (checksum-verified; a new
@@ -155,13 +189,18 @@ Each step is shown to the client as a progress row, with the SSH stderr on failu
      `uv tool install` it.
    - `uv` missing: install it with Astral's installer; without internet, upload the `uv` binary for the remote's
      architecture.
-   - Browser engine: installed with the displayless CEF engine where plan 67 supports the platform.
+   - Browser engine: installed with the displayless CEF engine where plan 67 supports the platform; otherwise the
+     remote's browser tool reports that it is unavailable there.
+   - The install output streams into the progress rows. A failed install leaves the remote `incompatible` with the
+     last lines of output and a Retry.
 4. **Compatibility:** the same `api_version.major` is required; a newer or older minor is accepted, and the client
    reports what is missing. Upgrading a remote Core that is running asks first, because it may have running turns.
-5. **Start** the remote Core, unless it is already running, detached on its unix socket with `--host 127.0.0.1`, wait for `/api/info`, open the
-   tunnels, push credentials.
+5. **Start** the remote Core, unless it is already running: detached, on its unix socket, `--host 127.0.0.1`, with
+   `NEXUS_CREDENTIAL_SOURCE` and the forwarded SearXNG/Firecrawl addresses in its environment. Wait for `/api/info`,
+   open the tunnels, read the token, push credentials, subscribe to events.
 6. **Register the project:** forward `POST /api/project {path}`; the remote validates the path. The local Core then
    creates the local `project` row. The remote path field completes through the remote's file API once connected.
+   A second project on the same host skips steps 2–5 when the remote is already connected.
 
 ## 8. UI (TUI and Rune in the same change; mobile limits apply)
 
@@ -170,17 +209,23 @@ Each step is shown to the client as a progress row, with the SSH stderr on failu
 - **Remote form:** host alias, with suggestions from `~/.ssh/config` `Host` entries (no wildcards) and remotes already
   connected; remote path; optional name. Then the progress rows from §7 and done, or the error.
 - **Rail and sidebar:** a remote project shows a **cable icon** and a connection dot (connected, connecting,
-  disconnected), with the host label in its tooltip and header (`api · devbox`). Context menu: Reconnect, Disconnect,
-  Upgrade Nexus there, Remove.
+  disconnected; nothing for idle), with the host label in its tooltip and header (`api · devbox`). Context menu:
+  Connect / Disconnect, Upgrade Nexus there, Remove.
+- **Remove** asks first and says what happens: the project leaves this Nexus; its sessions stay on `<host>`. Removing
+  the last project on a host also stops the Nexus Core there (§9).
 - **Opening a remote project that is not connected** shows a *Connect to `<host>`* prompt with Connect and Cancel;
   Connect runs §7 with its progress rows. Nothing connects in the background before that.
 - **Session view:** a *disconnected* banner with the last error. The composer keeps the draft; sending queues the
   message for delivery on reconnect, or is disabled with the reason (§1). Terminal tabs and the context header name
   the host.
 - **Phone:** remote projects and sessions appear as on desktop, with the cable icon and state. The phone cannot add a
-  remote.
-- The cable icon needs a new entry in the interface manifest and theme; `check_manifest.py` covers both clients.
-  Paired TUI/Rune tests and screenshots, as in the parity skill.
+  remote. It can press Connect; when SSH needs an interactive answer (passphrase, host key) the phone shows "Connect
+  from your computer" instead.
+- **Interface additions:** the cable icon and state colours in `interface/theme.toml`; the commands `project.add`
+  (now with the Local/Remote choice), `remote.connect`, `remote.disconnect`, `remote.upgrade` in
+  `interface/manifest.toml`; a shared scenario for each state (idle, connecting with progress, connected,
+  disconnected with a queued message, incompatible). `check_manifest.py` covers both clients.
+- Paired TUI/Rune tests and screenshots, as in the parity skill.
 
 ## 9. Connection lifecycle
 
@@ -190,51 +235,78 @@ Each step is shown to the client as a progress row, with the SSH stderr on failu
   10 s, then every 30 s) while a client has one of its projects open, and returns to `idle` otherwise. Resume the remote
   SSE from the stored cursor; a `410` falls back to a snapshot resync.
 - Local Core restart: remotes start `idle`. The remote Core keeps running on the host; the next Connect adopts it.
+- **Disconnect** (user action): closes the tunnels and the master; the remote goes `idle`. Running remote turns are
+  not touched.
+- **Lifetime:** the remote Core runs until the last project on that host is removed from the local Core; then the
+  local Core runs `nexus stop` there over SSH (when the host is reachable; otherwise on the next contact) and deletes
+  the remote record. The remote home and its sessions are kept.
+- **Connection loss detection:** the master's `ServerAliveInterval=15` / `ServerAliveCountMax=3`, plus the remote SSE
+  heartbeat, mark the remote `disconnected` within about 45 s.
 - **Browser, web search and Firecrawl in remote sessions:** the browser runs on the remote (displayless CEF, plan 67);
   screenshots work through the normal tool path. The live browser pane over the proxy is a later milestone. Web search
   and Firecrawl use the local services through `ssh -R`, so the remote needs neither.
 
-## 10. Open questions
+## 10. Questions (all answered)
 
 Answered by the user on 2026-12-11 (§1): remote home (`~/.nexus`, adopt an existing Nexus), short-lived credentials,
 connect on demand, shell access on the remote is acceptable, disconnected composer keeps the draft and queues.
 
-1. **Routing (decides the size of D and E):** the local Core proxies the remote Core to clients (clients unchanged
-   apart from UI; the Manager and phone see remote projects for free), or clients connect to both Cores directly
-   through the tunnel the local Core opens (no proxy layer in Core, but both clients must hold two Cores' state).
-2. **Remote sessions while disconnected:** show the last known state read-only (recommended), or mirror remote history
-   into the local log so it stays fully readable offline?
-3. **The remote Core's lifetime** once started: keep it running until the user removes the last project on that host
-   (recommended), or stop it after an idle period?
+1. **Routing:** the local Core proxies the remote Core to clients (§6), as one generic relay keyed by the id →
+   remote map rather than per-route code. Clients change only for the cable icon, the Connect prompt and the add flow.
+   (User, 2026-12-11.)
+2. **Remote sessions while disconnected:** the last known state stays visible, read-only; no local mirror. (Default
+   taken; the user can revisit.)
+3. **Remote Core lifetime:** it keeps running on the host until the user removes the last project on that host; then
+   the local Core stops it. (User, 2026-12-11.)
 
 ## 11. Milestones (each checked before the next)
 
-- [ ] **A. Headless remote Core.** `install.sh --core-only`; credential lease mode in `llmhub/auth` plus the local
-  lease endpoint; copied API keys. Test: two Cores on one machine (scratch homes) with a mock provider; the remote
-  calls the provider with a leased token and never refreshes.
-- [ ] **B. SSH supervisor.** The `remote` model, probe, ControlMaster, tunnels, states and backoff. Tested with a fake
-  `ssh` shim that runs commands locally and forwards sockets; one manual run against `localhost` over real SSH.
-- [ ] **C. Automatic setup.** Install and upgrade (release and wheel upload), version check, detached start, adopting a
-  running Core, project registration, progress events.
-- [ ] **D. Proxy routing.** Routing table, forwarded routes, merged lists, id mapping, forwarding of 401, 404 and 409.
-- [ ] **E. Events.** Remote SSE subscription, live relay, `remote.status`, resync on reconnect. Test: drop the link
-  mid-turn; the turn finishes remotely and the client catches up.
-- [ ] **F. Terminals and files** over the proxy, with terminal safety checked from a non-loopback client; measure
+- [ ] **A. Headless remote Core and credentials.** `install.sh --core-only`; lease mode in `llmhub/auth` behind
+  `NEXUS_CREDENTIAL_SOURCE`, the local credential endpoint, copied API keys, revoke on local sign-out. Test: two Cores
+  on one machine (scratch homes) with a mock provider; the remote calls the provider with a leased token, asks for a
+  new lease before expiry, and never refreshes.
+- [ ] **B. SSH supervisor.** The `remote` record and store migration, probe, ControlMaster, tunnels, askpass relay,
+  states, on-demand connect and retry while open, `remote.status`. Tested with a fake `ssh` shim that runs commands
+  locally and forwards sockets; one manual run against `localhost` over real SSH.
+- [ ] **C. Automatic setup.** Adopt a running Nexus, start an installed one, install or upgrade (release and wheel
+  upload, `uv` bootstrap), old-Nexus home detection, version check, detached start, project registration (reusing a
+  path the remote already knows), progress events, Remove and stopping the remote Core with the last project.
+- [ ] **D. Generic relay.** Id → remote map, the single forwarding layer (bodies and streams passed through with
+  their status codes), `503 remote_disconnected`, merged lists, collision prefixes, and the per-remote outbox for
+  queued messages.
+- [ ] **E. Events.** Remote SSE subscription, live relay stamped with `remote_id`, resync on reconnect. Test: drop the
+  link mid-turn; the turn finishes remotely, a message queued meanwhile is delivered on reconnect, and the client
+  catches up.
+- [ ] **F. Terminals and files** over the relay, with terminal safety checked from a non-loopback client; measure
   latency of file trees, search and terminal echo.
-- [ ] **G. Clients.** `+` Local/Remote choice, remote form and progress, cable icon and connection dot, disconnected
-  banner, phone rows. TUI and Rune paired.
+- [ ] **G. Clients.** `+` Local/Remote choice, remote form with host suggestions and progress rows, Connect prompt,
+  cable icon and connection dot, disconnected banner, queued-message chip, Remove confirmation, phone rows. TUI and
+  Rune paired, manifest and theme entries, shared scenarios, screenshots.
 - [ ] **H. Manager** acting on remote sessions.
 - [ ] **I. Browser and web services:** `ssh -R` for SearXNG and Firecrawl; displayless browser on the remote; live
   pane later.
 - [ ] **J. Docs:** new `docs/remote.md`; update `docs/api.md`, `docs/daemon.md`, `docs/auth.md`,
-  `docs/llm-providers.md`, `docs/manager.md`, `docs/terminals.md` and both client READMEs.
+  `docs/llm-providers.md`, `docs/manager.md`, `docs/terminals.md`, `docs/stream-events.md` (`remote.status`) and both
+  client READMEs.
 
-## 12. Risks
+## 12. Testing and acceptance
+
+- **No real remote in automated tests:** the fake `ssh` shim (runs the argv locally, maps `-L`/`-R` sockets) plus two
+  Cores in scratch `$NEXUS10_HOME`s on one machine. Mock provider only; real-provider calls need the user's approval.
+- **Manual end-to-end** once B–G land: real `ssh localhost`, then a real Linux host. Add a remote project from Rune
+  and the TUI, run a turn with bash, file edits, the terminal and Git, drop the network mid-turn, queue a message,
+  reconnect, and check that everything caught up.
+- **Done when:** a remote project behaves like a local one from both desktop clients and the phone; the remote machine
+  needed nothing but SSH access; no refresh token left the local machine; `nexus check` passes.
+
+## 13. Risks
 
 - Proxied latency over slow links (file trees, search, terminal echo). Measured in F.
-- Version skew between Cores: the local Core installs its own version; a hand-started remote Core needs the strict
-  major check.
+- Version skew between Cores: the local Core installs its own version; an adopted remote Core needs the strict major
+  check.
 - Credentials on another machine: leases limit exposure to access tokens with an expiry, and copied API keys are
   revoked on local sign-out, but a compromised remote account can spend the user's quota until then.
-- A Linux host with systemd-logind `KillUserProcesses=yes` kills the remote Core at logout; detect it in the probe and
-  tell the user (or use a user service with lingering).
+- A Linux host with systemd-logind `KillUserProcesses=yes` kills the remote Core at logout. The probe detects it and
+  tells the user (exempt the user, or enable lingering).
+- Generic relay pitfalls: a route whose id is not in the path or body, or a list a client builds from several calls,
+  needs a small explicit rule. Inventory them in D before relying on the generic path.
