@@ -8,7 +8,10 @@
 <script>try { if (localStorage.nexusTheme === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="workspace.css">
 <script defer src="page.js"></script>
+<script defer src="landscape.js"></script>
+<script defer src="workspace.js"></script>
 </head>
 <body id="top">
 <header><div class="wrap bar">
@@ -28,57 +31,64 @@
     <div class="actions"><a href="#install" class="button orange">Get started <span>→</span></a><a class="button" href="https://github.com/nottherealsanta/nexus"><img src="icons/github.svg" alt="">View on GitHub</a></div>
   </div>
   <section id="workspace" aria-label="Interactive Rune demo">
-    <div class="windowbar"><span class="lights"></span><span>~/trailhead</span><span class="branch">⑂ main</span><span class="spacer"></span><span class="online">●</span> Rune demo
-      <button id="expand" aria-label="Expand demo"><svg viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></svg></button>
+    <div class="windowbar">
+      <span class="lights"></span>
+      <button data-icon="panel" id="sidebar" title="Toggle sessions" aria-expanded="true" aria-controls="sessions"></button>
+      <span class="project">trailhead</span><span class="branch"><i data-icon="branch"></i>main</span>
+      <span class="spacer"></span>
+      <button id="replay"><i data-icon="play"></i>Replay demo</button>
+      <button id="expand" data-icon="expand" title="Expand demo"></button>
     </div>
     <div class="panes">
-      <div class="chat">
-        <div class="tabs">
-          <button aria-pressed="true" aria-controls="lead">Orchestrate</button>
-          <button aria-pressed="false" aria-controls="build">Build</button>
-          <button aria-pressed="false" aria-controls="scout">Scout</button>
-        </div>
-        <div class="timeline">
-          <div id="lead">
-            <div class="prompt">Build a hiking guide with a pixel art landscape. Check the layout on mobile and run the tests.</div>
-            I’ll split the work between two agents and verify the result in the browser.
-            <button class="task" data-agent="1"><strong>Build</strong> Create the trail pages <em>+86 −12</em></button>
-            <button class="task" data-agent="2"><strong>Scout</strong> Check mobile layout <em>✓ Done</em></button>
-            <button class="task" id="preview"><strong>Browser</strong> localhost:5173 <em>↗</em></button>
-            <div class="reply">Three trails are ready to explore. All 12 tests pass.</div>
-          </div>
-          <div id="build" hidden>
-            <div class="prompt">Create the trail pages with a pixel art landscape.</div>
-            I added a trail selector and connected the distance, ascent and route image to the selected hike.
-            <details><summary>Edit &nbsp; src/Trail.tsx &nbsp; +86 −12</summary><pre>+ &lt;Landscape trail={trail} /&gt;
-+ &lt;Stats trail={trail} /&gt;</pre></details>
-            <details><summary>Bash &nbsp; npm test</summary><pre>✓ routes (8)
-✓ navigation (4)</pre></details>
-          </div>
-          <div id="scout" hidden>
-            <div class="prompt">Check the mobile layout and navigation.</div>
-            I checked all three trails at two viewport sizes.
-            <details><summary>Browser &nbsp; 390 × 844</summary><pre>✓ Title fits on one line
-✓ Trail controls visible</pre></details>
-            <details><summary>Browser &nbsp; 1440 × 900</summary><pre>✓ Landscape fills the frame
-✓ All routes reachable</pre></details>
-          </div>
-        </div>
-        <form id="ask"><input aria-label="Simulated prompt" placeholder="Try “make it night” or “run tests”" required maxlength="120"><button aria-label="Send demo prompt">↑</button></form>
-        <div class="status"><span id="agent">Orchestrate</span> · GPT-5 · Codex <span class="spacer"></span>12% context</div>
-      </div>
+      <aside id="sessions">
+        <div class="heading">Sessions</div>
+        <button data-session="0"><i></i>Trail guide<small>Orchestrate</small></button>
+        <button data-session="1"><i></i>Build pages<small>Build</small></button>
+        <button data-session="2"><i></i>Mobile QA<small>Scout</small></button>
+        <div class="heading">Changes</div>
+        <div id="changes"></div>
+        <button id="reset"><i data-icon="refresh"></i>Reset demo</button>
+      </aside>
+      <section class="chat" aria-label="Agent session">
+        <div class="strip"><i data-icon="chat"></i><span id="title"></span><span class="spacer"></span><button id="files"><i data-icon="diff"></i>Changes</button></div>
+        <div id="timeline" tabindex="0"></div>
+        <div id="suggestions"></div>
+        <form id="ask">
+          <input aria-label="Demo prompt" placeholder="Ask for a change…" maxlength="140" autocomplete="off" required>
+          <div class="settings"><span id="agent"></span><img src="icons/openai.svg" alt="">GPT-5 · Codex<span class="spacer"></span><button data-icon="send" title="Send prompt"></button></div>
+        </form>
+        <div class="status"><span id="progress" role="status"></span><span class="spacer"></span><span id="usage"></span></div>
+      </section>
       <div class="tools">
-        <div class="address"><button id="back" aria-label="Previous trail">←</button><button id="next" aria-label="Next trail">→</button><button id="reload" aria-label="Return to first trail">↻</button><span id="url"></span><button id="night" aria-label="Toggle landscape night mode">☾</button></div>
-        <div class="site">
-          <canvas aria-hidden="true" width="400" height="200"></canvas>
-          <div class="wordmark">◭ &nbsp;Trailhead</div>
-          <div class="route"><small id="number"></small><div id="name"></div><span id="stats"></span></div>
-          <button id="explore" aria-label="Explore next trail">→</button>
-        </div>
-        <div class="shellbar">❯_ &nbsp; Terminal <span class="spacer"></span>zsh <button id="run">▷ Run tests</button></div>
-        <div class="shell"><div id="log" aria-live="polite"></div><form id="command"><label for="cmd">❯</label><input id="cmd" placeholder="Type help" autocomplete="off" spellcheck="false" maxlength="80"></form></div>
+        <section class="browser" aria-label="Preview browser">
+          <div class="strip">
+            <button id="back" data-icon="back" title="Go back"></button>
+            <button id="forward" data-icon="forward" title="Go forward"></button>
+            <button id="reload" data-icon="refresh" title="Reload preview"></button>
+            <span id="url"></span>
+            <button id="phone" data-icon="phone" title="Phone preview" aria-pressed="false"></button>
+            <button data-zoom="browser" data-icon="maximize" title="Maximize browser"></button>
+          </div>
+          <div class="viewport">
+            <div class="site">
+              <canvas aria-hidden="true" width="560" height="300"></canvas>
+              <div class="wordmark"><i data-icon="mountain"></i>Trailhead<span class="spacer"></span><button id="night" title="Toggle night mode"></button></div>
+              <div class="route"><small id="number"></small><div id="name"></div><span id="stats"></span></div>
+              <div class="carousel"><button id="prev" data-icon="back" title="Previous trail"></button><button id="next" data-icon="forward" title="Next trail"></button></div>
+            </div>
+            <div id="loading" hidden>Starting dev server…</div>
+          </div>
+        </section>
+        <section class="terminal" aria-label="Simulated terminal">
+          <div class="strip"><i data-icon="terminal"></i>Terminal<span class="dim">zsh</span><span class="spacer"></span><button id="run"><i data-icon="play"></i>Run tests</button><button id="clear" data-icon="trash" title="Clear terminal"></button><button data-zoom="terminal" data-icon="maximize" title="Maximize terminal"></button></div>
+          <div class="shell"><div id="log"></div><form id="command"><label for="cmd">❯</label><input id="cmd" aria-label="Demo terminal command" placeholder="Type help" autocomplete="off" spellcheck="false" maxlength="120"></form></div>
+        </section>
       </div>
     </div>
+    <dialog id="review" aria-label="Review changes">
+      <div class="strip">Changes<span class="spacer"></span><button id="close" data-icon="close" title="Close changes"></button></div>
+      <div id="diffs"></div>
+    </dialog>
   </section>
 </section>
 <section class="wrap block" id="features">
