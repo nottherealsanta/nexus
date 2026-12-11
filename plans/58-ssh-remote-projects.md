@@ -1,202 +1,225 @@
 # 58. Projects on another machine over SSH
 
-User request (2026-11-30): Nexus can connect to another machine over SSH and work on a project there. "Add project"
-offers "from another machine". **Planning only: nothing is built until the user approves this plan and answers the open
-questions in §9.**
+User request (2026-11-30, revised 2026-12-11): Nexus can connect to another machine over SSH and work on a project
+there. The project appears in the project rail like any other, marked with a remote (cable) icon. **Planning only:
+nothing is built until the user approves this plan.**
 
-## 1. Decisions (user, 2026-11-30)
+## 1. Decisions
 
-- **A full Nexus Core runs on the remote machine.** That machine runs the tools, bash, Git and worktrees, the file
-  explorer and editor, the terminal, the file watcher, and the AGENTS.md, agent and skill discovery, all with the
-  code it already has. Rejected: a local Core with an SSH execution backend (every subsystem calls `Path` and
-  `subprocess` directly with no abstraction, see §2) and SSHFS (processes would still run locally).
-- **The local Core owns the SSH connection and proxies the remote Core** to every client: the TUI, NSH desktop/web and
-  the phone. Clients still talk to one Core, their local one, and remote projects appear next to local ones.
-- **System `ssh`.** Nexus runs the system `ssh` binary, so `~/.ssh/config`, ssh-agent, host aliases, keys and
-  ProxyJump all work as they already do. Nexus stores only the host alias, the remote path and minimal connection state.
-- **Install: offer, then ask.** When Nexus is missing or the wrong version on the remote, Nexus offers to install or
-  upgrade it and asks first.
-- **Provider credentials never leave the local machine.** The remote Core sends its model requests back through the
-  local Core (§5).
-- **v1 scope:** agent tools, the file explorer and editor, the Git panel and worktrees, the integrated terminal, and
-  remote projects on the phone like any other project. **Not in v1:** external workers (Claude Code, Antigravity).
-- **Disconnects:** a running remote turn keeps running on the remote machine. The clients show the remote project and
-  its sessions as *disconnected*, Nexus reconnects automatically, and on reconnect the clients catch up.
-- **The Manager** sees and acts on remote sessions exactly as it does on local ones.
+User, 2026-12-11 (these replace the 2026-11-30 decisions where they differ):
 
-## 2. What exists today (scout, 2026-11-30)
+- **A full Nexus runs on the remote machine** and owns the remote project: its sessions, timeline, store, tools,
+  terminal, Git and worktrees, file explorer, watcher, AGENTS.md, agent and skill discovery, MCP and automations. The
+  remote Core is ordinary Nexus, run headless.
+- **Sessions live on the remote.** The remote Core stores them in its own home; the local Core does not mirror them.
+- **Credentials are passed to the remote** so the remote Core calls providers itself, like any other Nexus. The local
+  Core stays the one place where the user signs in (§5).
+- **Setup is automatic.** Choosing *Remote* when adding a project is the consent: Nexus probes the host, installs or
+  upgrades Nexus there, starts it, connects and registers the project, showing each step. There is no separate
+  install prompt.
+- **The rail's `+` asks Local or Remote first** (§8), then continues with the matching flow.
+- **One project, one look.** A remote project is a normal project on the local Core's rail and in every list, with a
+  cable icon and a connection state. Clients still talk only to their local Core.
 
-- A project is a local directory. `Project.path: str` (`nexus-core/nexus/store.py:655–665`). `Store.project_for_path`
-  resolves the path and requires a directory visible to Core (`store.py:1113–1130`). `POST /api/project {path, name?}`
-  goes through `server.py:1406–1411`, then `Runtime.open_project` (`runtime.py:511–534`), which publishes `project.created`.
-- The add-project UIs: the NSH overlay at `nexus-nsh/src/ui/overlays.tsx:325–345` (its text says "on the machine running
-  Core"); the TUI inline path editor at `nexus-tui/src/app.rs:7466–7486`, `api.rs:1054–1067` and `actions.rs:1632–1636`.
-- Workspace work is local and has no abstraction layer: `ToolContext.workspace: Path` (`tools/base.py:38–63`);
-  `bash.py`, `files.py`, `git_ops.py`, `worktrees.py`, `file_watch.py`, AGENTS.md loading in `snapshot.py:48–99`, agent and
-  skill discovery, the terminal PTY (`terminals.py:149–160`), and workers. This is why the remote work runs in a
-  remote Core.
-- Clients connect to a single Core by URL and optional token (NSH Connect, phone pairing, `docs/api.md:41–51`). A
-  loopback bind needs the bearer token from `daemon.json`. Events are SSE (`GET /api/event`) with
-  `<generation>:<id>` cursors (`docs/api.md:930–1069`). `/api/info` reports `api_version {major, minor}`. Ids are
-  `prefix_<hex ms><8 hex>` (`store.new_id`), so collisions between Cores are unlikely but possible.
-- Nothing remote exists yet: no SSH, no multiple Cores, no federation. The only related idea is
-  `planning/multiplayer.md` (tailcat), which also says "never expose a shell".
+Kept from 2026-11-30:
 
-## 3. Shape
+- **The local Core owns the SSH connection and proxies the remote Core** to every client (TUI, Rune desktop/web,
+  phone).
+- **System `ssh`.** `~/.ssh/config`, ssh-agent, host aliases, keys and ProxyJump work as they already do. Nexus
+  stores only the host alias, the remote path and the connection state.
+- **v1 scope:** agent tools, file explorer and editor, Git panel and worktrees, the integrated terminal, and remote
+  projects on the phone like any other project. **Not in v1:** external workers (Claude Code, Antigravity).
+- **Disconnects:** a running remote turn keeps running on the remote. Clients show the project as *disconnected*,
+  Nexus reconnects automatically, and clients catch up on reconnect.
+- **The Manager** sees and acts on remote sessions as on local ones.
 
+Considered and rejected (2026-12-11): a local Core with a small remote execution helper, the way Zed and Cursor
+Self-Hosted Machines work (sessions and tokens local, only files and processes remote). Core has no workspace I/O
+layer: task tools, `files.py`, `worktrees.py`/`git_ops.py`, `file_watch.py`, `terminals.py`, context discovery, MCP,
+hooks and automations each use `Path` and subprocesses directly (scout inventory, 2026-12-11). Running a full remote
+Core reuses all of it unchanged. SSHFS was rejected because processes would still run locally.
+
+## 2. What others do (research, 2026-12-11)
+
+| Product | Remote side | Credentials | Disconnect |
+| --- | --- | --- | --- |
+| Claude Desktop SSH sessions | Helper server plus the full Claude Code engine, deployed to `~/.claude/remote/` | Desktop passes its inference credential to the host; a passed credential is not refreshed while disconnected | Engine keeps running; the app reattaches and catches up from a 16 MiB buffer, then from the transcript on the host |
+| Codex app (Connections → SSH) | Full Codex app server on the host | User signs in on the host | Runs on the host |
+| T3 Code | Downloads its runtime to `~/.t3/runtime`, starts or reuses a server, manages port forwarding | On the host | Host must stay up |
+| opencode | Client attaches to another opencode server | Sign-ins stored on that server | — |
+| VS Code Remote-SSH, JetBrains Gateway | Full backend, auto-installed, version-matched to the client | — | Backend survives |
+| Zed | Headless `remote_server`, version-matched, uploaded or downloaded; ControlMaster; proxy mode reattaches to a running daemon | LLM calls stay local | Reattach |
+
+Sources: zed.dev/docs/remote-development, claude.com/docs/third-party/claude-desktop/ssh-remote-sessions,
+codex-docs.com/en/docs/remote-connections, code.visualstudio.com/docs/remote/ssh, `references/t3code/docs/user/remote-access.md`,
+`references/opencode/packages/app/src/providers/connect/remote.tsx`.
+
+Patterns taken: system `ssh` with one ControlMaster, version-matched install, a remote server that outlives the SSH
+session and is adopted on reconnect, the route kept separate from the remote's identity, and catch-up after a drop.
+
+## 3. What exists today
+
+- A project is a local directory: `Project.path: str` (`nexus-core/nexus/store.py:665–676`); `Store.project_for_path`
+  resolves it and requires `is_dir()` (`store.py:1141–1164`); `Runtime.open_project` (`runtime.py:530–549`);
+  `POST /api/project` (`server.py:1906`).
+- Add project: Rune `project.add` → `add_project` / `add_project_path` (`nexus-rune/src/commands.rs:598–615`, rail
+  footer `ui.rs:491`); TUI `ApiCall::AddProject` (`nexus-tui/src/actions.rs:414, 1854`, `app.rs:11196–11207, 14549`).
+- Clients connect to one Core by URL and optional token. Events are SSE (`GET /api/event`) with `<generation>:<id>`
+  cursors; `/api/info` reports `api_version {major, minor}`. Ids are `prefix_<hex ms><8 hex>`.
+- Credentials: `CredentialStore` in `~/.nexus/auth.json` (`docs/auth.md`). OAuth providers refresh and **rotate**
+  refresh tokens (`llmhub/auth/codex.py:103–108`, `grok.py:85–95`, `claude_direct.py:112–121, 210–212`).
+- Install: `install.sh` installs Core as a uv tool (`nexus10`) plus clients, firecrawl-local and the browser engine;
+  `--release vX` picks a version; there is no Core-only mode yet.
+- Browser: plan 67 makes CEF run displayless on SSH and server hosts (`plans/67-cef-browser.md:35, 118–121`).
+
+## 4. Shape
+
+```mermaid
+flowchart LR
+  C[TUI / Rune / phone] -->|HTTP + SSE| L[Local Core]
+  L -->|ssh ControlMaster, -L| R[Remote Core on host: sessions, tools, terminal, browser]
+  L -->|credential leases| R
+  R -->|ssh -R| S[Local SearXNG / Firecrawl]
 ```
-clients (TUI, NSH, phone) ──HTTP/SSE──▶ local Core ──ssh (one ControlMaster)──▶ remote Core (127.0.0.1, token)
-                                          ▲                                        │
-                                          └──── LLM relay (ssh -R, token) ◀────────┘ model requests
-```
 
-- **A remote.** A new local record, `remote`: `{id, label, ssh_host (alias), remote_home?, state, remote_version,
-  last_error}`. A remote project is a local `project` row with `remote_id` and `remote_project_id` set, and its
-  `path` set to the remote path (display only; never resolved locally).
-- **Transport.** The local Core starts `ssh -N -o ControlMaster=auto -o ControlPath=<home>/ssh/%C -o
-  ServerAliveInterval=15 -L <local unix socket>:127.0.0.1:<remote port> -R <remote unix socket>:<local relay>
-  <alias>`. Everything travels over that one master: HTTP to the remote API, SSE, the terminal stream, and the LLM
-  relay. Short commands (probe, install, start) run as `ssh <alias> -- <cmd>` on the same master. Nexus never builds a
-  shell string from user input; arguments are passed as an argv.
-- **Remote Core.** It binds only to `127.0.0.1` (or a unix socket), so it needs its token, and the local Core reads that
-  token over SSH from the remote `daemon.json`. It runs detached from the SSH session (as `nexus serve` under
-  `nohup`/`setsid`, or a user service), so a remote turn outlives a dropped link. Its home is a dedicated
-  `$NEXUS10_HOME` on the remote (§9 Q3).
+- **A remote** is a local record: `{id, label, ssh_host, remote_home, state, remote_version, last_error}`. One remote
+  per SSH alias; several projects on that host share its Core and tunnel.
+- **A remote project** is a local `project` row with `remote_id` and `remote_project_id`; its `path` is the remote path
+  (display only, never resolved locally). It sits on the rail with local projects.
+- **Transport.** `ssh -N -o ControlMaster=auto -o ControlPath=<home>/ssh/%C -o ServerAliveInterval=15
+  -L <local unix socket>:<remote Core socket> -R <remote socket>:<local service> <alias>`. HTTP, SSE, terminal streams
+  and credential leases all travel over this one master. Short commands (probe, install, start) run as
+  `ssh <alias> -- <argv>` on the same master. Nexus never builds a shell string from user input.
+- **Remote Core** listens only on a unix socket or `127.0.0.1` with its token, which the local Core reads over SSH from
+  the remote `daemon.json`. It runs detached (`setsid`/`nohup`, or a user service, §10 Q3) so turns outlive the link.
 
-## 4. The local Core as proxy
+## 5. Credentials passed to the remote
 
-- **Routing.** Every API call that names a project, session, terminal, turn, approval or file is resolved through a
-  routing table. Local ids are served locally; ids that belong to a remote are forwarded to that remote with its
-  token, and the response is passed through. Lists (`/api/project`, sessions, project rail, search, usage) merge local
-  and remote results, and every remote object carries `remote: {id, label, state}`.
-- **Ids.** Remote objects keep their own ids. The local Core keeps an id → remote map, filled from forwarded
-  responses and events. If an id collides with a local one, it gets a prefix (`r<remote>~<id>`) on the way out, and
-  the prefix is removed on the way in (§9 Q4).
-- **Events.** The local Core keeps one SSE subscription per connected remote and resumes it from the last remote cursor
-  it stored. It forwards remote events into the stream it serves to its clients. Option A (recommended, §9 Q5):
-  forwarded events are **live-only relays** stamped with `remote_id`. The local Core stores only its own remote cursor.
-  When a client reconnects or a remote comes back, the client resyncs the remote's sessions through the normal
-  `/open` and snapshot calls, which are forwarded. Option B: mirror every remote event into the local durable log, so
-  that cursors and replay work unchanged. This costs storage and duplicates wire payloads.
-- **Terminals** are forwarded byte for byte: the HTTP operations and the stream in `docs/terminals.md`. The terminal
-  safety rule (only a loopback peer, or a token) holds on the remote Core because the local Core connects to it with
-  its token over the tunnel. The local Core applies its own rules to its own clients, so the phone and other devices
-  get no more terminal access to a remote than they have to a local terminal.
-- **Files, Git, worktrees, the file watcher, MCP and automations** are forwarded routes. The remote Core does the work.
-- **Not forwarded:** voice, the recorder, Manager state, client views, onboarding, provider login and the inspector's
-  local data. These stay local.
-- **The Manager.** Its tools call runtime and control functions. Those calls go through the same routing layer, so
-  remote sessions work like local ones, and "via Manager" labels are set by the remote Core from the forwarded
-  request's origin.
+- **API keys** (opencode, openai, groq, nvidia) are copied to the remote Core's credential store when the remote is
+  connected, and updated or removed when the user changes them locally.
+- **OAuth providers** (codex, claude, copilot, grok): the local Core stays the only holder of the refresh token,
+  because a refresh can rotate it and a second refresher would sign the other out. The local Core leases the remote a
+  current **access token** with its expiry, through a new remote-auth endpoint. The remote's sign-in class runs in
+  lease mode: `headers()` uses the leased token and asks the local Core for a fresh lease before expiry instead of
+  refreshing itself.
+- **While disconnected**, the remote keeps using the last lease until it expires. A turn that outlives it fails with a
+  normal auth error and waits (plan 34), as Claude Desktop does. Reconnecting pushes fresh leases.
+- **Sign-in and sign-out happen only on the local Core.** The remote's Settings → Providers shows the leased providers
+  as "from <local machine>". Signing out locally revokes the remote's lease and deletes copied keys.
+- **Ollama:** the remote uses its own `$OLLAMA_HOST`; forwarding the local one is not in v1.
+- The remote's `auth.json` holds only API keys and leases, mode 0600, under the remote home.
 
-## 5. Models and credentials through the local Core (LLM relay)
+## 6. The local Core as proxy
 
-- The local Core serves a relay endpoint, which reaches the remote only through `ssh -R` and requires a per-remote
-  token. The remote Core is started with `NEXUS_LLM_RELAY=<socket>,<token>`.
-- In relay mode the remote Core's provider layer sends each request it **has already built** to the relay instead of
-  the provider: the dialect, URL path, headers without auth, and the exact body bytes. The local Core adds auth
-  (refreshing tokens as it already does), sends the request to the real `base_url` and streams the response bytes
-  back unchanged. The bytes are the same as a direct call, so the request prefix, prompt caching and Claude's signed
-  thinking replay behave as they do locally.
-- Wire events stay on the remote Core: the remote session's inspector shows the request as the remote built it. The
-  local Core keeps a small relay log (provider, model, status, bytes and timing), which is useful for usage and
-  diagnostics.
-- **Model list and sign-in state:** the remote Core asks the relay which providers are signed in, and its model
-  picker shows those. Logging in always happens on the local Core.
-- **Local providers** (Ollama, `$OLLAMA_HOST`): the relay resolves them on the local machine (§9 Q6).
-- **Errors:** a relay that cannot be reached is a network error and follows plan 34 (wait, never fall back). The turn
-  keeps running and waits for the link to come back.
+- **Routing.** API calls naming a project, session, terminal, turn, approval or file are resolved through a routing
+  table: local ids are served locally, remote ids are forwarded with the remote's token and the response is passed
+  through. Lists (projects, sessions, rail, search, usage) merge local and remote results; every remote object carries
+  `remote: {id, label, state}`.
+- **Ids.** Remote objects keep their own ids; the local Core keeps an id → remote map filled from responses and
+  events. A collision with a local id is prefixed `r<remote>~<id>` outward and unprefixed inward.
+- **Events.** One SSE subscription per connected remote, resumed from the stored remote cursor. Remote events are
+  relayed live to clients, stamped with `remote_id`; they are not mirrored into the local log. On client reconnect or
+  remote reconnect, clients resync remote sessions through the normal (forwarded) `/open` and snapshot calls.
+- **Terminals** are forwarded byte for byte (`docs/terminals.md`). The local Core applies its own terminal rules to
+  its clients, so the phone gets no more access to a remote terminal than to a local one.
+- **Files, Git, worktrees, watcher, MCP and automations** are forwarded routes; the remote Core does the work.
+- **Not forwarded:** voice, recorder, Manager state, client views, onboarding, provider login, the local inspector.
+- **Manager:** its tool calls go through the same routing, so remote sessions work like local ones; `via Manager` is
+  set by the remote Core from the forwarded origin.
 
-## 6. Bootstrap, install and versions
+## 7. Automatic setup
 
-1. **Probe** with `ssh <alias> -- sh -c 'command -v nexus; nexus --version; uname -sm'` (a fixed script, never user
-   text). The probe also detects OS and architecture, the presence of `uv`, and a running remote Core (its `daemon.json`).
-2. **Missing or mismatched version:** the client shows *"Nexus is not installed on `<alias>` (or is version X). Install
-   Nexus Y there?"* with Install and Cancel. Install uses the release `install.sh` (checksum-verified) or `uv tool install
-   nexus==Y`, run over SSH with its output streamed to the client (§9 Q7). Nothing is installed without the user's yes.
-3. **Compatibility.** The same `api_version.major` is required, and the local Core refuses a different major. A newer
-   remote minor is accepted. An older remote minor is accepted, and the client reports what is missing; the user is
-   offered an upgrade.
-4. **Start** the remote Core detached (`--host 127.0.0.1`, a fixed port or a unix socket, the relay environment), wait
-   for `/api/info`, then open the tunnel.
-5. **Register the project.** The local Core forwards `POST /api/project {path}` to the remote, which validates the path
-   on the remote. The local Core then creates the local `project` row that points to it.
+Each step is shown to the client as a progress row, with the SSH stderr on failure.
 
-## 7. Connection lifecycle and the disconnected state
+1. **Connect** the ControlMaster. SSH prompts (host key, key passphrase) are shown in the client.
+2. **Probe** with a fixed script: OS and architecture, `uv`, `nexus --version`, the remote home's marker, and a running
+   remote Core (`daemon.json`).
+3. **Install or upgrade** to the local Core's exact version when missing or different:
+   - Release build: run the release `install.sh --release v<local> --core-only` there (checksum-verified; a new
+     Core-only mode that skips the TUI, Rune, the web bundle and firecrawl-local).
+   - Dev build or a remote without internet: build the Core wheel locally, copy it over the master and
+     `uv tool install` it.
+   - `uv` missing: install it with Astral's installer; without internet, upload the `uv` binary for the remote's
+     architecture.
+   - Browser engine: installed with the displayless CEF engine where plan 67 supports the platform.
+4. **Compatibility:** the same `api_version.major` is required. The local Core always installs its own version, so a
+   mismatch only occurs with a remote Core started by hand, which is upgraded after asking because it may have
+   running turns.
+5. **Start** the remote Core detached on its unix socket with `--host 127.0.0.1`, wait for `/api/info`, open the
+   tunnels, push credentials.
+6. **Register the project:** forward `POST /api/project {path}`; the remote validates the path. The local Core then
+   creates the local `project` row. The remote path field completes through the remote's file API once connected.
 
-- States: `connecting`, `connected`, `disconnected` (with the last error and the next retry time), `needs_install`,
-  `incompatible`. These go into the local event log as a new event, `remote.status`, which clients render.
+## 8. UI (TUI and Rune in the same change; mobile limits apply)
+
+- **`+` on the project rail** (and `project.add`) opens a choice: **Local** (today's picker / typed path) or **Remote
+  (SSH)**. The choice is remembered as the default for the next time.
+- **Remote form:** host alias, with suggestions from `~/.ssh/config` `Host` entries (no wildcards) and remotes already
+  connected; remote path; optional name. Then the progress rows from §7 and done, or the error.
+- **Rail and sidebar:** a remote project shows a **cable icon** and a connection dot (connected, connecting,
+  disconnected), with the host label in its tooltip and header (`api · devbox`). Context menu: Reconnect, Disconnect,
+  Upgrade Nexus there, Remove.
+- **Session view:** a *disconnected* banner with the last error and the next retry; the composer is disabled with that
+  reason (§10 Q5). Terminal tabs and the context header name the host.
+- **Phone:** remote projects and sessions appear as on desktop, with the cable icon and state. The phone cannot add a
+  remote.
+- The cable icon needs a new entry in the interface manifest and theme; `check_manifest.py` covers both clients.
+  Paired TUI/Rune tests and screenshots, as in the parity skill.
+
+## 9. Connection lifecycle
+
+- States: `connecting`, `installing`, `connected`, `disconnected` (last error, next retry), `incompatible`. Published
+  as a new local event, `remote.status`.
 - Reconnect backoff: 1 s, 2 s, 5 s, 10 s, then every 30 s, plus an immediate retry when a client opens a remote
-  project. On reconnect the local Core resumes the remote's SSE from the stored cursor; a `410` from the remote falls
-  back to a snapshot resync.
-- While disconnected, the remote project's sessions show a *disconnected* banner. Sending is disabled with a reason
-  (§9 Q8). The last state the client knew stays visible. Running remote turns are not touched.
-- Local Core restart: remotes that were connected reconnect on start. A remote Core that is already running is
-  adopted, not restarted.
+  project. Resume the remote SSE from the stored cursor; a `410` falls back to a snapshot resync.
+- Local Core restart: connected remotes reconnect on start; a running remote Core is adopted, never restarted.
+- **Browser, web search and Firecrawl in remote sessions:** the browser runs on the remote (displayless CEF, plan 67);
+  screenshots work through the normal tool path. The live browser pane over the proxy is a later milestone. Web search
+  and Firecrawl use the local services through `ssh -R`, so the remote needs neither.
 
-## 8. UI (TUI and NSH in the same change; mobile limits apply)
+## 10. Open questions (recommended answer first)
 
-- **Add project** gets a choice between *This machine* and *Another machine (SSH)*. The SSH form has a host alias (with
-  suggestions read from `~/.ssh/config` `Host` entries, without wildcards), a remote path (with completion through the
-  remote's file API once it is connected), and an optional name. The flow then shows probe, install prompt,
-  connecting, and done, or the error with the SSH stderr.
-- **Project rail and sidebar:** a remote project carries the host label (for example `api · devbox`) and a connection
-  dot (connected, connecting, disconnected). A remote's context menu offers Reconnect, Disconnect, Upgrade Nexus there,
-  and Remove.
-- **Session view:** a disconnected banner. The context header and terminal tabs name the host.
-- **Phone:** remote projects and sessions appear in Sessions as they would locally, with the host label and the
-  disconnected state on the row and in the session status. The phone cannot add a remote (desktop only, §9 Q9).
-- Paired TUI/NSH tests and screenshots, as in the parity skill.
+1. **Remote home:** the remote's normal `~/.nexus` when it is empty or already a Nexus 0.10 home, so the user can also
+   use Nexus directly there; `~/.nexus-remote` when an old-Nexus `~/.nexus` exists (never touched). Or always a
+   dedicated home?
+2. **Credentials:** leases for OAuth plus copied API keys (§5), or copy refresh tokens too (simpler, but both machines
+   refreshing can sign one out)?
+3. **Remote Core lifetime:** start detached on each connect and keep it running while it has projects; stop it when the
+   last remote project is removed. Install a user service (launchd/systemd) instead?
+4. **Who can reach the remote Core:** it listens on a unix socket with a token, so anyone with a shell as that user on
+   the host can reach it, as with a local Core today. Acceptable?
+5. **Sending while disconnected:** disable the composer (recommended), or queue locally and deliver on reconnect?
+6. **Remote sessions while disconnected:** show the last known state read-only (recommended), or mirror remote history
+   into the local log so it stays fully readable offline?
 
-## 9. Open questions for the user
+## 11. Milestones (each checked before the next)
 
-1. **Who can add a remote?** Only the desktop clients (TUI, NSH), or the phone too?
-2. **One remote Core per host, or one per project?** Recommended: one per host (alias). Several remote projects on
-   the same machine share a Core and a tunnel.
-3. **Remote home:** use the remote's normal `~/.nexus`, which the user could also use directly there and which
-   keeps sessions visible if they run Nexus on that machine, or a dedicated `~/.nexus-remote` that only the proxy
-   uses? An existing old-Nexus `~/.nexus` on the remote must not be touched in either case.
-4. **Id collisions:** is prefixing only on collision acceptable, or should every remote id be visibly namespaced?
-5. **Events:** live relay plus resync (recommended), or mirror remote history into the local log so that it is
-   readable while disconnected?
-6. **Local-model providers (Ollama) for a remote session:** run them on your machine through the relay (recommended),
-   or on the remote?
-7. **Install source:** the public release `install.sh` (and which version: the same as local), or a wheel copied from
-   your machine over SSH, so it also works for dev builds and remotes without internet?
-8. **Sending while disconnected:** disable the composer, or queue the message locally and deliver it on reconnect?
-9. **Browser, web search and Firecrawl tools in remote sessions:** these use local services today (Chrome, SearXNG,
-   Firecrawl Local). Disable them for remote sessions in v1, run them on the remote, or relay them to your machine?
-10. **Remote Core lifetime:** keep it running when no client is connected (needed for "turns keep running"), and stop
-    it when the user removes the last project on that remote? Install it as a user service (launchd/systemd), or
-    start it with `nohup` on each connect?
-11. **Who may connect:** the remote Core has a token and listens only on loopback. Is it acceptable that anyone with a
-    shell on the remote as that user can reach it, the same as a local Core today?
-
-## 10. Milestones (each checked before the next)
-
-- [ ] **A. Remote Core runnable headless.** Relay-mode provider transport behind `NEXUS_LLM_RELAY`, plus the local
-  relay endpoint. Test: two Cores on one machine (scratch homes) with a mock provider, where the request bytes from the
-  relay equal those of a direct call.
+- [ ] **A. Headless remote Core.** `install.sh --core-only`; credential lease mode in `llmhub/auth` plus the local
+  lease endpoint; copied API keys. Test: two Cores on one machine (scratch homes) with a mock provider; the remote
+  calls the provider with a leased token and never refreshes.
 - [ ] **B. SSH supervisor.** The `remote` model, probe, ControlMaster, tunnels, states and backoff. Tested with a fake
-  `ssh` shim that runs commands locally and forwards sockets, so no real SSH is needed in CI; one manual run against
-  `localhost` over real SSH.
-- [ ] **C. Bootstrap.** Install and upgrade with consent, version handshake, detached start, adopting a running Core.
-- [ ] **D. Proxy routing.** The routing table, forwarded routes, merged lists, id mapping, and forwarding of 401, 404
-  and 409 errors.
-- [ ] **E. Events.** The remote SSE subscription, relay into the local stream, `remote.status`, and resync on reconnect.
-  Test: drop the link mid-turn; the turn finishes remotely and the client catches up.
-- [ ] **F. Terminals and files** over the proxy, with the terminal safety rules checked from a non-loopback client.
-- [ ] **G. Clients.** Add-from-machine flow, rail and sidebar badges, disconnected banners. TUI and NSH paired, plus
-  phone rows.
+  `ssh` shim that runs commands locally and forwards sockets; one manual run against `localhost` over real SSH.
+- [ ] **C. Automatic setup.** Install and upgrade (release and wheel upload), version check, detached start, adopting a
+  running Core, project registration, progress events.
+- [ ] **D. Proxy routing.** Routing table, forwarded routes, merged lists, id mapping, forwarding of 401, 404 and 409.
+- [ ] **E. Events.** Remote SSE subscription, live relay, `remote.status`, resync on reconnect. Test: drop the link
+  mid-turn; the turn finishes remotely and the client catches up.
+- [ ] **F. Terminals and files** over the proxy, with terminal safety checked from a non-loopback client; measure
+  latency of file trees, search and terminal echo.
+- [ ] **G. Clients.** `+` Local/Remote choice, remote form and progress, cable icon and connection dot, disconnected
+  banner, phone rows. TUI and Rune paired.
 - [ ] **H. Manager** acting on remote sessions.
-- [ ] **I. Docs:** new `docs/remote.md`; update `docs/api.md`, `docs/daemon.md`, `docs/llm-providers.md`,
-  `docs/auth.md`, `docs/manager.md` and both client READMEs; record the outcome here.
+- [ ] **I. Browser and web services:** `ssh -R` for SearXNG and Firecrawl; displayless browser on the remote; live
+  pane later.
+- [ ] **J. Docs:** new `docs/remote.md`; update `docs/api.md`, `docs/daemon.md`, `docs/auth.md`,
+  `docs/llm-providers.md`, `docs/manager.md`, `docs/terminals.md` and both client READMEs.
 
-## 11. Risks
+## 12. Risks
 
-- Latency of proxied calls over slow links, especially file trees, search and terminal echo. Measure in milestone F.
-- Two Cores of different versions: the version handshake must be strict, and features added in a newer minor must be
-  checked before use.
-- The relay is a credential-bearing endpoint. It is reachable only through the SSH reverse tunnel and protected by a
-  per-remote token, but it lets the remote spend the user's provider quota. That is acceptable because the user chose
-  the remote; the relay log shows what was spent.
+- Proxied latency over slow links (file trees, search, terminal echo). Measured in F.
+- Version skew between Cores: the local Core installs its own version; a hand-started remote Core needs the strict
+  major check.
+- Credentials on another machine: leases limit exposure to access tokens with an expiry, and copied API keys are
+  revoked on local sign-out, but a compromised remote account can spend the user's quota until then.
+- A Linux host with systemd-logind `KillUserProcesses=yes` kills the remote Core at logout; detect it in the probe and
+  tell the user (or use a user service with lingering).
