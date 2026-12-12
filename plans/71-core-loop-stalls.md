@@ -1,10 +1,19 @@
 # Core loop and store-lock stalls
 
-Status 2026-12-12: in progress; step 1 landed on branch `core-loop-stalls` (loop lock-wait detector; per-step steering enumeration moved to a reader, table row 2 done).
+Status 2026-12-12: **in progress, waiting for live data.** Steps 1 and 2 are merged to `main` (`3668f3cb`, `f4edbd5a`) and the Core was restarted on them (pid 67373): the loop lock-wait detector below is live, per-step steering and the read-only input queries no longer wait for the writer. A first check 8 minutes after restart (light use, mostly dictation) found **no** lock-wait warnings and 0 loop stalls (max loop lateness 72 ms); the only slow requests were `POST voice_transcribe` (~600 ms, 4–44 ms of loop CPU: waiting on STT, not the loop). That is too little load to rank the remaining rows. **Next: follow "Checking in a new session" below.**
 
-Status 2026-12-10: in progress. A live stall investigation found retention's wire expiry holding the store lock while loop-side SQLite callers waited. A deferred index on `event_body_child(child)` reduces foreign-key work during body deletion; expiry remains bounded to ten events per call. Terminal collection reads run on a WAL reader, and the scheduled auto-archive sweep uses a reader for candidate selection and the writer for its rechecked transition. A prompt publishes its user message before waiting on image-capability lookup. These changes do not remove all loop-side lock waits.
+Earlier (2026-12-10): a live stall investigation found retention's wire expiry holding the store lock while loop-side SQLite callers waited. A deferred index on `event_body_child(child)` reduces foreign-key work during body deletion; expiry remains bounded to ten events per call. Terminal collection reads run on a WAL reader, and the scheduled auto-archive sweep uses a reader for candidate selection and the writer for its rechecked transition. A prompt publishes its user message before waiting on image-capability lookup.
 
-Status 2026-12-12 (step 2): loop-side read-only input queries moved off the writer lock (see the row below). `Inputs.list` now computes `held` once per call instead of per row.
+## Checking in a new session
+
+Run after a few hours of normal, busy use (several sessions, sub agents, long shell output) since the last Core restart. Nothing here needs the earlier conversation.
+
+1. Confirm the Core runs current code: `nexus daemon status` (pid, log path); `git log --oneline -1` on `main` should include `f4edbd5a` or later. Restarting resets the evidence below.
+2. Lock waits: `grep "event loop waited" ~/.nexus/logs/daemon.log`. Each line is `event loop waited N ms …; caller: a <- b <- c; holder: thread (id)`. Group by `caller` (count, total and max ms) and by `holder`. Lines from before the current pid's start are from older code; ignore them.
+3. Loop health: `curl -s http://127.0.0.1:4747/api/debug/perf` → `stalls` (count and the requests in flight), `loop.max_late_ms`, `loop.late` buckets, and `slow` grouped by route with `cpu_ms` (high route time with low loop CPU is waiting elsewhere, not a loop stall).
+4. Map each frequent `caller` to a row in the table below and fix the heaviest first, one row per bounded change with a contention test like `tests/test_loop_lock_stalls.py`. A holder named `store-writer_N` is a writer-thread job (bus commits, retention expiry, archive); `store-checkpoint` is the WAL checkpoint thread; `MainThread` means the loop itself re-entered.
+5. If there are still no warnings after busy use: either run a synthetic load (a scratch `$NEXUS10_HOME` Core with mock-provider sessions, sub agents, bash output, steering and a forced retention pass, then steps 2–3), or take the next row by frequency: turn start (row 1) and turn finalization (row 4), which run on every prompt.
+6. Record what was found and decided here, with dates.
 
 ## Remaining lock audit
 
