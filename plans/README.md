@@ -21,6 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 82 | [Attach a terminal to a session](82-terminal-session-attach.md) | Planning, open questions | User answers Q1–Q5 |
 | 81 | [Where real sessions stop or lose time](81-session-outcomes.md) | Research and planning | Add three synthetic cases to 75; prioritize stream diagnosis and 74's wait/cursor work |
 | 75 | [Harness research and evaluation roadmap — start here](75-harness-lab.md) | Planning (covers 75–80) | Freeze six paired cases and negative controls before tuning |
 | 76 | [Model compatibility and tool selection](76-model-contracts.md) | Planning | Read-only compatibility report, then synthetic stream conformance |
