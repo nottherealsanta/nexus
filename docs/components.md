@@ -74,7 +74,7 @@ flowchart LR
   uses the same published revisions as building the client standalone. The submodule pin and the `rev` in the
   dependent manifests are two records of the same decision; `nexus components status` warns when they disagree.
   Until the crates are published to crates.io, this is also why a first build needs network access
-  ([plan 69](../plans/69-composable-split.md) leaves that decision open).
+  ([plan 69](../plans/complete/69-composable-split.md) leaves that decision open).
 - **Copied data.** A few files are deliberately duplicated because a wheel or a container cannot read a sibling
   checkout: Core packages `nexus-core/nexus/search/settings.yml` from `nexus-search/searxng/settings.yml`,
   `nexus-mermaid/tests/mermaid.json` mirrors `interface/scenarios/mermaid.json`, and NSH pins its own

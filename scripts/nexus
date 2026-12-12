@@ -205,7 +205,7 @@ native() {
   (cd "$NSH" && npm run gen && nsh run App.tsx --target "$target" "$@")
 }
 
-### The experimental Rune client (plans/64-rune-client.md): one Rust UI on Rune, in the browser
+### The experimental Rune client (plans/complete/64-rune-client.md): one Rust UI on Rune, in the browser
 ### (wasm, served by the NSH host so the token stays out of the page) or as a native macOS window.
 RUNE="$ROOT/nexus-rune"
 RUNE_REF="$ROOT/references/rune"
@@ -632,7 +632,7 @@ nsh_web() {
   (cd "$NSH" && NEXUS_NSH_CORE_CMD="$(core_cmd)" exec node scripts/serve.mjs ${args[@]+"${args[@]}"})
 }
 
-### The experimental installable phone client (plans/63-pwa-experiment.md): the NSH web build with the phone shell
+### The experimental installable phone client (plans/complete/63-pwa-experiment.md): the NSH web build with the phone shell
 ### and a service worker, served on loopback and reached from the iPhone through Tailscale HTTPS.
 tailscale_cli() {
   if [ -n "${NEXUS_TAILSCALE:-}" ]; then printf '%s\n' "$NEXUS_TAILSCALE"; return 0; fi

@@ -13,7 +13,7 @@ NSH as the reference. After trying it the user decided that **Nexus moves from N
 - `nexus dev macos` uses Rune's guarded native hot-patching loop, including the shared `interface/` files in its mirror.
 - Mobile (the phone PWA and iOS) moves to Rune too, within the mobile scope of plan 05.
 - The TUI and Rune are the UI peers (AGENTS.md, the parity skill); `nexus-nsh` is frozen but kept and building.
-- Rune desktop and the TUI share a click-only composer context readout with cached-input share and a **More** button, plus **Context** and **Subagents** in the right sidebar. The sidebar labels estimated token counts once per section. The breakdown separates conversation from tool history; child rows show last measured context, retained tool calls and estimated cost. Rune adds a window grid, usage bars and a session ID copy icon; see [layout](../docs/layout.md#right-sidebar).
+- Rune desktop and the TUI share a click-only composer context readout with cached-input share and a **More** button, plus **Context** and **Subagents** in the right sidebar. The sidebar labels estimated token counts once per section. The breakdown separates conversation from tool history; child rows show last measured context, retained tool calls and estimated cost. Rune adds a window grid, usage bars and a session ID copy icon; see [layout](../../docs/layout.md#right-sidebar).
 
 ## Port order and status
 
@@ -441,7 +441,7 @@ The wasm is about 14.2 MB (5.1 MB gzip) with Mermaid included; a headless frame 
 ~1000-node timeline before the NSH layout.
 
 NSH vs Rune benchmark (2026-12-07, release builds, 3 runs, web and macOS native): see
-[reports/client-benchmark-2026-12-07.md](../reports/client-benchmark-2026-12-07.md). At `3a3881b6` Rune scrolls a
+[reports/client-benchmark-2026-12-07.md](../../reports/client-benchmark-2026-12-07.md). At `3a3881b6` Rune scrolls a
 2,000-message session at p95 18 ms (NSH 67 ms) and matches NSH idle and typing; streaming one long paragraph is still
 worse (p95 lag 727 ms vs 72 ms, 13% dropped frames).
 

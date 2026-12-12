@@ -3,7 +3,7 @@
 Status 2026-12-12: **implemented with follow-up** (see verification below). This plan comes from a read-only analysis of `~/.nexus/nexus.db` covering
 2026-11-23 to 2026-12-10: about 88,900 direct tool calls, whose text results total 264 MB, plus 650 MB of read images
 and 256 MB of screenshots. Four sub agents did the analysis, one per tool group. The `code` tool is covered separately
-in [plan 72](72-code-tool-usage.md) and [plan 73](73-code-shared-tree-data.md).
+in [plan 72](72-code-tool-usage.md) and [plan 73](../73-code-shared-tree-data.md).
 
 Every change keeps the frozen request prefix. A tool description or agent prompt is fixed when a session is created,
 so description and prompt changes apply to new sessions only. Behavior changes inside a tool apply at once and must
@@ -172,13 +172,13 @@ flowchart TD
 - **Batch 3** changes behavior that older sessions may rely on. Each item needs tests for frozen schemas.
 - **Batch 4** is description and prompt text. Write it last so it matches the behavior.
 
-Each item lands with tests in the matching `nexus-core/tests/test_*` file and updates [docs/tools.md](../docs/tools.md).
+Each item lands with tests in the matching `nexus-core/tests/test_*` file and updates [docs/tools.md](../../docs/tools.md).
 Gate: `nexus check`. Plan 72 also edits the `code` description and agent prompts, so Batch 4 coordinates with plan
 72's items 5–6.
 
 ## Decisions and verification · 2026-12-12
 
-[Decisions](decisions.md): use 1200 px, permit both resolved scratch roots, continue reads in new sessions and fold
+[Decisions](../decisions.md): use 1200 px, permit both resolved scratch roots, continue reads in new sessions and fold
 Cargo progress. Keep repeated file reads. New schemas and agent text apply only to new sessions.
 
 Review revision (user decision 2026-12-12): line-range edits that cover a clipped long line are refused again;
@@ -206,7 +206,7 @@ Review revision (user decision 2026-12-12): line-range edits that cover a clippe
 - [ ] After 2026-12-26: compare traffic, running polls, repeated reads and image estimates on comparable windows;
   no claim of production savings yet. No live model or browser session was used for validation.
 
-Offline check following [75](75-harness-lab.md) and [77](77-task-continuity.md): before, `loop.py` jumped 335 → 416
+Offline check following [75](../75-harness-lab.md) and [77](../77-task-continuity.md): before, `loop.py` jumped 335 → 416
 (581 rows of 661). After, 1–576 then 577–664. Following returned offsets on all 220 Core Python files covered
 71,193 numbered rows in 286 calls without gaps, including three visibly partial long rows. This measures coverage,
 not model outcomes. The full `scripts/nexus check` run passed Core tests and Ruff, TUI tests and Clippy, then

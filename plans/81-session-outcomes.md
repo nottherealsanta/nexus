@@ -1,6 +1,6 @@
 # 81. Where real sessions lose time or stop
 
-2026-12-12 · Read-only follow-up to [75](75-harness-lab.md). **Research and proposed work only.** This supplements [74's tool study](74-tool-usage-improvements.md) with turn outcomes, timing and recovery. It changes the proposed order of experiments, not product defaults. No raw traces or session identifiers belong in the repository.
+2026-12-12 · Read-only follow-up to [75](75-harness-lab.md). **Research and proposed work only.** This supplements [74's tool study](complete/74-tool-usage-improvements.md) with turn outcomes, timing and recovery. It changes the proposed order of experiments, not product defaults. No raw traces or session identifiers belong in the repository.
 
 **Recommendation:** first reproduce long failures after a stream starts and quota failures before it starts. In parallel, prioritize the wait/cursor part of 74. A lot of apparent tool failures are followed by normal completion. Avoid tuning the harness to make its error counter look good.
 
@@ -71,7 +71,7 @@ Of 3,700 `bash_output` calls over 434 turns, 3,173 reported running and 615 of t
 | write | 1,359 | 97 | 25 | 58 |
 | web_fetch | 119 | 33 | 6 | 8 |
 
-- **Do not roll back [72](72-code-tool-usage.md) based on the pooled count.** Splitting on the implementation commit time (`e5853423`, Dec 10 14:52:15 UTC) gives 520/5,045 flagged before vs 11/493 after. The latter covers just 44 sessions. Commit time is not activation time, session prompts are frozen, and model/task mix changed. Repeat 72's planned follow-up using actual snapshot variants, accounting for nested failures handled as values and the size of printed results.
+- **Do not roll back [72](complete/72-code-tool-usage.md) based on the pooled count.** Splitting on the implementation commit time (`e5853423`, Dec 10 14:52:15 UTC) gives 520/5,045 flagged before vs 11/493 after. The latter covers just 44 sessions. Commit time is not activation time, session prompts are frozen, and model/task mix changed. Repeat 72's planned follow-up using actual snapshot variants, accounting for nested failures handled as values and the size of printed results.
 - **Separate transport from semantics.** Of 46,598 lowercase `bash` rows, 32,925 canonical results began with an explicit numeric exit banner. 1,183 were nonzero and none of those set `is_error`. Nonzero can be expected, e.g. a search with no match. Keep other banner formats unknown. A completed `code` cell can also report nested failures. Do not automatically turn every nonzero status or handled exception into a failed tool call.
 - Next compare targeted repair hints vs current messages using local synthetic mutations. Require same intended resource and preserved user edits, count how many reads or retries precede a correct change, and grade end state. For browser and web work test next-step alternatives (semantic observation, fetch retry only if safe, alternate source or honest unavailable result) against [80](80-workload-trials.md). Include tool-switch successes; do not reward repeating the same tool for its own sake.
 

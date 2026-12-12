@@ -5,7 +5,7 @@ The browser resource is separate work. Both desktop clients expose the shared
 terminal tabs, creation, attachment, screen, control, input and
 resize operations described below; see their READMEs for current limitations.
 Rune (`nexus-rune/src/terminal.rs`) is the GUI client now: its status and gaps are in
-[plans/64-rune-client.md](../plans/64-rune-client.md) (item 3).
+[plans/complete/64-rune-client.md](../plans/complete/64-rune-client.md) (item 3).
 
 Both desktop clients render terminal output with `nexus-vt`, the shared headless
 `libghostty-vt` `vt-1.0.2` emulator (Rune's `terminal.rs`, the TUI's

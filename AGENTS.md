@@ -34,7 +34,7 @@ file per item); see [docs/porting-ledger.md](docs/porting-ledger.md) for deliber
   checked by `interface/check_manifest.py`). The clients are separate repositories now: land both client commits,
   then bump both pins in one Prime commit. A client-specific difference needs the user's approval first and a
   [docs/porting-ledger.md](docs/porting-ledger.md) row.
-- **Nexus now uses Rune as its client** (user decision 2026-12-05, [plans/64-rune-client.md](plans/64-rune-client.md)):
+- **Nexus now uses Rune as its client** (user decision 2026-12-05, [plans/complete/64-rune-client.md](plans/complete/64-rune-client.md)):
   `nexus web|macos|build|pwa|ios` in `scripts/nexus` launch Rune; the frozen `nexus-nsh` (no new features; keep it
   building) is reachable as `nexus nsh web|macos|pwa|ios` for reference. Port NSH features to `nexus-rune`, phone and
   iOS included. NSH is its own repository and pins the interface in `vendor/nexus-interface`; do not bump that pin

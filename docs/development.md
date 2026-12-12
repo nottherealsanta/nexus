@@ -304,7 +304,7 @@ Then, from any directory:
 | `nexus dev macos` | Start Core and Rune's guarded macOS hot-patching loop. Install Dioxus CLI 0.7.10 with `cargo install dioxus-cli --version 0.7.10 --locked` (or point `RUNE_DX` at it). The first build can take several minutes. Eligible Rust function-body edits patch the open window; structural changes and shared `interface/` edits rebuild and restart it, potentially losing transient state. Ctrl-C stops the watcher and app, not Core. `--port N` selects Rune's patch server port (default 18744). |
 | `nexus nsh dev web` | The frozen NSH development host and API proxy; `--no-open`, `--port N`, `--dev-port N` (defaults 4820 and 8790). The development host may also be reachable on the local network. |
 | `nexus macos` | Build (if stale) and run the Rune client in a macOS window; both it and the web client start Core. The built binary is wrapped in `nexus-rune/target/release/Nexus.app` (assembled on launch, not committed) so the Dock, Cmd-Tab and Finder show the brand icon from `interface/brand/nexus.icns`; `NEXUS_RUNE_BUNDLE_ID` overrides the bundle identifier (`dev.nexus10.rune`). |
-| `nexus rune web` / `nexus rune macos` / `nexus rune pwa` | Aliases for the Rune commands above ([plan 64](../plans/64-rune-client.md)). Needs rustup (Rune pins Rust 1.99.1) and, for web, the matching `wasm-bindgen-cli`, installed on first use. |
+| `nexus rune web` / `nexus rune macos` / `nexus rune pwa` | Aliases for the Rune commands above ([plan 64](../plans/complete/64-rune-client.md)). Needs rustup (Rune pins Rust 1.99.1) and, for web, the matching `wasm-bindgen-cli`, installed on first use. |
 | `nexus ios` | Build the Rune iOS app with Rune's `scripts/ios-app`: `--target sim|device|both` (default sim), `--release`, `--core ADDRESS` and `--no-install`. On a simulator with a runtime installed it installs and launches; otherwise it prints how to install one. A device bundle is unsigned unless `NEXUS_IOS_SIGN` names a signing identity; with `NEXUS_IOS_PROFILE` (a development `.mobileprovision` covering `NEXUS_RUNE_BUNDLE_ID` and the phone) its entitlements are signed in, and the signed bundle is installed and launched on the connected iPhone (`NEXUS_IOS_DEVICE` picks one). The Info.plist gets the UIScene manifest (`NexusSceneDelegate`, `nexus-rune/src/ios_scene.rs`), without which iOS 27 stops the app at launch. |
 | `nexus nsh web|macos|pwa|ios` | The frozen NSH client, reachable explicitly for reference (`nexus nsh build` builds the TUI and NSH web app). |
 | `nexus restart` | Stop and start the Core daemon |
@@ -424,7 +424,7 @@ What degrades on the phone PWA, compared with the native iOS app: Web Push inste
 installed to the Home Screen; Core sends it, not the page), a text share from the read-only Files viewer instead of
 sharing the file itself, no app icon badge outside the Badging API, and no native audio session handling for voice.
 The phone client's other native-only paths are absent or no-ops, so there is no app-lifecycle background execution
-or native file picker; haptics use `navigator.vibrate` where the browser has it. See [plans/63-pwa-experiment.md](../plans/63-pwa-experiment.md) for the full list.
+or native file picker; haptics use `navigator.vibrate` where the browser has it. See [plans/complete/63-pwa-experiment.md](../plans/complete/63-pwa-experiment.md) for the full list.
 
 Anything not listed is passed to the Core CLI, so `nexus login codex`,
 `nexus chat`, `nexus session list` and similar commands work unchanged. The

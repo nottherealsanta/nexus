@@ -1,12 +1,12 @@
 # Better use of the `code` tool
 
 Status 2026-12-10: **implementation landed; follow-up measurement pending** (user, 2026-12-10: all proposals accepted; plain `gather` becomes
-tolerant). Sharing data between sessions is [plan 73](73-code-shared-tree-data.md). This plan comes from a read-only
+tolerant). Sharing data between sessions is [plan 73](../73-code-shared-tree-data.md). This plan comes from a read-only
 analysis of `~/.nexus/nexus.db`, covering
 2026-11-23 to 2026-12-10, every session that used `code` and the direct tool calls around them. Implementation:
 `nexus-core/nexus/tools/code.py` (spec and description) and `nexus-core/nexus/kernels.py` (Monty kernels,
-`pydantic-monty==1.1.0`). Behavior docs: [docs/tools.md](../docs/tools.md) (code section) and
-[docs/agents.md](../docs/agents.md).
+`pydantic-monty==1.1.0`). Behavior docs: [docs/tools.md](../../docs/tools.md) (code section) and
+[docs/agents.md](../../docs/agents.md).
 
 Progress: implementation is in place, including tolerant gather, indexed recovery,
 clipped-stdout recovery, syntax hints, descriptions, batching guidance and the
@@ -96,12 +96,12 @@ mid-session.
    calls in a cell.
 8. **Docs.** Fix the stale "session trees share a default kernel" sentence in `docs/agents.md:340-345`. Each session
    has its own default kernel, keyed by its own ID (`runtime.py:3356` passes `root=session.id`). Sharing is by explicit
-   `kernel_id`, or through [plan 73](73-code-shared-tree-data.md). Update `docs/tools.md` for items 1–5.
+   `kernel_id`, or through [plan 73](../73-code-shared-tree-data.md). Update `docs/tools.md` for items 1–5.
 9. **Measure again.** Check in the analysis queries as a read-only script (`scripts/code-usage-report`, read-only
    SQLite against `$NEXUS10_HOME`). Rerun it two weeks after landing and compare: error rate, aborts on inner errors,
    `last_outputs` errors, clipped-stdout rate, output share of bytes, and direct-call runs.
 
-Sharing data between root and sub agents is a separate plan: [73](73-code-shared-tree-data.md).
+Sharing data between root and sub agents is a separate plan: [73](../73-code-shared-tree-data.md).
 
 ## Order and checks
 
