@@ -203,6 +203,10 @@ def _replace_lines(display: str, path: Any, version: Any, ranges: Any) -> ToolOu
         if previous is not None and (previous[1] >= start or (previous[1] == previous[0] - 1 == start - 1 == end)):
             raise ToolError(f"ranges {previous[0]}–{previous[1]} and {start}–{end} overlap")
         previous = (start, end, "")
+        for number in range(start, end + 1):
+            if len(lines[number - 1].rstrip("\r\n")) > MAX_LINE_CHARS:
+                raise ToolError(f"line {number} of {display} is longer than {MAX_LINE_CHARS} characters and `read` "
+                                "clips it; use old_string/new_string for it")
     crlf = "\r\n" in text and "\n" not in text.replace("\r\n", "")
     eol = "\r\n" if crlf else "\n"
     unterminated = bool(lines) and lines[-1].splitlines() == [lines[-1]]  # the last line has no line ending

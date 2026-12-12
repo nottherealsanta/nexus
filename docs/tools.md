@@ -970,7 +970,9 @@ conflict), may be listed in any order, and are applied together: everything is v
 the file's bytes under the file lock; if the version differs it writes nothing and fails with `<path> changed since
 version <old> (now <new>); nothing was edited. Lines around the requested ranges as they are now (retry with version
 <new>):` followed by those lines in `read`'s format (3 lines of margin, windows joined by `…`, at most 200 lines and
-20,000 characters), so the retry needs no separate `read`. Replacing a whole line is allowed even if `read` clipped it; the unseen suffix is replaced too.
+20,000 characters), so the retry needs no separate `read`. A range that covers a line longer than 2,000 characters is
+refused: `read` clips it, so a line-range edit would delete text the model never saw. Use `old_string`/`new_string`
+for such a line.
 Successful edits and patches give the new version for each resulting file. A failed string or hunk match shows
 up to 50 numbered lines of current context; ambiguous string matches list occurrence lines. Mixing `version`/`lines` with
 `old_string`, `new_string`, `replace_all` or `edits` is an error, and so is giving only one of `version` and `lines`.
@@ -1021,16 +1023,18 @@ Format:
     line counts as empty context.
   * `*** End of File` after a hunk anchors the hunk at the end of the file.
 * Matching tries an exact comparison, then ignoring trailing whitespace, then
-  ignoring leading and trailing whitespace. A hunk with no old lines is inserted
-  after its anchor, or appended at the end of the file with no anchor or with
-  `*** End of File`.
+  ignoring leading and trailing whitespace. The first tier with a match wins and uses the first match at or after the
+  cursor; later matches in that tier are reported, e.g. `a.py: hunk 1 context also matches lines 5, 9; applied at
+  line 2`. A hunk with no old lines is inserted after its anchor, or appended at the end of the file with no anchor or
+  with `*** End of File`.
 * An Update with no hunks is allowed only with `Move to`.
 * Every operation is validated against the files first, and writes happen only
   if all pass, so a patch applies completely or not at all (a failure while
   writing is not covered). Parent directories are created. Patches over
   1,000,000 characters are refused.
 * `Add File` fails if the destination exists (and is rechecked before writing).
-  Missing or ambiguous hunk context rejects the whole patch; include more context to disambiguate.
+  Missing hunk context rejects the whole patch with a near-match; repeated context applies at the first match and is
+  noted in the result.
 * Result: one line per operation, e.g. `updated src/app.py (1 hunks)`,
   `added notes/todo.txt (2 lines)`, `deleted old.txt`,
   `updated a.py → b.py (1 hunks)`. Version lines follow for the resulting files.

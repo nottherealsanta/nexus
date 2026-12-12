@@ -101,8 +101,11 @@ def parse_patch(text: str) -> list[_Op]:
     return ops
 
 
-def _find(lines: list[str], block: list[str], start: int) -> int:
-    """Only match at or after start, preferring exact over looser whitespace."""
+def _find(lines: list[str], block: list[str], start: int) -> tuple[int, list[int], bool]:
+    """First index >= start where `block` matches, preferring exact over looser whitespace.
+
+    Also returns the later matches of the chosen tier (up to 50, 0-based) and whether more exist.
+    """
     for normalize in (lambda s: s, str.rstrip, str.strip):
         wanted = [normalize(b) for b in block]
         found = []
@@ -111,25 +114,23 @@ def _find(lines: list[str], block: list[str], start: int) -> int:
                 normalize(lines[index + i]) == value for i, value in enumerate(wanted)
             ):
                 found.append(index)
-                if len(found) > 50:
+                if len(found) > 51:
                     break
-        if len(found) > 1:
-            rows = ", ".join(str(i + 1) for i in found[:50]) + (", …" if len(found) > 50 else "")
-            raise ToolError(f"ambiguous patch context at lines {rows}; include more surrounding lines")
         if found:
-            return found[0]
-    return -1
+            return found[0], found[1:51], len(found) > 51
+    return -1, [], False
 
 
-def _apply_hunks(path: str, text: str, hunks: list[_Hunk]) -> str:
+def _apply_hunks(path: str, text: str, hunks: list[_Hunk]) -> tuple[str, list[str]]:
     lines = text.split("\n")
     trailing_newline = text.endswith("\n")
     if trailing_newline:
         lines.pop()
     cursor = 0
+    notes: list[str] = []
     for number, hunk in enumerate(hunks, 1):
         if hunk.anchor:
-            at = _find(lines, [hunk.anchor], cursor)
+            at, _, _ = _find(lines, [hunk.anchor], cursor)
             if at < 0:
                 raise ToolError(f"{path}: hunk {number}: anchor {hunk.anchor!r} not found" + near_miss(text, hunk.anchor))
             cursor = at + 1
@@ -137,15 +138,19 @@ def _apply_hunks(path: str, text: str, hunks: list[_Hunk]) -> str:
             at = len(lines) if hunk.end_of_file or not hunk.anchor else cursor
         elif hunk.end_of_file:
             at = len(lines) - len(hunk.old)
-            if at < 0 or _find(lines, hunk.old, at) != at:
+            found, _, _ = _find(lines, hunk.old, at)
+            if at < 0 or found != at:
                 raise ToolError(f"{path}: hunk {number}: context does not match the end of the file" + near_miss(text, "\n".join(hunk.old)))
         else:
-            at = _find(lines, hunk.old, cursor)
+            at, extra, more = _find(lines, hunk.old, cursor)
             if at < 0:
                 raise ToolError(f"{path}: hunk {number}: context not found:" + near_miss(text, "\n".join(hunk.old)))
+            if extra:
+                rows = ", ".join(str(i + 1) for i in extra) + (", …" if more else "")
+                notes.append(f"{path}: hunk {number} context also matches lines {rows}; applied at line {at + 1}")
         lines[at : at + len(hunk.old)] = hunk.new
         cursor = at + len(hunk.new)
-    return "\n".join(lines) + ("\n" if trailing_newline or not lines else "")
+    return "\n".join(lines) + ("\n" if trailing_newline or not lines else ""), notes
 
 
 def _file_diff(old: str | None, new: str | None, old_name: str, new_name: str) -> str:
@@ -199,7 +204,7 @@ def _apply_patch_now(ops: list[_Op], ctx: ToolContext) -> str:
         else:
             if not path.is_file():
                 raise ToolError(f"Update File {shown}: does not exist")
-            updated = _apply_hunks(shown, path.read_text(newline=""), op.hunks)
+            updated, notes = _apply_hunks(shown, path.read_text(newline=""), op.hunks)
             original = path.read_text(newline="")
             if op.move_to:
                 destination = resolve(ctx, op.move_to)
@@ -210,10 +215,12 @@ def _apply_patch_now(ops: list[_Op], ctx: ToolContext) -> str:
                 writes[destination] = updated
                 created[destination] = destination_shown
                 summary.append(f"updated {shown} → {destination_shown} ({len(op.hunks)} hunks)")
+                summary.extend(notes)
                 diffs.append(_file_diff(original, updated, shown, destination_shown))
             else:
                 writes[path] = updated
                 summary.append(f"updated {shown} ({len(op.hunks)} hunks)")
+                summary.extend(notes)
                 diffs.append(_file_diff(original, updated, shown, shown))
     for path, display in created.items():
         if path.exists():  # appeared while the rest of the patch was validated

@@ -121,6 +121,29 @@ async def test_patch_add_update_move_delete(ctx):
     assert not (ctx.workspace / "old.txt").exists() and not (ctx.workspace / "gone.txt").exists()
 
 
+async def test_patch_applies_at_first_match_and_notes_later_ones(ctx):
+    path = ctx.workspace / "a.py"
+    path.write_text("def a():\n    return 1\nx = 1\ndef b():\n    return 1\ny = 2\n")
+    patch = (
+        "*** Begin Patch\n*** Update File: a.py\n@@\n-    return 1\n+    return 2\n"
+        "@@\n-    return 1\n+    return 3\n*** End Patch"
+    )
+    out = await patch_tool({"patch": patch}, ctx)
+    assert path.read_text() == "def a():\n    return 2\nx = 1\ndef b():\n    return 3\ny = 2\n"
+    assert "a.py: hunk 1 context also matches lines 5; applied at line 2" in out
+    assert out.splitlines()[0] == "updated a.py (2 hunks)"
+
+
+async def test_patch_missing_context_still_shows_a_near_match(ctx):
+    (ctx.workspace / "a.py").write_text("def a():\n    return 1\n")
+    patch = "*** Begin Patch\n*** Update File: a.py\n@@\n-    return 9\n+    return 2\n*** End Patch"
+    with pytest.raises(ToolError) as caught:
+        await patch_tool({"patch": patch}, ctx)
+    message = str(caught.value)
+    assert "context not found" in message and "Current file near match:" in message
+    assert "     2\t    return 1" in message
+
+
 async def test_failed_patch_writes_nothing(ctx):
     patch = "*** Begin Patch\n*** Add File: a.txt\n+x\n*** Update File: missing.txt\n@@\n-y\n+z\n*** End Patch\n"
     with pytest.raises(ToolError):
@@ -233,6 +256,25 @@ async def test_read_starts_with_the_file_version_also_when_partial(ctx):
     assert (await read({"path": "e.txt"}, ctx)).startswith("[version e3b0c4]\n")
 
 
+async def test_read_zero_or_null_offset_and_limit_use_defaults(ctx):
+    (ctx.workspace / "a.txt").write_text("one\ntwo\nthree\n")
+    default = await read({"path": "a.txt"}, ctx)
+    for overrides in ({"offset": 0}, {"offset": None}, {"limit": 0}, {"limit": None},
+                      {"offset": 0, "limit": 0}, {"offset": None, "limit": None}):
+        assert await read({"path": "a.txt", **overrides}, ctx) == default
+    (ctx.workspace / "d").mkdir()
+    (ctx.workspace / "d" / "x").write_text("x")
+    listing = await read({"path": "d", "offset": 0, "limit": 0}, ctx)
+    assert "is a directory" in listing and "x" in listing
+    for bad in ("abc", [2], [], True):
+        with pytest.raises(ToolError, match="must be integers"):
+            await read({"path": "a.txt", "offset": bad}, ctx)
+        with pytest.raises(ToolError, match="must be integers"):
+            await read({"path": "a.txt", "limit": bad}, ctx)
+    with pytest.raises(ToolError, match="must be positive"):
+        await read({"path": "a.txt", "offset": -1}, ctx)
+
+
 async def test_edit_lines_replace_insert_delete_append(ctx):
     path = ctx.workspace / "f.txt"
     path.write_text("a\nb\nc\nd\n")
@@ -283,12 +325,13 @@ async def test_edit_lines_stale_version_returns_current_numbered_lines(ctx):
     assert path.read_text().count("changed10") == 1
 
 
-async def test_edit_lines_replaces_a_clipped_long_line(ctx):
+async def test_edit_lines_refuses_a_clipped_long_line(ctx):
     path = ctx.workspace / "f.txt"
     path.write_text("a\n" + "x" * 2001 + "\nc\n")
     v = _version(await read({"path": "f.txt"}, ctx))
-    await edit({"path": "f.txt", "version": v, "lines": _ranges((1, 2, "z\n"))}, ctx)
-    assert path.read_text() == "z\nc\n"
+    with pytest.raises(ToolError, match="longer than 2000 characters"):
+        await edit({"path": "f.txt", "version": v, "lines": _ranges((1, 2, "z\n"))}, ctx)
+    assert path.read_text() == "a\n" + "x" * 2001 + "\nc\n"
 
 
 async def test_edit_lines_preserves_crlf_and_a_missing_final_newline(ctx):

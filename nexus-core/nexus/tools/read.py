@@ -41,8 +41,14 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         raise ToolError("max_dim must be an integer from 1 to 1800")
     path = resolve(ctx, args.get("path"), outside=True)  # reads may leave the workspace; permission rules gate them
     display = str(path) if ctx.cwd_changed else args["path"]
-    offset = int(args.get("offset", 1))
-    limit = int(args.get("limit", DEFAULT_LIMIT))
+    offset_arg, limit_arg = args.get("offset"), args.get("limit")
+    if isinstance(offset_arg, bool) or isinstance(limit_arg, bool):
+        raise ToolError("offset and limit must be integers")
+    try:
+        offset = int(offset_arg) if offset_arg is not None and offset_arg != 0 else 1
+        limit = int(limit_arg) if limit_arg is not None and limit_arg != 0 else DEFAULT_LIMIT
+    except (TypeError, ValueError):
+        raise ToolError("offset and limit must be integers") from None
     if offset < 1 or limit < 1:
         raise ToolError("offset and limit must be positive")
     if path.is_dir():

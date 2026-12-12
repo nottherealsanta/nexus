@@ -181,6 +181,9 @@ Gate: `nexus check`. Plan 72 also edits the `code` description and agent prompts
 [Decisions](decisions.md): use 1200 px, permit both resolved scratch roots, continue reads in new sessions and fold
 Cargo progress. Keep repeated file reads. New schemas and agent text apply only to new sessions.
 
+Review revision (user decision 2026-12-12): line-range edits that cover a clipped long line are refused again;
+`read` treats `offset`/`limit` of 0 or null as the defaults; `patch` applies at the first match and notes later ones.
+
 - [x] 1–6. Foreground retrieval reuses the **bounded** tree-scoped job store: up to 1,000,000 decoded characters,
   explicitly reporting drops; no second finish notification. Waiting wakes on data, completion or steering. One cursor
   per job and reading session. An old definition without `wait` keeps replay. `timeout` already had a maximum and a
