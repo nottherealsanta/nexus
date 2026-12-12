@@ -56,7 +56,11 @@ def read(skill_dir: str | Path, relative: object, *, max_bytes: int = MAX_RESOUR
     try:
         target = root.joinpath(*rel.parts).resolve(strict=True)
     except (OSError, RuntimeError) as exc:
-        raise ResourceError(f"{rel.as_posix()} does not exist") from exc
+        files = listing(root)
+        available = ", ".join(files[:40]) or "none"
+        if len(files) > 40:
+            available += ", …"
+        raise ResourceError(f"{rel.as_posix()} does not exist; available resources: {available}") from exc
     if not target.is_relative_to(root):
         raise ResourceError(f"{rel.as_posix()} resolves outside the skill folder")
     try:

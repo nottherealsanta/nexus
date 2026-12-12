@@ -352,4 +352,12 @@ install_release() {
   done_message
 }
 
+if ! command -v rg >/dev/null 2>&1; then
+  if [ "${NEXUS_INSTALL_RG:-0}" = 1 ]; then
+    need cargo "https://rustup.rs"
+    cargo install --locked ripgrep
+  else
+    printf '%s\n' 'For faster grep install ripgrep (brew/apt install ripgrep) or set NEXUS_INSTALL_RG=1 to install via Cargo.' >&2
+  fi
+fi
 if [ "$MODE" = source ]; then install_source; else install_release; fi

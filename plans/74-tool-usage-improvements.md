@@ -1,6 +1,6 @@
 # Tool improvements from session history
 
-Status 2026-12-10: **planning**. This plan comes from a read-only analysis of `~/.nexus/nexus.db` covering
+Status 2026-12-12: **implemented with follow-up** (see verification below). This plan comes from a read-only analysis of `~/.nexus/nexus.db` covering
 2026-11-23 to 2026-12-10: about 88,900 direct tool calls, whose text results total 264 MB, plus 650 MB of read images
 and 256 MB of screenshots. Four sub agents did the analysis, one per tool group. The `code` tool is covered separately
 in [plan 72](72-code-tool-usage.md) and [plan 73](73-code-shared-tree-data.md).
@@ -26,7 +26,7 @@ stay compatible with the frozen schemas of older sessions.
 | ask / worktree / skill | 505 | 0.6% | 16% / 22% / 3% | Label-length validation (16 of 17 fixed on retry). `create` without `path`. Missing skill resources |
 | session reports | 1,251 delivered | — | — | Median 2.6k chars; 30 over 10k; 60% of one heavy parent's stored conversation |
 
-Verified in the current code:
+Verified at baseline (before this work):
 - `clip()` (`nexus-core/nexus/tools/base.py:71`) keeps the head and tail and drops the middle.
 - `rg` is not on this machine's `PATH`.
 - `bash_output` has no wait or cursor option (`nexus-core/nexus/tools/bash.py`).
@@ -124,7 +124,7 @@ Verified in the current code:
 22. **Screenshot capture timeouts.** After `Page.captureScreenshot timed out`, return a recovery hint: "the page may
     be busy; retry once with `full=false`". Lower the capture deadline from 120 s to 30 s. Evidence: 17 errors and
     120 s outliers.
-23. **Screenshot default size 1200 px** (up from 1800). `max_dim` up to 1800 stays available when detail matters.
+23. **Screenshot default size 1200 px** (down from 1800). `max_dim` up to 1800 stays available when detail matters.
     This saves about 34% of image tokens across 934 screenshots. Use the same default for `read` images (item 8).
 
 ### D. Control and other tools
@@ -176,12 +176,36 @@ Each item lands with tests in the matching `nexus-core/tests/test_*` file and up
 Gate: `nexus check`. Plan 72 also edits the `code` description and agent prompts, so Batch 4 coordinates with plan
 72's items 5–6.
 
-## Open decisions for the user
+## Decisions and verification · 2026-12-12
 
-- Should the default image size for screenshots and `read` be 1200 px (item 23)? 1024 px would save about 49%,
-  but small UI text gets harder to read.
-- Should mutating tools be allowed to write to `/tmp` and `$TMPDIR` (item 15)?
-- Should incremental reads become the default for `bash_output` (item 3)?
-- Should cargo progress lines be collapsed by default, with the full log retained (item 2)?
-- Should identical-reread suppression (item 9) ship, or wait until context tracking can prove the earlier result
-  is still in the live request?
+[Decisions](decisions.md): use 1200 px, permit both resolved scratch roots, continue reads in new sessions and fold
+Cargo progress. Keep repeated file reads. New schemas and agent text apply only to new sessions.
+
+- [x] 1–6. Foreground retrieval reuses the **bounded** tree-scoped job store: up to 1,000,000 decoded characters,
+  explicitly reporting drops; no second finish notification. Waiting wakes on data, completion or steering. One cursor
+  per job and reading session. An old definition without `wait` keeps replay. `timeout` already had a maximum and a
+  background hint; no DeepSeek-specific shell directive was found, so examples live on the shared bash spec.
+- [x] Additional user request: `code` can use `p = await bash(command="git status --short", capture=True)` and
+  `p["output"]` without parsing display text. Same for `bash_output`; raw pages carry the job id, cursor, remaining
+  and dropped lengths, exit status, signal and pipeline warning. No automatic calls or extra grants. Real Monty and
+  scripted-provider tests cover 40,000 characters, a nonzero exit, recovery, denial and passing a path to `read`.
+- [x] 7–8, 10–17. Contiguous read pages including directories; explicit partial rows, image scaling, search modes,
+  brace expansion, error context, version chaining, scratch, aliases and frozen `ls`. `dir/**` already matched
+  descendants in the walker. `doctor` already checked rg; installation via Cargo is opt-in (`NEXUS_INSTALL_RG=1`).
+- [ ] 9 deferred by user. Measure exact repeats; never infer live delivery from the six-hex edit token.
+- [x] 18–29. Recovery hints, capture deadline and image defaults, instruction deduplication with exact delivery
+  checks, agent reports, question schema, sibling worktree names, resource and fork guidance. A browser diagnostic
+  outside the fence is a fixed classification, never arbitrary page text. Missing proof or compaction sends full rules.
+- [x] 30 report: `cd nexus-core && uv run python ../scripts/tool-usage-report --since 14`. Read-only, per direct
+  call (not unique jobs). Text clipping/continuation and historical exit counts are heuristics. Repeats match
+  session, requested path/range and result digest. Image estimates are pixels/750, not provider billing; missing
+  decoders or blobs are unpriced. Keep plan 72's cell-specific report separately.
+- [ ] After 2026-12-26: compare traffic, running polls, repeated reads and image estimates on comparable windows;
+  no claim of production savings yet. No live model or browser session was used for validation.
+
+Offline check following [75](75-harness-lab.md) and [77](77-task-continuity.md): before, `loop.py` jumped 335 → 416
+(581 rows of 661). After, 1–576 then 577–664. Following returned offsets on all 220 Core Python files covered
+71,193 numbered rows in 286 calls without gaps, including three visibly partial long rows. This measures coverage,
+not model outcomes. The full `scripts/nexus check` run passed Core tests and Ruff, TUI tests and Clippy, then
+stopped at pre-existing `cargo fmt --check` differences in the clean pinned TUI (`src/app.rs`, `tests/inline_pickers.rs`,
+`tests/layout_tabs.rs`); later components not reached. Follow-up tests exercise capture recovery and log deletion.

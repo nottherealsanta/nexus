@@ -1,6 +1,8 @@
 import asyncio
+import io
 
 import pytest
+from PIL import Image
 
 from nexus.tools import ToolContext, ToolError
 from nexus.tools.bash import run as bash
@@ -78,7 +80,7 @@ async def test_edit_skips_a_no_op_entry_in_a_list(ctx, tmp_path):
     (tmp_path / "f.txt").write_text("alpha\nbeta\ngamma\n")
     out = await edit({"path": "f.txt", "edits": [{"old_string": "alpha", "new_string": "ALPHA"},
                                                   {"old_string": "beta", "new_string": "beta"}]}, ctx)
-    assert out == "edited f.txt (1 replacement; skipped 1 entry whose old_string and new_string are identical)"
+    assert out.startswith("edited f.txt (1 replacement; skipped 1 entry whose old_string and new_string are identical); version now ")
     assert (tmp_path / "f.txt").read_text() == "ALPHA\nbeta\ngamma\n"
     with pytest.raises(ToolError, match="identical"):  # a lone no-op is still an error
         await edit({"path": "f.txt", "old_string": "beta", "new_string": "beta"}, ctx)
@@ -112,7 +114,8 @@ async def test_patch_add_update_move_delete(ctx):
         "*** End Patch"
     )
     out = await patch_tool({"patch": patch}, ctx)
-    assert out.splitlines() == ["added new.txt (1 lines)", "updated keep.py (1 hunks)", "updated old.txt → moved.txt (1 hunks)", "deleted gone.txt"]
+    assert out.count("version now ") == 3
+    assert out.splitlines()[:4] == ["added new.txt (1 lines)", "updated keep.py (1 hunks)", "updated old.txt → moved.txt (1 hunks)", "deleted gone.txt"]
     assert (ctx.workspace / "keep.py").read_text() == "def f():\n    return 1\n\ndef g():\n    return 2\n"
     assert (ctx.workspace / "moved.txt").read_text() == "a\nc\n"
     assert not (ctx.workspace / "old.txt").exists() and not (ctx.workspace / "gone.txt").exists()
@@ -178,7 +181,9 @@ async def test_multi_edit_is_ordered_and_atomic(ctx):
     assert path.read_text() == "done\n"
 
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+buf = io.BytesIO()
+Image.new("RGB", (1, 1)).save(buf, "PNG")
+PNG = buf.getvalue()
 
 
 async def test_read_returns_an_image_file_as_media(ctx):
@@ -221,7 +226,7 @@ async def test_read_starts_with_the_file_version_also_when_partial(ctx):
     full = await read({"path": "a.txt"}, ctx)
     part = await read({"path": "a.txt", "offset": 2, "limit": 1}, ctx)
     assert full.startswith(f"[version {expected}]\n     1\tone")
-    assert part.startswith(f"[version {expected}]\n     2\ttwo") and "[lines 2–2 of 3]" in part
+    assert part.startswith(f"[version {expected}]\n     2\ttwo") and "[lines 2–2 of 3; continue at offset=3]" in part
     shown = await read({"path": "a.txt"}, ToolContext(ctx.workspace, cwd_changed=True))
     assert shown.startswith(f"[version {expected}]\n[path: ")
     (ctx.workspace / "e.txt").write_text("")
@@ -278,14 +283,12 @@ async def test_edit_lines_stale_version_returns_current_numbered_lines(ctx):
     assert path.read_text().count("changed10") == 1
 
 
-async def test_edit_lines_rejects_a_clipped_long_line(ctx):
+async def test_edit_lines_replaces_a_clipped_long_line(ctx):
     path = ctx.workspace / "f.txt"
     path.write_text("a\n" + "x" * 2001 + "\nc\n")
     v = _version(await read({"path": "f.txt"}, ctx))
-    with pytest.raises(ToolError, match="old_string"):
-        await edit({"path": "f.txt", "version": v, "lines": _ranges((1, 2, "z\n"))}, ctx)
-    await edit({"path": "f.txt", "version": v, "lines": _ranges((3, 3, "C"))}, ctx)
-    assert path.read_text().endswith("\nC\n")
+    await edit({"path": "f.txt", "version": v, "lines": _ranges((1, 2, "z\n"))}, ctx)
+    assert path.read_text() == "z\nc\n"
 
 
 async def test_edit_lines_preserves_crlf_and_a_missing_final_newline(ctx):

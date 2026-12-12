@@ -67,8 +67,8 @@ async def test_grep_path_glob_literal_and_no_match(ctx, engine):
 
 async def test_grep_searches_a_single_file(ctx, engine):
     out = await grep({"pattern": "needle", "path": "src/a.py"}, ctx)
-    assert out.splitlines() == ["src/a.py:2:needle = 1"]
-    assert await grep({"pattern": "needle", "path": "src/a.py", "regex": False}, ctx) == "src/a.py:2:needle = 1"
+    assert out.splitlines() == ["[file: src/a.py]", "2:needle = 1"]
+    assert await grep({"pattern": "needle", "path": "src/a.py", "regex": False}, ctx) == "[file: src/a.py]\n2:needle = 1"
     assert await grep({"pattern": "absent", "path": "notes.md"}, ctx) == "no matches"
 
 
@@ -86,8 +86,7 @@ async def test_grep_refuses_bad_input(ctx, engine):
         await grep({"pattern": "x", "path": "nope.md"}, ctx)
     with pytest.raises(ToolError):
         await grep({"pattern": "("}, ctx)
-    with pytest.raises(ToolError, match="non-empty"):
-        await grep({"pattern": ""}, ctx)
+    assert "matches every line" in await grep({"pattern": ""}, ctx)
 
 
 async def test_search_tools_read_outside_the_workspace(ctx, tmp_path_factory, engine):
@@ -98,7 +97,7 @@ async def test_search_tools_read_outside_the_workspace(ctx, tmp_path_factory, en
     (outside / "pkg" / "worker.py").write_text("class Worker:\n    pass\n")
     found = await grep({"pattern": "class Worker", "path": str(outside)}, ctx)
     assert found == f"{outside}/pkg/worker.py:1:class Worker:"
-    assert await grep({"pattern": "pass", "path": str(outside / "pkg" / "worker.py")}, ctx) == f"{outside}/pkg/worker.py:2:    pass"
+    assert await grep({"pattern": "pass", "path": str(outside / "pkg" / "worker.py")}, ctx) == f"[file: {outside}/pkg/worker.py]\n2:    pass"
     assert await glob({"pattern": "**/*.py", "path": str(outside)}, ctx) == f"{outside}/pkg/worker.py"
     assert "worker.py" in await read({"path": str(outside / "pkg")}, ctx)
     with pytest.raises(ToolError, match="did you mean"):

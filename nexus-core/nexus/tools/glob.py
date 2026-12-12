@@ -5,16 +5,18 @@ Git work tree, skips hidden entries unless asked, and never follows symlinks.
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from ..llmhub.types import ToolSpec
-from .base import Tool, ToolContext, ToolError, clip
+from .base import Tool, ToolContext, ToolError, arguments, clip
 from .walk import glob_match, pattern_error, resolve_dir, search_base, walk
 
 MAX_MATCHES = 200
 
 
 async def run(args: dict[str, Any], ctx: ToolContext) -> str:
+    arguments(args, "pattern path include_hidden")
     pattern = args.get("pattern")
     if not isinstance(pattern, str) or not pattern.strip("/ "):
         raise ToolError("pattern must be a non-empty string")
@@ -26,13 +28,22 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     outside = search_base(ctx, root)
     base = outside or ctx.workspace.resolve()
     pattern = pattern.removeprefix("./")
-    dirs_only = pattern.endswith("/")
-    pattern = pattern.rstrip("/")
+    patterns = [pattern]
+    while any(re.search(r"\{[^{}]*,[^{}]*\}", p) for p in patterns):
+        expanded = []
+        for p in patterns:
+            if m := re.search(r"\{([^{}]*,[^{}]*)\}", p):
+                expanded.extend(p[:m.start()] + option + p[m.end():] for option in m[1].split(","))
+            else:
+                expanded.append(p)
+        if len(expanded) > 64:
+            raise ToolError("too many brace alternatives (maximum 64)")
+        patterns = expanded
     prefix = root.relative_to(base).as_posix()
     prefix = "" if prefix == "." else prefix + "/"
     entries, cut = await walk(base, root, include_hidden=bool(args.get("include_hidden")))
     matches = [(str(base / rel) if outside else rel, is_dir) for rel, is_dir in entries
-               if (is_dir or not dirs_only) and glob_match(rel.removeprefix(prefix), pattern)]
+               if any((is_dir or not p.endswith("/")) and glob_match(rel.removeprefix(prefix), p.rstrip("/")) for p in patterns)]
     shown = [rel + "/" if is_dir else rel for rel, is_dir in matches[:MAX_MATCHES]]
     lines = list(shown)
     if len(matches) > MAX_MATCHES or cut:

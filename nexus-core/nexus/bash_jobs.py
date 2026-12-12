@@ -113,13 +113,28 @@ class Job:
     tool_call_id: str | None = None
     decoder: Any = field(default_factory=lambda: codecs.getincrementaldecoder("utf-8")("replace"))
 
+    cursors: dict[str, int] = field(default_factory=dict)
+    changed: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def wake(self) -> None:
+        self.changed.set()
+        self.changed = asyncio.Event()
+
+    async def wait(self, offset: int, seconds: float) -> None:
+        # No suspension between checking the state and subscribing. Also wake on steering.
+        if seconds and self.finished is None and self.size <= offset:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.changed.wait(), seconds)
+
     def retain(self, data: bytes, *, final: bool = False) -> None:
         text = self.decoder.decode(data, final=final)
         room = max(0, MAX_OUTPUT - self.size)
-        if room:
+        if room and text:
             self.parts.append(text[:room])
             self.size += min(len(text), room)
         self.dropped += max(0, len(text) - room)
+        if text:
+            self.wake()
 
     @property
     def output(self) -> str:
@@ -179,6 +194,17 @@ class Jobs:
             self.items.pop(finished.pop(0).id, None)
         if len(self.items) >= MAX_JOBS:
             raise ToolError(f"background bash job limit ({MAX_JOBS}) reached; kill one or wait for output to be reaped")
+
+    def archive(self, *, session_id: str, root: str, directory: Path, command: str, started: float,
+                text: str, code: int, timed_out: bool, hidden: str) -> Job:
+        self._trim()
+        job = Job(new_id("job"), session_id, root, command, str(directory), None, started,
+                  finished=time.time(), exit_code=code, timed_out=timed_out, hidden=hidden, silent=True)
+        job.parts = [text[:MAX_OUTPUT]]
+        job.size = len(job.parts[0])
+        job.dropped = len(text) - job.size
+        self.items[job.id] = job
+        return job
 
     async def start(self, *, session_id: str, root: str, command: str, directory: Path,
                     timeout: float | None, on_finish: OnFinish,
@@ -260,6 +286,7 @@ class Jobs:
             job.exit_code = job.process.returncode
             await self._read_pipestatus(job)
             job.finished = time.time()
+            job.wake()
             if not job.silent and not self.closing:
                 with contextlib.suppress(Exception):
                     on_finish(job)
@@ -312,6 +339,9 @@ class Jobs:
                     running.append(job)
         if running:
             await self._settle(running)
+        for key, job in list(self.items.items()):
+            if job.session_id in session_ids:
+                self.items.pop(key)
 
     async def shutdown(self) -> None:
         self.closing = True

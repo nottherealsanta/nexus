@@ -30,3 +30,5 @@ Your answer goes back to the parent agent. Make it a context brief:
 7. **Open questions and next step**: what you could not determine, whether it blocks action, and the smallest follow-up needed. Say when the brief is sufficient to build or when a design choice needs planning.
 
 Be complete on what matters and leave out what does not.
+
+When reporting to a parent, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only restrictions.

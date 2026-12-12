@@ -507,6 +507,25 @@ EXEC, SCREENSHOT = "browser_exec", "browser_screenshot"
 BROWSER_TOOLS = (EXEC, SCREENSHOT)
 # Anthropic rejects any image over 2000 px a side once a request holds more than 20 images.
 SCREENSHOT_MAX_DIM = 1800
+CAPTURE_TIMEOUT = 30
+
+
+def error_summary(tool: str, text: str) -> str:
+    # Only fixed classifications and digits may leave the untrusted fence.
+    if tool == SCREENSHOT:
+        if "timed out" in text.lower():
+            return "Screenshot timed out; the page may be busy. Retry once with full=false."
+        return "Screenshot failed."
+    if "SyntaxError" in text:
+        line = re.search(r"line (\d{1,8})\b", text)
+        where = f" (line {line[1]})" if line else ""
+        return f"SyntaxError{where}: check Python syntax; top-level await is unavailable. Helpers are synchronous."
+    if "await" in text:
+        return "Python await error: browser helpers are synchronous; remove await."
+    if any(word in text for word in ("JavaScript", "Runtime.evaluate", "JSON", "slice", "Evaluation failed")):
+        return "JavaScript evaluation error: js() takes JavaScript and returns a Python value."
+    return "Browser execution failed; see the fenced error below."
+
 
 YIELD_PAUSE = 1.5  # an agent action waits for this long without user input in the tab
 YIELD_MAX = 30.0  # after this long of continuous user input the call gives up with a clear tool message
@@ -523,7 +542,7 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
     EXEC: {
         "name": EXEC,
         "description": (
-            "Run Python that drives a web browser. Helpers like new_tab(url), goto_url(url), page_info(), "
+            "Run Python that drives a web browser. No top-level await. js() takes JavaScript and returns a Python value. Synchronous helpers like new_tab(url), goto_url(url), page_info(), "
             "click_at_xy(x, y), type_text(text), js(code), cdp(method, ...), wait_for_load(), list_tabs() are "
             "pre-imported. The namespace persists across calls in this session. Returns whatever the code prints "
             "(prints from threads it starts are not returned: collect their results and print them in the code "
@@ -553,7 +572,7 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
             BROWSER_ARG: BROWSER_PROP, REASON_ARG: REASON_PROP,
             "full": {"type": "boolean", "description": "Capture beyond the viewport (full page)", "default": False},
             "max_dim": {"type": "integer", "minimum": 1, "maximum": SCREENSHOT_MAX_DIM,
-                        "description": f"Downscale so no side exceeds this many pixels (default and limit {SCREENSHOT_MAX_DIM})"}}},
+                        "default": 1200, "description": f"Downscale to this many pixels (default 1200, limit {SCREENSHOT_MAX_DIM})"}}},
     },
 }
 
@@ -1073,7 +1092,8 @@ class BrowserProcess:
         daemon; it is asked only when a process starts."""
         arguments = {k: v for k, v in arguments.items() if k not in (BROWSER_ARG, REASON_ARG)}
         if tool == SCREENSHOT:
-            requested = arguments.get("max_dim")
+            requested = arguments.get("max_dim", 1200)
+            arguments = {**arguments, "max_dim": requested}
             if isinstance(requested, bool) or not isinstance(requested, int) or not 0 < requested <= SCREENSHOT_MAX_DIM:
                 arguments = {**arguments, "max_dim": SCREENSHOT_MAX_DIM}
         headed = bool(self.show_window()) if self.name == NEXUS else False
@@ -1159,7 +1179,8 @@ class BrowserProcess:
                         self._unreachable()
                     hidden = await self._overlay(sorted(self.owned.get(session_id, ())), True) if tool == SCREENSHOT else False
                     try:
-                        result = await conn.call(tool, arguments)
+                        async with asyncio.timeout(CAPTURE_TIMEOUT if tool == SCREENSHOT else None):
+                            result = await conn.call(tool, arguments)
                     finally:
                         if hidden:
                             await self._overlay(sorted(self.owned.get(session_id, ())), False)

@@ -100,7 +100,8 @@ def compact_approval(request: Mapping[str, Any]) -> str:
     if tool == "bash":
         line = _one_line(args.get("command") or args.get("cmd"), MAX_BODY)
     elif tool == "patch":
-        patch = args.get("patch") if isinstance(args.get("patch"), str) else ""
+        patch = args.get("patch", args.get("input"))
+        patch = patch if isinstance(patch, str) else ""
         for candidate in patch.splitlines():
             if candidate.startswith(("*** Update File:", "*** Add File:", "*** Delete File:")):
                 line = _one_line(candidate.split(":", 1)[1], MAX_BODY)

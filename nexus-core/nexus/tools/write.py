@@ -8,10 +8,11 @@ from __future__ import annotations
 from typing import Any
 
 from ..llmhub.types import ToolSpec
-from .base import Tool, ToolContext, ToolError, resolve
+from .base import Tool, ToolContext, ToolError, arguments, resolve
 
 
 async def run(args: dict[str, Any], ctx: ToolContext) -> str:
+    args = arguments(args, "path content", file_text="content")
     path = resolve(ctx, args.get("path"))
     display = str(path) if ctx.cwd_changed else args["path"]
     content = args.get("content")

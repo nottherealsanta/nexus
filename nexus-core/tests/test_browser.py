@@ -397,8 +397,8 @@ async def test_api_and_doctor_report_the_requirements(env, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("given, sent", [({}, 1800), ({"max_dim": 5000}, 1800), ({"max_dim": 0}, 1800),
-                                         ({"max_dim": 900}, 900), ({"full": True}, 1800)])
+@pytest.mark.parametrize("given, sent", [({}, 1200), ({"max_dim": 5000}, 1800), ({"max_dim": 0}, 1800),
+                                         ({"max_dim": 900}, 900), ({"full": True}, 1200)])
 async def test_screenshots_never_exceed_the_image_size_limit(given, sent):
     seen = []
 

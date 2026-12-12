@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 from ..llmhub.types import ToolSpec
-from .base import MAX_PATCH_CHARS, Tool, ToolContext, ToolError, ToolOutput, resolve
+from .base import MAX_PATCH_CHARS, Tool, ToolContext, ToolError, ToolOutput, arguments, resolve
+from .edit import near_miss
+from .read import file_version
 from .suggest import did_you_mean
 
 
@@ -100,12 +102,22 @@ def parse_patch(text: str) -> list[_Op]:
 
 
 def _find(lines: list[str], block: list[str], start: int) -> int:
-    """First index >= start where `block` matches, trying looser whitespace."""
+    """Only match at or after start, preferring exact over looser whitespace."""
     for normalize in (lambda s: s, str.rstrip, str.strip):
         wanted = [normalize(b) for b in block]
+        found = []
         for index in range(start, len(lines) - len(block) + 1):
-            if [normalize(x) for x in lines[index : index + len(block)]] == wanted:
-                return index
+            if normalize(lines[index]) == wanted[0] and all(
+                normalize(lines[index + i]) == value for i, value in enumerate(wanted)
+            ):
+                found.append(index)
+                if len(found) > 50:
+                    break
+        if len(found) > 1:
+            rows = ", ".join(str(i + 1) for i in found[:50]) + (", …" if len(found) > 50 else "")
+            raise ToolError(f"ambiguous patch context at lines {rows}; include more surrounding lines")
+        if found:
+            return found[0]
     return -1
 
 
@@ -119,18 +131,18 @@ def _apply_hunks(path: str, text: str, hunks: list[_Hunk]) -> str:
         if hunk.anchor:
             at = _find(lines, [hunk.anchor], cursor)
             if at < 0:
-                raise ToolError(f"{path}: hunk {number}: anchor {hunk.anchor!r} not found")
+                raise ToolError(f"{path}: hunk {number}: anchor {hunk.anchor!r} not found" + near_miss(text, hunk.anchor))
             cursor = at + 1
         if not hunk.old:
             at = len(lines) if hunk.end_of_file or not hunk.anchor else cursor
         elif hunk.end_of_file:
             at = len(lines) - len(hunk.old)
             if at < 0 or _find(lines, hunk.old, at) != at:
-                raise ToolError(f"{path}: hunk {number}: context does not match the end of the file")
+                raise ToolError(f"{path}: hunk {number}: context does not match the end of the file" + near_miss(text, "\n".join(hunk.old)))
         else:
             at = _find(lines, hunk.old, cursor)
             if at < 0:
-                raise ToolError(f"{path}: hunk {number}: context not found:\n" + "\n".join(hunk.old[:8]))
+                raise ToolError(f"{path}: hunk {number}: context not found:" + near_miss(text, "\n".join(hunk.old)))
         lines[at : at + len(hunk.old)] = hunk.new
         cursor = at + len(hunk.new)
     return "\n".join(lines) + ("\n" if trailing_newline or not lines else "")
@@ -216,10 +228,14 @@ def _apply_patch_now(ops: list[_Op], ctx: ToolContext) -> str:
                     destination.write(content)
             else:
                 path.write_text(content)
+    for path, content in writes.items():
+        if content is not None:
+            summary.append(f"{path}: version now {file_version(content.encode())}")
     return ToolOutput("\n".join(summary), diff="\n".join(diffs))
 
 
 async def run(args: dict[str, Any], ctx: ToolContext) -> str:
+    args = arguments(args, "patch", input="patch")
     return await _apply_patch(args.get("patch"), ctx)
 
 

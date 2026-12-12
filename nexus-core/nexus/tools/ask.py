@@ -56,12 +56,12 @@ SPEC = ToolSpec(
                                     "label": {
                                         "type": "string",
                                         "maxLength": MAX_OPTION_LABEL_CHARS,
-                                        "description": "Short label shown to the user",
+                                        "description": "Short label (maximum 100 characters); put details in preview",
                                     },
                                     "preview": {
                                         "type": "string",
                                         "maxLength": MAX_OPTION_PREVIEW_CHARS,
-                                        "description": "Optional longer preview for an option",
+                                        "description": "Optional longer text on this option, e.g. {id: a, label: Fast, preview: Skips slow tests}",
                                     },
                                 },
                                 "required": ["id", "label"],

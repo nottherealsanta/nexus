@@ -37,7 +37,7 @@ from .llmhub.types import (
     WireResponse,
 )
 from .retry import RetryPolicy, is_network
-from .tools import DEFAULT_TOOLS, Tool, ToolContext, ToolError
+from .tools import DEFAULT_TOOLS, Tool, ToolContext, ToolError, ToolOutput
 
 MAX_STEPS = 500
 TOOL_BUDGET_STOP = "tool_budget"
@@ -626,6 +626,8 @@ class Agent:
             raise ToolError("nested tool returned no result")
         if result.is_error:
             raise ToolError(result.output)
+        if result.raw and "shell" in result.raw:
+            return ToolOutput(result.output, shell=result.raw["shell"])
         return result.output
 
     async def _run(self, call: ToolCall, args: dict[str, Any] | None,
@@ -646,7 +648,8 @@ class Agent:
                 self.workspace, call.id, file_lock=self.file_lock, cwd_changed=self.cwd_changed,
                 save_media=self.save_media, execute=self.run_nested_tool))
             return ToolResult(call.id, str(output), media=getattr(output, "media", ()),
-                              diff=getattr(output, "diff", None))
+                              diff=getattr(output, "diff", None),
+                              raw={"shell": output.shell} if isinstance(output, ToolOutput) and output.shell else None)
         except ToolError as exc:
             return ToolResult(call.id, str(exc), is_error=True)
         except (OSError, ValueError, TypeError, KeyError, UnicodeError) as exc:

@@ -16,12 +16,14 @@ import os
 import re
 import signal
 import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from .. import cargo_env
 from ..llmhub.types import ToolSpec
-from .base import Tool, ToolContext, ToolError, clip
+from .base import MAX_OUTPUT_CHARS, Tool, ToolContext, ToolError, ToolOutput, clip
 
 JOB_ID_HINT = "Use bash_output(job_id=…) to read it; a notice arrives when it finishes."
 DEFAULT_FOREGROUND_TIMEOUT = 120.0
@@ -46,7 +48,33 @@ def timeout_value(value: Any, *, foreground: bool = False) -> float | None:
     return float(value)
 
 
-async def run(args: dict[str, Any], ctx: ToolContext) -> str:
+def seconds(args: dict[str, Any], key: str) -> Any:
+    if key in args and "timeout_s" in args:
+        raise ToolError(f"use only one of {key} and timeout_s")
+    return args.get(key, args.get("timeout_s"))
+
+
+def _capture(args: dict[str, Any], ctx: ToolContext) -> bool:
+    capture = args.get("capture", False)
+    if not isinstance(capture, bool) or (capture and ctx.model_visible):
+        raise ToolError("capture=True is only available inside code")
+    return capture
+
+
+_PROGRESS = re.compile(r"^ *(?:Compiling|Downloaded|Checking|Fresh) [\w-]+ v\d+\.\d+\.\d+[\w.+-]*(?: \([^\n]*\))?\n", re.MULTILINE)
+
+
+def _collapse(text: str) -> str:
+    remaining, count = _PROGRESS.subn("", text)
+    return f"[{count} cargo progress lines collapsed]\n{remaining}" if count >= 3 else text
+
+
+def _facts(code: int | None, status: str, hidden: str, job_id: str | None) -> dict[str, Any]:
+    return {"status": status, "exit_code": code if code is not None and code >= 0 else None,
+            "signal": -code if code is not None and code < 0 else None, "warning": hidden, "job_id": job_id}
+
+
+async def run(args: dict[str, Any], ctx: ToolContext, *, archive: Callable[..., Any] | None = None) -> str:
     command = args.get("command")
     if not isinstance(command, str) or not command.strip():
         raise ToolError("command must be a non-empty string")
@@ -55,7 +83,11 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         raise ToolError("background must be a boolean")
     if background:
         raise ToolError("background bash requires the daemon's job registry")
-    timeout = timeout_value(args.get("timeout"), foreground=True)
+    capture = _capture(args, ctx)
+    timeout = timeout_value(seconds(args, "timeout"), foreground=True)
+    start = time.time()
+    timed_out = False
+    hidden = ""
     fd, status_file = tempfile.mkstemp(prefix="nexus-pipestatus-")
     os.close(fd)
     try:
@@ -68,11 +100,13 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
             env={**os.environ, **cargo_env.extra_env(ctx.workspace), "NEXUS_PIPESTATUS_FILE": status_file},
         )
         try:
-            out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+            drain = asyncio.create_task(proc.communicate())
+            out, _ = await asyncio.wait_for(asyncio.shield(drain), timeout=timeout)
             status = f"exit code {proc.returncode}"
         except TimeoutError:
             _kill(proc)
-            out, _ = await proc.communicate()
+            timed_out = True
+            out, _ = await drain
             status = f"killed after {timeout:g}s timeout"
         except asyncio.CancelledError:
             # A cancelled call must stop its command too; otherwise it keeps changing the workspace.
@@ -81,12 +115,28 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         text = out.decode("utf-8", "replace")
         if proc.returncode == 0:
             pipestatus = await asyncio.to_thread(Path(status_file).read_text, encoding="utf-8", errors="replace")
-            status += hidden_failures(pipestatus, text)
+            hidden = hidden_failures(pipestatus, text)
+            status += hidden
     finally:
         os.unlink(status_file)
     prefix = f"[cwd: {ctx.workspace}]\n" if ctx.cwd_changed else ""
-    body = f"[{status}]\n{text}" if text else f"[{status}, no output]"
-    return clip(prefix + body)
+    shown = text if capture or not archive or not re.search(r"\bcargo\b", command) else _collapse(text)
+    body = prefix + (f"[{status}]\n{shown}" if shown else f"[{status}, no output]")
+    job = None
+    if archive and (shown != text or len(text if capture else body) > MAX_OUTPUT_CHARS):
+        job = archive(command=command, started=start, text=text, code=proc.returncode, timed_out=timed_out, hidden=hidden)
+    facts = _facts(proc.returncode, "timeout" if timed_out else "done", hidden, job.id if job else None)
+    if capture:
+        end = min(len(text), MAX_OUTPUT_CHARS)
+        kept = job.size if job else end
+        facts.update(capture=True, next_offset=end, remaining=kept - end, dropped=len(text) - kept)
+        return ToolOutput(text[:end], shell=facts)
+    if job:
+        label = f"retained prefix ({job.dropped} characters dropped)" if job.dropped else "full output"
+        body = clip(body) + f'\n[{label}: bash_output(job_id="{job.id}", offset=0)]'
+    else:
+        body = clip(body)
+    return ToolOutput(body, shell=facts)
 
 
 # Records the exit codes of the command's last pipeline, so `cmd 2>&1 | tail` cannot report a failing
@@ -131,9 +181,38 @@ def _page(args: dict[str, Any]) -> tuple[int, int]:
     return offset, limit
 
 
-def report(job: Any, args: dict[str, Any]) -> str:
+async def read_job(job: Any, args: dict[str, Any], ctx: ToolContext, *, reader: str | None,
+                   steering: bool = False) -> str:
+    capture = _capture(args, ctx)
+    seconds_to_wait = seconds(args, "wait")
+    if seconds_to_wait is None:
+        seconds_to_wait = 0
+    if (isinstance(seconds_to_wait, bool) or not isinstance(seconds_to_wait, (int, float))
+            or not 0 <= seconds_to_wait <= 600):
+        raise ToolError("wait must be from 0 to 600 seconds")
+    offset, limit = _page({"offset": job.cursors.get(reader, 0), **args})
+    if not steering:
+        await job.wait(offset, seconds_to_wait)
+    # Concurrent reads using the same cursor must not consume the same page twice.
+    if "offset" not in args and reader:
+        offset = job.cursors.get(reader, 0)
+    result = report(job, {"offset": offset, "limit": limit}, capture=capture)
+    if reader:
+        job.cursors[reader] = result.shell["next_offset"]
+    return result
+
+
+def report(job: Any, args: dict[str, Any], *, capture: bool = False) -> ToolOutput:
     offset, limit = _page(args)
     output = job.output
+    offset = min(offset, len(output))
+    part = output[offset:offset + limit]
+    end = offset + len(part)
+    facts = _facts(job.exit_code, job.status, job.hidden, job.id)
+    facts.update(next_offset=end, remaining=len(output) - end, dropped=job.dropped, error=job.error)
+    if capture:
+        facts["capture"] = True
+        return ToolOutput(part, shell=facts)
     status = job.status
     header = f"job {job.id} · {status}"
     if job.exit_code is not None:
@@ -146,25 +225,25 @@ def report(job: Any, args: dict[str, Any]) -> str:
     lines = [header, f"command: {clip(job.command, 500)}", f"directory: {job.directory}"]
     if job.error:
         lines.append(f"error: {job.error}")
-    if not output:
-        lines.append("(no output yet)" if status == "running" else "(no output)")
-        return "\n".join(lines)
-    part = output[offset:offset + limit]
+    if not part:
+        lines.append("(no new output)" if output else "(no output yet)" if status == "running" else "(no output)")
+        return ToolOutput("\n".join(lines), shell=facts)
     if offset or len(part) < len(output):
         part = f"[showing {offset}–{offset + len(part)} of {len(output)} characters]\n{part}"
         remaining = len(output) - (offset + limit)
         if remaining > 0:
             part += f"\n[… {remaining} more characters; call bash_output with offset={offset + limit} …]"
     lines.append(part)
-    return clip("\n".join(lines))
+    return ToolOutput("\n".join(lines), shell=facts)
 
 
 def killed(job: Any) -> str:
     if job.status == "running":  # the process was signalled, but its reader has not finished yet
         return f"stopping job {job.id} (pid {job.process.pid}); its status will become 'killed'"
-    return (f"job {job.id} · {job.status}"
+    text = (f"job {job.id} · {job.status}"
             + (f" · exit code {job.exit_code}{job.hidden}" if job.exit_code is not None else "")
             + f"\ncommand: {clip(job.command, 500)}")
+    return ToolOutput(text, shell=_facts(job.exit_code, job.status, job.hidden, job.id))
 
 
 TOOL = Tool(
@@ -177,7 +256,7 @@ TOOL = Tool(
             "If an earlier stage of a pipeline fails (`cmd | tail`), the status line says so. "
             "Do not wrap commands in `timeout` (missing on macOS); use the timeout parameter. "
             "Use it for git, tests, linters and builds, and for "
-            "anything the other tools cannot do; use `read`, `grep` and `glob` rather than cat, rg or find. "
+            "anything the other tools cannot do; cat/sed -n/head on files → read(offset, limit); grep -rn/rg/find → grep/glob. "
             "Never change a file from the shell (`sed -i`, redirects, heredocs, python scripts that rewrite it); "
             "use `edit`, `patch` or `write`. A script is acceptable only for a mechanical change across many files "
             "or an encoding transform those tools cannot express. Foreground timeout defaults to 120 seconds, maximum 600. "
@@ -201,14 +280,15 @@ OUTPUT_TOOL = Tool(
     ToolSpec(
         name="bash_output",
         description=(
-            "Read a background bash job: status, exit code, duration and output. "
+            "Read a bash job or retained foreground log. Wait for output or completion with wait; you are notified when background jobs finish. "
             "Use offset and limit (at most 30000 characters) to page through long output."
         ),
         parameters={
             "type": "object",
             "properties": {
                 "job_id": {"type": "string"},
-                "offset": {"type": "integer", "description": "Start character (default 0)."},
+                "wait": {"type": "number", "minimum": 0, "maximum": 600, "description": "Wait up to this many seconds."},
+                "offset": {"type": "integer", "description": "Start character (default: continue last read; 0 replays)."},
                 "limit": {"type": "integer", "description": "Characters to return (default and maximum 30000)."},
             },
             "required": ["job_id"],
