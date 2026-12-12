@@ -1,7 +1,7 @@
 # Nexus Prime docs (Nexus 0.10)
 
-These pages describe the code as it is. [plans/](../plans/README.md) lists what has landed and all remaining work and [porting-ledger.md](porting-ledger.md) records decisions; [AGENTS.md](../AGENTS.md) holds the working rules. Where a
-doc and the code disagree, the code wins: fix the doc.
+These pages describe the code as it is; where a doc and the code disagree, the code wins: fix the doc. Remaining work
+is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md).
 
 ## Index
 
@@ -37,22 +37,17 @@ doc and the code disagree, the code wins: fix the doc.
 | --- | --- |
 | Changing a component, bumping a pin, or composing a different Nexus | [components.md](components.md) |
 | Which browser the agent uses (`browser.engine`) | [components.md](components.md#browser-engines-are-part-of-the-composition), [config.md](config.md#browser), [tools.md](tools.md#browser-tools) |
-| Adding or changing a provider, its endpoint, catalog id or quirks | [llm-providers.md](llm-providers.md), [models.md](models.md) |
-| The request body a provider sends, or replay of earlier turns | [llm-providers.md](llm-providers.md) |
+| A provider: endpoint, catalog id, quirks, request body, replay, redaction, errors | [llm-providers.md](llm-providers.md), [models.md](models.md) |
 | Parsing a provider's stream, or a new event type | [llm-providers.md](llm-providers.md), [stream-events.md](stream-events.md) |
-| Header redaction or provider error handling | [llm-providers.md](llm-providers.md) |
 | `nexus login`, tokens, `auth.json`, refresh-token rotation | [auth.md](auth.md) |
-| The grok client version requirement | [auth.md](auth.md) |
 | `nexus models`, the model list, `--model` | [models.md](models.md), [daemon.md](daemon.md#model-selection) |
 | Message and part types, `raw` and `origin` | [stream-events.md](stream-events.md) |
-| JSON encoding of messages and events | [stream-events.md](stream-events.md) |
 | A tool's parameters, limits or path rules | [tools.md](tools.md) |
 | Web search (the local SearXNG container) or the `firecrawl` binary's install and release source | [tools.md](tools.md#web_search), [tools.md](tools.md#firecrawl), [config.md](config.md#web), [development.md](development.md) |
 | Skills (`SKILL.md`, the `skill` tool, notices) | [tools.md](tools.md#skills-and-the-skill-tool) |
 | Command hooks (`[[hooks.<Event>]]`) | [hooks.md](hooks.md) |
 | MCP servers, `mcp_tool_search`/`mcp_call`, untrusted-data fencing | [mcp.md](mcp.md) |
 | Voice models, dictation, speech downloads or TTS playback | [voice.md](voice.md), [api.md](api.md) |
-| The patch format | [tools.md](tools.md) |
 | File mutation lock, how `edit`, `patch` and `write` act on a file (no read-before-edit guard) | [tools.md](tools.md#file-mutations) |
 | Workspace tools, moving a session's directory, Git worktrees | [tools.md](tools.md#workspace-control-tools), [api.md](api.md#workspace-controls) |
 | Steps, max steps, approval callback, tool errors | [loop.md](loop.md) |
