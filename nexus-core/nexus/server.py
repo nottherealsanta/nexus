@@ -93,6 +93,9 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
 | POST | /api/session/{id}/handoff | summarise, then start a continued root session → 201 |
+| GET/POST | /api/scheduled-sends | pending scheduled sends (earliest due first), or schedule one for a new session; `?all=1` adds finished ones from the last 7 days |
+| DELETE | /api/scheduled-sends/{id} | cancel a pending scheduled send (409 when it is no longer pending) |
+| POST | /api/scheduled-sends/{id}/send-now | fire a pending scheduled send immediately (409 when it is no longer pending) |
 | GET | /api/session/{id}/context | the request body the next turn would send |
 | GET | /api/session/{id}/snapshot | the full frozen session snapshot |
 | GET | /api/session/{id}/export | `?format=markdown or json&scope=session or tree`: a read-only export of one session or its descendants |
@@ -1627,6 +1630,32 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return JSONResponse(automation_call(lambda: service.set_paused(ident, action == "pause")))
         return handler
 
+    async def scheduled_sends(request: Request) -> Response:
+        service = runtime.scheduled_sends
+        if request.method == "GET":
+            include_finished = request.query_params.get("all") in ("1", "true", "yes")
+            return JSONResponse({"scheduled_sends": service.listing(include_finished)})
+        body = await _body(request)
+        record = service.create(
+            project=body.get("project"), directory=body.get("directory"), agent=body.get("agent"),
+            model=body.get("model"), effort=body.get("effort"), worktree=body.get("worktree", False),
+            text=body.get("text"), deliver_at=body.get("deliver_at"))
+        return JSONResponse({"scheduled_send": record}, status_code=201)
+
+    async def scheduled_send_one(request: Request) -> Response:
+        try:
+            record = runtime.scheduled_sends.cancel(p(request, "id"))
+        except KeyError as exc:
+            raise NotFound(str(exc).strip("'\"")) from exc
+        return JSONResponse({"scheduled_send": record})
+
+    async def scheduled_send_now(request: Request) -> Response:
+        try:
+            record = await runtime.scheduled_sends.send_now(p(request, "id"))
+        except KeyError as exc:
+            raise NotFound(str(exc).strip("'\"")) from exc
+        return JSONResponse({"scheduled_send": record})
+
     async def mcp_extra(manager: Any, request: Request, name: str, what: str) -> Response:
         """Read-only MCP resources and prompts of one server. These connect it; nothing reaches a session."""
         try:
@@ -3080,6 +3109,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/automation/{id}", route(automation_one), methods=["GET", "PUT", "DELETE"]),
         *(Route(f"/api/automation/{{id}}/{action}", route(automation_action(action)), methods=["POST"])
           for action in ("pause", "resume", "run")),
+        Route("/api/scheduled-sends", route(scheduled_sends), methods=["GET", "POST"]),
+        Route("/api/scheduled-sends/{id}", route(scheduled_send_one), methods=["DELETE"]),
+        Route("/api/scheduled-sends/{id}/send-now", route(scheduled_send_now), methods=["POST"]),
         Route("/api/skill", route(skill_list)),
         Route("/api/skill/preview", route(skill_preview), methods=["POST"]),
         Route("/api/skill/install", route(skill_install), methods=["POST"]),

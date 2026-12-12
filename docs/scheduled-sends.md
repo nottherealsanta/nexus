@@ -1,0 +1,77 @@
+# Scheduled sends
+
+A scheduled send is one user message saved for later. At the chosen time Core starts a **new** agent session with the
+requested project, agent, model, effort and optional worktree, then sends the text as that session's first prompt. It is
+not an [automation](automations.md): there is no condition, no run limits and no repeated schedule, and it still fires
+when automations are disabled.
+
+```mermaid
+flowchart LR
+  create[POST /api/scheduled-sends] --> pending
+  pending -->|deliver_at reached or send-now| firing
+  pending -->|DELETE| cancelled
+  firing -->|session + first prompt| sent
+  firing -->|error| failed
+  firing -->|Core died, older than 2 min on start| failed
+```
+
+## Record
+
+The API returns one object, keyed `scheduled_send` where a single record is returned:
+
+```json
+{
+  "id": "ss_…",
+  "project": "prj_…",
+  "directory": null,
+  "agent": "build",
+  "model": "claude/…",
+  "effort": "high",
+  "worktree": false,
+  "text": "the message to send",
+  "deliver_at": "2026-12-13T18:00:00Z",
+  "created_at": "2026-12-13T17:00:00Z",
+  "state": "pending",
+  "session_id": null,
+  "sent_at": null,
+  "late": false,
+  "error": null
+}
+```
+
+`deliver_at`, `created_at` and `sent_at` are RFC3339 UTC strings. `state` is `pending`, `sent`, `cancelled` or
+`failed`. The internal `firing` state is never returned. `late` is true when the send went out more than 60 seconds
+after `deliver_at` (Core was stopped or asleep; it fires on the next sweep).
+
+## Routes
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `POST /api/scheduled-sends` | `{project? or directory?, agent?, model?, effort?, worktree?, text, deliver_at}` | `201 {scheduled_send}`; `deliver_at` accepts any RFC3339 offset and is stored as UTC |
+| `GET /api/scheduled-sends` | — | `{scheduled_sends: [...]}`: pending sends sorted by `deliver_at`; `?all=1` also adds finished ones from the last 7 days |
+| `DELETE /api/scheduled-sends/{id}` | — | `{scheduled_send}` cancelled; `404` unknown, `409` not pending |
+| `POST /api/scheduled-sends/{id}/send-now` | — | `{scheduled_send}` after firing now; `404` unknown, `409` not pending |
+
+`project` and `directory` resolve like `POST /api/session`: an explicit project id, or a directory opened as a project.
+`400` covers empty text, an unparseable `deliver_at`, a missing timezone, a delivery more than 60 seconds in the past,
+an unknown project, an unknown or disallowed agent, and a model whose provider is not known. A bad effort or any other
+failure at fire time is recorded as `state: "failed"` with `error`.
+
+## Firing
+
+The service sweeps every 5 seconds (`nexus/scheduled_sends/service.py`). A due record is claimed atomically by moving
+`pending` to the internal `firing` state in the database transaction, so tick and send-now, or two processes after a
+restart, cannot fire the same record twice. Core then creates the session and starts its first turn with the saved
+text. The prompt text is unchanged: no "late" label is added to the model's context. The session's first message has
+`origin: "scheduled"` (clients label it `via Scheduled`), and the session has `launched_by: "scheduled"`.
+
+If session creation or prompting raises, the record becomes `failed` with `Type: message`. A record claimed just before
+Core died stays `firing`; on the next start, one older than 2 minutes becomes `failed` with `error: "interrupted"` and
+is never re-fired (a session may already exist).
+
+State lives in `<home>/scheduled_sends.db`, in its own SQLite file with WAL, created on first open.
+
+## Event
+
+`scheduled_send.updated` is global (no `session_id`) and carries `{scheduled_send: {...}}` on create, cancel, sent and
+failed. See [stream-events.md](stream-events.md#scheduled-sends-global-not-in-a-session).
