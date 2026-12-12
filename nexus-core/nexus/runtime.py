@@ -134,6 +134,7 @@ from .questions import PendingQuestion, QuestionError
 from .recovery import Recovery, open_approvals
 from .retention import Retention
 from .retry import RetryPolicy
+from .scheduled_sends.service import ScheduledSendService
 from .store import Project, Session, Store, StoredMessage, new_id
 from .storeio import READER
 from .tools import BASH_JOB_TOOLS, DEFAULT_TOOLS, Tool, ToolContext, ToolError, ToolOutput
@@ -428,6 +429,7 @@ class Runtime:
         self.retention = Retention(self)
         self.autoarchive = AutoArchive(self)
         self.automations = AutomationService(self)
+        self.scheduled_sends = ScheduledSendService(self)
         self.mutation_lifetime = self.retention.settings.mutation_lifetime
         store.pressure_bytes = self.retention.settings.wire_bytes
         store.on_pressure = self.retention.note_pressure
@@ -466,6 +468,7 @@ class Runtime:
         self.retention.start()
         self.autoarchive.start()
         self.automations.start()
+        self.scheduled_sends.start()
 
     # -- idempotent mutations --------------------------------------------------
 
@@ -3992,7 +3995,8 @@ class Runtime:
     def prompt(self, session_id: str, text: str, *, images: list[dict[str, Any]] | None = None, pastes: list[dict[str, Any]] | None = None, parts: list[Text] | None = None, mutation: dict[str, Any] | None = None, mode: str = "send", typed: bool = False,
                via: str | None = None, notices: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
         """Start a turn with `text`, or queue/steer it. `via` is who typed it when that was not the user at a client
-        (`"manager"`); it is stored on the message so clients can label it. `parts` supplies ready-made text parts
+        (`"manager"`, `"browser"`, `"automation"`, `"scheduled"`); it is stored on the message so clients can label it.
+        `parts` supplies ready-made text parts
         (an internal caller such as the browser comment path); it replaces `text`/`pastes` and keeps its labels."""
         session = self.session(session_id)
         if mode not in ("send", "steer", "queue"):
@@ -5162,6 +5166,7 @@ class Runtime:
         self.close_questions(None, "the daemon is shutting down")
         await self.autoarchive.stop()
         await self.automations.stop()
+        await self.scheduled_sends.stop()
         await self.retention.stop()
         await self.jobs.shutdown()
         await self.kernels.shutdown()
