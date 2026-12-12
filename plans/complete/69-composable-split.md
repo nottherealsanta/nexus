@@ -1,8 +1,8 @@
 # 69 — Composable Nexus (Nexus Prime)
 
 **Status: done, merged to `main`** (user request 2026-12-08; fast-forwarded to `bf7ed519` the same day after a green
-`nexus check`); the remaining items below are open. Reference: [docs/components.md](../docs/components.md),
-[docs/porting-ledger.md](../docs/porting-ledger.md).
+`nexus check`); the remaining items below are open. Reference: [docs/components.md](../../docs/components.md),
+[docs/porting-ledger.md](../../docs/porting-ledger.md).
 
 ## 1. Decision
 
@@ -16,7 +16,7 @@ So:
 - Every element that can live on its own is extracted, **with its history**, into a public repository under
   `github.com/nottherealsanta`, and included in Nexus Prime at its old path as a **git submodule**.
 - **Nexus Prime** is one composition of those components. It is not the only possible one; a variant chooses the
-  components it needs ([components.md](../docs/components.md#composing-another-variant)).
+  components it needs ([components.md](../../docs/components.md#composing-another-variant)).
 - Rust components depend on each other through **Cargo git revisions**, never relative paths, so each builds
   standalone and Prime builds the pinned versions.
 - Firecrawl (`firecrawl-local` binary) and the CEF browser engine stay external installs; the browser engine also
@@ -41,7 +41,7 @@ Extracted repositories (each keeps its history and tags independently; Prime pin
 Already external before this plan: [firecrawl-local-builds](https://github.com/nottherealsanta/firecrawl-local-builds)
 (a located binary, pinned 0.1.1) and [nexus-browser-engine](https://github.com/nottherealsanta/nexus-browser-engine)
 (CEF, installed by `install.sh`, pinned 0.1.3). Staying in Prime: `nexus-core`, `eval`, `scripts`, `docs`, `plans`,
-`references`. (`nexus-browser/`, a README only, was folded into [docs/tools.md](../docs/tools.md#browser-tools) and
+`references`. (`nexus-browser/`, a README only, was folded into [docs/tools.md](../../docs/tools.md#browser-tools) and
 removed on 2026-12-08; the `nexus-gpui` spike was deleted the same day.)
 
 Mechanics that landed with the split:

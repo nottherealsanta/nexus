@@ -1,6 +1,6 @@
 # 78. Polish the interaction, not just the theme
 
-2026-12-12 · Design and validation plan only. TUI is the reference; Rune desktop/web is its peer. NSH stays frozen. Follow [mobile scope](05-mobile-and-design.md#mobile-scope), [Rune port](64-rune-client.md) and the [ledger](../docs/porting-ledger.md). No proposed difference is approved.
+2026-12-12 · Design and validation plan only. TUI is the reference; Rune desktop/web is its peer. NSH stays frozen. Follow [mobile scope](05-mobile-and-design.md#mobile-scope), [Rune port](complete/64-rune-client.md) and the [ledger](../docs/porting-ledger.md). No proposed difference is approved.
 
 ## What I actually saw
 

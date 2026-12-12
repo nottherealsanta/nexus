@@ -1,6 +1,6 @@
 # 77. Keep the task intact from first read through handoff
 
-2026-12-12 · Proposal, not a new workflow imposed on every prompt. Dependencies: [75](75-harness-lab.md) fixtures, [74](74-tool-usage-improvements.md) outputs, [79](79-trust-and-recovery.md) for actions with effects. A one-question chat should still cost one answer.
+2026-12-12 · Proposal, not a new workflow imposed on every prompt. Dependencies: [75](75-harness-lab.md) fixtures, [74](complete/74-tool-usage-improvements.md) outputs, [79](79-trust-and-recovery.md) for actions with effects. A one-question chat should still cost one answer.
 
 ## A. Get complete evidence into a small window
 

@@ -1,7 +1,7 @@
 # Share `code` data between root and sub agents
 
 Status 2026-12-10: **planning, decisions taken** (user, 2026-12-10). This was split from
-[plan 72](72-code-tool-usage.md), which covers the fixes found by reviewing past sessions. Implementation lives in
+[plan 72](complete/72-code-tool-usage.md), which covers the fixes found by reviewing past sessions. Implementation lives in
 `nexus-core/nexus/kernels.py` (Monty kernels, `pydantic-monty==1.1.0`), the child launch in
 `nexus-core/nexus/runtime.py`, and the inspector.
 
