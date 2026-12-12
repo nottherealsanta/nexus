@@ -233,6 +233,27 @@ async def test_an_interrupted_firing_is_failed_on_start_and_never_refired(env):
     assert await rt.scheduled_sends.tick() == []
 
 
+async def test_a_tick_after_a_quick_restart_fails_a_stuck_firing_but_never_an_in_flight_one(env):
+    rt, _client, _provider, project, _repo, clock = env
+    record = rt.scheduled_sends.create(project=project.id, text="stuck", deliver_at=at(clock, 3600))
+    assert rt.scheduled_sends.store.claim(record["id"], clock.now) is not None
+
+    clock.now += 60
+    assert await rt.scheduled_sends.tick() == []
+    assert rt.scheduled_sends.store.get(record["id"])["state"] == "firing"
+
+    rt.scheduled_sends._inflight.add(record["id"])
+    clock.now += 61
+    assert await rt.scheduled_sends.tick() == []
+    assert rt.scheduled_sends.store.get(record["id"])["state"] == "firing"
+
+    rt.scheduled_sends._inflight.discard(record["id"])
+    assert await rt.scheduled_sends.tick() == []
+    failed = rt.scheduled_sends.store.get(record["id"])
+    assert failed["state"] == "failed" and failed["error"] == "interrupted"
+    assert await rt.scheduled_sends.tick() == []
+
+
 async def test_create_from_directory_and_defaults_are_recorded(env, tmp_path):
     rt, _client, _provider, _project, _repo, clock = env
     other = tmp_path / "other"

@@ -66,8 +66,9 @@ text. The prompt text is unchanged: no "late" label is added to the model's cont
 `origin: "scheduled"` (clients label it `via Scheduled`), and the session has `launched_by: "scheduled"`.
 
 If session creation or prompting raises, the record becomes `failed` with `Type: message`. A record claimed just before
-Core died stays `firing`; on the next start, one older than 2 minutes becomes `failed` with `error: "interrupted"` and
-is never re-fired (a session may already exist).
+Core died stays `firing`; each sweep, including the first after a restart, fails one older than 2 minutes as
+`error: "interrupted"` and never re-fires it (a session may already exist). A firing this process is still running is
+never swept, however long it takes.
 
 State lives in `<home>/scheduled_sends.db`, in its own SQLite file with WAL, created on first open.
 

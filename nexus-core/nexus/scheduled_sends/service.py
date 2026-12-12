@@ -34,6 +34,7 @@ class ScheduledSendService:
         self.provider_for: Any = None  # replaced in tests; defaults to llmhub's provider_for
         self.last_error: str | None = None
         self._task: asyncio.Task[None] | None = None
+        self._inflight: set[str] = set()  # records this process is firing; never swept as interrupted
 
     def _publish(self, record: dict[str, Any]) -> None:
         self.runtime.bus.publish("scheduled_send.updated", {"scheduled_send": record})
@@ -113,6 +114,13 @@ class ScheduledSendService:
         return session.id
 
     async def _fire_and_record(self, record: dict[str, Any]) -> dict[str, Any]:
+        self._inflight.add(record["id"])
+        try:
+            return await self._fire_claimed(record)
+        finally:
+            self._inflight.discard(record["id"])
+
+    async def _fire_claimed(self, record: dict[str, Any]) -> dict[str, Any]:
         try:
             session_id = await self._fire(record)
         except Exception as exc:
@@ -132,12 +140,17 @@ class ScheduledSendService:
 
     async def tick(self, *, now: float | None = None) -> list[dict[str, Any]]:
         now = self.clock() if now is None else now
+        self._sweep_interrupted(now)
         fired: list[dict[str, Any]] = []
         for record in self.store.due(now):
             claimed = self.store.claim(record["id"], now)
             if claimed is not None:
                 fired.append(await self._fire_and_record(claimed))
         return fired
+
+    def _sweep_interrupted(self, now: float) -> None:
+        for record in self.store.fail_interrupted(now=now, older_than=INTERRUPTED_SECONDS, skip=self._inflight):
+            self._publish(record)
 
     async def run_forever(self) -> None:
         while True:
@@ -152,8 +165,7 @@ class ScheduledSendService:
             await asyncio.sleep(self.tick_seconds)
 
     def start(self) -> None:
-        for record in self.store.fail_interrupted(now=self.clock(), older_than=INTERRUPTED_SECONDS):
-            self._publish(record)
+        self._sweep_interrupted(self.clock())
         if self._task is None or self._task.done():
             self._task = asyncio.create_task(self.run_forever(), name="nexus-scheduled-sends")
 

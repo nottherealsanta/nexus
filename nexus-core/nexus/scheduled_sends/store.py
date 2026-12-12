@@ -73,7 +73,7 @@ def _row_json(row: sqlite3.Row) -> dict[str, Any]:
 class ScheduledSendStore:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path or default_path()
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db = sqlite3.connect(self.path, check_same_thread=False)
         self.db.row_factory = sqlite3.Row
         self.lock = threading.RLock()
@@ -158,12 +158,15 @@ class ScheduledSendStore:
                 return None
         return self._get(id_)
 
-    def fail_interrupted(self, *, now: float, older_than: float) -> list[dict[str, Any]]:
+    def fail_interrupted(self, *, now: float, older_than: float,
+                         skip: set[str] | None = None) -> list[dict[str, Any]]:
         """Fail records a crash left in `firing`; never re-fire them (a session may already exist)."""
+        skipped = skip or set()
         with self.lock, self.db:
             rows = self.db.execute(
                 "select id from scheduled_send where state = 'firing' and coalesce(firing_at, created_at) < ?",
                 (now - older_than,)).fetchall()
+            rows = [row for row in rows if row["id"] not in skipped]
             self.db.executemany(
                 "update scheduled_send set state = 'failed', error = 'interrupted' where id = ? and state = 'firing'",
                 [(row["id"],) for row in rows])
