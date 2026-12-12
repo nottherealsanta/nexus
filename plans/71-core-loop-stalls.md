@@ -1,5 +1,7 @@
 # Core loop and store-lock stalls
 
+Status 2026-12-12: in progress; step 1 landed on branch `core-loop-stalls` (loop lock-wait detector; per-step steering enumeration moved to a reader, table row 2 done).
+
 Status 2026-12-10: in progress. A live stall investigation found retention's wire expiry holding the store lock while loop-side SQLite callers waited. A deferred index on `event_body_child(child)` reduces foreign-key work during body deletion; expiry remains bounded to ten events per call. Terminal collection reads run on a WAL reader, and the scheduled auto-archive sweep uses a reader for candidate selection and the writer for its rechecked transition. A prompt publishes its user message before waiting on image-capability lookup. These changes do not remove all loop-side lock waits.
 
 ## Remaining lock audit
@@ -9,7 +11,7 @@ Status 2026-12-10: in progress. A live stall investigation found retention's wir
 | Site | Frequency and work | Follow-up |
 | --- | --- | --- |
 | `nexus-core/nexus/runtime.py:3885-3897`, `server.py:2462` | Every sent prompt: start turn, status event | Move acceptance and durable publishing to the writer without changing idempotency, event order or input reservation. |
-| `nexus-core/nexus/runtime.py:3364`, `inputs.py:66-75` | Every agent step: enumerate steering via direct connection | Move to a reader or maintain a loop-owned index; preserve claim-before-yield semantics. |
+| `nexus-core/nexus/runtime.py:3364`, `inputs.py:66-75` | Every agent step: enumerate steering via direct connection | **Done 2026-12-12:** `runtime.py` steering callable now uses the read method `Store.pending_steers` (side reader when the writer holds the lock). The claim (`claim_many`, next row) still runs under the writer and re-checks pending, so a stale read is a harmless miss. |
 | `nexus-core/nexus/runtime.py:4315`, `inputs.py:137-152` | Each delivered steer: claim input | Move the claim to the writer while preventing edits/removals from racing it. |
 | `nexus-core/nexus/runtime.py:4326-4497` | Every turn completion; interruption/error and input cleanup | Move ordered turn finalization and publishes off loop; retain cancellation shielding and recovery ordering. |
 | `nexus-core/nexus/bus.py:101-105,127-134` and synchronous `bus.publish` callers in `runtime.py` and `server.py` | Durable events on user actions, approvals, tools and background notifications | Replace loop-side durable publishers with `apublish` or a safe ordered async boundary. The bus lock can also be held by an asynchronous writer commit. |
@@ -20,6 +22,10 @@ Status 2026-12-10: in progress. A live stall investigation found retention's wir
 | `nexus-core/nexus/runtime.py:2622,2649,3047,3749` | Direct SQL in context/cache and turn-related helpers | Determine which callers execute on the loop; reader-thread callers do not wait for the writer lock. |
 | `nexus-core/nexus/runtime.py:438-455` | Startup reconciliation | Move or explicitly document startup-only lock and I/O work. |
 | `nexus-core/nexus/manager/service.py:837`, `nexus-core/nexus/recovery.py:173,492` | Manager/recovery direct reads | Audit async call paths and move SQLite off loop. |
+
+## Loop lock-wait detector
+
+`storeio.acquire` (used by `LockedConnection` and the Store method wrappers) logs one warning on logger `nexus.storeio` when the event loop thread waits `LOOP_LOCK_WAIT_WARN` (50 ms) or more for the writer lock: `event loop waited N ms for the store writer lock; caller: a <- b <- c; holder: thread (id)`. `caller` is the innermost three frames outside `store.py`/`storeio.py`, which identifies the remaining table rows in a live log (`grep "event loop waited"`); `holder` names the thread that owned the lock. Uncontended and off-loop acquisitions are unchanged. Tests: `tests/test_loop_lock_stalls.py`.
 
 ## Measurement follow-ups
 
