@@ -23,9 +23,10 @@ the font and size configured in the user's terminal emulator.
 > bottom dock with its own tab strip and a hide action; treat any dock behaviour in the code as the old design.
 
 Terminals are **tabs** (kind `terminal`) in the desktop layout's groups, beside session, file and diff tabs; mobile
-never exposes them. Only terminals a user opened appear; nothing the agent runs does. The terminal-shell activity
-indicator shows the terminal count; clicking it does what **``Ctrl+` ``** does: focus the most recent terminal tab, or,
-when none exists, open a new terminal in a split below the focused group. The shortcut works from anywhere, including
+never exposes them. Only terminals a user opened appear; nothing the agent runs does. Terminals are project-scoped
+and not part of any session, so the session's location line has no terminal indicator (removed 2026-12-12; attaching
+a terminal to a session is [plan 82](../plans/82-terminal-session-attach.md)). **``Ctrl+` ``** focuses the most recent
+terminal tab, or, when none exists, opens a new terminal in a split below the focused group. The shortcut works from anywhere, including
 while a terminal screen owns the keys; **`Ctrl+~`** and the Shift spellings (**``Ctrl+Shift+` ``**, **`Ctrl+Shift+~`**)
 are the same physical key. It is never forwarded to the shell. Legacy terminals that collapse ``Ctrl+` `` and `Ctrl+~`
 into NUL look like Ctrl+Space, which Nexus deliberately leaves to the shell instead of hijacking.
