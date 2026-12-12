@@ -626,7 +626,7 @@ row on desktop and phone: no border and no fill, only a hover tint.
       and six headless cases (kernel list and filtering, shells + Stop, browser tabs and filtering, expanded
       preview refreshes, Front/Close, and `/resources` listing all three). **Terminal-shell chip done 2026-12-05:**
       the location line's `N terminal shell` chip counts the project's Core terminals (all but closed) and opens the
-      terminal tab.
+      terminal tab. Removed 2026-12-12 (user decision: it is project-scoped, so it implied session context).
       **Inspector done 2026-12-05** (`src/inspector.rs`, `src/inspector_ui.rs`): the TUI's Inspector API v2 state
       machine ported to Rune (`Inspector`, per (target, view) pages, sequence numbers, head polling only after
       coalesced stream invalidations) and NSH's modal: `session → inspecting <child>`, the six views and their
