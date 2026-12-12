@@ -57,22 +57,32 @@ class Inputs:
             else:
                 self.store.db.execute("delete from input_hold where session_id = ?", (sid,))
 
-    def _json(self, row: Any) -> dict[str, Any]:
+    def _json(self, row: Any, held: bool | None = None) -> dict[str, Any]:
+        if held is None:
+            held = self.held(row["session_id"])
         return {"id": row["id"], "session_id": row["session_id"], "mode": row["mode"],
                 "parts": json.loads(row["parts"]), "created": row["created"], "position": row["position"],
-                "state": row["state"], "held": self.held(row["session_id"]),
+                "state": row["state"], "held": held,
                 **({"origin": row["origin"]} if row["origin"] else {})}
 
+    def _items(self, rows: list[Any], held: set[str]) -> list[dict[str, Any]]:
+        return [self._json(row, row["session_id"] in held) for row in rows]
+
     def list(self, sid: str | None = None, mode: str | None = None) -> list[dict[str, Any]]:
-        sql = "select * from pending_input where state = 'pending'"
-        params: list[Any] = []
-        if sid is not None:
-            sql += " and session_id = ?"
-            params.append(sid)
-        if mode is not None:
-            sql += " and mode = ?"
-            params.append(mode)
-        return [self._json(row) for row in self.store.db.execute(sql + " order by position, created, id", params)]
+        """Pending inputs on the write connection (waits for the writer lock), for a caller that must see its own writes."""
+        with self.store._lock:
+            return self._items(*self.store.pending_inputs(sid, mode))
+
+    def list_read(self, sid: str | None = None, mode: str | None = None) -> list[dict[str, Any]]:
+        """Pending inputs without waiting for the writer: on the loop, contended, the last commit on a side reader."""
+        return self._items(*self.store.pending_inputs(sid, mode))
+
+    def has_pending(self, sid: str, mode: str | None = None) -> bool:
+        return self.store.has_pending_input(sid, mode)
+
+    def queued(self, sid: str) -> list[dict[str, Any]]:
+        """Queue-mode inputs ready to start (none while held), read without waiting for the writer."""
+        return self._items(*self.store.queued_inputs(sid))
 
     def add(self, sid: str, mode: str, parts: list[dict[str, Any]], mutation: dict[str, Any] | None = None,
             origin: str | None = None) -> dict[str, Any]:
