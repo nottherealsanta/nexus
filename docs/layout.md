@@ -99,10 +99,12 @@ its own terminal list arrives (the previous project's list never prunes them; bo
 viewed session is not added to the layout being restored. A tab closed by the user stays closed after a restart.
 A new-session draft has no worktree of its own, so it stays in the layout it was opened from; it never loads the main
 checkout's layout, whose focused session would otherwise replace the draft at once (both clients).
-**New session** only opens as a tab when requested with **+** or another New session action. It stays available when
-switching tabs, even before typing. Close it with **×** or the usual close-tab command; reopening restores the draft.
-When a session is created from the draft, its session tab takes over. An empty workspace can still show the composer
-without adding a tab.
+**New session** (**+** or another New session action) shows the new-session composer without adding a tab. As soon as
+the composer holds anything, it becomes a **New session** tab of that project and worktree (at most one), kept like any
+other tab when switching tabs or projects, with its draft restored on return; a later New session action focuses it.
+Clearing the text keeps the tab. Close it with **×** or the usual close-tab command; the draft is kept, and the next New
+session restores it. When a session is created from the draft, its session tab takes over in place. The New session
+tab is in memory only: it is not saved with the layout and does not survive a restart (both clients, 2026-12-12).
 The viewed session chose the worktree, so a restored layout brings that session's tab forward rather than opening
 its own saved focused tab: a session of another worktree would swap the layout back, and the two would alternate
 (both clients).
