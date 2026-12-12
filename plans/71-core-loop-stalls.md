@@ -1,6 +1,21 @@
 # Core loop and store-lock stalls
 
-Status 2026-12-12: **in progress, waiting for live data.** Steps 1 and 2 are merged to `main` (`3668f3cb`, `f4edbd5a`) and the Core was restarted on them (pid 67373): the loop lock-wait detector below is live, per-step steering and the read-only input queries no longer wait for the writer. A first check 8 minutes after restart (light use, mostly dictation) found **no** lock-wait warnings and 0 loop stalls (max loop lateness 72 ms); the only slow requests were `POST voice_transcribe` (~600 ms, 4–44 ms of loop CPU: waiting on STT, not the loop). That is too little load to rank the remaining rows. **Next: follow "Checking in a new session" below.**
+Status 2026-12-12: **in progress.** Steps 1 and 2 are merged to `main` (`3668f3cb`, `f4edbd5a`): the loop lock-wait detector below is live, and per-step steering and the read-only input queries no longer wait for the writer. **Next: the ranked fixes in "Live check 2026-12-12" below, starting with `turn_summary`.** For later checks follow "Checking in a new session".
+
+## Live check 2026-12-12 (pid 76379, 23 minutes of normal use, `main` at `bf9b9d6c`)
+
+`/api/debug/perf`: 11 loop stalls (late ≥100 ms: 11, ≥250 ms: 3, ≥1 s: 1; max 1149 ms). Only **one** was a writer-lock wait; the rest were slow work running *on* the loop with the lock already held, which the lock-wait detector does not see. Read the perf `stalls[].stacks`, not only the `event loop waited` lines.
+
+| Rank | Stalls | Site (sampled stack) | Cause | Fix |
+| --- | --- | --- | --- | --- |
+| 1 | 5 (135–659 ms) | `runtime.py:4588 publish_turn_summary` → `Store.turn_summary` → `_summaries` (`store.py:3654`), at every turn end | The SQL itself (`storeio.py:137` is the execute, lock held). `turn_attempt` has **no index on `turn_id`**: `explain query plan` shows `SCAN turn_attempt` (97k rows in a 1.4 GB database) for `where turn_id in (…)`. `_summaries` also serves `turn_summaries`, `turns_for_messages` and `open_bundle`. | Add `create index if not exists turn_attempt_turn on turn_attempt(turn_id)` (schema + migration), and run `publish_turn_summary`'s read on a reader thread instead of the loop. |
+| 2 | 1 (190 ms) | `runtime.py:3160 _refresh_call` → `_agent` → `llmhub/hub.py:49 provider_for` → `providers.py:125 copilot_uses_responses` | `json.loads` of the whole models.dev catalog cache file on each call, on the loop | Cache the parsed Copilot model map (invalidate on the cache file's mtime). |
+| 3 | 1 (302 ms) | `runtime.py:1575 create_session` → `store.py:1313` → `_index_title` (`store.py:2248`) | Title search-index write on the loop | Measure; move to the writer or defer the index write. |
+| 4 | 1 (226 ms) + the one lock-wait warning (297 ms, holder `store-writer_0`) | `bash_jobs.py:292 _run` → `runtime.py:3140 _job_finished` → `bus.py:105 publish` → `_store_event` | Synchronous durable publish waits while the writer thread commits | The `bus.publish` row of the table: use `apublish` from `_job_finished`. |
+| 5 | 1 (220 ms) | `server.py:606 watch_config` → `project_paths` → `Store.projects` | A read on the loop, slow | Run on a reader (`await runtime.read`). |
+| — | 3 (108–1149 ms, incl. the 1149 ms one) | no stack captured | Unknown | Watch for a recurrence with a stack. |
+
+The slow requests in the same window were `POST voice_transcribe` (waiting on speech-to-text, low loop CPU) and 3 × `GET project_worktrees`; neither is a loop stall.
 
 Earlier (2026-12-10): a live stall investigation found retention's wire expiry holding the store lock while loop-side SQLite callers waited. A deferred index on `event_body_child(child)` reduces foreign-key work during body deletion; expiry remains bounded to ten events per call. Terminal collection reads run on a WAL reader, and the scheduled auto-archive sweep uses a reader for candidate selection and the writer for its rechecked transition. A prompt publishes its user message before waiting on image-capability lookup.
 
