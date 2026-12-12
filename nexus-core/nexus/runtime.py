@@ -154,7 +154,11 @@ WORKTREE_NOTICE = "[Nexus notice: start in a worktree]"
 
 
 async def _retired_ls(args: dict[str, Any], ctx: ToolContext) -> str:
-    raise ToolError("The ls tool has been removed; use read with the directory path instead.")
+    from .tools.read import run
+    path = args.get("path", ".")
+    if not isinstance(path, str) or not (ctx.workspace / path).is_dir():
+        raise ToolError("ls expects a directory")
+    return await run({"path": path}, ctx)
 
 
 _RETIRED_LS = Tool(ToolSpec("ls", "Retired; use read on a directory.", {"type": "object", "properties": {}}), _retired_ls)
@@ -1107,7 +1111,7 @@ class Runtime:
                 "and lookups that would clutter your own context. A fork is read-only (no file edits or workspace "
                 "changes) and gets at most "
                 f"{FORK_MAX_STEPS} steps, {FORK_MAX_CALLS} total tool calls and {FORK_MAX_SECONDS} seconds per turn. "
-                "Its kernel is private; it cannot launch subagents or forks. Do edits yourself. For long or "
+                "Its kernel is private; it cannot message other sessions or launch subagents or forks. Do edits yourself. For long or "
                 "exploratory work, or a separately briefed opinion (a fork inherits your assumptions), use `session` "
                 "with a named agent if available; otherwise continue directly or explain the limitation. "
                 "wait=true (default) returns its report; "
@@ -1932,6 +1936,8 @@ class Runtime:
         try:
             result, notice = await self.browser.call(
                 session_id, tool, args, used_before=lambda browser: self._used_browser(session_id, browser))
+        except TimeoutError as exc:
+            raise ToolError(browser_control.error_summary(tool, "timed out")) from exc
         except (browser_control.TabBusy, browser_control.ChromeUnreachable) as exc:
             raise ToolError(str(exc)) from exc
         except mcp_files.McpUnavailable as exc:
@@ -1943,6 +1949,8 @@ class Runtime:
         text, is_error = mcp_bridge.convert_result(result, server=browser_control.SERVER, tool=tool, save=save,
                                                     source=browser_control.FENCE_SOURCE)
         text = browser_control.scrub(text)
+        if is_error:
+            text = browser_control.error_summary(tool, text) + "\n" + text
         if notice:
             text = f"{notice}\n{text}"
         if is_error:
@@ -1953,6 +1961,32 @@ class Runtime:
         target = Path(directory).resolve()
         if any(target.is_relative_to(root) for root in self.removing_worktrees):
             raise ValueError(f"{target} is inside a worktree being deleted; wait for deletion to finish")
+
+    def _move_instructions(self, session: Session, record: dict[str, Any]) -> str:
+        full = snapshots.instruction_section(record)
+        if record["status"] != "loaded" or self.store.compaction(session.id):
+            return full
+        snapshot = self.snapshot_for(session)
+        initial = snapshot.get("instruction_file") or {}
+        if (initial.get("content") == record["content"] and initial.get("sha256") == record["sha256"]
+                and snapshots.instruction_section(initial) in snapshot.get("system_prompt", "")):
+            return (f"{record['path']} is unchanged and already in context "
+                    f"(delivered at session start: {initial['path']}).")
+        # A move record alone isn't evidence of delivery: check the actual saved notice too.
+        paths = {item["instructions"]["path"] for item in snapshot.get("directory_changes", [])
+                 if item.get("instructions", {}).get("sha256") == record["sha256"]}
+        if not paths:
+            return full
+        sections = {path: snapshots.instruction_section({**record, "path": path}) for path in paths}
+        for stored in reversed(self.store.messages(session.id)):
+            for part in stored.message.parts:
+                text = part.output if isinstance(part, ToolResult) else part.text if isinstance(part, Text) else ""
+                if not text.startswith("[Nexus notice: session directory changed]"):
+                    continue
+                for path, section in sections.items():
+                    if text.endswith(section):
+                        return f"{record['path']} is unchanged and already in context (delivered at {path})."
+        return full
 
     async def _describe_directory_change(self, session: Session, directory: Any, source: str) -> dict[str, Any] | None:
         if not isinstance(directory, str) or not directory.strip():
@@ -1971,7 +2005,7 @@ class Runtime:
         record = snapshots.read_instruction_file(target)
         notice = workspace_control.directory_notice(
             previous=previous, current=str(target), git=git,
-            instruction_section=snapshots.instruction_section(record), source=source,
+            instruction_section=self._move_instructions(session, record), source=source,
         )
         return {
             "from": previous, "to": str(target), "branch": (git or {}).get("branch"),
@@ -2042,7 +2076,7 @@ class Runtime:
             previous=session.directory, current=change["to"],
             git={key: change.get(key) for key in ("branch", "repository", "worktree")}
             if change.get("repository") else None,
-            instruction_section=snapshots.instruction_section(change["instruction_file"]), source=change["source"],
+            instruction_section=self._move_instructions(session, change["instruction_file"]), source=change["source"],
         )
         snapshot = self.snapshot_for(session)  # before the move, so an old session freezes the old directory
         self.store.update_session(session_id, directory=change["to"])
@@ -2260,8 +2294,12 @@ class Runtime:
             data = await self.list_worktrees(session_id)
         elif action in ("create", "delete"):
             path = args.get("path")
+            branch = args.get("branch")
+            if action == "create" and path is None and isinstance(branch, str) and branch.strip():
+                main = Path((await self.list_worktrees(session_id))["main"])
+                path = str(main.with_name(f"{main.name}-{branch.replace('/', '-')}"))
             if not isinstance(path, str) or not path.strip():
-                raise ToolError(f"path is required for {action}")
+                raise ToolError(f"path is required for {action}" + (" without branch" if action == "create" else ""))
             if action == "create":
                 data = await self.create_worktree(session_id, path, args.get("branch"), args.get("base"))
             else:
@@ -3082,7 +3120,7 @@ class Runtime:
         command = args.get("command")
         if not isinstance(command, str) or not command.strip():
             raise ToolError("command must be a non-empty string")
-        timeout = bash_tool.timeout_value(args.get("timeout"))
+        timeout = bash_tool.timeout_value(bash_tool.seconds(args, "timeout"))
         source = self.store.db.execute(
             "select x.turn_id from turn_tool x join turn t on t.id = x.turn_id "
             "where x.session_id = ? and x.call_id = ? and t.status = 'running' "
@@ -3247,14 +3285,21 @@ class Runtime:
             if not isinstance(background, bool):
                 raise ToolError("background must be a boolean")
             if not background:
-                return await bash_tool.TOOL.run(args, ctx)
+                def archive(**fields: Any) -> Job:
+                    return self.jobs.archive(session_id=session.id, root=root.id, directory=ctx.workspace, **fields)
+                return await bash_tool.run(args, ctx, archive=archive if "bash_output" in names else None)
+            if args.get("capture"):
+                raise ToolError("use capture=True on foreground bash or bash_output")
             return await self._start_job(session, root, args, ctx)
 
         async def run_bash_output(args: dict[str, Any], ctx: ToolContext) -> str:
             job_id = args.get("job_id")
             if not isinstance(job_id, str) or not job_id:
                 raise ToolError("job_id must be a non-empty string")
-            return bash_tool.report(self.jobs.get(job_id, root=root.id), args)
+            job = self.jobs.get(job_id, root=root.id)
+            incremental = "wait" in definitions["bash_output"]["parameters"]["properties"]
+            return await bash_tool.read_job(job, args, ctx, reader=session.id if incremental else None,
+                                            steering=bool(self.inputs.list(session.id, "steer")))
 
         async def run_bash_kill(args: dict[str, Any], ctx: ToolContext) -> str:
             job_id = args.get("job_id")
@@ -3332,6 +3377,9 @@ class Runtime:
 
         def browser_runner(tool: str) -> Callable[[dict[str, Any], ToolContext], Awaitable[str | ToolOutput]]:
             async def run_browser(args: dict[str, Any], ctx: ToolContext) -> str | ToolOutput:
+                if tool == browser_control.SCREENSHOT and "max_dim" not in args:
+                    prop = definitions[tool]["parameters"]["properties"]["max_dim"]
+                    args = {**args, "max_dim": prop.get("default", browser_control.SCREENSHOT_MAX_DIM)}
                 return await self._browser_call(session.id, tool, args, ctx.call_id)
             return run_browser
 
@@ -3979,6 +4027,9 @@ class Runtime:
             message = Message("user", ((text_parts if has_text else ()) + labelled))
             item = self.inputs.add(session_id, mode, message_to_json(message)["parts"], mutation, origin=via)
             self.bus.publish("input.added", item, session_id=session_id)
+            if mode == "steer":
+                for job in self.jobs.list(root=self._root(session).id):
+                    job.wake()
             if not busy:
                 self.inputs.hold(session_id, False)
                 self._start_input(session_id, item)

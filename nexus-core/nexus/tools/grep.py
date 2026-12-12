@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from ..llmhub.types import ToolSpec
-from .base import Tool, ToolContext, ToolError, clip, resolve
+from .base import Tool, ToolContext, ToolError, arguments, clip, resolve
 from .suggest import did_you_mean
 from .walk import glob_match, pattern_error, search_base, walk
 
@@ -32,7 +32,13 @@ TIMEOUT = 20.0
 
 
 async def run(args: dict[str, Any], ctx: ToolContext) -> str:
+    arguments(args, "pattern path glob regex case_insensitive include_hidden max_matches output")
+    mode = args.get("output", "content")
+    if mode not in ("files", "count", "content"):
+        raise ToolError("output must be content, files or count")
     pattern = args.get("pattern")
+    if args.get("regex", True) is not False and pattern in ("", "^", ".*", "^.*$") and mode == "content":
+        return "this matches every line; use `read`"
     if not isinstance(pattern, str) or not pattern or "\x00" in pattern:
         raise ToolError("pattern must be a non-empty string")
     if len(pattern) > MAX_PATTERN_CHARS:
@@ -70,16 +76,29 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         raise ToolError(f"the search took longer than {TIMEOUT:g}s and was stopped; simplify the pattern "
                         "or narrow `path` and `glob`") from exc
     lines = []
+    single = root.is_file()
+    if mode == "count":
+        lines.append(f"{'at least ' if more else ''}{len(matches)} matching lines")
+    seen = set()
     for rel, number, text in matches:
         if outside:
             rel = str(outside / rel)
+        if mode == "count":
+            break
+        if mode == "files":
+            if rel not in seen:
+                lines.append(rel)
+                seen.add(rel)
+            continue
+        if single and not lines:
+            lines.append(f"[file: {rel}]")
         if len(text) > MAX_LINE_CHARS:
             text = text[:MAX_LINE_CHARS] + f" [… line clipped at {MAX_LINE_CHARS} characters]"
-        lines.append(f"{rel}:{number}:{text}")
+        lines.append(f"{number}:{text}" if single else f"{rel}:{number}:{text}")
     if more:
         lines.append(f"[showing the first {len(matches)} matches; there are more. Narrow the pattern, path or glob, "
                      "or raise max_matches]")
-    elif not matches:
+    elif not matches and mode != "count":
         lines.append("no matches")
     prefix = f"[workspace: {ctx.workspace.resolve()}]\n" if ctx.cwd_changed and not outside else ""
     return clip(prefix + "\n".join(lines))
@@ -165,7 +184,7 @@ async def _python(workspace: Path, root: Path, pattern: str, limit: int, *, rege
 TOOL = Tool(
     ToolSpec(
         name="grep",
-        description="Search file contents for text or a regular expression. Returns `path:line:text` matches, "
+        description="Search file contents for text or a regular expression. Returns `path:line:text` (one header then `line:text` for one file), "
                     "sorted by path. Respects .gitignore; skips binary and hidden files. A match is not a read: read the "
                     "file before you change it.",
         parameters={
@@ -177,6 +196,7 @@ TOOL = Tool(
                 "regex": {"type": "boolean", "description": "Treat pattern as a regular expression. Default true."},
                 "case_insensitive": {"type": "boolean", "description": "Default false."},
                 "include_hidden": {"type": "boolean", "description": "Search dot-prefixed files. Default false."},
+                "output": {"type": "string", "enum": ["content", "files", "count"], "description": "Matching lines (default), unique files or line count within max_matches."},
                 "max_matches": {"type": "integer", "description": f"Default {DEFAULT_MATCHES}, at most {MAX_MATCHES}."},
             },
             "required": ["pattern"],

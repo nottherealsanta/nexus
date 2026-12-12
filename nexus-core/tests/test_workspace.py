@@ -141,6 +141,55 @@ def test_workspace_control_names_are_consistent_everywhere():
 # -- activation -----------------------------------------------------------------
 
 
+async def test_default_worktree_path_and_frozen_instruction_reuse(env):
+    sid = (await _create(env.client, env.workspace))["id"]
+    await env.rt._worktree_tool(sid, {"action": "create", "branch": "topic/one"})
+    target = env.workspace.with_name("proj-topic-one")
+    notice = (await env.rt.change_directory(sid, str(target)))["notice"]
+    assert "unchanged and already in context" in notice and "Old rules." not in notice
+    (env.workspace / "AGENTS.md").write_text("New rules.")
+    assert "New rules." in (await env.rt.change_directory(sid, str(env.workspace)))["notice"]
+    (target / "AGENTS.md").write_text("New rules.")
+    assert "already in context" in (await env.rt.change_directory(sid, str(target)))["notice"]
+    await env.rt.shutdown()
+
+
+async def test_capture_through_real_loop_and_persistent_tool_record(env):
+    sid = (await _create(env.client, env.workspace, permission="allow"))["id"]
+    code = ("p = await bash(command='printf %040000d 1; exit 7', capture=True)\n"
+            "q = await bash_output(job_id=p['job_id'], offset=p['next_offset'], capture=True)\n"
+            "print('total', len(p['output'] + q['output']), q['exit_code'])")
+    env.provider.replies = [[ToolCall("capture", "code", json.dumps({"code": code}))],
+                            [ToolCall("direct", "bash", json.dumps({"command": "exit 7"}))], [Text("done")]]
+    await env.client.post(f"/api/session/{sid}/prompt", json={"text": "check"})
+    await _idle(env.rt, sid)
+    results = _results(await _messages_of(env.client, sid))
+    assert "total 40000 7" in results[0]["output"]
+    turn_id = env.store.db.execute("select turn_id from turn_tool where call_id='direct'").fetchone()[0]
+    direct = next(x for x in env.store.tools_for_turn(turn_id) if x["call_id"] == "direct")
+    assert not direct["is_error"] and direct["shell"]["exit_code"] == 7
+    await env.rt.shutdown()
+
+
+async def test_frozen_bash_output_keeps_replay_and_legacy_ls(env):
+    sid = (await _create(env.client, env.workspace))["id"]
+    session = env.rt.session(sid)
+    snapshot = env.rt.snapshot_for(session)
+    definitions = snapshot["tool_definitions"]
+    definitions["bash_output"]["parameters"]["properties"].pop("wait")
+    definitions["ls"] = definitions["read"]
+    snapshot["granted_tools"].append("ls")
+    env.store.set_snapshot(sid, snapshot)
+    agent = env.rt._agent(env.rt.session(sid))
+    job = env.rt.jobs.archive(session_id=sid, root=sid, directory=env.workspace, command="true",
+                              started=0, text="raw log", code=0, timed_out=False, hidden="")
+    ctx = runtime_module.ToolContext(env.workspace)
+    for _ in range(2):
+        assert "raw log" in await agent.tools["bash_output"].run({"job_id": job.id}, ctx)
+    assert "a.txt" in await agent.tools["ls"].run({}, ctx)
+    await env.rt.shutdown()
+
+
 async def test_workspace_tools_are_available_from_the_first_request(env):
     destination = env.tmp_path / "elsewhere"
     destination.mkdir()

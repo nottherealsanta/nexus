@@ -9,6 +9,7 @@ bounded, and any clipping is stated in the output itself.
 from __future__ import annotations
 
 import asyncio
+import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,11 +28,14 @@ class ToolOutput(str):
     """A tool's text plus images it returned (`Media`). Still a `str`, so anything that only wants text, such as a
     code cell, a hook or a clip, treats it as one; the loop sends `media` along with the result."""
 
+    shell: dict[str, Any] | None
     media: tuple[Media, ...]
     diff: str | None  # a unified diff for clients and the inspector only; never sent to the model
 
-    def __new__(cls, text: str, media: tuple[Media, ...] = (), diff: str | None = None) -> Self:
+    def __new__(cls, text: str, media: tuple[Media, ...] = (), diff: str | None = None,
+                *, shell: dict[str, Any] | None = None) -> Self:
         self = super().__new__(cls, text)
+        self.shell = shell
         self.media = media
         self.diff = diff
         return self
@@ -54,6 +58,18 @@ class Tool:
     run: Callable[[dict[str, Any], ToolContext], Awaitable[str]]
 
 
+def arguments(args: dict[str, Any], keys: str, **aliases: str) -> dict[str, Any]:
+    result = args.copy()
+    for alias, key in aliases.items():
+        if alias in result:
+            if key in result:
+                raise ToolError(f"use only one of {key} and {alias}")
+            result[key] = result.pop(alias)
+    if extra := result.keys() - set(keys.split()):
+        raise ToolError(f"unknown arguments: {', '.join(sorted(extra))}; accepted keys are {keys}")
+    return result
+
+
 def resolve(ctx: ToolContext, path: Any, *, outside: bool = False) -> Path:
     """A path inside the workspace; relative paths are relative to it. `outside` allows any path (reads only)."""
     if not isinstance(path, str) or not path:
@@ -61,7 +77,13 @@ def resolve(ctx: ToolContext, path: Any, *, outside: bool = False) -> Path:
     root = ctx.workspace.resolve()
     target = (root / path).resolve()
     if not outside and target != root and root not in target.parents:
-        raise ToolError(f"{path} is outside the workspace {root}")
+        for raw in ("/tmp", os.environ.get("TMPDIR")):
+            if raw and Path(raw).is_absolute():
+                scratch = Path(raw).resolve()
+                if scratch.parent != scratch and scratch in target.parents:
+                    return target
+        raise ToolError(f"{path} is outside the workspace {root}; use change_session_directory or worktree, "
+                        "or use /tmp or $TMPDIR for scratch files")
     return target
 
 

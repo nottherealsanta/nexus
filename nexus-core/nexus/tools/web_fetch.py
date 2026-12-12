@@ -114,9 +114,10 @@ def fenced_page(tool: str, header: list[str], markdown: str, offset: int, limit:
     `notes` follow the content inside the fence (the download was cut, a warning); paging notes come first."""
     lines = markdown.splitlines()
     if not markdown.strip():
-        raise ToolError(f"{tool}: the page contained no readable content")
+        raise ToolError(f"{tool}: the page contained no readable content; probably rendered by JavaScript or not HTML; "
+                        "try firecrawl (scrape) or the browser")
     if offset > len(lines):
-        raise ToolError(f"{tool}: offset {offset} is past the end of the page ({len(lines)} lines)")
+        raise ToolError(f"{tool}: offset {offset} is past the end of the page ({len(lines)} lines); start at offset 1")
     selected = lines[offset - 1: offset - 1 + limit if limit else None]
     head = "\n".join(header)
     budget = MAX_OUTPUT_CHARS - len(head) - len(BEGIN) - len(END) - 400 - sum(len(n) + 1 for n in notes)

@@ -139,7 +139,7 @@ async def test_retired_ls_keeps_old_snapshot_runnable(setup):
     await client.post(f"/api/session/{sid}/prompt", json={"text": "list files"})
     await _wait_idle(rt, sid)
     messages = (await client.get(f"/api/session/{sid}/message")).json()
-    assert any("ls tool has been removed" in p.get("output", "") for m in messages for p in m["parts"])
+    assert any("is a directory" in p.get("output", "") for m in messages for p in m["parts"])
     assert rt.store.snapshot(sid)["tool_definitions"]["ls"] == definition
     await rt.shutdown()
 

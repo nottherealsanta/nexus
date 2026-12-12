@@ -373,20 +373,28 @@ class Kernels:
             state = "kernel discarded" if kernel.id not in self.items else "queued cell did not run; kernel preserved"
             raise ToolError(f"kernel {kernel.id} · cell timed out after {timeout:g} s (including queue and tool calls); {state}") from exc
 
+    @staticmethod
+    def _cell_value(record: dict[str, Any]) -> Any:
+        shell = record.get("shell")
+        if shell and shell.get("capture"):
+            return {**shell, "output": record["output"]}
+        return record["output"]
+
     async def _keep_outputs(self, k: Kernel, calls: list[dict[str, Any]]) -> str:
         """After a failed cell, keep its completed calls' outputs in `last_outputs` instead of losing them.
 
         Returns the note for the error text. An uncaught non-tool error can still stop a gathered cell."""
-        kept: list[str | None] = [None] * (len(calls) + 1)
+        kept: list[Any] = [None] * (len(calls) + 1)
         indices: list[int] = []
         size = 0
         for record in calls:
-            output = str(record["output"])
-            if record["error"] or not output or size + len(output) + k.kept_stdout_chars > MAX_KEPT_CHARS:
+            output = self._cell_value(record)
+            length = len(output) if isinstance(output, str) else len(repr(output))
+            if record["error"] or not output or size + length + k.kept_stdout_chars > MAX_KEPT_CHARS:
                 continue
             kept[record["index"]] = output
             indices.append(record["index"])
-            size += len(output)
+            size += length
         if not indices:
             return ""
         try:
@@ -395,8 +403,9 @@ class Kernels:
             return ""
         k.names.add("last_outputs")
         k.kept_outputs_chars = size
+        field = "['output']" if isinstance(kept[indices[0]], dict) else ""
         return (f"\nOutputs of the calls that completed are kept in last_outputs[N] (N = {', '.join(map(str, indices))}, "
-                f"numbered below); for example, print(last_outputs[{indices[0]}][:2000]). "
+                f"numbered below); for example, print(last_outputs[{indices[0]}]{field}[:2000]). "
                 "Print what you need instead of re-running those calls. Wrap a call "
                 "that may fail in try/except RuntimeError.")
 
@@ -472,7 +481,7 @@ class Kernels:
         # because another call (or the cell's own code) raised and Monty abandoned the rest.
         abort_reason = {"text": "interrupted or timed out"}
 
-        async def dispatch(name: str, arguments: dict[str, Any]) -> str:
+        async def dispatch(name: str, arguments: dict[str, Any]) -> Any:
             if len(cell["calls"]) >= MAX_CALLS:
                 raise RuntimeError(f"nested call limit ({MAX_CALLS}) reached")
             index = len(cell["calls"]) + 1
@@ -486,8 +495,11 @@ class Kernels:
             task = asyncio.create_task(invoke(name, arguments, call))
             inflight[index] = task
             try:
-                record["output"] = await task
-                return record["output"]
+                output = await task
+                record["output"] = str(output)
+                if shell := getattr(output, "shell", None):
+                    record["shell"] = shell
+                return self._cell_value(record)
             except asyncio.CancelledError:
                 record["error"] = record["error"] or abort_reason["text"]
                 raise
@@ -512,17 +524,20 @@ class Kernels:
                 if task is not None and task.done() and not task.cancelled():
                     error = task.exception()  # None when it completed
                     if error is None:
-                        record["output"] = task.result()
+                        output = task.result()
+                        record["output"] = str(output)
+                        if shell := getattr(output, "shell", None):
+                            record["shell"] = shell
                     elif not record["error"]:
                         record["error"] = f"{type(error).__name__}: {error}"
-                if not record["output"] and not record["error"]:
+                if not record["output"] and not record["error"] and not record.get("shell"):
                     record["error"] = abort_reason["text"]
                 close(record)
 
         k.dispatch = dispatch
 
         def binding(name: str) -> Any:
-            async def invoke(**kwargs: Any) -> str:
+            async def invoke(**kwargs: Any) -> Any:
                 if k.dispatch is None:
                     raise RuntimeError("no active cell")
                 return await k.dispatch(name, kwargs)

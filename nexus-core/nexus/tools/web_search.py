@@ -129,8 +129,12 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
                         "until the user starts it. Do not start it yourself or retry; use web_fetch on a URL you know, "
                         "or tell the user. (The user can start it in Settings › Tools, with `nexus search start`, "
                         "or set [web] search_url.)") from exc
+    except httpx.HTTPStatusError as exc:
+        raise ToolError(f"web_search: HTTP {exc.response.status_code}") from exc
+    except httpx.NetworkError as exc:
+        raise ToolError(f"web_search: connection failed ({type(exc).__name__})") from exc
     except httpx.HTTPError as exc:
-        raise ToolError("web_search: the search request failed") from exc
+        raise ToolError(f"web_search: bad response ({type(exc).__name__})") from exc
     try:
         import json
         payload = json.loads(body)

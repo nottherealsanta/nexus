@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Direct tool calls only; no payloads printed. Run with Core's Python for image estimates."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+
+
+def obj(value):
+    try:
+        data = json.loads(value or '{}')
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def image_tokens(home, sha):
+    if not re.fullmatch('[a-f0-9]{64}', sha):
+        return None
+    try:
+        from PIL import Image
+        with Image.open(home / 'artifacts' / sha) as im:
+            return (im.width * im.height + 749) // 750
+    except (ImportError, OSError, ValueError):
+        return None
+
+
+def report(db, home, since):
+    db.execute('pragma query_only=on')
+    db.execute('begin')
+    columns = {r[1] for r in db.execute('pragma table_info(turn_tool)')}
+    shell = 'shell' if 'shell' in columns else 'null'
+    # On insertion Core drops the duplicate text in turn_tool. Restore only tool results,
+    # one session at a time. Never report missing evidence as zero-byte success.
+    session = None
+    stats = defaultdict(Counter)
+    for sid, name, cid, args, error, text, media, raw in db.execute(
+            f'select session_id,name,call_id,arguments,is_error,output,media,{shell} from turn_tool '
+            'where started >= ? order by session_id, started, rowid', (since,)):
+        if session != sid:
+            session = sid
+            seen = set()
+            outputs = {}
+            for (parts,) in db.execute('select parts from message where session_id=? and created>=?', (sid, since)):
+                for part in json.loads(parts):
+                    if part.get('type') == 'tool_result':
+                        outputs[part.get('call_id')] = part.get('output')
+        row = stats[name]
+        row['calls'] += 1
+        row['errors'] += bool(error)
+        if text is None:
+            text = outputs.get(cid)
+        if text is None:
+            row['missing'] += 1
+            continue
+        row['bytes'] += len(text.encode())
+        row['clipped'] += int(any(s in text for s in ('… clipped ', '… line clipped', 'continue at offset=', 'chars dropped')))
+        if name == 'read' and not error:
+            a = obj(args)
+            key = (str(a.get('path')), str(a.get('offset', 1)), str(a.get('limit', 2000)), hashlib.sha256(text.encode()).digest())
+            row['repeats'] += key in seen
+            seen.add(key)
+        if name in ('bash', 'bash_output'):
+            facts = obj(raw)
+            if facts:
+                code = facts.get('exit_code')
+                status = facts.get('status')
+            else:
+                header = text.split('\n', 2)[:2]
+                header = header[1] if header[0].startswith('[cwd:') and len(header) > 1 else header[0]
+                match = re.search(r'exit code (-?\d+)', header)
+                code = int(match[1]) if match else None
+                status = 'running' if ' · running · ' in header else None
+            if code is not None:
+                row['nonzero' if code else 'zero'] += 1
+            if status in ('timeout', 'killed', 'running'):
+                row[status] += 1
+            if facts.get('signal'):
+                row['signal'] += 1
+        for m in json.loads(media or '[]'):
+            image = db.execute('select sha, bytes from artifact where id=? and mime like \'image/%\'', (m.get('artifact'),)).fetchone()
+            if image:
+                row['image_bytes'] += image[1]
+                cost = image_tokens(home, image[0])
+                row['unpriced'] += cost is None
+                row['image_tokens'] += cost or 0
+    return stats
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--since', type=float, default=14, help='look back this many days')
+    args = parser.parse_args()
+    if not 0 < args.since < float('inf'):
+        parser.error('--since must be positive')
+    home = Path(os.environ.get('NEXUS10_HOME', Path.home() / '.nexus'))
+    with sqlite3.connect((home / 'nexus.db').resolve().as_uri() + '?mode=ro', uri=True) as db:
+        stats = report(db, home, time.time() - args.since * 86400)
+    fields = ['calls', 'bytes', 'errors', 'missing', 'clipped', 'repeats', 'running', 'zero', 'nonzero',
+              'timeout', 'killed', 'signal', 'image_bytes', 'image_tokens', 'unpriced']
+    print(f'Last {args.since:g} days. Exit counts per observation, not unique jobs. Image tokens ≈ pixels/750.')
+    print('tool', *fields, sep='\t')
+    for name, row in sorted(stats.items(), key=lambda pair: -pair[1]['bytes']):
+        print(name, *(row[k] for k in fields), sep='\t')
+
+
+if __name__ == '__main__':
+    main()

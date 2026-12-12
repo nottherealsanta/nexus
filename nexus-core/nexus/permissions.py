@@ -52,7 +52,7 @@ ACTIONS = ("allow", "ask", "deny")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_*?]{0,63}\Z")
 MAX_PATTERN = 1024
 MAX_RULES = 256
-PATH_TOOLS = ("read", "grep", "glob", "edit", "patch", "write")
+PATH_TOOLS = ("ls", "read", "grep", "glob", "edit", "patch", "write")
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,17 +147,18 @@ def call_keys(tool: str, args: dict[str, Any], workspace: str | Path) -> list[st
         return [command] if isinstance(command, str) else None
     if tool in PATH_TOOLS:
         if tool == "patch":
-            if not isinstance(args.get("patch"), str):
+            patch = args.get("patch", args.get("input"))
+            if not isinstance(patch, str):
                 return None
             from .tools.base import ToolError
             from .tools.patch import parse_patch
             try:
-                ops = parse_patch(args.get("patch"))
+                ops = parse_patch(patch)
             except ToolError:
                 return None  # the tool will refuse it
             paths = [p for op in ops for p in (op.path, op.move_to) if p]
             return [path_key(workspace, p) for p in paths] or None
-        raw = args.get("path", ".") if tool in ("grep", "glob") else args.get("path")
+        raw = args.get("path", ".") if tool in ("grep", "glob", "ls") else args.get("path")
         return [path_key(workspace, raw or ".")] if isinstance(raw, str) else None
     if tool in ("web_fetch", "firecrawl"):
         url = args.get("url")
@@ -209,7 +210,8 @@ def _bash_matches(pattern: str, command: str, action: str) -> bool:
 
 def matches(rule: Rule, tool: str, keys: list[str] | None) -> bool:
     # a rule written for `edit` also governs `patch`, which edits files the same way
-    if not any(fnmatchcase(name, rule.tool) for name in ((tool, "edit") if tool == "patch" else (tool,))):
+    names = {"patch": ("patch", "edit"), "ls": ("ls", "read")}
+    if not any(fnmatchcase(name, rule.tool) for name in names.get(tool, (tool,))):
         return False
     if rule.pattern is None:
         return True

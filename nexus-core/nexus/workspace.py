@@ -65,7 +65,7 @@ _DEFINITIONS: dict[str, dict[str, Any]] = {
                 "action": {"type": "string", "enum": ["list", "create", "delete"]},
                 "path": {
                     "type": "string",
-                    "description": "create/delete: worktree path; absolute, or relative to the main checkout.",
+                    "description": "Absolute or relative to main checkout. create defaults to ../<repo>-<branch>; delete requires path.",
                 },
                 "branch": {
                     "type": "string",

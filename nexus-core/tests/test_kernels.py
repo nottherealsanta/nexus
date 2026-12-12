@@ -27,6 +27,26 @@ async def run(kernels, tmp_path, code, *, caller="parent", tools=None, approve=a
                              publish=lambda kind, data: events.append((kind, data)) if events is not None else None)
 
 
+async def test_shell_capture_is_data_and_survives_cells(kernels, tmp_path):
+    events = []
+    (tmp_path / "input").write_text("evidence")
+    result = await run(kernels, tmp_path, "p = await bash(command='printf input; exit 9', capture=True)\nprint(p['exit_code'])", events=events)
+    assert "9" in result
+    call = next(data for kind, data in events if kind == "code.call")
+    assert call["output"] == "input" and call["shell"]["exit_code"] == 9
+    assert "evidence" in await run(kernels, tmp_path, "print(await read(path=p['output']))")
+
+    with pytest.raises(ToolError, match="last_outputs"):
+        await run(kernels, tmp_path, "await bash(command='exit 13', capture=True)\n1 / 0")
+    assert "Out [4]: 13" in await run(kernels, tmp_path, "last_outputs[1]['exit_code']")
+
+    async def decline(call, args):
+        return False
+
+    with pytest.raises(ToolError, match="declined"):
+        await run(kernels, tmp_path, "await bash(command='printf secret', capture=True)", approve=decline)
+
+
 async def test_persistence_shared_tree_and_inspection(kernels, tmp_path):
     first = await run(kernels, tmp_path, "x = 41\nprint('hello')\nx")
     assert "hello" in first and "Out [1]: 41" in first

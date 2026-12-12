@@ -9,7 +9,8 @@ SPEC = ToolSpec(
     description=(
         "Run restricted Python in a persistent Monty sandbox, not full CPython. Variables survive cells; each session has a private default kernel. "
         "Prefer this for multi-step inspection, independent tool batches, and filtering large results before returning evidence. Use direct calls for single simple operations. "
-        "Tools are already bound: use await tool_name(keyword=value), never import functions. Results are strings. "
+        "Tools are already bound: use await tool_name(keyword=value), never import functions. Results are strings except inside code you can use p = await bash(command='git status --short', capture=True); print(p['exit_code'], p['output'][:500]). "
+        "This dict has raw combined output; while p['remaining'], use p = await bash_output(job_id=p['job_id'], offset=p['next_offset'], capture=True); check p['dropped']. "
         "import asyncio and asyncio.gather allow concurrent calls. Available modules include asyncio, base64, binascii, collections, copy, dataclasses, datetime, functools, itertools, json, math, os, pathlib, random, re, sys, time, typing and unicodedata (some APIs are restricted). glob, tomllib, subprocess, sqlite3 and pprint modules are unavailable. "
         "No filesystem or network access except through these tools; write and edit work if available. "
         "Control tools, session, message_session, browser_exec and code are unavailable inside. "

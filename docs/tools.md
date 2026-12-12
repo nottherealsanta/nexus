@@ -111,7 +111,11 @@ still make any tool ask or deny it.
 **Workspace confinement** (`resolve`). `path` must be a non-empty string.
 Relative paths are relative to the workspace. The path is resolved (symlinks
 followed) and must be the workspace or inside it, otherwise `ToolError("... is
-outside the workspace ...")`. `edit`, `patch` and `write` use it as is. The read-only tools `read`, `grep`,
+outside the workspace ...")`. `edit`, `patch` and `write` also accept descendants of `/tmp` and absolute `$TMPDIR`
+(after resolving symlinks; `/` is never a scratch root). These are shared locations, **not** private storage. Existing
+permission rules still apply, including both ends of a patch move, using absolute keys outside the workspace. File tools
+reject unknown options. `file_text` (write), `input` (patch) and `new_str` (edit) alias `content`, `patch` and
+`new_string`; passing both forms is an error. The read-only tools `read`, `grep`,
 `glob` may reach any path outside the workspace (allowed by default; the key is the absolute path, so
 a rule such as `"read(/Users/*)" = "ask"` or `"grep(/Users/*)" = "deny"` gates it). `bash` is
 not sandboxed: it starts in the workspace but can reach anything the user can
@@ -209,7 +213,7 @@ Settings. browser-use's other tools (`browser_login` for its cloud, and
 | Tool | Arguments | Effect |
 | --- | --- | --- |
 | `browser_exec` | `code`, `browser?`, `reason?` | Run Python that drives the browser (`new_tab`, `goto_url`, `page_info`, `click_at_xy`, `type_text`, `js`, `cdp`, …); the namespace persists, one per browser |
-| `browser_screenshot` | `full?`, `max_dim?`, `browser?`, `reason?` | The current page as an image (saved as an artifact and sent to the model). No side exceeds 1800 px: `max_dim` defaults to 1800 and larger values are clamped, because Anthropic rejects images over 2000 px once a request has more than 20 |
+| `browser_screenshot` | `full?`, `max_dim?`, `browser?`, `reason?` | The current page as an image (saved as an artifact and sent to the model). No side exceeds 1800 px: `max_dim` defaults to 1200 for new sessions (older definitions retain 1800) and larger values are clamped, because Anthropic rejects images over 2000 px once a request has more than 20 |
 
 `browser` is `"nexus"` (default) or `"user"`; `reason` is required when it is `"user"`. Both are declared in the
 frozen definitions from the start: the schemas never change in a session, and whether a `user` call is allowed is
@@ -570,12 +574,16 @@ prompt's starting directory, `bash` results begin with `[cwd: <directory>]`, and
 errors. A file read also starts with `[path: <absolute path>]`. This keeps the
 difference visible without rewriting the cached prompt.
 
+If destination instructions exactly match the frozen prompt file or a verified recent move notice, the notice names the original delivery
+instead of repeating it. After compaction, or without that proof, the file is delivered in full.
+
 ### `worktree {action, path?, branch?, base?}`
 
 All operations use Git subprocesses with argument arrays (never an interpolated
 shell), against the repository of the session's current directory. Paths from
 Git's `worktree list --porcelain` decide what exists; a requested path is never
-trusted. Relative paths resolve against the main checkout's root.
+trusted. Relative paths resolve against the main checkout's root. For create with a named branch, omitting `path`
+selects `../<main-directory>-<branch>` with branch slashes replaced by hyphens. Delete still needs a path.
 
 - **`list`** returns the repository, main checkout and each worktree's path,
   head, branch, `main`/`detached`/`bare`/`locked`/`prunable` flags and
@@ -619,23 +627,24 @@ Read a text file with line numbers, view an image file, or list a directory.
   last line of a non-empty file.
 * A directory returns `"<path> is a directory (N entries):"` and the sorted
   names, directories with a trailing `/`. It includes hidden and ignored entries.
-  The standalone `ls` tool was removed; use `read` on the directory instead.
-  Existing session snapshots retain their frozen `ls` definition so the request prefix
-  stays intact; a call to it returns an error directing the agent to `read`.
+  Use `read` on a directory; frozen sessions with `ls` can still list directories through it.
+  `ls` does not accept files. `read` permission rules also cover its directory listing.
 * An image file (PNG, JPEG, GIF or WebP, recognised by its bytes) is stored as a session artifact and returned to the
   model as an image beside a one-line text, like an MCP image ([llm-providers.md](llm-providers.md)). A model without
-  image input gets the text and a "not sent" note. Inside a `code` cell it is an error.
+  image input gets the text and a "not sent" note. Inside a `code` cell it is an error. `max_dim` defaults to
+  1200 px (1–1800); downscaling sends the first frame, preserving aspect ratio. The result gives both dimensions.
 * A missing path raises an error. A file with a NUL byte in its first 8192 bytes
   is refused as binary. An empty file returns `"<path> is empty"`.
 * Every text read (also a partial one, and an empty file) starts with the line `[version abcdef]`: the first 6 hex
   digits of SHA-256 over the whole file's bytes. It is computed, not stored, so an unchanged file always has the same
   version; `edit` uses it ([edit](#edit)). Any `[path: …]` line follows it.
 * Lines are `{number:>6}<TAB>{text}`. A line over 2000 characters is cut and ends
-  with `[… line clipped at 2000 of N characters]`.
-* A footer `[lines A–B of N]` is added when the window is not the whole file.
+  with a notice giving the cutoff, original length and limitation. Re-reading the row cannot recover the suffix.
+* Text and directory pages fit complete formatted rows in 30,000 characters including headers and footer.
+  `[lines A–B of N; continue at offset=C]` gives the actual next offset when more remain. Use it, not `offset + limit`.
+  Directory offsets count entries. Identical reads still return the content.
 * After a directory move, the result starts with `[path: <absolute path>]` and
   errors/listings use the absolute path ([tools.md](tools.md#workspace-control-tools)).
-* The whole output is also subject to the 30,000-character clip, and the clip is stated in the result.
 * File bytes are decoded as UTF-8 with replacement.
 
 ## grep, glob
@@ -661,7 +670,11 @@ moment ago is found) and a plain walk elsewhere. Symlinks are never followed or
 listed, `.git` is never entered, hidden (dot-prefixed) entries are skipped
 unless `include_hidden`, and the walk stops at 50,000 entries (announced).
 
-### `grep {pattern, path?, glob?, regex?, case_insensitive?, include_hidden?, max_matches?}`
+### `grep {pattern, path?, glob?, regex?, case_insensitive?, include_hidden?, max_matches?, output?}`
+
+A single file as `path` prints `[file: path]` then `line:text`. `output="files"` lists unique matching paths,
+`"count"` counts matching rows, both within the match budget (additional matches are announced). In default content
+mode use `read` instead of an empty regex, `^`, `.*` or `^.*$`. Literal searches are unaffected.
 
 `path` is a directory or a single file (default: the workspace); a missing path
 is an error. Lines are `path:line:text`, sorted by path, with paths relative to
@@ -678,9 +691,19 @@ so a runaway pattern is killed, not run in the daemon.
 
 ### `glob {pattern, path?, include_hidden?}`
 
-A shell glob relative to `path`; `**` spans directories and a trailing `/` matches
+A shell glob relative to `path` with brace alternatives such as `**/*.{rs,py}` (up to 64 expansions); `**` spans directories and a trailing `/` matches
 directories only. Returns up to 200 sorted paths (directories end in `/`); more
 adds `[showing 200 of N matches …]`. At most 4 `**` segments and 1024 characters.
+
+`nexus doctor` checks for `rg`. If missing, startup warns and the Python scanner remains available.
+The installer can install ripgrep via Cargo with `NEXUS_INSTALL_RG=1`; otherwise it prints package-manager hints.
+
+## Web and browser errors
+
+Empty web pages suggest Firecrawl or the browser, past-end page offsets name the total and how to restart, and
+search failures distinguish network, timeout, HTTP and response errors. Browser helpers are synchronous. Diagnostic
+hints precede the fenced error; page-controlled text stays inside. Screenshot capture has a 30-second deadline;
+retry once with `full=false` if the page is busy. Missing skill resources list up to 40 available alternatives.
 
 ## web_search
 
@@ -846,6 +869,13 @@ Run a command with `/bin/bash -c` in the workspace.
 
 In a Git repository, bash commands (foreground and background) get `CARGO_BUILD_BUILD_DIR` so Rust builds in all worktrees of a repository share one intermediate build folder; see [daemon.md](daemon.md#shared-rust-build-folder-for-session-workspaces).
 
+When `bash_output` is available, clipped foreground output and collapsed Cargo logs get a finished job id, not a
+second command or notification. Retrieval starts at 0. The same retention and eviction limits apply; a log longer
+than the cap announces the dropped count rather than promising a complete copy. Three or more recognized Cargo
+package progress rows are summarized; warnings, errors and test results are not progress. `timeout_s` aliases
+`timeout` on bash and `wait` on bash_output. Tool records carry structured shell status, exit code or signal,
+job id and pipeline warning. Nonzero exit is not a tool failure.
+
 ## Background bash jobs
 
 A background job runs in the caller's directory in its own process group,
@@ -861,11 +891,14 @@ location strip's `N shell` indicator, whose Shells list (Enter opens a job's det
 running job (the same kill as `bash_kill`; the finish notice reports `killed`). The job JSON carries the `turn_id` and
 `tool_call_id` that started it when the call was recorded.
 
-* `bash_output {job_id, offset?, limit?}` returns status (`running`, `done`,
+* `bash_output {job_id, offset?, limit?, wait?}` returns status (`running`, `done`,
   `timeout`, `killed`, `error`), exit code, duration and output. `offset` and
   `limit` page through it; `limit` defaults to and is capped at 30,000
   characters. Output beyond 1,000,000 characters per job is dropped and the
-  count is announced.
+  count is announced. New sessions continue from the last page for this job and reading session; explicit `offset=0`
+  replays and also updates that cursor. Frozen definitions without `wait` default to 0. `wait` (0–600 seconds)
+  returns when data is available, the job ends, steering wakes it or the deadline expires. Cancelling the wait
+  does not stop the command. Use explicit offsets for independent streams within one session.
 * `bash_kill {job_id}` kills the process group. A finished job is unchanged.
 * When a job finishes, the runtime publishes `bash.finished` and adds a notice
   to the starting session's context, like a `wait: false` child: immediately if
@@ -937,8 +970,9 @@ conflict), may be listed in any order, and are applied together: everything is v
 the file's bytes under the file lock; if the version differs it writes nothing and fails with `<path> changed since
 version <old> (now <new>); nothing was edited. Lines around the requested ranges as they are now (retry with version
 <new>):` followed by those lines in `read`'s format (3 lines of margin, windows joined by `…`, at most 200 lines and
-20,000 characters), so the retry needs no separate `read`. A range containing a line longer than `read`'s 2000-character
-clip is refused (the model never saw it whole); use `old_string`/`new_string` for it. Mixing `version`/`lines` with
+20,000 characters), so the retry needs no separate `read`. Replacing a whole line is allowed even if `read` clipped it; the unseen suffix is replaced too.
+Successful edits and patches give the new version for each resulting file. A failed string or hunk match shows
+up to 50 numbered lines of current context; ambiguous string matches list occurrence lines. Mixing `version`/`lines` with
 `old_string`, `new_string`, `replace_all` or `edits` is an error, and so is giving only one of `version` and `lines`.
 Line endings: a CRLF-only file gets CRLF in the inserted text (LF otherwise); text that does not end in a newline gets
 the file's line ending, except at the end of a file that had no final newline, where the result keeps having none
@@ -996,10 +1030,10 @@ Format:
   writing is not covered). Parent directories are created. Patches over
   1,000,000 characters are refused.
 * `Add File` fails if the destination exists (and is rechecked before writing).
-  A hunk whose context is not found rejects the whole patch. No approval is requested.
+  Missing or ambiguous hunk context rejects the whole patch; include more context to disambiguate.
 * Result: one line per operation, e.g. `updated src/app.py (1 hunks)`,
   `added notes/todo.txt (2 lines)`, `deleted old.txt`,
-  `updated a.py → b.py (1 hunks)`.
+  `updated a.py → b.py (1 hunks)`. Version lines follow for the resulting files.
 * The result's `diff` (UI-only, never sent to the model) is one unified diff per
   file, shaped like `git diff`: a `diff --git a/<old> b/<new>` line, then
   `---`/`+++` headers (`/dev/null` on the missing side of an added or deleted
@@ -1190,6 +1224,28 @@ results = await asyncio.gather(read(path="README.md"), bash(command="git status 
 print(results[1])
 len(results[0])
 ```
+
+Inside `code`, opt into a dictionary instead of display text with `capture=True` on foreground `bash` or
+`bash_output`. No automatic execution, shell interpolation or extra permissions. A page contains up to 30,000
+characters of combined stdout/stderr decoded as UTF-8 without headings, progress folding or a missing middle.
+The variables persist; print the evidence needed before acting on it. For example:
+
+```python
+p = await bash(command="git diff --name-only", capture=True)
+text = p["output"]
+while p["remaining"]:
+    p = await bash_output(job_id=p["job_id"], offset=p["next_offset"], capture=True)
+    text += p["output"]
+print(p["status"], p["exit_code"], p["signal"], p["warning"], p["dropped"])
+paths = [name for name in text.splitlines() if name.endswith(".py")]
+print(paths[:10])
+```
+
+`remaining` counts currently retained, unread characters; `dropped` counts unavailable characters. For a live job
+check `status` as well. A later cell can pass a selected path to `await read(path=paths[0])`. Plain tool calls
+still return strings: for example `hits = await grep(pattern="TODO", output="files")`. The shell dictionary is a
+cell return value; the nested record keeps the text and shell metadata separately. When a cell fails, captured
+results kept in `last_outputs` retain that same dictionary shape, including empty output and page coordinates.
 
 Only the caller's granted task tools are available inside cells; `code` and
 control tools such as `session` are excluded. Each function takes keyword

@@ -48,3 +48,5 @@ Do not revert, reset, or discard changes you did not make. Never run destructive
 # Autonomy
 
 Do not infer authorization for work beyond the user's request. Assumptions that help you make progress are fine as long as they stay within the user's intent and the scope of the task. Keep going until the task is done or you are blocked; if you are blocked, say what you need.
+
+When reporting to a parent, aim for under 4,000 characters. State what was not done. Point to long tables or listings in a file rather than pasting them; respect read-only restrictions.

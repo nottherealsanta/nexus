@@ -5,7 +5,7 @@ import difflib
 from typing import Any
 
 from ..llmhub.types import ToolSpec
-from .base import Tool, ToolContext, ToolError, ToolOutput, resolve
+from .base import Tool, ToolContext, ToolError, ToolOutput, arguments, resolve
 from .read import MAX_LINE_CHARS, file_version
 from .suggest import did_you_mean
 
@@ -64,10 +64,35 @@ def _matches(text: str, old: str) -> tuple[list[tuple[int, int]], bool]:
     return [], False
 
 
+def near_miss(text: str, wanted: str) -> str:
+    """Prefer a surviving context line. Bound fuzzy scoring even for generated files."""
+    lines = text.splitlines()
+    if not lines:
+        return " (empty file)"
+    targets = [s.strip() for s in wanted.splitlines() if s.strip()]
+    exact = {lines[i].strip(): i for i in reversed(range(len(lines)))}
+    anchor = max((s for s in targets if s in exact), key=len, default=None)
+    if anchor is None:
+        needle = max(targets, key=len, default="")[:160]
+        candidates = difflib.get_close_matches(needle, (s for s in list(exact)[-5000:] if len(s) <= 320), n=1, cutoff=0.4)
+        anchor = candidates[0] if candidates else None
+    start = max(0, exact.get(anchor, 0) - 10)
+    rows = []
+    size = 0
+    for i in range(start + 1, min(len(lines), start + 50) + 1):
+        row = _numbered(lines, i)
+        size += len(row) + 1
+        if size > 24000:
+            break
+        rows.append(row)
+    return "\nCurrent file near match:\n" + "\n".join(rows)
+
+
 def _replace_now(display: str, path: Any, edits: list[dict[str, Any]]) -> str:
     if not path.is_file():
         raise ToolError(f"{display} does not exist")
     text = path.read_text(newline="")
+    original = text
     total = 0
     unchanged = 0
     normalized = False
@@ -79,12 +104,15 @@ def _replace_now(display: str, path: Any, edits: list[dict[str, Any]]) -> str:
             raise ToolError("old_string and new_string are identical")
         matches, fuzzy = _matches(text, old)
         if not matches:
-            raise ToolError(f"old_string was not found in {display}")
+            raise ToolError(f"old_string was not found in {display}" + near_miss(original, old))
         if old == new:  # one no-op entry in a list should not discard the real ones; it must still match
             unchanged += 1
             continue
         if len(matches) > 1 and not edit.get("replace_all"):
-            raise ToolError(f"old_string occurs {len(matches)} times in {display}; add context or set replace_all")
+            rows = ", ".join(str(text.count("\n", 0, i) + 1) for i, _ in matches[:50])
+            if len(matches) > 50:
+                rows += ", …"
+            raise ToolError(f"old_string occurs {len(matches)} times in {display} (lines {rows}); add context or set replace_all")
         # Preserve CRLF files when a fallback matched a prompt using LF line endings.
         if fuzzy and "\r\n" in text and "\n" not in text.replace("\r\n", ""):
             new = new.replace("\r\n", "\n").replace("\n", "\r\n")
@@ -99,7 +127,7 @@ def _replace_now(display: str, path: Any, edits: list[dict[str, Any]]) -> str:
     suffix = "; normalized matching" if normalized else ""
     if unchanged:
         suffix += f"; skipped {unchanged} entr{'ies' if unchanged != 1 else 'y'} whose old_string and new_string are identical"
-    return f"edited {display} ({total} replacement{'s' if total != 1 else ''}{suffix})"
+    return f"edited {display} ({total} replacement{'s' if total != 1 else ''}{suffix}); version now {file_version(text.encode())}"
 
 def _numbered(lines: list[str], number: int) -> str:
     line = lines[number - 1].rstrip("\r\n")
@@ -143,6 +171,7 @@ def _replace_lines(display: str, path: Any, version: Any, ranges: Any) -> ToolOu
         raise ToolError("lines must contain between 1 and 64 {start, end, text} objects")
     items: list[tuple[int, int, str]] = []
     for item in ranges:
+        arguments(item, "start end text")
         start, end, new = item.get("start"), item.get("end"), item.get("text")
         if (isinstance(start, bool) or isinstance(end, bool) or not isinstance(start, int)
                 or not isinstance(end, int) or not isinstance(new, str) or set(item) - {"start", "end", "text"}):
@@ -174,10 +203,6 @@ def _replace_lines(display: str, path: Any, version: Any, ranges: Any) -> ToolOu
         if previous is not None and (previous[1] >= start or (previous[1] == previous[0] - 1 == start - 1 == end)):
             raise ToolError(f"ranges {previous[0]}–{previous[1]} and {start}–{end} overlap")
         previous = (start, end, "")
-        for number in range(start, end + 1):
-            if len(lines[number - 1].rstrip("\r\n")) > MAX_LINE_CHARS:
-                raise ToolError(f"line {number} of {display} is longer than {MAX_LINE_CHARS} characters and `read` "
-                                "clips it; use old_string/new_string for it")
     crlf = "\r\n" in text and "\n" not in text.replace("\r\n", "")
     eol = "\r\n" if crlf else "\n"
     unterminated = bool(lines) and lines[-1].splitlines() == [lines[-1]]  # the last line has no line ending
@@ -213,6 +238,7 @@ def _replace_lines(display: str, path: Any, version: Any, ranges: Any) -> ToolOu
 async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     if args.get("patch") is not None:
         raise ToolError("edit takes path, old_string and new_string; for a patch use the `patch` tool")
+    args = arguments(args, "path old_string new_string replace_all version lines edits", new_str="new_string")
     path = resolve(ctx, args.get("path"))
     display = str(path) if ctx.cwd_changed else args["path"]
     if "lines" in args or "version" in args:
@@ -232,6 +258,7 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         edits = args["edits"]
         if not isinstance(edits, list) or not 1 <= len(edits) <= 64 or not all(isinstance(e, dict) for e in edits):
             raise ToolError("edits must contain between 1 and 64 replacement objects")
+        edits = [arguments(e, "old_string new_string replace_all", new_str="new_string") for e in edits]
     else:
         edits = [args]
     if not path.is_file():  # checked again under the lock; this one can name likely paths
