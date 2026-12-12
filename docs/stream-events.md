@@ -315,6 +315,13 @@ branch, flags and working-tree state. Worktree operations never move the
 session, so clients update worktree/git views without changing the session
 directory.
 
+## Scheduled sends (global, not in a session)
+
+`scheduled_send.updated` carries `{scheduled_send: {...}}` whenever a
+[scheduled send](scheduled-sends.md) is created, cancelled, sent or fails. It is global: there is no session until a
+send fires, and the event never enters a session's timeline or model context. The record shape and states are in
+[scheduled-sends.md](scheduled-sends.md#record).
+
 ## Files and Git events (global, not in a session)
 
 The leased watcher ([api.md](api.md#leased-workspace-watching)) and the file writer publish **global** events: they

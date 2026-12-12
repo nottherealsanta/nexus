@@ -386,7 +386,8 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
  "parts": [{"type": "tool_call", "id": "call_…", "name": "bash", "arguments": "{…}", "origin": "codex", "raw": {…}}]}
 // A message also has `"origin": "manager"` (the message level, not a part's provider) when the Manager sent it into
 // the session on the user's words; clients label it `via Manager`. `"origin": "browser"` is a point-and-comment sent
-// from the Nexus browser extension (62.5); clients label it `via Browser`. Any other origin is shown as `via <origin>`. A message typed by a person has no `origin`.
+// from the Nexus browser extension (62.5); clients label it `via Browser`. `"origin": "scheduled"` is a scheduled
+// send's first message; clients label it `via Scheduled`. Any other origin is shown as `via <origin>`. A message typed by a person has no `origin`.
 // Optional `"delivery"` is `steer`, `queued` or `handoff`.
 // Optional `"notices"` carries structured facts about Core notices in this message; the message text is always
 // exactly what the model received. A finished `wait: false` child adds
@@ -1783,6 +1784,26 @@ status, reason, sessions}` when a firing ends, `automation.run_stopped {id, sess
 a limit, and `automation.notified {id, name, firing_id, session, source, level, title, message, created}` when a run's
 `notify` call or, with `notify: failures`, Nexus tells the user something ([automations.md](automations.md#notifications)). A run session's JSON has `launched_by: "automation"` and `automation: {id, name, firing_id, stopped}` (`null`
 for other sessions); its first message has `origin: "automation"`.
+
+### Scheduled sends
+
+One user message saved for a future time, sent to a **new** session ([scheduled-sends.md](scheduled-sends.md)).
+
+| Route | Body | Returns |
+| --- | --- | --- |
+| `POST /api/scheduled-sends` | `{project? or directory?, agent?, model?, effort?, worktree?, text, deliver_at}` | `201 {scheduled_send}`; `deliver_at` is RFC3339 with any offset and stored as UTC |
+| `GET /api/scheduled-sends` | — | `{scheduled_sends: [...]}`: pending sends sorted by `deliver_at`; `?all=1` also adds finished ones from the last 7 days |
+| `DELETE /api/scheduled-sends/{id}` | — | `{scheduled_send}` cancelled; `404` unknown, `409` not pending |
+| `POST /api/scheduled-sends/{id}/send-now` | — | `{scheduled_send}` fired now; `404` unknown, `409` not pending |
+
+A record is `{id, project, directory, agent, model, effort, worktree, text, deliver_at, created_at, state, session_id,
+sent_at, late, error}`. `state` is `pending`, `sent`, `cancelled` or `failed`; dates are RFC3339 UTC. `late` is true when
+the send went out more than 60 seconds after `deliver_at`. `400` covers empty text, an unparseable or timezone-less
+`deliver_at`, a delivery more than 60 seconds in the past, an unknown project, an unknown or disallowed agent, and a
+model whose provider is not known. A failure while creating the session or prompting is recorded as `failed` with
+`error`. The session's first message has `origin: "scheduled"` (clients label it `via Scheduled`) and the session has
+`launched_by: "scheduled"`. The global event `scheduled_send.updated {scheduled_send}` is published on create, cancel,
+sent and failed.
 
 ## Not yet
 
