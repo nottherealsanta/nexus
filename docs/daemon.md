@@ -263,6 +263,14 @@ SQLite work must not run on the event loop. The store has **one write connection
   this thread (inside a store write or `with store.db:`), it reads on the write connection, so a transaction sees its
   own uncommitted writes. Live stalls on 11-28 were all of this kind (`projects()` in the config watcher,
   `project()`, the idempotency lookup `mutation()` waiting up to 2.1 s). Synchronous writes on the loop still wait.
+  The per-step steering enumeration (`Store.pending_steers`) is such a read method; claiming a steer
+  (`Inputs.claim_many`) stays a write that re-checks the input is still pending.
+- **Loop lock-wait detector.** `storeio.acquire` is how the loop and `LockedConnection` take the lock: a
+  non-blocking try first, and only when contended on a thread running an event loop does it time the wait. A wait of
+  `LOOP_LOCK_WAIT_WARN` (50 ms) or more logs one `nexus.storeio` warning, `event loop waited N ms for the store writer
+  lock; caller: <frames outside the store modules>; holder: <thread name (id)>`. The holder is the lock's owner
+  thread when it was contended, so the holder's own stack is not included; find what it was doing from the caller
+  of the same moment in the log or a thread dump.
 - **Async facade.** `await store.w.<method>(...)` runs any store method on the single writer thread (a FIFO
   queue, so writes keep call order); `await store.w.run(fn, *args)` runs `fn(store, *args)` there, one lock hold
   for several statements. `await store.w.steps(fn, *args)` runs `fn` on the writer thread without one lock hold:
