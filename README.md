@@ -13,10 +13,10 @@ terminal client (`nexus-tui/`) and the Rune client (`nexus-rune/`) for the web, 
 frozen NSH reference client (`nexus-nsh/`) is kept building. What the model receives is what you see, in order, and
 clipping is announced.
 
-Nexus is composed from independently versioned components: the clients, the shared Rust crates, the interface, the
-search service and the browser engines each live in their own public repository and are included here at these paths
-as git submodules or installed binaries. [docs/components.md](docs/components.md) describes the composition, the
-update workflow and how to build a different variant (for example Core plus the TUI only).
+The clients, shared Rust crates, interface, search service and browser engines each live in their own public
+repository and are included here as git submodules or installed binaries; see
+[docs/components.md](docs/components.md) for the composition, the update workflow and other variants (for example
+Core plus the TUI only).
 
 ## Install
 
@@ -36,8 +36,7 @@ git clone --recurse-submodules https://github.com/nottherealsanta/nexus && cd ne
 ```
 
 Already cloned without them? `git submodule update --init --recursive` (or just run `nexus`, which initialises empty
-components before launching). Prime's components are separate repositories: to change one, commit in that repository
-and bump its pin here ([docs/components.md](docs/components.md#changing-a-component)).
+components before launching).
 
 Nexus keeps its state in `~/.nexus`. If you used an older Nexus, run `nexus migrate` once; it moves the old directory aside and
 never deletes it. Old Nexus (0.7.x) is on the `nexus01` branch and the `v0.7.2` tag.
@@ -56,7 +55,5 @@ Code and sign in with `claude auth login` first; Nexus does not ship it.
 
 ## Documentation
 
-[docs/README.md](docs/README.md) indexes the docs, which describe the current code: providers, auth, the agent loop,
-tools, the HTTP API and the clients. [docs/components.md](docs/components.md) explains Nexus Prime and its components;
-[plans/](plans/README.md) lists what has landed and everything still to do. Working on Nexus itself? Start with
-[AGENTS.md](AGENTS.md).
+[docs/README.md](docs/README.md) indexes the docs, which describe the current code. [plans/](plans/README.md) lists
+what has landed and what is still to do. Working on Nexus itself? Start with [AGENTS.md](AGENTS.md).
