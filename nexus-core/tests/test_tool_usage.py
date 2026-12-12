@@ -78,8 +78,9 @@ async def test_scratch_permission_keys_and_failure_context(tmp_path, monkeypatch
         await patch.run(args, ctx)
     await patch.run({"input": args["input"].replace("topik", "topic")}, ctx)
     assert (scratch / "file").read_text() == "t\nx\nx\n"
-    with pytest.raises(ToolError, match="lines 2, 3"):
-        await patch.run({"input": args["input"].replace("topik", "x")}, ctx)
+    out = await patch.run({"input": args["input"].replace("topik", "x")}, ctx)
+    assert (scratch / "file").read_text() == "t\nt\nx\n"
+    assert "also matches lines 3; applied at line 2" in out
     (scratch / "link").symlink_to(tmp_path / "outside")
     if not str(tmp_path.resolve()).startswith(("/tmp/", "/private/tmp/")):
         with pytest.raises(ToolError, match="change_session_directory"):
