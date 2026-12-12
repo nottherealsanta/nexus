@@ -76,3 +76,24 @@ State lives in `<home>/scheduled_sends.db`, in its own SQLite file with WAL, cre
 
 `scheduled_send.updated` is global (no `session_id`) and carries `{scheduled_send: {...}}` on create, cancel, sent and
 failed. See [stream-events.md](stream-events.md#scheduled-sends-global-not-in-a-session).
+
+## Clients
+
+Command `schedule.open` (`/schedule`, palette), desktop and web only; the phone has no schedule surface. Time labels
+everywhere: today `HH:MM`, another day this year `Dec 14 09:00`, another year `2030-01-15 14:30`.
+
+**Shipped now (TUI `5fe7314`, Rune `7e7594c`): a modal**, "Schedule a message". Project (default: the current
+project), Agent, Model and Effort are cycling choosers marked `‹ ›` (←/→ when focused, footer `←/→ change`); each
+starts as "Default", which sends `null` so Core uses a new session's defaults. They are modal-local and never change
+the current session's or the new-session draft's choices. Then the message and Send at: In 1 hour, In 2 hours,
+Tomorrow 09:00 or Custom… (`YYYY-MM-DD HH:MM`, or `HH:MM` for its next occurrence), with the resolved local time
+(`Tomorrow 09:00 · Dec 14 09:00`). Ctrl+Enter or Schedule posts it; a `400` shows inline and keeps the input. On
+success the form hides, the pending list stays with a `Scheduled for <time>` toast, and `n` brings a fresh form back.
+The pending list (live from the event) shows time, project, agent/model and the first line: Enter sends one now, `d`
+cancels it after asking, Esc closes.
+
+**Decided, not built: the composer replaces the modal** ([plan 83](../plans/83-scheduled-send-composer.md)). The
+manifest note for `schedule.open` (interface `0e8c044`) already describes this design, ahead of both clients.
+
+Known gap: a send that fails at fire time (for example, no model selected and no default) becomes `failed` and drops
+out of the default list without telling the user.
