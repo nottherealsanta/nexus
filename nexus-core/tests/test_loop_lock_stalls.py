@@ -128,3 +128,20 @@ def test_input_list_shape_and_held_flag(store):
     assert [i["held"] for i in items] == [False, False, True]
     assert set(items[0]) == {"id", "session_id", "mode", "parts", "created", "position", "state", "held"}
     assert items[2] == inputs.get("s2", "i2")
+
+
+def test_input_queued_on_the_loop_is_seen_by_a_contended_read(store):
+    """The turn-end queue pick reads on a side reader while the writer is busy; loop-side adds are already committed."""
+    inputs = Inputs(store)
+    store.db.execute("pragma foreign_keys = off")
+
+    async def go():
+        item = inputs.add("s1", "queue", [{"type": "text", "text": "late"}])
+        inputs.hold("s1", True)
+        inputs.hold("s1", False)
+        holder = hold_in_thread(store._lock, 0.5)
+        return item, inputs.queued("s1"), holder
+
+    item, queued, holder = asyncio.run(go())
+    holder.join()
+    assert [i["id"] for i in queued] == [item["id"]]
