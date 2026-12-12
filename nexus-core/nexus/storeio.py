@@ -26,9 +26,13 @@ from __future__ import annotations
 import asyncio
 import concurrent.futures
 import contextvars
+import logging
 import os
+import re
 import sqlite3
 import threading
+import time
+import traceback
 from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, Any, Self
 
@@ -36,6 +40,44 @@ if TYPE_CHECKING:
     from .store import Store
 
 READERS = 4
+
+log = logging.getLogger(__name__)
+
+# A wait for the writer lock on the event loop thread longer than this logs one warning (see `acquire`).
+LOOP_LOCK_WAIT_WARN = 0.05
+
+
+def _lock_owner(lock: Any) -> str:
+    """The thread holding `lock` ("name (ident)"), from CPython's RLock repr; taken before waiting, as afterwards it is us."""
+    match = re.search(r"owner=(\d+)", repr(lock))
+    if not match:
+        return "unknown"
+    ident = int(match.group(1))
+    return f"{next((t.name for t in threading.enumerate() if t.ident == ident), '?')} ({ident})"
+
+
+def _caller_site() -> str:
+    """The first frames outside the store modules that led to this lock acquisition."""
+    here = (__file__, __file__.removesuffix("io.py") + ".py")
+    stack = [f for f in traceback.extract_stack()[:-3] if f.filename not in here]
+    return " <- ".join(f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in reversed(stack[-3:])) or "?"
+
+
+def acquire(lock: Any) -> None:
+    """`lock.acquire()`, plus a warning when the event loop thread waited longer than `LOOP_LOCK_WAIT_WARN`.
+
+    The uncontended path is one non-blocking acquire. Semantics are unchanged: it still blocks until held."""
+    if lock.acquire(False):
+        return
+    if asyncio._get_running_loop() is None:
+        lock.acquire()
+        return
+    owner = _lock_owner(lock)
+    start = time.perf_counter()
+    lock.acquire()
+    waited = time.perf_counter() - start
+    if waited >= LOOP_LOCK_WAIT_WARN:
+        log.warning("event loop waited %.0f ms for the store writer lock; caller: %s; holder: %s", waited * 1000, _caller_site(), owner)
 
 # Inside `Runtime.read()` this is the read-only store of the thread running the call; components that keep a
 # store (`Runtime`, `Inputs`) answer `.store` with it, so shared read code runs unchanged on a reader.
@@ -90,31 +132,49 @@ class LockedConnection:
         self.lock = lock
 
     def execute(self, sql: str, params: Any = ()) -> Rows:
-        with self.lock:
+        acquire(self.lock)
+        try:
             return Rows(self._conn.execute(sql, params))
+        finally:
+            self.lock.release()
 
     def executemany(self, sql: str, params: Any) -> Rows:
-        with self.lock:
+        acquire(self.lock)
+        try:
             return Rows(self._conn.executemany(sql, params))
+        finally:
+            self.lock.release()
 
     def executescript(self, script: str) -> Any:
-        with self.lock:
+        acquire(self.lock)
+        try:
             return self._conn.executescript(script)
+        finally:
+            self.lock.release()
 
     def commit(self) -> None:
-        with self.lock:
+        acquire(self.lock)
+        try:
             self._conn.commit()
+        finally:
+            self.lock.release()
 
     def rollback(self) -> None:
-        with self.lock:
+        acquire(self.lock)
+        try:
             self._conn.rollback()
+        finally:
+            self.lock.release()
 
     def close(self) -> None:
-        with self.lock:
+        acquire(self.lock)
+        try:
             self._conn.close()
+        finally:
+            self.lock.release()
 
     def __enter__(self) -> Self:
-        self.lock.acquire()
+        acquire(self.lock)
         try:
             self._conn.__enter__()
         except BaseException:

@@ -79,7 +79,7 @@ from .automations.service import AutomationService
 from .bash_jobs import NOTICE_CHARS, Job, Jobs, kill_process
 from .bus import Bus
 from .cache_warmer import CacheWarmer
-from .codec import message_to_json, to_json
+from .codec import message_from_json, message_to_json, to_json
 from .config import ConfigFile
 from .continuation import ContextInvalid, Reconciliation, predecessor, reconcile
 from .counting import budget, estimate_tokens, tool_history_tokens
@@ -3439,7 +3439,8 @@ class Runtime:
                              if session.fork else session.id),
             approve=lambda call, args: self._approve(session.id, call, args),
             inbox=lambda: self.inboxes.pop(session.id, []),
-            steering=lambda: [(item["id"], self.inputs.message(item)) for item in self.inputs.list(session.id, "steer")],
+            steering=lambda: [(iid, message_from_json({"role": "user", "parts": json.loads(parts)}))
+                              for iid, parts in self.store.pending_steers(session.id)],
             refresh=(lambda active: self._refresh_call(active, session.id)) if refresh else None,
             file_lock=self.file_lock,
             cwd_changed=cwd_changed,

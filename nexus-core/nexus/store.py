@@ -61,7 +61,7 @@ from . import artifacts, payloads
 from .codec import message_from_json, message_to_json, part_from_json, to_json
 from .llmhub.types import Image, Message, Text, ToolCall, ToolResult, Usage
 from .paths import home
-from .storeio import LockedConnection, StoreThreads
+from .storeio import LockedConnection, StoreThreads, acquire
 
 SCHEMA = """
 create table if not exists project (
@@ -2912,6 +2912,12 @@ class Store:
             "select * from turn where status = 'running' or recovery = 'pending' order by started, id")
         return [self._turn_row(row) for row in rows]
 
+    def pending_steers(self, sid: str) -> list[tuple[str, str]]:
+        """(input id, parts JSON) of the session's pending steers in queue order; a read method, so it never waits for the writer."""
+        return [(row["id"], row["parts"]) for row in self.db.execute(
+            "select id, parts from pending_input where session_id = ? and mode = 'steer' and state = 'pending'"
+            " order by position, created, id", (sid,))]
+
     def running_turns(self) -> list[dict[str, Any]]:
         rows = self.db.execute("select * from turn where status = 'running' order by started, id")
         return [self._turn_row(row) for row in rows]
@@ -3653,7 +3659,7 @@ class Store:
 READ_METHODS = frozenset({
     "messages", "messages_page", "messages_after_seq", "events", "event_counts", "replay", "turn_summaries",
     "turn_summary", "state_snapshot", "sessions", "session", "children", "session_usage", "session_counts",
-    "prompt_history",
+    "prompt_history", "pending_steers",
     "artifacts", "artifact", "audit", "compaction", "wait_lifecycle", "projects", "project", "turns_for_session",
     "requests_for_turn", "tools_for_turn", "log_head", "log_floor", "snapshot", "continuation_of", "running_turns",
     "descendants", "tree_ids", "handles", "preference", "mutation", "snapshots_shared", "session_links",
@@ -3687,8 +3693,11 @@ def _serialize_methods(cls: type[Store]) -> None:
         def make(fn: Any) -> Any:
             @functools.wraps(fn)
             def locked(self: Store, *args: Any, **kwargs: Any) -> Any:
-                with self._lock:
+                acquire(self._lock)
+                try:
                     return fn(self, *args, **kwargs)
+                finally:
+                    self._lock.release()
             return locked
 
         def make_read(fn: Any, name: str) -> Any:
@@ -3707,8 +3716,11 @@ def _serialize_methods(cls: type[Store]) -> None:
                     except sqlite3.OperationalError as exc:
                         if "readonly" not in str(exc):
                             raise
-                with self._lock:
+                acquire(self._lock)
+                try:
                     return fn(self, *args, **kwargs)
+                finally:
+                    self._lock.release()
             return read
         setattr(cls, name, make_read(fn, name) if name in READ_METHODS else make(fn))
 
