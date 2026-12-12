@@ -3299,7 +3299,7 @@ class Runtime:
             job = self.jobs.get(job_id, root=root.id)
             incremental = "wait" in definitions["bash_output"]["parameters"]["properties"]
             return await bash_tool.read_job(job, args, ctx, reader=session.id if incremental else None,
-                                            steering=bool(self.inputs.list(session.id, "steer")))
+                                            steering=self.inputs.has_pending(session.id, "steer"))
 
         async def run_bash_kill(args: dict[str, Any], ctx: ToolContext) -> str:
             job_id = args.get("job_id")
@@ -4099,7 +4099,7 @@ class Runtime:
     def release_input(self, session_id: str) -> dict[str, Any]:
         session = self.session(session_id)
         self._check_turn_start(session)
-        items = self.inputs.list(session_id)
+        items = self.inputs.list_read(session_id)
         if not items:
             raise ValueError("no queued input")
         self.inputs.hold(session_id, False)
@@ -4534,7 +4534,7 @@ class Runtime:
             leftover = self.inboxes.pop(session_id, [])
             watcher = self.notify.get(session_id)  # a message sent as the turn ended starts another turn
             await self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
-            queued = self.inputs.list(session_id, "queue") if not self.inputs.held(session_id) else []
+            queued = self.inputs.queued(session_id)
             if queued and self.store.session(session_id) is not None:
                 if leftover:
                     self.inboxes.setdefault(session_id, []).extend(leftover)

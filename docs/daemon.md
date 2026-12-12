@@ -263,7 +263,7 @@ SQLite work must not run on the event loop. The store has **one write connection
   this thread (inside a store write or `with store.db:`), it reads on the write connection, so a transaction sees its
   own uncommitted writes. Live stalls on 11-28 were all of this kind (`projects()` in the config watcher,
   `project()`, the idempotency lookup `mutation()` waiting up to 2.1 s). Synchronous writes on the loop still wait.
-  The per-step steering enumeration (`Store.pending_steers`) is such a read method; claiming a steer
+  The per-step steering enumeration (`Store.pending_steers`) is such a read method; `Inputs.has_pending`, `list_read` and `queued` (`has_pending_input`, `pending_inputs`, `queued_inputs`) are too; claiming a steer
   (`Inputs.claim_many`) stays a write that re-checks the input is still pending.
 - **Loop lock-wait detector.** `storeio.acquire` is how the loop and `LockedConnection` take the lock: a
   non-blocking try first, and only when contended on a thread running an event loop does it time the wait. A wait of

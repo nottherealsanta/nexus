@@ -2918,6 +2918,34 @@ class Store:
             "select id, parts from pending_input where session_id = ? and mode = 'steer' and state = 'pending'"
             " order by position, created, id", (sid,))]
 
+    def pending_inputs(self, sid: str | None = None, mode: str | None = None) -> tuple[list[dict[str, Any]], set[str]]:
+        """Pending input rows in queue order and the ids of held sessions, in one snapshot; a read method (see `Inputs.list`)."""
+        sql = "select * from pending_input where state = 'pending'"
+        params: list[Any] = []
+        if sid is not None:
+            sql += " and session_id = ?"
+            params.append(sid)
+        if mode is not None:
+            sql += " and mode = ?"
+            params.append(mode)
+        rows = [dict(row) for row in self.db.execute(sql + " order by position, created, id", params)]
+        held = {row["session_id"] for row in self.db.execute("select session_id from input_hold")} if rows else set()
+        return rows, held
+
+    def has_pending_input(self, sid: str, mode: str | None = None) -> bool:
+        """Whether the session has a pending input (of `mode`); a read method, no JSON built."""
+        sql = "select 1 from pending_input where session_id = ? and state = 'pending'"
+        params: list[Any] = [sid]
+        if mode is not None:
+            sql += " and mode = ?"
+            params.append(mode)
+        return self.db.execute(sql + " limit 1", params).fetchone() is not None
+
+    def queued_inputs(self, sid: str) -> tuple[list[dict[str, Any]], set[str]]:
+        """Pending queue-mode rows, empty while the session's queue is held; a read method."""
+        rows, held = self.pending_inputs(sid, "queue")
+        return ([], held) if sid in held else (rows, held)
+
     def running_turns(self) -> list[dict[str, Any]]:
         rows = self.db.execute("select * from turn where status = 'running' order by started, id")
         return [self._turn_row(row) for row in rows]
@@ -3659,7 +3687,7 @@ class Store:
 READ_METHODS = frozenset({
     "messages", "messages_page", "messages_after_seq", "events", "event_counts", "replay", "turn_summaries",
     "turn_summary", "state_snapshot", "sessions", "session", "children", "session_usage", "session_counts",
-    "prompt_history", "pending_steers",
+    "prompt_history", "pending_steers", "pending_inputs", "has_pending_input", "queued_inputs",
     "artifacts", "artifact", "audit", "compaction", "wait_lifecycle", "projects", "project", "turns_for_session",
     "requests_for_turn", "tools_for_turn", "log_head", "log_floor", "snapshot", "continuation_of", "running_turns",
     "descendants", "tree_ids", "handles", "preference", "mutation", "snapshots_shared", "session_links",

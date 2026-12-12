@@ -87,3 +87,44 @@ def test_steering_enumeration_does_not_wait_for_the_writer(store):
     rows = asyncio.run(go())
     holder.join()
     assert [iid for iid, _ in rows] == ["i0", "i2"]
+
+
+def seed_inputs(store):
+    store.db.execute("pragma foreign_keys = off")
+    with store.db:
+        for n, (sid, mode) in enumerate([("s1", "steer"), ("s1", "queue"), ("s2", "queue")]):
+            store.db.execute(
+                "insert into pending_input (id,session_id,mode,parts,created,position,state)"
+                " values (?,?,?,?,?,?,'pending')", (f"i{n}", sid, mode, "[]", float(n), n))
+        store.db.execute("insert into input_hold values ('s2')")
+
+
+def test_input_reads_do_not_wait_for_the_writer(store):
+    inputs = Inputs(store)
+    seed_inputs(store)
+    expected_all = inputs.list()
+    holder = hold_in_thread(store._lock, 1.5)
+
+    async def go():
+        start = time.perf_counter()
+        out = (inputs.list_read(), inputs.list_read("s1", "steer"), inputs.has_pending("s1", "steer"),
+               inputs.has_pending("s3"), inputs.queued("s1"), inputs.queued("s2"))
+        assert time.perf_counter() - start < 0.5
+        return out
+
+    everything, steers, has, none, queued, held_queue = asyncio.run(go())
+    holder.join()
+    assert everything == expected_all
+    assert [i["id"] for i in steers] == ["i0"]
+    assert has and not none
+    assert [i["id"] for i in queued] == ["i1"] and held_queue == []
+
+
+def test_input_list_shape_and_held_flag(store):
+    inputs = Inputs(store)
+    seed_inputs(store)
+    items = inputs.list()
+    assert [i["id"] for i in items] == ["i0", "i1", "i2"]
+    assert [i["held"] for i in items] == [False, False, True]
+    assert set(items[0]) == {"id", "session_id", "mode", "parts", "created", "position", "state", "held"}
+    assert items[2] == inputs.get("s2", "i2")
