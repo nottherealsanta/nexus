@@ -91,7 +91,8 @@ failed. See [stream-events.md](stream-events.md#scheduled-sends-global-not-in-a-
 
 ## Clients
 
-Desktop and web only; the phone has no schedule surface ([plan 83](../plans/83-scheduled-send-composer.md)). Time
+Desktop and web only; the phone has no schedule surface (decisions of 2026-12-13 in
+[plans/decisions.md](../plans/decisions.md)). Time
 labels everywhere: today `HH:MM`, another day this year `Dec 14 09:00`, another year `2030-01-15 14:30`.
 
 **Scheduling: the new-session composer's schedule mode** (`schedule.open`: `/schedule`, the palette, or the clock
@@ -116,7 +117,15 @@ asking). Failed: Copy text, Dismiss. Live from the event.
 
 **Sidebar group:** `Scheduled (N)` at the top of the session list when the current project has pending sends, at most
 five dimmed rows (clock, time, first line). Mouse only (keyboard navigation skips them): a click opens the Scheduled
-messages view, right-click offers Send now and Cancel (after asking).
+messages view, right-click offers Send now and Cancel (after asking). Accepted client differences (user, 2026-12-13):
+the TUI's Cancel confirm shows the message and time with Keep first, Rune uses its plain confirm; the TUI hides rows
+when the sidebar is very short, Rune's rows scroll with the session list.
 
 **Failure notice:** a `scheduled_send.updated` whose record is `failed` and not dismissed raises "Scheduled message not
-sent" with `<project_name>: <error>` once per record, in both clients and as a phone push.
+sent" with `<project_name>: <error>` once per record, in both clients and as a phone push. A session whose turn fails
+notifies "failed" with the error rather than "Finished" (TUI `Nexus: <title> failed`, Rune `Failed: <error>`, push
+`Failed: <error>`).
+
+**Code:** Core `nexus-core/nexus/scheduled_sends/` (tests `nexus-core/tests/test_scheduled_sends.py`), push
+`nexus-core/nexus/push.py`; TUI `src/app/schedule.rs` (composer mode), `src/app/scheduled.rs` (view),
+`src/app/scheduled_sidebar.rs`; Rune `src/schedule.rs`, `src/scheduled.rs` (view and sidebar group).

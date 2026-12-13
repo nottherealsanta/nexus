@@ -21,7 +21,6 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 83 | [Scheduled sends from the composer](83-scheduled-send-composer.md) | Paused 2026-12-13; Core and a modal shipped, design decided | Resume the TUI and Rune composer work |
 | 82 | [Attach a terminal to a session](82-terminal-session-attach.md) | Planning, open questions | User answers Q1–Q5 |
 | 81 | [Where real sessions stop or lose time](81-session-outcomes.md) | Research and planning | Add three synthetic cases to 75; prioritize stream diagnosis and 74's wait/cursor work |
 | 75 | [Harness research and evaluation roadmap — start here](75-harness-lab.md) | Planning (covers 75–80) | Freeze six paired cases and negative controls before tuning |
