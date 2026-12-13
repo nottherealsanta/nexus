@@ -33,7 +33,9 @@ create table if not exists scheduled_send (
   session_id text,
   sent_at real,
   late integer not null default 0,
-  error text
+  error text,
+  dismissed integer not null default 0,
+  project_name text
 );
 create index if not exists scheduled_send_due on scheduled_send(state, deliver_at);
 """
@@ -54,6 +56,7 @@ def _row_json(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
         "project": row["project"],
+        "project_name": row["project_name"],
         "directory": row["directory"],
         "agent": row["agent"],
         "model": row["model"],
@@ -67,6 +70,7 @@ def _row_json(row: sqlite3.Row) -> dict[str, Any]:
         "sent_at": _rfc3339(row["sent_at"]) if row["sent_at"] is not None else None,
         "late": bool(row["late"]),
         "error": row["error"],
+        "dismissed": bool(row["dismissed"]),
     }
 
 
@@ -80,6 +84,13 @@ class ScheduledSendStore:
         with self.lock:
             self.db.execute("pragma journal_mode = wal")
             self.db.executescript(SCHEMA)
+            columns = {row[1] for row in self.db.execute("pragma table_info(scheduled_send)")}
+            if "project_name" not in columns:
+                self.db.execute("alter table scheduled_send add column project_name text")
+                self.db.commit()
+            if "dismissed" not in columns:
+                self.db.execute("alter table scheduled_send add column dismissed integer not null default 0")
+                self.db.commit()
 
     def close(self) -> None:
         with self.lock:
@@ -93,14 +104,14 @@ class ScheduledSendStore:
     def get(self, id_: str) -> dict[str, Any] | None:
         return self._get(id_)
 
-    def create(self, *, project: str, directory: str | None, agent: str | None, model: str | None,
+    def create(self, *, project: str, project_name: str | None = None, directory: str | None, agent: str | None, model: str | None,
                effort: str | None, worktree: bool, text: str, deliver_at: float, created_at: float) -> dict[str, Any]:
         ident = new_id("ss")
         with self.lock, self.db:
             self.db.execute(
-                "insert into scheduled_send (id, project, directory, agent, model, effort, worktree, text, deliver_at, "
-                "created_at, state) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
-                (ident, project, directory, agent, model, effort, int(worktree), text, deliver_at, created_at))
+                "insert into scheduled_send (id, project, project_name, directory, agent, model, effort, worktree, text, deliver_at, "
+                "created_at, state) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+                (ident, project, project_name, directory, agent, model, effort, int(worktree), text, deliver_at, created_at))
         record = self._get(ident)
         assert record is not None
         return record
@@ -112,7 +123,8 @@ class ScheduledSendStore:
                      "coalesce(sent_at, firing_at, created_at) >= ?) order by deliver_at, id")
             params: tuple[Any, ...] = (now - RETENTION_SECONDS,)
         else:
-            query = "select * from scheduled_send where state = 'pending' order by deliver_at, id"
+            query = ("select * from scheduled_send where state = 'pending' or "
+                     "(state = 'failed' and dismissed = 0) order by deliver_at, id")
             params = ()
         with self.lock:
             rows = self.db.execute(query, params).fetchall()
@@ -154,6 +166,15 @@ class ScheduledSendStore:
         with self.lock, self.db:
             cursor = self.db.execute(
                 "update scheduled_send set state = 'cancelled' where id = ? and state = 'pending'", (id_,))
+            if cursor.rowcount == 0:
+                return None
+        return self._get(id_)
+
+    def dismiss(self, id_: str) -> dict[str, Any] | None:
+        """Dismiss a failed, not yet dismissed record; None when it is not one."""
+        with self.lock, self.db:
+            cursor = self.db.execute(
+                "update scheduled_send set dismissed = 1 where id = ? and state = 'failed' and dismissed = 0", (id_,))
             if cursor.rowcount == 0:
                 return None
         return self._get(id_)

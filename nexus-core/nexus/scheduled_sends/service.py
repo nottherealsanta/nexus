@@ -24,6 +24,10 @@ LATE_SECONDS = 60.0
 INTERRUPTED_SECONDS = 120.0
 
 
+class SendRefused(Exception):
+    """A send that cannot start; the message is shown to the user as the record's error."""
+
+
 class ScheduledSendService:
     def __init__(self, runtime: Runtime, *, store: ScheduledSendStore | None = None,
                  tick_seconds: float = TICK_SECONDS, clock: Any = time.time) -> None:
@@ -64,10 +68,11 @@ class ScheduledSendService:
             raise ValueError("project or directory is required")
         if agent is not None:
             self.runtime.agents(target.path).get(agent, child=False)
-        if model is not None:
-            self._check_model(model)
+        if model is None or not model.strip():
+            raise ValueError("choose a model first")
+        self._check_model(model)
         record = self.store.create(
-            project=target.id, directory=directory, agent=agent, model=model, effort=effort, worktree=worktree,
+            project=target.id, project_name=target.name, directory=directory, agent=agent, model=model, effort=effort, worktree=worktree,
             text=text, deliver_at=deliver, created_at=now)
         self._publish(record)
         return record
@@ -76,12 +81,13 @@ class ScheduledSendService:
         return self.store.listing(include_finished=include_finished, now=self.clock())
 
     def cancel(self, id_: str) -> dict[str, Any]:
+        """Pending: cancel. Failed and not dismissed: dismiss. Anything else is a conflict."""
         from ..runtime import Conflict
         if self.store.get(id_) is None:
             raise KeyError(f"no scheduled send {id_}")
-        record = self.store.cancel(id_)
+        record = self.store.cancel(id_) or self.store.dismiss(id_)
         if record is None:
-            raise Conflict("only a pending scheduled send can be cancelled")
+            raise Conflict("only a pending or an undismissed failed scheduled send can be removed")
         self._publish(record)
         return record
 
@@ -105,13 +111,46 @@ class ScheduledSendService:
 
     async def _fire(self, record: dict[str, Any]) -> str:
         runtime = self.runtime
-        project = _project(runtime, record["project"])
+        from ..runtime import NotFound
+        try:
+            project = runtime.project(record["project"])
+        except NotFound:
+            raise SendRefused("project no longer exists") from None
+        self._preflight(project, record)
         session = await runtime.create_session_ready(
             project, title=None, permission=None, model=record["model"], effort=record["effort"],
             agent=record["agent"], worktree=record["worktree"], directory=record["directory"],
             launched_by="scheduled")
-        runtime.prompt(session.id, record["text"], via="scheduled")
+        try:
+            runtime.prompt(session.id, record["text"], via="scheduled")
+        except Exception as exc:
+            try:
+                await runtime.delete_session(session.id)
+            except Exception:
+                log.exception("scheduled send %s could not remove its session %s", record["id"], session.id)
+            raise SendRefused(str(exc) or type(exc).__name__) from exc
         return session.id
+
+    def _preflight(self, project: Any, record: dict[str, Any]) -> None:
+        """The runtime's own session validation, with no session stored."""
+        runtime = self.runtime
+        agent, model = record["agent"], record["model"]
+        if agent:
+            try:
+                runtime.agents(project.path).get(agent, child=False)
+            except Exception as exc:
+                raise SendRefused(f"agent {agent} is no longer valid: {exc}") from exc
+        if model:
+            try:
+                self._check_model(model)
+            except Exception as exc:
+                raise SendRefused(f"model {model} is no longer valid: {exc}") from exc
+        try:
+            runtime._plan_session(
+                project, model=model, permission=None, effort=record["effort"], agent=agent, parent=None,
+                disabled_tools=None, directory=record["directory"], worktree=record["worktree"])
+        except Exception as exc:
+            raise SendRefused(str(exc) or type(exc).__name__) from exc
 
     async def _fire_and_record(self, record: dict[str, Any]) -> dict[str, Any]:
         self._inflight.add(record["id"])
@@ -125,7 +164,8 @@ class ScheduledSendService:
             session_id = await self._fire(record)
         except Exception as exc:
             log.exception("scheduled send %s failed", record["id"])
-            failed = self.store.mark_failed(record["id"], f"{type(exc).__name__}: {exc}")
+            message = str(exc) if isinstance(exc, SendRefused) else f"{type(exc).__name__}: {exc}"
+            failed = self.store.mark_failed(record["id"], message)
             if failed is not None:
                 self._publish(failed)
                 return failed
