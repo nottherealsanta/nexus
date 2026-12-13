@@ -50,15 +50,44 @@ The interface already carries this design: `schedule.open`'s note at interface `
   nexus-interface rev bump in `Cargo.toml` (`Cargo.lock` not updated).
 - TUI: branch `schedule-composer` in `/Users/santa/nexus-tui-schedule-composer`; no changes.
 
+## Scheduled view and API contract (user, 2026-12-13)
+
+- Interface `23de581`: `scheduled.open` (`/scheduled`, "Scheduled messages"), rail placement for Automations,
+  Scheduled and Usage, `turn.prev` without `alt+up`, schedule needs a model.
+- Project rail bottom, top to bottom: Automations, Scheduled, Usage, Add project, Settings. Automations opens the
+  existing dialog. Scheduled is a dialog like Automations: pending and failed sends of all projects. Pending: Send
+  now, Cancel (asks). Failed: Copy text, Dismiss; shows the reason. The sidebar Scheduled group (project's pending)
+  stays.
+- `GET /api/scheduled-sends` (default) returns pending plus failed-and-not-dismissed records, any age; records carry
+  `dismissed` (bool). `?all=1` unchanged. `DELETE /api/scheduled-sends/{id}`: pending → cancelled, failed → dismissed,
+  else 409. `POST` without a model → 400 `choose a model first`. Each change publishes `scheduled_send.updated`.
+- Fire: project, agent and model are checked before a session is created; a prompt refused after creation deletes
+  that session. Either way the record becomes `failed` with a readable `error`. Clients notify "Scheduled message not
+  sent" with `<project>: <error>` on a `scheduled_send.updated` whose state is `failed`; Core push does the same.
+
 ## Steps
 
 - [ ] TUI and Rune composer schedule mode, strip and clock button (parity, same change)
 - [ ] Usage-reset option in both clients
 - [ ] Sidebar Scheduled group with row menu in both clients
 - [ ] Remove the modal and its tests; update `docs/scheduled-sends.md` § Clients
+- [ ] Interface: drop `alt+up` from `turn.prev`'s `key_aliases`; clients drop the alias
+- [ ] Core: fire-time failure becomes a session error with a notification (same path as a normal send)
 - [ ] Bump interface, TUI and Rune pins in one Prime commit; live check against a scratch Core
 
-## Open questions
+## Resolved questions (user, 2026-12-13)
 
-- Alt+Up is also `turn.prev`; whether that fires in the composer was not checked.
-- A send that fails at fire time is silent (it leaves the default list). Notify, or list failed sends? Not decided.
+- **Alt+Up:** remove the `alt+up` alias from `turn.prev` in both clients (interface `key_aliases`); previous turn stays
+  `[` (TUI) / `Cmd+[` (Rune). Alt+Up only moves from the composer to the schedule strip.
+- **Fire-time failure:** it never disappears silently, and the user always gets a notification.
+  - Provider or other error after the turn starts: already the ordinary session error (session exists, error mark).
+  - Refused before the turn starts (e.g. no model): **no session is created** (Core validates before creating, or
+    removes the empty session). The record stays `failed` with its text and reason; global notification.
+  - Agent or model no longer valid at fire time: no session; notification; record kept as failed.
+  - Project deleted: no session; global notification "Scheduled message for <project> could not be sent: project no
+    longer exists"; record kept as failed with its text, which can be copied or dismissed.
+  - Scheduling without a model must be impossible: the composer and `POST /api/scheduled-sends` require a model.
+- **Failed and pending sends get their own view**, like Automations: a button in the sidebar footer above the usage
+  button for Automations (missing today) and one for Scheduled.
+- **Session-error notifications:** a session that fails while the user is not viewing it notifies "failed" with the
+  error in both clients and phone push (Rune and push currently send a generic "Finished").
