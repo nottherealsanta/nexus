@@ -72,7 +72,7 @@ class ScheduledSendService:
             raise ValueError("choose a model first")
         self._check_model(model)
         record = self.store.create(
-            project=target.id, directory=directory, agent=agent, model=model, effort=effort, worktree=worktree,
+            project=target.id, project_name=target.name, directory=directory, agent=agent, model=model, effort=effort, worktree=worktree,
             text=text, deliver_at=deliver, created_at=now)
         self._publish(record)
         return record

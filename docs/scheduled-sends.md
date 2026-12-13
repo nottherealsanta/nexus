@@ -23,6 +23,7 @@ The API returns one object, keyed `scheduled_send` where a single record is retu
 {
   "id": "ss_…",
   "project": "prj_…",
+  "project_name": "nexus",
   "directory": null,
   "agent": "build",
   "model": "claude/…",
@@ -35,11 +36,13 @@ The API returns one object, keyed `scheduled_send` where a single record is retu
   "session_id": null,
   "sent_at": null,
   "late": false,
-  "error": null
+  "error": null,
+  "dismissed": false
 }
 ```
 
-`deliver_at`, `created_at` and `sent_at` are RFC3339 UTC strings. `state` is `pending`, `sent`, `cancelled` or
+`project_name` is the project's display name stored at create time (`null` for records made before it existed; it is
+not refreshed). `deliver_at`, `created_at` and `sent_at` are RFC3339 UTC strings. `state` is `pending`, `sent`, `cancelled` or
 `failed`. The internal `firing` state is never returned. `late` is true when the send went out more than 60 seconds
 after `deliver_at` (Core was stopped or asleep; it fires on the next sweep).
 
