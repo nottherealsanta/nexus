@@ -110,7 +110,8 @@ and a new `question.asked` (the session title, and the first question). A
 finish after a `session.error` (provider, auth or request failure) reads as a
 failure instead: the same title, with body `Failed: <error message>`. A
 `scheduled_send.updated` whose record is `failed` and not dismissed also sends
-`Scheduled message not sent` with body `<project>: <error>`, once per record.
+`Scheduled message not sent` with body `<project name>: <error>`, once per
+record (the stored project id when an older record has no name).
 Sending is asynchronous and best effort: it never blocks or fails a turn, a
 push service's 404/410 drops that subscription, and other failures are logged.
 

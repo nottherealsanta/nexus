@@ -184,8 +184,8 @@ async def test_failed_scheduled_send_sends_one_push(tmp_path: Path) -> None:
 
     service = PushService(tmp_path / "push", sender=sender)
     service.subscribe(SUB)
-    record = {"id": "ss1", "project": "proj_1", "state": "failed", "dismissed": False,
-              "error": "provider auth failed", "session_id": None}
+    record = {"id": "ss1", "project": "proj_1", "project_name": "Design system", "state": "failed",
+              "dismissed": False, "error": "provider auth failed", "session_id": None}
 
     def observe(record):
         service.observe({"type": "scheduled_send.updated", "data": {"scheduled_send": record}},
@@ -196,7 +196,26 @@ async def test_failed_scheduled_send_sends_one_push(tmp_path: Path) -> None:
     observe({**record, "dismissed": True})  # dismissing it is not a second notification
     await service.drain()
 
-    assert sent == [{"title": "Scheduled message not sent", "body": "proj_1: provider auth failed",
+    assert sent == [{"title": "Scheduled message not sent", "body": "Design system: provider auth failed",
+                     "sessionId": None, "tag": "scheduled:ss1", "kind": "scheduled"}]
+    await service.close()
+
+
+async def test_old_scheduled_send_without_project_name_falls_back_to_the_id(tmp_path: Path) -> None:
+    sent: list[dict] = []
+
+    def sender(subscription, data, vapid, claims):
+        sent.append(json.loads(data))
+
+    service = PushService(tmp_path / "push", sender=sender)
+    service.subscribe(SUB)
+    service.observe({"type": "scheduled_send.updated",
+                     "data": {"scheduled_send": {"id": "ss1", "project": "proj_1", "project_name": None,
+                                                 "state": "failed", "error": "interrupted"}}},
+                    session=lambda sid: None, busy=lambda root: False)
+    await service.drain()
+
+    assert sent == [{"title": "Scheduled message not sent", "body": "proj_1: interrupted",
                      "sessionId": None, "tag": "scheduled:ss1", "kind": "scheduled"}]
     await service.close()
 
