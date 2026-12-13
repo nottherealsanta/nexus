@@ -1,7 +1,7 @@
 # 83 · Scheduled sends from the composer
 
 **State: built (phases 1 and 2 landed 2026-12-13; TUI `eb242d4`, Rune `d3d73e0`); live check against a scratch Core
-and the Cancel-dialog wording question remain.** Core and a modal UI have landed
+passed; the Cancel-dialog wording question remains.** Core and a modal UI have landed
 ([docs/scheduled-sends.md](../docs/scheduled-sends.md)); this plan replaces the modal with a composer schedule mode.
 
 ## What landed (2026-12-13)
@@ -79,7 +79,9 @@ The interface already carries this design: `schedule.open`'s note at interface `
 - [x] Core: fire-time failure never silent (no half-made session, kept until dismissed, notifications, push)
 - [x] Scheduled messages view and rail buttons in both clients
 - [x] Bump TUI and Rune pins after phase 2 (interface already at `6e8adba`, which includes `23de581`)
-- [ ] Live check of the integrated build against a scratch Core
+- [x] Live check of the integrated build against a scratch Core (2026-12-13, scripted Core, TUI eb242d4): 400 without
+  model, on-time fire with `origin: scheduled`, deleted project → failed with no session, dismiss then 409, send now,
+  screenshots of rail, Scheduled view, sidebar group and schedule mode. All pass.
 - [ ] Open: sidebar Cancel confirm differs (TUI shows the message and time with Keep first; Rune uses its plain
   confirm). Ask the user whether to align.
 
