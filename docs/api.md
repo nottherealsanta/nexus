@@ -96,17 +96,23 @@ The push payload is JSON, encrypted with `aes128gcm` (what Apple requires):
  "tag": "permission:ses_…", "kind": "permission"}
 ```
 
-`kind` is `permission`, `question`, `finished` or `test`; `sessionId` is null
-only for a test. The service worker shows `title` and `body`, collapses
-notifications with the same `tag`, and opens the session on click.
+`kind` is `permission`, `question`, `finished`, `automation`, `scheduled` or
+`test`; `sessionId` is null when the notification has no session (a test, an
+automation notice, or a scheduled send that never created one). The service
+worker shows `title` and `body`, collapses notifications with the same `tag`,
+and opens the session on click.
 
 Triggers mirror the native client's notifications (`nexus-nsh/src/os-notify.ts`,
 `core/sync.ts`): a root session going from busy to idle (`finished`, one
 notification for the root when its last turn or child finishes), a new
 `permission.asked` (the session title, and the reason/command/path asked about),
-and a new `question.asked` (the session title, and the first question). Sending
-is asynchronous and best effort: it never blocks or fails a turn, a push
-service's 404/410 drops that subscription, and other failures are logged.
+and a new `question.asked` (the session title, and the first question). A
+finish after a `session.error` (provider, auth or request failure) reads as a
+failure instead: the same title, with body `Failed: <error message>`. A
+`scheduled_send.updated` whose record is `failed` and not dismissed also sends
+`Scheduled message not sent` with body `<project>: <error>`, once per record.
+Sending is asynchronous and best effort: it never blocks or fails a turn, a
+push service's 404/410 drops that subscription, and other failures are logged.
 
 The VAPID keypair is generated once at `$NEXUS10_HOME/push/vapid.json` (0600);
 subscriptions are kept in `$NEXUS10_HOME/push/subscriptions.json` (0600). See

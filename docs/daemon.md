@@ -109,8 +109,10 @@ metadata, so release and development versions follow the package version.
 
 Both are written atomically through a temporary file in the same directory.
 The daemon watches its own event bus in `server.py` (not the turn loop) for a
-root session finishing and for `permission.asked` / `question.asked`, then
-sends on a background worker thread. The contract is in
+root session finishing (with the last turn's `session.error` making it read as
+`Failed: <error>`), for `permission.asked` / `question.asked`, and for a failed
+`scheduled_send.updated`, then sends on a background worker thread. The
+contract is in
 [api.md](api.md#web-push-experimental-pwa).
 
 ## Projects and sessions (`nexus/store.py`, `nexus/runtime.py`)
