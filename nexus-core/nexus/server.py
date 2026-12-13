@@ -93,8 +93,8 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
 | POST | /api/session/{id}/handoff | summarise, then start a continued root session → 201 |
-| GET/POST | /api/scheduled-sends | pending scheduled sends (earliest due first), or schedule one for a new session; `?all=1` adds finished ones from the last 7 days |
-| DELETE | /api/scheduled-sends/{id} | cancel a pending scheduled send (409 when it is no longer pending) |
+| GET/POST | /api/scheduled-sends | pending plus failed-and-not-dismissed scheduled sends (earliest due first), or schedule one for a new session (a model is required); `?all=1` adds finished ones from the last 7 days, dismissed included |
+| DELETE | /api/scheduled-sends/{id} | cancel a pending scheduled send, or dismiss a failed one (409 otherwise) |
 | POST | /api/scheduled-sends/{id}/send-now | fire a pending scheduled send immediately (409 when it is no longer pending) |
 | GET | /api/session/{id}/context | the request body the next turn would send |
 | GET | /api/session/{id}/snapshot | the full frozen session snapshot |

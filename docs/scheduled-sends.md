@@ -47,15 +47,15 @@ after `deliver_at` (Core was stopped or asleep; it fires on the next sweep).
 
 | Route | Body | Returns |
 | --- | --- | --- |
-| `POST /api/scheduled-sends` | `{project? or directory?, agent?, model?, effort?, worktree?, text, deliver_at}` | `201 {scheduled_send}`; `deliver_at` accepts any RFC3339 offset and is stored as UTC |
-| `GET /api/scheduled-sends` | — | `{scheduled_sends: [...]}`: pending sends sorted by `deliver_at`; `?all=1` also adds finished ones from the last 7 days |
-| `DELETE /api/scheduled-sends/{id}` | — | `{scheduled_send}` cancelled; `404` unknown, `409` not pending |
+| `POST /api/scheduled-sends` | `{project? or directory?, agent?, model?, effort?, worktree?, text, deliver_at}` | `201 {scheduled_send}`; `model` is required; `deliver_at` accepts any RFC3339 offset and is stored as UTC |
+| `GET /api/scheduled-sends` | — | `{scheduled_sends: [...]}`: pending sends plus failed ones not yet dismissed (of any age), earliest `deliver_at` first; `?all=1` also adds finished ones from the last 7 days, dismissed included |
+| `DELETE /api/scheduled-sends/{id}` | — | `{scheduled_send}`: a pending send is cancelled, a failed one not yet dismissed gets `dismissed: true`; `404` unknown, `409` otherwise (sent, cancelled, already dismissed) |
 | `POST /api/scheduled-sends/{id}/send-now` | — | `{scheduled_send}` after firing now; `404` unknown, `409` not pending |
 
 `project` and `directory` resolve like `POST /api/session`: an explicit project id, or a directory opened as a project.
 `400` covers empty text, an unparseable `deliver_at`, a missing timezone, a delivery more than 60 seconds in the past,
-an unknown project, an unknown or disallowed agent, and a model whose provider is not known. A bad effort or any other
-failure at fire time is recorded as `state: "failed"` with `error`.
+an unknown project, an unknown or disallowed agent, a model whose provider is not known, and a missing, null or empty
+`model` (`choose a model first`). A failure at fire time is recorded as `state: "failed"` with `error` (see Firing).
 
 ## Firing
 
@@ -65,7 +65,15 @@ restart, cannot fire the same record twice. Core then creates the session and st
 text. The prompt text is unchanged: no "late" label is added to the model's context. The session's first message has
 `origin: "scheduled"` (clients label it `via Scheduled`), and the session has `launched_by: "scheduled"`.
 
-If session creation or prompting raises, the record becomes `failed` with `Type: message`. A record claimed just before
+Before any session exists, Core checks the project, agent and model with the runtime's own session validation
+(`_plan_session`, nothing stored). A missing project fails the record with `project no longer exists`; an agent or model
+that is no longer valid fails it with a message naming it. No session is created. If the session is created but the
+first prompt is refused synchronously, the session is deleted through the normal delete path (`session.deleted`) and
+the record fails with the refusal text. Any other raise becomes `failed` with `Type: message`. A provider error after
+the turn has started leaves the record `sent`; the session shows the normal `session.error`.
+
+A failed record stays in the default list, whatever its age, until dismissed (`dismissed: true` in the record, set by
+`DELETE`). The `interrupted` record below is failed and shows the same way. A record claimed just before
 Core died stays `firing`; each sweep, including the first after a restart, fails one older than 2 minutes as
 `error: "interrupted"` and never re-fires it (a session may already exist). A firing this process is still running is
 never swept, however long it takes.
@@ -95,5 +103,4 @@ cancels it after asking, Esc closes.
 **Decided, not built: the composer replaces the modal** ([plan 83](../plans/83-scheduled-send-composer.md)). The
 manifest note for `schedule.open` (interface `0e8c044`) already describes this design, ahead of both clients.
 
-Known gap: a send that fails at fire time (for example, no model selected and no default) becomes `failed` and drops
-out of the default list without telling the user.
+A send that fails at fire time stays in the default list as `failed` with its `error` until dismissed (`DELETE`).
