@@ -185,6 +185,8 @@ class PushService:
         self._keys: Vapid | None = None
         self._subscriptions: dict[str, dict[str, Any]] | None = None
         self._busy_roots: set[str] = set()
+        self._turn_errors: dict[str, str] = {}
+        self._notified_sends: dict[str, None] = {}
         self.last_active: dict[str, float] = {}
         self._queue: asyncio.Queue[dict[str, Any] | None] | None = None
         self._worker: asyncio.Task[None] | None = None
@@ -327,6 +329,15 @@ class PushService:
                     kind="question", title=_one_line(info.title, MAX_TITLE) or "Nexus",
                     body=question_text(data), session_id=sid, tag=f"question:{sid}"))
             return
+        if kind == "session.error" and sid:
+            info = session(sid)
+            if info is not None:
+                message = _one_line(data.get("message"), MAX_BODY) or "Unknown error"
+                self._turn_errors[info.root_id] = message
+            return
+        if kind == "scheduled_send.updated":
+            self._observe_scheduled_send(data.get("scheduled_send"))
+            return
         # The native client also checks turn.recovered and session create/update/delete; every
         # ordinary finish arrives here as session.status.
         if kind != "session.status" or not sid:
@@ -336,14 +347,38 @@ class PushService:
             return
         root = info.root_id
         if data.get("status") == "busy":
+            self._turn_errors.pop(root, None)
             self._busy_roots.add(root)
             return
         if data.get("status") != "idle" or root not in self._busy_roots or busy(root):
             return
         self._busy_roots.discard(root)
+        error = self._turn_errors.pop(root, None)
         self._submit(Notification(
             kind="finished", title=_one_line(info.root_title, MAX_TITLE) or "Nexus",
-            body="Finished", session_id=root, tag=f"finished:{root}"))
+            body=_one_line(f"Failed: {error}", MAX_BODY) if error is not None else "Finished",
+            session_id=root, tag=f"finished:{root}"))
+
+    def _observe_scheduled_send(self, record: Any) -> None:
+        """A scheduled send that failed gets one notification; dismissing it later sends nothing."""
+        if not isinstance(record, Mapping) or record.get("state") != "failed" or record.get("dismissed"):
+            return
+        ident = record.get("id")
+        if not isinstance(ident, str) or not ident:
+            return
+        if ident in self._notified_sends:
+            return
+        self._notified_sends[ident] = None
+        while len(self._notified_sends) > 256:
+            self._notified_sends.pop(next(iter(self._notified_sends)))
+        project = _one_line(record.get("project"), MAX_TITLE)
+        error = _one_line(record.get("error"), MAX_BODY) or "Unknown error"
+        session_id = record.get("session_id")
+        self._submit(Notification(
+            kind="scheduled", title="Scheduled message not sent",
+            body=_one_line(f"{project}: {error}" if project else error, MAX_BODY),
+            session_id=session_id if isinstance(session_id, str) and session_id else None,
+            tag=f"scheduled:{ident}"))
 
     # -- delivery --------------------------------------------------------------
 
