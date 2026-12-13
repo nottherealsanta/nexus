@@ -1,6 +1,6 @@
 # 83 · Scheduled sends from the composer
 
-**State: paused by the user on 2026-12-13, before any feature code was written.** Core and a modal UI have landed
+**State: in progress (phase 1 landed 2026-12-13; phase 2, the composer, next).** Core and a modal UI have landed
 ([docs/scheduled-sends.md](../docs/scheduled-sends.md)); this plan replaces the modal with a composer schedule mode.
 
 ## What landed (2026-12-13)
@@ -44,11 +44,14 @@
 The interface already carries this design: `schedule.open`'s note at interface `0e8c044` (pushed; Prime still pins
 `c635aeb`). Bump the Prime pin with the client pins when this lands.
 
-## Paused work
+## Phase 1 landed (2026-12-13)
 
-- Rune: branch `schedule-composer` at `573a9e6` in `/Users/santa/repos/nexus-rune-schedcomp`; only the
-  nexus-interface rev bump in `Cargo.toml` (`Cargo.lock` not updated).
-- TUI: branch `schedule-composer` in `/Users/santa/nexus-tui-schedule-composer`; no changes.
+- Core failure handling `b75cd13c`, `project_name` `79e4139a` (merge `4b705bae`); push failures `39995e39`,
+  `2b343a14` (merge `b6ecfb3b`). Interface `23de581`, TUI `77778da`, Rune `fa982ae`; pins bumped in `37ab8f34`.
+- Both clients: rail Automations/Scheduled above Usage, Scheduled messages view, failure notifications, Alt+Up off
+  `turn.prev`, `/schedule` resolves Default to a concrete model. Rune also notifies `Failed: <error>` on session errors.
+- Worktrees for phase 2: TUI `/Users/santa/repos/nexus-tui-schedcomp`, Rune `/Users/santa/repos/nexus-rune-schedcomp`
+  (both at their pushed `main` heads, branch `schedule-composer`).
 
 ## Scheduled view and API contract (user, 2026-12-13)
 
@@ -71,9 +74,10 @@ The interface already carries this design: `schedule.open`'s note at interface `
 - [ ] Usage-reset option in both clients
 - [ ] Sidebar Scheduled group with row menu in both clients
 - [ ] Remove the modal and its tests; update `docs/scheduled-sends.md` § Clients
-- [ ] Interface: drop `alt+up` from `turn.prev`'s `key_aliases`; clients drop the alias
-- [ ] Core: fire-time failure becomes a session error with a notification (same path as a normal send)
-- [ ] Bump interface, TUI and Rune pins in one Prime commit; live check against a scratch Core
+- [x] Interface: drop `alt+up` from `turn.prev`'s `key_aliases`; clients drop the alias
+- [x] Core: fire-time failure never silent (no half-made session, kept until dismissed, notifications, push)
+- [x] Scheduled messages view and rail buttons in both clients
+- [ ] Bump interface, TUI and Rune pins in one Prime commit after phase 2; live check against a scratch Core
 
 ## Resolved questions (user, 2026-12-13)
 
