@@ -1,6 +1,7 @@
 # 83 · Scheduled sends from the composer
 
-**State: in progress (phase 1 landed 2026-12-13; phase 2, the composer, next).** Core and a modal UI have landed
+**State: built (phases 1 and 2 landed 2026-12-13; TUI `eb242d4`, Rune `d3d73e0`); live check against a scratch Core
+and the Cancel-dialog wording question remain.** Core and a modal UI have landed
 ([docs/scheduled-sends.md](../docs/scheduled-sends.md)); this plan replaces the modal with a composer schedule mode.
 
 ## What landed (2026-12-13)
@@ -70,14 +71,17 @@ The interface already carries this design: `schedule.open`'s note at interface `
 
 ## Steps
 
-- [ ] TUI and Rune composer schedule mode, strip and clock button (parity, same change)
-- [ ] Usage-reset option in both clients
-- [ ] Sidebar Scheduled group with row menu in both clients
-- [ ] Remove the modal and its tests; update `docs/scheduled-sends.md` § Clients
+- [x] TUI and Rune composer schedule mode, strip and clock button (TUI `ecae870`, Rune `dd22785`)
+- [x] Usage-reset option in both clients
+- [x] Sidebar Scheduled group with row menu in both clients (TUI `7efeff5`, Rune `937d5e3`; mouse only)
+- [x] Remove the modal and its tests; update `docs/scheduled-sends.md` § Clients
 - [x] Interface: drop `alt+up` from `turn.prev`'s `key_aliases`; clients drop the alias
 - [x] Core: fire-time failure never silent (no half-made session, kept until dismissed, notifications, push)
 - [x] Scheduled messages view and rail buttons in both clients
-- [ ] Bump interface, TUI and Rune pins in one Prime commit after phase 2; live check against a scratch Core
+- [x] Bump TUI and Rune pins after phase 2 (interface already at `6e8adba`, which includes `23de581`)
+- [ ] Live check of the integrated build against a scratch Core
+- [ ] Open: sidebar Cancel confirm differs (TUI shows the message and time with Keep first; Rune uses its plain
+  confirm). Ask the user whether to align.
 
 ## Resolved questions (user, 2026-12-13)
 

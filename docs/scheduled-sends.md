@@ -11,7 +11,8 @@ flowchart LR
   pending -->|deliver_at reached or send-now| firing
   pending -->|DELETE| cancelled
   firing -->|session + first prompt| sent
-  firing -->|error| failed
+  firing -->|error before a session exists, or prompt refused: session removed| failed
+  failed -->|DELETE| dismissed[failed, dismissed]
   firing -->|Core died, older than 2 min on start| failed
 ```
 
@@ -90,20 +91,32 @@ failed. See [stream-events.md](stream-events.md#scheduled-sends-global-not-in-a-
 
 ## Clients
 
-Command `schedule.open` (`/schedule`, palette), desktop and web only; the phone has no schedule surface. Time labels
-everywhere: today `HH:MM`, another day this year `Dec 14 09:00`, another year `2030-01-15 14:30`.
+Desktop and web only; the phone has no schedule surface ([plan 83](../plans/83-scheduled-send-composer.md)). Time
+labels everywhere: today `HH:MM`, another day this year `Dec 14 09:00`, another year `2030-01-15 14:30`.
 
-**Shipped now (TUI `5fe7314`, Rune `7e7594c`): a modal**, "Schedule a message". Project (default: the current
-project), Agent, Model and Effort are cycling choosers marked `‹ ›` (←/→ when focused, footer `←/→ change`); each
-starts as "Default", which sends `null` so Core uses a new session's defaults. They are modal-local and never change
-the current session's or the new-session draft's choices. Then the message and Send at: In 1 hour, In 2 hours,
-Tomorrow 09:00 or Custom… (`YYYY-MM-DD HH:MM`, or `HH:MM` for its next occurrence), with the resolved local time
-(`Tomorrow 09:00 · Dec 14 09:00`). Ctrl+Enter or Schedule posts it; a `400` shows inline and keeps the input. On
-success the form hides, the pending list stays with a `Scheduled for <time>` toast, and `n` brings a fresh form back.
-The pending list (live from the event) shows time, project, agent/model and the first line: Enter sends one now, `d`
-cancels it after asking, Esc closes.
+**Scheduling: the new-session composer's schedule mode** (`schedule.open`: `/schedule`, the palette, or the clock
+button next to Send; from an existing session it opens the new-session composer first). A strip above the composer
+holds `Schedule` · Project `‹ ›` (default: the current project; strip-local) · Send at: In 1 hour, In 2 hours,
+Tomorrow 09:00, When <provider> usage resets, Custom… (`YYYY-MM-DD HH:MM`, or `HH:MM` for its next occurrence) · the
+resolved local time · `×`. Alt+Up moves from the composer to the strip; there Tab/Shift+Tab move between fields, ←/→
+change one, Enter or Esc go back (hint `←/→ change · esc back`). Esc in the composer or `×` leaves schedule mode and
+keeps the text. Agent, model and effort are the composer's own chips; a model is required (`Choose a model first`).
+The Send button reads `Schedule` (TUI hint `enter schedule`); Enter posts, success clears the composer with a
+`Scheduled for <time>` toast, a `400` shows in the strip and keeps the text. Images and pastes are refused
+(`Scheduled messages are text only`).
 
-**Decided, not built: the composer replaces the modal** ([plan 83](../plans/83-scheduled-send-composer.md)). The
-manifest note for `schedule.open` (interface `0e8c044`) already describes this design, ahead of both clients.
+**When <provider> usage resets** is worked out in the client from `GET /api/usage` for the selected model's provider:
+the latest `resets_at` among windows at 100 % or more, else the soonest future `resets_at`, plus 60 s. It is fixed when
+scheduled and hidden when there is no model or no future reset.
 
-A send that fails at fire time stays in the default list as `failed` with its `error` until dismissed (`DELETE`).
+**Scheduled messages view** (`scheduled.open`: `/scheduled`, the palette, or the clock button in the project rail
+between Automations and Usage): every project's pending and failed sends in time order, with time, project
+(`project_name`), agent/model and the first line; failed rows show their `error`. Pending: Send now, Cancel (after
+asking). Failed: Copy text, Dismiss. Live from the event.
+
+**Sidebar group:** `Scheduled (N)` at the top of the session list when the current project has pending sends, at most
+five dimmed rows (clock, time, first line). Mouse only (keyboard navigation skips them): a click opens the Scheduled
+messages view, right-click offers Send now and Cancel (after asking).
+
+**Failure notice:** a `scheduled_send.updated` whose record is `failed` and not dismissed raises "Scheduled message not
+sent" with `<project_name>: <error>` once per record, in both clients and as a phone push.
