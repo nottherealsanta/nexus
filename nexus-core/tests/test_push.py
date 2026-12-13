@@ -121,6 +121,123 @@ async def test_finished_sends_once_when_the_root_goes_idle(tmp_path: Path) -> No
                      "tag": "finished:root", "kind": "finished"}]
 
 
+async def test_failed_turn_sends_one_failure_push_with_the_error(tmp_path: Path) -> None:
+    sent: list[dict] = []
+
+    def sender(subscription, data, vapid, claims):
+        sent.append(json.loads(data))
+
+    service = PushService(tmp_path / "push", sender=sender)
+    service.subscribe(SUB)
+
+    def info(sid):
+        return _info(sid, "Child task", root="root", root_title="Build the thing")
+
+    service.observe({"type": "session.status", "session_id": "root", "data": {"status": "busy"}},
+                    session=info, busy=lambda root: False)
+    # The child's turn fails; the root's finish push reports the failure, once, when the root is idle.
+    service.observe({"type": "session.error", "session_id": "child",
+                     "data": {"kind": "provider", "message": "provider returned 500"}},
+                    session=info, busy=lambda root: False)
+    service.observe({"type": "session.status", "session_id": "child", "data": {"status": "idle"}},
+                    session=info, busy=lambda root: False)
+    service.observe({"type": "session.status", "session_id": "root", "data": {"status": "idle"}},
+                    session=info, busy=lambda root: False)
+    await service.drain()
+
+    assert sent == [{"title": "Build the thing", "body": "Failed: provider returned 500",
+                     "sessionId": "root", "tag": "finished:root", "kind": "finished"}]
+    await service.close()
+
+
+async def test_a_failure_does_not_leak_into_the_next_turn(tmp_path: Path) -> None:
+    sent: list[dict] = []
+
+    def sender(subscription, data, vapid, claims):
+        sent.append(json.loads(data))
+
+    service = PushService(tmp_path / "push", sender=sender)
+    service.subscribe(SUB)
+
+    def info(sid):
+        return _info()
+
+    for error in ({"kind": "auth", "message": "bad token"}, None):
+        service.observe({"type": "session.status", "session_id": "s1", "data": {"status": "busy"}},
+                        session=info, busy=lambda root: False)
+        if error is not None:
+            service.observe({"type": "session.error", "session_id": "s1", "data": error},
+                            session=info, busy=lambda root: False)
+        service.observe({"type": "session.status", "session_id": "s1", "data": {"status": "idle"}},
+                        session=info, busy=lambda root: False)
+    await service.drain()
+
+    assert [payload["body"] for payload in sent] == ["Failed: bad token", "Finished"]
+    await service.close()
+
+
+async def test_failed_scheduled_send_sends_one_push(tmp_path: Path) -> None:
+    sent: list[dict] = []
+
+    def sender(subscription, data, vapid, claims):
+        sent.append(json.loads(data))
+
+    service = PushService(tmp_path / "push", sender=sender)
+    service.subscribe(SUB)
+    record = {"id": "ss1", "project": "proj_1", "project_name": "Design system", "state": "failed",
+              "dismissed": False, "error": "provider auth failed", "session_id": None}
+
+    def observe(record):
+        service.observe({"type": "scheduled_send.updated", "data": {"scheduled_send": record}},
+                        session=lambda sid: None, busy=lambda root: False)
+
+    observe(record)
+    observe({**record, "dismissed": False})  # a repeated update for the same record
+    observe({**record, "dismissed": True})  # dismissing it is not a second notification
+    await service.drain()
+
+    assert sent == [{"title": "Scheduled message not sent", "body": "Design system: provider auth failed",
+                     "sessionId": None, "tag": "scheduled:ss1", "kind": "scheduled"}]
+    await service.close()
+
+
+async def test_old_scheduled_send_without_project_name_falls_back_to_the_id(tmp_path: Path) -> None:
+    sent: list[dict] = []
+
+    def sender(subscription, data, vapid, claims):
+        sent.append(json.loads(data))
+
+    service = PushService(tmp_path / "push", sender=sender)
+    service.subscribe(SUB)
+    service.observe({"type": "scheduled_send.updated",
+                     "data": {"scheduled_send": {"id": "ss1", "project": "proj_1", "project_name": None,
+                                                 "state": "failed", "error": "interrupted"}}},
+                    session=lambda sid: None, busy=lambda root: False)
+    await service.drain()
+
+    assert sent == [{"title": "Scheduled message not sent", "body": "proj_1: interrupted",
+                     "sessionId": None, "tag": "scheduled:ss1", "kind": "scheduled"}]
+    await service.close()
+
+
+@pytest.mark.parametrize("state", ["pending", "sent", "cancelled"])
+async def test_only_failed_scheduled_sends_notify(tmp_path: Path, state: str) -> None:
+    sent: list[dict] = []
+
+    def sender(subscription, data, vapid, claims):
+        sent.append(json.loads(data))
+
+    service = PushService(tmp_path / "push", sender=sender)
+    service.subscribe(SUB)
+    service.observe({"type": "scheduled_send.updated",
+                     "data": {"scheduled_send": {"id": "ss1", "project": "proj_1", "state": state}}},
+                    session=lambda sid: None, busy=lambda root: False)
+    await service.drain()
+
+    assert sent == []
+    await service.close()
+
+
 async def test_automation_notifications_link_to_run_and_preserve_message(tmp_path: Path) -> None:
     sent: list[dict] = []
 
