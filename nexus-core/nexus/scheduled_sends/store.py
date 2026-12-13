@@ -34,7 +34,8 @@ create table if not exists scheduled_send (
   sent_at real,
   late integer not null default 0,
   error text,
-  dismissed integer not null default 0
+  dismissed integer not null default 0,
+  project_name text
 );
 create index if not exists scheduled_send_due on scheduled_send(state, deliver_at);
 """
@@ -55,6 +56,7 @@ def _row_json(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": row["id"],
         "project": row["project"],
+        "project_name": row["project_name"],
         "directory": row["directory"],
         "agent": row["agent"],
         "model": row["model"],
@@ -83,6 +85,9 @@ class ScheduledSendStore:
             self.db.execute("pragma journal_mode = wal")
             self.db.executescript(SCHEMA)
             columns = {row[1] for row in self.db.execute("pragma table_info(scheduled_send)")}
+            if "project_name" not in columns:
+                self.db.execute("alter table scheduled_send add column project_name text")
+                self.db.commit()
             if "dismissed" not in columns:
                 self.db.execute("alter table scheduled_send add column dismissed integer not null default 0")
                 self.db.commit()
@@ -99,14 +104,14 @@ class ScheduledSendStore:
     def get(self, id_: str) -> dict[str, Any] | None:
         return self._get(id_)
 
-    def create(self, *, project: str, directory: str | None, agent: str | None, model: str | None,
+    def create(self, *, project: str, project_name: str | None = None, directory: str | None, agent: str | None, model: str | None,
                effort: str | None, worktree: bool, text: str, deliver_at: float, created_at: float) -> dict[str, Any]:
         ident = new_id("ss")
         with self.lock, self.db:
             self.db.execute(
-                "insert into scheduled_send (id, project, directory, agent, model, effort, worktree, text, deliver_at, "
-                "created_at, state) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
-                (ident, project, directory, agent, model, effort, int(worktree), text, deliver_at, created_at))
+                "insert into scheduled_send (id, project, project_name, directory, agent, model, effort, worktree, text, deliver_at, "
+                "created_at, state) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')",
+                (ident, project, project_name, directory, agent, model, effort, int(worktree), text, deliver_at, created_at))
         record = self._get(ident)
         assert record is not None
         return record

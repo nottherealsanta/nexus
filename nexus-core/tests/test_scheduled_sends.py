@@ -89,6 +89,7 @@ async def test_create_list_and_cancel_publish_events(env):
     assert response.status_code == 201
     record = response.json()["scheduled_send"]
     assert record["id"].startswith("ss_") and record["state"] == "pending"
+    assert record["project_name"] == project.name
     assert record["project"] == project.id and record["worktree"] is False and record["session_id"] is None
     assert record["late"] is False and record["error"] is None
     assert record["deliver_at"].endswith("Z") and record["created_at"].endswith("Z")
@@ -384,6 +385,6 @@ async def test_an_interrupted_record_shows_in_the_default_list_and_old_dbs_migra
     db.commit()
     db.close()
     store = ScheduledSendStore(old)
-    assert store.get("ss_old")["dismissed"] is False
+    assert store.get("ss_old")["dismissed"] is False and store.get("ss_old")["project_name"] is None
     assert store.dismiss("ss_old")["dismissed"] is True
     store.close()
