@@ -371,7 +371,8 @@ class PushService:
         self._notified_sends[ident] = None
         while len(self._notified_sends) > 256:
             self._notified_sends.pop(next(iter(self._notified_sends)))
-        project = _one_line(record.get("project"), MAX_TITLE)
+        # `project_name` is the display name kept at create time; older rows only have the project id.
+        project = _one_line(record.get("project_name"), MAX_TITLE) or _one_line(record.get("project"), MAX_TITLE)
         error = _one_line(record.get("error"), MAX_BODY) or "Unknown error"
         session_id = record.get("session_id")
         self._submit(Notification(
