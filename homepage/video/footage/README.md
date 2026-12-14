@@ -89,3 +89,9 @@ The `code` cell (`CODE_CELL` in scenes.py) is one line `asyncio.gather(bash, rea
 ## Model label
 
 The scripted model is presented as `opencode/deepseek-v4.1-flash-1214` (`demo_core.py`: provider name, `model.last`, and an `opencode-go` entry in the providers fixture, which the Core's catalog maps to the "opencode" connection). All projects are named `shop-api` (`scenes.py`, last lines). Client labels that cannot be changed from here: the Settings > Providers row reads "OpenCode Go".
+
+## 4K recording (v3)
+
+Rune: `--size 1920x1080 --scale 2` (a real 1080p layout, sidebar the same pt width) = 3840x2160 @ 60. TUI: xterm.js DOM renderer (`canvas=0`, the canvas addon mis-scales at dpr 2), viewport 1920x1080 CSS px, `deviceScaleFactor 2`, font 16 = about 198x56 cells, screencast `maxWidth/Height` 3840x2160. Phone unchanged (430x932 @ 3x).
+Encode: h264 High, level 5.2 (4K60 fits, no HEVC needed), `-preset medium -crf 16 -pix_fmt yuv420p`, 60 fps CFR. About 0.3-2.3 MB per clip. The 720p-layout clips are in `clips/v2_720/` (gitignored).
+Point taps (ask, automation, comment toggle) are in 1920x1080 pt: re-derive them with `scripts/keys.py ... --size 1920x1080 --scale 2` if the layout changes. Scratch homes outside the repo (browser, worktree) get a copy of the repo `AGENTS.md` in the workspace so the context card does not print "AGENTS.md not found". The worktree scene uses `HOME=/private/tmp/h`, so the notice reads `/private/tmp/h/code/shop-api -> /private/tmp/h/code/shop-api-fix-retry-backoff` (the client prints absolute paths).

@@ -87,12 +87,12 @@ CAPTURES = {
 # scene 9 montage entries (self-contained; see scenes.py "scene 9 montage")
 CAPTURES.update({
     "m_ask": {"tui_steps": [], "rune_script": [
-        {"t": 4.0, "type": "tap", "x": 373, "y": 396}, {"t": 5.0, "type": "tap", "x": 387, "y": 547}]},
-    "m_automation": {"tui_steps": [], "rune_script": [{"t": 5.0, "type": "tap", "x": 382, "y": 548}]},
+        {"t": 4.0, "type": "tap", "x": 747, "y": 757}, {"t": 5.0, "type": "tap", "x": 686, "y": 908}]},
+    "m_automation": {"tui_steps": [], "rune_script": [{"t": 5.0, "type": "tap", "x": 680, "y": 908}]},
     "m_worktree": {"setup": "git_init", "tmp_home": True, "tui_steps": [], "rune_script": []},
     "m_mermaid": {"tui_steps": [], "rune_script": []},
     "m_manager": {"setup": "manager_consent", "config": "\n[manager]\nenabled = true\n", "tui_steps": [{"t": 1.5, "keys": ["Control+p", "type:manager", "Enter"]}],
-                  "rune_script": [{"t": 4.5, "type": "tap", "key": "manager"}] + [{"t": 5.5 + 0.5 * i, "type": "tap", "x": 1250, "y": 74} for i in range(3)]},
+                  "rune_script": [{"t": 4.5, "type": "tap", "key": "manager"}]},
     "m_inspector": {"warm": True, "tui_steps": [{"t": 1.0, "keys": ["Control+p", "type:Open inspector", "Enter"]}],
                     "rune_script": [{"t": 1.0, "type": "key", "name": "p", "cmd": True}, {"t": 1.8, "type": "type", "text": "Open inspector"},
                                     {"t": 2.8, "type": "key", "name": "Enter"}]},
@@ -114,8 +114,8 @@ CAPTURES["browser"] = {"core_env": BROWSER_ENV, "short_home": True, "setup": "se
                                        {"t": 10.8, "type": "tap", "key": "tool:demo_browser_5_0:toggle", "wait_s": 5}]}
 _COMMENT_UI = [  # the real Rune page-comment flow: open the page tab, switch comments on, click the button, type, Enter
     {"t": 0.8, "type": "tap", "key": "browser-chip-open"},
-    {"t": 1.8, "type": "tap", "x": 975, "y": 99},
-    {"t": 2.8, "type": "tap", "x": 714, "y": 619},
+    {"t": 1.8, "type": "tap", "x": 1618, "y": 99},
+    {"t": 2.8, "type": "tap", "x": 1033, "y": 620},
     {"t": 3.8, "type": "type", "text": "make this button bigger", "every": 0.05},
     {"t": 5.4, "type": "key", "name": "Enter"}]
 CAPTURES["browser_comment"] = {"core_env": BROWSER_ENV, "short_home": True, "setup": "serve_page", "warm": True, "tui_steps": [],
@@ -129,7 +129,7 @@ CAPTURES["browser_comment_tui"] = {"core_env": BROWSER_ENV, "short_home": True, 
 import setups  # noqa: E402
 
 PHONE = ("430x932", "3")
-DESKTOP = ("1280x720", "1.5")  # points x scale = 1920x1080 output, so the UI is large enough to read in a video
+DESKTOP = ("1920x1080", "2")  # points x scale = 3840x2160 output: a real 1080p layout, 2x pixels so close zooms stay crisp
 
 
 def free_port():
@@ -164,7 +164,7 @@ def main():
     # the workspace lives under the scratch HOME so the clients abbreviate it to ~/code/shop-api in the footer
     uhome = Path(cfg.get("core_env", {}).get("HOME", work / "userhome"))
     if cfg.get("tmp_home"):  # a short real path: the worktree notice prints absolute paths
-        uhome = Path("/private/tmp") / f"nxh-{name}"
+        uhome = Path("/private/tmp/h")
         cfg = {**cfg, "core_env": {**cfg.get("core_env", {}), "HOME": str(uhome)}}
         shutil.rmtree(uhome, ignore_errors=True)
     if cfg.get("core_env", {}).get("HOME"):
@@ -173,6 +173,8 @@ def main():
     home.mkdir(parents=True, mode=0o700)
     ws.mkdir(parents=True)
     (FOOTAGE / "clips").mkdir(exist_ok=True)
+    if cfg.get("core_env", {}).get("HOME"):  # scratch homes outside the repo find no AGENTS.md up the tree: give the workspace one so the context card matches the other scenes
+        shutil.copy(REPO / "AGENTS.md", ws / "AGENTS.md")
     (uhome / ".zshrc").write_text("PROMPT='%~ %# '\n")  # the terminal dock must not show the real user and host
     (home / "config.toml").write_text('[tools.permission]\nbash = "allow"\n\n[ui]\nonboarded = true\n' + cfg.get("config", ""))
     port = free_port()
@@ -256,7 +258,7 @@ def main():
         for c in clients:
             final = FOOTAGE / "clips" / f"{name}_{c}.mp4"
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(a.clip_start), "-i", str(work / f"raw_{c}.mp4"),
-                            "-t", str(length), "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-pix_fmt", "yuv420p",
+                            "-t", str(length), "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-pix_fmt", "yuv420p",
                             "-r", "60", "-movflags", "+faststart", str(final)], check=True)
             print("clip", final)
     finally:
