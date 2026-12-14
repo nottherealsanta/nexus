@@ -11,7 +11,7 @@ while read -r style music voice; do
   out="$V/renders/final/${NN}_${style}_${music}_${voice}.mp4"
   [ -f "$m" ] || { echo "$NN $style $music $voice: SKIP (no master)"; continue; }
   [ -f "$a" ] || { echo "$NN $style $music $voice: SKIP (no mix)"; continue; }
-  ffmpeg -y -v error -i "$m" -i "$a" -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 256k -ar 48000 -t 145.78125 -movflags +faststart "$out" || { echo "$NN: FAIL mux"; continue; }
+  ffmpeg -nostdin -y -v error -i "$m" -i "$a" -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 256k -ar 48000 -t 145.78125 -movflags +faststart "$out" || { echo "$NN: FAIL mux"; continue; }
   vd=$(dur "$out" v:0); ad=$(dur "$out" a:0)
   if python3 -c "import sys; sys.exit(0 if abs($vd-$ad) <= 0.020 else 1)"; then echo "$NN $style $music $voice: OK v=$vd a=$ad"; else echo "$NN $style $music $voice: MISMATCH v=$vd a=$ad"; fi
 done <<'LIST'
