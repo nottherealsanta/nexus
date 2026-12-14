@@ -218,7 +218,7 @@ def screen(clips, id="main", pos=(0, 1.1, 0), size=None):
     return {"type": "screen", "id": id, "size": size or SIZE, "clips": clips, "p": list(pos), "a": 1}
 
 
-def add_scene(sc, objects, camera, footage=None, fx=None, duckDb=None):
+def add_scene(sc, objects, camera, footage=None, fx=None, duckDb=None, fadeOut=None):
     st, dur = slots[sc]
     d = {"id": f"s{sc:02d}", "start": st, "duration": dur, "vo": f"{sc:02d}"}
     lids = scene_lines.get(sc, [])
@@ -233,6 +233,8 @@ def add_scene(sc, objects, camera, footage=None, fx=None, duckDb=None):
     if fx is None:
         fx = {"aperture": 0, "bloom": 0, "grain": 0, "halo": 0}
     d.update(fx)
+    if fadeOut is not None:
+        d["fadeOut"] = round(float(fadeOut), 5)
     return d
 
 
@@ -304,7 +306,7 @@ def camf(t, key, e=None, ph=0.0, pw=0.0, ps=0.0, obj="main", safeBottom=0.85, fr
 captions = []
 
 
-def add_cap(t, dur, text, style=None, typeDur=None):
+def add_cap(t, dur, text, style=None, typeDur=None, y=None):
     t = round(t, 3)
     dur = round(max(0.6, dur), 3)
     d = {"t": t, "dur": dur, "text": text}
@@ -312,6 +314,8 @@ def add_cap(t, dur, text, style=None, typeDur=None):
         d["style"] = style
     if typeDur is not None:
         d["typeDur"] = round(typeDur, 4)
+    if y is not None:
+        d["y"] = round(float(y), 4)
     captions.append(d)
 
 
@@ -339,8 +343,9 @@ def build_s00():
         if sp_fade > 0.001:
             keys += [K(dur - sp_fade, 1), K(dur, 0, "out")]
         else:
-            keys += [K(dur - .001, 1), K(dur, 0, "lin")]
-        objs.append({"type": "flat", "id": "splash", "clips": [clip(sp_clip, 0.0, dur, sp_in)], "a": T(*keys)})
+            keys.append(K(dur, 1))
+        clip_dur = min(dur, max(0.2, 3.14 - sp_in))
+        objs.append({"type": "flat", "id": "splash", "clips": [clip(sp_clip, 0.0, clip_dur, sp_in)], "a": T(*keys)})
     cam = [W(0, eye_y=1.65, look_y=1.55), W(dur, eye_y=1.65, look_y=1.55)]
     return add_scene(sc, objs, cam, fx={"aperture": 0, "bloom": 0, "grain": 0, "halo": 0})
 
@@ -349,56 +354,27 @@ def build_s00():
 def build_s01():
     sc = 1
     st, dur = slots[sc]
-    win = win_at_start(sc)
     objs = []
-    clips = []
-    cam = []
-    logo_t0 = 0.28
-    logo_end = min(2.05, max(1.35, dur * 0.38))
-    if win >= 1.0:
-        logo_t0 = 0.12
-        logo_end = min(win, dur * 0.42)
-    logo = logo_beat_objs(logo_t0, logo_end)
-    objs.append(logo)
-    cam += logo_cam(logo_t0, logo_end)
-    # One clean screen shot after the mark beat (no rapid flash montage).
-    show_t = min(dur - 0.6, logo_end + 0.08)
-    clips.append(clip("02_rune", show_t, dur - show_t, 5.4))
+    # Continue straight from the splash's final Rune UI frame (full-frame, no black gap):
+    # the 3D screen starts matched full-frame underneath a flat frame of the splash end and
+    # the camera eases into the angled 3D shot language while the flat layer dissolves out.
+    clips = [clip("02_rune", 0.0, dur, 3.4)]
     scr = screen(clips)
     scr["p"] = [0, 1.55, 0]
-    scr["a"] = T(K(0, 0), K(show_t - .06, 0), K(show_t + .06, 1, "out"), K(dur, 1))
     objs.append(scr)
-    cam.append(camf(show_t, "s01_final", e="inout"))
+    objs.append({"type": "flat", "id": "splash_in",
+                 "clips": [clip("00_splash_rune", 0.0, 0.01, 3.13)],
+                 "a": T(K(0.0, 1), K(0.06, 1), K(0.42, 0, "inout"))})
+    cam = []
+    cam.append(F(0.0, [.5, .5], 3860, yaw=0, pitch=0, obj="main", safeBottom=None,
+                 orbit_yaw=0, orbit_pitch=0))
+    cam.append(F(0.85, [.5, .5], 3860, yaw=0, pitch=0, obj="main", safeBottom=None,
+                 orbit_yaw=0, orbit_pitch=0, e="lin"))
+    cam.append(camf(2.15, "s01_final", e="inout"))
     cam.append(camf(dur - .05, "s01_final", e="lin", ph=.01, pw=.008, ps=-15))
     cam.sort(key=lambda k: k["t"])
-    fixed = []
-    for k in cam:
-        if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
-            continue
-        fixed.append(k)
-    return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips],
+    return add_scene(sc, objs, cam, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips],
                      fx={"aperture": 0, "bloom": .35, "grain": 0, "halo": 0}, duckDb=-10)
-
-
-def logo_beat_objs(t0, hold_end):
-    span = max(0.9, min(2.2, hold_end - t0))
-    logo = {"type": "logo", "id": "logo", "em": 1.45, "color": "ink", "glow": .4,
-            "anim": {"t0": round(t0, 5), "assemble": min(.40, span * .25), "sweep": min(.50, span * .34),
-                     "sweepDur": min(.75, span * .46), "flash": min(1.20, span * .60), "flashDur": .16},
-            "p": T(K(t0, [0, 1.92, 0.0]), K(t0 + .42, [0, 1.92, 0.9], "out")),
-            "s": T(K(t0, .12), K(t0 + .44, 1.06, "back"), K(t0 + .78, 1.0, "inout"), K(max(t0 + 1.5, hold_end), 1.0)),
-            "r": T(K(t0, [-16, 15, -12]), K(t0 + .56, [0, 0, 0], "back"), K(max(t0 + 1.2, hold_end), [0, 0, 0])),
-            "a": T(K(t0, 0), K(t0 + .17, 1, "out"), K(max(t0 + 1.0, hold_end - .30), 1), K(hold_end, 0, "out"))}
-    return logo
-
-
-def logo_cam(t0, hold_end):
-    return [
-        {"t": round(t0, 5), "eye": [0, 2.02, 5.9], "look": [0, 1.90, 0], "width": 5.45},
-        {"t": round(t0 + .55, 5), "eye": [-0.8, 2.02, 5.7], "look": [0, 1.90, 0], "width": 5.32, "e": "inout"},
-        {"t": round(t0 + 1.25, 5), "eye": [0.55, 1.96, 6.1], "look": [0, 1.88, 0], "width": 5.45, "e": "inout"},
-        {"t": round(max(t0 + 1.3, hold_end), 5), "eye": [0.25, 1.93, 6.25], "look": [0, 1.88, 0], "width": 5.5, "e": "lin"},
-    ]
 
 
 # ---------------------------------------------------------------- scene 2: one server, every client
@@ -433,19 +409,17 @@ def build_s02():
 
     objs = []
 
-    node_in = 0.15
     objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [4.2, .5],
                  "glow": .6, "p": [0, 2.85, 0],
-                 "s": T(K(node_in, .7), K(node_in + .45, 1, "back"),
-                       K(max(node_in + .5, ls_e), 1), K(ls_e + .35, 1.05, "inout"), K(ls_e + .95, 1, "inout")),
-                 "a": T(K(node_in, 0), K(node_in + .3, 1, "out"))})
+                 "s": T(K(0, .85), K(.45, 1, "back"),
+                       K(max(.5, ls_e), 1), K(ls_e + .35, 1.05, "inout"), K(ls_e + .95, 1, "inout")),
+                 "a": T(K(0, 1))})
     # Status line while clients are closed.
     objs.append({"type": "text", "id": "still", "text": "Agent still running", "font": "OpenMono-Medium",
                  "em": .30, "color": "ink", "p": [0, 3.50, 0],
                  "a": T(K(close_end - .10, 0), K(close_end + .15, 1, "out"))})
 
-    line_in = 0.18
-    line_a = dict(t_start=line_in, t_end=close_end + .35)
+    line_in = 0.0
     objs.append({"type": "line", "id": "l_tui", "color": "line", "glow": .6,
                  "pts": T(K(line_in, [0, 2.69, 0, 0, 2.45, 0, -1.85, 2.45, 0, -1.85, 2.16, 0])),
                  "draw": T(K(line_in, 0), K(line_in + .4, 1, "out")),
@@ -454,39 +428,41 @@ def build_s02():
                  "pts": T(K(line_in, [0, 2.69, 0, 0, 2.45, 0, 1.85, 2.45, 0, 1.85, 2.16, 0])),
                  "draw": T(K(line_in, 0), K(line_in + .4, 1, "out")),
                  "a": T(K(close_start, 1), K(close_end + .25, 0, "in"))})
+    phone_cut = t_phone_start + .45
     objs.append({"type": "line", "id": "l_phone", "color": "line", "glow": .6,
-                 "pts": T(K(t_phone_start, [0, 2.69, 0, 0, 2.45, 0, 2.5, 2.45, 0, 2.5, 2.42, 0])),
-                 "draw": T(K(t_phone_start, 0), K(t_phone_start + .45, 1, "out")),
-                 "a": T(K(t_phone_start, 0), K(t_phone_start + .05, 1, "out"))})
+                 "pts": T(K(phone_cut, [0, 2.69, 0, 0, 2.45, 0, 2.5, 2.45, 0, 2.5, 2.42, 0])),
+                 "draw": T(K(phone_cut, 0), K(phone_cut + .45, 1, "out")),
+                 "a": T(K(phone_cut, 0), K(phone_cut + .05, 1, "out"))})
 
     tui = screen([clip("02_tui", t_tui_start, tui_dur, in_tui)], id="tui", pos=(-1.85, 1.1, 0))
     tui["p"] = T(K(t_tui_start, [-1.85, 1.1, 0]), K(close_start, [-1.85, 1.1, 0]),
-                 K(close_end, [-5.2, 1.1, -1.4], "in"))
-    tui["a"] = T(K(0, 0), K(0.15, 1, "out"), K(close_start, 1), K(close_end, 0, "in"))
+                 K(close_end, [-2.05, 1.1, -0.2], "in"))
+    tui["a"] = T(K(0, 1), K(close_start, 1), K(close_end, 0, "in"))
     desk = screen([clip("02_rune", t_desk_start, desk_dur, in_desk)], id="desktop", pos=(1.85, 1.1, 0))
     desk["p"] = T(K(0, [1.85, 1.1, 0]), K(close_start, [1.85, 1.1, 0]),
-                  K(close_end, [4.9, 1.1, -1.4], "in"))
-    desk["a"] = T(K(0, 0), K(0.18, 1, "out"), K(close_start, 1), K(close_end, 0, "in"))
+                  K(close_end, [2.05, 1.1, -0.2], "in"))
+    desk["a"] = T(K(0, 1), K(close_start, 1), K(close_end, 0, "in"))
     phone = screen([clip("02_phone", t_phone_start, phone_dur, in_phone)], id="phone", pos=(2.5, 1.25, .6), size=[1.06, 2.297])
     phone["rad"] = .12
     phone["bez"] = .03
-    phone["p"] = T(K(0, [4.3, 1.25, .6]), K(t_phone_start, [4.3, 1.25, .6]), K(t_phone_start + .7, [2.5, 1.25, .6], "out"))
-    phone["r"] = T(K(0, [0, -28, 0]), K(t_phone_start, [0, -28, 0]), K(t_phone_start + .7, [0, -6, 0], "out"))
-    phone["a"] = T(K(0, 0), K(t_phone_start, 0), K(t_phone_start + .25, 1, "out"))
+    phone["p"] = T(K(0, [4.3, 1.25, .6]), K(phone_cut, [4.3, 1.25, .6]), K(phone_cut + .7, [2.5, 1.25, .6], "out"))
+    phone["r"] = T(K(0, [0, -28, 0]), K(phone_cut, [0, -28, 0]), K(phone_cut + .7, [0, -6, 0], "out"))
+    phone["a"] = T(K(0, 0), K(phone_cut - .001, 0, "hold"), K(phone_cut, 1, "hold"))
     objs += [tui, desk, phone]
 
     cam = [W(0), W(intro)]
-    cam.append(camf(intro + .35, "s02_desktop", e="inout", obj="desktop"))
+    cam.append(camf(intro + .35, "s02_desktop", e="hold", obj="desktop"))
     cam.append(camf(min(ls_c - .05, intro + 1.4), "s02_desktop", e="lin", obj="desktop"))
-    cam.append(camf(ls_c + .1, "s02_tui", e="inout", obj="tui"))
+    cam.append(camf(ls_c + .1, "s02_tui", e="hold", obj="tui"))
     cam.append(camf(ls_c + .95, "s02_tui", e="lin", obj="tui"))
-    cam.append(camf(ls_c + 1.6, "s02_desktop", e="inout", obj="desktop"))
+    cam.append(camf(ls_c + 1.6, "s02_desktop", e="hold", obj="desktop"))
     cam.append(camf(max(ls_d - .25, ls_c + 1.75), "s02_desktop", e="lin", obj="desktop"))
-    closed_cam = {"t": round(close_start + .12, 5), "eye": [0.75, 3.35, 8.0], "look": [0, 3.0, 0], "width": 4.8, "e": "inout"}
-    cam.append(closed_cam)
+    cam.append({"t": round(close_start, 5), "eye": [0.0, 1.82, 10.4], "look": [0, 1.75, 0], "width": 7.8, "e": "hold"})
+    cam.append({"t": round(close_end, 5), "eye": [0.0, 1.82, 10.4], "look": [0, 1.75, 0], "width": 7.7, "e": "lin"})
+    cam.append({"t": round(close_end + .45, 5), "eye": [0.75, 3.35, 8.0], "look": [0, 3.0, 0], "width": 4.8, "e": "inout"})
     cam.append({"t": round(max(close_start + .3, min(dur - .8, max(ls_e + .35, t_phone_start - .30))), 5),
                 "eye": [0.25, 3.20, 8.15], "look": [0, 2.98, 0], "width": 4.9, "e": "lin"})
-    cam.append(camf(t_phone_start + .45, "s02_phone", e="hold", obj="phone", safeBottom=None))
+    cam.append(camf(phone_cut, "s02_phone", e="hold", obj="phone", safeBottom=None))
     cam.append(camf(dur - .05, "s02_phone", e="lin", ph=-.015, pw=.02, ps=20, obj="phone", safeBottom=None))
     cam.sort(key=lambda k: k["t"])
     # Keep strictly increasing camera key times.
@@ -794,40 +770,52 @@ def build_s10():
     sc = 10
     st, dur = slots[sc]
     l = lambda lid, e=0: loc_line(lid, e, sc)
-    cut = l("10d", 1) if has_lid("10d") else dur - 0.80
-    cut = max(dur - 1.10, min(dur - 0.72, cut))
-    avail = max(0.55, dur - cut)
-    t_word = cut + min(0.24, avail * 0.30)
-    objs = [{"type": "ambient", "id": "ambient"}]
-    logo = {"type": "logo", "id": "logo", "em": 1.45, "color": "ink", "glow": .42,
-            "anim": {"t0": round(cut, 5), "assemble": min(.20, avail * .25),
-                     "sweep": min(.20, avail * .25), "sweepDur": min(.34, avail * .44),
-                     "flash": min(.56, avail * .68), "flashDur": .10},
-            "p": T(K(cut, [0, 2.49, 0.2]), K(cut + .25, [0, 2.49, 0.95], "out")),
-            "s": T(K(cut, .82), K(cut + .28, 1.0, "back"), K(dur, 1.0)),
-            "r": T(K(cut, [-8, 10, -6]), K(cut + .24, [0, 0, 0], "back"), K(dur, [0, 0, 0])),
-            "a": T(K(0, 0), K(cut - .001, 0, "hold"), K(cut, 1, "hold"))}
+    t_10b = l("10b")
+    logo_t0 = t_10b - 0.02
+    # 10a: composed node + clients diagram (readable, not black).
+    objs = []
+    hide = T(K(0, 1), K(logo_t0, 0, "hold"))
+    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [4.2, .5],
+                 "glow": .6, "p": [0, 2.85, 0], "s": 1, "a": hide})
+    objs.append({"type": "line", "id": "l_tui", "color": "line", "glow": .6,
+                 "pts": [0, 2.69, 0, 0, 2.45, 0, -1.85, 2.45, 0, -1.85, 2.16, 0],
+                 "draw": 1, "a": hide})
+    objs.append({"type": "line", "id": "l_desktop", "color": "line", "glow": .6,
+                 "pts": [0, 2.69, 0, 0, 2.45, 0, 1.85, 2.45, 0, 1.85, 2.16, 0],
+                 "draw": 1, "a": hide})
+    tui = screen([clip("02_tui", 0.0, logo_t0 + .03, 8.6)], id="tui", pos=(-1.85, 1.1, 0))
+    tui["a"] = hide
+    desk = screen([clip("02_rune", 0.0, logo_t0 + .03, 6.2)], id="desktop", pos=(1.85, 1.1, 0))
+    desk["a"] = hide
+    objs += [tui, desk]
+
+    # Logo + wordmark section: 1/3 frame width, centred slightly above middle.
+    look_y = 1.85
+    logo_y = 2.075
+    word_y = 1.30
+    flash2_local = dur - 1.12
+    logo = {"type": "logo", "id": "logo", "em": 1.312, "color": "ink", "glow": .5,
+            "anim": {"t0": round(logo_t0, 5), "assemble": .42, "sweep": .46, "sweepDur": .52,
+                     "flash": -1, "flashDur": 0,
+                     "flash2": round(flash2_local - logo_t0, 5), "flash2Dur": .24},
+            "p": [0, logo_y, 0],
+            "s": T(K(logo_t0, .90), K(logo_t0 + .48, 1.0, "back"), K(dur, 1.0)),
+            "r": T(K(logo_t0, [-5, 7, -3]), K(logo_t0 + .45, [0, 0, 0], "back"), K(dur, [0, 0, 0])),
+            "a": T(K(0, 0), K(logo_t0 - .001, 0, "hold"), K(logo_t0, 1, "hold"))}
+    t_word = logo_t0 + .98
     word = {"type": "text", "id": "wordmark", "text": "nexus", "font": "OpenMono-Medium", "tracking": .025,
-            "em": .72, "color": "ink",
-            "p": T(K(t_word, [0, 1.08, -0.35]), K(t_word + .20, [0, 1.08, 0.85], "out")),
-            "s": T(K(t_word, .94), K(t_word + .20, 1.0, "back")),
-            "a": T(K(t_word, 0), K(t_word + .14, 1, "out"))}
+            "em": .46, "color": "ink",
+            "p": [0, word_y, 0],
+            "s": T(K(t_word, .95), K(t_word + .28, 1.0, "back")),
+            "a": T(K(t_word, 0), K(t_word + .26, 1, "out"))}
     cam = [
-        {"t": 0.0, "eye": [0, 1.95, 9.3], "look": [0, 1.95, 0], "width": 6.8},
-        {"t": round(max(0.2, cut - .03), 5), "eye": [-0.4, 1.93, 9.0], "look": [0, 1.93, 0], "width": 6.6, "e": "inout"},
-        {"t": round(cut, 5), "eye": [0, 2.0, 6.1], "look": [0, 1.90, 0], "width": 5.6, "e": "hold"},
-        {"t": round(cut + max(.25, avail * .35), 5), "eye": [-0.35, 2.0, 5.95], "look": [0, 1.90, 0], "width": 5.55, "e": "inout"},
-        {"t": round(cut + max(.5, avail * .7), 5), "eye": [0.3, 1.97, 6.15], "look": [0, 1.89, 0], "width": 5.65, "e": "inout"},
-        {"t": round(dur, 5), "eye": [0, 1.96, 6.2], "look": [0, 1.89, 0], "width": 5.7, "e": "lin"},
+        {"t": 0.0, "eye": [-0.12, 1.55, 10.4], "look": [-0.12, 1.45, 0], "width": 7.55},
+        {"t": round(logo_t0 - .02, 5), "eye": [0.02, 1.53, 10.4], "look": [0.02, 1.45, 0], "width": 7.9, "e": "inout"},
+        {"t": round(logo_t0, 5), "eye": [0, look_y, 7.0], "look": [0, look_y, 0], "width": 4.0, "e": "hold"},
+        {"t": round(dur, 5), "eye": [0, look_y, 7.0], "look": [0, look_y, 0], "width": 4.0, "e": "lin"},
     ]
-    cam.sort(key=lambda k: k["t"])
-    fixed = []
-    for k in cam:
-        if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
-            k["t"] = round(fixed[-1]["t"] + 0.02, 5)
-        fixed.append(k)
     objs += [logo, word]
-    return add_scene(sc, objs, fixed, fx={"aperture": 0, "bloom": .35, "grain": 0, "halo": 0})
+    return add_scene(sc, objs, cam, fx={"aperture": 0, "bloom": .35, "grain": 0, "halo": 0}, fadeOut=.55)
 
 
 # ---------------------------------------------------------------- captions (v2.3)
@@ -875,16 +863,17 @@ def build_captions():
         line_caption("08b", "*No restart.*", start_lead=0.05, tail=0.4)
 
 
-    # Scene 10: normal captions for 10a-10c, then the typed composer punchline.
+    # Scene 10: 10a over the diagram, no caption for 10b (the logo + wordmark are it),
+    # 10c normal caption, then the typed composer line below the logo replacing 10c.
     if has_lid("10a"):
-        line_caption("10a", "One server, on your machine. Every client. Every model.", start_lead=0.0, tail=0.05)
-    if has_lid("10b"):
-        line_caption("10b", "Nexus.", start_lead=0.0, tail=0.03)
+        line_caption("10a", "One server, on your machine. Every client. Every model.", start_lead=0.0, tail=0.06)
     if has_lid("10c"):
-        line_caption("10c", "Go build something.", start_lead=0.0, tail=0.08)
+        c_end = min(lt("10c", 1) + 0.10, (lt("10d", 0) - 0.10) if has_lid("10d") else lt("10c", 1) + 0.30)
+        add_cap(lt("10c", 0), max(0.65, c_end - lt("10c", 0)), "Go build something.")
     if has_lid("10d"):
         d10 = lt("10d", 1) - lt("10d", 0)
-        add_cap(lt("10d", 0), d10, "Or let it.", style="composer", typeDur=d10)
+        tail = slots[10][0] + slots[10][1] - lt("10d", 0) - 0.02
+        add_cap(lt("10d", 0), tail, "Or let it.", style="composer", typeDur=d10, y=.915)
 
 
 # ---------------------------------------------------------------- assemble

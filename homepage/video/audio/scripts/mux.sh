@@ -8,7 +8,7 @@ set -eu
 export PATH=/opt/homebrew/bin:$PATH
 V="$(cd "$(dirname "$0")/../.." && pwd)"
 style=${1:-507}
-mix=${2:-"$V/audio/mix/v7c_jon_cheerful_outrun.wav"}
+mix=${2:-"$V/audio/mix/v7d_jon_cheerful_outrun.wav"}
 master="$V/renders/master_${style}.mp4"
 outdir="$V/renders/final"
 mp4="$outdir/nexus-demo-1080p60.mp4"

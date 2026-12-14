@@ -314,7 +314,7 @@ struct ClipSeg { string clip; float at, dur, in; };
 struct Obj {
     string type, id, text, font, align, full, colorLight; bool backdrop = false; float typeT0 = -1, cps = 0; int typeN = -1; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
     string color; vector<ClipSeg> clips; vector<unique_ptr<Reader>> readers; shared_ptr<Tex> tex; int srcW = 1920; V col;
-    bool hasAnim = false; float animT0 = 0, animAssemble = .55f, animSweepT0 = .8f, animSweepDur = .9f, animFlashT0 = 1.8f, animFlashDur = .16f;
+    bool hasAnim = false; float animT0 = 0, animAssemble = .55f, animSweepT0 = .8f, animSweepDur = .9f, animFlashT0 = 1.8f, animFlashDur = .16f, animFlash2T0 = -1, animFlash2Dur = 0;
     // live state
     shared_ptr<Tex> live; long liveSeg = -1, liveIdx = -1; float avg[3] = {0, 0, 0};
 };
@@ -335,9 +335,9 @@ Pose poseOf(const Obj& o, float t) {
 struct CamKey { float t; int e; V eye, look; float width; };
 struct Scene {
     string id; float start = 0, dur = 0; vector<unique_ptr<Obj>> objs; vector<CamKey> cam; bool authored = false;
-    float bloom = -1, aperture = -1, grain = -1, halo = -1;
+    float bloom = -1, aperture = -1, grain = -1, halo = -1, fadeOut = 0;
 };
-struct Caption { float t, dur; string text, style; float typeDur = 0; };
+struct Caption { float t, dur; string text, style; float typeDur = 0, y = -1; };
 
 // ---------------------------------------------------------------- frame data
 struct Box { V c, ax[3], h; int kind; const Tex* tex; float bez, rad, a, inW, inH; V emit; float glow; V avg; };
@@ -539,13 +539,15 @@ void loadScene(const string& id) {
         if (sj.has("aperture")) scene.aperture = (float)sj["aperture"].num();
         if (sj.has("grain")) scene.grain = (float)sj["grain"].num();
         if (sj.has("halo")) scene.halo = (float)sj["halo"].num();
+        if (sj.has("fadeOut")) scene.fadeOut = (float)sj["fadeOut"].num(0);
         for (auto& oj : sj["objects"].a) {
             auto o = make_unique<Obj>(); o->type = oj["type"].str(); o->id = oj["id"].str(); o->text = oj["text"].str(); o->full = o->text; o->typeT0 = oj.has("typeAt") ? (float)oj["typeAt"].num() : -1.f; o->cps = (float)oj["cps"].num(24); o->font = oj["font"].str("OpenMono-Medium");
             o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
             auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
             o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
             o->track = (float)oj["tracking"].num(0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink"); o->colorLight = oj["colorLight"].str(); o->backdrop = oj["backdrop"].num(0) != 0;
-            if (oj.has("anim")) { auto& aj = oj["anim"]; o->hasAnim = true; o->animT0 = (float)aj["t0"].num(0); o->animAssemble = (float)aj["assemble"].num(.55); o->animSweepT0 = (float)aj["sweep"].num(.8); o->animSweepDur = (float)aj["sweepDur"].num(.9); o->animFlashT0 = (float)aj["flash"].num(1.8); o->animFlashDur = (float)aj["flashDur"].num(.16); }
+            if (oj.has("anim")) { auto& aj = oj["anim"]; o->hasAnim = true; o->animT0 = (float)aj["t0"].num(0); o->animAssemble = (float)aj["assemble"].num(.55); o->animSweepT0 = (float)aj["sweep"].num(.8); o->animSweepDur = (float)aj["sweepDur"].num(.9); o->animFlashT0 = (float)aj["flash"].num(1.8); o->animFlashDur = (float)aj["flashDur"].num(.16);
+                o->animFlash2T0 = (float)aj["flash2"].num(-1); o->animFlash2Dur = (float)aj["flash2Dur"].num(0); }
             for (auto& c : oj["clips"].a) {
                 o->clips.push_back({c["clip"].str(), (float)c["at"].num(), (float)c["dur"].num(), (float)c["in"].num()});
                 auto r = make_unique<Reader>(); r->path = filmDir + "/../footage/clips/" + c["clip"].str() + ".mp4"; r->probe(); o->srcW = r->w; o->readers.push_back(move(r));
@@ -686,15 +688,22 @@ shared_ptr<Tex> logoAnimTex(Obj& o, float t) {
     float age = o.hasAnim ? t - o.animT0 : 1e6f;
     float assemble = (o.hasAnim && o.animAssemble > 1e-4f) ? clamp1(age / o.animAssemble) : 1.f;
     float flash = 0.f;
-    if (o.hasAnim && o.animFlashDur > 1e-4f && age >= o.animFlashT0 && age <= o.animFlashT0 + o.animFlashDur) {
-        float k = (age - o.animFlashT0) / o.animFlashDur; flash = 1.f - fabsf(2 * k - 1);
+    if (o.hasAnim && o.animFlashT0 >= 0 && o.animFlashDur > 1e-4f && age >= o.animFlashT0 && age <= o.animFlashT0 + o.animFlashDur) {
+        float k = (age - o.animFlashT0) / o.animFlashDur; flash = max(flash, 1.f - fabsf(2 * k - 1));
+    }
+    if (o.hasAnim && o.animFlash2T0 >= 0 && o.animFlash2Dur > 1e-4f && age >= o.animFlash2T0 && age <= o.animFlash2T0 + o.animFlash2Dur) {
+        float k = (age - o.animFlash2T0) / o.animFlash2Dur; flash = max(flash, 1.f - fabsf(2 * k - 1));
     }
     int ng = (int)A.groups.size(); vector<float> gp(ng, 0.f);
     if (o.hasAnim && o.animSweepDur > 1e-4f && ng > 0) for (int g = 0; g < ng; g++) {
         float gt = o.animSweepT0 + o.animSweepDur * (ng > 1 ? (float)g / (ng - 1) : 0.f);
         float u = (age - gt) / .11f; if (fabsf(u) < 3.f) gp[g] = expf(-u * u);
     }
-    float baseCol = o.hasAnim ? (age > o.animFlashT0 + o.animFlashDur ? .95f : .64f) : 1.f;
+    float baseCol = 1.f;
+    if (o.hasAnim) {
+        if (o.animFlashT0 >= 0) baseCol = age > o.animFlashT0 + o.animFlashDur ? .95f : .64f;
+        else baseCol = age > o.animSweepT0 + o.animSweepDur ? .95f : .74f;
+    }
     for (size_t ci = 0; ci < A.cells.size(); ci++) {
         const LogoCell& c = A.cells[ci];
         float delay = rnd(hash32((uint32_t)ci * 7919u + 313u)) * .6f;
@@ -706,7 +715,7 @@ shared_ptr<Tex> logoAnimTex(Obj& o, float t) {
         int ox = A.gx[c.col] - 3, oy = A.gy[c.row] - 3;
         int y0 = max(0, -oy), y1 = min(G.h, H - oy), x0 = max(0, -ox), x1 = min(G.w, W - ox);
         if (vis > .002f) {
-            float gamt = (gp[c.group] * .95f + flash * .95f) * vis;
+            float gamt = (gp[c.group] * .95f + flash * 3.2f) * vis;
             for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
                 int px = ox + x, py = oy + y; size_t di = (size_t)py * W + px;
                 float m = G.a[(size_t)y * G.w + x];
@@ -903,7 +912,7 @@ void drawCaptions(uint8_t* out, int W, int H, float t) {
             int n = (int)floorf(clamp1(lt / td) * (float)L.plain.size() + 1e-4f);
             n = max(0, min(n, (int)L.plain.size()));
             float cutX = L.charX[min(n, (int)L.charX.size() - 1)];
-            float lineCy = H * .50f, lineLeft = W * .5f - L.width * .5f;
+            float lineCy = H * (caps[ci].y > 0 ? caps[ci].y : .50f), lineLeft = W * .5f - L.width * .5f;
             for (auto& w : L.words) drawCapWord(out, W, H, w, lineLeft + w.x - w.pad + w.w * .5f, lineCy, 1.f, 1.f, lineLeft + cutX);
             if (fmodf(lt + .265f, .53f) < .27f) {
                 int x0 = max(0, (int)floorf(lineLeft + cutX + px * .10f)), x1 = min(W, x0 + max(2, (int)(px * .42f)));
@@ -953,8 +962,8 @@ int main(int argc, char** argv) {
     if (!styles.has(styleId)) { fprintf(stderr, "no style %s\n", styleId.c_str()); return 2; }
     S.load(styles[styleId]); const char* fe = getenv("NEXUS_FONTS"); fontDir = fe ? fe : filmDir + "/" + TL["fonts"].str("fonts");
     loadScene(sceneId);
-    bool sceneHasLogo = false, sceneHasAmbient = false;
-    for (auto& op : scene.objs) { if (op->type == "logo") sceneHasLogo = true; if (op->type == "ambient") sceneHasAmbient = true; }
+    bool sceneHasAmbient = false;
+    for (auto& op : scene.objs) if (op->type == "ambient") sceneHasAmbient = true;
     for (auto& op : scene.objs) if (op->type == "flat") for (auto& r : op->readers) r->setTarget(W, H);
     const char* cse = getenv("NEXUS_CAPTION_STYLE"); captionStyle = cse ? cse : TL["captionStyle"].str("kinetic");
     if (scene.bloom >= 0) S.bloom = scene.bloom;
@@ -962,7 +971,7 @@ int main(int argc, char** argv) {
     if (scene.halo >= 0) S.halo = scene.halo;
     float apertureBase = scene.aperture >= 0 ? scene.aperture : (float)TL["aperture"].num(.1);
     if (getenv("DBG")) for (auto& k : scene.cam) fprintf(stderr, "cam t=%.2f eye %.2f %.2f %.2f look %.2f %.2f %.2f w %.2f\n", k.t, k.eye.x, k.eye.y, k.eye.z, k.look.x, k.look.y, k.look.z, k.width);
-    for (auto& c : TL["captions"].a) { float gt = (float)c["t"].num() - scene.start; if (gt > -5 && gt < scene.dur) caps.push_back({gt, (float)c["dur"].num(), c["text"].str(), c["style"].str(), (float)c["typeDur"].num(0)}); }
+    for (auto& c : TL["captions"].a) { float gt = (float)c["t"].num() - scene.start; if (gt > -5 && gt < scene.dur) caps.push_back({gt, (float)c["dur"].num(), c["text"].str(), c["style"].str(), (float)c["typeDur"].num(0), (float)c["y"].num(-1)}); }
     int f0 = (int)lround(from * 60), f1 = (int)lround(to * 60); unsigned nth = getenv("THREADS") ? (unsigned)atoi(getenv("THREADS")) : max(1u, thread::hardware_concurrency());
     vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
     auto t0 = chrono::steady_clock::now();
@@ -1022,9 +1031,8 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        if (sceneHasLogo || sceneHasAmbient) {
-            float ambA = sceneHasAmbient ? 1.f : 0.f;
-            if (!sceneHasAmbient) for (auto& op : scene.objs) if (op->type == "logo") ambA = max(ambA, op->a.f(t, 1.f));
+        if (sceneHasAmbient) {
+            float ambA = 1.f;
             if (ambA > .002f) {
                 float sc = W / 1920.f; int count = min(96, max(24, (int)((W / (9 * sc)) * (H / (20 * sc)) / 48)));
                 for (int i = 0; i < count; i++) {
@@ -1076,6 +1084,10 @@ int main(int argc, char** argv) {
                     if (S.monoAccent >= .999f) out[i] = out[i + 1] = out[i + 2] = L;
                 }
             }
+        }
+        if (scene.fadeOut > 0.001f && t > scene.dur - scene.fadeOut) {
+            float k = smooth(clamp1((scene.dur - t) / scene.fadeOut));
+            for (size_t i = 0; i < out.size(); i++) out[i] = (uint8_t)(out[i] * k + .5f);
         }
         fwrite(out.data(), 1, out.size(), stdout);
         double el = chrono::duration<double>(chrono::steady_clock::now() - t0).count();
