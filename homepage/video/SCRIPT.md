@@ -28,7 +28,6 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 ### 3 · Providers (0:32–0:44)
 - 03a | 0.3 | Bring any provider. Claude, OpenAI, Gemini, or local models.
 - 03b | 0.3 | Nexus has no favourites.
-- 03c | 0.6 | Publicly.
 
 ### 4 · Sub agents (0:44–1:06)
 - 04a | 0.3 | Big task? It delegates.
