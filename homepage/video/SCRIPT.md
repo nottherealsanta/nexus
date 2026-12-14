@@ -1,4 +1,4 @@
-# Nexus demo video: script (v2)
+# Nexus demo video: script (v2.1, trimmed for the jon_mixed read)
 
 Target: 1920×1080, 60 fps, ≤ 2:30 (aim 2:27). Same cut and scene slots as v1 (the user liked the pacing); new jokes,
 and **a real pause before every punchline**. Never say "Rune": say terminal, desktop app, web app, phone app.
@@ -14,69 +14,69 @@ scene (the first line of a scene: from the scene start). A pause ≥ 0.6 s marks
 table below is a slot, not a hard cut: the mix may shift a scene's lines by up to ±0.5 s to land on the beat.
 
 ### 1 · Cold open (0:00–0:10)
-- 01a | 0.6 | This is Nexus.
-- 01b | 0.3 | A coding agent that runs as a server, on your own laptop.
-- 01c | 0.3 | Close every window, and it keeps working.
-- 01d | 0.8 | It doesn't need you. It's nothing personal.
+- 01a | 0.5 | This is Nexus.
+- 01b | 0.2 | A coding agent that runs on your laptop, as a server.
+- 01c | 0.2 | Close every window. It keeps working.
+- 01d | 0.4 | It doesn't need you.
+- 01e | 0.7 | Nothing personal.
 
 ### 2 · One server, every client (0:10–0:32)
-- 02a | 0.4 | Start a session in the terminal.
-- 02b | 0.3 | Open the same session in the desktop app.
-- 02c | 0.3 | Type in one, and it shows up in the other. Live.
-- 02d | 0.6 | Now close them both.
-- 02e | 0.3 | The agent keeps going, because it lives on the server, not in the window.
-- 02f | 0.5 | Check in from your phone.
-- 02g | 0.8 | Yes, from bed. Nobody has to know.
+- 02a | 0.3 | Start in the terminal.
+- 02b | 0.2 | Open the same session in the desktop app.
+- 02c | 0.2 | Type in one, it shows up in the other.
+- 02d | 0.5 | Close them both.
+- 02e | 0.2 | The agent keeps going. It lives on the server, not in the window.
+- 02f | 0.4 | Check in from your phone.
+- 02g | 0.7 | Yes, from bed. Nobody has to know.
 
 ### 3 · Providers (0:32–0:44)
-- 03a | 0.3 | Bring any provider. Claude, OpenAI, Gemini, or local models with Ollama.
-- 03b | 0.3 | Switch models in the middle of a session.
-- 03c | 0.5 | Nexus doesn't play favourites.
+- 03a | 0.3 | Bring any provider. Claude, OpenAI, Gemini, or local models.
+- 03b | 0.2 | Switch mid-session.
+- 03c | 0.4 | Nexus doesn't play favourites.
 - 03d | 0.7 | Publicly.
 
 ### 4 · Sub agents (0:44–1:06)
-- 04a | 0.3 | Big task? Nexus delegates.
-- 04b | 0.3 | A scout reads the code. Two builders work in parallel, each in its own worktree.
-- 04c | 0.4 | Change of plan? Message a sub agent while it's working.
-- 04d | 0.3 | Done? Continue it later, and it still knows everything it learned.
-- 04e | 0.8 | Finally, a colleague who reads the whole thread.
+- 04a | 0.3 | Big task? It delegates.
+- 04b | 0.2 | A scout reads the code. Two builders work in parallel, each in its own worktree.
+- 04c | 0.3 | Change of plan? Message a sub agent mid-task.
+- 04d | 0.2 | Continue it later. It remembers everything.
+- 04e | 0.7 | Finally, a colleague who reads the whole thread.
 
 ### 5 · Self-forking (1:06–1:18)
-- 05a | 0.3 | Not sure which approach wins? Nexus forks itself.
-- 05b | 0.3 | Every fork shares the prompt cache, so three ideas cost about as much as one.
-- 05c | 0.8 | Indecision has never been this affordable.
+- 05a | 0.3 | Not sure which approach wins? It forks itself.
+- 05b | 0.2 | Every fork shares the prompt cache. Three ideas, about the price of one.
+- 05c | 0.7 | Indecision has never been this affordable.
 
 ### 6 · Browser and page comments (1:18–1:34)
-- 06a | 0.3 | Nexus drives a real browser. Clicks, forms, screenshots.
-- 06b | 0.4 | See something off? Comment right on the page.
-- 06c | 0.3 | The agent gets the element, the screenshot, and your note.
-- 06d | 0.6 | Finally, a precise way to say:
-- 06e | 0.7 | make it pop.
+- 06a | 0.3 | It drives a real browser. Clicks, forms, screenshots.
+- 06b | 0.3 | See something off? Comment right on the page.
+- 06c | 0.2 | The agent gets the element and the screenshot.
+- 06d | 0.5 | Finally, a precise way to say:
+- 06e | 0.6 | make it pop.
 
 ### 7 · MCP (1:34–1:42)
-- 07a | 0.3 | Plug in any MCP server. GitHub, Linear, your database.
-- 07b | 0.7 | More tools. Fewer tabs.
+- 07a | 0.3 | Plug in any MCP server.
+- 07b | 0.6 | More tools. Fewer tabs.
 
 ### 8 · Skills mid-session (1:42–1:54)
-- 08a | 0.3 | Teach it a new skill while it's working.
-- 08b | 0.3 | Drop in a skill file, and it uses it on the very next turn.
-- 08c | 0.6 | No restart. No retraining.
-- 08d | 0.7 | No team offsite.
+- 08a | 0.3 | Teach it a skill mid-session. It uses it on the next turn.
+- 08b | 0.5 | No restart. No retraining.
+- 08c | 0.7 | No team offsite.
 
 ### 9 · Montage (1:54–2:16)
 - 09a | 0.3 | And there's more.
-- 09b | 0.3 | A sandboxed Python kernel, built on Monty, that batches tool calls in one step.
-- 09c | 0.3 | Firecrawl and browser use, built in.
-- 09d | 0.3 | Stuck? It asks you.
-- 09e | 0.3 | It runs automations on a schedule, and manages its own worktrees.
-- 09f | 0.3 | The Manager keeps an eye on every session, and the inspector shows exactly what the model saw.
+- 09b | 0.2 | A sandboxed Python kernel, built on Monty.
+- 09c | 0.2 | Firecrawl and browser use, built in.
+- 09d | 0.2 | Stuck? It asks you.
+- 09e | 0.2 | Automations on a schedule. Worktrees, managed for you.
+- 09f | 0.2 | A Manager watches every session. The inspector shows what the model saw.
 - 09g | 0.7 | Even the bad ideas.
 
 ### 10 · Outro (2:16–2:27)
 - 10a | 0.4 | One server, on your laptop. Every client. Every model.
 - 10b | 0.4 | Nexus.
-- 10c | 0.8 | Go build something.
-- 10d | 0.8 | Or let it.
+- 10c | 0.7 | Go build something.
+- 10d | 0.7 | Or let it.
 
 ## Shots
 
