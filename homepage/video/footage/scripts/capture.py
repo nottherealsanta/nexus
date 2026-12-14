@@ -14,6 +14,7 @@ recording starts sends the scene's first prompt (like pressing enter). `CAPTURES
 TUI actions (e.g. typing a follow-up that the other clients show live). Stops the Core at the end, even on failure.
 """
 import argparse
+import threading
 import json
 import os
 import shutil
@@ -29,18 +30,47 @@ FOOTAGE = HERE.parent
 REPO = FOOTAGE.parents[2]
 sys.path.insert(0, str(HERE))
 import scenes  # noqa: E402
+from drive import api as drive_api  # noqa: E402
 
 RUNE = REPO / "nexus-rune/target/debug/nexus-rune"
 CORE = REPO / "nexus-core"
 
 # tui_steps: timed TUI actions (see webterm/tui_record.mjs); rune_script: timed Rune input events (nexus-rune --script
 # format: {"t", "type": "tap"|"type"|"key", "key"|"text"}), replayed by the headless client against the live Core.
+# Optional per-scene keys: core_env (env for demo_core), setup ("setups.py" function, runs before recording),
+# warm (play the scene's first turn to idle BEFORE recording, then record only UI interaction),
+# actions [{"t", "do": setups function, "args": [...]}] run in-process at t seconds after recording starts,
+# start (False: do not send the scene prompt), prompt (override the first prompt), agent.
 CAPTURES = {
+    "providers": {
+        "core_env": {"NEXUS_DEMO_PROVIDERS": "1"}, "warm": True,
+        "tui_steps": [
+            {"t": 0.6, "keys": ["Control+p", "type:settings", "Enter"]},
+            {"t": 1.6, "keys": ["ArrowDown", "ArrowDown", "ArrowDown", "Enter"]},
+            {"t": 3.0, "keys": ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown"]},
+            {"t": 4.4, "keys": ["Escape", "Escape"]},
+            {"t": 4.9, "keys": ["Control+p", "type:model", "Enter"]},
+            {"t": 6.0, "keys": ["type:gemini"]},
+            {"t": 7.2, "keys": ["Enter"]},
+            {"t": 8.2, "keys": ["ArrowRight", "Enter"]},
+            {"t": 9.0, "keys": ["type:Same question, one line please", "Enter"]},
+        ],
+        "rune_script": [
+            {"t": 0.6, "type": "tap", "key": "Settings"}, {"t": 1.2, "type": "tap", "key": "providers"},
+            {"t": 2.4, "type": "scroll", "x": 960, "y": 600, "dy": 500, "dur": 1.0},
+            {"t": 4.0, "type": "key", "name": "Escape"},
+            {"t": 4.6, "type": "tap", "key": "model"}, {"t": 5.4, "type": "type", "text": "gemini"},
+            {"t": 7.0, "type": "key", "name": "Enter"}, {"t": 8.2, "type": "key", "name": "Enter"},
+            {"t": 8.8, "type": "tap", "key": "composer"}, {"t": 9.1, "type": "type", "text": "Same question, one line please"},
+            {"t": 10.4, "type": "tap", "key": "send"},
+        ]},
     "sync": {"tui_steps": [{"t": 9.0, "keys": ["type:Also add a jitter option with a test", "Enter"]}], "rune_script": []},
     "subagents": {"tui_steps": [{"t": 6.0, "keys": ["Control+p", "type:Subagents", "Enter"]}],
                   "rune_script": [{"t": 6.0, "type": "tap", "key": "location-subagents"}]},
     "code": {"tui_steps": [], "rune_script": []},
 }
+import setups  # noqa: E402
+
 PHONE = ("430x932", "3")
 DESKTOP = ("1280x720", "1.5")  # points x scale = 1920x1080 output, so the UI is large enough to read in a video
 
@@ -61,6 +91,7 @@ def main():
     ap.add_argument("--clip-start", type=float, default=0.0, help="trim: seconds into the recording where the clip starts")
     ap.add_argument("--clip-len", type=float, default=None, help="trim: clip length (default: whole recording)")
     ap.add_argument("--speed", default="1", help="NEXUS_DEMO_SPEED: scales every scripted delay")
+    ap.add_argument("--explore", action="store_true", help="seed + setup + warm, print the Core's home/session, leave it running (use keys.py)")
     ap.add_argument("--keep", action="store_true", help="leave the Core running afterwards")
     a = ap.parse_args()
     cfg = CAPTURES[a.scene]
@@ -72,10 +103,15 @@ def main():
     home.mkdir(parents=True, mode=0o700)
     ws.mkdir()
     (FOOTAGE / "clips").mkdir(exist_ok=True)
-    (home / "config.toml").write_text('[tools.permission]\nbash = "allow"\n\n[ui]\nonboarded = true\n')
+    (home / "config.toml").write_text('[tools.permission]\nbash = "allow"\n\n[ui]\nonboarded = true\n' + cfg.get("config", ""))
     port = free_port()
     env = {**os.environ, "NEXUS10_HOME": str(home), "NEXUS_PORT": str(port), "NEXUS_DEMO_SCENE": a.scene,
-           "NEXUS_DEMO_SPEED": a.speed}
+           "NEXUS_DEMO_SPEED": a.speed,
+           # the Core runs with a scratch HOME so none of the user's skills, git config or agent files leak into clips
+           "HOME": str(work / "userhome"), "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache/uv")),
+           "GIT_AUTHOR_NAME": "Demo Dev", "GIT_AUTHOR_EMAIL": "dev@example.com",
+           "GIT_COMMITTER_NAME": "Demo Dev", "GIT_COMMITTER_EMAIL": "dev@example.com", **cfg.get("core_env", {})}
+    (work / "userhome").mkdir()
     core = subprocess.Popen(["uv", "run", "python", str(HERE / "demo_core.py")], cwd=CORE, env=env,
                             stdout=(work / "core.log").open("w"), stderr=subprocess.STDOUT, start_new_session=True)
     procs = []
@@ -91,10 +127,21 @@ def main():
         ids = json.loads(drive("seed", a.scene, str(ws)))
         sid = ids["session"]
         title = scenes.TITLES[a.scene]
+        ctx = setups.Ctx(home=home, ws=ws, sid=sid, scene=a.scene, drive=drive, api=lambda m, p, b=None: drive_api(home, m, p, b))
         print(f"core :{port} session {sid} workspace {ws}")
+        if cfg.get("setup"):
+            getattr(setups, cfg["setup"])(ctx)
+        if cfg.get("warm"):  # play the first turn to idle before recording
+            drive("start", sid, a.scene)
+            setups.wait_idle(ctx)
+        if a.explore:
+            a.keep = True
+            print(json.dumps({"home": str(home), "ws": str(ws), "sid": sid, "port": port}))
+            return
+        send_start = cfg.get("start", True) and not cfg.get("warm")
         rec_start = time.time()
         if "tui" in clients:
-            steps = [{"t": a.trigger, "run": [sys.executable, str(HERE / "drive.py"), str(home), "start", sid, a.scene]}]
+            steps = [{"t": a.trigger, "run": [sys.executable, str(HERE / "drive.py"), str(home), "start", sid, a.scene]}] if send_start else []
             steps += cfg["tui_steps"]
             (work / "steps.json").write_text(json.dumps(steps))
             tui = subprocess.Popen(
@@ -108,8 +155,11 @@ def main():
                 if line.startswith("REC_START"):
                     break
             rec_start = time.time()
-        else:
+        elif send_start:
             subprocess.Popen(["bash", "-c", f"sleep {a.trigger}; exec {sys.executable} {HERE/'drive.py'} {home} start {sid} {a.scene}"])
+        for act in cfg.get("actions", []):  # in-process timed actions (files appear, prompts from "another client" ...)
+            threading.Timer(max(0.0, rec_start + act["t"] - time.time()),
+                            lambda act=act: getattr(setups, act["do"])(ctx, *act.get("args", []))).start()
         for c, (size, scale) in (("rune", DESKTOP), ("phone", PHONE)):
             if c not in clients:
                 continue
