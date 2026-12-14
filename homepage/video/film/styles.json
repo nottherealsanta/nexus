@@ -332,7 +332,7 @@
   "decay": 4.5,
   "rough": 0.02,
   "ripple": 0.3,
-  "floorEnv": 1.1,
+  "floorEnv": 0.0,
   "floorFuzz": 0.1,
   "bodyDiff": [
    0.8,
