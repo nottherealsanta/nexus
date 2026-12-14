@@ -670,7 +670,7 @@ int main(int argc, char** argv) {
     loadScene(sceneId);
     if (getenv("DBG")) for (auto& k : scene.cam) fprintf(stderr, "cam t=%.2f eye %.2f %.2f %.2f look %.2f %.2f %.2f w %.2f\n", k.t, k.eye.x, k.eye.y, k.eye.z, k.look.x, k.look.y, k.look.z, k.width);
     for (auto& c : TL["captions"].a) { float gt = (float)c["t"].num() - scene.start; if (gt > -5 && gt < scene.dur) caps.push_back({gt, (float)c["dur"].num(), c["text"].str()}); }
-    int f0 = (int)lround(from * 60), f1 = (int)lround(to * 60); unsigned nth = max(1u, thread::hardware_concurrency());
+    int f0 = (int)lround(from * 60), f1 = (int)lround(to * 60); unsigned nth = getenv("THREADS") ? (unsigned)atoi(getenv("THREADS")) : max(1u, thread::hardware_concurrency());
     vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
     auto t0 = chrono::steady_clock::now();
     int step = getenv("STEP") ? atoi(getenv("STEP")) : 1;
