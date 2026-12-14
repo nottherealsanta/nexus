@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 style=$1; out=$2; w=${3:-960}; h=${4:-540}; spp=${5:-3}
 [ -x render ] || clang++ -std=c++20 -O3 -ffp-contract=fast -fno-math-errno src/render.cpp -o render
 if [ -z "${AUDIO:-}" ]; then
-  if [ -f ../audio/mix/v6_jon_cheerful_outrun.wav ]; then AUDIO=../audio/mix/v6_jon_cheerful_outrun.wav
+  if [ -f ../audio/mix/v7_jon_cheerful_outrun.wav ]; then AUDIO=../audio/mix/v7_jon_cheerful_outrun.wav
+  elif [ -f ../audio/mix/v6_jon_cheerful_outrun.wav ]; then AUDIO=../audio/mix/v6_jon_cheerful_outrun.wav
   elif [ -f ../audio/mix/v6_jon_cheerful_ebm.wav ]; then AUDIO=../audio/mix/v6_jon_cheerful_ebm.wav
   elif [ -f ../audio/mix/v5_jon_cheerful_ebm.wav ]; then AUDIO=../audio/mix/v5_jon_cheerful_ebm.wav
   elif [ -f ../audio/mix/v4_jon_cheerful_ebm.wav ]; then AUDIO=../audio/mix/v4_jon_cheerful_ebm.wav

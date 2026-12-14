@@ -12,7 +12,7 @@ Config keys (paths relative to homepage/video/film/):
     durations   audio/vo/<profile>/durations.json  per-line durations
     beats       audio/mix/beats*.json              beat/bar grid (bpm, beat_seconds, beats[])
 """
-import argparse, json, os, re, sys
+import argparse, json, math, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILM = os.path.abspath(os.path.join(HERE, ".."))
@@ -43,6 +43,8 @@ if cfg_path:
     cfg = json.load(open(cfg_path))
 
 SCRIPT_PATH = cfg.get("script", "../SCRIPT.md")
+SPLASH = cfg.get("splash")
+CAPTION_STYLE = cfg.get("captionStyle", "kinetic")
 SLOTS_PATH = cfg["slots"]
 DURATIONS_PATH = cfg["durations"]
 BEATS_PATH = cfg["beats"]
@@ -180,15 +182,23 @@ def W(t, x=0.0, e=None, eye_y=1.4, look_y=1.45, width=7.8, eye_z=10.4):
     return d
 
 
-def F(t, uv, srcw=1480, yaw=0.0, pitch=0.0, obj="main", e=None):
-    d = {"t": round(t, 5), "focus": obj, "uv": uv, "srcw": srcw, "yaw": yaw, "pitch": pitch}
+def F(t, uv, srcw=3300, yaw=None, pitch=None, obj="main", e=None, dist=None, orbit_yaw=None, orbit_pitch=None):
+    if yaw is None: yaw = CAM_DEFAULT["yaw"]
+    if pitch is None: pitch = CAM_DEFAULT["pitch"]
+    if dist is None: dist = CAM_DEFAULT["dist"]
+    oy = CAM_DEFAULT["orbit_yaw"] if orbit_yaw is None else orbit_yaw
+    op = CAM_DEFAULT["orbit_pitch"] if orbit_pitch is None else orbit_pitch
+    yaw = yaw + oy * math.sin(t * 0.85 + 0.4)
+    pitch = pitch + op * math.sin(t * 0.65 + 1.1)
+    d = {"t": round(t, 5), "focus": obj, "uv": [round(uv[0], 5), round(uv[1], 5)], "srcw": round(srcw, 3),
+         "yaw": round(yaw, 3), "pitch": round(pitch, 3), "dist": round(dist, 3)}
     if e:
         d["e"] = e
     return d
 
 
-def title(text, out_t=1.8, color="accent"):
-    return {"type": "text", "id": "title", "text": text, "font": "Allo-Bold", "em": 1.0, "color": color,
+def title(text, out_t=1.8, color="ink"):
+    return {"type": "text", "id": "title", "text": text, "font": "OpenMono-Bold", "em": 1.0, "color": color,
             "p": T(K(0.0, [0, 1.5, 2.2]), K(min(0.47, out_t * .35), [0, 1.5, 0.8], "back"),
                   K(max(0.6, out_t - .45), [0, 1.5, 0.8]), K(max(0.7, out_t - .05), [0, 2.0, 2.5], "in")),
             "a": T(K(0, 0), K(min(0.25, out_t * .2), 1, "out"), K(max(0.5, out_t - .45), 1),
@@ -225,46 +235,61 @@ def clamp(v, a, b):
     return max(a, min(b, v))
 
 
-# Camera targets (uv, srcw) as data: retune these against 1080p stills per clip.
+# Camera language v7: farther, angled 3D screens with gentle orbital parallax.
+# Per-shot CAM entries can be [uv, srcw] or [uv, srcw, yaw, pitch] or a dict with
+# uv, srcw, yaw, pitch, dist, orbit_yaw, orbit_pitch. Missing fields use CAM_DEFAULT.
+CAM_DEFAULT = {"yaw": -13.0, "pitch": 7.5, "dist": 2.0, "orbit_yaw": 1.4, "orbit_pitch": 0.55}
 CAM = {
-    "s01_final": ([.56, .52], 2400),
-    "s03_providers": ([.593, .185], 1700),
-    "s03_picker": ([.60, .68], 2100),
-    "s03_gemini": ([.60, .68], 2100),
-    "s03_confirm": ([.50, .50], 1800),
-    "s04_chat": ([.51, .50], 2400),
-    "s04_sidebar": ([.80, .245], 1550),
-    "s04_wide": ([.50, .52], 2300),
-    "s04_scout": ([.80, .23], 1600),
-    "s05_chat": ([.52, .47], 2400),
-    "s05_sidebar": ([.76, .32], 2000),
-    "s06_browser": ([.55, .40], 2400),
-    "s06_comment": ([.56, .60], 1750),
-    "s06_page": ([.58, .43], 2200),
-    "s06_fix": ([.58, .47], 1800),
-    "s07_settings": ([.593, .20], 1500),
-    "s07_chat": ([.51, .46], 2400),
-    "s08_chat": ([.52, .46], 2500),
-    "s08_loading": ([.53, .62], 2100),
-    "s09_code": ([.56, .54], 2000),
-    "s09_firecrawl": ([.53, .46], 1900),
-    "s09_browser": ([.55, .40], 2400),
-    "s09_ask": ([.56, .62], 2150),
-    "s09_automation": ([.57, .60], 2150),
-    "s09_worktree": ([.52, .58], 2100),
-    "s09_manager": ([.80, .22], 1600),
-    "s09_inspector": ([.535, .45], 2400),
-    "s09_mermaid": ([.53, .58], 2000),
-    "s09_terminal": ([.45, .62], 2800),
-    "s02_tui": ([.57, .53], 2700),
-    "s02_desktop": ([.57, .53], 2700),
-    "s02_phone": ([.50, .14], 1400),
+    "s01_final": ([.52, .50], 3900, -17, 10),
+    "s03_providers": ([.54, .45], 4000, -18, 10),
+    "s03_picker": ([.54, .51], 3800, -17, 9),
+    "s03_gemini": ([.54, .54], 3800, -17, 9),
+    "s03_confirm": ([.51, .49], 3500, -15, 8),
+    "s04_chat": ([.50, .50], 4300, -20, 11),
+    "s04_sidebar": ([.62, .44], 4100, 18, 10),
+    "s04_wide": ([.50, .50], 4300, -18, 10),
+    "s04_scout": ([.61, .42], 4000, 18, 10),
+    "s05_chat": ([.51, .49], 3900, -18, 10),
+    "s05_sidebar": ([.62, .44], 3900, 18, 9),
+    "s06_browser": ([.53, .46], 4100, -18, 10),
+    "s06_comment": ([.55, .54], 3900, 17, 10),
+    "s06_page": ([.53, .48], 4000, -18, 10),
+    "s06_fix": ([.54, .51], 3800, -17, 9),
+    "s07_settings": ([.55, .43], 4000, 18, 10),
+    "s07_chat": ([.51, .49], 3800, -18, 10),
+    "s08_chat": ([.51, .49], 4000, -18, 10),
+    "s08_loading": ([.53, .54], 3800, 17, 9),
+    "s09_code": ([.53, .51], 3800, -18, 10),
+    "s09_firecrawl": ([.52, .47], 3800, -17, 9),
+    "s09_browser": ([.53, .46], 3900, -18, 10),
+    "s09_ask": ([.54, .55], 3800, 17, 9),
+    "s09_automation": ([.55, .54], 3800, -17, 9),
+    "s09_worktree": ([.52, .53], 3800, 16, 9),
+    "s09_manager": ([.61, .43], 3800, 18, 10),
+    "s09_inspector": ([.52, .49], 4000, -18, 10),
+    "s09_mermaid": ([.53, .53], 3800, -17, 9),
+    "s09_terminal": ([.47, .54], 4000, -19, 11),
+    "s02_tui": ([.50, .50], 3700, -19, 10),
+    "s02_desktop": ([.50, .50], 3700, 18, 10),
+    "s02_phone": ([.50, .50], 4600, -15, 9),
 }
 
 
+def cam_params(key):
+    v = CAM[key]
+    if isinstance(v, dict):
+        p = dict(CAM_DEFAULT); p.update(v); return p
+    p = dict(CAM_DEFAULT)
+    p["uv"] = v[0]; p["srcw"] = v[1]
+    if len(v) > 2: p["yaw"] = v[2]
+    if len(v) > 3: p["pitch"] = v[3]
+    return p
+
+
 def camf(t, key, e=None, ph=0.0, pw=0.0, ps=0.0, obj="main"):
-    uv, sw = CAM[key]
-    return F(t, [uv[0] + ph, uv[1] + pw], sw + ps, obj=obj, e=e)
+    p = cam_params(key)
+    return F(t, [p["uv"][0] + ph, p["uv"][1] + pw], p["srcw"] + ps, yaw=p["yaw"], pitch=p["pitch"],
+             obj=obj, e=e, dist=p["dist"], orbit_yaw=p["orbit_yaw"], orbit_pitch=p["orbit_pitch"])
 
 
 # ---------------------------------------------------------------- captions
@@ -286,6 +311,25 @@ def line_caption(lid, text, start_lead=0.0, tail=0.35):
     return True
 
 
+# ---------------------------------------------------------------- scene 0: launch splash (flat screen recording)
+def build_s00():
+    sc = 0
+    st, dur = slots[sc]
+    objs = []
+    if SPLASH:
+        sp_clip = SPLASH.get("clip", "01_splash")
+        sp_in = float(SPLASH.get("in", 0.0))
+        sp_fade = min(float(SPLASH.get("fade", 0.35)), max(0.0, dur - 0.05))
+        keys = [K(0.0, 1)]
+        if sp_fade > 0.001:
+            keys += [K(dur - sp_fade, 1), K(dur, 0, "out")]
+        else:
+            keys += [K(dur - .001, 1), K(dur, 0, "lin")]
+        objs.append({"type": "flat", "id": "splash", "clips": [clip(sp_clip, 0.0, dur, sp_in)], "a": T(*keys)})
+    cam = [W(0, eye_y=1.65, look_y=1.55), W(dur, eye_y=1.65, look_y=1.55)]
+    return add_scene(sc, objs, cam, fx={"aperture": 0, "bloom": 0, "grain": 0, "halo": 0})
+
+
 # ---------------------------------------------------------------- scene 1: cold open
 def build_s01():
     sc = 1
@@ -294,20 +338,40 @@ def build_s01():
     lbs = local_beats(sc)
     fixed_beats = [b for b in lbs if b > 0.05]
     flash_defs = [
-        ("02_tui", 4.6, [.57, .53], 2700),
-        ("02_rune", 4.4, [.57, .53], 2700),
-        ("04_tui", 4.0, [.50, .52], 2300),
-        ("04_rune", 4.4, [.51, .50], 2400),
-        ("03_providers_rune", 8.0, [.56, .58], 2400),
-        ("05_fork_rune", 7.4, [.80, .27], 1700),
-        ("06_browser_rune", 4.0, [.55, .40], 2400),
-        ("07_mcp_rune", 8.0, [.51, .43], 2400),
-        ("08_skills_rune", 9.0, [.53, .56], 2100),
-        ("09_firecrawl_rune", 4.6, [.53, .46], 1900),
+        ("02_tui", 4.6, [.52, .50], 3300),
+        ("02_rune", 4.4, [.52, .50], 3300),
+        ("04_tui", 4.0, [.50, .50], 3250),
+        ("04_rune", 4.4, [.51, .50], 3250),
+        ("03_providers_rune", 8.0, [.54, .50], 3350),
+        ("05_fork_rune", 7.4, [.62, .43], 3300),
+        ("06_browser_rune", 4.0, [.54, .46], 3350),
+        ("07_mcp_rune", 8.0, [.52, .47], 3300),
+        ("08_skills_rune", 9.0, [.53, .52], 3200),
+        ("09_firecrawl_rune", 4.6, [.53, .48], 3200),
     ]
     clips = []
     cam = []
     objs = []
+    if SPLASH and 0 not in slots:
+        sp_clip = SPLASH.get("clip", "01_splash")
+        sp_in = float(SPLASH.get("in", 0.0))
+        sp_at = float(SPLASH.get("at", 0.0))
+        sp_dur = float(SPLASH.get("duration", 4.0))
+        sp_fade = float(SPLASH.get("fade", 0.4))
+        total = max(0.05, min(dur - sp_at, sp_dur + sp_fade))
+        hold = min(total, sp_dur)
+        fade = max(0.0, total - hold)
+        keys = []
+        if sp_at > 0.001:
+            keys += [K(0.0, 0), K(sp_at - .001, 0, "hold"), K(sp_at, 1, "hold")]
+        else:
+            keys += [K(0.0, 1)]
+        if fade > 0.001:
+            keys += [K(sp_at + hold, 1), K(sp_at + total, 0, "out")]
+        else:
+            keys += [K(sp_at + max(0.0, total - .001), 1), K(sp_at + total, 0, "lin")]
+        objs.append({"type": "flat", "id": "splash", "clips": [clip(sp_clip, sp_at, total, sp_in)],
+                     "a": T(*keys)})
 
     # With a cold-open music window, the vector logo beat opens the film on the beat.
     if win >= 1.0:
@@ -328,7 +392,7 @@ def build_s01():
         b_start = lt("01b", 1) - st if has_lid("01b") else lt("01a", 1) - st
         flash_end = dur - 2.3
         logo_t0 = dur - 2.5
-        open_mark = {"type": "logo", "id": "openmark", "em": 1.15, "color": "accent", "glow": .35,
+        open_mark = {"type": "logo", "id": "openmark", "em": 1.15, "color": "ink", "glow": .35,
                      "p": T(K(0.28, [0, 1.65, 0.2]), K(0.72, [0, 1.65, 0.75], "out")),
                      "s": T(K(0.28, .8), K(0.72, 1, "back")),
                      "a": T(K(0.28, 0), K(0.62, 1, "out"), K(1.25, 1), K(1.6, 0, "in"))}
@@ -355,9 +419,8 @@ def build_s01():
     if flash_end < dur - 0.15:
         final_name, final_in = ("02_rune", 5.4) if not has_lid("01c") else ("09_firecrawl_rune", 5.0)
         clips.append(clip(final_name, flash_end, dur - flash_end, final_in))
-        uv, sw = CAM.get("s01_final", ([.5, .46], 1550))
-        cam.append(F(flash_end, uv, sw, e="hold"))
-        cam.append(F(dur - .05, [uv[0] + .012, uv[1] + .01], sw - 20, e="lin"))
+        cam.append(camf(flash_end, "s01_final", e="hold"))
+        cam.append(camf(dur - .05, "s01_final", e="lin", ph=.012, pw=.010, ps=-20))
     scr = screen(clips)
     scr["p"] = [0, 1.55, 0]
     scr["a"] = scr_a
@@ -374,18 +437,18 @@ def build_s01():
 
 def logo_beat_objs(t0, hold_end, tag_end=None):
     tag_end = hold_end if tag_end is None else tag_end
-    logo = {"type": "logo", "id": "logo", "em": 2.35, "color": "accent", "glow": .45,
+    logo = {"type": "logo", "id": "logo", "em": 2.35, "color": "ink", "glow": .45,
             "p": T(K(t0, [0, 2.08, 0.0]), K(t0 + .42, [0, 2.08, 0.9], "out")),
             "s": T(K(t0, .12), K(t0 + .44, 1.06, "back"), K(t0 + .78, 1.0, "inout"), K(max(t0 + 1.5, hold_end), 1.0)),
             "r": T(K(t0, [-16, 15, -12]), K(t0 + .56, [0, 0, 0], "back"), K(max(t0 + 1.2, hold_end), [0, 0, 0])),
             "a": T(K(t0, 0), K(t0 + .17, 1, "out"), K(max(t0 + 1.0, hold_end - .35), 1),
                    K(hold_end, 1 if hold_end >= tag_end - .01 else 0, "out"))}
-    underline = {"type": "line", "id": "underline", "color": "accent", "glow": .55, "width": .014,
+    underline = {"type": "line", "id": "underline", "color": "ink", "glow": .55, "width": .014,
                  "pts": T(K(t0 + .28, [-1.05, 1.30, 0.85, 1.05, 1.30, 0.85])),
                  "draw": T(K(t0 + .28, 0), K(t0 + .78, 1, "out")),
                  "a": T(K(t0 + .28, 0), K(t0 + .38, 1, "out"), K(max(t0 + .9, hold_end - .35), 1),
                         K(hold_end, 1 if hold_end >= tag_end - .01 else 0, "out"))}
-    tag = {"type": "text", "id": "tag", "text": "On your laptop. As a server.", "font": "Allo-Medium",
+    tag = {"type": "text", "id": "tag", "text": "On your machine. As a server.", "font": "OpenMono-Medium",
            "em": .21, "color": "muted", "p": T(K(t0 + .72, [0, 0.94, 0.85]), K(t0 + 1.12, [0, 0.94, 0.85], "out")),
            "a": T(K(t0 + .72, 0), K(t0 + 1.08, 1, "out"), K(max(t0 + 1.2, hold_end - .3), 1),
                   K(hold_end, 1 if hold_end >= tag_end - .01 else 0, "out"))}
@@ -433,15 +496,15 @@ def build_s02():
 
     objs = []
     # Kinetic title "Every client"
-    for tid, text, x, color, delay in (("t1", "Every", -0.12, "ink", 0.0), ("t2", "client", 0.12, "accent", .47)):
-        objs.append({"type": "text", "id": tid, "text": text, "font": "Allo-Bold", "em": 1.15,
+    for tid, text, x, color, delay in (("t1", "Every", -0.12, "ink", 0.0), ("t2", "client", 0.12, "ink", .47)):
+        objs.append({"type": "text", "id": tid, "text": text, "font": "OpenMono-Bold", "em": 1.15,
                      "align": "r" if x < 0 else "l", "color": color,
                      "p": T(K(delay, [x, 1.5, 2.2]), K(delay + .47, [x, 1.5, 0.8], "back"),
                            K(max(delay + .5, intro - .38), [x, 1.5, 0.8]), K(intro - .02, [x, 2.0, 2.5], "in")),
                      "a": T(K(delay, 0), K(delay + .2, 1, "out"), K(max(delay + .5, intro - .38), 1), K(intro - .05, 0, "in"))})
 
     node_in = 1.05
-    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR LAPTOP", "size": [3.9, .46],
+    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [3.9, .46],
                  "glow": .5, "p": [0, 2.9, 0],
                  "s": T(K(node_in, .7), K(node_in + .45, 1, "back"),
                        K(max(node_in + .5, ls_e), 1), K(ls_e + .35, 1.05, "inout"), K(ls_e + .95, 1, "inout")),
@@ -563,11 +626,11 @@ def build_s04():
     st, dur = slots[sc]
     l = lambda lid, e=0: loc_line(lid, e, sc)
     intro = max(1.8, win_at_start(sc))
-    a_s, a_e = l("04a"), l("04a", 1)
-    b_s, b_e = l("04b"), l("04b", 1)
-    c_s, c_e = l("04c"), l("04c", 1)
-    d_s, d_e = l("04d"), l("04d", 1)
-    e_s, e_e = l("04e"), l("04e", 1)
+    a_s = l("04a") if has_lid("04a") else 0.0
+    b_s = l("04b") if has_lid("04b") else intro + 0.4
+    c_s = l("04c") if has_lid("04c") else dur * .52
+    d_s = l("04d") if has_lid("04d") else dur * .75
+    e_s = l("04e") if has_lid("04e") else dur - 0.8
     cutTui = max(intro + 1.8, c_s - 0.3)
     # Rune: spawn -> sidebar children -> start of steer.
     target_run = b_s + 0.8
@@ -602,7 +665,7 @@ def build_s04():
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [title("Delegate it", intro), scr]
+    objs = [title("Sub agents", intro), scr]
     return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
@@ -758,7 +821,10 @@ def build_s09():
     c_s, c_e = l("09c"), l("09c", 1)
     d_s, d_e = l("09d"), l("09d", 1)
     e_s, e_e = l("09e"), l("09e", 1)
-    f_s, f_e = l("09f"), l("09f", 1) if has_lid("09f") else (dur - 3.0, dur)
+    if has_lid("09f"):
+        f_s, f_e = l("09f"), l("09f", 1)
+    else:
+        f_s, f_e = dur - 3.0, dur
 
     shots = [
         ("09_code_rune", 2.0, "s09_code", "Monty kernel"),
@@ -814,18 +880,20 @@ def build_s09():
                 continue
             name, inn, key, _label = shots[(i * 3 + 3) % len(shots)]
             clips.append(clip(name, t0, t1 - t0, inn + 0.25))
-            uv, sw = CAM[key]
-            cam.append(F(t0, uv, sw, e="hold"))
-            cam.append(F(t1 - .015, [uv[0] + .02, uv[1] + .015], sw - 25, e="lin"))
+            cp = cam_params(key)
+            cam.append(F(t0, cp["uv"], cp["srcw"], yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="hold"))
+            cam.append(F(t1 - .015, [cp["uv"][0] + .02, cp["uv"][1] + .015], cp["srcw"] - 25,
+                         yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="lin"))
     n = min(len(shots), len(cuts) - 1)
     for i in range(n):
         t0, t1 = cuts[i], cuts[i + 1]
         name, inn, key, label = shots[i]
         d = max(0.12, t1 - t0)
         clips.append(clip(name, t0, d, inn))
-        uv, sw = CAM[key]
-        cam.append(F(t0, uv, sw, e="hold"))
-        cam.append(F(min(t1 - .02, t0 + min(.55, d * .55)), [uv[0] + .012, uv[1] + .01], sw - 15, e="lin"))
+        cp = cam_params(key)
+        cam.append(F(t0, cp["uv"], cp["srcw"], yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="hold"))
+        cam.append(F(min(t1 - .02, t0 + min(.55, d * .55)), [cp["uv"][0] + .012, cp["uv"][1] + .01], cp["srcw"] - 15,
+                     yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="lin"))
         add_cap(st + t0 + 0.10, min(d - 0.16, 1.55), label)
     scr = screen(clips)
     scr["p"] = [0, 1.1, 0]
@@ -843,61 +911,46 @@ def build_s10():
     sc = 10
     st, dur = slots[sc]
     l = lambda lid, e=0: loc_line(lid, e, sc)
-    a_s, a_e = l("10a"), l("10a", 1)
-    b_s, b_e = l("10b"), l("10b", 1)
-    c_s, c_e = l("10c"), l("10c", 1)
-    d_s, d_e = l("10d"), l("10d", 1)
-
-    t_dom = max(1.35, min(1.8, a_s + 1.2))
-    t_inst = max(c_s - 0.35, t_dom + 1.5)
+    a_s = l("10a") if has_lid("10a") else 0.4
     out_s, out_e = win_at_end(sc)
     has_out = out_e > out_s + 0.2
 
+    t_word = max(0.42, min(0.85, a_s + 0.35))
     logo_s_keys = [K(0.0, .82), K(0.62, 1.0, "back")]
+    word_s_keys = [K(t_word, .94), K(t_word + .55, 1.0, "back")]
     if has_out:
-        logo_s_keys += [K(out_s, 1.0), K(out_s + .28, 1.05, "back"), K(out_s + .68, 1.0, "inout"), K(dur, 1.0)]
-    logo = {"type": "logo", "id": "logo", "em": 1.75, "color": "accent", "glow": .45,
-            "p": T(K(0.0, [0, 2.32, 0.2]), K(0.62, [0, 2.32, 0.95], "out")),
+        logo_s_keys += [K(out_s, 1.0), K(out_s + .28, 1.04, "back"), K(out_s + .68, 1.0, "inout"), K(dur, 1.0)]
+        word_s_keys += [K(out_s, 1.0), K(out_s + .28, 1.04, "back"), K(out_s + .68, 1.0, "inout"), K(dur, 1.0)]
+    logo = {"type": "logo", "id": "logo", "em": 1.8, "color": "ink", "glow": .35,
+            "p": T(K(0.0, [0, 2.46, 0.2]), K(0.62, [0, 2.46, 0.95], "out")),
             "s": T(*logo_s_keys),
             "a": T(K(0.0, 0), K(0.3, 1, "out"))}
-    dom = {"type": "text", "id": "dom", "text": "nexus.santa.build", "font": "OpenMono-Medium",
-           "em": .34, "color": "accent",
-           "p": T(K(t_dom, [0, 1.42, -0.6]), K(t_dom + .55, [0, 1.42, 0.85], "out")),
-           "a": T(K(t_dom, 0), K(t_dom + .3, 1, "out"))}
-    underline = {"type": "line", "id": "underline", "color": "accent", "glow": .5, "width": .012,
-                 "pts": T(K(b_s - .05, [-1.45, 1.08, 0.85, 1.45, 1.08, 0.85])),
-                 "draw": T(K(b_s - .05, 0), K(b_s + .45, 1, "out")),
-                 "a": T(K(b_s - .05, 0), K(b_s + .02, 1, "out"))}
-    inst1 = "curl -LsSf https://github.com/nottherealsanta/nexus/"
-    inst2 = "releases/latest/download/install.sh | sh"
-    def install_line(id, text, y, delay):
-        return {"type": "text", "id": id, "text": text, "font": "OpenMono-Medium", "em": .185, "color": "ink",
-                "align": "c", "p": T(K(t_inst + delay, [0, y - .18, -0.3]), K(t_inst + delay + .42, [0, y, 0.85], "out")),
-                "a": T(K(t_inst + delay, 0), K(t_inst + delay + .3, 1, "out"))}
-    instA = install_line("inst1", inst1, .80, 0.0)
-    instB = install_line("inst2", inst2, .48, 0.12)
+    word = {"type": "text", "id": "wordmark", "text": "nexus", "font": "OpenMono-Medium", "tracking": .025,
+            "em": .72, "color": "ink",
+            "p": T(K(t_word, [0, 1.06, -0.45]), K(t_word + .55, [0, 1.06, 0.85], "out")),
+            "s": T(*word_s_keys),
+            "a": T(K(t_word, 0), K(t_word + .38, 1, "out"))}
 
     cam = [
-        {"t": 0.0, "eye": [0, 1.85, 9.3], "look": [0, 1.85, 0], "width": 6.7},
-        {"t": round(t_dom, 5), "eye": [0, 1.75, 8.8], "look": [0, 1.75, 0], "width": 6.4, "e": "inout"},
-        {"t": round(b_s - 0.1, 5), "eye": [0, 1.75, 8.4], "look": [0, 1.75, 0], "width": 6.1, "e": "inout"},
-        {"t": round(max(b_s + .4, t_inst - .35), 5), "eye": [0, 1.5, 9.1], "look": [0, 1.5, 0], "width": 7.25, "e": "inout"},
+        {"t": 0.0, "eye": [0, 1.92, 9.1], "look": [0, 1.92, 0], "width": 6.7},
+        {"t": round(t_word + .1, 5), "eye": [-0.35, 1.9, 8.8], "look": [0, 1.88, 0], "width": 6.5, "e": "inout"},
+        {"t": round(max(t_word + .75, 1.2), 5), "eye": [0.28, 1.84, 8.95], "look": [0, 1.84, 0], "width": 6.6, "e": "inout"},
     ]
     if has_out:
         cam += [
-            {"t": round(out_s, 5), "eye": [0, 1.52, 9.25], "look": [0, 1.52, 0], "width": 7.15, "e": "inout"},
-            {"t": round(out_e, 5), "eye": [0, 1.5, 9.55], "look": [0, 1.5, 0], "width": 7.35, "e": "lin"},
-            {"t": round(dur, 5), "eye": [0, 1.5, 9.6], "look": [0, 1.5, 0], "width": 7.4, "e": "lin"},
+            {"t": round(out_s, 5), "eye": [0.1, 1.86, 9.05], "look": [0, 1.86, 0], "width": 6.55, "e": "inout"},
+            {"t": round(out_e, 5), "eye": [0, 1.87, 9.25], "look": [0, 1.87, 0], "width": 6.75, "e": "lin"},
+            {"t": round(dur, 5), "eye": [0, 1.87, 9.3], "look": [0, 1.87, 0], "width": 6.8, "e": "lin"},
         ]
     else:
-        cam.append({"t": round(dur, 5), "eye": [0, 1.5, 9.55], "look": [0, 1.5, 0], "width": 7.45, "e": "lin"})
+        cam.append({"t": round(dur, 5), "eye": [0, 1.86, 9.25], "look": [0, 1.86, 0], "width": 6.75, "e": "lin"})
     cam.sort(key=lambda k: k["t"])
     fixed = []
     for k in cam:
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [logo, dom, underline, instA, instB]
+    objs = [logo, word]
     return add_scene(sc, objs, fixed, fx={"aperture": 0, "bloom": 0, "grain": 0, "halo": 0})
 
 
@@ -910,7 +963,7 @@ def build_captions():
     # Scene 2 diagram caption, plus the phone punchline when present.
     s2 = slots[2][0]
     b_s2 = loc_line("02b", 0, 2)
-    add_cap(s2 + 0.55, min(3.4, max(1.8, b_s2 - 0.4)), "Runs on your laptop. Clients are *windows* into it.")
+    add_cap(s2 + 0.55, min(3.4, max(1.8, b_s2 - 0.4)), "Runs on your machine. Clients are *windows* into it.")
     if has_lid("02g"):
         line_caption("02g", "Yes, from bed. *Nobody has to know.*", start_lead=-0.1, tail=0.4)
     # Scene 3
@@ -921,12 +974,13 @@ def build_captions():
     elif has_lid("03b"):
         line_caption("03b", "Nexus has no favourites.", tail=0.4)
     # Scene 4
-    line_caption("04e", "Finally, a colleague who reads the *whole thread.*", start_lead=0.05, tail=0.35)
+    if has_lid("04e"):
+        line_caption("04e", "Finally, a colleague who reads the *whole thread.*", start_lead=0.05, tail=0.35)
     # Scene 5
     if has_lid("05c"):
         line_caption("05c", "Indecision has never been this *cheap.*", start_lead=-0.05, tail=0.4)
     else:
-        line_caption("05b", "Three ideas, about the price of *one.*", start_lead=0.05, tail=0.5)
+        line_caption("05b", "Forks share the prompt cache, so it's *cheap.*", start_lead=0.05, tail=0.45)
     # Scene 6
     if has_lid("06d") and has_lid("06e"):
         a = lt("06d", 0)
@@ -941,13 +995,10 @@ def build_captions():
         add_cap(a, b - a, "No restart. No retraining. *No team offsite.*")
     else:
         line_caption("08b", "No restart. *No retraining.*", start_lead=0.05, tail=0.5)
-    # Scene 10
-    if has_lid("10d"):
-        line_caption("10d", "Or *let it.*", start_lead=-0.05, tail=0.35)
 
 
 # ---------------------------------------------------------------- assemble
-scenes = [build_s01(), build_s02(), build_s03(), build_s04(), build_s05(),
+scenes = ([build_s00()] if 0 in slots else []) + [build_s01(), build_s02(), build_s03(), build_s04(), build_s05(),
           build_s06(), build_s07(), build_s08(), build_s09(), build_s10()]
 build_captions()
 captions.sort(key=lambda c: c["t"])
@@ -974,7 +1025,8 @@ timeline = {
     "bpm": round(BPM, 3),
     "beat": round(BEAT, 6),
     "duration": round(TOTAL_DURATION, 5),
-    "fonts": "../../../nexus-rune/assets/fonts",
+    "fonts": "fonts",
+    "captionStyle": CAPTION_STYLE,
     "aperture": 0.1,
     "scenes": scenes,
     "music": {"file": "../audio/music.wav", "duckDb": -20, "duckRamp": 0.25, "fadeOut": 2.0},

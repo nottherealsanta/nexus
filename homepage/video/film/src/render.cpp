@@ -251,6 +251,11 @@ struct Reader {
         }
         cur.resize((size_t)dw * dh * 3);
     }
+    void setTarget(int tw, int th) {
+        if (tw <= 0 || th <= 0) return;
+        dw = tw; dh = th; cur.resize((size_t)dw * dh * 3);
+        if (pipe) { pclose(pipe); pipe = nullptr; pos = 0; curIdx = -1; }
+    }
     void open(long idx) {
         if (pipe) pclose(pipe);
         char cmd[2048];
@@ -276,21 +281,21 @@ struct Strip { float az, y, w, len, blur, k, sweepAmp, sweepFreq, phase; V col; 
 struct Style {
     string name; V bg, bgEdge, floorBase, bodyDiff, keyDir, fresCol, bezel, ink, muted, accent, success, lineCol, nodeFill, spillCol;
     float floorNear = .3f, f0 = .05f, refl = 1, decay = 3, rough = .03f, ripple = 0, floorEnv = 0, shadow = 0, spill = 0, diffBase = .02f, diffKey = .05f,
-          metal = 1, fresK = .3f, bev = .03f, bloom = .8f, knee = .715f, floorFuzz = .25f, screenGain = 1, wet = 0, sunK = 0, shadowDepth = .85f, lift = 0, desat = 0, dust = 0, halo = 0, vig = 0, grain = 0, apertureK = 1, sunBody = 0, sunFloor = 0, sway = 1, lightBg = 0, backdropA = 1;
+          metal = 1, fresK = .3f, bev = .03f, bloom = .8f, knee = .715f, floorFuzz = .25f, screenGain = 1, wet = 0, sunK = 0, shadowDepth = .85f, lift = 0, desat = 0, dust = 0, halo = 0, vig = 0, grain = 0, apertureK = 1, sunBody = 0, sunFloor = 0, sway = 1, lightBg = 0, backdropA = 1, monoAccent = 0;
     V sunCol = V(1.f, .96f, .88f);
     vector<Strip> env;
     static V c3(const J& j, V d) { return j.a.size() >= 3 ? V((float)j.a[0].num(), (float)j.a[1].num(), (float)j.a[2].num()) : d; }
     void load(const J& j) {
         name = j["name"].str();
-        bg = c3(j["bg"], V(.043f)); bgEdge = c3(j["bgEdge"], bg); floorBase = c3(j["floorBase"], bg); bodyDiff = c3(j["bodyDiff"], V(.9f, .94f, 1.f));
-        keyDir = unit(c3(j["keyDir"], V(-.4f, .9f, .5f))); fresCol = c3(j["fresCol"], V(.8f, .9f, 1.f)); bezel = c3(j["bezel"], V(.01f));
-        ink = c3(j["ink"], V(1.f)); muted = c3(j["muted"], V(.525f, .549f, .576f)); accent = c3(j["accent"], V(.91f, .643f, .431f));
-        success = c3(j["success"], V(.561f, .769f, .416f)); lineCol = c3(j["line"], accent); nodeFill = c3(j["nodeFill"], V(.09f, .082f, .078f));
+        bg = c3(j["bg"], V(.043f)); bgEdge = c3(j["bgEdge"], bg); floorBase = c3(j["floorBase"], bg); bodyDiff = c3(j["bodyDiff"], V(.94f));
+        keyDir = unit(c3(j["keyDir"], V(-.4f, .9f, .5f))); fresCol = c3(j["fresCol"], V(.86f)); bezel = c3(j["bezel"], V(.01f));
+        ink = c3(j["ink"], V(1.f)); muted = c3(j["muted"], V(.62f)); accent = c3(j["accent"], V(1.f));
+        success = c3(j["success"], V(.86f)); lineCol = c3(j["line"], accent); nodeFill = c3(j["nodeFill"], V(.085f));
         spillCol = c3(j["spillCol"], V(1.f)); sunCol = c3(j["sunCol"], sunCol);
         auto F = [&](const char* k, float& d) { if (j.has(k)) d = (float)j[k].num(); };
         F("floorNear", floorNear); F("f0", f0); F("refl", refl); F("decay", decay); F("rough", rough); F("ripple", ripple); F("floorEnv", floorEnv);
         F("shadow", shadow); F("spill", spill); F("diffBase", diffBase); F("diffKey", diffKey); F("metal", metal); F("fresK", fresK); F("bev", bev);
-        F("bloom", bloom); F("knee", knee); F("floorFuzz", floorFuzz); F("screenGain", screenGain); F("sunK", sunK); F("shadowDepth", shadowDepth); F("lift", lift); F("desat", desat); F("dust", dust); F("halo", halo); F("vig", vig); F("grain", grain); F("apertureK", apertureK); F("sunBody", sunBody); F("sunFloor", sunFloor); F("sway", sway); F("lightBg", lightBg); F("backdropA", backdropA); F("wet", wet);
+        F("bloom", bloom); F("knee", knee); F("floorFuzz", floorFuzz); F("screenGain", screenGain); F("sunK", sunK); F("shadowDepth", shadowDepth); F("lift", lift); F("desat", desat); F("dust", dust); F("halo", halo); F("vig", vig); F("grain", grain); F("apertureK", apertureK); F("sunBody", sunBody); F("sunFloor", sunFloor); F("sway", sway); F("lightBg", lightBg); F("backdropA", backdropA); F("wet", wet); F("monoAccent", monoAccent);
         for (auto& s : j["env"].a) env.push_back({(float)s["az"].num(), (float)s["y"].num(), (float)s["w"].num(), (float)s["len"].num(), (float)s["blur"].num(),
             (float)s["k"].num(), (float)s["sweep"].num(), (float)s["freq"].num(1), (float)s["phase"].num(), c3(s["col"], V(1.f))});
     }
@@ -526,7 +531,7 @@ void loadScene(const string& id) {
         if (sj.has("grain")) scene.grain = (float)sj["grain"].num();
         if (sj.has("halo")) scene.halo = (float)sj["halo"].num();
         for (auto& oj : sj["objects"].a) {
-            auto o = make_unique<Obj>(); o->type = oj["type"].str(); o->id = oj["id"].str(); o->text = oj["text"].str(); o->full = o->text; o->typeT0 = oj.has("typeAt") ? (float)oj["typeAt"].num() : -1.f; o->cps = (float)oj["cps"].num(24); o->font = oj["font"].str("Allo-Bold");
+            auto o = make_unique<Obj>(); o->type = oj["type"].str(); o->id = oj["id"].str(); o->text = oj["text"].str(); o->full = o->text; o->typeT0 = oj.has("typeAt") ? (float)oj["typeAt"].num() : -1.f; o->cps = (float)oj["cps"].num(24); o->font = oj["font"].str("OpenMono-Medium");
             o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
             auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
             o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
@@ -633,7 +638,7 @@ void buildFrame(Ctx& C, float t) {
         } else if (o.type == "logo") {
             if (!o.tex) o.tex = logoTex();
             float u = o.em / 84.f * P.s; Card c; c.c = P.c; c.u = P.ax[0]; c.v = P.ax[1]; c.n = P.ax[2]; c.hw = 46 * u; c.hh = 30 * u; c.tex = o.tex.get(); c.a = a; c.glow = o.glow;
-            c.tint = S.named(o.color, S.accent); C.cards.push_back(c);
+            c.tint = S.named(o.color, S.ink); C.cards.push_back(c);
         } else if (o.type == "text" || o.type == "node") {
             if (o.type == "text" && o.typeT0 >= 0) {
                 int n = max(0, min((int)o.full.size(), (int)((t - o.typeT0) * o.cps)));
@@ -660,21 +665,132 @@ void buildFrame(Ctx& C, float t) {
 }
 
 // ---------------------------------------------------------------- captions
-struct CapImg { shared_ptr<Tex> tex; int w, h; };
-map<int, CapImg> capImgs;
-CapImg& capImg(int i, int W) {
-    auto it = capImgs.find(i); if (it != capImgs.end()) return it->second;
-    Font& F = getFont("Allo-Medium"); float px = W * 46.f / 1920.f; string s = caps[i].text; vector<pair<string, bool>> runs; bool em = false; string cur;
-    for (char c : s) { if (c == '*') { if (!cur.empty()) runs.push_back({cur, em}); cur.clear(); em = !em; } else cur += c; }
-    if (!cur.empty()) runs.push_back({cur, em});
-    float tw = 0; for (auto& r : runs) tw += textWidth(F, r.first, px, .005f);
-    int asc, desc, gap; stbtt_GetFontVMetrics(&F.f, &asc, &desc, &gap); float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px);
-    int pad = (int)(px * .5f), Wd = (int)ceilf(tw) + 2 * pad, Ht = (int)ceilf((asc - desc) * sc) + 2 * pad; Bmp b(Wd, Ht);
-    // soft shadow pass then text
-    float x = (float)pad; for (auto& r : runs) { drawText(b, F, r.first, x + 2, pad + asc * sc + 2, px, .005f, V(0.f)); x += textWidth(F, r.first, px, .005f); }
-    for (auto& v : b.p) v *= .55f;
-    x = (float)pad; for (auto& r : runs) { drawText(b, F, r.first, x, pad + asc * sc, px, .005f, r.second ? S.accent : V(1.f)); x += textWidth(F, r.first, px, .005f); }
-    CapImg ci{bmpTex(b), Wd, Ht}; return capImgs[i] = ci;
+string captionStyle = "kinetic";
+struct CapWord { string text; bool bold; float x, tw; int w, h, pad; shared_ptr<Tex> tex; };
+struct CapLayout { vector<CapWord> words; vector<float> charX; string plain; float width = 0, px = 0, lineH = 0; int Ht = 0, pad = 0; };
+map<int, CapLayout> capLayouts;
+
+shared_ptr<Tex> capWordTex(const string& text, bool bold, float px, float track, int Ht, int pad, float asc, int Wd, float tw) {
+    Font& F = getFont(bold ? "OpenMono-Bold" : "OpenMono-Medium");
+    float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px);
+    Bmp b(Wd, Ht);
+    drawText(b, F, text, (float)pad, pad + asc * sc, px, track, V(1.f));
+    vector<float> mask((size_t)Wd * Ht, 0.f);
+    for (size_t i = 0; i < mask.size(); i++) mask[i] = b.p[i * 4 + 3];
+    int r = max(1, (int)lroundf(px * .055f)); vector<float> tmp(mask.size(), 0.f), blur(mask.size(), 0.f);
+    for (int y = 0; y < Ht; y++) for (int x = 0; x < Wd; x++) {
+        float s = 0; for (int k = -r; k <= r; k++) s += mask[(size_t)y * Wd + max(0, min(x + k, Wd - 1))];
+        tmp[(size_t)y * Wd + x] = s / (2 * r + 1);
+    }
+    for (int y = 0; y < Ht; y++) for (int x = 0; x < Wd; x++) {
+        float s = 0; for (int k = -r; k <= r; k++) s += tmp[(size_t)max(0, min(y + k, Ht - 1)) * Wd + x];
+        blur[(size_t)y * Wd + x] = s / (2 * r + 1);
+    }
+    int dy = max(1, (int)lroundf(px * .055f));
+    Bmp outb(Wd, Ht);
+    for (int y = 0; y < Ht; y++) for (int x = 0; x < Wd; x++) {
+        float s = y - dy >= 0 ? blur[(size_t)(y - dy) * Wd + x] : 0.f;
+        float* q = &outb.p[((size_t)y * Wd + x) * 4]; q[0] = q[1] = q[2] = 0; q[3] = clamp1(s * .85f);
+    }
+    drawText(outb, F, text, (float)pad, pad + asc * sc, px, track, bold ? V(1.f) : V(.94f));
+    return bmpTex(outb);
+}
+
+CapLayout& capLayout(int i, int W) {
+    auto it = capLayouts.find(i); if (it != capLayouts.end()) return it->second;
+    CapLayout L; L.px = W * 44.f / 1920.f; float track = .015f;
+    vector<char> chars; vector<bool> bolds; bool em = false;
+    for (char c : caps[i].text) { if (c == '*') { em = !em; continue; } chars.push_back(c); bolds.push_back(em); }
+    L.plain.assign(chars.begin(), chars.end());
+    Font& Fn = getFont("OpenMono-Medium"), &Fb = getFont("OpenMono-Bold");
+    int asc, desc, gap; stbtt_GetFontVMetrics(&Fn.f, &asc, &desc, &gap);
+    float sc = stbtt_ScaleForMappingEmToPixels(&Fn.f, L.px);
+    L.lineH = (asc - desc) * sc; int pad = (int)ceilf(L.px * .5f); L.pad = pad; L.Ht = (int)ceilf(L.lineH) + 2 * pad;
+    L.charX.clear(); L.charX.push_back(0.f);
+    float x = 0; size_t k = 0;
+    while (k < chars.size()) {
+        if (chars[k] == ' ') {
+            int adv, lsb; stbtt_GetCodepointHMetrics(&Fn.f, ' ', &adv, &lsb); x += adv * stbtt_ScaleForMappingEmToPixels(&Fn.f, L.px) + track * L.px;
+            L.charX.push_back(x); k++; continue;
+        }
+        size_t j = k; while (j < chars.size() && chars[j] != ' ') j++;
+        string word(chars.begin() + k, chars.begin() + j); bool bold = bolds[k];
+        Font& F = bold ? Fb : Fn; float fsc = stbtt_ScaleForMappingEmToPixels(&F.f, L.px);
+        CapWord w; w.text = word; w.bold = bold; w.x = x; w.tw = textWidth(F, word, L.px, track);
+        w.pad = pad; w.w = (int)ceilf(w.tw) + 2 * pad; w.h = L.Ht;
+        w.tex = capWordTex(word, bold, L.px, track, L.Ht, pad, asc, w.w, w.tw);
+        L.words.push_back(w);
+        for (size_t c = k; c < j; c++) {
+            int adv, lsb; stbtt_GetCodepointHMetrics(&F.f, (unsigned char)chars[c], &adv, &lsb);
+            x += adv * fsc + track * L.px; L.charX.push_back(x);
+        }
+        k = j;
+    }
+    L.width = x; return capLayouts[i] = L;
+}
+
+void drawCapWord(uint8_t* out, int W, int H, const CapWord& word, float cx, float cy, float scale, float alpha, float clipX) {
+    if (alpha <= 0.002f) return;
+    float ow = word.w * scale, oh = word.h * scale;
+    float ox = cx - ow * .5f, oy = cy - oh * .5f;
+    int x0 = max(0, (int)floorf(ox)), x1 = min(W, (int)ceilf(ox + ow)), y0 = max(0, (int)floorf(oy)), y1 = min(H, (int)ceilf(oy + oh));
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+        if (clipX > -1e9f && x + .5f > clipX) continue;
+        float u = (x + .5f - ox) / ow, v = (y + .5f - oy) / oh; if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;
+        float o[4]; word.tex->bilinear(0, u, v, o);
+        if (o[3] <= 0.002f) continue;
+        float a = clamp1(o[3] * alpha); size_t i = ((size_t)y * W + x) * 3;
+        for (int c = 0; c < 3; c++) {
+            float v0 = out[i + c] / 255.f;
+            v0 = v0 * (1 - a) + clamp1(o[c] * alpha);
+            out[i + c] = (uint8_t)(clamp1(v0) * 255.f + .5f);
+        }
+    }
+}
+
+void drawCaptions(uint8_t* out, int W, int H, float t) {
+    float sc = W / 1920.f; float maxEnv = 0;
+    for (size_t ci = 0; ci < caps.size(); ci++) {
+        float lt = t - caps[ci].t; if (lt < 0 || lt > caps[ci].dur) continue;
+        float fadeOut = 1 - ez(3, (lt - (caps[ci].dur - .22f)) / .22f);
+        if (fadeOut > 0) maxEnv = max(maxEnv, fadeOut * clamp1(lt / .22f));
+    }
+    if (maxEnv > 0.002f) {
+        int sy = (int)(H * .70f); float strength = .52f * maxEnv;
+        for (int y = sy; y < H; y++) {
+            float g = (float)(y - sy) / max(1, H - sy); g = g * g * (3 - 2 * g); float k = 1 - strength * g;
+            for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) out[((size_t)y * W + x) * 3 + c] = (uint8_t)(out[((size_t)y * W + x) * 3 + c] * k + .5f);
+        }
+    }
+    for (size_t ci = 0; ci < caps.size(); ci++) {
+        float lt = t - caps[ci].t; if (lt < 0 || lt > caps[ci].dur) continue;
+        float fadeOut = 1 - ez(3, (lt - (caps[ci].dur - .22f)) / .22f); if (fadeOut <= 0.002f) continue;
+        CapLayout& L = capLayout((int)ci, W);
+        float lineTop = H - 64.f * sc - L.lineH, lineLeft = W * .5f - L.width * .5f, lineCy = lineTop + L.lineH * .5f;
+        if (captionStyle == "typed") {
+            int n = min((int)L.plain.size(), (int)floorf(max(0.f, lt - .04f) * 40.f));
+            float cutX = lineLeft + L.charX[min(n, (int)L.charX.size() - 1)];
+            for (auto& w : L.words) drawCapWord(out, W, H, w, lineLeft + w.x - w.pad + w.w * .5f, lineCy, 1.f, fadeOut, cutX);
+            if (n < (int)L.plain.size()) {
+                int x0 = max(0, (int)floorf(cutX)), x1 = min(W, x0 + max(2, (int)(L.px * .42f)));
+                int y0 = max(0, (int)floorf(lineTop + L.lineH * .04f)), y1 = min(H, (int)ceilf(lineTop + L.lineH * .96f));
+                float bl = fadeOut * (.55f + .35f * sq(sinf(lt * 12.f)));
+                for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+                    size_t i = ((size_t)y * W + x) * 3; for (int c = 0; c < 3; c++) out[i + c] = (uint8_t)(clamp1(out[i + c] / 255.f * (1 - bl) + bl) * 255.f + .5f);
+                }
+            }
+        } else if (captionStyle == "reveal") {
+            float p = ez(2, clamp1(lt / .52f)), slide = (1 - p) * 12.f * sc;
+            float cutX = lineLeft + slide + p * (L.width + 4 * sc);
+            for (auto& w : L.words) drawCapWord(out, W, H, w, lineLeft + slide + w.x - w.pad + w.w * .5f, lineCy, 1.f, fadeOut, cutX);
+        } else {
+            for (size_t wi = 0; wi < L.words.size(); wi++) {
+                auto& w = L.words[wi]; float p = ez(2, clamp1((lt - wi * .055f) / .26f)); if (p <= 0) continue;
+                float yOff = (1 - p) * 16.f * sc;
+                drawCapWord(out, W, H, w, lineLeft + w.x - w.pad + w.w * .5f, lineCy + yOff, .96f + .04f * p, p * fadeOut, -1e9f);
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------- main render
@@ -684,8 +800,10 @@ int main(int argc, char** argv) {
     int spp = argc > 6 ? atoi(argv[6]) : 8, W = argc > 8 ? atoi(argv[7]) : 1920, H = argc > 8 ? atoi(argv[8]) : 1080;
     TL = loadJson(filmDir + "/timeline.json"); J styles = loadJson(filmDir + "/styles.json");
     if (!styles.has(styleId)) { fprintf(stderr, "no style %s\n", styleId.c_str()); return 2; }
-    S.load(styles[styleId]); const char* fe = getenv("NEXUS_FONTS"); fontDir = fe ? fe : filmDir + "/" + TL["fonts"].str("../../../nexus-rune/assets/fonts");
+    S.load(styles[styleId]); const char* fe = getenv("NEXUS_FONTS"); fontDir = fe ? fe : filmDir + "/" + TL["fonts"].str("fonts");
     loadScene(sceneId);
+    for (auto& op : scene.objs) if (op->type == "flat") for (auto& r : op->readers) r->setTarget(W, H);
+    const char* cse = getenv("NEXUS_CAPTION_STYLE"); captionStyle = cse ? cse : TL["captionStyle"].str("kinetic");
     if (scene.bloom >= 0) S.bloom = scene.bloom;
     if (scene.grain >= 0) S.grain = scene.grain;
     if (scene.halo >= 0) S.halo = scene.halo;
@@ -696,8 +814,18 @@ int main(int argc, char** argv) {
     vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
     auto t0 = chrono::steady_clock::now();
     int step = getenv("STEP") ? atoi(getenv("STEP")) : 1;
+    struct FlatFrame { const uint8_t* px; float a; };
     for (int f = f0; f < f1; f += step) {
-        float t = f / 60.f; Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t); buildGobo(C.T);
+        float t = f / 60.f;
+        vector<FlatFrame> flats;
+        for (auto& op : scene.objs) if (op->type == "flat" && !op->clips.empty()) {
+            float fa = op->a.f(t, 1.f); if (fa <= .002f) continue;
+            int seg = 0; for (size_t i = 0; i < op->clips.size(); i++) if (t >= op->clips[i].at) seg = (int)i;
+            auto& c = op->clips[seg]; float lt = max(0.f, min(t - c.at, c.dur)); long idx = lroundf((c.in + lt) * 60.f);
+            Reader& r = *op->readers[seg]; r.get(idx);
+            if (r.cur.size() == out.size()) flats.push_back({r.cur.data(), min(1.f, fa)});
+        }
+        Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t); buildGobo(C.T);
         if (getenv("DBG")) for (auto& b : C.boxes) fprintf(stderr, "box kind %d c %.2f %.2f %.2f h %.2f %.2f %.2f a %.2f\n", b.kind, b.c.x, b.c.y, b.c.z, b.h.x, b.h.y, b.h.z, b.a);
         V look; float fw; camAt(t, C.eye, look, fw); C.fwd = unit(look - C.eye); C.right = unit(cross(C.fwd, V(0, 1, 0))); C.up = cross(C.right, C.fwd);
         float dist = len(look - C.eye); C.focal = dist / fw; C.pixAng = 1.f / (W * C.focal); float aperture = apertureBase * min(dist / 4.9f, 1.f) * S.apertureK;
@@ -741,24 +869,35 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        // captions (flat overlay)
-        for (size_t ci = 0; ci < caps.size(); ci++) {
-            float lt = t - caps[ci].t; if (lt < 0 || lt > caps[ci].dur) continue;
-            float in = ez(2, lt / .34f), outA = 1 - ez(3, (lt - (caps[ci].dur - .2f)) / .2f), al = in * outA; if (al <= 0) continue;
-            CapImg& im = capImg((int)ci, W); float scl = (.94f + .06f * in) , cx = W * .5f, cy = H - 44.f * W / 1920.f - im.h * .5f + 14.f * (1 - in) * W / 1920.f;
-            int x0 = (int)(cx - im.w * scl * .5f), x1 = (int)(cx + im.w * scl * .5f), y0 = (int)(cy - im.h * scl * .5f), y1 = (int)(cy + im.h * scl * .5f);
-            for (int y = max(0, y0); y < min(H, y1); y++) for (int x = max(0, x0); x < min(W, x1); x++) {
-                float o[4]; im.tex->bilinear(0, (x + .5f - x0) / (x1 - x0), (y + .5f - y0) / (y1 - y0), o); size_t i = ((size_t)y * W + x) * 3;
-                float qx = fabsf(x + .5f - cx) - (im.w * scl * .5f - im.h * scl * .5f), qy = y + .5f - cy, pd = len(V(max(qx, 0.f), qy, 0)) - im.h * scl * .5f;
-                float pill = clamp1(.5f - pd) * .62f * al; for (int c = 0; c < 3; c++) frame[i + c] *= 1 - pill;
-                float a = o[3] * al; for (int c = 0; c < 3; c++) frame[i + c] = frame[i + c] * (1 - a) + o[c] * al;
-            }
-        }
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) {
             if (S.vig > 0) { float rx = (x + .5f) / W - .5f, ry = (y + .5f) / H - .5f; frame[((size_t)y * W + x) * 3 + c] *= 1 - S.vig * (rx * rx + ry * ry) * 2.2f; }
             if (S.grain > 0) frame[((size_t)y * W + x) * 3 + c] += (rnd(hash32(x + y * 7681u + c * 31u + f * 13007u)) + rnd(hash32(x * 3u + y * 5u + c + f * 7001u + 9)) + rnd(hash32(x * 11u + y * 3u + f * 4093u + c * 17u)) - 1.5f) * S.grain;
             float d = (rnd(hash32(x + y * 4099u + c * 131071u + f * 7919u)) + rnd(hash32(x * 31u + y * 17u + c + f * 104729u + 5)) - 1.f) / 255.f;
             out[((size_t)y * W + x) * 3 + c] = (uint8_t)(clamp1(frame[((size_t)y * W + x) * 3 + c] + d) * 255.f + .5f);
+        }
+        for (auto& fl : flats) {
+            if (fl.a >= .999f) memcpy(out.data(), fl.px, out.size());
+            else for (size_t i = 0; i < out.size(); i++) out[i] = (uint8_t)(out[i] * (1 - fl.a) + fl.px[i] * fl.a + .5f);
+        }
+        drawCaptions(out.data(), W, H, t);
+        if (S.monoAccent > 0) for (size_t i = 0; i < out.size(); i += 3) {
+            float r = out[i] / 255.f, g = out[i + 1] / 255.f, b = out[i + 2] / 255.f;
+            float mx = max(r, max(g, b)), mn = min(r, min(g, b)), df = mx - mn;
+            if (df > .0015f && mx > .005f) {
+                float h;
+                if (mx == r) h = fmodf((g - b) / df + 6.f, 6.f);
+                else if (mx == g) h = (b - r) / df + 2.f;
+                else h = (r - g) / df + 4.f;
+                h *= 60.f;
+                if (h >= 5.f && h <= 60.f) {
+                    float l = .2126f * r + .7152f * g + .0722f * b;
+                    uint8_t L = (uint8_t)(clamp1(l) * 255.f + .5f);
+                    out[i] = (uint8_t)((r + (l - r) * S.monoAccent) * 255.f + .5f);
+                    out[i + 1] = (uint8_t)((g + (l - g) * S.monoAccent) * 255.f + .5f);
+                    out[i + 2] = (uint8_t)((b + (l - b) * S.monoAccent) * 255.f + .5f);
+                    if (S.monoAccent >= .999f) out[i] = out[i + 1] = out[i + 2] = L;
+                }
+            }
         }
         fwrite(out.data(), 1, out.size(), stdout);
         double el = chrono::duration<double>(chrono::steady_clock::now() - t0).count();
