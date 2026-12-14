@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Render SCRIPT.md v2 voiceover lines, one WAV per line, with Libra TTS (voice jon).
+"""Render SCRIPT.md voiceover lines, one WAV per line, with Libra TTS (voice jon).
 
-  ../.venv-tts/bin/python scripts/vo_lines.py --profile jon_dry \
-      --ids 01a,01b,01c,01d,02a,02b,02c,02d,02e,02f,02g,03c,03d,06d,06e,08c,08d,10c,10d \
-      --seeds 0,1,2 --preview
+  ../.venv-tts/bin/python scripts/vo_lines.py --profile jon_mixed_v21 --seeds 0,1,2 --preview
+  # optional: --ids 01a,01b,... renders just those lines
 
 Each line is rendered to vo/<profile>/<id>_s<seed>.wav; the chosen seed (picks map,
 default the first seed) is copied to vo/<profile>/<id>.wav. Durations are measured
 with ffprobe and written to vo/<profile>/durations.json. Prompts and inline tags
-live in the delivery profiles below; SCRIPT.md stays clean. The old baseline files
-in vo/jon/ are not touched.
+live in the delivery profiles below; SCRIPT.md stays clean. --preview builds the
+whole-film preview at vo/<profile>/preview.wav, using vo/<profile>/slots.json scene
+slots when present, otherwise the slots in SCRIPT.md. vo/jon/ is not touched.
 """
 from __future__ import annotations
 
@@ -28,15 +28,15 @@ DEFAULT_VO = VOICE_DIR / "vo"
 VOICE = "jon"
 
 ALL_IDS = [
-    "01a", "01b", "01c", "01d", "01e",
+    "01a", "01b", "01c",
     "02a", "02b", "02c", "02d", "02e", "02f", "02g",
-    "03a", "03b", "03c", "03d",
+    "03a", "03b", "03c",
     "04a", "04b", "04c", "04d", "04e",
     "05a", "05b", "05c",
     "06a", "06b", "06c", "06d", "06e",
     "07a", "07b",
     "08a", "08b", "08c",
-    "09a", "09b", "09c", "09d", "09e", "09f", "09g",
+    "09a", "09b", "09c", "09d", "09e", "09f",
     "10a", "10b", "10c", "10d",
 ]
 
@@ -129,10 +129,8 @@ PROFILES = {
     "jon_mixed_v21": {
         "lines": _profile("documentary", "fast", {
             "01a": ("warm", "fast", None),
-            "01b": ("documentary", "fast", None),
-            "01c": ("serious", "fast", None),
-            "01d": ("wry", "slow", None),
-            "01e": ("wry", "slow", "<chuckle> Nothing personal."),
+            "01b": ("serious", "fast", None),
+            "01c": ("wry", "slow", "<chuckle> Nothing personal."),
             "02a": ("warm", "fast", None),
             "02b": ("warm", "fast", None),
             "02c": ("documentary", "fast", None),
@@ -141,9 +139,8 @@ PROFILES = {
             "02f": ("warm", "fast", None),
             "02g": ("wry", "slow", "Yes, from bed. <short pause> Nobody has to know."),
             "03a": ("documentary", "fast", None),
-            "03b": ("warm", "fast", None),
-            "03c": ("wry", "slow", None),
-            "03d": ("wry", "slow", "<short pause> Publicly."),
+            "03b": ("wry", "slow", None),
+            "03c": ("wry", "slow", "<short pause> Publicly."),
             "04a": ("serious", "fast", None),
             "04b": ("documentary", "fast", None),
             "04c": ("warm", "fast", None),
@@ -162,27 +159,25 @@ PROFILES = {
             "08a": ("documentary", "fast", None),
             "08b": ("wry", "slow", "No restart. <short pause> No retraining."),
             "08c": ("wry", "slow", "<chuckle> No team offsite."),
-            "09a": ("warm", "fast", None),
+            "09a": ("documentary", "fast", None),
             "09b": ("documentary", "fast", None),
-            "09c": ("documentary", "fast", None),
-            "09d": ("warm", "fast", None),
+            "09c": ("warm", "fast", None),
+            "09d": ("documentary", "fast", None),
             "09e": ("documentary", "fast", None),
-            "09f": ("documentary", "fast", None),
-            "09g": ("wry", "slow", "<chuckle> Even the bad ideas."),
+            "09f": ("wry", "slow", "<chuckle> Even the bad ideas."),
             "10a": ("warm", "fast", None),
             "10b": ("warm", "fast", None),
             "10c": ("wry", "slow", None),
             "10d": ("wry", "slow", "<short pause> Or let it."),
         }),
         "picks": {
-            "01a": 2, "01b": 1, "01c": 1, "01d": 2, "01e": 0, "02a": 2,
-            "02b": 2, "02c": 2, "02d": 0, "02e": 0, "02f": 1, "02g": 0,
-            "03a": 0, "03b": 0, "03c": 0, "03d": 0, "04a": 2, "04b": 0,
-            "04c": 1, "04d": 0, "04e": 2, "05a": 2, "05b": 0, "05c": 2,
-            "06a": 2, "06b": 1, "06c": 1, "06d": 0, "06e": 2, "07a": 0,
-            "07b": 0, "08a": 1, "08b": 1, "08c": 1, "09a": 0, "09b": 1,
-            "09c": 0, "09d": 2, "09e": 1, "09f": 0, "09g": 1, "10a": 0,
-            "10b": 0, "10c": 2, "10d": 0,
+            "01a": 1, "01b": 0, "01c": 0, "02a": 1, "02b": 0, "02c": 1,
+            "02d": 2, "02e": 0, "02f": 1, "02g": 0, "03a": 2, "03b": 1,
+            "03c": 0, "04a": 1, "04b": 1, "04c": 0, "04d": 0, "04e": 2,
+            "05a": 0, "05b": 0, "05c": 0, "06a": 1, "06b": 0, "06c": 1,
+            "06d": 0, "06e": 2, "07a": 0, "07b": 0, "08a": 0, "08b": 1,
+            "08c": 1, "09a": 2, "09b": 0, "09c": 1, "09d": 0, "09e": 0,
+            "09f": 1, "10a": 2, "10b": 2, "10c": 1, "10d": 0,
         },
     },
 }
@@ -246,6 +241,11 @@ def update_durations(out_dir: Path, order):
 
 def build_preview(out_dir: Path, pauses: dict, order, scenes: dict) -> Path:
     """Whole-film VO preview with every scene starting at its slot start."""
+    slots_path = out_dir / "slots.json"
+    if slots_path.exists():
+        slots = json.loads(slots_path.read_text())
+        scenes = {int(k): (float(v["start"]), float(v["start"]) + float(v["duration"]))
+                  for k, v in slots.items()}
     placements = []
     current_scene = None
     t = 0.0
