@@ -42,6 +42,18 @@ CORE = REPO / "nexus-core"
 # actions [{"t", "do": setups function, "args": [...]}] run in-process at t seconds after recording starts,
 # start (False: do not send the scene prompt), prompt (override the first prompt), agent.
 CAPTURES = {
+    "skills": {"warm": True,
+               "actions": [{"t": 1.5, "do": "add_skill"},
+                           {"t": 5.0, "do": "send_text", "args": ["Write release notes for that change."]}],
+               "tui_steps": [], "rune_script": []},
+    "mcp": {"start": False, "setup": "setup_mcp",
+            "actions": [{"t": 2.0, "do": "restart_mcp"}, {"t": 5.0, "do": "send_start"}],
+            "tui_steps": [{"t": 0.6, "keys": ["Control+p", "type:settings", "Enter"]},
+                          {"t": 1.2, "keys": ["ArrowDown"] * 9 + ["Enter"]}, {"t": 4.4, "keys": ["Escape", "Escape"]}],
+            "rune_script": [{"t": 0.6, "type": "tap", "key": "Settings"}, {"t": 1.2, "type": "tap", "key": "mcp"},
+                            {"t": 4.4, "type": "key", "name": "Escape"}]},
+    "fork": {"tui_steps": [{"t": 9.0, "keys": ["Control+p", "type:Subagents", "Enter"]}],
+             "rune_script": [{"t": 9.0, "type": "tap", "key": "location-subagents"}]},
     "providers": {
         "core_env": {"NEXUS_DEMO_PROVIDERS": "1"}, "warm": True,
         "tui_steps": [

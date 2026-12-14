@@ -33,7 +33,7 @@ class Step:
     usage: tuple[int, int, int, int] | None = None
 
 
-def tool(name: str, **args) -> tuple[str, str]:
+def tool(name: str, /, **args) -> tuple[str, str]:
     return name, json.dumps(args)
 
 
@@ -66,6 +66,8 @@ def all_results(req) -> list[tuple[str, str]]:
 
 def actor_of(req) -> str:
     first = (user_texts(req) or [""])[0]
+    if any(t.startswith("[Nexus fork]") for t in user_texts(req)):
+        return "forkchild"
     for actor, key in CHILD_KEYS.items():
         if key in first:
             return actor
@@ -304,6 +306,109 @@ def code_step(req, n: int) -> Step:
     return Step(text="All three came back in one step: two functions, the limiter source, tests passing.", pause_before=0.3)
 
 
+FORK_ARGS = [
+    ("Option A: cache", "Explore option A for the slow /items endpoint: an in-memory TTL cache in api.py. Read only; report in four lines."),
+    ("Option B: index", "Explore option B for the slow /items endpoint: a database index on the filter column. Read only; report in four lines."),
+    ("Option C: paginate", "Explore option C for the slow /items endpoint: cursor pagination with a default page size. Read only; report in four lines."),
+]
+FORK_FINDINGS = {
+    "option a": "Cache: 1 file to change, hit rate ~80% on repeated filters. Risk: stale reads for up to the TTL.",
+    "option b": "Index: no code change, one migration. p95 drops about 6x, but writes get ~8% slower.",
+    "option c": "Paginate: touches api.py and every client. Fixes memory, not latency, on its own.",
+}
+
+
+def forkchild_step(req, n: int) -> Step:
+    marker = next(i for i, m in enumerate(req.messages) if m.role == "user" and any(
+        isinstance(p, Text) and p.text.startswith("[Nexus fork]") for p in m.parts))
+    k = sum(1 for m in req.messages[marker:] if m.role == "assistant")
+    task = user_texts(req)[-1].lower()
+    which = next((v for key, v in FORK_FINDINGS.items() if key in task), "No finding.")
+    cached = 52_000 + 400 * k
+    lag = 1.0 if "option a" in task else 2.4 if "option b" in task else 4.0  # reports arrive one by one
+    if k == 0:
+        return Step(think="Look at the code this option would touch.", calls=[tool("grep", pattern="def ", path=".")],
+                    pause_before=1.2 * lag, usage=(cached + 1_800, cached, 120, 30))
+    return Step(text=which, text_chunk=3, pause_before=1.4 * lag, usage=(cached + 2_400, cached + 1_800, 160, 0))
+
+
+def fork_step(req, n: int) -> Step:
+    reports = sum(1 for t in user_texts(req)[1:])
+    if n == 0:
+        return Step(think="Slow endpoint, three plausible fixes. Read the handler first.",
+                    calls=[tool("read", path="api.py"), tool("read", path="limiter.py")], pause_before=0.6,
+                    usage=(48_200, 0, 260, 90))
+    if n == 1:
+        return Step(think="I cannot tell which fix wins without trying each. Fork from here: every fork shares this prefix.",
+                    text="Three candidates. Forking the session once per option, so each explores with the full context.",
+                    calls=[tool("fork", prompt=p, title=t, wait=False) for t, p in FORK_ARGS], pause_before=0.5,
+                    usage=(49_100, 48_000, 310, 120))
+    if n == 2:
+        return Step(text="Forks are running. I'll compare when they report.", pause_before=0.3, usage=(50_300, 49_000, 80, 0))
+    if n in (3, 4):
+        return Step(text=f"Report {n - 2} of 3 is in.", pause_before=0.3, usage=(52_000 + 600 * n, 50_800, 60, 0))
+    return Step(text="Verdict: **index first** (no code change, ~6x on p95), then a short TTL cache for the hottest filter. "
+                     "Skip pagination for now.", text_chunk=3, pause_before=0.5, usage=(56_400, 53_400, 240, 0))
+
+
+def mcp_step(req, n: int) -> Step:
+    if n == 0:
+        return Step(think="The shop-db MCP server is connected. Search its tools for pending orders.",
+                    calls=[tool("mcp_tool_search", query="orders pending status")], pause_before=0.6)
+    if n == 1:
+        return Step(text="Found it: `orders_by_status`. Calling it.",
+                    calls=[tool("mcp_call", tool="shop-db/orders_by_status", arguments={"status": "pending"})], pause_before=0.4)
+    if n == 2:
+        return Step(think="Two pending. Look up the bigger one.",
+                    calls=[tool("mcp_call", tool="shop-db/orders_lookup", arguments={"order_id": "A-1044"})], pause_before=0.5)
+    return Step(text="Two orders are pending: **A-1043** (Jon Ito, $54.00) and **A-1044** (Lena Voss, $310.99: monitor arm, webcam).",
+                text_chunk=3, pause_before=0.4)
+
+
+SKILL_MD = """---
+name: release-notes
+description: Write release notes for a change in the team's format (headline, bullets, upgrade note).
+---
+# Release notes
+
+Write `RELEASE_NOTES.md` with exactly this shape:
+
+1. A one-line headline in the imperative ("Retry now backs off").
+2. Up to three user-facing bullets, no internal jargon.
+3. An `Upgrade:` line, or `Upgrade: none`.
+"""
+
+NOTES = """# Retry now backs off
+
+- Failed calls wait longer between attempts (0.5s, 1s, 2s).
+- The last error is raised instead of being swallowed.
+- No more silent `None` results.
+
+Upgrade: none
+"""
+
+
+def skills_step(req, n: int) -> Step:
+    texts = user_texts(req)
+    if len(texts) == 1:  # the warm-up turn, played before recording
+        return Step(text="`retry()` in retry.py is fixed: it re-raises the last error and backs off.", pause_before=0.2)
+    steps_since = 0
+    for m in reversed(req.messages):
+        if m.role == "user":
+            break
+        if m.role == "assistant":
+            steps_since += 1
+    if steps_since == 0:
+        return Step(think="The release-notes skill just appeared in this project. Load it before writing.",
+                    text="A `release-notes` skill exists now. Loading it.",
+                    calls=[tool("skill", name="release-notes")], pause_before=0.8)
+    if steps_since == 1:
+        return Step(think="Follow the skill's three-part shape.", text="Writing RELEASE_NOTES.md in the skill's format.",
+                    calls=[tool("write", path="RELEASE_NOTES.md", content=NOTES)], pause_before=0.8)
+    return Step(text="Done: `RELEASE_NOTES.md` follows the skill: headline, three bullets, `Upgrade: none`.",
+                text_chunk=3, pause_before=0.5)
+
+
 def providers_step(req, n: int) -> Step:
     if len(user_texts(req)) > 1:
         return Step(text=f"Now answering on **{req.model}**. Same session, same context, different model: "
@@ -315,6 +420,10 @@ def providers_step(req, n: int) -> Step:
 
 
 ACTORS = {
+    "skills": skills_step,
+    "mcp": mcp_step,
+    "fork": fork_step,
+    "forkchild": forkchild_step,
     "providers": providers_step,
     "code": code_step,
     "sync": sync_step,
@@ -327,6 +436,9 @@ ACTORS = {
 # ---------------------------------------------------------------- workspaces (seeded before the clip)
 
 WORKSPACES: dict[str, dict[str, str]] = {
+    "skills": {},
+    "mcp": {},
+    "fork": {},
     "providers": {},
     "code": {},
     "sync": {
@@ -425,13 +537,16 @@ if __name__ == "__main__":
     },
 }
 
-WORKSPACE_FROM = {"providers": "sync"}
-PROJECTS = {"sync": "retry-kit", "providers": "retry-kit"}
+WORKSPACE_FROM = {"skills": "sync", "mcp": "subagents", "fork": "subagents", "providers": "sync"}
+PROJECTS = {"skills": "retry-kit", "mcp": "shop-api", "fork": "shop-api", "sync": "retry-kit", "providers": "retry-kit"}
 PROMPTS = {
+    "skills": "Summarise what changed in retry.py.",
+    "mcp": "Which orders are still pending? Use the shop database.",
+    "fork": "The /items endpoint is slow. Not sure whether to cache, index or paginate: explore the options and pick one.",
     "providers": "What does the retry helper do?",
     "code": "Check the limiter: list the functions, read it and run the tests.",
     "sync": "The retry test is flaky. Can you find out why and fix it?",
     "subagents": "Add rate limiting to the API and document it.",
 }
-TITLES = {"providers": "Switch models mid-session", "code": "Batch inspection in one cell", "sync": "Fix the flaky retry", "subagents": "Add API rate limiting"}
-AGENTS = {"providers": "build", "code": "build", "sync": "build", "subagents": "orchestrate"}
+TITLES = {"skills": "Release notes with a new skill", "mcp": "Pending orders via MCP", "fork": "Speed up /items", "providers": "Switch models mid-session", "code": "Batch inspection in one cell", "sync": "Fix the flaky retry", "subagents": "Add API rate limiting"}
+AGENTS = {"skills": "build", "mcp": "build", "fork": "build", "providers": "build", "code": "build", "sync": "build", "subagents": "orchestrate"}
