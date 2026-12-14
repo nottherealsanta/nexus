@@ -1,4 +1,4 @@
-# Nexus demo video: script (v3.0: 90 s cut, splash opening, 1.3× voice)
+# Nexus demo video: script (v3.1: 90 s cut, splash opening, 1.3× voice, trimmed)
 
 Target: 1920×1080, 60 fps, ~1:30 (85–95 s). Same cut and scene order as v2.3, tightened for 90 s, with a
 splash-screen opening (0:00–0:04, music only, no VO); scene 1 starts as the curtain wipes left to right into the app.
@@ -44,29 +44,27 @@ left to right into the app.
 - 05a | 0.15 | When there are many paths, it can fork itself.
 - 05b | 0.15 | Forks share the prompt cache, so it's cheap.
 
-### 6 · Browser and page comments (0:47–0:59)
+### 6 · Browser and page comments (0:47–0:55)
 - 06a | 0.15 | It drives a real browser.
 - 06b | 0.15 | See something off? Comment right on the page.
 - 06c | 0.1 | The agent gets the element and a screenshot.
-- 06d | 0.35 | Finally, a precise way to say:
-- 06e | 0.4 | make it pop.
 
-### 7 · MCP (0:59–1:04)
+### 7 · MCP (0:55–0:59)
 - 07a | 0.15 | Plug in any MCP server.
 - 07b | 0.4 | More tools. Fewer tabs.
 
-### 8 · Skills mid-session (1:04–1:09)
+### 8 · Skills mid-session (0:59–1:04)
 - 08a | 0.15 | Use /learn to add a skill, at any point in the session.
-- 08b | 0.2 | No restart. No retraining.
+- 08b | 0.2 | No restart.
 
-### 9 · Montage (1:09–1:24)
+### 9 · Montage (1:04–1:18)
 - 09a | 0.15 | A sandboxed Python kernel, on Monty.
 - 09b | 0.1 | Firecrawl and browser use, built in.
 - 09c | 0.1 | Stuck? It asks you.
 - 09d | 0.1 | Automations on a schedule. Worktrees, managed.
 - 09e | 0.1 | A Manager watches every session. The inspector shows what the model saw.
 
-### 10 · Outro (1:24–1:32)
+### 10 · Outro (1:18–1:27)
 - 10a | 0.2 | One server, on your machine. Every client. Every model.
 - 10b | 0.2 | Nexus.
 - 10c | 0.3 | Go build something.
@@ -82,11 +80,11 @@ left to right into the app.
 | 3 | 0:23–0:30 | Providers | Model picker: Claude, OpenAI, Copilot (Gemini models), Ollama; switch model mid-session. Hold on the picker long enough to read. |
 | 4 | 0:30–0:42 | Sub agents | Orchestrator spawns scout + 2 builders; show the context timeline, then click into a sub agent and show the sub agent's own timeline; message a working child (steer); continue an idle child. |
 | 5 | 0:42–0:47 | Self-forking | Session forks into three; cached-token indicator on each fork. |
-| 6 | 0:47–0:59 | Browser + comments | Agent drives the browser (navigate, click, screenshot); user comments on a page element; agent fixes it. Land 06e on the fixed element. |
-| 7 | 0:59–1:04 | MCP | MCP server connected; its tools appear and get called. |
-| 8 | 1:04–1:09 | Skills | `/learn` command in the session; skill added and loaded on the next turn. |
-| 9 | 1:09–1:24 | Montage | ~2.5 s per feature, one kinetic caption each, in VO order: `code` cell in the Monty kernel batching tool calls; Firecrawl scrape + browser use; ask card; automation; worktree create/switch; Manager dropdown; inspector. Mermaid and terminal dock only if time allows. |
-| 10 | 1:24–1:32 | Outro | Logo mark on top, the word **"nexus"** in OpenMono below it. No URL, no install command. |
+| 6 | 0:47–0:55 | Browser + comments | Agent drives the browser (navigate, click, screenshot); user comments on a page element; agent gets the element and a screenshot. |
+| 7 | 0:55–0:59 | MCP | MCP server connected; its tools appear and get called. |
+| 8 | 0:59–1:04 | Skills | `/learn` command in the session; skill added and loaded on the next turn. |
+| 9 | 1:04–1:18 | Montage | ~2.5 s per feature, one kinetic caption each, in VO order: `code` cell in the Monty kernel batching tool calls; Firecrawl scrape + browser use; ask card; automation; worktree create/switch; Manager dropdown; inspector. Mermaid and terminal dock only if time allows. |
+| 10 | 1:18–1:27 | Outro | Logo mark on top, the word **"nexus"** in OpenMono below it. No URL, no install command. |
 
 Framing rules (from the v1 review): verify every camera target in 1080p stills; reading shots use `srcw` ≥ 1400,
 yaw/pitch near 0, and no depth of field, bloom, grain or halation over text; no neon floor streaks over text.
