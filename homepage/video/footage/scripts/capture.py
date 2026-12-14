@@ -81,6 +81,26 @@ CAPTURES = {
                   "rune_script": [{"t": 6.0, "type": "tap", "key": "location-subagents"}]},
     "code": {"tui_steps": [], "rune_script": []},
 }
+# scene 9 montage entries (self-contained; see scenes.py "scene 9 montage")
+CAPTURES.update({
+    "m_ask": {"tui_steps": [], "rune_script": [
+        {"t": 4.0, "type": "tap", "x": 373, "y": 396}, {"t": 5.0, "type": "tap", "x": 387, "y": 547}]},
+    "m_automation": {"tui_steps": [], "rune_script": [{"t": 5.0, "type": "tap", "x": 382, "y": 548}]},
+    "m_worktree": {"setup": "git_init", "tui_steps": [], "rune_script": []},
+    "m_mermaid": {"tui_steps": [], "rune_script": []},
+    "m_manager": {"setup": "manager_consent", "config": "\n[manager]\nenabled = true\n", "tui_steps": [{"t": 1.5, "keys": ["Control+p", "type:manager", "Enter"]}],
+                  "rune_script": [{"t": 4.5, "type": "tap", "key": "manager"}] + [{"t": 5.5 + 0.5 * i, "type": "tap", "x": 1250, "y": 74} for i in range(3)]},
+    "m_inspector": {"warm": True, "tui_steps": [{"t": 1.0, "keys": ["Control+p", "type:Open inspector", "Enter"]}],
+                    "rune_script": [{"t": 1.0, "type": "key", "name": "p", "cmd": True}, {"t": 1.8, "type": "type", "text": "Open inspector"},
+                                    {"t": 2.8, "type": "key", "name": "Enter"}]},
+    "m_terminal": {"warm": True, "tui_steps": [],
+                   "rune_script": [{"t": 1.0, "type": "key", "name": "`", "ctrl": True},
+                                   {"t": 2.5, "type": "type", "text": "for i in 1 2 3 4 5; do echo compiling module $i; sleep 1; done", "every": 0.03},
+                                   {"t": 4.8, "type": "key", "name": "Enter"}]},
+    "m_code": {"warm": True, "tui_steps": [{"t": 1.5, "keys": ["Alt+d"]}],
+               "rune_script": [{"t": 1.5, "type": "tap", "x": 395, "y": 458}, {"t": 2.8, "type": "tap", "x": 418, "y": 460},
+                             {"t": 4.2, "type": "tap", "x": 1213, "y": 388}]},
+})
 import setups  # noqa: E402
 
 PHONE = ("430x932", "3")

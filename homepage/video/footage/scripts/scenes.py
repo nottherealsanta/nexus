@@ -550,3 +550,111 @@ PROMPTS = {
 }
 TITLES = {"skills": "Release notes with a new skill", "mcp": "Pending orders via MCP", "fork": "Speed up /items", "providers": "Switch models mid-session", "code": "Batch inspection in one cell", "sync": "Fix the flaky retry", "subagents": "Add API rate limiting"}
 AGENTS = {"skills": "build", "mcp": "build", "fork": "build", "providers": "build", "code": "build", "sync": "build", "subagents": "orchestrate"}
+
+
+# ---------------------------------------------------------------- scene 9 montage: one short scene per feature
+
+def _first_user(req) -> str:
+    return (user_texts(req) or [""])[0]
+
+
+def m_ask_step(req, n: int) -> Step:
+    if n == 0:
+        q = [{"id": "store", "question": "Which cache should the /items endpoint use?",
+              "options": [{"id": "ttl", "label": "In-memory TTL cache", "preview": "No new dependency; 30 s expiry, per process."},
+                          {"id": "redis", "label": "Redis", "preview": "Shared between workers; needs a server."},
+                          {"id": "none", "label": "Paginate instead", "preview": "No cache; smaller responses."}]}]
+        return Step(think="Two reasonable designs. The trade-off is the user's call.",
+                    text="Before I touch api.py I need one decision.", calls=[tool("ask", questions=q)], pause_before=0.5)
+    return Step(text="Going with the **in-memory TTL cache**: no new dependency, 30 s expiry. Adding it to `api.py` now.",
+                pause_before=0.4)
+
+
+AUTOMATION_FILE = """---
+description: Run the tests every weekday morning and report failures
+cron: "0 9 * * 1-5"
+agent: build
+notify: failures
+---
+Run the unit tests. If any fail, find the cause and tell me in one short message.
+"""
+
+
+def m_automation_step(req, n: int) -> Step:
+    if n == 0:
+        return Step(think="A recurring check is an automation. Creating one always needs the user's approval.",
+                    text="I'll set up a weekday 9:00 test run.",
+                    calls=[tool("automation", action="create", name="morning-tests", content=AUTOMATION_FILE)], pause_before=0.5)
+    return Step(text="Created `morning-tests`: it runs the tests at 9:00 on weekdays and tells you only when something fails.",
+                pause_before=0.4)
+
+
+def m_worktree_step(req, n: int) -> Step:
+    res = all_results(req)
+    if n == 0:
+        return Step(think="Work on the fix in its own worktree so the main checkout stays clean.",
+                    text="Looking at the repository first.", calls=[tool("worktree", action="list")], pause_before=0.5)
+    if n == 1:
+        return Step(text="Creating a worktree for the fix.",
+                    calls=[tool("worktree", action="create", branch="fix/retry-backoff")])
+    if n == 2:
+        m = re.search(r"(/[^\s\"',]*fix-retry-backoff)", res[-1][1]) if res else None
+        return Step(text="Moving this session into it.",
+                    calls=[tool("change_session_directory", directory=m.group(1) if m else ".")])
+    return Step(text="Now working in the `fix/retry-backoff` worktree; the main checkout is untouched.", pause_before=0.3)
+
+
+MERMAID_TEXT = """Here is how a request flows through the API:
+
+```mermaid
+flowchart LR
+    C[Client] --> A[api.py handle]
+    A --> L{limiter.allow}
+    L -- yes --> H[Handler]
+    L -- no --> R[429 + Retry-After]
+    H --> C
+    R --> C
+```
+
+The limiter runs before every handler, so a rejected request never reaches your code."""
+
+
+def m_mermaid_step(req, n: int) -> Step:
+    return Step(think="A diagram says it faster than a paragraph.", text=MERMAID_TEXT, text_chunk=24, text_delay=0.03, pause_before=0.4)
+
+
+def m_plain_step(req, n: int) -> Step:
+    """manager / inspector / terminal: one small real turn so the session has a timeline behind the UI."""
+    if n == 0:
+        return Step(think="Read the helper before describing it.", calls=[tool("read", path="retry.py")], pause_before=0.4)
+    return Step(text="`retry()` calls a function up to `attempts` times and sleeps `delay` seconds between tries. "
+                     "It swallows the last error, which is the bug.", pause_before=0.3)
+
+
+ACTORS.update({"m_ask": m_ask_step, "m_automation": m_automation_step, "m_worktree": m_worktree_step,
+               "m_mermaid": m_mermaid_step, "m_manager": m_plain_step, "m_inspector": m_plain_step,
+               "m_terminal": m_plain_step})
+_M = {"m_ask": ("sync", "retry-kit", "Add a cache to /items", "Add a cache to the /items endpoint."),
+      "m_automation": ("sync", "retry-kit", "Run the tests every morning", "Run the tests every weekday morning and tell me if they fail."),
+      "m_worktree": ("sync", "retry-kit", "Fix the retry backoff", "Fix the retry backoff in its own worktree."),
+      "m_mermaid": ("subagents", "shop-api", "How requests flow", "Draw how a request flows through the API."),
+      "m_manager": ("sync", "retry-kit", "What does retry do?", "What does the retry helper do?"),
+      "m_inspector": ("sync", "retry-kit", "What does retry do?", "What does the retry helper do?"),
+      "m_terminal": ("sync", "retry-kit", "What does retry do?", "What does the retry helper do?")}
+for _k, (_from, _proj, _title, _prompt) in _M.items():
+    WORKSPACES[_k] = {}
+    WORKSPACE_FROM[_k] = _from
+    PROJECTS[_k] = _proj
+    PROMPTS[_k] = _prompt
+    TITLES[_k] = _title
+    AGENTS[_k] = "build"
+ACTORS["m_manager"] = m_ask_step
+PROMPTS["m_manager"] = "Add a cache to the /items endpoint."
+TITLES["m_manager"] = "Add a cache to /items"
+ACTORS["m_code"] = code_step
+WORKSPACES["m_code"] = {}
+WORKSPACE_FROM["m_code"] = "subagents"
+PROJECTS["m_code"] = "shop-api"
+PROMPTS["m_code"] = PROMPTS["code"]
+TITLES["m_code"] = TITLES["code"]
+AGENTS["m_code"] = "build"
