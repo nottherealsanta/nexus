@@ -402,22 +402,29 @@ def build_s02():
     in_desk = clamp(9.4 - (target_sync_desk - t_desk_start), 0.5, 13.0)
     desk_dur = max(0.5, close_end - t_desk_start)
 
-    t_phone_start = max(ls_f - 0.25, close_end + 0.25)
-    target_phone = ls_f + 0.45
-    in_phone = clamp(7.5 - (target_phone - t_phone_start), 0.5, 12.5)
-    phone_dur = max(0.5, dur - t_phone_start)
+    t_trans = 11.05
+    t_phone_in = 11.30
+    t_line = 11.47
+    t_phone = 11.52
+    in_phone = 8.0
+    phone_dur = max(0.5, dur - t_phone_in)
+    comp_a = T(K(0, 0), K(t_phone_in, 0, "lin"), K(t_phone_in + .16, 1, "lin"))
 
     objs = []
 
     objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [4.2, .5],
-                 "glow": .6, "p": [0, 2.85, 0],
+                 "glow": .6,
+                 "p": T(K(0, [0, 2.85, 0]), K(t_trans, [0, 2.85, 0], "lin"),
+                       K(t_phone, [-1.30, 2.85, 0], "inout")),
                  "s": T(K(0, .85), K(.45, 1, "back"),
-                       K(max(.5, ls_e), 1), K(ls_e + .35, 1.05, "inout"), K(ls_e + .95, 1, "inout")),
+                       K(max(.5, ls_e), 1), K(ls_e + .35, 1.05, "inout"), K(ls_e + .95, 1, "inout"),
+                       K(t_trans, 1, "lin"), K(t_phone, .619, "inout")),
                  "a": T(K(0, 1))})
     # Status line while clients are closed.
     objs.append({"type": "text", "id": "still", "text": "Agent still running", "font": "OpenMono-Medium",
                  "em": .30, "color": "ink", "p": [0, 3.50, 0],
-                 "a": T(K(close_end - .10, 0), K(close_end + .15, 1, "out"))})
+                 "a": T(K(close_end - .10, 0), K(close_end + .15, 1, "out"),
+                        K(t_trans, 1, "lin"), K(t_trans + .15, 0, "lin"))})
 
     line_in = 0.0
     objs.append({"type": "line", "id": "l_tui", "color": "line", "glow": .6,
@@ -428,11 +435,12 @@ def build_s02():
                  "pts": T(K(line_in, [0, 2.69, 0, 0, 2.45, 0, 1.85, 2.45, 0, 1.85, 2.16, 0])),
                  "draw": T(K(line_in, 0), K(line_in + .4, 1, "out")),
                  "a": T(K(close_start, 1), K(close_end + .25, 0, "in"))})
-    phone_cut = t_phone_start + .45
+    # Phone shot composition: the server node becomes the left label, connector, full portrait phone right.
     objs.append({"type": "line", "id": "l_phone", "color": "line", "glow": .6,
-                 "pts": T(K(phone_cut, [0, 2.69, 0, 0, 2.45, 0, 2.5, 2.45, 0, 2.5, 2.42, 0])),
-                 "draw": T(K(phone_cut, 0), K(phone_cut + .45, 1, "out")),
-                 "a": T(K(phone_cut, 0), K(phone_cut + .05, 1, "out"))})
+                 "width": .014,
+                 "pts": [0.0, 2.85, 0, 1.0, 2.85, 0],
+                 "draw": T(K(t_line, 0), K(t_line + .15, 1, "out")),
+                 "a": T(K(0, 0), K(t_line, 0, "lin"), K(t_line + .03, 1, "lin"))})
 
     tui = screen([clip("02_tui", t_tui_start, tui_dur, in_tui)], id="tui", pos=(-1.85, 1.1, 0))
     tui["p"] = T(K(t_tui_start, [-1.85, 1.1, 0]), K(close_start, [-1.85, 1.1, 0]),
@@ -442,12 +450,12 @@ def build_s02():
     desk["p"] = T(K(0, [1.85, 1.1, 0]), K(close_start, [1.85, 1.1, 0]),
                   K(close_end, [2.05, 1.1, -0.2], "in"))
     desk["a"] = T(K(0, 1), K(close_start, 1), K(close_end, 0, "in"))
-    phone = screen([clip("02_phone", t_phone_start, phone_dur, in_phone)], id="phone", pos=(2.5, 1.25, .6), size=[1.06, 2.297])
+    phone = screen([clip("02_phone", t_phone_in, phone_dur, in_phone)], id="phone", pos=(1.55, 2.85, 0), size=[1.06, 2.297])
     phone["rad"] = .12
     phone["bez"] = .03
-    phone["p"] = T(K(0, [4.3, 1.25, .6]), K(phone_cut, [4.3, 1.25, .6]), K(phone_cut + .7, [2.5, 1.25, .6], "out"))
-    phone["r"] = T(K(0, [0, -28, 0]), K(phone_cut, [0, -28, 0]), K(phone_cut + .7, [0, -6, 0], "out"))
-    phone["a"] = T(K(0, 0), K(phone_cut - .001, 0, "hold"), K(phone_cut, 1, "hold"))
+    phone["p"] = [1.55, 2.85, 0]
+    phone["r"] = T(K(0, [4, 12, 0]), K(dur, [5, 14, 0], "lin"))
+    phone["a"] = comp_a
     objs += [tui, desk, phone]
 
     cam = [W(0), W(intro)]
@@ -459,11 +467,10 @@ def build_s02():
     cam.append(camf(max(ls_d - .25, ls_c + 1.75), "s02_desktop", e="lin", obj="desktop"))
     cam.append({"t": round(close_start, 5), "eye": [0.0, 1.82, 10.4], "look": [0, 1.75, 0], "width": 7.8, "e": "hold"})
     cam.append({"t": round(close_end, 5), "eye": [0.0, 1.82, 10.4], "look": [0, 1.75, 0], "width": 7.7, "e": "lin"})
-    cam.append({"t": round(close_end + .45, 5), "eye": [0.75, 3.35, 8.0], "look": [0, 3.0, 0], "width": 4.8, "e": "inout"})
-    cam.append({"t": round(max(close_start + .3, min(dur - .8, max(ls_e + .35, t_phone_start - .30))), 5),
-                "eye": [0.25, 3.20, 8.15], "look": [0, 2.98, 0], "width": 4.9, "e": "lin"})
-    cam.append(camf(phone_cut, "s02_phone", e="hold", obj="phone", safeBottom=None))
-    cam.append(camf(dur - .05, "s02_phone", e="lin", ph=-.015, pw=.02, ps=20, obj="phone", safeBottom=None))
+    cam.append({"t": round(close_end + .45, 5), "eye": [0.55, 3.50, 8.0], "look": [0, 3.20, 0], "width": 5.4, "e": "inout"})
+    cam.append({"t": round(t_trans, 5), "eye": [0.20, 3.48, 8.0], "look": [0, 3.27, 0], "width": 4.40, "e": "lin"})
+    cam.append({"t": round(t_phone, 5), "eye": [0.0, 2.87, 8.0], "look": [0, 2.55, 0], "width": 5.62, "e": "inout"})
+    cam.append({"t": round(dur, 5), "eye": [0.0, 2.877, 8.0], "look": [0, 2.557, 0], "width": 5.48, "e": "lin"})
     cam.sort(key=lambda k: k["t"])
     # Keep strictly increasing camera key times.
     fixed = []
@@ -474,7 +481,7 @@ def build_s02():
 
     footage = [{"clip": "02_tui", "at": t_tui_start, "dur": tui_dur, "in": in_tui},
                {"clip": "02_rune", "at": t_desk_start, "dur": desk_dur, "in": in_desk},
-               {"clip": "02_phone", "at": t_phone_start, "dur": phone_dur, "in": in_phone}]
+               {"clip": "02_phone", "at": t_phone_in, "dur": phone_dur, "in": in_phone}]
     return add_scene(sc, objs, fixed, footage=footage)
 
 
@@ -829,7 +836,9 @@ def build_captions():
     b_s2 = loc_line("02b", 0, 2)
     add_cap(s2 + 0.55, min(3.4, max(1.8, b_s2 - 0.4)), "Runs on your machine. Clients are *windows* into it.")
     if has_lid("02e"):
-        line_caption("02e", "The agent keeps going. It lives on the server, not in the *window.*", start_lead=0.05, tail=0.35)
+        line_caption("02e", "The agent keeps going. It lives on the server, not in the *window.*", start_lead=0.05, tail=0.08)
+    if has_lid("02f"):
+        line_caption("02f", "Check in from your phone.", start_lead=0.0, tail=0.10)
     if has_lid("02g"):
         line_caption("02g", "Yes, from bed. *Nobody has to know.*", start_lead=-0.1, tail=0.4)
     # Scene 3

@@ -86,6 +86,13 @@ are closer angled framings on the part of the UI each line is about (timeline ca
 comment card/pricing button, Manager dropdown, inspector) while keeping text readable, and wider only for
 establishing shots/intros. Override any entry per shot without changing the renderer.
 
+Scene 2 ends with a composed phone shot: the "Agent still running" node slowly pushes in, then shrinks and
+slides left into the server label while the full portrait phone fades in right-of-centre (slight 3D angle,
+whole device above the caption band), the connector line draws between them, and caption 02f "Check in from
+your phone." sits in the bottom band. All camera moves in scene 2 are screen-to-screen cuts or continuous moves
+with both subjects fully in frame (desktop ↔ terminal are hard cuts; the node-to-phone transition never shows a
+cropped device or a black gap).
+
 ## Opening splash (flat 0–4 s)
 
 The v7 script has a **scene 0** splash slot (0–4 s, music only) and scene 1 starts at 4.0 s on the revealed app.
@@ -197,7 +204,8 @@ luma, leaving near-black neutral UI untouched (the curtain frames stay pixel-exa
 - Normal captions sit in the bottom ~15% dark band. Focus cameras emit `safeBottom: 0.85`, which frames the
   screen so its bottom edge sits at ~85% height and the UI stays above the caption scrim; `frame` can shift the
   subject horizontally/vertically, and `safeBottom: null` is used for shots with no caption where the subject
-  should fill the frame (phone, MCP form, provider list, `/learn` composer).
+  should fill the frame (MCP form, provider list, `/learn` composer). The scene 2 phone shot uses a world
+  camera so the full portrait device fits above the 02f caption band.
 - Outro: 10a caption over the composed node/clients diagram; no separate "Nexus." caption on 10b (the logo and
   wordmark are it); 10c is a normal bottom-band caption under the logo; 10d `"Or let it."` is a `"style":
   "composer"` caption in the bottom band (`y: 0.915`), typed char-by-char over the VO's duration with a solid
