@@ -21,7 +21,8 @@ const arg = (n, d) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ?
 const home = arg("home"), out = arg("out");
 const duration = Number(arg("duration", "14"));
 const W = Number(arg("width", "1920")), H = Number(arg("height", "1080"));
-const font = Number(arg("font", "22"));
+const font = Number(arg("font", "16"));
+const dsf = Number(arg("dsf", "2")); // device scale factor: output is (W*dsf)x(H*dsf)
 const fps = Number(arg("fps", "60"));
 const bin = path.resolve(arg("bin", path.join(here, "../../../../../nexus-tui/target/debug/nexus-tui")));
 const steps = arg("steps") ? JSON.parse(fs.readFileSync(arg("steps"), "utf8")) : [];
@@ -40,14 +41,14 @@ server.profiles.set("tui", {
 });
 const chrome = process.env.CHROMIUM ?? (fs.existsSync(chromium.executablePath()) ? undefined : fs.globSync(os.homedir() + "/Library/Caches/ms-playwright/chromium-*/chrome-mac-arm64/*.app/Contents/MacOS/*").pop());
 const browser = await chromium.launch({ executablePath: chrome });
-const page = await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 1 })).newPage();
+const page = await (await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: dsf })).newPage();
 // measure the cell size at this font to fill the viewport exactly
-await page.goto(`http://127.0.0.1:${port}/?profile=none&cols=20&rows=5&font=${font}&bg=${encodeURIComponent(BG)}&fg=${encodeURIComponent(FG)}`);
+await page.goto(`http://127.0.0.1:${port}/?profile=none&cols=20&rows=5&font=${font}&canvas=${dsf > 1 ? 0 : 1}&bg=${encodeURIComponent(BG)}&fg=${encodeURIComponent(FG)}`);
 await page.waitForFunction(() => window.term);
 const cell = await page.evaluate(() => { const r = document.querySelector(".xterm-screen").getBoundingClientRect(); return { w: r.width / 20, h: r.height / 5 }; });
 const cols = Math.floor(W / cell.w), rows = Math.floor(H / cell.h);
 console.log(`cell ${cell.w.toFixed(2)}x${cell.h.toFixed(2)} -> ${cols}x${rows} cells`);
-await page.goto(`http://127.0.0.1:${port}/?profile=tui&cols=${cols}&rows=${rows}&font=${font}&bg=${encodeURIComponent(BG)}&fg=${encodeURIComponent(FG)}`);
+await page.goto(`http://127.0.0.1:${port}/?profile=tui&cols=${cols}&rows=${rows}&font=${font}&canvas=${dsf > 1 ? 0 : 1}&bg=${encodeURIComponent(BG)}&fg=${encodeURIComponent(FG)}`);
 await page.waitForFunction(() => window.term);
 await page.evaluate(() => document.fonts.ready);
 await page.addStyleTag({ content: "html,body{overflow:hidden} .xterm-screen{margin:0}" });
@@ -74,7 +75,7 @@ client.on("Page.screencastFrame", (f) => {
   frames.push({ ts: f.metadata.timestamp, data: f.data });
   client.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
 });
-await client.send("Page.startScreencast", { format: "png", everyNthFrame: 1 });
+await client.send("Page.startScreencast", { format: "png", everyNthFrame: 1, maxWidth: W * dsf, maxHeight: H * dsf });
 await sleep(lead * 1000);
 const start = Date.now();
 console.log("REC_START", start / 1000);
@@ -108,7 +109,7 @@ for (let i = 0; i < kept.length; i++) {
 list += `file '${dir}/${String(kept.length - 1).padStart(5, "0")}.png'\n`;
 fs.writeFileSync(`${dir}/list.txt`, list);
 execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", `${dir}/list.txt`,
-  "-vf", `fps=${fps},scale=${W}:${H}:flags=neighbor,format=yuv420p`, "-t", String(duration),
-  "-c:v", "libx264", "-preset", "slow", "-crf", "14", "-movflags", "+faststart", out], { stdio: "inherit" });
+  "-vf", `fps=${fps},scale=${W * dsf}:${H * dsf}:flags=neighbor,format=yuv420p`, "-t", String(duration),
+  "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-movflags", "+faststart", out], { stdio: "inherit" });
 console.log(`${kept.length} screencast frames in ${duration}s (${(kept.length / duration).toFixed(1)} changes/s) -> ${out}`);
 fs.rmSync(dir, { recursive: true, force: true });
