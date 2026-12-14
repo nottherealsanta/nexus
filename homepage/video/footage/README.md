@@ -62,3 +62,19 @@ with the page tab open throughout), `browser_comment_tui` (TUI: the comment arri
 Needs: the installed CEF engine (`~/.local/lib/nexus/browser-engine/0.1.3`), `uvx`. The Core runs displayless (`SSH_CONNECTION` set) with a short
 scratch `HOME=/tmp/nxbh` (browser-use's socket path limit) and a short `NEXUS10_HOME` symlink `/tmp/nxb-<name>` (engine control socket); port 47921 serves the
 demo page from the scratch workspace. Rune keys: `browser-chip-open`; pane controls are keyed with the tab id, so the comment flow taps by point (see `_COMMENT_UI`).
+
+
+## Short workspace path (v2)
+
+`capture.py` creates the workspace at `<scratch HOME>/code/shop-api` and gives the TUI (`--user-home`) and Rune the same scratch HOME, so the footer shows `~/code/shop-api`. Old clips are kept in `clips/v1/` (gitignored).
+`--ui-speed N` multiplies the time of every scripted UI action (slower = each state holds longer); `--speed` still scales the scripted model.
+`scripts/strip.sh out.png clip...` tiles 6 frames per clip to check what a clip shows.
+
+## Firecrawl scene
+
+`capture.py firecrawl --name 09_firecrawl --clients tui,rune --duration 13 --speed 1.3`: the real `firecrawl` tool scrapes https://example.com (needs internet) with the real local Firecrawl. The Core finds `firecrawl-local` under the scratch HOME through `PREFIX=~/.local` (set in `capture.py`; see `nexus/firecrawl.py: binary()`). The scripted model then summarises the tool result.
+
+## Scene 9 montage commands (v2)
+
+Record raw (12 s) then trim, e.g. `capture.py m_code --name 09raw_m_code --clients rune,tui --duration 12 --ui-speed 1.4 --speed 1.3`, trim with ffmpeg `-ss/-t` (code 1.5+8, ask 2.5+8, automation 3+8, worktree 2+8, mermaid 3+7, inspector 2+8, manager 3.5+7, terminal 5+7).
+The `code` cell (`CODE_CELL` in scenes.py) is one line `asyncio.gather(bash, read, bash)` so Rune's two-line preview and the TUI both show the batching; clients hide the cell output unless "raw" is opened.
