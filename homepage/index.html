@@ -4,120 +4,67 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nexus — A workspace for coding agents</title>
-<meta name="description" content="Run coding agents in parallel across your terminal, browser and phone. Coordinate changes, run tests and check results in a real browser.">
+<meta name="description" content="Run coding agents in parallel across your terminal, browser and phone. One Core, many clients, any provider.">
 <script>try { if (localStorage.nexusTheme === 'light') document.documentElement.dataset.theme = 'light'; } catch {}</script>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="workspace.css">
 <script defer src="page.js"></script>
-<script defer src="landscape.js"></script>
-<script defer src="workspace.js"></script>
 </head>
 <body id="top">
 <header><div class="wrap bar">
   <a class="brand" href="#top"><img src="mark.svg" alt="">Nexus</a>
-  <nav id="links"><a href="#workspace">Playground</a><a href="#features">Features</a><a href="#clients">Clients</a></nav>
+  <nav id="links">
+    <a href="https://github.com/nottherealsanta/nexus">GitHub</a>
+    <a href="https://github.com/nottherealsanta/nexus/tree/main/docs">Docs</a>
+    <a href="#install">Install</a>
+  </nav>
   <div class="controls">
     <button id="theme" aria-label="Switch to light mode"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
-    <a class="button dark small" href="#install">Get started <span>↗</span></a>
     <button id="menu" aria-expanded="false" aria-controls="links" aria-label="Navigation">☰</button>
   </div>
 </div></header>
 <main>
 <section class="wrap hero">
-  <div class="intro">
-    <h1>One workspace for <span>coding agents</span></h1>
-    <p>Run agents in parallel, inspect their changes and test the result in a browser. All from your terminal, desktop or phone.</p>
-    <div class="actions"><a href="#install" class="button orange">Get started <span>→</span></a><a class="button" href="https://github.com/nottherealsanta/nexus"><img src="icons/github.svg" alt="">View on GitHub</a></div>
+  <h1>One workspace for <span>coding agents</span></h1>
+  <p>Run agents in parallel, inspect their changes and test the result in a browser, from your terminal, desktop or phone.</p>
+  <div class="command"><code>curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh | sh</code><button>Copy</button></div>
+</section>
+<section class="wrap demo" aria-label="Nexus demo video">
+  <div class="window">
+    <div class="titlebar"><i></i><i></i><i></i></div>
+    <video controls playsinline preload="metadata" poster="assets/demo-poster.jpg" id="demo" src="https://media.santa.build/nexus/nexus-demo-1080p60.mp4"></video>
   </div>
-  <section id="workspace" aria-label="Interactive Rune demo">
-    <div class="windowbar">
-      <span class="lights"></span>
-      <button data-icon="panel" id="sidebar" title="Toggle sessions" aria-expanded="true" aria-controls="sessions"></button>
-      <span class="project">trailhead</span><span class="branch"><i data-icon="branch"></i>main</span>
-      <span class="spacer"></span>
-      <button id="replay"><i data-icon="play"></i>Replay demo</button>
-      <button id="expand" data-icon="expand" title="Expand demo"></button>
-    </div>
-    <div class="panes">
-      <aside id="sessions">
-        <div class="heading">Sessions</div>
-        <button data-session="0"><i></i>Trail guide<small>Orchestrate</small></button>
-        <button data-session="1"><i></i>Build pages<small>Build</small></button>
-        <button data-session="2"><i></i>Mobile QA<small>Scout</small></button>
-        <div class="heading">Changes</div>
-        <div id="changes"></div>
-        <button id="reset"><i data-icon="refresh"></i>Reset demo</button>
-      </aside>
-      <section class="chat" aria-label="Agent session">
-        <div class="strip"><i data-icon="chat"></i><span id="title"></span><span class="spacer"></span><button id="files"><i data-icon="diff"></i>Changes</button></div>
-        <div id="timeline" tabindex="0"></div>
-        <div id="suggestions"></div>
-        <form id="ask">
-          <input aria-label="Demo prompt" placeholder="Ask for a change…" maxlength="140" autocomplete="off" required>
-          <div class="settings"><span id="agent"></span><img src="icons/openai.svg" alt="">GPT-5 · Codex<span class="spacer"></span><button data-icon="send" title="Send prompt"></button></div>
-        </form>
-        <div class="status"><span id="progress" role="status"></span><span class="spacer"></span><span id="usage"></span></div>
-      </section>
-      <div class="tools">
-        <section class="browser" aria-label="Preview browser">
-          <div class="strip">
-            <button id="back" data-icon="back" title="Go back"></button>
-            <button id="forward" data-icon="forward" title="Go forward"></button>
-            <button id="reload" data-icon="refresh" title="Reload preview"></button>
-            <span id="url"></span>
-            <button id="phone" data-icon="phone" title="Phone preview" aria-pressed="false"></button>
-            <button data-zoom="browser" data-icon="maximize" title="Maximize browser"></button>
-          </div>
-          <div class="viewport">
-            <div class="site">
-              <canvas aria-hidden="true" width="560" height="300"></canvas>
-              <div class="wordmark"><i data-icon="mountain"></i>Trailhead<span class="spacer"></span><button id="night" title="Toggle night mode"></button></div>
-              <div class="route"><small id="number"></small><div id="name"></div><span id="stats"></span></div>
-              <div class="carousel"><button id="prev" data-icon="back" title="Previous trail"></button><button id="next" data-icon="forward" title="Next trail"></button></div>
-            </div>
-            <div id="loading" hidden>Starting dev server…</div>
-          </div>
-        </section>
-        <section class="terminal" aria-label="Simulated terminal">
-          <div class="strip"><i data-icon="terminal"></i>Terminal<span class="dim">zsh</span><span class="spacer"></span><button id="run"><i data-icon="play"></i>Run tests</button><button id="clear" data-icon="trash" title="Clear terminal"></button><button data-zoom="terminal" data-icon="maximize" title="Maximize terminal"></button></div>
-          <div class="shell"><div id="log"></div><form id="command"><label for="cmd">❯</label><input id="cmd" aria-label="Demo terminal command" placeholder="Type help" autocomplete="off" spellcheck="false" maxlength="120"></form></div>
-        </section>
-      </div>
-    </div>
-    <dialog id="review" aria-label="Review changes">
-      <div class="strip">Changes<span class="spacer"></span><button id="close" data-icon="close" title="Close changes"></button></div>
-      <div id="diffs"></div>
-    </dialog>
-  </section>
 </section>
 <section class="wrap block" id="features">
-  <div class="label"><i></i> Features</div><h2>How the team works.</h2>
-  <div class="grid">
-    <article><div class="sample"><code>Orchestrate</code><code>├── Build &nbsp; checkout</code><code>└── Scout &nbsp; contrast</code></div><h3>Parallel sessions</h3><p>Let Orchestrate delegate to specialist agents. Open a child session to follow its progress or send a correction without interrupting the rest of the team.</p></article>
-    <article><div class="sample"><code>~/storefront</code><code>├── feat/theme</code><code>└── fix/cart</code></div><h3>Separate worktrees</h3><p>Give each change its own Git worktree. One agent can refactor checkout while another fixes the cart, without overwriting each other’s edits.</p></article>
-    <article><div class="sample"><code>Browser · /checkout</code><code>Desktop &nbsp; 1440 × 900</code><code>Mobile &nbsp;&nbsp; 390 × 844</code></div><h3>Browser checks</h3><p>Ask agents to click through a flow and capture screenshots at desktop and phone sizes. Compare the results before you ship.</p></article>
-  </div>
-  <details><summary>Voice and the Manager</summary><p>Dictate a change while you review a diff, or ask the Manager which sessions have finished. It can relay a follow-up to the right agent. <a href="https://github.com/nottherealsanta/nexus/blob/main/docs/manager.md">Meet the Manager ↗</a></p></details>
-  <details><summary>Custom agents and MCP</summary><p>Give each agent its own instructions and tool access. Connect MCP servers to bring project-specific tools into the loop. <a href="https://github.com/nottherealsanta/nexus/blob/main/docs/mcp.md">Configure MCP ↗</a></p></details>
-  <details><summary>Context and session history</summary><p>Trace a decision back through prompts, tool calls and results in the order the model received them. Nexus marks clipped output in the timeline.</p></details>
+  <div class="label">Features</div>
+  <ul class="grid">
+    <li><h3>One Core, many clients</h3><p>Terminal, desktop, web and phone stay in live sync.</p></li>
+    <li><h3>Any provider</h3><p>Sign in with the model provider you already use.</p></li>
+    <li><h3>Sub agents</h3><p>Message a child session and continue it any time.</p></li>
+    <li><h3>Self-forking</h3><p>Agents fork themselves on the prompt cache.</p></li>
+    <li><h3>Browser with comments</h3><p>Agents test in a real browser and read your page comments.</p></li>
+    <li><h3>MCP</h3><p>Bring project-specific tools into the loop.</p></li>
+    <li><h3>Skills</h3><p>Learned mid-session, kept for the next one.</p></li>
+    <li><h3>Manager &amp; automations</h3><p>Ask which sessions finished; relay follow-ups.</p></li>
+    <li><h3>Inspector</h3><p>Everything the model sees, you see.</p></li>
+  </ul>
 </section>
 <section id="clients" class="wrap block">
-  <div class="label"><i></i> Clients</div><h2>One session, multiple screens.</h2>
-  <div class="grid">
-    <article><h3>Terminal</h3><p>Launch <code>nexus</code> in your project for a keyboard-driven workspace with tabs and splits.</p></article>
-    <article><h3>Web & macOS</h3><p>Run <code>nexus web</code> to open Rune in your browser, or use the macOS app. Both connect to the same Nexus Core.</p></article>
-    <article><h3>iOS & mobile web</h3><p>Pair your phone with Core to follow a build, read the results and send your next instruction away from your desk.</p></article>
-  </div>
+  <div class="label">Clients</div>
+  <ul class="grid three">
+    <li><h3>Terminal</h3><p>Run <code>nexus</code> in your project for a keyboard-driven workspace with tabs and splits.</p></li>
+    <li><h3>Rune: desktop &amp; web</h3><p>Run <code>nexus web</code> to open Rune in your browser, or use the macOS app.</p></li>
+    <li><h3>Phone</h3><p>Pair with Core to follow a build and send your next instruction away from your desk.</p></li>
+  </ul>
 </section>
-<section id="install"><div class="wrap block">
-  <div class="label"><i></i> Quick start</div><h2>Get started with Nexus.</h2>
+<section id="install" class="wrap block">
+  <div class="label">Install</div>
   <p>On macOS or Linux, install <a href="https://docs.astral.sh/uv/getting-started/installation/">uv</a> first. Then run:</p>
   <div class="command"><code>curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh | sh</code><button>Copy</button></div>
   <p>Sign in with your provider (Codex shown here), then launch the terminal client.</p>
   <div class="command"><code>nexus login codex<br>nexus</code><button>Copy</button></div>
   <a href="https://github.com/nottherealsanta/nexus#quick-start">More sign-in options ↗</a>
-</div></section>
+</section>
 </main>
 <footer class="wrap bar"><a class="brand" href="#top"><img src="mark.svg" alt="">Nexus</a><a href="https://github.com/nottherealsanta/nexus/releases">Releases ↗</a><a href="#top">Back to top ↑</a></footer>
 </body></html>
