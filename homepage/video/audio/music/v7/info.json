@@ -1,0 +1,62 @@
+[
+  {
+    "file": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/01_outrun_seed73.wav",
+    "duration": 89.92,
+    "sr": 48000,
+    "bpm": 130.0,
+    "drop_time": 76.73,
+    "drop_rise_db": 8.3,
+    "tail_silence": 0.64,
+    "lead_silence": 0.03,
+    "peak_dbfs": -1.99,
+    "rms_dbfs": -18.0,
+    "lufs": -16.0,
+    "highlight": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/highlights/01_outrun_seed73_drop30s.mp3",
+    "highlight_start": 59.92
+  },
+  {
+    "file": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/02_outrun_seed173.wav",
+    "duration": 90.0,
+    "sr": 48000,
+    "bpm": 128.2,
+    "drop_time": 67.28,
+    "drop_rise_db": 12.5,
+    "tail_silence": 0.02,
+    "lead_silence": 0.03,
+    "peak_dbfs": -0.97,
+    "rms_dbfs": -19.53,
+    "lufs": -16.0,
+    "highlight": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/highlights/02_outrun_seed173_drop30s.mp3",
+    "highlight_start": 52.28
+  },
+  {
+    "file": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/03_outrun_seed273.wav",
+    "duration": 89.88,
+    "sr": 48000,
+    "bpm": 129.11,
+    "drop_time": 31.18,
+    "drop_rise_db": 9.6,
+    "tail_silence": 0.05,
+    "lead_silence": 0.03,
+    "peak_dbfs": -2.39,
+    "rms_dbfs": -18.73,
+    "lufs": -16.0,
+    "highlight": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/highlights/03_outrun_seed273_drop30s.mp3",
+    "highlight_start": 16.18
+  },
+  {
+    "file": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/04_outrun_seed373.wav",
+    "duration": 89.92,
+    "sr": 48000,
+    "bpm": 130.0,
+    "drop_time": 69.73,
+    "drop_rise_db": 8.6,
+    "tail_silence": 0.05,
+    "lead_silence": 0.03,
+    "peak_dbfs": -1.0,
+    "rms_dbfs": -18.21,
+    "lufs": -16.0,
+    "highlight": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/highlights/04_outrun_seed373_drop30s.mp3",
+    "highlight_start": 54.73
+  }
+]
