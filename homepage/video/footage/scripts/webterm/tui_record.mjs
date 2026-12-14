@@ -59,7 +59,10 @@ const press = async (k) => {
 // bring the TUI to the wanted session before recording
 await page.evaluate(() => window.__idle(800));
 if (openTitle) {
-  await press("Control+k"); await sleep(400);
+  // wait until the TUI has drawn the session list (typing before that sends the title to the composer and starts a duplicate session)
+  await page.waitForFunction((t) => { const b = window.term.buffer.active; let x = ""; for (let i = 0; i < b.length; i++) x += (b.getLine(i)?.translateToString(true) ?? "") + "\n"; return x.includes(t.slice(0, 12)); }, openTitle, { timeout: 20000 });
+  await sleep(800);
+  await press("Control+k"); await sleep(900);
   await page.keyboard.type(openTitle, { delay: 20 }); await sleep(600);
   await press("Enter"); await sleep(1500);
 }

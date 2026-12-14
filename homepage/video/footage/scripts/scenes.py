@@ -540,7 +540,7 @@ PROMPTS = {
     "mcp": "Which orders are still pending? Use the shop database.",
     "fork": "The /items endpoint is slow. Not sure whether to cache, index or paginate: explore the options and pick one.",
     "providers": "What does the retry helper do?",
-    "code": "Check the limiter: list the functions, read it and run the tests.",
+    "code": "Check the limiter: list the files, read it and run the tests.",
     "sync": "The retry test is flaky. Can you find out why and fix it?",
     "subagents": "Add rate limiting to the API and document it.",
 }
@@ -688,3 +688,15 @@ PROJECTS["firecrawl"] = "shop-api"
 PROMPTS["firecrawl"] = "Read https://example.com and tell me what it says."
 TITLES["firecrawl"] = "Read a web page"
 AGENTS["firecrawl"] = "build"
+
+
+# skills: the Core only declares the `skill` tool when the session starts with at least one skill, so seed one
+# (the release-notes skill is then added mid-session and loaded by name)
+WORKSPACES["skills"] = {**WORKSPACES["sync"], ".agents/skills/code-review/SKILL.md": """---
+name: code-review
+description: Review a diff for bugs, missing tests and unclear names before it ships.
+---
+# Code review
+
+Read the diff, list problems by severity, and say what test would catch each.
+"""}
