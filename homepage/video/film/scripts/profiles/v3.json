@@ -1,0 +1,6 @@
+{
+ "script": "../SCRIPT.md",
+ "slots": "../audio/vo/jon_mixed_v21/slots.json",
+ "durations": "../audio/vo/jon_mixed_v21/durations.json",
+ "beats": "../audio/mix/beats.json"
+}

@@ -238,16 +238,26 @@ shared_ptr<Tex> bmpTex(const Bmp& b) {
 
 // ---------------------------------------------------------------- footage
 struct Reader {
-    string path; int w = 0, h = 0; FILE* pipe = nullptr; long pos = 0, curIdx = -1; vector<uint8_t> cur;
+    string path; int w = 0, h = 0, dw = 0, dh = 0; FILE* pipe = nullptr; long pos = 0, curIdx = -1; vector<uint8_t> cur;
     void probe() {
         string cmd = "ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 '" + path + "'";
         FILE* p = popen(cmd.c_str(), "r"); if (p) { if (fscanf(p, "%d,%d", &w, &h) != 2) w = h = 0; pclose(p); }
         if (!w) { fprintf(stderr, "cannot probe %s\n", path.c_str()); exit(1); }
-        cur.resize((size_t)w * h * 3);
+        int cap = getenv("NEXUS_TEX_MAX") ? atoi(getenv("NEXUS_TEX_MAX")) : 0;
+        dw = w; dh = h;
+        if (cap > 0 && (w > cap || h > cap)) {
+            float s = (float)cap / (float)max(w, h);
+            dw = max(2, (int)lroundf(w * s)); dh = max(2, (int)lroundf(h * s));
+        }
+        cur.resize((size_t)dw * dh * 3);
     }
     void open(long idx) {
         if (pipe) pclose(pipe);
-        char cmd[2048]; snprintf(cmd, sizeof cmd, "ffmpeg -v error -nostdin -ss %.6f -i '%s' -an -f rawvideo -pix_fmt rgb24 -", idx / 60.0, path.c_str());
+        char cmd[2048];
+        if (dw != w || dh != h)
+            snprintf(cmd, sizeof cmd, "ffmpeg -v error -nostdin -ss %.6f -i '%s' -an -vf scale=%d:%d:flags=lanczos -f rawvideo -pix_fmt rgb24 -", idx / 60.0, path.c_str(), dw, dh);
+        else
+            snprintf(cmd, sizeof cmd, "ffmpeg -v error -nostdin -ss %.6f -i '%s' -an -f rawvideo -pix_fmt rgb24 -", idx / 60.0, path.c_str());
         pipe = popen(cmd, "r"); pos = idx;
     }
     bool get(long idx) {
@@ -319,6 +329,7 @@ Pose poseOf(const Obj& o, float t) {
 struct CamKey { float t; int e; V eye, look; float width; };
 struct Scene {
     string id; float start = 0, dur = 0; vector<unique_ptr<Obj>> objs; vector<CamKey> cam; bool authored = false;
+    float bloom = -1, aperture = -1, grain = -1, halo = -1;
 };
 struct Caption { float t, dur; string text; };
 
@@ -510,6 +521,10 @@ Track track(const J& j, const char* k) { Track t; t.load(j[k]); return t; }
 void loadScene(const string& id) {
     for (auto& sj : TL["scenes"].a) if (sj["id"].str() == id) {
         scene.id = id; scene.start = (float)sj["start"].num(); scene.dur = (float)sj["duration"].num(); scene.authored = sj.has("objects");
+        if (sj.has("bloom")) scene.bloom = (float)sj["bloom"].num();
+        if (sj.has("aperture")) scene.aperture = (float)sj["aperture"].num();
+        if (sj.has("grain")) scene.grain = (float)sj["grain"].num();
+        if (sj.has("halo")) scene.halo = (float)sj["halo"].num();
         for (auto& oj : sj["objects"].a) {
             auto o = make_unique<Obj>(); o->type = oj["type"].str(); o->id = oj["id"].str(); o->text = oj["text"].str(); o->full = o->text; o->typeT0 = oj.has("typeAt") ? (float)oj["typeAt"].num() : -1.f; o->cps = (float)oj["cps"].num(24); o->font = oj["font"].str("Allo-Bold");
             o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
@@ -561,7 +576,7 @@ void updateScreen(Obj& o, float t) {
     long idx = lroundf((c.in + lt) * 60.f);
     if (seg == o.liveSeg && idx == o.liveIdx && o.live) return;
     Reader& r = *o.readers[seg]; r.get(idx);
-    auto tx = make_shared<Tex>(); tx->init(r.w, r.h, 3); tx->m[0] = r.cur; tx->mips();
+    auto tx = make_shared<Tex>(); tx->init(r.dw, r.dh, 3); tx->m[0] = r.cur; tx->mips();
     int L = tx->levels() - 1; for (int c3 = 0; c3 < 3; c3++) o.avg[c3] = tx->m[L][c3] / 255.f;
     o.live = tx; o.liveSeg = seg; o.liveIdx = idx;
 }
@@ -671,6 +686,10 @@ int main(int argc, char** argv) {
     if (!styles.has(styleId)) { fprintf(stderr, "no style %s\n", styleId.c_str()); return 2; }
     S.load(styles[styleId]); const char* fe = getenv("NEXUS_FONTS"); fontDir = fe ? fe : filmDir + "/" + TL["fonts"].str("../../../nexus-rune/assets/fonts");
     loadScene(sceneId);
+    if (scene.bloom >= 0) S.bloom = scene.bloom;
+    if (scene.grain >= 0) S.grain = scene.grain;
+    if (scene.halo >= 0) S.halo = scene.halo;
+    float apertureBase = scene.aperture >= 0 ? scene.aperture : (float)TL["aperture"].num(.1);
     if (getenv("DBG")) for (auto& k : scene.cam) fprintf(stderr, "cam t=%.2f eye %.2f %.2f %.2f look %.2f %.2f %.2f w %.2f\n", k.t, k.eye.x, k.eye.y, k.eye.z, k.look.x, k.look.y, k.look.z, k.width);
     for (auto& c : TL["captions"].a) { float gt = (float)c["t"].num() - scene.start; if (gt > -5 && gt < scene.dur) caps.push_back({gt, (float)c["dur"].num(), c["text"].str()}); }
     int f0 = (int)lround(from * 60), f1 = (int)lround(to * 60); unsigned nth = getenv("THREADS") ? (unsigned)atoi(getenv("THREADS")) : max(1u, thread::hardware_concurrency());
@@ -681,7 +700,7 @@ int main(int argc, char** argv) {
         float t = f / 60.f; Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t); buildGobo(C.T);
         if (getenv("DBG")) for (auto& b : C.boxes) fprintf(stderr, "box kind %d c %.2f %.2f %.2f h %.2f %.2f %.2f a %.2f\n", b.kind, b.c.x, b.c.y, b.c.z, b.h.x, b.h.y, b.h.z, b.a);
         V look; float fw; camAt(t, C.eye, look, fw); C.fwd = unit(look - C.eye); C.right = unit(cross(C.fwd, V(0, 1, 0))); C.up = cross(C.right, C.fwd);
-        float dist = len(look - C.eye); C.focal = dist / fw; C.pixAng = 1.f / (W * C.focal); float aperture = (float)TL["aperture"].num(.1) * min(dist / 4.9f, 1.f) * S.apertureK;
+        float dist = len(look - C.eye); C.focal = dist / fw; C.pixAng = 1.f / (W * C.focal); float aperture = apertureBase * min(dist / 4.9f, 1.f) * S.apertureK;
         atomic<int> nextRow{0};
         auto work = [&]() {
             for (int y; (y = nextRow++) < H;) for (int x = 0; x < W; x++) {
