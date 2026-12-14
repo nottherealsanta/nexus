@@ -17,6 +17,11 @@ options["styles"] = [
     for path in sorted((root / "renders").glob("style_*.mp4"))
     if path.is_file()
 ]
+options["films"] = [
+    "../renders/final/" + path.name
+    for path in sorted((root / "renders" / "final").glob("*.mp4"))
+    if path.is_file()
+]
 options["audio_files"] = [
     "../audio/" + path.relative_to(audio_dir).as_posix()
     for path in sorted(audio_dir.rglob("*.wav"))
