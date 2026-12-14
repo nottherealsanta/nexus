@@ -182,7 +182,8 @@ def W(t, x=0.0, e=None, eye_y=1.4, look_y=1.45, width=7.8, eye_z=10.4):
     return d
 
 
-def F(t, uv, srcw=3300, yaw=None, pitch=None, obj="main", e=None, dist=None, orbit_yaw=None, orbit_pitch=None):
+def F(t, uv, srcw=3300, yaw=None, pitch=None, obj="main", e=None, dist=None, orbit_yaw=None, orbit_pitch=None,
+      safeBottom=0.85, frame=None):
     if yaw is None: yaw = CAM_DEFAULT["yaw"]
     if pitch is None: pitch = CAM_DEFAULT["pitch"]
     if dist is None: dist = CAM_DEFAULT["dist"]
@@ -192,6 +193,10 @@ def F(t, uv, srcw=3300, yaw=None, pitch=None, obj="main", e=None, dist=None, orb
     pitch = pitch + op * math.sin(t * 0.65 + 1.1)
     d = {"t": round(t, 5), "focus": obj, "uv": [round(uv[0], 5), round(uv[1], 5)], "srcw": round(srcw, 3),
          "yaw": round(yaw, 3), "pitch": round(pitch, 3), "dist": round(dist, 3)}
+    if safeBottom is not None:
+        d["safeBottom"] = round(safeBottom, 4)
+    if frame is not None:
+        d["frame"] = [round(frame[0], 4), round(frame[1], 4)]
     if e:
         d["e"] = e
     return d
@@ -238,42 +243,44 @@ def clamp(v, a, b):
 # Camera language v7: farther, angled 3D screens with gentle orbital parallax.
 # Per-shot CAM entries can be [uv, srcw] or [uv, srcw, yaw, pitch] or a dict with
 # uv, srcw, yaw, pitch, dist, orbit_yaw, orbit_pitch. Missing fields use CAM_DEFAULT.
-CAM_DEFAULT = {"yaw": -13.0, "pitch": 7.5, "dist": 2.0, "orbit_yaw": 1.4, "orbit_pitch": 0.55}
+CAM_DEFAULT = {"yaw": -14.0, "pitch": 8.5, "dist": 2.0, "orbit_yaw": 1.5, "orbit_pitch": 0.6}
 CAM = {
-    "s01_final": ([.52, .50], 3900, -17, 10),
-    "s03_providers": ([.54, .45], 4000, -18, 10),
-    "s03_picker": ([.54, .51], 3800, -17, 9),
-    "s03_gemini": ([.54, .54], 3800, -17, 9),
-    "s03_confirm": ([.51, .49], 3500, -15, 8),
-    "s04_chat": ([.50, .50], 4300, -20, 11),
-    "s04_sidebar": ([.62, .44], 4100, 18, 10),
-    "s04_wide": ([.50, .50], 4300, -18, 10),
-    "s04_scout": ([.61, .42], 4000, 18, 10),
-    "s05_chat": ([.51, .49], 3900, -18, 10),
-    "s05_sidebar": ([.62, .44], 3900, 18, 9),
-    "s06_browser": ([.53, .46], 4100, -18, 10),
-    "s06_comment": ([.55, .54], 3900, 17, 10),
-    "s06_page": ([.53, .48], 4000, -18, 10),
-    "s06_fix": ([.54, .51], 3800, -17, 9),
-    "s07_settings": ([.55, .43], 4000, 18, 10),
-    "s07_chat": ([.51, .49], 3800, -18, 10),
-    "s08_chat": ([.51, .49], 4000, -18, 10),
-    "s08_loading": ([.53, .54], 3800, 17, 9),
-    "s09_code": ([.53, .51], 3800, -18, 10),
-    "s09_firecrawl": ([.52, .47], 3800, -17, 9),
-    "s09_browser": ([.53, .46], 3900, -18, 10),
-    "s09_ask": ([.54, .55], 3800, 17, 9),
-    "s09_automation": ([.55, .54], 3800, -17, 9),
-    "s09_worktree": ([.52, .53], 3800, 16, 9),
-    "s09_manager": ([.61, .43], 3800, 18, 10),
-    "s09_inspector": ([.52, .49], 4000, -18, 10),
-    "s09_mermaid": ([.53, .53], 3800, -17, 9),
-    "s09_terminal": ([.47, .54], 4000, -19, 11),
-    "s02_tui": ([.50, .50], 3700, -19, 10),
-    "s02_desktop": ([.50, .50], 3700, 18, 10),
-    "s02_phone": ([.50, .50], 4600, -15, 9),
+    "s01_final": ([.52, .52], 3400, -15, 9),
+    "s03_providers": ([.60, .26], 2100, -14, 8),
+    "s03_picker": ([.54, .45], 3200, -15, 8),
+    "s03_gemini": ([.54, .52], 3000, -15, 9),
+    "s03_confirm": ([.51, .50], 3000, -13, 8),
+    "s04_parent": ([.47, .58], 2800, -15, 8),
+    "s04_child": ([.50, .58], 2800, 14, 8),
+    "s04_result": ([.48, .67], 2600, -13, 8),
+    "s04_chat": ([.47, .58], 2800, -15, 8),
+    "s04_sidebar": ([.50, .58], 2800, 14, 8),
+    "s04_wide": ([.50, .58], 2800, -14, 8),
+    "s04_scout": ([.50, .58], 2800, 14, 8),
+    "s05_chat": ([.52, .55], 2900, -15, 9),
+    "s05_sidebar": ([.52, .55], 2900, 14, 8),
+    "s06_browser": ([.54, .48], 4000, -15, 9),
+    "s06_comment": ([.54, .62], 3700, 15, 9),
+    "s06_fix": ([.52, .52], 2800, -15, 9),
+    "s06_page": ([.54, .53], 4000, 14, 8),
+    "s07_settings": ([.577, .173], 1600, 15, 9),
+    "s07_chat": ([.52, .50], 3000, -15, 9),
+    "s08_chat": ([.54, .75], 3200, -14, 8),
+    "s08_loading": ([.52, .53], 3100, 14, 8),
+    "s09_code": ([.53, .55], 2900, -15, 9),
+    "s09_firecrawl": ([.52, .50], 3000, -15, 8),
+    "s09_browser": ([.54, .50], 3300, -15, 9),
+    "s09_ask": ([.53, .58], 2600, 14, 8),
+    "s09_automation": ([.54, .58], 2700, -14, 8),
+    "s09_worktree": ([.52, .56], 2800, 14, 8),
+    "s09_manager": ([.65, .36], 3800, 15, 8),
+    "s09_inspector": ([.53, .48], 3400, -15, 9),
+    "s09_mermaid": ([.53, .52], 3000, -14, 8),
+    "s09_terminal": ([.47, .53], 3200, -15, 9),
+    "s02_tui": ([.52, .55], 2900, -15, 9),
+    "s02_desktop": ([.52, .55], 2900, 14, 9),
+    "s02_phone": ([.50, .30], 1900, -13, 8),
 }
-
 
 def cam_params(key):
     v = CAM[key]
@@ -286,28 +293,36 @@ def cam_params(key):
     return p
 
 
-def camf(t, key, e=None, ph=0.0, pw=0.0, ps=0.0, obj="main"):
+def camf(t, key, e=None, ph=0.0, pw=0.0, ps=0.0, obj="main", safeBottom=0.85, frame=None):
     p = cam_params(key)
     return F(t, [p["uv"][0] + ph, p["uv"][1] + pw], p["srcw"] + ps, yaw=p["yaw"], pitch=p["pitch"],
-             obj=obj, e=e, dist=p["dist"], orbit_yaw=p["orbit_yaw"], orbit_pitch=p["orbit_pitch"])
+             obj=obj, e=e, dist=p["dist"], orbit_yaw=p["orbit_yaw"], orbit_pitch=p["orbit_pitch"],
+             safeBottom=safeBottom, frame=frame)
 
 
 # ---------------------------------------------------------------- captions
 captions = []
 
 
-def add_cap(t, dur, text):
+def add_cap(t, dur, text, style=None, typeDur=None):
     t = round(t, 3)
     dur = round(max(0.6, dur), 3)
-    captions.append({"t": t, "dur": dur, "text": text})
+    d = {"t": t, "dur": dur, "text": text}
+    if style:
+        d["style"] = style
+    if typeDur is not None:
+        d["typeDur"] = round(typeDur, 4)
+    captions.append(d)
 
 
 def line_caption(lid, text, start_lead=0.0, tail=0.35):
     if not has_lid(lid):
         return False
+    scene = line_info[lid]["scene"]
+    sst, sdur = slots[scene]
     a = lt(lid, 0) + start_lead
-    b = lt(lid, 1) + tail
-    add_cap(a, b - a, text)
+    b = min(lt(lid, 1) + tail, sst + sdur - 0.06)
+    add_cap(a, max(0.65, b - a), text)
     return True
 
 
@@ -335,96 +350,26 @@ def build_s01():
     sc = 1
     st, dur = slots[sc]
     win = win_at_start(sc)
-    lbs = local_beats(sc)
-    fixed_beats = [b for b in lbs if b > 0.05]
-    flash_defs = [
-        ("02_tui", 4.6, [.52, .50], 3300),
-        ("02_rune", 4.4, [.52, .50], 3300),
-        ("04_tui", 4.0, [.50, .50], 3250),
-        ("04_rune", 4.4, [.51, .50], 3250),
-        ("03_providers_rune", 8.0, [.54, .50], 3350),
-        ("05_fork_rune", 7.4, [.62, .43], 3300),
-        ("06_browser_rune", 4.0, [.54, .46], 3350),
-        ("07_mcp_rune", 8.0, [.52, .47], 3300),
-        ("08_skills_rune", 9.0, [.53, .52], 3200),
-        ("09_firecrawl_rune", 4.6, [.53, .48], 3200),
-    ]
+    objs = []
     clips = []
     cam = []
-    objs = []
-    if SPLASH and 0 not in slots:
-        sp_clip = SPLASH.get("clip", "01_splash")
-        sp_in = float(SPLASH.get("in", 0.0))
-        sp_at = float(SPLASH.get("at", 0.0))
-        sp_dur = float(SPLASH.get("duration", 4.0))
-        sp_fade = float(SPLASH.get("fade", 0.4))
-        total = max(0.05, min(dur - sp_at, sp_dur + sp_fade))
-        hold = min(total, sp_dur)
-        fade = max(0.0, total - hold)
-        keys = []
-        if sp_at > 0.001:
-            keys += [K(0.0, 0), K(sp_at - .001, 0, "hold"), K(sp_at, 1, "hold")]
-        else:
-            keys += [K(0.0, 1)]
-        if fade > 0.001:
-            keys += [K(sp_at + hold, 1), K(sp_at + total, 0, "out")]
-        else:
-            keys += [K(sp_at + max(0.0, total - .001), 1), K(sp_at + total, 0, "lin")]
-        objs.append({"type": "flat", "id": "splash", "clips": [clip(sp_clip, sp_at, total, sp_in)],
-                     "a": T(*keys)})
-
-    # With a cold-open music window, the vector logo beat opens the film on the beat.
+    logo_t0 = 0.28
+    logo_end = min(2.05, max(1.35, dur * 0.38))
     if win >= 1.0:
         logo_t0 = 0.12
-        logo_end = win
-        open_beat = ceil_beat(win + 0.08, fixed_beats)
-        b_start = lt("01b", 0) - st if has_lid("01b") else dur * 0.62
-        flash_end = max(open_beat + 2 * B, floor_beat(b_start - 0.1, fixed_beats))
-        flash_end = min(flash_end, dur - 1.4)
-        logo, underline, tag = logo_beat_objs(logo_t0, logo_end, tag_end=dur)
-        cam += logo_cam(0.0, logo_end)
-        objs += [logo, underline, tag]
-        scr_a = T(K(0, 0), K(max(0.02, win - .12), 0), K(win + .05, 1, "out"), K(dur, 1))
-        cam.append({"t": round(win, 5), "eye": [0, 1.85, 7.6], "look": [0, 1.75, 0], "width": 6.2, "e": "hold"})
-    else:
-        intro_end = 1.55
-        open_beat = ceil_beat(intro_end, fixed_beats)
-        b_start = lt("01b", 1) - st if has_lid("01b") else lt("01a", 1) - st
-        flash_end = dur - 2.3
-        logo_t0 = dur - 2.5
-        open_mark = {"type": "logo", "id": "openmark", "em": 1.15, "color": "ink", "glow": .35,
-                     "p": T(K(0.28, [0, 1.65, 0.2]), K(0.72, [0, 1.65, 0.75], "out")),
-                     "s": T(K(0.28, .8), K(0.72, 1, "back")),
-                     "a": T(K(0.28, 0), K(0.62, 1, "out"), K(1.25, 1), K(1.6, 0, "in"))}
-        logo, underline, tag = logo_beat_objs(logo_t0, dur, tag_end=dur)
-        objs += [open_mark, logo, underline, tag]
-        cam += logo_cam(logo_t0, dur)
-        scr_a = T(K(0, 0), K(max(0.05, open_beat - .25), 0), K(open_beat + .05, 1, "out"),
-                  K(max(open_beat + .1, logo_t0 - .08), 1), K(logo_t0 + .28, 0, "in"))
-        cam.append(W(0, eye_y=1.65, look_y=1.65, width=5.4, eye_z=7.6))
-        cam.append(W(0.55, eye_y=1.65, look_y=1.65, width=4.9, eye_z=7.2, e="inout"))
-
-    # Rapid terminal/desktop flashes, one per beat.
-    nflash = max(1, int(round((flash_end - open_beat) / B)))
-    for i in range(nflash):
-        t0 = open_beat + i * B
-        t1 = min(flash_end, t0 + B)
-        if t1 - t0 < 0.12:
-            break
-        name, inn, fuv, fsw = flash_defs[i % len(flash_defs)]
-        clips.append(clip(name, t0, t1 - t0, inn + (i // len(flash_defs)) * 0.5))
-        cam.append(F(t0, fuv, srcw=fsw, e="hold"))
-        cam.append(F(t1 - .02, [fuv[0] + .008, fuv[1] + .006], srcw=fsw - 20, e="lin"))
-    # Final beat of the line (scene 1 ends on "It works without you."): hold a working screen.
-    if flash_end < dur - 0.15:
-        final_name, final_in = ("02_rune", 5.4) if not has_lid("01c") else ("09_firecrawl_rune", 5.0)
-        clips.append(clip(final_name, flash_end, dur - flash_end, final_in))
-        cam.append(camf(flash_end, "s01_final", e="hold"))
-        cam.append(camf(dur - .05, "s01_final", e="lin", ph=.012, pw=.010, ps=-20))
+        logo_end = min(win, dur * 0.42)
+    logo = logo_beat_objs(logo_t0, logo_end)
+    objs.append(logo)
+    cam += logo_cam(logo_t0, logo_end)
+    # One clean screen shot after the mark beat (no rapid flash montage).
+    show_t = min(dur - 0.6, logo_end + 0.08)
+    clips.append(clip("02_rune", show_t, dur - show_t, 5.4))
     scr = screen(clips)
     scr["p"] = [0, 1.55, 0]
-    scr["a"] = scr_a
+    scr["a"] = T(K(0, 0), K(show_t - .06, 0), K(show_t + .06, 1, "out"), K(dur, 1))
     objs.append(scr)
+    cam.append(camf(show_t, "s01_final", e="inout"))
+    cam.append(camf(dur - .05, "s01_final", e="lin", ph=.01, pw=.008, ps=-15))
     cam.sort(key=lambda k: k["t"])
     fixed = []
     for k in cam:
@@ -435,32 +380,24 @@ def build_s01():
                      fx={"aperture": 0, "bloom": .35, "grain": 0, "halo": 0}, duckDb=-10)
 
 
-def logo_beat_objs(t0, hold_end, tag_end=None):
-    tag_end = hold_end if tag_end is None else tag_end
-    logo = {"type": "logo", "id": "logo", "em": 2.35, "color": "ink", "glow": .45,
-            "p": T(K(t0, [0, 2.08, 0.0]), K(t0 + .42, [0, 2.08, 0.9], "out")),
+def logo_beat_objs(t0, hold_end):
+    span = max(0.9, min(2.2, hold_end - t0))
+    logo = {"type": "logo", "id": "logo", "em": 1.45, "color": "ink", "glow": .4,
+            "anim": {"t0": round(t0, 5), "assemble": min(.40, span * .25), "sweep": min(.50, span * .34),
+                     "sweepDur": min(.75, span * .46), "flash": min(1.20, span * .60), "flashDur": .16},
+            "p": T(K(t0, [0, 1.92, 0.0]), K(t0 + .42, [0, 1.92, 0.9], "out")),
             "s": T(K(t0, .12), K(t0 + .44, 1.06, "back"), K(t0 + .78, 1.0, "inout"), K(max(t0 + 1.5, hold_end), 1.0)),
             "r": T(K(t0, [-16, 15, -12]), K(t0 + .56, [0, 0, 0], "back"), K(max(t0 + 1.2, hold_end), [0, 0, 0])),
-            "a": T(K(t0, 0), K(t0 + .17, 1, "out"), K(max(t0 + 1.0, hold_end - .35), 1),
-                   K(hold_end, 1 if hold_end >= tag_end - .01 else 0, "out"))}
-    underline = {"type": "line", "id": "underline", "color": "ink", "glow": .55, "width": .014,
-                 "pts": T(K(t0 + .28, [-1.05, 1.30, 0.85, 1.05, 1.30, 0.85])),
-                 "draw": T(K(t0 + .28, 0), K(t0 + .78, 1, "out")),
-                 "a": T(K(t0 + .28, 0), K(t0 + .38, 1, "out"), K(max(t0 + .9, hold_end - .35), 1),
-                        K(hold_end, 1 if hold_end >= tag_end - .01 else 0, "out"))}
-    tag = {"type": "text", "id": "tag", "text": "On your machine. As a server.", "font": "OpenMono-Medium",
-           "em": .21, "color": "muted", "p": T(K(t0 + .72, [0, 0.94, 0.85]), K(t0 + 1.12, [0, 0.94, 0.85], "out")),
-           "a": T(K(t0 + .72, 0), K(t0 + 1.08, 1, "out"), K(max(t0 + 1.2, hold_end - .3), 1),
-                  K(hold_end, 1 if hold_end >= tag_end - .01 else 0, "out"))}
-    return logo, underline, tag
+            "a": T(K(t0, 0), K(t0 + .17, 1, "out"), K(max(t0 + 1.0, hold_end - .30), 1), K(hold_end, 0, "out"))}
+    return logo
 
 
 def logo_cam(t0, hold_end):
     return [
-        {"t": round(t0, 5), "eye": [0, 2.05, 5.5], "look": [0, 1.72, 0], "width": 5.0},
-        {"t": round(t0 + .56, 5), "eye": [-0.9, 2.05, 5.3], "look": [0, 1.72, 0], "width": 4.8, "e": "inout"},
-        {"t": round(t0 + 1.35, 5), "eye": [0.65, 1.95, 6.0], "look": [0, 1.66, 0], "width": 5.25, "e": "inout"},
-        {"t": round(max(t0 + 1.4, hold_end), 5), "eye": [0.25, 1.88, 6.35], "look": [0, 1.63, 0], "width": 5.4, "e": "lin"},
+        {"t": round(t0, 5), "eye": [0, 2.02, 5.9], "look": [0, 1.90, 0], "width": 5.45},
+        {"t": round(t0 + .55, 5), "eye": [-0.8, 2.02, 5.7], "look": [0, 1.90, 0], "width": 5.32, "e": "inout"},
+        {"t": round(t0 + 1.25, 5), "eye": [0.55, 1.96, 6.1], "look": [0, 1.88, 0], "width": 5.45, "e": "inout"},
+        {"t": round(max(t0 + 1.3, hold_end), 5), "eye": [0.25, 1.93, 6.25], "look": [0, 1.88, 0], "width": 5.5, "e": "lin"},
     ]
 
 
@@ -495,27 +432,19 @@ def build_s02():
     phone_dur = max(0.5, dur - t_phone_start)
 
     objs = []
-    # Kinetic title "Every client"
-    for tid, text, x, color, delay in (("t1", "Every", -0.12, "ink", 0.0), ("t2", "client", 0.12, "ink", .47)):
-        objs.append({"type": "text", "id": tid, "text": text, "font": "OpenMono-Bold", "em": 1.15,
-                     "align": "r" if x < 0 else "l", "color": color,
-                     "p": T(K(delay, [x, 1.5, 2.2]), K(delay + .47, [x, 1.5, 0.8], "back"),
-                           K(max(delay + .5, intro - .38), [x, 1.5, 0.8]), K(intro - .02, [x, 2.0, 2.5], "in")),
-                     "a": T(K(delay, 0), K(delay + .2, 1, "out"), K(max(delay + .5, intro - .38), 1), K(intro - .05, 0, "in"))})
 
-    node_in = 1.05
-    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [3.9, .46],
-                 "glow": .5, "p": [0, 2.9, 0],
+    node_in = 0.15
+    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [4.2, .5],
+                 "glow": .6, "p": [0, 2.85, 0],
                  "s": T(K(node_in, .7), K(node_in + .45, 1, "back"),
                        K(max(node_in + .5, ls_e), 1), K(ls_e + .35, 1.05, "inout"), K(ls_e + .95, 1, "inout")),
                  "a": T(K(node_in, 0), K(node_in + .3, 1, "out"))})
     # Status line while clients are closed.
     objs.append({"type": "text", "id": "still", "text": "Agent still running", "font": "OpenMono-Medium",
-                 "em": .2, "color": "success", "p": [0, 3.35, 0],
-                 "a": T(K(ls_e + .15, 0), K(ls_e + .45, 1, "out"), K(max(ls_e + .5, t_phone_start - .35), 1),
-                        K(t_phone_start - .05, 0, "in"))})
+                 "em": .30, "color": "ink", "p": [0, 3.50, 0],
+                 "a": T(K(close_end - .10, 0), K(close_end + .15, 1, "out"))})
 
-    line_in = 1.35
+    line_in = 0.18
     line_a = dict(t_start=line_in, t_end=close_end + .35)
     objs.append({"type": "line", "id": "l_tui", "color": "line", "glow": .6,
                  "pts": T(K(line_in, [0, 2.69, 0, 0, 2.45, 0, -1.85, 2.45, 0, -1.85, 2.16, 0])),
@@ -533,12 +462,11 @@ def build_s02():
     tui = screen([clip("02_tui", t_tui_start, tui_dur, in_tui)], id="tui", pos=(-1.85, 1.1, 0))
     tui["p"] = T(K(t_tui_start, [-1.85, 1.1, 0]), K(close_start, [-1.85, 1.1, 0]),
                  K(close_end, [-5.2, 1.1, -1.4], "in"))
-    tui["a"] = T(K(0, 0), K(t_tui_start - .08, 1, "out"), K(close_start, 1), K(close_end, 0, "in"))
+    tui["a"] = T(K(0, 0), K(0.15, 1, "out"), K(close_start, 1), K(close_end, 0, "in"))
     desk = screen([clip("02_rune", t_desk_start, desk_dur, in_desk)], id="desktop", pos=(1.85, 1.1, 0))
     desk["p"] = T(K(0, [1.85, 1.1, 0]), K(close_start, [1.85, 1.1, 0]),
                   K(close_end, [4.9, 1.1, -1.4], "in"))
-    desk["a"] = T(K(0, 0), K(max(0.02, t_desk_start - .12), 0), K(t_desk_start + .3, 1, "out"),
-                  K(close_start, 1), K(close_end, 0, "in"))
+    desk["a"] = T(K(0, 0), K(0.18, 1, "out"), K(close_start, 1), K(close_end, 0, "in"))
     phone = screen([clip("02_phone", t_phone_start, phone_dur, in_phone)], id="phone", pos=(2.5, 1.25, .6), size=[1.06, 2.297])
     phone["rad"] = .12
     phone["bez"] = .03
@@ -554,11 +482,12 @@ def build_s02():
     cam.append(camf(ls_c + .95, "s02_tui", e="lin", obj="tui"))
     cam.append(camf(ls_c + 1.6, "s02_desktop", e="inout", obj="desktop"))
     cam.append(camf(max(ls_d - .25, ls_c + 1.75), "s02_desktop", e="lin", obj="desktop"))
-    cam.append(W(close_start + .18, e="inout"))
-    cam.append(W(min(dur - .5, max(ls_e + .4, ls_f - .3))))
-    cam.append(W(max(ls_f - .05, t_phone_start + .3), e="lin"))
-    cam.append(camf(t_phone_start + .55, "s02_phone", e="inout", obj="phone"))
-    cam.append(camf(dur - .05, "s02_phone", e="lin", ph=-.015, pw=.02, ps=20, obj="phone"))
+    closed_cam = {"t": round(close_start + .12, 5), "eye": [0.75, 3.35, 8.0], "look": [0, 3.0, 0], "width": 4.8, "e": "inout"}
+    cam.append(closed_cam)
+    cam.append({"t": round(max(close_start + .3, min(dur - .8, max(ls_e + .35, t_phone_start - .30))), 5),
+                "eye": [0.25, 3.20, 8.15], "look": [0, 2.98, 0], "width": 4.9, "e": "lin"})
+    cam.append(camf(t_phone_start + .45, "s02_phone", e="hold", obj="phone", safeBottom=None))
+    cam.append(camf(dur - .05, "s02_phone", e="lin", ph=-.015, pw=.02, ps=20, obj="phone", safeBottom=None))
     cam.sort(key=lambda k: k["t"])
     # Keep strictly increasing camera key times.
     fixed = []
@@ -578,7 +507,7 @@ def build_s03():
     sc = 3
     st, dur = slots[sc]
     l = lambda lid, e=0: loc_line(lid, e, sc)
-    intro = 1.8
+    intro = 0.35
     a_s, a_e = l("03a"), l("03a", 1)
     b_s, b_e = l("03b"), l("03b", 1)
     cutA = max(intro + 1.4, b_s - 0.25)
@@ -597,11 +526,11 @@ def build_s03():
              clip("03_providers_rune", cutC, durC, inC)]
     scr = screen(clips)
     confirm_t = cutC + max(0.0, 12.0 - inC)
-    cam = [W(0), W(intro)]
-    cam.append(camf(intro + .3, "s03_providers", e="inout"))
-    cam.append(camf(min(cutA - .3, intro + 1.8), "s03_providers", e="lin", pw=.035))
-    cam.append(camf(min(cutA - .15, intro + 3.1), "s03_providers", e="inout", pw=.175))
-    cam.append(camf(cutA - .05, "s03_providers", e="lin", pw=.295))
+    cam = []
+    cam.append(camf(intro + .3, "s03_providers", e="inout", safeBottom=None))
+    cam.append(camf(min(cutA - .3, intro + 1.8), "s03_providers", e="lin", pw=.07, safeBottom=None))
+    cam.append(camf(min(cutA - .15, intro + 3.1), "s03_providers", e="inout", pw=.15, safeBottom=None))
+    cam.append(camf(cutA - .05, "s03_providers", e="lin", pw=.22, safeBottom=None))
     cam.append(camf(cutA + .22, "s03_picker", e="inout"))
     cam.append(camf(cutC - .05, "s03_picker", e="lin"))
     cam.append(camf(cutC + .05, "s03_gemini", e="inout"))
@@ -616,7 +545,7 @@ def build_s03():
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [title("Any model", intro), scr]
+    objs = [scr]
     return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
@@ -624,48 +553,25 @@ def build_s03():
 def build_s04():
     sc = 4
     st, dur = slots[sc]
-    l = lambda lid, e=0: loc_line(lid, e, sc)
-    intro = max(1.8, win_at_start(sc))
-    a_s = l("04a") if has_lid("04a") else 0.0
-    b_s = l("04b") if has_lid("04b") else intro + 0.4
-    c_s = l("04c") if has_lid("04c") else dur * .52
-    d_s = l("04d") if has_lid("04d") else dur * .75
-    e_s = l("04e") if has_lid("04e") else dur - 0.8
-    cutTui = max(intro + 1.8, c_s - 0.3)
-    # Rune: spawn -> sidebar children -> start of steer.
-    target_run = b_s + 0.8
-    in_run = clamp(4.5 - (target_run - intro), 0.3, 8.5)
-    dur_run = max(0.6, cutTui - intro)
-    # TUI: steer + idle Scout + full thread; hold last frame to scene end.
-    target_tui = c_s + 0.3
-    in_tui1 = clamp(7.0 - (target_tui - cutTui), 0.3, 7.5)
-    dur_tui1 = min(max(0.8, (dur - cutTui) - 3.0), 14.5 - in_tui1)
-    t_tui2 = cutTui + dur_tui1
-    in_tui2 = clamp(12.0, 0.3, 14.7)
-    dur_tui2 = min(15.0 - in_tui2, max(0.5, dur - t_tui2))
-    clips = [clip("04_rune", intro, dur_run, in_run),
-             clip("04_tui", cutTui, dur_tui1, in_tui1)]
-    if dur_tui2 > 0.2:
-        clips.append(clip("04_tui", t_tui2, dur_tui2, in_tui2))
+    intro = 0.35
+    parent_end = intro + 3.9
+    clips = [clip("04_rune", intro, parent_end - intro, 1.8),
+             clip("04_rune", parent_end, dur - parent_end, 7.8)]
     scr = screen(clips)
-    cam = [W(0), W(intro)]
-    cam.append(camf(intro + .3, "s04_chat", e="inout"))
-    cam.append(camf(max(intro + .8, b_s - .15), "s04_chat", e="lin"))
-    cam.append(camf(b_s + .35, "s04_sidebar", e="inout"))
-    cam.append(camf(max(b_s + .8, cutTui - .25), "s04_sidebar", e="lin"))
-    cam.append(camf(cutTui + .1, "s04_wide", e="inout"))
-    cam.append(camf(d_s - .25, "s04_wide", e="lin"))
-    cam.append(camf(d_s + .15, "s04_scout", e="inout"))
-    cam.append(camf(min(dur - 1.3, max(d_s + .6, e_s - .3)), "s04_scout", e="lin"))
-    cam.append(camf(e_s + .2, "s04_wide", e="inout"))
-    cam.append(camf(dur - .05, "s04_wide", e="lin", ph=.015, pw=.015))
+    cam = []
+    cam.append(camf(intro + .25, "s04_parent", e="inout"))
+    cam.append(camf(parent_end - .15, "s04_parent", e="lin", pw=.01))
+    cam.append(camf(parent_end + .15, "s04_child", e="inout"))
+    cam.append(camf(min(dur - 1.6, parent_end + 2.2), "s04_child", e="lin", pw=.01))
+    cam.append(camf(dur - 1.25, "s04_result", e="inout"))
+    cam.append(camf(dur - .06, "s04_result", e="lin", pw=.01))
     cam.sort(key=lambda k: k["t"])
     fixed = []
     for k in cam:
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [title("Sub agents", intro), scr]
+    objs = [scr]
     return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
@@ -674,29 +580,28 @@ def build_s05():
     sc = 5
     st, dur = slots[sc]
     l = lambda lid, e=0: loc_line(lid, e, sc)
-    intro = 1.8
+    intro = 0.35
     a_s, a_e = l("05a"), l("05a", 1)
     b_s, b_e = l("05b"), l("05b", 1)
     in5 = 3.5
     d5 = min(dur - intro, 15.0 - in5)
     clips = [clip("05_fork_rune", intro, d5, in5)]
     scr = screen(clips)
-    cam = [W(0), W(intro)]
+    cam = []
     cam.append(camf(intro + .3, "s05_chat", e="inout"))
     cam.append(camf(max(intro + .8, b_s - .15), "s05_chat", e="lin"))
     cam.append(camf(b_s + .1, "s05_sidebar", e="inout"))
     cam.append(camf(min(dur - .9, b_s + 1.4), "s05_sidebar", e="lin", pw=.012))
     if has_lid("05c"):
         cam.append(camf(min(dur - .8, l("05c") + .4), "s05_sidebar", e="lin"))
-    cam.append(camf(dur - .55, "s05_sidebar", e="lin"))
-    cam.append(W(dur, e="inout"))
+    cam.append(camf(dur - .08, "s05_sidebar", e="lin", pw=.012))
     cam.sort(key=lambda k: k["t"])
     fixed = []
     for k in cam:
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [title("Fork it", intro), scr]
+    objs = [scr]
     return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
@@ -704,38 +609,31 @@ def build_s05():
 def build_s06():
     sc = 6
     st, dur = slots[sc]
-    l = lambda lid, e=0: loc_line(lid, e, sc)
-    intro = max(1.8, win_at_start(sc))
-    a_s, a_e = l("06a"), l("06a", 1)
-    b_s, b_e = l("06b"), l("06b", 1)
-    c_s, c_e = l("06c"), l("06c", 1)
-    d_s, d_e = l("06d"), l("06d", 1)
-    e_s, e_e = l("06e"), l("06e", 1)
-    cutB = max(intro + 1.0, b_s + 0.1)
-    inA = clamp(4.0 - (max(intro + .4, a_s + .5) - intro), 0.3, 8.0)
-    durA = max(0.5, cutB - intro)
-    inB = 1.5
-    durB = min(max(0.8, dur - cutB), 14.0 - inB)
-    clips = [clip("06_browser_rune", intro, durA, inA),
-             clip("06_page_comment", cutB, durB, inB)]
+    intro = 0.5
+    t_browser_end = 2.3
+    t_comment_end = 4.8
+    t_fix_end = 6.4
+    clips = [clip("06_browser_rune", intro, t_browser_end - intro, 8.0),
+             clip("06_page_comment", t_browser_end, t_comment_end - t_browser_end, 2.8),
+             clip("06_comment_rune", t_comment_end, t_fix_end - t_comment_end, 2.6),
+             clip("06_page_comment", t_fix_end, max(.3, dur - t_fix_end), 10.0)]
     scr = screen(clips)
-    fix_t = cutB + (10.1 - inB)
-    cam = [W(0), W(intro)]
-    cam.append(camf(intro + .3, "s06_browser", e="inout"))
-    cam.append(camf(cutB - .05, "s06_browser", e="lin"))
-    cam.append(camf(cutB + .35, "s06_comment", e="inout"))
-    cam.append(camf(c_s + .25, "s06_comment", e="lin", pw=.015))
-    cam.append(camf(d_s + .35, "s06_page", e="inout"))
-    cam.append(camf(max(d_s + .8, fix_t - .6), "s06_page", e="lin"))
-    cam.append(camf(e_s - .28, "s06_fix", e="inout"))
-    cam.append(camf(dur - .12, "s06_fix", e="lin", pw=.02, ps=15))
+    cam = []
+    cam.append(camf(intro + .22, "s06_browser", e="inout"))
+    cam.append(camf(t_browser_end - .05, "s06_browser", e="lin", pw=.008))
+    cam.append(camf(t_browser_end + .15, "s06_comment", e="inout"))
+    cam.append(camf(t_comment_end - .06, "s06_comment", e="lin", pw=.01))
+    cam.append(camf(t_comment_end + .15, "s06_fix", e="inout"))
+    cam.append(camf(t_fix_end - .12, "s06_fix", e="lin", pw=.01))
+    cam.append(camf(t_fix_end + .1, "s06_page", e="inout"))
+    cam.append(camf(dur - .06, "s06_page", e="lin", pw=.01))
     cam.sort(key=lambda k: k["t"])
     fixed = []
     for k in cam:
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [title("Real browser", intro), scr]
+    objs = [scr]
     return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
@@ -744,7 +642,7 @@ def build_s07():
     sc = 7
     st, dur = slots[sc]
     l = lambda lid, e=0: loc_line(lid, e, sc)
-    intro = 1.8
+    intro = 0.35
     a_s, a_e = l("07a"), l("07a", 1)
     b_s, b_e = l("07b"), l("07b", 1)
     cutB = max(intro + 0.9, b_s - 0.1)
@@ -755,9 +653,9 @@ def build_s07():
     clips = [clip("07_mcp_rune", intro, durA, inA),
              clip("07_mcp_rune", cutB, durB, inB)]
     scr = screen(clips)
-    cam = [W(0), W(intro)]
-    cam.append(camf(intro + .3, "s07_settings", e="inout"))
-    cam.append(camf(cutB - .05, "s07_settings", e="lin"))
+    cam = []
+    cam.append(camf(intro + .3, "s07_settings", e="inout", safeBottom=None))
+    cam.append(camf(cutB - .05, "s07_settings", e="lin", safeBottom=None))
     cam.append(camf(cutB + .3, "s07_chat", e="inout"))
     cam.append(camf(min(dur - .5, cutB + 1.6), "s07_chat", e="lin", pw=.02))
     cam.append(camf(dur - .25, "s07_chat", e="lin", pw=.03))
@@ -767,7 +665,7 @@ def build_s07():
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [title("Plug in", intro), scr]
+    objs = [scr]
     return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
@@ -775,29 +673,23 @@ def build_s07():
 def build_s08():
     sc = 8
     st, dur = slots[sc]
-    l = lambda lid, e=0: loc_line(lid, e, sc)
-    intro = 1.8
-    a_s, a_e = l("08a"), l("08a", 1)
-    b_s, b_e = l("08b"), l("08b", 1)
-    in8 = 5.0
-    d8 = min(dur - intro, 15.0 - in8)
-    clips = [clip("08_skills_rune", intro, d8, in8)]
+    intro = 0.5
+    seg_end = min(2.8, dur - 1.2)
+    clips = [clip("08_skills_rune", intro, max(.5, seg_end - intro), .6),
+             clip("08_skills_rune", seg_end, max(.4, dur - seg_end), 10.2)]
     scr = screen(clips)
-    cam = [W(0), W(intro)]
-    cam.append(camf(intro + .3, "s08_chat", e="inout"))
-    cam.append(camf(max(intro + .9, b_s - .15), "s08_chat", e="lin"))
-    cam.append(camf(b_s + .15, "s08_loading", e="inout"))
-    cam.append(camf(b_s + 1.6, "s08_loading", e="lin", pw=.02))
-    cam.append(camf(min(dur - .8, b_e - .3), "s08_chat", e="inout"))
-    cam.append(camf(dur - .55, "s08_chat", e="lin"))
-    cam.append(W(dur, e="inout"))
+    cam = []
+    cam.append(camf(intro + .22, "s08_chat", e="inout"))
+    cam.append(camf(seg_end - .12, "s08_chat", e="lin", pw=.008))
+    cam.append(camf(seg_end + .12, "s08_loading", e="inout"))
+    cam.append(camf(dur - .08, "s08_loading", e="lin", pw=.012))
     cam.sort(key=lambda k: k["t"])
     fixed = []
     for k in cam:
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [title("Teach it", intro), scr]
+    objs = [scr]
     return add_scene(sc, objs, fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
@@ -821,11 +713,6 @@ def build_s09():
     c_s, c_e = l("09c"), l("09c", 1)
     d_s, d_e = l("09d"), l("09d", 1)
     e_s, e_e = l("09e"), l("09e", 1)
-    if has_lid("09f"):
-        f_s, f_e = l("09f"), l("09f", 1)
-    else:
-        f_s, f_e = dur - 3.0, dur
-
     shots = [
         ("09_code_rune", 2.0, "s09_code", "Monty kernel"),
         ("09_firecrawl_rune", 4.6, "s09_firecrawl", "Firecrawl"),
@@ -835,8 +722,6 @@ def build_s09():
         ("09_worktree_rune", 2.5, "s09_worktree", "Worktrees"),
         ("09_manager_rune", 4.2, "s09_manager", "Manager"),
         ("09_inspector_rune", 2.5, "s09_inspector", "Inspector"),
-        ("09_mermaid_rune", 1.4, "s09_mermaid", "Mermaid"),
-        ("09_terminal_rune", 3.6, "s09_terminal", "Terminal dock"),
     ]
     win = win_at_start(sc)
     feature_start = floor_beat(win - 0.05, lbs) if win >= 0.8 else 0.0
@@ -848,10 +733,8 @@ def build_s09():
         snap_floor(c_s),
         snap_floor(d_s),
         snap_near((d_s + d_e) / 2),
-        snap_floor(e_s),
+        ceil_beat(e_s, lbs),
         snap_near((e_s + e_e) / 2),
-        snap_floor(f_s),
-        snap_near((f_s + f_e) / 2),
         dur,
     ]
     cuts = [targets[0]]
@@ -911,47 +794,40 @@ def build_s10():
     sc = 10
     st, dur = slots[sc]
     l = lambda lid, e=0: loc_line(lid, e, sc)
-    a_s = l("10a") if has_lid("10a") else 0.4
-    out_s, out_e = win_at_end(sc)
-    has_out = out_e > out_s + 0.2
-
-    t_word = max(0.42, min(0.85, a_s + 0.35))
-    logo_s_keys = [K(0.0, .82), K(0.62, 1.0, "back")]
-    word_s_keys = [K(t_word, .94), K(t_word + .55, 1.0, "back")]
-    if has_out:
-        logo_s_keys += [K(out_s, 1.0), K(out_s + .28, 1.04, "back"), K(out_s + .68, 1.0, "inout"), K(dur, 1.0)]
-        word_s_keys += [K(out_s, 1.0), K(out_s + .28, 1.04, "back"), K(out_s + .68, 1.0, "inout"), K(dur, 1.0)]
-    logo = {"type": "logo", "id": "logo", "em": 1.8, "color": "ink", "glow": .35,
-            "p": T(K(0.0, [0, 2.46, 0.2]), K(0.62, [0, 2.46, 0.95], "out")),
-            "s": T(*logo_s_keys),
-            "a": T(K(0.0, 0), K(0.3, 1, "out"))}
+    cut = l("10d", 1) if has_lid("10d") else dur - 0.80
+    cut = max(dur - 1.10, min(dur - 0.72, cut))
+    avail = max(0.55, dur - cut)
+    t_word = cut + min(0.24, avail * 0.30)
+    objs = [{"type": "ambient", "id": "ambient"}]
+    logo = {"type": "logo", "id": "logo", "em": 1.45, "color": "ink", "glow": .42,
+            "anim": {"t0": round(cut, 5), "assemble": min(.20, avail * .25),
+                     "sweep": min(.20, avail * .25), "sweepDur": min(.34, avail * .44),
+                     "flash": min(.56, avail * .68), "flashDur": .10},
+            "p": T(K(cut, [0, 2.49, 0.2]), K(cut + .25, [0, 2.49, 0.95], "out")),
+            "s": T(K(cut, .82), K(cut + .28, 1.0, "back"), K(dur, 1.0)),
+            "r": T(K(cut, [-8, 10, -6]), K(cut + .24, [0, 0, 0], "back"), K(dur, [0, 0, 0])),
+            "a": T(K(0, 0), K(cut - .001, 0, "hold"), K(cut, 1, "hold"))}
     word = {"type": "text", "id": "wordmark", "text": "nexus", "font": "OpenMono-Medium", "tracking": .025,
             "em": .72, "color": "ink",
-            "p": T(K(t_word, [0, 1.06, -0.45]), K(t_word + .55, [0, 1.06, 0.85], "out")),
-            "s": T(*word_s_keys),
-            "a": T(K(t_word, 0), K(t_word + .38, 1, "out"))}
-
+            "p": T(K(t_word, [0, 1.08, -0.35]), K(t_word + .20, [0, 1.08, 0.85], "out")),
+            "s": T(K(t_word, .94), K(t_word + .20, 1.0, "back")),
+            "a": T(K(t_word, 0), K(t_word + .14, 1, "out"))}
     cam = [
-        {"t": 0.0, "eye": [0, 1.92, 9.1], "look": [0, 1.92, 0], "width": 6.7},
-        {"t": round(t_word + .1, 5), "eye": [-0.35, 1.9, 8.8], "look": [0, 1.88, 0], "width": 6.5, "e": "inout"},
-        {"t": round(max(t_word + .75, 1.2), 5), "eye": [0.28, 1.84, 8.95], "look": [0, 1.84, 0], "width": 6.6, "e": "inout"},
+        {"t": 0.0, "eye": [0, 1.95, 9.3], "look": [0, 1.95, 0], "width": 6.8},
+        {"t": round(max(0.2, cut - .03), 5), "eye": [-0.4, 1.93, 9.0], "look": [0, 1.93, 0], "width": 6.6, "e": "inout"},
+        {"t": round(cut, 5), "eye": [0, 2.0, 6.1], "look": [0, 1.90, 0], "width": 5.6, "e": "hold"},
+        {"t": round(cut + max(.25, avail * .35), 5), "eye": [-0.35, 2.0, 5.95], "look": [0, 1.90, 0], "width": 5.55, "e": "inout"},
+        {"t": round(cut + max(.5, avail * .7), 5), "eye": [0.3, 1.97, 6.15], "look": [0, 1.89, 0], "width": 5.65, "e": "inout"},
+        {"t": round(dur, 5), "eye": [0, 1.96, 6.2], "look": [0, 1.89, 0], "width": 5.7, "e": "lin"},
     ]
-    if has_out:
-        cam += [
-            {"t": round(out_s, 5), "eye": [0.1, 1.86, 9.05], "look": [0, 1.86, 0], "width": 6.55, "e": "inout"},
-            {"t": round(out_e, 5), "eye": [0, 1.87, 9.25], "look": [0, 1.87, 0], "width": 6.75, "e": "lin"},
-            {"t": round(dur, 5), "eye": [0, 1.87, 9.3], "look": [0, 1.87, 0], "width": 6.8, "e": "lin"},
-        ]
-    else:
-        cam.append({"t": round(dur, 5), "eye": [0, 1.86, 9.25], "look": [0, 1.86, 0], "width": 6.75, "e": "lin"})
     cam.sort(key=lambda k: k["t"])
     fixed = []
     for k in cam:
         if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
             k["t"] = round(fixed[-1]["t"] + 0.02, 5)
         fixed.append(k)
-    objs = [logo, word]
-    return add_scene(sc, objs, fixed, fx={"aperture": 0, "bloom": 0, "grain": 0, "halo": 0})
+    objs += [logo, word]
+    return add_scene(sc, objs, fixed, fx={"aperture": 0, "bloom": .35, "grain": 0, "halo": 0})
 
 
 # ---------------------------------------------------------------- captions (v2.3)
@@ -964,6 +840,8 @@ def build_captions():
     s2 = slots[2][0]
     b_s2 = loc_line("02b", 0, 2)
     add_cap(s2 + 0.55, min(3.4, max(1.8, b_s2 - 0.4)), "Runs on your machine. Clients are *windows* into it.")
+    if has_lid("02e"):
+        line_caption("02e", "The agent keeps going. It lives on the server, not in the *window.*", start_lead=0.05, tail=0.35)
     if has_lid("02g"):
         line_caption("02g", "Yes, from bed. *Nobody has to know.*", start_lead=-0.1, tail=0.4)
     # Scene 3
@@ -982,10 +860,10 @@ def build_captions():
     else:
         line_caption("05b", "Forks share the prompt cache, so it's *cheap.*", start_lead=0.05, tail=0.45)
     # Scene 6
-    if has_lid("06d") and has_lid("06e"):
-        a = lt("06d", 0)
-        b = min(slots[6][0] + slots[6][1] - .25, lt("06e", 1) + .35)
-        add_cap(a, b - a, "Finally, a precise way to say: *make it pop.*")
+    if has_lid("06b"):
+        line_caption("06b", "See something off? Comment right on the *page.*", start_lead=0.05, tail=0.08)
+    if has_lid("06c"):
+        line_caption("06c", "The agent gets the element and a *screenshot.*", start_lead=0.05, tail=0.28)
     # Scene 7
     line_caption("07b", "More tools. *Fewer tabs.*", start_lead=0.05, tail=0.4)
     # Scene 8
@@ -994,7 +872,19 @@ def build_captions():
         b = min(slots[8][0] + slots[8][1] - .25, lt("08c", 1) + .35)
         add_cap(a, b - a, "No restart. No retraining. *No team offsite.*")
     else:
-        line_caption("08b", "No restart. *No retraining.*", start_lead=0.05, tail=0.5)
+        line_caption("08b", "*No restart.*", start_lead=0.05, tail=0.4)
+
+
+    # Scene 10: normal captions for 10a-10c, then the typed composer punchline.
+    if has_lid("10a"):
+        line_caption("10a", "One server, on your machine. Every client. Every model.", start_lead=0.0, tail=0.05)
+    if has_lid("10b"):
+        line_caption("10b", "Nexus.", start_lead=0.0, tail=0.03)
+    if has_lid("10c"):
+        line_caption("10c", "Go build something.", start_lead=0.0, tail=0.08)
+    if has_lid("10d"):
+        d10 = lt("10d", 1) - lt("10d", 0)
+        add_cap(lt("10d", 0), d10, "Or let it.", style="composer", typeDur=d10)
 
 
 # ---------------------------------------------------------------- assemble
