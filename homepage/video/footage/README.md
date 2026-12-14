@@ -54,3 +54,11 @@ code cell = `tool("code", code=...)` (verified: `CODE_CELL` in scenes.py, runs i
 - `--realtime` Rune clips start ~0.3 s after the TUI one (they are launched after it logs `REC_START`).
 - TUI frames only exist when the screen changes (about 10-35/s), so very fast TUI motion is as smooth as the TUI itself.
 
+
+## Scene 6: browser + page comments
+
+`capture.py browser` (agent drives the page), `browser_comment` (Rune: the real page-comment UI, then the agent's fix), `browser_page` (same, recorded
+with the page tab open throughout), `browser_comment_tui` (TUI: the comment arrives via `setups.browser_comment`, which posts what Rune posts).
+Needs: the installed CEF engine (`~/.local/lib/nexus/browser-engine/0.1.3`), `uvx`. The Core runs displayless (`SSH_CONNECTION` set) with a short
+scratch `HOME=/tmp/nxbh` (browser-use's socket path limit) and a short `NEXUS10_HOME` symlink `/tmp/nxb-<name>` (engine control socket); port 47921 serves the
+demo page from the scratch workspace. Rune keys: `browser-chip-open`; pane controls are keyed with the tab id, so the comment flow taps by point (see `_COMMENT_UI`).

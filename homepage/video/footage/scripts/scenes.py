@@ -658,3 +658,15 @@ PROJECTS["m_code"] = "shop-api"
 PROMPTS["m_code"] = PROMPTS["code"]
 TITLES["m_code"] = TITLES["code"]
 AGENTS["m_code"] = "build"
+
+# scene 6 lives in scenes_browser.py (imported last: it needs Step/tool from this module)
+import scenes_browser  # noqa: E402
+
+_BROWSER_SCENES = ("browser", "browser_comment", "browser_comment_tui", "browser_page")
+ACTORS.update({k: scenes_browser.browser_step for k in _BROWSER_SCENES})
+for _k in _BROWSER_SCENES:
+    WORKSPACES[_k] = scenes_browser.BROWSER_FILES
+    PROJECTS[_k] = "acme-pricing"
+    PROMPTS[_k] = "Open the pricing page on localhost, try the yearly toggle and show me how it looks."
+    TITLES[_k] = "Check the pricing page"
+    AGENTS[_k] = "build"
