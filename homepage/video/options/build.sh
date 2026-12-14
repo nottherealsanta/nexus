@@ -10,8 +10,8 @@ from pathlib import Path
 
 root = Path("..")
 audio_dir = root / "audio"
-with (audio_dir / "options.json").open(encoding="utf-8") as source:
-    options = json.load(source)
+options_file = audio_dir / "options.json"  # optional: music/voice metadata for the current round of options
+options = json.loads(options_file.read_text(encoding="utf-8")) if options_file.exists() else {"music": {}, "voices": {}}
 options["styles"] = [
     "../renders/" + path.name
     for path in sorted((root / "renders").glob("style_*.mp4"))
