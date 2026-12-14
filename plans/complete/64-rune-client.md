@@ -37,6 +37,7 @@ Each step lands in Rune (and the TUI when it is a shared change), with tests and
    icon, ⌘,) draws the manifest's rail, sections, notes and rows; core rows read and `PATCH /api/config`, the
    Providers/Agents/MCP pages list Core's state, Keybindings lists the keymap. Rename, archive, delete (confirm),
    continue, copy id, project status/move and timeline detail (low/medium/high) run from the palette.
+   Rune also matches the TUI's archived-session warning on send and explicit Unarchive (2026-12-14).
    `check_manifest.py` scans `nexus-rune/src` for `[strings]` use.
 4. **Done 2026-12-05** (`src/compose.rs`): Enter sends (steers while busy), Tab queues and Alt+Enter interrupts and
    sends while busy; the pending stack over the composer (`GET …/input`, refreshed on `input.*` events) with edit
