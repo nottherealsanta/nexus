@@ -1,0 +1,422 @@
+"""Scripted scenes for the demo Core: what the fake model does, step by step.
+
+The main scene is chosen per Core by NEXUS_DEMO_SCENE (sync, subagents, code). Sub agents are recognised by a key
+phrase in their first prompt (CHILD_KEYS), so the visible prompts stay natural.
+
+Each request to the model is "step N" of its actor, N = how many assistant messages the conversation already has
+(so a turn that continues after tool results, or after a child reported back, simply moves on). A step is a `Step`:
+thought, text, and tool calls (real tools: they run in the session's workspace). To add a scene: add a key phrase in
+`CHILD_KEYS` (children), a `<actor>_step(req, n)` function, and a workspace in `WORKSPACES`. Steps may look at the conversation
+(`last_results`, `user_texts`) to branch, e.g. to react to a steer.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass, field
+
+from nexus.llmhub.types import Text, ToolCall, ToolResult
+
+
+@dataclass
+class Step:
+    think: str = ""
+    text: str = ""
+    calls: list[tuple[str, str]] = field(default_factory=list)  # (tool name, JSON arguments)
+    pause_before: float = 0.0  # seconds of nothing before the step starts streaming
+    think_chunk: int = 5
+    think_delay: float = 0.03
+    text_chunk: int = 4
+    text_delay: float = 0.035
+    call_gap: float = 0.15
+    usage: tuple[int, int, int, int] | None = None
+
+
+def tool(name: str, **args) -> tuple[str, str]:
+    return name, json.dumps(args)
+
+
+def chunks(text: str, n: int):
+    for i in range(0, len(text), n):
+        yield text[i : i + n]
+
+
+def user_texts(req) -> list[str]:
+    return ["".join(p.text for p in m.parts if isinstance(p, Text)) for m in req.messages if m.role == "user"]
+
+
+def assistant_steps(req) -> int:
+    return sum(1 for m in req.messages if m.role == "assistant")
+
+
+def last_results(req) -> list[str]:
+    out = []
+    for m in req.messages[-1:]:
+        for p in m.parts:
+            if isinstance(p, ToolResult):
+                out.append(p.output)
+    return out
+
+
+def all_results(req) -> list[tuple[str, str]]:
+    names = {p.id: p.name for m in req.messages if m.role == "assistant" for p in m.parts if isinstance(p, ToolCall)}
+    return [(names.get(p.call_id, "?"), p.output) for m in req.messages for p in m.parts if isinstance(p, ToolResult)]
+
+
+def actor_of(req) -> str:
+    first = (user_texts(req) or [""])[0]
+    for actor, key in CHILD_KEYS.items():
+        if key in first:
+            return actor
+    return os.environ.get("NEXUS_DEMO_SCENE", "sync")
+
+
+# a child is recognised by a phrase in its first user message
+CHILD_KEYS = {"scout": "Read-only. Find how requests", "api": "per-client token bucket", "docs": "Document the rate limits"}
+
+
+def pick(req) -> Step:
+    actor = actor_of(req)
+    return ACTORS[actor](req, assistant_steps(req))
+
+
+# ---------------------------------------------------------------- scene 2: sync
+
+RETRY_PATCH = """*** Begin Patch
+*** Update File: retry.py
+@@
+-def retry(fn, attempts=3, delay=0.5):
+-    for i in range(attempts):
+-        try:
+-            return fn()
+-        except Exception:
+-            time.sleep(delay)
+-    return None
++def retry(fn, attempts=3, delay=0.5):
++    for i in range(attempts):
++        try:
++            return fn()
++        except Exception:
++            if i == attempts - 1:
++                raise
++            time.sleep(delay * 2**i)
+*** End Patch"""
+
+SYNC_SUMMARY = """Fixed `retry()` in `retry.py`:
+
+- the last failure is **re-raised** instead of silently returning `None`
+- the delay now doubles on every attempt (0.5s, 1s, 2s)
+
+All 3 tests pass. The flaky test was hiding a swallowed exception."""
+
+
+def sync_step(req, n: int) -> Step:
+    if len([t for t in user_texts(req)]) > 1:  # a follow-up typed in a client
+        return Step(
+            think="A jitter test needs a seeded random source so it stays deterministic.",
+            text="Sure. I'll add a jitter option with a seeded random source and a test for it, "
+                 "so the backoff stays reproducible.",
+            pause_before=0.4,
+        )
+    if n == 0:
+        return Step(
+            think="The user wants the flaky retry test fixed. Read the helper first, then run the tests to see how it fails.",
+            calls=[tool("read", path="retry.py"),
+                   tool("bash", command="python3 -m unittest -q 2>&1 | tail -n 12", timeout=30)],
+            pause_before=0.6,
+        )
+    if n == 1:
+        return Step(
+            think="Two bugs: the final exception is swallowed (returns None) and the delay is constant. Patch both.",
+            text="Found it. The last failure is swallowed, and the delay never grows. Fixing both.",
+            calls=[tool("patch", patch=RETRY_PATCH)],
+        )
+    if n == 2:
+        return Step(
+            think="Run the whole suite again to confirm.",
+            calls=[tool("bash", command="python3 -m unittest -v 2>&1 | tail -n 12", timeout=30)],
+            pause_before=0.3,
+        )
+    return Step(text=SYNC_SUMMARY, text_chunk=3, text_delay=0.045, pause_before=0.3)
+
+
+# ---------------------------------------------------------------- scene 4: sub agents
+
+SCOUT_PROMPT = ("Read-only. Find how requests reach the API in this repo and where rate limiting "
+                "would hook in. Reply with the files, the functions and one recommendation, in five lines.")
+API_PROMPT = ("Replace the fixed-window limiter in limiter.py with a per-client token bucket "
+              "(capacity 100, refill 10/s) and keep `allow(client, now=None)` as the interface. Run the tests.")
+DOCS_PROMPT = ("Document the rate limits in docs/api.md under '## Rate limits': the limit, "
+               "the 429 response and the Retry-After header.")
+
+DOCS_PATCH = """*** Begin Patch
+*** Update File: docs/api.md
+@@
+ ## Rate limits
+ 
+-Not documented yet.
++Each client may send **100 requests per window**. Past that the API answers `429 Too Many Requests`
++with a `Retry-After` header (seconds until the next request is allowed).
+*** End Patch"""
+
+TOKEN_BUCKET = '''"""Per-client token bucket limiter."""
+import time
+
+CAPACITY = 100
+REFILL_PER_SECOND = 10
+buckets = {}
+
+
+def allow(client, now=None):
+    now = time.time() if now is None else now
+    tokens, stamp = buckets.get(client, (CAPACITY, now))
+    tokens = min(CAPACITY, tokens + (now - stamp) * REFILL_PER_SECOND)
+    if tokens < 1:
+        buckets[client] = (tokens, now)
+        return False
+    buckets[client] = (tokens - 1, now)
+    return True
+'''
+
+
+def session_ids(req) -> dict[str, str]:
+    """Child ids by marker, read from the `session` tool results the orchestrator has seen."""
+    ids: dict[str, str] = {}
+    calls = {p.id: p for m in req.messages if m.role == "assistant" for p in m.parts if isinstance(p, ToolCall)}
+    for m in req.messages:
+        for p in m.parts:
+            if isinstance(p, ToolResult) and p.call_id in calls and calls[p.call_id].name == "session":
+                found = re.search(r"\b(ses_[A-Za-z0-9]+|[0-9a-f]{8,}(?:-[0-9a-f]{4,})*)\b", p.output)
+                args = calls[p.call_id].arguments
+                marker = next((a for a, k in CHILD_KEYS.items() if k in args), None)
+                if found and marker:
+                    ids[marker] = found.group(1)
+    return ids
+
+
+def subagents_step(req, n: int) -> Step:
+    ids = session_ids(req)
+    if n == 0:
+        return Step(
+            think="Unfamiliar code and a change in two places. Scout first, then split the work between two builders.",
+            text="Plan: a scout maps the request path, then two builders work in parallel.",
+            calls=[tool("session", agent="scout", prompt=SCOUT_PROMPT, title="Scout: request path", wait=False)],
+            pause_before=0.5,
+        )
+    if n == 1:
+        return Step(text="Scout is reading the code. I'll wait for its brief.", pause_before=0.2)
+    if n == 2:
+        return Step(
+            think="The brief names limiter.py and docs/api.md as the only edit points. Two independent builders.",
+            text="Brief received: limiter.py and docs/api.md. Starting two builders.",
+            calls=[
+                tool("session", agent="build", prompt=API_PROMPT, title="Build: token bucket", wait=False),
+                tool("session", agent="build", prompt=DOCS_PROMPT, title="Build: API docs", wait=False),
+            ],
+            pause_before=0.4,
+        )
+    if n == 3:
+        api = ids.get("api")
+        calls = [tool("message_session", session=api,
+                      message="Change of plan: also export `reset(client)` so tests can clear one bucket.")] if api else []
+        return Step(think="The token bucket needs a test hook. Tell the builder before it finishes.",
+                    text="Change of plan for the limiter builder: it needs a `reset` hook.", calls=calls, pause_before=0.5)
+    if n == 4:
+        return Step(text="Both builders are working. I'll review when they report.", pause_before=0.2)
+    scout = ids.get("scout")
+    if n == 5:
+        return Step(text="One builder is done. Waiting for the other.", pause_before=0.2)
+    if n == 6 and scout:
+        return Step(
+            text="Both done. One follow-up for the scout, which already knows the code.",
+            calls=[tool("message_session", session=scout, message="Which other endpoints skip the limiter? List them.")],
+            pause_before=0.3,
+        )
+    return Step(text="Rate limiting is in: token bucket in `limiter.py` with a `reset` hook, documented in `docs/api.md`.",
+                pause_before=0.3)
+
+
+def scout_step(req, n: int) -> Step:
+    if len(user_texts(req)) > 1:
+        return Step(text="Only `GET /health` and `GET /metrics` bypass `check()` in api.py.", pause_before=0.5)
+    if n == 0:
+        return Step(think="Find the request handlers first.",
+                    calls=[tool("grep", pattern="def ", path="."), tool("read", path="api.py")], pause_before=1.0)
+    if n == 1:
+        return Step(think="The limiter lives in limiter.py. Check how it is used.",
+                    calls=[tool("read", path="limiter.py"), tool("grep", pattern="allow\\(", path=".")], pause_before=1.2)
+    return Step(
+        text="api.py `handle()` calls `limiter.allow(client)` before routing. limiter.py keeps a fixed window per "
+             "client in a module dict. Docs: docs/api.md has an empty 'Rate limits' section. "
+             "Recommend: swap the algorithm inside `allow()`, keep its signature, document it.",
+        text_chunk=3, pause_before=1.0,
+    )
+
+
+def api_step(req, n: int) -> Step:
+    steered = any("Change of plan" in t for t in user_texts(req)[1:]) or any(
+        "Change of plan" in o for _, o in all_results(req))
+    if n == 0:
+        return Step(think="Read the current limiter and its test.",
+                    calls=[tool("read", path="limiter.py"), tool("read", path="test_limiter.py")], pause_before=1.4)
+    if n == 1:
+        return Step(think="Write the token bucket.", text="Replacing the fixed window with a token bucket.",
+                    calls=[tool("write", path="limiter.py", content=TOKEN_BUCKET)], pause_before=2.2)
+    if n == 2:
+        return Step(think="Run the limiter tests.",
+                    calls=[tool("bash", command="python3 -m unittest -q test_limiter 2>&1 | tail -n 8", timeout=30)],
+                    pause_before=2.0)
+    if steered and not any("reset" in c for c in re.findall(r"def reset", TOKEN_BUCKET)) and n == 3:
+        return Step(
+            text="Got the change of plan: adding `reset(client)`.",
+            calls=[tool("edit", path="limiter.py", old_string="buckets = {}\n",
+                        new_string="buckets = {}\n\n\ndef reset(client):\n    buckets.pop(client, None)\n")],
+            pause_before=1.0)
+    return Step(text="Token bucket in limiter.py, `allow()` unchanged, `reset(client)` added. Tests pass.",
+                pause_before=1.2)
+
+
+def docs_step(req, n: int) -> Step:
+    if n == 0:
+        return Step(think="Look at the docs file.", calls=[tool("read", path="docs/api.md")], pause_before=1.2)
+    if n == 1:
+        return Step(think="Fill the empty Rate limits section.", text="Writing the Rate limits section.",
+                    calls=[tool("patch", patch=DOCS_PATCH)], pause_before=2.6)
+    return Step(text="docs/api.md now documents the limit, the 429 response and Retry-After.", pause_before=1.5)
+
+
+CODE_CELL = """import asyncio
+results = await asyncio.gather(
+    grep(pattern='def ', path='.'),
+    read(path='limiter.py'),
+    bash(command='python3 -m unittest -q 2>&1 | tail -n 5', timeout=30),
+)
+print(len(results), 'tool calls in one cell')
+print(results[0][:300])
+print(results[2])"""
+
+
+def code_step(req, n: int) -> Step:
+    if n == 0:
+        return Step(think="Three independent reads: batch them in one code cell instead of three round trips.",
+                    text="Batching the inspection in one cell.", calls=[tool("code", code=CODE_CELL)], pause_before=0.5)
+    return Step(text="All three came back in one step: two functions, the limiter source, tests passing.", pause_before=0.3)
+
+
+ACTORS = {
+    "code": code_step,
+    "sync": sync_step,
+    "subagents": subagents_step,
+    "scout": scout_step,
+    "api": api_step,
+    "docs": docs_step,
+}
+
+# ---------------------------------------------------------------- workspaces (seeded before the clip)
+
+WORKSPACES: dict[str, dict[str, str]] = {
+    "code": {},
+    "sync": {
+        "retry.py": '''import time
+
+
+def retry(fn, attempts=3, delay=0.5):
+    for i in range(attempts):
+        try:
+            return fn()
+        except Exception:
+            time.sleep(delay)
+    return None
+''',
+        "test_retry.py": '''import unittest
+from unittest import mock
+
+import retry
+
+
+class RetryTest(unittest.TestCase):
+    def test_returns_first_success(self):
+        self.assertEqual(retry.retry(lambda: 7), 7)
+
+    def test_raises_after_last_attempt(self):
+        def boom():
+            raise ValueError("down")
+
+        with mock.patch("time.sleep"):
+            with self.assertRaises(ValueError):
+                retry.retry(boom, attempts=3)
+
+    def test_backoff_doubles(self):
+        def boom():
+            raise ValueError("down")
+
+        with mock.patch("time.sleep") as sleep:
+            with self.assertRaises(ValueError):
+                retry.retry(boom, attempts=3, delay=1)
+        self.assertEqual([c.args[0] for c in sleep.call_args_list], [1, 2])
+
+
+if __name__ == "__main__":
+    unittest.main()
+''',
+        "README.md": "# retry-kit\n\nSmall helpers for flaky network calls.\n",
+    },
+    "subagents": {
+        "api.py": '''import limiter
+
+
+def check(client):
+    return limiter.allow(client)
+
+
+def handle(client, path):
+    if path not in ("/health", "/metrics") and not check(client):
+        return 429, "Too Many Requests"
+    return 200, "ok"
+''',
+        "limiter.py": '''"""Fixed-window limiter."""
+import time
+
+WINDOW = 60
+LIMIT = 100
+hits = {}
+
+
+def allow(client, now=None):
+    now = time.time() if now is None else now
+    start, count = hits.get(client, (now, 0))
+    if now - start >= WINDOW:
+        start, count = now, 0
+    hits[client] = (start, count + 1)
+    return count < LIMIT
+''',
+        "test_limiter.py": '''import unittest
+
+import limiter
+
+
+class LimiterTest(unittest.TestCase):
+    def test_allows_under_limit(self):
+        self.assertTrue(limiter.allow("a", now=1000.0))
+
+    def test_blocks_burst(self):
+        results = [limiter.allow("b", now=2000.0) for _ in range(150)]
+        self.assertFalse(results[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()
+''',
+        "docs/api.md": "# API\n\n## Endpoints\n\n- `GET /health`\n- `GET /metrics`\n- `GET /items`\n\n## Rate limits\n\nNot documented yet.\n",
+        "README.md": "# shop-api\n\nA small HTTP API.\n",
+    },
+}
+
+PROMPTS = {
+    "code": "Check the limiter: list the functions, read it and run the tests.",
+    "sync": "The retry test is flaky. Can you find out why and fix it?",
+    "subagents": "Add rate limiting to the API and document it.",
+}
+TITLES = {"code": "Batch inspection in one cell", "sync": "Fix the flaky retry", "subagents": "Add API rate limiting"}
+AGENTS = {"code": "build", "sync": "build", "subagents": "orchestrate"}
