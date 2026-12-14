@@ -314,6 +314,7 @@ struct ClipSeg { string clip; float at, dur, in; };
 struct Obj {
     string type, id, text, font, align, full, colorLight; bool backdrop = false; float typeT0 = -1, cps = 0; int typeN = -1; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
     string color; vector<ClipSeg> clips; vector<unique_ptr<Reader>> readers; shared_ptr<Tex> tex; int srcW = 1920; V col;
+    bool hasAnim = false; float animT0 = 0, animAssemble = .55f, animSweepT0 = .8f, animSweepDur = .9f, animFlashT0 = 1.8f, animFlashDur = .16f;
     // live state
     shared_ptr<Tex> live; long liveSeg = -1, liveIdx = -1; float avg[3] = {0, 0, 0};
 };
@@ -336,7 +337,7 @@ struct Scene {
     string id; float start = 0, dur = 0; vector<unique_ptr<Obj>> objs; vector<CamKey> cam; bool authored = false;
     float bloom = -1, aperture = -1, grain = -1, halo = -1;
 };
-struct Caption { float t, dur; string text; };
+struct Caption { float t, dur; string text, style; float typeDur = 0; };
 
 // ---------------------------------------------------------------- frame data
 struct Box { V c, ax[3], h; int kind; const Tex* tex; float bez, rad, a, inW, inH; V emit; float glow; V avg; };
@@ -445,13 +446,21 @@ V shadeBox(const Ctx& C, const Box& b, V pl, int fa, float fs, V rd, float t, fl
         }
     }
     if (scr < 1) {
-        V ref = n * (2 * dot(n, view)) - view;
-        float key = ramp(-.5f, .9f, dot(n, S.keyDir));
-        V body = S.bodyDiff * (S.diffBase + S.diffKey * key);
-        body += S.envLight(ref, .07f, C.T) * S.metal + S.fresCol * (fres(facing) * S.fresK * .5f);
-        if (S.sunK > 0 && S.sunBody > 0) { V P = b.c + b.ax[0] * pl.x + b.ax[1] * pl.y + b.ax[2] * pl.z; body = body * (1.f + S.sunBody * S.sunK * sunAt(P)); }
-        body = shoulder(body);
-        if (b.kind == 1 && fa == 2 && fs > 0 && scr > 0 == false) body = mixv(body, S.bezel + body * .6f, .0f);
+        V body;
+        if (b.kind == 1) {
+            // Screens are just the UI: a very subtle dark frame/edge for depth, no bright rim.
+            float key = ramp(-.5f, .9f, dot(n, S.keyDir));
+            float edge = .0055f + .0055f * key;
+            body = S.bezel * (edge / max(S.bezel.x, 1e-4f)) + S.bodyDiff * (S.diffBase * .12f + S.diffKey * .08f * key);
+            body = shoulder(body);
+        } else {
+            V ref = n * (2 * dot(n, view)) - view;
+            float key = ramp(-.5f, .9f, dot(n, S.keyDir));
+            body = S.bodyDiff * (S.diffBase + S.diffKey * key);
+            body += S.envLight(ref, .07f, C.T) * S.metal + S.fresCol * (fres(facing) * S.fresK * .5f);
+            if (S.sunK > 0 && S.sunBody > 0) { V P = b.c + b.ax[0] * pl.x + b.ax[1] * pl.y + b.ax[2] * pl.z; body = body * (1.f + S.sunBody * S.sunK * sunAt(P)); }
+            body = shoulder(body);
+        }
         body = mixv(S.bg, body, b.a);
         col = col + body * (1 - scr);
     }
@@ -536,6 +545,7 @@ void loadScene(const string& id) {
             auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
             o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
             o->track = (float)oj["tracking"].num(0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink"); o->colorLight = oj["colorLight"].str(); o->backdrop = oj["backdrop"].num(0) != 0;
+            if (oj.has("anim")) { auto& aj = oj["anim"]; o->hasAnim = true; o->animT0 = (float)aj["t0"].num(0); o->animAssemble = (float)aj["assemble"].num(.55); o->animSweepT0 = (float)aj["sweep"].num(.8); o->animSweepDur = (float)aj["sweepDur"].num(.9); o->animFlashT0 = (float)aj["flash"].num(1.8); o->animFlashDur = (float)aj["flashDur"].num(.16); }
             for (auto& c : oj["clips"].a) {
                 o->clips.push_back({c["clip"].str(), (float)c["at"].num(), (float)c["dur"].num(), (float)c["in"].num()});
                 auto r = make_unique<Reader>(); r->path = filmDir + "/../footage/clips/" + c["clip"].str() + ".mp4"; r->probe(); o->srcW = r->w; o->readers.push_back(move(r));
@@ -550,8 +560,22 @@ void loadScene(const string& id) {
                 float tp = (float)kj["at"].num(k.t); Pose P = poseOf(*o, tp);
                 float uu = (float)kj["uv"][0].num(.5), vv = (float)kj["uv"][1].num(.5);
                 float W = o->size.x * P.s, H = o->size.y * P.s;
-                k.look = P.c + P.ax[0] * ((uu - .5f) * W) + P.ax[1] * ((.5f - vv) * H);
-                k.width = (float)kj["srcw"].num(1150) / o->srcW * W;
+                float srcw = (float)kj["srcw"].num(1150);
+                float sx = (float)o->srcW / max(srcw, 1.f);
+                float sy = sx * ((H / W) / (9.f / 16.f));
+                float lx = uu, ly = vv;
+                float px = kj.has("frame") ? (float)kj["frame"][0].num(.5) : .5f;
+                if (kj.has("safeBottom")) {
+                    float safe = (float)kj["safeBottom"].num(.85);
+                    lx = uu - (px - .5f) / sx;
+                    ly = 1.f - (safe - .5f) / sy;
+                } else if (kj.has("frame")) {
+                    float py = (float)kj["frame"][1].num(.5);
+                    lx = uu - (px - .5f) / sx;
+                    ly = vv - (py - .5f) / sy;
+                }
+                k.look = P.c + P.ax[0] * ((lx - .5f) * W) + P.ax[1] * ((.5f - ly) * H);
+                k.width = srcw / o->srcW * W;
                 float yaw = (float)kj["yaw"].num(0) * PI / 180, pit = (float)kj["pitch"].num(0) * PI / 180, dist = (float)kj["dist"].num(2.4) * k.width;
                 V dir = P.ax[2] * (cosf(yaw) * cosf(pit)) + P.ax[0] * (sinf(yaw) * cosf(pit)) + P.ax[1] * sinf(pit);
                 k.eye = k.look + dir * dist;
@@ -593,17 +617,122 @@ shared_ptr<Tex> textTex(Obj& o, float& hw, float& hh, float scale) {
     Bmp b(W, H); drawText(b, F, o.text, pad, pad + asc * sc, px, o.track, V(1.f));
     hw = W / res * .5f; hh = H / res * .5f; (void)scale; return bmpTex(b);
 }
-// homepage/mark.svg: 13 strokes of "M0 10h6l5-10" (stroke 3.2, viewBox 84x52), rasterised as an alpha card
-shared_ptr<Tex> logoTex() {
-    static const float off[13][2] = {{24, 2}, {72, 2}, {18, 12}, {30, 12}, {66, 12}, {12, 22}, {36, 22}, {60, 22}, {6, 32}, {42, 32}, {54, 32}, {0, 42}, {48, 42}};
-    const float res = 10.f, pad = 4.f; int W = (int)((84 + 2 * pad) * res), H = (int)((52 + 2 * pad) * res); Bmp b(W, H);
-    auto segd = [](float px, float py, float ax, float ay, float bx, float by) {
-        float dx = bx - ax, dy = by - ay, t = clamp1(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)); return len(V(px - ax - t * dx, py - ay - t * dy, 0));
-    };
-    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
-        float px = (x + .5f) / res - pad, py = (y + .5f) / res - pad, d = 1e9f;
-        for (auto& o : off) d = min(d, min(segd(px, py, o[0], o[1] + 10, o[0] + 6, o[1] + 10), segd(px, py, o[0] + 6, o[1] + 10, o[0] + 11, o[1])));
-        float a = clamp1(.5f + (1.6f - d) * res); float* q = &b.p[((size_t)y * W + x) * 4]; q[0] = q[1] = q[2] = q[3] = a;
+// Nexus splash mark: the five-row OpenMono glyph block from nexus-tui paint::LOGO.
+// Rendered as animated alpha cards: particles assemble the glyph cells, a light sweeps left to
+// right group by group (`_/` pairs), each lit group gets a tight glyph-shaped glow, then a flash.
+struct LogoCell { int row, col, type, group; };
+struct LogoGroup { vector<pair<int,int>> cells; int col; };
+struct LogoGlyph { int w = 0, h = 0; vector<float> a, blur; };
+static void boxBlur(const vector<float>& src, vector<float>& dst, int w, int h, int r) {
+    vector<float> tmp(src.size(), 0.f); dst.resize(src.size());
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        float s = 0; for (int k = -r; k <= r; k++) s += src[(size_t)y * w + max(0, min(x + k, w - 1))];
+        tmp[(size_t)y * w + x] = s / (2 * r + 1);
+    }
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        float s = 0; for (int k = -r; k <= r; k++) s += tmp[(size_t)max(0, min(y + k, h - 1)) * w + x];
+        dst[(size_t)y * w + x] = s / (2 * r + 1);
+    }
+}
+struct LogoAssets {
+    static constexpr int W = 900, H = 700;
+    float cellW = 0, lineH = 0, gridLeft = 0, gridTop = 0; int gx[14] = {}, gy[5] = {};
+    LogoGlyph gl[2]; vector<LogoCell> cells; vector<LogoGroup> groups; bool built = false;
+    void build() {
+        static const char* rows[5] = {
+            "    _/      _/",
+            "   _/_/    _/",
+            "  _/  _/  _/",
+            " _/    _/_/",
+            "_/      _/",
+        };
+        Font& F = getFont("OpenMono-Bold");
+        float fontPx = 72.f; int asc, desc, gap; stbtt_GetFontVMetrics(&F.f, &asc, &desc, &gap);
+        float sc = stbtt_ScaleForMappingEmToPixels(&F.f, fontPx);
+        int adv, lsb; stbtt_GetCodepointHMetrics(&F.f, '_', &adv, &lsb); cellW = adv * sc;
+        lineH = max(fontPx * 4.f / 3.f, (asc - desc) * sc + 4.f);
+        gridLeft = (W - 14 * cellW) * .5f; gridTop = (H - 5 * lineH) * .5f;
+        for (int c = 0; c < 14; c++) gx[c] = (int)lroundf(gridLeft + c * cellW);
+        for (int r = 0; r < 5; r++) gy[r] = (int)lroundf(gridTop + r * lineH);
+        int gw = (int)ceilf(cellW) + 6, gh = (int)ceilf(lineH) + 6;
+        for (int t = 0; t < 2; t++) {
+            const char* ch = t == 0 ? "_" : "/";
+            Bmp b(gw, gh); float base = 3.f + (lineH - (asc - desc) * sc) * .5f + asc * sc;
+            drawText(b, F, ch, 3.f, base, fontPx, 0.f, V(1.f));
+            LogoGlyph& G = gl[t]; G.w = gw; G.h = gh; G.a.resize((size_t)gw * gh);
+            for (size_t i = 0; i < G.a.size(); i++) G.a[i] = b.p[i * 4 + 3];
+            vector<float> tmp; boxBlur(G.a, tmp, gw, gh, 3); boxBlur(tmp, G.blur, gw, gh, 3);
+        }
+        struct Raw { int col, r0, c0, r1, c1; }; vector<Raw> raw;
+        for (int r = 0; r < 5; r++) {
+            int len = (int)strlen(rows[r]);
+            for (int c = 0; c + 1 < len; c++)
+                if (rows[r][c] == '_' && rows[r][c + 1] == '/') { raw.push_back({c, r, c, r, c + 1}); c++; }
+        }
+        sort(raw.begin(), raw.end(), [](const Raw& a, const Raw& b) { return a.col < b.col; });
+        for (size_t gi = 0; gi < raw.size(); gi++) {
+            LogoGroup G; G.col = raw[gi].col; G.cells.push_back({raw[gi].r0, raw[gi].c0}); G.cells.push_back({raw[gi].r1, raw[gi].c1});
+            groups.push_back(G);
+            cells.push_back({raw[gi].r0, raw[gi].c0, 0, (int)gi});
+            cells.push_back({raw[gi].r1, raw[gi].c1, 1, (int)gi});
+        }
+        built = true;
+    }
+};
+shared_ptr<Tex> logoAnimTex(Obj& o, float t) {
+    static LogoAssets A; if (!A.built) A.build();
+    int W = A.W, H = A.H; size_t N = (size_t)W * H;
+    vector<float> rgb(N, 0.f), alpha(N, 0.f), glow(N, 0.f), part(N, 0.f);
+    float age = o.hasAnim ? t - o.animT0 : 1e6f;
+    float assemble = (o.hasAnim && o.animAssemble > 1e-4f) ? clamp1(age / o.animAssemble) : 1.f;
+    float flash = 0.f;
+    if (o.hasAnim && o.animFlashDur > 1e-4f && age >= o.animFlashT0 && age <= o.animFlashT0 + o.animFlashDur) {
+        float k = (age - o.animFlashT0) / o.animFlashDur; flash = 1.f - fabsf(2 * k - 1);
+    }
+    int ng = (int)A.groups.size(); vector<float> gp(ng, 0.f);
+    if (o.hasAnim && o.animSweepDur > 1e-4f && ng > 0) for (int g = 0; g < ng; g++) {
+        float gt = o.animSweepT0 + o.animSweepDur * (ng > 1 ? (float)g / (ng - 1) : 0.f);
+        float u = (age - gt) / .11f; if (fabsf(u) < 3.f) gp[g] = expf(-u * u);
+    }
+    float baseCol = o.hasAnim ? (age > o.animFlashT0 + o.animFlashDur ? .95f : .64f) : 1.f;
+    for (size_t ci = 0; ci < A.cells.size(); ci++) {
+        const LogoCell& c = A.cells[ci];
+        float delay = rnd(hash32((uint32_t)ci * 7919u + 313u)) * .6f;
+        float k = assemble >= .999f ? 1.f : clamp1((assemble - delay) / .4f);
+        float e = 1.f - powf(1.f - k, 3.f), vis = k * k;
+        float lit = max(gp[c.group], flash);
+        float col = baseCol + (1.f - baseCol) * lit;
+        LogoGlyph& G = A.gl[c.type];
+        int ox = A.gx[c.col] - 3, oy = A.gy[c.row] - 3;
+        int y0 = max(0, -oy), y1 = min(G.h, H - oy), x0 = max(0, -ox), x1 = min(G.w, W - ox);
+        if (vis > .002f) {
+            float gamt = (gp[c.group] * .95f + flash * .95f) * vis;
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+                int px = ox + x, py = oy + y; size_t di = (size_t)py * W + px;
+                float m = G.a[(size_t)y * G.w + x];
+                if (m > .002f) { float cov = m * vis; if (cov > alpha[di]) alpha[di] = cov; float cc = col * cov; if (cc > rgb[di]) rgb[di] = cc; }
+                if (gamt > .002f) { float gb = G.blur[(size_t)y * G.w + x]; if (gb > 0) glow[di] += gb * gamt * 1.5f; }
+            }
+        }
+        if (assemble < .999f) {
+            uint32_t h = hash32((uint32_t)ci * 2654435761u + 17u);
+            float sx = rnd(h) * W, sy = rnd(h ^ 0x9e3779b9u) * H;
+            float tx = A.gx[c.col] + A.cellW * .5f, ty = A.gy[c.row] + A.lineH * .5f;
+            float px = sx + (tx - sx) * e, py = sy + (ty - sy) * e;
+            float fade = 1.f - clamp1((k - .72f) / .28f); fade *= fade;
+            if (fade > .002f) {
+                float rad = 4.2f; int bx0 = max(0, (int)floorf(px - rad)), bx1 = min(W, (int)ceilf(px + rad) + 1), by0 = max(0, (int)floorf(py - rad)), by1 = min(H, (int)ceilf(py + rad) + 1);
+                for (int yy = by0; yy < by1; yy++) for (int xx = bx0; xx < bx1; xx++) {
+                    float d = len(V(xx + .5f - px, yy + .5f - py, 0)); float cov = clamp1(1.f - d / rad);
+                    if (cov > 0) part[(size_t)yy * W + xx] += cov * cov * fade * .9f;
+                }
+            }
+        }
+    }
+    Bmp b(W, H);
+    for (size_t i = 0; i < N; i++) {
+        float v = clamp1(rgb[i] + glow[i] + part[i]); float a = clamp1(alpha[i]);
+        b.p[i * 4] = v; b.p[i * 4 + 1] = v; b.p[i * 4 + 2] = v; b.p[i * 4 + 3] = a;
     }
     return bmpTex(b);
 }
@@ -636,9 +765,10 @@ void buildFrame(Ctx& C, float t) {
             Box b; b.c = P.c; for (int i = 0; i < 3; i++) b.ax[i] = P.ax[i]; b.h = V(W * .5f + bz, H * .5f + bz, o.thick * .5f * P.s); b.kind = 1; b.tex = o.live.get(); b.bez = bz;
             b.rad = o.rad * P.s; b.a = a; b.inW = W * .5f; b.inH = H * .5f; b.glow = 0; b.avg = V(o.avg[0], o.avg[1], o.avg[2]); C.boxes.push_back(b);
         } else if (o.type == "logo") {
-            if (!o.tex) o.tex = logoTex();
-            float u = o.em / 84.f * P.s; Card c; c.c = P.c; c.u = P.ax[0]; c.v = P.ax[1]; c.n = P.ax[2]; c.hw = 46 * u; c.hh = 30 * u; c.tex = o.tex.get(); c.a = a; c.glow = o.glow;
-            c.tint = S.named(o.color, S.ink); C.cards.push_back(c);
+            o.tex = logoAnimTex(o, t);
+            float fs = o.em * .12f * P.s, cw = 12.6f * fs, ch = 9.8f * fs;
+            Card c; c.c = P.c; c.u = P.ax[0]; c.v = P.ax[1]; c.n = P.ax[2]; c.hw = cw * .5f; c.hh = ch * .5f; c.tex = o.tex.get(); c.a = a; c.glow = o.glow;
+            c.tint = V(1.f); C.cards.push_back(c);
         } else if (o.type == "text" || o.type == "node") {
             if (o.type == "text" && o.typeT0 >= 0) {
                 int n = max(0, min((int)o.full.size(), (int)((t - o.typeT0) * o.cps)));
@@ -668,7 +798,7 @@ void buildFrame(Ctx& C, float t) {
 string captionStyle = "kinetic";
 struct CapWord { string text; bool bold; float x, tw; int w, h, pad; shared_ptr<Tex> tex; };
 struct CapLayout { vector<CapWord> words; vector<float> charX; string plain; float width = 0, px = 0, lineH = 0; int Ht = 0, pad = 0; };
-map<int, CapLayout> capLayouts;
+map<long long, CapLayout> capLayouts;
 
 shared_ptr<Tex> capWordTex(const string& text, bool bold, float px, float track, int Ht, int pad, float asc, int Wd, float tw) {
     Font& F = getFont(bold ? "OpenMono-Bold" : "OpenMono-Medium");
@@ -696,9 +826,10 @@ shared_ptr<Tex> capWordTex(const string& text, bool bold, float px, float track,
     return bmpTex(outb);
 }
 
-CapLayout& capLayout(int i, int W) {
-    auto it = capLayouts.find(i); if (it != capLayouts.end()) return it->second;
-    CapLayout L; L.px = W * 44.f / 1920.f; float track = .015f;
+CapLayout& capLayout(int i, int W, float px) {
+    long long key = ((long long)i << 20) | (long long)lroundf(px * 10.f);
+    auto it = capLayouts.find(key); if (it != capLayouts.end()) return it->second;
+    CapLayout L; L.px = px; float track = .015f;
     vector<char> chars; vector<bool> bolds; bool em = false;
     for (char c : caps[i].text) { if (c == '*') { em = !em; continue; } chars.push_back(c); bolds.push_back(em); }
     L.plain.assign(chars.begin(), chars.end());
@@ -726,7 +857,7 @@ CapLayout& capLayout(int i, int W) {
         }
         k = j;
     }
-    L.width = x; return capLayouts[i] = L;
+    L.width = x; return capLayouts[key] = L;
 }
 
 void drawCapWord(uint8_t* out, int W, int H, const CapWord& word, float cx, float cy, float scale, float alpha, float clipX) {
@@ -751,12 +882,13 @@ void drawCapWord(uint8_t* out, int W, int H, const CapWord& word, float cx, floa
 void drawCaptions(uint8_t* out, int W, int H, float t) {
     float sc = W / 1920.f; float maxEnv = 0;
     for (size_t ci = 0; ci < caps.size(); ci++) {
+        if (caps[ci].style == "composer") continue;
         float lt = t - caps[ci].t; if (lt < 0 || lt > caps[ci].dur) continue;
         float fadeOut = 1 - ez(3, (lt - (caps[ci].dur - .22f)) / .22f);
         if (fadeOut > 0) maxEnv = max(maxEnv, fadeOut * clamp1(lt / .22f));
     }
     if (maxEnv > 0.002f) {
-        int sy = (int)(H * .70f); float strength = .52f * maxEnv;
+        int sy = (int)(H * .80f); float strength = .66f * maxEnv;
         for (int y = sy; y < H; y++) {
             float g = (float)(y - sy) / max(1, H - sy); g = g * g * (3 - 2 * g); float k = 1 - strength * g;
             for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) out[((size_t)y * W + x) * 3 + c] = (uint8_t)(out[((size_t)y * W + x) * 3 + c] * k + .5f);
@@ -764,8 +896,27 @@ void drawCaptions(uint8_t* out, int W, int H, float t) {
     }
     for (size_t ci = 0; ci < caps.size(); ci++) {
         float lt = t - caps[ci].t; if (lt < 0 || lt > caps[ci].dur) continue;
+        if (caps[ci].style == "composer") {
+            float px = W * 58.f / 1920.f;
+            CapLayout& L = capLayout((int)ci, W, px);
+            float td = caps[ci].typeDur > .02f ? min(caps[ci].typeDur, caps[ci].dur) : min(caps[ci].dur, 1.2f);
+            int n = (int)floorf(clamp1(lt / td) * (float)L.plain.size() + 1e-4f);
+            n = max(0, min(n, (int)L.plain.size()));
+            float cutX = L.charX[min(n, (int)L.charX.size() - 1)];
+            float lineCy = H * .50f, lineLeft = W * .5f - L.width * .5f;
+            for (auto& w : L.words) drawCapWord(out, W, H, w, lineLeft + w.x - w.pad + w.w * .5f, lineCy, 1.f, 1.f, lineLeft + cutX);
+            if (fmodf(lt + .265f, .53f) < .27f) {
+                int x0 = max(0, (int)floorf(lineLeft + cutX + px * .10f)), x1 = min(W, x0 + max(2, (int)(px * .42f)));
+                int y0 = max(0, (int)floorf(lineCy - L.lineH * .42f)), y1 = min(H, (int)ceilf(lineCy + L.lineH * .44f));
+                for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+                    size_t i = ((size_t)y * W + x) * 3;
+                    for (int c = 0; c < 3; c++) out[i + c] = (uint8_t)(clamp1(out[i + c] / 255.f * .06f + .94f) * 255.f + .5f);
+                }
+            }
+            continue;
+        }
         float fadeOut = 1 - ez(3, (lt - (caps[ci].dur - .22f)) / .22f); if (fadeOut <= 0.002f) continue;
-        CapLayout& L = capLayout((int)ci, W);
+        CapLayout& L = capLayout((int)ci, W, W * 44.f / 1920.f);
         float lineTop = H - 64.f * sc - L.lineH, lineLeft = W * .5f - L.width * .5f, lineCy = lineTop + L.lineH * .5f;
         if (captionStyle == "typed") {
             int n = min((int)L.plain.size(), (int)floorf(max(0.f, lt - .04f) * 40.f));
@@ -802,6 +953,8 @@ int main(int argc, char** argv) {
     if (!styles.has(styleId)) { fprintf(stderr, "no style %s\n", styleId.c_str()); return 2; }
     S.load(styles[styleId]); const char* fe = getenv("NEXUS_FONTS"); fontDir = fe ? fe : filmDir + "/" + TL["fonts"].str("fonts");
     loadScene(sceneId);
+    bool sceneHasLogo = false, sceneHasAmbient = false;
+    for (auto& op : scene.objs) { if (op->type == "logo") sceneHasLogo = true; if (op->type == "ambient") sceneHasAmbient = true; }
     for (auto& op : scene.objs) if (op->type == "flat") for (auto& r : op->readers) r->setTarget(W, H);
     const char* cse = getenv("NEXUS_CAPTION_STYLE"); captionStyle = cse ? cse : TL["captionStyle"].str("kinetic");
     if (scene.bloom >= 0) S.bloom = scene.bloom;
@@ -809,7 +962,7 @@ int main(int argc, char** argv) {
     if (scene.halo >= 0) S.halo = scene.halo;
     float apertureBase = scene.aperture >= 0 ? scene.aperture : (float)TL["aperture"].num(.1);
     if (getenv("DBG")) for (auto& k : scene.cam) fprintf(stderr, "cam t=%.2f eye %.2f %.2f %.2f look %.2f %.2f %.2f w %.2f\n", k.t, k.eye.x, k.eye.y, k.eye.z, k.look.x, k.look.y, k.look.z, k.width);
-    for (auto& c : TL["captions"].a) { float gt = (float)c["t"].num() - scene.start; if (gt > -5 && gt < scene.dur) caps.push_back({gt, (float)c["dur"].num(), c["text"].str()}); }
+    for (auto& c : TL["captions"].a) { float gt = (float)c["t"].num() - scene.start; if (gt > -5 && gt < scene.dur) caps.push_back({gt, (float)c["dur"].num(), c["text"].str(), c["style"].str(), (float)c["typeDur"].num(0)}); }
     int f0 = (int)lround(from * 60), f1 = (int)lround(to * 60); unsigned nth = getenv("THREADS") ? (unsigned)atoi(getenv("THREADS")) : max(1u, thread::hardware_concurrency());
     vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
     auto t0 = chrono::steady_clock::now();
@@ -869,6 +1022,31 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        if (sceneHasLogo || sceneHasAmbient) {
+            float ambA = sceneHasAmbient ? 1.f : 0.f;
+            if (!sceneHasAmbient) for (auto& op : scene.objs) if (op->type == "logo") ambA = max(ambA, op->a.f(t, 1.f));
+            if (ambA > .002f) {
+                float sc = W / 1920.f; int count = min(96, max(24, (int)((W / (9 * sc)) * (H / (20 * sc)) / 48)));
+                for (int i = 0; i < count; i++) {
+                    uint32_t h = hash32((uint32_t)i * 2654435761u + 1000u);
+                    int vx = (int)((h >> 3) % 7) - 3; if (vx == 0) vx = 1;
+                    int vy = (int)((h >> 8) % 5) - 2;
+                    float x0 = rnd(h) * W, y0 = rnd(h ^ 0x55aa55aau) * H;
+                    float x = fmodf(x0 + t * vx * 24.f * sc, (float)W); if (x < 0) x += W;
+                    float y = fmodf(y0 + t * vy * 12.f * sc, (float)H); if (y < 0) y += H;
+                    float ph = fmodf(t / 1.5f + (float)(h % 3) / 3.f, 1.f);
+                    float lift = ph < 1.f / 3.f ? max(0.f, sinf(PI * ph * 3.f)) : 0.f;
+                    float al = (.15f + .28f * lift) * ambA, rad = 2.4f * sc;
+                    int bx0 = max(0, (int)floorf(x - rad)), bx1 = min(W, (int)ceilf(x + rad) + 1);
+                    int by0 = max(0, (int)floorf(y - rad)), by1 = min(H, (int)ceilf(y + rad) + 1);
+                    for (int yy = by0; yy < by1; yy++) for (int xx = bx0; xx < bx1; xx++) {
+                        float d = len(V(xx + .5f - x, yy + .5f - y, 0)); float cov = clamp1(1.f - d / rad); if (cov <= 0) continue;
+                        size_t di = ((size_t)yy * W + xx) * 3; float lum = (frame[di] + frame[di + 1] + frame[di + 2]) / 3.f;
+                        if (lum < .12f) { float v = al * cov * cov; frame[di] += v; frame[di + 1] += v; frame[di + 2] += v; }
+                    }
+                }
+            }
+        }
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) {
             if (S.vig > 0) { float rx = (x + .5f) / W - .5f, ry = (y + .5f) / H - .5f; frame[((size_t)y * W + x) * 3 + c] *= 1 - S.vig * (rx * rx + ry * ry) * 2.2f; }
             if (S.grain > 0) frame[((size_t)y * W + x) * 3 + c] += (rnd(hash32(x + y * 7681u + c * 31u + f * 13007u)) + rnd(hash32(x * 3u + y * 5u + c + f * 7001u + 9)) + rnd(hash32(x * 11u + y * 3u + f * 4093u + c * 17u)) - 1.5f) * S.grain;
@@ -883,7 +1061,7 @@ int main(int argc, char** argv) {
         if (S.monoAccent > 0) for (size_t i = 0; i < out.size(); i += 3) {
             float r = out[i] / 255.f, g = out[i + 1] / 255.f, b = out[i + 2] / 255.f;
             float mx = max(r, max(g, b)), mn = min(r, min(g, b)), df = mx - mn;
-            if (df > .0015f && mx > .005f) {
+            if (df > .0015f && mx > .18f && df / mx > .20f) {
                 float h;
                 if (mx == r) h = fmodf((g - b) / df + 6.f, 6.f);
                 else if (mx == g) h = (b - r) / df + 2.f;

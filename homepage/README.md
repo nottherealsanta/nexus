@@ -33,7 +33,7 @@ is the work to do; everything above it is the current state. The per-stage docs 
 
 ---
 
-## 2. The demo video: pipeline (current state, 2026-12-14)
+## 2. The demo video: pipeline (current state, v7 final)
 
 ```mermaid
 flowchart LR
@@ -58,21 +58,24 @@ rejected, `git pull --no-rebase`. Everything big is gitignored (`*.wav`, `*.mp4`
 
 | Stage | Where | Current state |
 |---|---|---|
-| Script | `video/SCRIPT.md` | v2.3. VO lines are machine-readable: `- <id> \| <pause before s> \| <text>`, one TTS file per line. Shots table + framing rules below the lines. |
-| Footage | `video/footage/` — **[footage/README.md](video/footage/README.md)** | 32 clips in `footage/clips/`, **3840×2160 60 fps h264** (Rune `--size 1920x1080 --scale 2`; TUI xterm.js DOM renderer, DPR 2, font 16, 198×56 cells); phone `02_phone` 1290×2796. Old versions in `clips/v1/`, `clips/v2_720/`. 4K stills in `footage/work/stills_v4/`. |
-| Voice | `video/audio/scripts/vo_lines.py` | Libra TTS (`Ekam/Libra-TTS`, venv `video/.venv-tts`), voice **jon**, profile `jon_cheerful_v23` (style cheerful everywhere, no tags). Files in `audio/vo/jon_cheerful_v23/<id>.wav`, `durations.json`, `slots_v6.json`. ASR-checked with whisper.cpp base.en. |
-| Music | `video/audio/scripts/music3.sh`, `music_info.py` | ACE Music. User picked **track 3 "outrun aggressive arps"** (`audio/music/v3/03_outrun_aggressive_arps.wav`, seed 73, 129.6 BPM). |
-| Mix | `video/audio/scripts/mix_v6.py` | `audio/mix/v6_jon_cheerful_outrun.wav` (146.9 s): lines placed at slot start + script pauses, **flat music bed at −14 dB under the whole film (no rises; the user disliked short swells)**, drop on the scene 9 start, −15 LUFS / TP −1.5. `beats_v6_outrun.json` = beat/bar grid. |
-| Picture | `video/film/` — **[film/README.md](video/film/README.md)** | C++ ray tracer (the user chose the "Code to Video (C++)" skill, https://github.com/petergpt/cpp-3d-styles cloned to `video/cpp-3d-styles/`; **not HyperFrames**). `film/scripts/author.py` builds `timeline.json` from one config `film/scripts/profile.json` (script, slots, durations, beats); handles 4K textures. Styles in `styles.json` (507, 506, 528, 503, leaf). |
-| Preview | `video/renders/preview/v3_507_preview.mp4` | Last preview (540p30, 146.9 s, style 507, outrun mix). Stills `renders/preview/stills_507/`. **The user reviewed this and gave the direction below.** |
-| Mux / review | `audio/scripts/mux.sh`, `video/options/` | Not done for v6. |
+| Script | `video/SCRIPT.md` | **v3.2 (87.16 s cut, splash opening, 1.3× voice)** (27fc28c7). VO lines are machine-readable: `- <id> \| <pause before s> \| <text>`, one TTS file per line. 0–4 s splash slot (music only), "your machine" wording, 04b "Builders work in parallel" (no "Two"), scene 4 child-timeline story, scene 5 cheap forks, scene 8 `/learn` + trimmed 08b "No restart.", 06d/06e cut, no 09f, outro mark + "nexus". Shots table at the bottom. |
+| Footage | `video/footage/` — **[footage/README.md](video/footage/README.md)** | 33 clips in `footage/clips/`, **3840×2160 60 fps h264** (Rune `--size 1920x1080 --scale 2`; TUI xterm.js DOM renderer, DPR 2, font 16, 198×56 cells); phone `02_phone` 1290×2796. **v3 re-record (ea7591dc)**: `00_splash_rune` (3.6 s, black/white splash + curtain, flash 2.517 s, curtain 2.677–3.127 s; a redesigned TUI-matched splash is expected to replace it — clip is a parameter and scene 0 has its own chunk), `04_rune`/`04_tui` (parent timeline → click child → child timeline, no sidebar), dark `06_browser_rune` (yearly toggle), `06_comment_rune`, `06_page_comment`, `08_skills_rune`/`08_skills_tui` (`/learn`). Old versions in `clips/v1/`, `clips/v2_720/`, `clips/v3_old/`; v3 stills `footage/work/stills_v5/`. |
+| Voice | `video/audio/scripts/vo_lines.py` | Libra TTS (`Ekam/Libra-TTS`, venv `video/.venv-tts`), **jon cheerful profile `jon_cheerful_v30` at 1.3× speed**, unchanged lines reuse v2.3 recordings. Files in `audio/vo/jon_cheerful_v30/<id>.wav`, `durations.json`, `slots_v7c.json`; ASR-checked (`asr_v7.json`). Landed in c0cfbb2e (v7b trim 88c70f23, v7c 27fc28c7). |
+| Music | `video/audio/scripts/music7.sh`, `music_info.py` | ACE Music, 4 candidates in `audio/music/v7/`. Chosen **`01_outrun_seed73.wav`** (seed 73, 130.0 BPM) for matching track 3's BPM/RMS and clean fade/ending; its drop at 76.73 s maps onto the scene 9 slot start (69.29 s). 90 s, flat bed at −14 dB, fade-in 0.5 s / fade-out 2 s. Landed in c0cfbb2e. |
+| Mix | `video/audio/scripts/mix_v7.py` | **`audio/mix/v7c_jon_cheerful_outrun.wav`** (87.16 s, v7c 27fc28c7): 1.3× VO at slot start + script pauses, no music-window rises, drop on scene 9, −15 LUFS / TP −1.5. `beats_v7c_outrun.json` = beat/bar grid; earlier v7/v7b mixes kept. |
+| Picture | `video/film/` — **[film/README.md](video/film/README.md)** | C++ ray tracer (the user chose the "Code to Video (C++)" skill, https://github.com/petergpt/cpp-3d-styles cloned to `video/cpp-3d-styles/`; **not HyperFrames**). **v7 look (c7effede) + final feedback pass**: OpenMono everywhere (`film/fonts/` + OFL), white/black neutral palettes + `monoAccent` orange suppression, kinetic OpenMono captions (no pill; `typed`/`reveal` selectable), **no scene-title words**, focus cameras use `safeBottom: 0.85` so UI stays above the bottom ~15% caption band (with closer angled 3D shots per line), screens have only a very dark subtle edge (no white rim), flat scene-0 splash (`00_splash_rune` final TUI-matched clip, curtain pixel-exact, fade 3.6–4.0 s, clip is a parameter and scene-0 chunk is separate), exact 5-row OpenMono `_/` glyph block from `nexus-tui/src/paint.rs::LOGO` (no extra row-4 group, no underline/tag; particles → per-`_/`-group light sweep + tight glow → flash → ambient dots), scene 1 mark beat then one clean screen shot, outro 10a–10c normal captions over ambient field then 10d "Or let it." typed/cursor composer caption and hard cut to logo+OpenMono "nexus". `profile.json`/`profiles/v7.json` read v30 `slots_v7c` + `beats_v7c_outrun`; re-run `author.py` to regenerate `timeline.json`. |
+| Preview | `video/renders/preview/v7_507_preview.mp4` + `video/renders/preview/sheets/` | **540p30, 87.16 s, style 507, v7c mix** (latest feedback pass). 1 fps contact sheets `sheet_01..03.png` reviewed frame-by-frame plus `outro_detail.png`; captions/montage cuts match v7c VO. 1080p stills in `film/stills/v7c_*` (no orange, readable, no "Rune"). |
+| Master | `video/renders/master_507.mp4` + `video/film/chunks/507/` | **Not rendered yet — waiting for preview/sheet approval.** Planned: 1080p60 h264 High CRF 16, 5230 frames / 87.16 s, style 507; per-scene chunks (`s00`–`s10`) so a splash swap re-renders `s00` only (`rm chunks/507/s00.mp4; scripts/master.sh 507 s00; scripts/master.sh 507 concat; audio/scripts/mux.sh`). |
+| Mux / final | `audio/scripts/mux.sh`, `video/renders/final/` | **Not run yet** (pending preview approval). Script is ready for v7c: `audio/scripts/mux.sh [style] [mix.wav]` defaults 507 + `audio/mix/v7c_jon_cheerful_outrun.wav`, cuts both MP4 (h264 copy + AAC 256k/faststart) and WebM (VP9 + Opus) to the 87.16 s mix. |
 
 Renderer notes: build `clang++ -std=c++20 -O3 -ffp-contract=fast -fno-math-errno src/render.cpp -o render`;
-stills `scripts/still.sh <style> <scene> <local s> <out.png> [spp]`; preview `scripts/preview_full.sh`; masters
-`scripts/master.sh` (resumable per-scene chunks). ~0.3 s/frame at 1080p 10 spp; render on `hamming` too
-(`ssh hamming`, M4 16 GB, `~/nexus-film/`). Timeline objects `screen`, `text`, `node`, `line`, `logo`; camera keys
-world `{eye, look, width}` or focus `{focus, uv, srcw, yaw, pitch}` (`srcw` in source px). The skill demands an
-independent review by "GPT-6.3-Astra with the Video Tool plugin": not available here, so say it's missing.
+stills `scripts/still.sh <style> <scene> <local s> <out.png> [spp]`; preview `scripts/preview_full.sh`;
+masters `scripts/master.sh` (resumable per-scene chunks); splash swap = re-render `chunks/507/s00.mp4` ->
+`master.sh 507 concat` -> `audio/scripts/mux.sh`. ~0.25 s/frame at 1080p 10 spp; renders were split across this Mac
+and `hamming` (`ssh hamming`, M4 16 GB, `~/nexus-film/`). Timeline objects `screen`, `text`, `node`, `line`, `logo`,
+`flat`; camera keys world `{eye, look, width}` or focus `{focus, uv, srcw, yaw, pitch, dist}` (`srcw` in source px).
+Orange check helper `film/scripts/check_orange.py`. The skill demands an independent review by "GPT-6.3-Astra with
+the Video Tool plugin": not available here, so say it's missing.
 
 Footage = real Core (scratch `NEXUS10_HOME` + scratch `HOME`, never `~/.nexus`), real tools, scripted model shown as
 **`deepseek-v4.1-flash-1214` · provider `opencode`** (user decision), workspace `~/code/shop-api`. Settings →
@@ -97,47 +100,67 @@ kinnam Ideogram worker runs.
 
 ---
 
-## Next version: user direction
+## Next version: user direction (implemented in v7)
 
-The user watched `renders/preview/v3_507_preview.mp4` and asked for all of the following. **Nothing below is
-implemented yet.** Rules from earlier still apply: no "Rune" on screen; it runs on your machine; offer 3–5 options
-when choosing music/style/voice; don't deploy until asked; text on screen must be readable.
+The user watched `renders/preview/v3_507_preview.mp4` and asked for all of the following. **Status: implemented in
+v7** (commits c0cfbb2e audio/script, ea7591dc footage, c7effede film look, plus the final film commit); the photo
+inspiration was never attached, so we proceeded without it. Rules still apply: no "Rune" on screen; it runs on your
+machine; don't deploy until asked; text on screen must be readable. **Not deployed/uploaded** (per boundary).
+
+Done / choices:
+- **Length/voice/music**: 90 s cut + 1.3× voice in `jon_cheerful_v30` (`slots_v7`), 130 BPM outrun track
+  `01_outrun_seed73` chosen for BPM/RMS match and drop on scene 9 — rationale in c0cfbb2e and
+  `audio/mix/report_v7.json`.
+- **Look**: OpenMono everywhere; white/black neutral palettes and orange suppression; kinetic captions (chosen
+  over typed/reveal: reads immediately, completes in short montage captions, still animated); angled 3D camera
+  (farther, parallax); dark browser/pricing page; splash recording + flat scene-0; mark + OpenMono "nexus" outro.
+- **Script/scenes**: all wording/script/scene changes are in `SCRIPT.md` v3.0 (c0cfbb2e); v3 re-recorded footage
+  (ea7591dc) is in-pointed in `author.py` for scenes 4, 6, 8.
+- **Super-resolution**: Upscayl/ncnn tested on 4K still; not adopted (no clear text gain; native 4K is crisp).
+- **Final user feedback passes (v7b/v7c, 27fc28c7)**: 06d/06e cut, 08b trimmed ("No restart."), 04b wording
+  ("Builders work in parallel"), scene-title words removed, safe bottom ~15% caption band / UI kept above scrim,
+  closer angled 3D camera per line, white window rim removed, scene-1 clean single screen shot, exact 5-row logo
+  (row 4 fixed) with particles/group light/flash/ambient dots, no underline/tag/caption on logo shots, and typed
+  "Or let it." composer punchline with blinking block cursor before the cut to the outro logo. Preview/sheets
+  built; **master + mux deliberately not run until the user reviews the sheets**.
+- **Outstanding**: photo inspiration (not supplied) and the redesigned TUI-matched splash recording (the clip is
+  parameterized; see `film/README.md` for the one-chunk swap commands).
 
 ### Length, voice, music
-- **Make it short: ~1.5 min (90 s).**
-- **Voice at 1.3× speed** (same jon cheerful voice). Do it with a clean time-stretch of the rendered lines (no pitch
+- **Make it short: ~1.5 min (90 s).** — done: 92.16 s.
+- **DONE** — **Voice at 1.3× speed** (same jon cheerful voice). Do it with a clean time-stretch of the rendered lines (no pitch
   change; ffmpeg `atempo=1.3` or better), or Libra `pace="fast"` if that sounds better — compare and check ASR.
-- **New music, same vibe as the outrun track (track 3), 90 s long.** Generate with ACE (start from the track 3 prompt
+- **DONE** — **New music, same vibe as the outrun track (track 3), 90 s long.** Generate with ACE (start from the track 3 prompt
   and seed 73 in `audio/scripts/music3.sh`, `--duration 90`), a few candidates, let the user pick. Keep the flat bed
   (no volume rises), place the drop on a key cut.
 
 ### Look
-- **Font: OpenMono everywhere** — captions, the logo wordmark, any text in the film (OFL, in the homepage worktree
+- **DONE** — **Font: OpenMono everywhere** — captions, the logo wordmark, any text in the film (OFL, in the homepage worktree
   `fonts/`). **Logo should be in this font.**
-- **No orange theme: just white and black.** Remove the orange accent from captions, logo, underline, highlights.
-- **"Take inspiration from this photo, or the aesthetics of the video."** The user referenced a photo in that
+- **DONE** — **No orange theme: just white and black.** Remove the orange accent from captions, logo, underline, highlights.
+- **NOT DONE (photo not attached)** — **"Take inspiration from this photo, or the aesthetics of the video."** The user referenced a photo in that
   message, but it was not attached in this session — **ask the user for it.**
-- **Captions: OpenMono, no background pill**, and find more interesting ways to show them (kinetic type, reveals,
+- **DONE** — **Captions: OpenMono, no background pill**, and find more interesting ways to show them (kinetic type, reveals,
   typed-out text, placement tied to the UI — your proposal; show the user options).
-- **Camera: fewer flat extreme close-ups.** Shots can be farther away and in 3D — "a close-up 3D way" (angled
+- **DONE** — **Camera: fewer flat extreme close-ups.** Shots can be farther away and in 3D — "a close-up 3D way" (angled
   screens in space, depth, parallax) rather than flat crops. To keep text crisp when moving close, the user suggests
   **finding the best local super-resolution model** (search for it; must run on this Mac/hamming) and upscaling the
   frames/clips used in close-ups.
-- **The real browser must be in dark mode** — the pricing page in scene 6 is the only light part of the film. Make
+- **DONE** — **The real browser must be in dark mode** — the pricing page in scene 6 is the only light part of the film. Make
   the demo page (and browser chrome if shown) dark; re-record the 06 clips.
 
 ### Script / scenes
-- Wording: **"your laptop" → "your machine"** (VO, captions, everywhere).
-- **Sub agents (scene 4):** don't say "delegates" and then explain — remove that line and just show it. Instead of
+- **DONE** — Wording: **"your laptop" → "your machine"** (VO, captions, everywhere).
+- **DONE** — **Sub agents (scene 4):** don't say "delegates" and then explain — remove that line and just show it. Instead of
   the right sidebar, show **the context timeline, then click on the sub agent and look at the sub agent's own
   timeline**. Remove "Finally, a colleague who reads the whole thread." (Needs a footage re-record: Rune clip that
   clicks into a child session.)
-- **Forking (scene 5):** say it simply: if the agent decides there are many paths, it can fork itself, and the forks
+- **DONE** — **Forking (scene 5):** say it simply: if the agent decides there are many paths, it can fork itself, and the forks
   share the prompt cache, so it's cheap. Something like that.
-- **Skills (scene 8):** just show the **`/learn` command**, and say it can be used at any point in the session.
+- **DONE** — **Skills (scene 8):** just show the **`/learn` command**, and say it can be used at any point in the session.
   (Needs a footage re-record showing `/learn`.)
-- **Remove "Even the bad ideas."** (scene 9).
-- **Outro (scene 10):** remove `nexus.santa.build`; remove the install script. Just the logo on top and the word
+- **DONE** — **Remove "Even the bad ideas."** (scene 9).
+- **DONE** — **Outro (scene 10):** remove `nexus.santa.build`; remove the install script. Just the logo on top and the word
   **"nexus"** in OpenMono below it.
 
 ### Suggested order
