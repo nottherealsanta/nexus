@@ -3,6 +3,8 @@
 
   ../.venv-tts/bin/python scripts/vo_lines.py --profile jon_mixed_v21 --seeds 0,1,2 --preview
   # optional: --ids 01a,01b,... renders just those lines
+  # --speed 1.3 time-stretches the chosen line (ffmpeg atempo); --reuse-from copies
+  # existing unchanged lines from another profile dir, speed-stretching them too.
 
 Each line is rendered to vo/<profile>/<id>_s<seed>.wav; the chosen seed (picks map,
 default the first seed) is copied to vo/<profile>/<id>.wav. Durations are measured
@@ -195,6 +197,16 @@ PROFILES = {
             "10d": 2,
         },
     },
+    "jon_cheerful_v30": {
+        "lines": _profile("cheerful", None, {
+            "10a": ("cheerful", "fast", None),
+            "10b": ("cheerful", "fast", None),
+        }),
+        "picks": {
+            "01a": 0, "03b": 1, "05a": 0, "05b": 0, "08a": 0, "09a": 1,
+            "10a": 0,
+        },
+    },
 }
 
 
@@ -252,6 +264,15 @@ def update_durations(out_dir: Path, order):
             durations[lid] = probe_duration(p)
     (out_dir / "durations.json").write_text(json.dumps(durations, indent=1) + "\n")
     return durations
+
+
+def stretch(src: Path, dst: Path, speed: float):
+    if abs(speed - 1.0) < 1e-9:
+        shutil.copyfile(src, dst)
+        return
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src),
+                    "-af", f"atempo={speed:.8f}", "-ar", "24000", "-ac", "1",
+                    "-c:a", "pcm_s16le", str(dst)], check=True)
 
 
 def build_preview(out_dir: Path, pauses: dict, order, scenes: dict) -> Path:
@@ -319,6 +340,12 @@ def main():
     ap.add_argument("--profile", required=True, choices=sorted(PROFILES))
     ap.add_argument("--ids", default=None, help="comma-separated line ids (default: all lines in SCRIPT.md)")
     ap.add_argument("--seeds", default="0", help="comma-separated integer seeds, e.g. 0,1,2")
+    ap.add_argument("--speed", type=float, default=1.0,
+                    help="time-stretch factor for the chosen line (ffmpeg atempo, pitch preserved)")
+    ap.add_argument("--reuse-from", default=None,
+                    help="profile dir to copy unchanged lines from (stretched by --speed)")
+    ap.add_argument("--override-pace", default=None, choices=["default", "slow", "fast"],
+                    help="override the profile pace for this render (A/B tests)")
     ap.add_argument("--script", default=str(DEFAULT_SCRIPT))
     ap.add_argument("--vo-dir", default=str(DEFAULT_VO))
     ap.add_argument("--preview", action="store_true", help="also build vo/<profile>/preview.wav")
@@ -340,14 +367,27 @@ def main():
     picks = profile.get("picks", {})
     for lid in ids:
         style, pace, text = profile_line(profile, lid, texts)
+        if args.override_pace is not None:
+            pace = None if args.override_pace == "default" else args.override_pace
         for seed in seeds:
             audio = tts.synthesize(text, voice=VOICE, style=style, pace=pace, seed=seed)
             tts.save(str(out_dir / f"{lid}_s{seed}.wav"), audio)
         pick = picks.get(lid, seeds[0])
         if pick not in seeds:
             pick = seeds[0]
-        shutil.copyfile(out_dir / f"{lid}_s{pick}.wav", out_dir / f"{lid}.wav")
+        stretch(out_dir / f"{lid}_s{pick}.wav", out_dir / f"{lid}.wav", args.speed)
         print(f"{args.profile} {lid} s{pick} {text}", flush=True)
+
+    if args.reuse_from:
+        reuse_dir = Path(args.reuse_from)
+        for lid in order:
+            if lid in ids:
+                continue
+            src = reuse_dir / f"{lid}.wav"
+            if not src.exists():
+                raise FileNotFoundError(f"reuse source missing: {src}")
+            stretch(src, out_dir / f"{lid}.wav", args.speed)
+            print(f"{args.profile} {lid} reused from {reuse_dir.name}", flush=True)
 
     update_durations(out_dir, order)
     if args.preview:
