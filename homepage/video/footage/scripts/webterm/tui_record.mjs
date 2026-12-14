@@ -36,7 +36,7 @@ const port = await server.listen(0);
 fs.rmSync(path.join(home, "tui.json"), { force: true });
 server.profiles.set("tui", {
   file: bin, args: ["--dark"], cwd: arg("cwd", process.cwd()),
-  env: { NEXUS10_HOME: home, NEXUS_TUI_NO_START: "1", LANG: "en_US.UTF-8" },
+  env: { NEXUS10_HOME: home, ...(arg("user-home") ? { HOME: arg("user-home") } : {}), NEXUS_TUI_NO_START: "1", LANG: "en_US.UTF-8" },
 });
 const chrome = process.env.CHROMIUM ?? (fs.existsSync(chromium.executablePath()) ? undefined : fs.globSync(os.homedir() + "/Library/Caches/ms-playwright/chromium-*/chrome-mac-arm64/*.app/Contents/MacOS/*").pop());
 const browser = await chromium.launch({ executablePath: chrome });

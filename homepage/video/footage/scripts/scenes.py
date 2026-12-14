@@ -289,21 +289,17 @@ def docs_step(req, n: int) -> Step:
 
 
 CODE_CELL = """import asyncio
-results = await asyncio.gather(
-    grep(pattern='def ', path='.'),
-    read(path='limiter.py'),
-    bash(command='python3 -m unittest -q 2>&1 | tail -n 5', timeout=30),
-)
-print(len(results), 'tool calls in one cell')
-print(results[0][:300])
-print(results[2])"""
+r = await asyncio.gather(bash(command='ls'), read(path='limiter.py'), bash(command='python3 -m unittest'))
+print(len(r), 'tool calls in one cell')
+print(r[0])
+print(r[2])"""
 
 
 def code_step(req, n: int) -> Step:
     if n == 0:
         return Step(think="Three independent reads: batch them in one code cell instead of three round trips.",
                     text="Batching the inspection in one cell.", calls=[tool("code", code=CODE_CELL)], pause_before=0.5)
-    return Step(text="All three came back in one step: two functions, the limiter source, tests passing.", pause_before=0.3)
+    return Step(text="One cell, three tool calls at once: the file list, the limiter source and the test run all came back in a single step, and the tests pass.", pause_before=0.3)
 
 
 FORK_ARGS = [
@@ -670,3 +666,25 @@ for _k in _BROWSER_SCENES:
     PROMPTS[_k] = "Open the pricing page on localhost, try the yearly toggle and show me how it looks."
     TITLES[_k] = "Check the pricing page"
     AGENTS[_k] = "build"
+
+
+# firecrawl: the real local Firecrawl scrapes a public page, the scripted model summarises what the tool returned
+def firecrawl_step(req, n: int) -> Step:
+    if n == 0:
+        return Step(think="This is a web page, not a file in the repo: read it with Firecrawl.",
+                    text="Reading the page with Firecrawl.",
+                    calls=[tool("firecrawl", action="scrape", url="https://example.com")], pause_before=0.8)
+    res = " ".join(last_results(req))
+    ok = "Example Domain" in res
+    return Step(text=("Scraped as Markdown: the page is titled \"Example Domain\" and says it is for use in documentation "
+                      "examples, with one link to more information." if ok else "The scrape did not return the page; see the tool result."),
+                pause_before=0.6)
+
+
+ACTORS["firecrawl"] = firecrawl_step
+WORKSPACES["firecrawl"] = {}
+WORKSPACE_FROM["firecrawl"] = "subagents"
+PROJECTS["firecrawl"] = "shop-api"
+PROMPTS["firecrawl"] = "Read https://example.com and tell me what it says."
+TITLES["firecrawl"] = "Read a web page"
+AGENTS["firecrawl"] = "build"

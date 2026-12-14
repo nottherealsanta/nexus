@@ -81,6 +81,8 @@ CAPTURES = {
     "subagents": {"tui_steps": [{"t": 6.0, "keys": ["Control+p", "type:Subagents", "Enter"]}],
                   "rune_script": [{"t": 6.0, "type": "tap", "key": "location-subagents"}]},
     "code": {"tui_steps": [], "rune_script": []},
+    "firecrawl": {"tui_steps": [{"t": 7.0, "keys": ["Alt+d"]}],
+                  "rune_script": [{"t": 7.0, "type": "tap", "x": 385, "y": 434}]},
 }
 # scene 9 montage entries (self-contained; see scenes.py "scene 9 montage")
 CAPTURES.update({
@@ -99,8 +101,8 @@ CAPTURES.update({
                                    {"t": 2.5, "type": "type", "text": "for i in 1 2 3 4 5; do echo compiling module $i; sleep 1; done", "every": 0.03},
                                    {"t": 4.8, "type": "key", "name": "Enter"}]},
     "m_code": {"warm": True, "tui_steps": [{"t": 1.5, "keys": ["Alt+d"]}],
-               "rune_script": [{"t": 1.5, "type": "tap", "x": 395, "y": 458}, {"t": 2.8, "type": "tap", "x": 418, "y": 460},
-                             {"t": 4.2, "type": "tap", "x": 1213, "y": 388}]},
+               "rune_script": [{"t": 1.5, "type": "tap", "key": "group:tool:demo_m_code_1_0:toggle"}, {"t": 2.8, "type": "tap", "key": "tool:demo_m_code_1_0:toggle"}],
+               "hold": True},
 })
 
 BROWSER_ENV = {"SSH_CONNECTION": "demo 0 demo 22", "HOME": "/tmp/nxbh"}  # short: browser-use's unix socket path under HOME must stay under 103 bytes
@@ -146,17 +148,26 @@ def main():
     ap.add_argument("--clip-start", type=float, default=0.0, help="trim: seconds into the recording where the clip starts")
     ap.add_argument("--clip-len", type=float, default=None, help="trim: clip length (default: whole recording)")
     ap.add_argument("--speed", default="1", help="NEXUS_DEMO_SPEED: scales every scripted delay")
+    ap.add_argument("--ui-speed", type=float, default=1.0, help="multiply the time of every scripted UI action (2 = twice as slow)")
     ap.add_argument("--explore", action="store_true", help="seed + setup + warm, print the Core's home/session, leave it running (use keys.py)")
     ap.add_argument("--keep", action="store_true", help="leave the Core running afterwards")
     a = ap.parse_args()
     cfg = CAPTURES[a.scene]
+    if a.ui_speed != 1:  # slow the scripted UI actions too, so every readable state holds longer
+        cfg = {**cfg}
+        for k in ("tui_steps", "rune_script", "actions"):
+            cfg[k] = [{**e, "t": e["t"] * a.ui_speed} for e in cfg.get(k, [])]
     name = a.name or a.scene
     clients = a.clients.split(",")
     work = FOOTAGE / "work" / f"{name}-{a.scene}"
     shutil.rmtree(work, ignore_errors=True)
-    home, ws = work / "home", work / "ws"
+    # the workspace lives under the scratch HOME so the clients abbreviate it to ~/code/shop-api in the footer
+    uhome = Path(cfg.get("core_env", {}).get("HOME", work / "userhome"))
+    if cfg.get("core_env", {}).get("HOME"):
+        shutil.rmtree(uhome, ignore_errors=True)
+    home, ws = work / "home", uhome / "code" / "shop-api"
     home.mkdir(parents=True, mode=0o700)
-    ws.mkdir()
+    ws.mkdir(parents=True)
     (FOOTAGE / "clips").mkdir(exist_ok=True)
     (home / "config.toml").write_text('[tools.permission]\nbash = "allow"\n\n[ui]\nonboarded = true\n' + cfg.get("config", ""))
     port = free_port()
@@ -168,10 +179,10 @@ def main():
     env = {**os.environ, "NEXUS10_HOME": str(home_env), "NEXUS_PORT": str(port), "NEXUS_DEMO_SCENE": a.scene,
            "NEXUS_DEMO_SPEED": a.speed,
            # the Core runs with a scratch HOME so none of the user's skills, git config or agent files leak into clips
-           "HOME": str(work / "userhome"), "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache/uv")),
+           "HOME": str(uhome), "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache/uv")),
+           "PREFIX": str(Path.home() / ".local"),  # where nexus-core/firecrawl.py finds firecrawl-local despite the scratch HOME
            "GIT_AUTHOR_NAME": "Demo Dev", "GIT_AUTHOR_EMAIL": "dev@example.com",
            "GIT_COMMITTER_NAME": "Demo Dev", "GIT_COMMITTER_EMAIL": "dev@example.com", **cfg.get("core_env", {})}
-    (work / "userhome").mkdir()
     core = subprocess.Popen(["uv", "run", "python", str(HERE / "demo_core.py")], cwd=CORE, env=env,
                             stdout=(work / "core.log").open("w"), stderr=subprocess.STDOUT, start_new_session=True)
     procs = []
@@ -206,7 +217,7 @@ def main():
             (work / "steps.json").write_text(json.dumps(steps))
             tui = subprocess.Popen(
                 ["node", str(HERE / "webterm/tui_record.mjs"), "--home", str(home), "--cwd", str(ws), "--open", title,
-                 "--bin", str(MAIN / "nexus-tui/target/debug/nexus-tui"), "--out", str(work / "raw_tui.mp4"), "--duration", str(a.duration),
+                 "--user-home", env["HOME"], "--bin", str(MAIN / "nexus-tui/target/debug/nexus-tui"), "--out", str(work / "raw_tui.mp4"), "--duration", str(a.duration),
                  "--steps", str(work / "steps.json")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             procs.append(tui)
