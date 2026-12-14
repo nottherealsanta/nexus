@@ -28,19 +28,20 @@ DEFAULT_VO = VOICE_DIR / "vo"
 VOICE = "jon"
 
 ALL_IDS = [
-    "01a", "01b", "01c", "01d",
+    "01a", "01b", "01c", "01d", "01e",
     "02a", "02b", "02c", "02d", "02e", "02f", "02g",
     "03a", "03b", "03c", "03d",
     "04a", "04b", "04c", "04d", "04e",
     "05a", "05b", "05c",
     "06a", "06b", "06c", "06d", "06e",
     "07a", "07b",
-    "08a", "08b", "08c", "08d",
+    "08a", "08b", "08c",
     "09a", "09b", "09c", "09d", "09e", "09f", "09g",
     "10a", "10b", "10c", "10d",
 ]
 
 LINE_RE = re.compile(r"^-\s+(\d{2}[a-z])\s*\|\s*([0-9]+(?:\.[0-9]+)?)\s*\|\s*(.+?)\s*$")
+SCENE_RE = re.compile(r"^###\s+(\d+)\s+·.*?\((\d+):(\d+)[-–](\d+):(\d+)\)")
 TAG_RE = re.compile(r"<[^<>]{1,40}>")
 
 
@@ -56,7 +57,7 @@ PROFILES = {
         "picks": {
             "01a": 0, "01b": 2, "01c": 1, "01d": 0, "02a": 2, "02b": 2,
             "02c": 0, "02d": 0, "02e": 0, "02f": 0, "02g": 2, "03c": 0,
-            "03d": 0, "06d": 0, "06e": 2, "08c": 2, "08d": 1, "10c": 1,
+            "03d": 0, "06d": 0, "06e": 2, "08c": 2, "10c": 1,
             "10d": 0,
         },
     },
@@ -77,7 +78,6 @@ PROFILES = {
             "06e": ("wry", "slow", "<chuckle> make it pop."),
             "07b": ("wry", "slow", None),
             "08c": ("wry", "slow", "No restart. <short pause> No retraining."),
-            "08d": ("wry", "slow", None),
             "09d": ("calm", None, None),
             "09g": ("wry", "slow", None),
             "10b": ("calm", None, None),
@@ -87,7 +87,7 @@ PROFILES = {
         "picks": {
             "01a": 2, "01b": 1, "01c": 2, "01d": 1, "02a": 0, "02b": 0,
             "02c": 0, "02d": 2, "02e": 1, "02f": 0, "02g": 2, "03c": 1,
-            "03d": 0, "06d": 2, "06e": 0, "08c": 1, "08d": 0, "10c": 2,
+            "03d": 0, "06d": 2, "06e": 0, "08c": 1, "10c": 2,
             "10d": 2,
         },
     },
@@ -111,7 +111,6 @@ PROFILES = {
             "06e": ("wry", "slow", "<sigh> make it pop."),
             "07b": ("wry", "slow", "More tools. <short pause> Fewer tabs."),
             "08c": ("wry", "slow", "No restart. <short pause> No retraining."),
-            "08d": ("wry", "slow", "<short pause> No team offsite."),
             "09a": ("dramatic", None, None),
             "09d": ("calm", None, None),
             "09g": ("wry", "slow", "<sigh> Even the bad ideas."),
@@ -123,75 +122,70 @@ PROFILES = {
         "picks": {
             "01a": 0, "01b": 0, "01c": 0, "01d": 2, "02a": 0, "02b": 0,
             "02c": 0, "02d": 2, "02e": 2, "02f": 1, "02g": 0, "03c": 0,
-            "03d": 0, "06d": 0, "06e": 0, "08c": 1, "08d": 1, "10c": 1,
+            "03d": 0, "06d": 0, "06e": 0, "08c": 1, "10c": 1,
             "10d": 0,
         },
     },
-    "jon_mixed": {
-        "lines": _profile("documentary", None, {
+    "jon_mixed_v21": {
+        "lines": _profile("documentary", "fast", {
             "01a": ("warm", "fast", None),
             "01b": ("documentary", "fast", None),
-            "01c": ("serious", None, None),
-            "01d": ("wry", "slow", "It doesn't need you. <short pause> It's nothing personal."),
-            "02a": ("cheerful", "fast", None),
+            "01c": ("serious", "fast", None),
+            "01d": ("wry", "slow", None),
+            "01e": ("wry", "slow", "<chuckle> Nothing personal."),
+            "02a": ("warm", "fast", None),
             "02b": ("warm", "fast", None),
-            "02c": ("warm", "fast", "Type in one, and it shows up in the other. <short pause> Live."),
-            "02d": ("wry", "slow", None),
-            "02e": ("serious", None, None),
+            "02c": ("documentary", "fast", None),
+            "02d": ("serious", "fast", None),
+            "02e": ("documentary", "fast", None),
             "02f": ("warm", "fast", None),
             "02g": ("wry", "slow", "Yes, from bed. <short pause> Nobody has to know."),
-            "03a": ("documentary", None, None),
+            "03a": ("documentary", "fast", None),
             "03b": ("warm", "fast", None),
             "03c": ("wry", "slow", None),
             "03d": ("wry", "slow", "<short pause> Publicly."),
-            "04a": ("dramatic", None, None),
-            "04b": ("documentary", None, None),
+            "04a": ("serious", "fast", None),
+            "04b": ("documentary", "fast", None),
             "04c": ("warm", "fast", None),
-            "04d": ("warm", None, None),
+            "04d": ("warm", "fast", None),
             "04e": ("wry", "slow", "Finally, <short pause> a colleague who reads the whole thread."),
-            "05a": ("serious", None, None),
-            "05b": ("documentary", None, None),
+            "05a": ("serious", "fast", None),
+            "05b": ("documentary", "fast", None),
             "05c": ("wry", "slow", None),
-            "06a": ("cheerful", "fast", None),
-            "06b": ("calm", None, None),
-            "06c": ("documentary", None, None),
+            "06a": ("warm", "fast", None),
+            "06b": ("warm", "fast", None),
+            "06c": ("documentary", "fast", None),
             "06d": ("wry", "slow", "Finally, <short pause> a precise way to say:"),
             "06e": ("wry", "slow", "<short pause> make it pop."),
-            "07a": ("documentary", None, None),
+            "07a": ("documentary", "fast", None),
             "07b": ("wry", "slow", "More tools. <short pause> Fewer tabs."),
-            "08a": ("warm", "fast", None),
-            "08b": ("documentary", None, None),
-            "08c": ("wry", "slow", "No restart. <short pause> No retraining."),
-            "08d": ("wry", "slow", "<chuckle> No team offsite."),
-            "09a": ("cheerful", "fast", None),
-            "09b": ("documentary", None, None),
-            "09c": ("serious", None, None),
-            "09d": ("warm", None, "Stuck? <short pause> It asks you."),
-            "09e": ("documentary", None, None),
-            "09f": ("serious", None, None),
+            "08a": ("documentary", "fast", None),
+            "08b": ("wry", "slow", "No restart. <short pause> No retraining."),
+            "08c": ("wry", "slow", "<chuckle> No team offsite."),
+            "09a": ("warm", "fast", None),
+            "09b": ("documentary", "fast", None),
+            "09c": ("documentary", "fast", None),
+            "09d": ("warm", "fast", None),
+            "09e": ("documentary", "fast", None),
+            "09f": ("documentary", "fast", None),
             "09g": ("wry", "slow", "<chuckle> Even the bad ideas."),
             "10a": ("warm", "fast", None),
-            "10b": ("dramatic", None, None),
-            "10c": ("warm", "fast", None),
+            "10b": ("warm", "fast", None),
+            "10c": ("wry", "slow", None),
             "10d": ("wry", "slow", "<short pause> Or let it."),
         }),
         "picks": {
-            "01a": 2, "01b": 0, "01c": 0, "01d": 2, "02a": 2, "02b": 2,
-            "02c": 0, "02d": 2, "02e": 2, "02f": 1, "02g": 0, "03c": 0,
-            "03d": 0, "06d": 0, "06e": 2, "08c": 1, "08d": 1, "10c": 2,
-            "10d": 0,
+            "01a": 2, "01b": 1, "01c": 1, "01d": 2, "01e": 0, "02a": 2,
+            "02b": 2, "02c": 2, "02d": 0, "02e": 0, "02f": 1, "02g": 0,
+            "03a": 0, "03b": 0, "03c": 0, "03d": 0, "04a": 2, "04b": 0,
+            "04c": 1, "04d": 0, "04e": 2, "05a": 2, "05b": 0, "05c": 2,
+            "06a": 2, "06b": 1, "06c": 1, "06d": 0, "06e": 2, "07a": 0,
+            "07b": 0, "08a": 1, "08b": 1, "08c": 1, "09a": 0, "09b": 1,
+            "09c": 0, "09d": 2, "09e": 1, "09f": 0, "09g": 1, "10a": 0,
+            "10b": 0, "10c": 2, "10d": 0,
         },
     },
 }
-
-PREVIEW_GROUPS = [
-    ["01a", "01b", "01c", "01d"],
-    ["02a", "02b", "02c", "02d", "02e", "02f", "02g"],
-    ["03c", "03d"],
-    ["06d", "06e"],
-    ["08c", "08d"],
-    ["10c", "10d"],
-]
 
 
 def parse_script(path: Path):
@@ -209,6 +203,19 @@ def parse_script(path: Path):
     if not order:
         raise ValueError(f"no voiceover lines found in {path}")
     return pauses, texts, order
+
+
+def parse_scenes(path: Path):
+    """scene number -> (start seconds, end seconds) from SCRIPT.md scene headings."""
+    scenes = {}
+    for line in path.read_text().splitlines():
+        m = SCENE_RE.match(line)
+        if m:
+            n, smin, ssec, emin, esec = m.groups()
+            scenes[int(n)] = (int(smin) * 60 + int(ssec), int(emin) * 60 + int(esec))
+    if not scenes:
+        raise ValueError(f"no scene headings found in {path}")
+    return scenes
 
 
 def profile_line(profile: dict, lid: str, texts: dict):
@@ -237,30 +244,39 @@ def update_durations(out_dir: Path, order):
     return durations
 
 
-def build_preview(out_dir: Path, pauses: dict) -> Path:
-    segments = []
-    for gi, group in enumerate(PREVIEW_GROUPS):
-        missing = [lid for lid in group if not (out_dir / f"{lid}.wav").exists()]
-        if missing:
-            raise FileNotFoundError(f"preview needs {', '.join(missing)} in {out_dir}")
-        if gi > 0:
-            segments.append(("silence", 1.5))
-        for lid in group:
-            if pauses[lid] > 0:
-                segments.append(("silence", pauses[lid]))
-            segments.append(("file", out_dir / f"{lid}.wav"))
+def build_preview(out_dir: Path, pauses: dict, order, scenes: dict) -> Path:
+    """Whole-film VO preview with every scene starting at its slot start."""
+    placements = []
+    current_scene = None
+    t = 0.0
+    max_end = max(end for _, end in scenes.values())
+    for lid in order:
+        path = out_dir / f"{lid}.wav"
+        if not path.exists():
+            raise FileNotFoundError(f"preview needs {path}")
+        scene = int(lid[:2])
+        if scene != current_scene:
+            if scene not in scenes:
+                raise ValueError(f"no scene slot for {lid}")
+            current_scene = scene
+            t = float(scenes[scene][0])
+        t += pauses[lid]
+        dur = probe_duration(path)
+        placements.append((path, t))
+        max_end = max(max_end, t + dur)
+        t += dur
     cmd = ["ffmpeg", "-y", "-loglevel", "error"]
-    labels = []
-    for i, (kind, val) in enumerate(segments):
-        if kind == "silence":
-            cmd += ["-f", "lavfi", "-t", f"{val:.3f}", "-i", "anullsrc=r=24000:cl=mono"]
-        else:
-            cmd += ["-i", str(val)]
-        labels.append(f"[{i}:a]")
-    filt = "".join(labels) + f"concat=n={len(labels)}:v=0:a=1[out]"
+    parts, labels = [], []
+    for i, (path, start) in enumerate(placements):
+        cmd += ["-i", str(path)]
+        parts.append(f"[{i}:a]adelay={int(round(start * 1000))}:all=1[a{i}]")
+        labels.append(f"[a{i}]")
+    filt = (";".join(parts) + f";{''.join(labels)}"
+            f"amix=inputs={len(placements)}:duration=longest:normalize=0,"
+            f"apad=whole_dur={max_end:.3f}[out]")
     target = out_dir / "preview.wav"
     cmd += ["-filter_complex", filt, "-map", "[out]", "-ar", "24000", "-ac", "1",
-            "-c:a", "pcm_s16le", str(target)]
+            "-c:a", "pcm_s16le", "-t", f"{max_end:.3f}", str(target)]
     subprocess.run(cmd, check=True)
     return target
 
@@ -293,7 +309,9 @@ def main():
     ap.add_argument("--preview", action="store_true", help="also build vo/<profile>/preview.wav")
     args = ap.parse_args()
 
-    pauses, texts, order = parse_script(Path(args.script))
+    script_path = Path(args.script)
+    pauses, texts, order = parse_script(script_path)
+    scenes = parse_scenes(script_path)
     profile = PROFILES[args.profile]
     ids = parse_ids(args.ids, order)
     seeds = [int(s.strip()) for s in args.seeds.split(",") if s.strip()]
@@ -318,7 +336,7 @@ def main():
 
     update_durations(out_dir, order)
     if args.preview:
-        target = build_preview(out_dir, pauses)
+        target = build_preview(out_dir, pauses, order, scenes)
         print(f"preview: {target} ({probe_duration(target):.2f}s)", flush=True)
 
 
