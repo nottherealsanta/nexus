@@ -90,8 +90,8 @@ def tx(id, text, font, em, y, color, a0, typ=None, x=0, align="c"):
     return d
 install = "curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh | sh"
 back = screen([clip("02_rune", 0, 21.0, 3.0)], id="back", pos=(2.4, 1.2, -2.6)); back["a"] = .45; back["r"] = [0, -22, 0]
-lg = {"type": "logo", "id": "logo", "em": 1.5, "color": "accent", "glow": .45, "p": T(K(.3, [0, 2.4, 0.2]), K(1.0, [0, 2.4, 1.0], "out")), "a": T(K(.3, 0), K(.7, 1, "out"))}
-S["s10"] = ([back, lg, tx("mark", "Nexus", "Allo-Bold", .85, 1.7, "ink", .8), tx("dom", "nexus.santa.build", "OpenMono-Medium", .28, 1.05, "accent", 2.4),
+lg = {"type": "logo", "id": "logo", "em": 1.5, "color": "accent", "glow": .45, "p": T(K(0.0, [0, 2.4, 0.2]), K(1.0, [0, 2.4, 1.0], "out")), "a": T(K(0.0, 0), K(.25, 1, "out"))}
+S["s10"] = ([back, lg, tx("mark", "Nexus", "Allo-Bold", .85, 1.7, "ink", .15), tx("dom", "nexus.santa.build", "OpenMono-Medium", .28, 1.05, "accent", 2.4),
              tx("inst", install, "OpenMono-Regular", .115, .45, "muted", 4.6, typ=4.8, x=-3.3, align="l")],
             [{"t": 0, "eye": [0, 1.7, 9.0], "look": [0, 1.7, 0], "width": 6.8}, {"t": 2.0, "eye": [0, 1.9, 7.5], "look": [0, 1.9, 0], "width": 5.4, "e": "inout"},
              {"t": 4.4, "eye": [0, 1.3, 9.0], "look": [0, 1.3, 0], "width": 7.4, "e": "inout"}, {"t": 10.6, "eye": [0, 1.4, 10.4], "look": [0, 1.4, 0], "width": 7.8, "e": "inout"}])
