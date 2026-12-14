@@ -9,7 +9,10 @@ if sys.argv[1] == 'test':
         tts.save(f'vo/voice_test_{v}.wav', tts.synthesize(scenes[1], voice=v, style='cheerful', pace='fast'))
 else:
     v = sys.argv[2]
+    import os
+    d = '.' if v == 'nina' else v
+    os.makedirs(f'vo/{d}', exist_ok=True)
     only = {int(x) for x in sys.argv[3:]}
     for n, t in scenes.items():
         if only and n not in only: continue
-        tts.save(f'vo/{n:02d}.wav', tts.synthesize(t, voice=v, style='cheerful', pace='fast'))
+        tts.save(f'vo/{d}/{n:02d}.wav', tts.synthesize(t, voice=v, style='cheerful', pace='fast'))
