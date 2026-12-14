@@ -266,7 +266,8 @@ struct Strip { float az, y, w, len, blur, k, sweepAmp, sweepFreq, phase; V col; 
 struct Style {
     string name; V bg, bgEdge, floorBase, bodyDiff, keyDir, fresCol, bezel, ink, muted, accent, success, lineCol, nodeFill, spillCol;
     float floorNear = .3f, f0 = .05f, refl = 1, decay = 3, rough = .03f, ripple = 0, floorEnv = 0, shadow = 0, spill = 0, diffBase = .02f, diffKey = .05f,
-          metal = 1, fresK = .3f, bev = .03f, bloom = .8f, knee = .715f, floorFuzz = .25f, screenGain = 1, wet = 0;
+          metal = 1, fresK = .3f, bev = .03f, bloom = .8f, knee = .715f, floorFuzz = .25f, screenGain = 1, wet = 0, sunK = 0, shadowDepth = .85f, lift = 0, desat = 0, dust = 0, halo = 0, vig = 0, grain = 0, apertureK = 1, sunBody = 0, sunFloor = 0, sway = 1;
+    V sunCol = V(1.f, .96f, .88f);
     vector<Strip> env;
     static V c3(const J& j, V d) { return j.a.size() >= 3 ? V((float)j.a[0].num(), (float)j.a[1].num(), (float)j.a[2].num()) : d; }
     void load(const J& j) {
@@ -275,11 +276,11 @@ struct Style {
         keyDir = unit(c3(j["keyDir"], V(-.4f, .9f, .5f))); fresCol = c3(j["fresCol"], V(.8f, .9f, 1.f)); bezel = c3(j["bezel"], V(.01f));
         ink = c3(j["ink"], V(1.f)); muted = c3(j["muted"], V(.525f, .549f, .576f)); accent = c3(j["accent"], V(.91f, .643f, .431f));
         success = c3(j["success"], V(.561f, .769f, .416f)); lineCol = c3(j["line"], accent); nodeFill = c3(j["nodeFill"], V(.09f, .082f, .078f));
-        spillCol = c3(j["spillCol"], V(1.f));
+        spillCol = c3(j["spillCol"], V(1.f)); sunCol = c3(j["sunCol"], sunCol);
         auto F = [&](const char* k, float& d) { if (j.has(k)) d = (float)j[k].num(); };
         F("floorNear", floorNear); F("f0", f0); F("refl", refl); F("decay", decay); F("rough", rough); F("ripple", ripple); F("floorEnv", floorEnv);
         F("shadow", shadow); F("spill", spill); F("diffBase", diffBase); F("diffKey", diffKey); F("metal", metal); F("fresK", fresK); F("bev", bev);
-        F("bloom", bloom); F("knee", knee); F("floorFuzz", floorFuzz); F("screenGain", screenGain); F("wet", wet);
+        F("bloom", bloom); F("knee", knee); F("floorFuzz", floorFuzz); F("screenGain", screenGain); F("sunK", sunK); F("shadowDepth", shadowDepth); F("lift", lift); F("desat", desat); F("dust", dust); F("halo", halo); F("vig", vig); F("grain", grain); F("apertureK", apertureK); F("sunBody", sunBody); F("sunFloor", sunFloor); F("sway", sway); F("wet", wet);
         for (auto& s : j["env"].a) env.push_back({(float)s["az"].num(), (float)s["y"].num(), (float)s["w"].num(), (float)s["len"].num(), (float)s["blur"].num(),
             (float)s["k"].num(), (float)s["sweep"].num(), (float)s["freq"].num(1), (float)s["phase"].num(), c3(s["col"], V(1.f))});
     }
@@ -343,6 +344,55 @@ bool hitBox(const Box& b, V ro, V rd, float tmax, float& t, V& pl, int& fa, floa
     t = tn; fa = f; fs = sgn; pl = V(oo[0] + dd[0] * tn, oo[1] + dd[1] * tn, oo[2] + dd[2] * tn); return true;
 }
 
+
+// ---------------------------------------------------------------- daylight gobo: animated procedural palm leaves
+struct Gobo { int w = 0, h = 0; float x0 = -1.5f, y0 = -.8f, ppu = 300.f; vector<uint8_t> m; } G;
+void buildGobo(float T) {
+    if (S.sunK <= 0) return;
+    if (!G.w) { G.w = (int)(7.5f * G.ppu); G.h = (int)(4.6f * G.ppu); }
+    G.m.assign((size_t)G.w * G.h, 0);
+    struct Frond { float ox, oy, ang, curl, len, f, ph, leaf; };
+    static const Frond fr[] = {{5.3f, 3.5f, -2.55f, .10f, 4.0f, .27f, 0.f, .62f}, {4.4f, 4.0f, -2.05f, .12f, 4.2f, .31f, 1.7f, .58f}, {5.8f, 2.2f, -2.95f, .08f, 3.4f, .23f, 3.1f, .55f},
+                              {2.6f, 4.3f, -1.85f, .16f, 3.6f, .35f, 4.4f, .6f}, {5.0f, 4.4f, -2.3f, .14f, 5.6f, .21f, 2.4f, .66f}};
+    auto stamp = [&](V a, float ang, float L, float Wmax) {
+        float ca = cosf(ang), sa = sinf(ang); int rx0 = (int)((a.x - L - G.x0) * G.ppu) - 2, rx1 = (int)((a.x + L - G.x0) * G.ppu) + 2, ry0 = (int)((a.y - L - G.y0) * G.ppu) - 2, ry1 = (int)((a.y + L - G.y0) * G.ppu) + 2;
+        for (int y = max(0, ry0); y < min(G.h, ry1); y++) for (int x = max(0, rx0); x < min(G.w, rx1); x++) {
+            float wx = G.x0 + (x + .5f) / G.ppu - a.x, wy = G.y0 + (y + .5f) / G.ppu - a.y, sl = wx * ca + wy * sa, wd = -wx * sa + wy * ca;
+            if (sl < 0 || sl > L) continue; float u = sl / L, hw = Wmax * powf(sinf(PI * powf(u, .8f)), .85f);
+            float cov = clamp1(.5f + (hw - fabsf(wd)) * G.ppu * .8f); uint8_t v = (uint8_t)(cov * 255.f); uint8_t& d = G.m[(size_t)y * G.w + x]; if (v > d) d = v;
+        }
+    };
+    for (auto& f : fr) {
+        float ang = f.ang + .045f * S.sway * sinf(2 * PI * f.f * T + f.ph); V p(f.ox, f.oy, 0); int n = 22;
+        for (int i = 0; i < n; i++) {
+            float ds = f.len / n; float ang2 = ang + f.curl * (i * ds) * .5f; V q = p + V(cosf(ang2), sinf(ang2), 0) * ds;
+            float u = (i + .5f) / n; float L = f.leaf * .75f * powf(sinf(PI * (.12f + .88f * u)), .6f) * (1.f - .35f * u);
+            if (i > 1) for (int side = -1; side <= 1; side += 2) {
+                float flutter = .07f * S.sway * sinf(2 * PI * (f.f * 1.7f) * T + f.ph + i * .7f + side);
+                stamp(p, ang2 + side * (.95f - .25f * u + flutter) + side * -.0f, L, .04f * (1.f - .3f * u));
+            }
+            stamp(p, ang2, ds * 1.15f, .012f); p = q;
+        }
+    }
+}
+float sunAt(V P) {
+    if (S.sunK <= 0) return 0;
+    float gx = P.x + .15f * P.z, gy = P.y + .1f * P.z, fx = (gx - G.x0) * G.ppu - .5f, fy = (gy - G.y0) * G.ppu - .5f, m = 0;
+    int x = (int)floorf(fx), y = (int)floorf(fy);
+    if (x >= 0 && y >= 0 && x + 1 < G.w && y + 1 < G.h) { float ax = fx - x, ay = fy - y; const uint8_t* q = &G.m[(size_t)y * G.w + x];
+        m = ((q[0] * (1 - ax) + q[1] * ax) * (1 - ay) + (q[G.w] * (1 - ax) + q[G.w + 1] * ax) * ay) / 255.f; }
+    float wash = .3f + .7f * smooth((-P.x * .7f + P.y * .5f) / 5.f + .55f);
+    return wash * (1 - S.shadowDepth * m);
+}
+float dustAt(float x, float y) {
+    const float cell = .11f; int ix = (int)floorf(x / cell), iy = (int)floorf(y / cell); uint32_t h = hash32(ix * 7919u + iy * 104729u + 3u);
+    float fx = x / cell - ix, fy = y / cell - iy, r = rnd(h), v = 0;
+    if (r < .05f) { float cx = .3f + .4f * rnd(h ^ 11u), cy = .3f + .4f * rnd(h ^ 22u), rad = (.012f + .02f * rnd(h ^ 33u)); float d = len(V(fx - cx, fy - cy, 0)); v = clamp1(1.f - d / rad) * (.6f + .4f * rnd(h ^ 44u)); }
+    else if (r < .062f) { float cx = .5f, cy = .5f, a = rnd(h ^ 55u) * PI, ca = cosf(a), sa = sinf(a), dx = fx - cx, dy = fy - cy, sl = dx * ca + dy * sa, wd = -dx * sa + dy * ca;
+        float bend = .25f * sl * sl * (rnd(h ^ 66u) - .5f) * 8; v = fabsf(sl) < .35f ? clamp1(1.f - fabsf(wd - bend) / .012f) * .55f : 0.f; }
+    return v;
+}
+
 V shoulder(V c) {
     auto f = [](float x, float k) { return x > k ? k + (1 - k) * (1 - expf((k - x) / (1 - k))) : x; };
     return {f(c.x, S.knee), f(c.y, S.knee), f(c.z, S.knee)};
@@ -368,6 +418,13 @@ V shadeBox(const Ctx& C, const Box& b, V pl, int fa, float fs, V rd, float t, fl
             float lod = log2f(max(fp * b.tex->w[0] / (2 * b.inW) / max(fabsf(dot(rd, b.ax[2])), .15f), 1e-6f));
             b.tex->sample(max(0.f, min(u, 1.f)), max(0.f, min(v, 1.f)), lod, o);
             col = V(o[0], o[1], o[2]) * (S.screenGain * b.a);
+            if (S.sunK > 0) {
+                V P = b.c + b.ax[0] * pl.x + b.ax[1] * pl.y + b.ax[2] * pl.z; float l = col.x * .3f + col.y * .59f + col.z * .11f;
+                col = mixv(col, V(l), S.desat); col = V(S.lift) + col * S.screenGain; float sun = sunAt(P);
+                col += S.sunCol * (S.sunK * sun * .3f); col += S.sunCol * (dustAt(pl.x + 3.7f, pl.y + 1.3f) * S.dust * (.15f + sun * S.sunK * 2.2f));
+                col = col * (1.f + .03f * vnoise(pl.x * 900.f, pl.y * 900.f));
+                if (glow) *glow += V(max(col.x - .5f, 0.f), max(col.y - .5f, 0.f), max(col.z - .5f, 0.f)) * S.halo;
+            }
         }
     }
     if (scr < 1) {
@@ -375,6 +432,7 @@ V shadeBox(const Ctx& C, const Box& b, V pl, int fa, float fs, V rd, float t, fl
         float key = ramp(-.5f, .9f, dot(n, S.keyDir));
         V body = S.bodyDiff * (S.diffBase + S.diffKey * key);
         body += S.envLight(ref, .07f, C.T) * S.metal + S.fresCol * (fres(facing) * S.fresK * .5f);
+        if (S.sunK > 0 && S.sunBody > 0) { V P = b.c + b.ax[0] * pl.x + b.ax[1] * pl.y + b.ax[2] * pl.z; body = body * (1.f + S.sunBody * S.sunK * sunAt(P)); }
         body = shoulder(body);
         if (b.kind == 1 && fa == 2 && fs > 0 && scr > 0 == false) body = mixv(body, S.bezel + body * .6f, .0f);
         body = mixv(S.bg, body, b.a);
@@ -401,6 +459,7 @@ V shadeFloor(const Ctx& C, V P, V rd, float t, float fp, int depth, V* glow) {
     if (depth == 0) rc = trace(C, P + V(0, 1e-3f, 0), ref, 0, C.pixAng + S.rough, depth + 1, nullptr, &th);
     V horiz = P - C.eye; float dist = sqrtf(sq(horiz.x) + sq(horiz.z));
     V base = S.floorBase * (S.floorNear + (1 - S.floorNear) * ramp(1.5f, 16.f, dist));
+    if (S.sunFloor > 0) base = base * (1.f + S.sunFloor * sunAt(P));
     if (S.shadow > 0) {
         float ao = 0;
         for (auto& b : C.boxes) if (b.kind == 1) { float dx = P.x - b.c.x, dz = P.z - b.c.z, hx = b.h.x * .9f, hz = max(b.h.z, .1f);
@@ -592,10 +651,10 @@ int main(int argc, char** argv) {
     vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
     auto t0 = chrono::steady_clock::now();
     for (int f = f0; f < f1; f++) {
-        float t = f / 60.f; Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t);
+        float t = f / 60.f; Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t); buildGobo(C.T);
         if (getenv("DBG")) for (auto& b : C.boxes) fprintf(stderr, "box kind %d c %.2f %.2f %.2f h %.2f %.2f %.2f a %.2f\n", b.kind, b.c.x, b.c.y, b.c.z, b.h.x, b.h.y, b.h.z, b.a);
         V look; float fw; camAt(t, C.eye, look, fw); C.fwd = unit(look - C.eye); C.right = unit(cross(C.fwd, V(0, 1, 0))); C.up = cross(C.right, C.fwd);
-        float dist = len(look - C.eye); C.focal = dist / fw; C.pixAng = 1.f / (W * C.focal); float aperture = (float)TL["aperture"].num(.1) * min(dist / 4.9f, 1.f);
+        float dist = len(look - C.eye); C.focal = dist / fw; C.pixAng = 1.f / (W * C.focal); float aperture = (float)TL["aperture"].num(.1) * min(dist / 4.9f, 1.f) * S.apertureK;
         atomic<int> nextRow{0};
         auto work = [&]() {
             for (int y; (y = nextRow++) < H;) for (int x = 0; x < W; x++) {
@@ -650,6 +709,8 @@ int main(int argc, char** argv) {
             }
         }
         for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) {
+            if (S.vig > 0) { float rx = (x + .5f) / W - .5f, ry = (y + .5f) / H - .5f; frame[((size_t)y * W + x) * 3 + c] *= 1 - S.vig * (rx * rx + ry * ry) * 2.2f; }
+            if (S.grain > 0) frame[((size_t)y * W + x) * 3 + c] += (rnd(hash32(x + y * 7681u + c * 31u + f * 13007u)) + rnd(hash32(x * 3u + y * 5u + c + f * 7001u + 9)) + rnd(hash32(x * 11u + y * 3u + f * 4093u + c * 17u)) - 1.5f) * S.grain;
             float d = (rnd(hash32(x + y * 4099u + c * 131071u + f * 7919u)) + rnd(hash32(x * 31u + y * 17u + c + f * 104729u + 5)) - 1.f) / 255.f;
             out[((size_t)y * W + x) * 3 + c] = (uint8_t)(clamp1(frame[((size_t)y * W + x) * 3 + c] + d) * 255.f + .5f);
         }
