@@ -700,3 +700,9 @@ description: Review a diff for bugs, missing tests and unclear names before it s
 
 Read the diff, list problems by severity, and say what test would catch each.
 """}
+
+
+# every project shows as shop-api (the phone header shows the project name; the footer shows ~/code/shop-api)
+for _k in list(PROJECTS):
+    PROJECTS[_k] = "shop-api"
+PROJECTS.setdefault("firecrawl", "shop-api")
