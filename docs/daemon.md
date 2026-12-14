@@ -473,7 +473,7 @@ log) with the tree ids; repeating the same state publishes nothing.
 - **Resume in the clients.** Both clients allow composing a message in an archived
   session. Sending asks **Resume archived session** before changing anything: a
   large uncached context can make the next request slower and more expensive, and
-  archived code kernels restart with fresh state. Cancel keeps the draft and tree
+  archived code kernels restart with fresh state. Cancel is the default and keeps the draft and tree
   archived. Resume unarchives the root tree first, then sends to the selected
   session; a failed unarchive never sends the prompt. Explicit Unarchive shows
   the same warning but does not send a message.
