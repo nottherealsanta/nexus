@@ -55,7 +55,6 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 ### 8 · Skills mid-session (1:42–1:54)
 - 08a | 0.3 | Teach it a skill mid-session. It uses it on the next turn.
 - 08b | 0.5 | No restart. No retraining.
-- 08c | 0.7 | No team offsite.
 
 ### 9 · Montage (1:54–2:16)
 - 09a | 0.3 | A sandboxed Python kernel, on Monty.
