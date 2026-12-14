@@ -1,0 +1,30 @@
+{
+ "file": "music.wav",
+ "chosen": "c",
+ "seed": 33,
+ "duration": 150.0,
+ "bpm": 128,
+ "generator": "ACE Music V1 Flash (acemusic run --duration 150 --format wav)",
+ "prompt": "Instrumental, no vocals. Upbeat progressive house, 128 BPM, driving kick, rolling bass, bright catchy synth melody, risers and energetic drops, fast-paced, euphoric",
+ "integrated_lufs": -16.0,
+ "candidates": {
+  "a": {
+   "seed": 11,
+   "bpm": 126,
+   "seconds": 149.6,
+   "note": "synthwave; 2 s silence at the end"
+  },
+  "b": {
+   "seed": 22,
+   "bpm": 124,
+   "seconds": 149.76,
+   "note": "future garage/house; fades to near silence at the end, LRA 13.9"
+  },
+  "c": {
+   "seed": 33,
+   "bpm": 128,
+   "seconds": 150.0,
+   "note": "progressive house; no silences, ends loud, chosen"
+  }
+ }
+}
