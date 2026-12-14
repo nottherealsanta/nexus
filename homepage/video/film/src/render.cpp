@@ -1,0 +1,661 @@
+// Nexus demo film renderer: data-driven (timeline.json + styles.json), CPU ray-traced.
+// Look techniques derive from the cpp-3d-styles studies (#507 strip-light reflections, Hermite/eased motion,
+// shoulder tonemap). Slabs are analytic rounded boxes; footage plays as emissive textures on them.
+//   render <film dir> <style id> <scene id> <from s> <to s> [spp] [width height]  -> RGB24 frames on stdout
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "../vendor/stb_truetype.h"
+using namespace std;
+
+constexpr float PI = 3.14159265359f;
+inline float clamp1(float x) { return max(0.f, min(x, 1.f)); }
+inline float smooth(float x) { x = clamp1(x); return x * x * (3 - 2 * x); }
+inline float ramp(float a, float b, float x) { return smooth((x - a) / (b - a)); }
+inline float gauss(float x) { return expf(-x * x); }
+inline float fres(float x) { float q = 1 - x; return q * q * q * q * q; }
+inline float sq(float x) { return x * x; }
+struct V {
+    float x = 0, y = 0, z = 0;
+    V() = default;
+    V(float x, float y, float z) : x(x), y(y), z(z) {}
+    explicit V(float s) : x(s), y(s), z(s) {}
+    V operator+(V b) const { return {x + b.x, y + b.y, z + b.z}; }
+    V operator-(V b) const { return {x - b.x, y - b.y, z - b.z}; }
+    V operator-() const { return {-x, -y, -z}; }
+    V operator*(V b) const { return {x * b.x, y * b.y, z * b.z}; }
+    V operator*(float s) const { return {x * s, y * s, z * s}; }
+    V& operator+=(V b) { x += b.x; y += b.y; z += b.z; return *this; }
+};
+inline V operator*(float s, V a) { return a * s; }
+inline float dot(V a, V b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V cross(V a, V b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline float len(V a) { return sqrtf(dot(a, a)); }
+inline V unit(V a) { return a * (1.f / max(len(a), 1e-12f)); }
+inline V mixv(V a, V b, float t) { return a + (b - a) * t; }
+inline float at(V a, int i) { return i == 0 ? a.x : i == 1 ? a.y : a.z; }
+inline uint32_t hash32(uint32_t h) { h = (h ^ (h >> 16)) * 0x7feb352dU; h = (h ^ (h >> 15)) * 0x846ca68bU; return h ^ (h >> 16); }
+inline float rnd(uint32_t h) { return (hash32(h) >> 8) * (1.f / 16777216.f); }
+inline float vnoise(float x, float y) {
+    int i = (int)floorf(x), j = (int)floorf(y); float fx = x - i, fy = y - j; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+    auto h = [&](int a, int b) { return rnd(a * 73856093u ^ b * 19349663u) - .5f; };
+    return (h(i, j) * (1 - fx) + h(i + 1, j) * fx) * (1 - fy) + (h(i, j + 1) * (1 - fx) + h(i + 1, j + 1) * fx) * fy;
+}
+// Thin reflected strip light (from study #507): azimuth a, centre height y, half width and length per unit of v.
+inline float strip(V q, float a, float y, float width, float length, float blur) {
+    float u = q.x * cosf(a) - q.z * sinf(a), v = q.x * sinf(a) + q.z * cosf(a);
+    if (v <= 0) return 0;
+    return ramp(-blur, blur, width * v - fabsf(u)) * ramp(-blur, blur, length * v - fabsf(q.y - y * v));
+}
+
+// ---------------------------------------------------------------- JSON
+struct J {
+    int t = 0; double n = 0; string s; vector<J> a; vector<pair<string, J>> o;
+    const J& operator[](const string& k) const { static J nul; for (auto& p : o) if (p.first == k) return p.second; return nul; }
+    const J& operator[](size_t i) const { static J nul; return i < a.size() ? a[i] : nul; }
+    bool has(const string& k) const { for (auto& p : o) if (p.first == k) return true; return false; }
+    double num(double d = 0) const { return t == 1 ? n : d; }
+    string str(const string& d = "") const { return t == 2 ? s : d; }
+};
+struct JP {
+    const char* c;
+    void ws() { while (*c == ' ' || *c == '\n' || *c == '\t' || *c == '\r') c++; }
+    J val() {
+        ws(); J j;
+        if (*c == '{') {
+            j.t = 4; c++; ws();
+            while (*c != '}') { ws(); J k = val(); ws(); c++; J v = val(); j.o.push_back({k.s, v}); ws(); if (*c == ',') c++; ws(); }
+            c++;
+        } else if (*c == '[') {
+            j.t = 3; c++; ws();
+            while (*c != ']') { j.a.push_back(val()); ws(); if (*c == ',') c++; ws(); }
+            c++;
+        } else if (*c == '"') {
+            j.t = 2; c++;
+            while (*c != '"') { if (*c == '\\') { c++; if (*c == 'n') j.s += '\n';
+                    else if (*c == 'u') { unsigned cp = strtoul(string(c + 1, 4).c_str(), nullptr, 16); c += 4;
+                        if (cp < 0x80) j.s += (char)cp; else if (cp < 0x800) { j.s += (char)(0xC0 | cp >> 6); j.s += (char)(0x80 | (cp & 63)); }
+                        else { j.s += (char)(0xE0 | cp >> 12); j.s += (char)(0x80 | ((cp >> 6) & 63)); j.s += (char)(0x80 | (cp & 63)); } }
+                    else j.s += *c; c++; } else j.s += *c++; }
+            c++;
+        } else if (!strncmp(c, "true", 4)) { j.t = 1; j.n = 1; c += 4; }
+        else if (!strncmp(c, "false", 5)) { j.t = 1; j.n = 0; c += 5; }
+        else if (!strncmp(c, "null", 4)) { c += 4; }
+        else { char* e; j.t = 1; j.n = strtod(c, &e); c = e; }
+        return j;
+    }
+};
+string slurp(const string& p, bool must = true) {
+    FILE* f = fopen(p.c_str(), "rb"); if (!f) { if (must) { fprintf(stderr, "cannot open %s\n", p.c_str()); exit(1); } return ""; }
+    string s; char b[65536]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) s.append(b, n); fclose(f); return s;
+}
+J loadJson(const string& p) { string s = slurp(p); JP jp{s.c_str()}; return jp.val(); }
+
+// ---------------------------------------------------------------- tracks (keyframes)
+float ez(int e, float x) {
+    x = clamp1(x);
+    switch (e) {
+        case 1: return x;
+        case 2: return 1 - powf(1 - x, 3.f);
+        case 3: return x * x * x;
+        case 4: { float c1 = 1.70158f, c3 = c1 + 1; return 1 + c3 * powf(x - 1, 3.f) + c1 * sq(x - 1); }
+        case 5: return x < 1 ? 0.f : 1.f;
+        default: return x * x * x * (10.f + x * (-15.f + 6.f * x));
+    }
+}
+int easeId(const string& s) { return s == "lin" ? 1 : s == "out" ? 2 : s == "in" ? 3 : s == "back" ? 4 : s == "hold" ? 5 : 0; }
+struct Track {
+    struct K { float t; vector<float> v; int e; };
+    vector<K> k;
+    bool empty() const { return k.empty(); }
+    static vector<float> nums(const J& j) { vector<float> v; if (j.t == 1) v.push_back((float)j.n); else for (auto& x : j.a) v.push_back((float)x.num()); return v; }
+    void load(const J& j) {
+        if (j.t == 1 || j.t == 3) k.push_back({0, nums(j), 0});
+        else if (j.t == 4) for (auto& x : j["keys"].a) k.push_back({(float)x["t"].num(), nums(x["v"]), easeId(x["e"].str())});
+    }
+    vector<float> eval(float t) const {
+        if (k.empty()) return {};
+        if (t <= k[0].t) return k[0].v;
+        for (size_t i = 1; i < k.size(); i++) if (t < k[i].t) {
+            float u = ez(k[i].e, (t - k[i - 1].t) / (k[i].t - k[i - 1].t));
+            vector<float> r = k[i - 1].v;
+            for (size_t c = 0; c < r.size() && c < k[i].v.size(); c++) r[c] += (k[i].v[c] - r[c]) * u;
+            if (k[i].v.size() > r.size()) r = k[i].v;
+            return r;
+        }
+        return k.back().v;
+    }
+    float f(float t, float d) const { auto v = eval(t); return v.empty() ? d : v[0]; }
+    V v3(float t, V d) const { auto v = eval(t); return v.size() < 3 ? d : V(v[0], v[1], v[2]); }
+};
+
+// ---------------------------------------------------------------- textures
+struct Tex {
+    int ch = 3; vector<int> w, h; vector<vector<uint8_t>> m;
+    void mips() {
+        while (w.back() > 1 || h.back() > 1) {
+            int W = w.back(), H = h.back(), nw = max(1, W / 2), nh = max(1, H / 2);
+            vector<uint8_t> d((size_t)nw * nh * ch); const auto& s = m.back();
+            for (int y = 0; y < nh; y++) for (int x = 0; x < nw; x++) for (int c = 0; c < ch; c++) {
+                int x0 = min(2 * x, W - 1), x1 = min(2 * x + 1, W - 1), y0 = min(2 * y, H - 1), y1 = min(2 * y + 1, H - 1);
+                int sum = s[((size_t)y0 * W + x0) * ch + c] + s[((size_t)y0 * W + x1) * ch + c] + s[((size_t)y1 * W + x0) * ch + c] + s[((size_t)y1 * W + x1) * ch + c];
+                d[((size_t)y * nw + x) * ch + c] = (sum + 2) >> 2;
+            }
+            m.push_back(move(d)); w.push_back(nw); h.push_back(nh);
+        }
+    }
+    void init(int W, int H, int c) { ch = c; w = {W}; h = {H}; m.assign(1, vector<uint8_t>((size_t)W * H * c)); }
+    int levels() const { return (int)m.size(); }
+    inline void px(int L, int x, int y, float* o) const {
+        x = max(0, min(x, w[L] - 1)); y = max(0, min(y, h[L] - 1));
+        const uint8_t* p = &m[L][((size_t)y * w[L] + x) * ch];
+        for (int c = 0; c < ch; c++) o[c] = p[c] * (1.f / 255.f);
+    }
+    void bilinear(int L, float u, float v, float* o) const {
+        float fx = u * w[L] - .5f, fy = v * h[L] - .5f; int x = (int)floorf(fx), y = (int)floorf(fy); float ax = fx - x, ay = fy - y;
+        float a[4], b[4], c[4], d[4]; px(L, x, y, a); px(L, x + 1, y, b); px(L, x, y + 1, c); px(L, x + 1, y + 1, d);
+        for (int i = 0; i < ch; i++) o[i] = (a[i] * (1 - ax) + b[i] * ax) * (1 - ay) + (c[i] * (1 - ax) + d[i] * ax) * ay;
+    }
+    void bicubic(float u, float v, float* o) const {
+        float fx = u * w[0] - .5f, fy = v * h[0] - .5f; int x = (int)floorf(fx), y = (int)floorf(fy); float tx = fx - x, ty = fy - y;
+        auto wt = [](float t, float* k) {  // Catmull-Rom
+            float t2 = t * t, t3 = t2 * t;
+            k[0] = -.5f * t3 + t2 - .5f * t; k[1] = 1.5f * t3 - 2.5f * t2 + 1; k[2] = -1.5f * t3 + 2 * t2 + .5f * t; k[3] = .5f * t3 - .5f * t2;
+        };
+        float kx[4], ky[4]; wt(tx, kx); wt(ty, ky);
+        for (int i = 0; i < ch; i++) o[i] = 0;
+        for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { float p[4]; px(0, x - 1 + i, y - 1 + j, p); float wgt = kx[i] * ky[j]; for (int c = 0; c < ch; c++) o[c] += p[c] * wgt; }
+        for (int c = 0; c < ch; c++) o[c] = max(0.f, min(o[c], 1.f));
+    }
+    // lod = log2(texels per sample footprint)
+    void sample(float u, float v, float lod, float* o) const {
+        if (lod < .25f) { bicubic(u, v, o); return; }
+        lod = min(lod, (float)levels() - 1.001f); int L = (int)lod; float f = lod - L;
+        float a[4], b[4]; bilinear(L, u, v, a); bilinear(L + 1, u, v, b);
+        for (int i = 0; i < ch; i++) o[i] = a[i] + (b[i] - a[i]) * f;
+    }
+};
+
+// ---------------------------------------------------------------- text
+struct Font {
+    vector<unsigned char> d; stbtt_fontinfo f;
+    bool load(const string& p) { string s = slurp(p, false); if (s.empty()) return false; d.assign(s.begin(), s.end()); return stbtt_InitFont(&f, d.data(), stbtt_GetFontOffsetForIndex(d.data(), 0)); }
+};
+string fontDir;
+map<string, unique_ptr<Font>> fonts;
+Font& getFont(const string& n) {
+    auto& p = fonts[n];
+    if (!p) { p.reset(new Font); string path = fontDir + "/" + n; if (!p->load(path + ".otf") && !p->load(path + ".ttf")) { fprintf(stderr, "font %s missing\n", n.c_str()); exit(1); } }
+    return *p;
+}
+vector<int> utf8(const string& s) {
+    vector<int> r;
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = s[i]; int cp, n;
+        if (c < 0x80) { cp = c; n = 1; } else if (c < 0xE0) { cp = c & 31; n = 2; } else if (c < 0xF0) { cp = c & 15; n = 3; } else { cp = c & 7; n = 4; }
+        for (int k = 1; k < n && i + k < s.size(); k++) cp = (cp << 6) | (s[i + k] & 63);
+        r.push_back(cp); i += n;
+    }
+    return r;
+}
+struct Bmp { int w, h; vector<float> p; Bmp(int w, int h) : w(w), h(h), p((size_t)w * h * 4, 0.f) {} };
+float textWidth(Font& F, const string& s, float px, float track) {
+    float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px), x = 0;
+    for (int cp : utf8(s)) { int adv, lsb; stbtt_GetCodepointHMetrics(&F.f, cp, &adv, &lsb); x += adv * sc + track * px; }
+    return x;
+}
+void drawText(Bmp& b, Font& F, const string& s, float x, float base, float px, float track, V col) {
+    float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px);
+    for (int cp : utf8(s)) {
+        int adv, lsb, w, h, xo, yo; stbtt_GetCodepointHMetrics(&F.f, cp, &adv, &lsb);
+        float sx = x - floorf(x);
+        unsigned char* bm = stbtt_GetCodepointBitmapSubpixel(&F.f, sc, sc, sx, 0, cp, &w, &h, &xo, &yo);
+        for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+            int X = (int)floorf(x) + xo + i, Y = (int)roundf(base) + yo + j; if (X < 0 || Y < 0 || X >= b.w || Y >= b.h) continue;
+            float a = bm[j * w + i] / 255.f; float* q = &b.p[((size_t)Y * b.w + X) * 4];
+            q[0] = col.x * a + q[0] * (1 - a); q[1] = col.y * a + q[1] * (1 - a); q[2] = col.z * a + q[2] * (1 - a); q[3] = a + q[3] * (1 - a);
+        }
+        if (bm) stbtt_FreeBitmap(bm, nullptr);
+        x += adv * sc + track * px;
+    }
+}
+shared_ptr<Tex> bmpTex(const Bmp& b) {
+    auto t = make_shared<Tex>(); t->init(b.w, b.h, 4);
+    for (size_t i = 0; i < b.p.size(); i++) t->m[0][i] = (uint8_t)(clamp1(b.p[i]) * 255.f + .5f);
+    t->mips(); return t;
+}
+
+// ---------------------------------------------------------------- footage
+struct Reader {
+    string path; int w = 0, h = 0; FILE* pipe = nullptr; long pos = 0, curIdx = -1; vector<uint8_t> cur;
+    void probe() {
+        string cmd = "ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 '" + path + "'";
+        FILE* p = popen(cmd.c_str(), "r"); if (p) { if (fscanf(p, "%d,%d", &w, &h) != 2) w = h = 0; pclose(p); }
+        if (!w) { fprintf(stderr, "cannot probe %s\n", path.c_str()); exit(1); }
+        cur.resize((size_t)w * h * 3);
+    }
+    void open(long idx) {
+        if (pipe) pclose(pipe);
+        char cmd[2048]; snprintf(cmd, sizeof cmd, "ffmpeg -v error -nostdin -ss %.6f -i '%s' -an -f rawvideo -pix_fmt rgb24 -", idx / 60.0, path.c_str());
+        pipe = popen(cmd, "r"); pos = idx;
+    }
+    bool get(long idx) {
+        if (idx == curIdx) return true;
+        if (!pipe || idx < pos || idx > pos + 90) open(idx);
+        while (pos <= idx) {
+            if (fread(cur.data(), 1, cur.size(), pipe) != cur.size()) return false;
+            curIdx = pos++;
+        }
+        return true;
+    }
+};
+
+// ---------------------------------------------------------------- style
+struct Strip { float az, y, w, len, blur, k, sweepAmp, sweepFreq, phase; V col; };
+struct Style {
+    string name; V bg, bgEdge, floorBase, bodyDiff, keyDir, fresCol, bezel, ink, muted, accent, success, lineCol, nodeFill, spillCol;
+    float floorNear = .3f, f0 = .05f, refl = 1, decay = 3, rough = .03f, ripple = 0, floorEnv = 0, shadow = 0, spill = 0, diffBase = .02f, diffKey = .05f,
+          metal = 1, fresK = .3f, bev = .03f, bloom = .8f, knee = .715f, floorFuzz = .25f, screenGain = 1, wet = 0;
+    vector<Strip> env;
+    static V c3(const J& j, V d) { return j.a.size() >= 3 ? V((float)j.a[0].num(), (float)j.a[1].num(), (float)j.a[2].num()) : d; }
+    void load(const J& j) {
+        name = j["name"].str();
+        bg = c3(j["bg"], V(.043f)); bgEdge = c3(j["bgEdge"], bg); floorBase = c3(j["floorBase"], bg); bodyDiff = c3(j["bodyDiff"], V(.9f, .94f, 1.f));
+        keyDir = unit(c3(j["keyDir"], V(-.4f, .9f, .5f))); fresCol = c3(j["fresCol"], V(.8f, .9f, 1.f)); bezel = c3(j["bezel"], V(.01f));
+        ink = c3(j["ink"], V(1.f)); muted = c3(j["muted"], V(.525f, .549f, .576f)); accent = c3(j["accent"], V(.91f, .643f, .431f));
+        success = c3(j["success"], V(.561f, .769f, .416f)); lineCol = c3(j["line"], accent); nodeFill = c3(j["nodeFill"], V(.09f, .082f, .078f));
+        spillCol = c3(j["spillCol"], V(1.f));
+        auto F = [&](const char* k, float& d) { if (j.has(k)) d = (float)j[k].num(); };
+        F("floorNear", floorNear); F("f0", f0); F("refl", refl); F("decay", decay); F("rough", rough); F("ripple", ripple); F("floorEnv", floorEnv);
+        F("shadow", shadow); F("spill", spill); F("diffBase", diffBase); F("diffKey", diffKey); F("metal", metal); F("fresK", fresK); F("bev", bev);
+        F("bloom", bloom); F("knee", knee); F("floorFuzz", floorFuzz); F("screenGain", screenGain); F("wet", wet);
+        for (auto& s : j["env"].a) env.push_back({(float)s["az"].num(), (float)s["y"].num(), (float)s["w"].num(), (float)s["len"].num(), (float)s["blur"].num(),
+            (float)s["k"].num(), (float)s["sweep"].num(), (float)s["freq"].num(1), (float)s["phase"].num(), c3(s["col"], V(1.f))});
+    }
+    V named(const string& n, V d) const {
+        return n == "ink" ? ink : n == "muted" ? muted : n == "accent" ? accent : n == "success" ? success : n == "line" ? lineCol : d;
+    }
+    V envLight(V ref, float fuzz, float T) const {
+        V o;
+        for (auto& s : env) o += s.col * (s.k * strip(ref, s.az + s.sweepAmp * sinf(s.sweepFreq * T + s.phase), s.y, s.w, s.len, s.blur + fuzz));
+        return o;
+    }
+} S;
+
+// ---------------------------------------------------------------- scene objects
+struct ClipSeg { string clip; float at, dur, in; };
+struct Obj {
+    string type, id, text, font, align; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
+    string color; vector<ClipSeg> clips; vector<unique_ptr<Reader>> readers; shared_ptr<Tex> tex; int srcW = 1920; V col;
+    // live state
+    shared_ptr<Tex> live; long liveSeg = -1, liveIdx = -1; float avg[3] = {0, 0, 0};
+};
+struct Pose { V c, ax[3]; float s; };
+Pose poseOf(const Obj& o, float t) {
+    V r = o.r.v3(t, V(0.f)) * (PI / 180.f); float cx = cosf(r.x), sx = sinf(r.x), cy = cosf(r.y), sy = sinf(r.y), cz = cosf(r.z), sz = sinf(r.z);
+    // R = Ry * Rx * Rz
+    V e[3] = {V(1, 0, 0), V(0, 1, 0), V(0, 0, 1)}; Pose P; P.c = o.p.v3(t, V(0.f)); P.s = o.s.f(t, 1.f);
+    for (int i = 0; i < 3; i++) {
+        V v = e[i];
+        v = V(v.x * cz - v.y * sz, v.y * cz + v.x * sz, v.z);
+        v = V(v.x, v.y * cx - v.z * sx, v.y * sx + v.z * cx);
+        v = V(v.x * cy + v.z * sy, v.y, v.z * cy - v.x * sy);
+        P.ax[i] = v;
+    }
+    return P;
+}
+struct CamKey { float t; int e; V eye, look; float width; };
+struct Scene {
+    string id; float start = 0, dur = 0; vector<unique_ptr<Obj>> objs; vector<CamKey> cam; bool authored = false;
+};
+struct Caption { float t, dur; string text; };
+
+// ---------------------------------------------------------------- frame data
+struct Box { V c, ax[3], h; int kind; const Tex* tex; float bez, rad, a, inW, inH; V emit; float glow; V avg; };
+struct Card { V c, u, v, n; float hw, hh; const Tex* tex; V tint; float a, glow; };
+struct Hit { float t = 1e30f; int idx = -1; V pl; int fa = 0; float fs = 1; bool floor = false; };
+struct Ctx {
+    vector<Box> boxes; vector<Card> cards; V eye, fwd, right, up; float focal, pixAng, T; int W, H, spp;
+};
+
+bool hitBox(const Box& b, V ro, V rd, float tmax, float& t, V& pl, int& fa, float& fs) {
+    V o = ro - b.c; float oo[3] = {dot(o, b.ax[0]), dot(o, b.ax[1]), dot(o, b.ax[2])}, dd[3] = {dot(rd, b.ax[0]), dot(rd, b.ax[1]), dot(rd, b.ax[2])}, hh[3] = {b.h.x, b.h.y, b.h.z};
+    float tn = -1e30f, tf = 1e30f; int f = 0; float sgn = 1;
+    for (int i = 0; i < 3; i++) {
+        if (fabsf(dd[i]) < 1e-9f) { if (fabsf(oo[i]) > hh[i]) return false; continue; }
+        float inv = 1 / dd[i], t0 = (-hh[i] - oo[i]) * inv, t1 = (hh[i] - oo[i]) * inv; float s0 = -1;
+        if (t0 > t1) { swap(t0, t1); s0 = 1; }
+        if (t0 > tn) { tn = t0; f = i; sgn = s0; }
+        tf = min(tf, t1); if (tn > tf) return false;
+    }
+    if (tn < 1e-4f || tn > tmax) return false;
+    t = tn; fa = f; fs = sgn; pl = V(oo[0] + dd[0] * tn, oo[1] + dd[1] * tn, oo[2] + dd[2] * tn); return true;
+}
+
+V shoulder(V c) {
+    auto f = [](float x, float k) { return x > k ? k + (1 - k) * (1 - expf((k - x) / (1 - k))) : x; };
+    return {f(c.x, S.knee), f(c.y, S.knee), f(c.z, S.knee)};
+}
+
+V trace(const Ctx& C, V ro, V rd, float fp0, float spread, int depth, V* glow, float* tHit);
+
+V shadeBox(const Ctx& C, const Box& b, V pl, int fa, float fs, V rd, float t, float fp, int depth, V* glow) {
+    float hh[3] = {b.h.x, b.h.y, b.h.z}, pp[3] = {pl.x, pl.y, pl.z};
+    if (b.kind == 2) { if (glow) *glow += b.emit * b.glow; return b.emit * b.a; }
+    float nl[3] = {0, 0, 0}; nl[fa] = fs;
+    for (int j = 0; j < 3; j++) if (j != fa) {
+        float d = hh[j] - fabsf(pp[j]), w = clamp1(1 - d / S.bev); nl[j] = (pp[j] > 0 ? 1.f : -1.f) * w * sqrtf(w) * 1.0f;
+    }
+    V n = unit(b.ax[0] * nl[0] + b.ax[1] * nl[1] + b.ax[2] * nl[2]), view = -rd;
+    float facing = clamp1(dot(n, view)); V col; float scr = 0;
+    if (b.kind == 1 && fa == 2 && fs > 0) {
+        float qx = fabsf(pl.x) - (b.inW - b.rad), qy = fabsf(pl.y) - (b.inH - b.rad);
+        float d = len(V(max(qx, 0.f), max(qy, 0.f), 0)) + min(max(qx, qy), 0.f) - b.rad;
+        scr = clamp1(.5f - d / max(fp, 1e-6f));
+        if (scr > 0) {
+            float u = (pl.x + b.inW) / (2 * b.inW), v = (b.inH - pl.y) / (2 * b.inH), o[4];
+            float lod = log2f(max(fp * b.tex->w[0] / (2 * b.inW) / max(fabsf(dot(rd, b.ax[2])), .15f), 1e-6f));
+            b.tex->sample(max(0.f, min(u, 1.f)), max(0.f, min(v, 1.f)), lod, o);
+            col = V(o[0], o[1], o[2]) * (S.screenGain * b.a);
+        }
+    }
+    if (scr < 1) {
+        V ref = n * (2 * dot(n, view)) - view;
+        float key = ramp(-.5f, .9f, dot(n, S.keyDir));
+        V body = S.bodyDiff * (S.diffBase + S.diffKey * key);
+        body += S.envLight(ref, .07f, C.T) * S.metal + S.fresCol * (fres(facing) * S.fresK * .5f);
+        body = shoulder(body);
+        if (b.kind == 1 && fa == 2 && fs > 0 && scr > 0 == false) body = mixv(body, S.bezel + body * .6f, .0f);
+        body = mixv(S.bg, body, b.a);
+        col = col + body * (1 - scr);
+    }
+    return col;
+}
+
+V avgSpill(const Ctx& C, V P) {
+    V s;
+    for (auto& b : C.boxes) if (b.kind == 1) {
+        float dx = P.x - b.c.x, dz = P.z - b.c.z; float d2 = (dx * dx + dz * dz) / (b.h.x * b.h.x + .01f);
+        float hgt = max(b.c.y - b.h.y, 0.f);
+        s += b.avg * (expf(-d2 * .9f) * expf(-hgt * .6f) * b.a);
+    }
+    return s * S.spill;
+}
+
+V shadeFloor(const Ctx& C, V P, V rd, float t, float fp, int depth, V* glow) {
+    float cosv = clamp1(-rd.y); float F = S.f0 + (1 - S.f0) * fres(cosv);
+    V ref(rd.x, -rd.y, rd.z);
+    if (S.ripple > 0) ref = unit(ref + V(vnoise(P.x * 6, P.z * 1.1f) * S.ripple, 0, vnoise(P.x * 1.3f, P.z * 11.f) * S.ripple * .8f));
+    float th = 1e30f; V rc;
+    if (depth == 0) rc = trace(C, P + V(0, 1e-3f, 0), ref, 0, C.pixAng + S.rough, depth + 1, nullptr, &th);
+    V horiz = P - C.eye; float dist = sqrtf(sq(horiz.x) + sq(horiz.z));
+    V base = S.floorBase * (S.floorNear + (1 - S.floorNear) * ramp(1.5f, 16.f, dist));
+    if (S.shadow > 0) {
+        float ao = 0;
+        for (auto& b : C.boxes) if (b.kind == 1) { float dx = P.x - b.c.x, dz = P.z - b.c.z, hx = b.h.x * .9f, hz = max(b.h.z, .1f);
+            float ex = max(fabsf(dx) - hx, 0.f), ez2 = max(fabsf(dz) - hz, 0.f); float d2 = ex * ex + ez2 * ez2; float hgt = max(b.c.y - b.h.y, 0.f);
+            ao = max(ao, expf(-d2 / (.5f + hgt * .9f)) * (1.f / (1.f + hgt * 1.2f)) * b.a); }
+        base = base * (1 - S.shadow * ao);
+    }
+    V out = base + rc * (F * S.refl * expf(-(th > 1e20f ? 1e3f : th) / S.decay));
+    if (S.floorEnv > 0) out += S.envLight(ref, S.floorFuzz, C.T) * (F * S.floorEnv + .02f * S.floorEnv);
+    if (S.spill > 0) out += avgSpill(C, P);
+    return out;
+}
+
+V trace(const Ctx& C, V ro, V rd, float fp0, float spread, int depth, V* glow, float* tHit) {
+    Hit h; V col;
+    for (size_t i = 0; i < C.boxes.size(); i++) { float t; V pl; int fa; float fs; if (hitBox(C.boxes[i], ro, rd, h.t, t, pl, fa, fs)) { h.t = t; h.idx = (int)i; h.pl = pl; h.fa = fa; h.fs = fs; } }
+    if (rd.y < -1e-5f) { float t = -ro.y / rd.y; if (t > 1e-4f && t < h.t) { h = Hit(); h.t = t; h.floor = true; } }
+    if (h.idx >= 0) col = shadeBox(C, C.boxes[h.idx], h.pl, h.fa, h.fs, rd, h.t, fp0 + h.t * spread, depth, glow);
+    else if (h.floor) col = shadeFloor(C, ro + rd * h.t, rd, h.t, fp0 + h.t * spread, depth, glow);
+    else if (depth == 0) {
+        float q = sq(dot(rd, C.right) * 2.2f) + sq(dot(rd, C.up) * 3.f); col = mixv(S.bg, S.bgEdge, clamp1(1 - expf(-q * .8f)));
+    }
+    if (tHit) *tHit = h.t;
+    // cards: transparent, composited far to near
+    int ids[24], n = 0; float ts[24];
+    for (size_t i = 0; i < C.cards.size() && n < 24; i++) {
+        const Card& c = C.cards[i]; float dn = dot(rd, c.n); if (fabsf(dn) < 1e-6f) continue;
+        float t = dot(c.c - ro, c.n) / dn; if (t < 1e-4f || t > h.t) continue;
+        V P = ro + rd * t - c.c; float x = dot(P, c.u), y = dot(P, c.v); if (fabsf(x) > c.hw || fabsf(y) > c.hh) continue;
+        int k = n++; ids[k] = (int)i; ts[k] = t;
+    }
+    for (int a = 1; a < n; a++) for (int b = a; b > 0 && ts[b] > ts[b - 1]; b--) { swap(ts[b], ts[b - 1]); swap(ids[b], ids[b - 1]); }
+    for (int k = 0; k < n; k++) {
+        const Card& c = C.cards[ids[k]]; V P = ro + rd * ts[k] - c.c; float u = dot(P, c.u) / (2 * c.hw) + .5f, v = .5f - dot(P, c.v) / (2 * c.hh), o[4];
+        float lod = log2f(max((fp0 + ts[k] * spread) * c.tex->w[0] / (2 * c.hw) / max(fabsf(dot(rd, c.n)), .15f), 1e-6f));
+        c.tex->sample(u, v, lod, o);
+        V pm = V(o[0], o[1], o[2]) * c.tint * c.a; float al = o[3] * c.a;
+        col = col * (1 - al) + pm; if (glow) *glow += pm * c.glow;
+    }
+    return col;
+}
+
+// ---------------------------------------------------------------- film
+J TL; Scene scene; vector<Caption> caps; string filmDir;
+
+Track track(const J& j, const char* k) { Track t; t.load(j[k]); return t; }
+void loadScene(const string& id) {
+    for (auto& sj : TL["scenes"].a) if (sj["id"].str() == id) {
+        scene.id = id; scene.start = (float)sj["start"].num(); scene.dur = (float)sj["duration"].num(); scene.authored = sj.has("objects");
+        for (auto& oj : sj["objects"].a) {
+            auto o = make_unique<Obj>(); o->type = oj["type"].str(); o->id = oj["id"].str(); o->text = oj["text"].str(); o->font = oj["font"].str("Allo-Bold");
+            o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
+            auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
+            o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
+            o->track = (float)oj["tracking"].num(0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink");
+            for (auto& c : oj["clips"].a) {
+                o->clips.push_back({c["clip"].str(), (float)c["at"].num(), (float)c["dur"].num(), (float)c["in"].num()});
+                auto r = make_unique<Reader>(); r->path = filmDir + "/../footage/clips/" + c["clip"].str() + ".mp4"; r->probe(); o->srcW = r->w; o->readers.push_back(move(r));
+            }
+            scene.objs.push_back(move(o));
+        }
+        auto find = [&](const string& id) -> Obj* { for (auto& o : scene.objs) if (o->id == id) return o.get(); return nullptr; };
+        for (auto& kj : sj["camera"].a) {
+            CamKey k; k.t = (float)kj["t"].num(); k.e = easeId(kj["e"].str());
+            if (kj.has("focus")) {
+                Obj* o = find(kj["focus"].str()); if (!o) { fprintf(stderr, "no focus object %s\n", kj["focus"].str().c_str()); exit(1); }
+                float tp = (float)kj["at"].num(k.t); Pose P = poseOf(*o, tp);
+                float uu = (float)kj["uv"][0].num(.5), vv = (float)kj["uv"][1].num(.5);
+                float W = o->size.x * P.s, H = o->size.y * P.s;
+                k.look = P.c + P.ax[0] * ((uu - .5f) * W) + P.ax[1] * ((.5f - vv) * H);
+                k.width = (float)kj["srcw"].num(1150) / o->srcW * W;
+                float yaw = (float)kj["yaw"].num(0) * PI / 180, pit = (float)kj["pitch"].num(0) * PI / 180, dist = (float)kj["dist"].num(2.4) * k.width;
+                V dir = P.ax[2] * (cosf(yaw) * cosf(pit)) + P.ax[0] * (sinf(yaw) * cosf(pit)) + P.ax[1] * sinf(pit);
+                k.eye = k.look + dir * dist;
+            } else {
+                auto e = Track::nums(kj["eye"]), l = Track::nums(kj["look"]); k.eye = V(e[0], e[1], e[2]); k.look = V(l[0], l[1], l[2]); k.width = (float)kj["width"].num(7.4);
+            }
+            scene.cam.push_back(k);
+        }
+        return;
+    }
+    fprintf(stderr, "no scene %s\n", id.c_str()); exit(1);
+}
+
+void camAt(float t, V& eye, V& look, float& width) {
+    auto& k = scene.cam;
+    if (k.empty()) { eye = V(0, 1.2f, 10); look = V(0, 1.2f, 0); width = 7.4f; return; }
+    int i = 0; while (i + 1 < (int)k.size() && t >= k[i + 1].t) i++;
+    if (i + 1 >= (int)k.size() || t <= k[i].t) { eye = k[i].eye; look = k[i].look; width = k[i].width; return; }
+    float u = ez(k[i + 1].e, (t - k[i].t) / (k[i + 1].t - k[i].t));
+    eye = mixv(k[i].eye, k[i + 1].eye, u); look = mixv(k[i].look, k[i + 1].look, u); width = expf(logf(k[i].width) * (1 - u) + logf(k[i + 1].width) * u);
+}
+
+void updateScreen(Obj& o, float t) {
+    if (o.clips.empty()) return;
+    int seg = 0; for (size_t i = 0; i < o.clips.size(); i++) if (t >= o.clips[i].at) seg = (int)i;
+    auto& c = o.clips[seg]; float lt = max(0.f, min(t - c.at, c.dur));
+    long idx = lroundf((c.in + lt) * 60.f);
+    if (seg == o.liveSeg && idx == o.liveIdx && o.live) return;
+    Reader& r = *o.readers[seg]; r.get(idx);
+    auto tx = make_shared<Tex>(); tx->init(r.w, r.h, 3); tx->m[0] = r.cur; tx->mips();
+    int L = tx->levels() - 1; for (int c3 = 0; c3 < 3; c3++) o.avg[c3] = tx->m[L][c3] / 255.f;
+    o.live = tx; o.liveSeg = seg; o.liveIdx = idx;
+}
+
+shared_ptr<Tex> textTex(Obj& o, float& hw, float& hh, float scale) {
+    Font& F = getFont(o.font); float res = 420.f, px = o.em * res;
+    int asc, desc, gap; stbtt_GetFontVMetrics(&F.f, &asc, &desc, &gap); float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px);
+    float tw = textWidth(F, o.text, px, o.track), pad = px * .12f; int W = (int)ceilf(tw + 2 * pad), H = (int)ceilf((asc - desc) * sc + 2 * pad);
+    Bmp b(W, H); drawText(b, F, o.text, pad, pad + asc * sc, px, o.track, V(1.f));
+    hw = W / res * .5f; hh = H / res * .5f; (void)scale; return bmpTex(b);
+}
+shared_ptr<Tex> nodeTex(Obj& o, float& hw, float& hh) {
+    float res = 300.f; int W = (int)(o.size.x * res), H = (int)(o.size.y * res); Bmp b(W, H); float r = H * .5f;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        float qx = fabsf(x + .5f - W * .5f) - (W * .5f - r), qy = y + .5f - H * .5f; float d = len(V(max(qx, 0.f), qy, 0)) - r;
+        float fill = clamp1(.5f - d), edge = clamp1(.5f - fabsf(d + 1.5f) / 1.5f) * 1.0f; float* q = &b.p[((size_t)y * W + x) * 4];
+        V c = S.nodeFill * fill; c = mixv(c, S.accent, edge * .85f); q[0] = c.x; q[1] = c.y; q[2] = c.z; q[3] = max(fill, edge);
+    }
+    Font& F = getFont("OpenMono-Medium"); float px = H * .32f, tw = textWidth(F, o.text, px, .12f), x0 = (W - tw) * .5f + H * .12f;
+    int asc, desc, gap; stbtt_GetFontVMetrics(&F.f, &asc, &desc, &gap); float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px);
+    drawText(b, F, o.text, x0, H * .5f + (asc + desc) * sc * .5f, px, .12f, S.accent);
+    float dr = H * .06f, dx = x0 - H * .26f, dy = H * .5f;
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { float d = len(V(x + .5f - dx, y + .5f - dy, 0)) - dr; float a = clamp1(.5f - d); if (a > 0) { float* q = &b.p[((size_t)y * W + x) * 4];
+        q[0] = S.success.x * a + q[0] * (1 - a); q[1] = S.success.y * a + q[1] * (1 - a); q[2] = S.success.z * a + q[2] * (1 - a); q[3] = a + q[3] * (1 - a); } }
+    hw = o.size.x * .5f; hh = o.size.y * .5f; return bmpTex(b);
+}
+
+void buildFrame(Ctx& C, float t) {
+    C.boxes.clear(); C.cards.clear();
+    for (auto& op : scene.objs) {
+        Obj& o = *op; float a = o.a.f(t, 1.f); if (a <= .002f) continue;
+        Pose P = poseOf(o, t);
+        if (o.type == "screen") {
+            updateScreen(o, t); if (!o.live) continue;
+            float W = o.size.x * P.s, H = o.size.y * P.s, bz = o.bez * P.s;
+            Box b; b.c = P.c; for (int i = 0; i < 3; i++) b.ax[i] = P.ax[i]; b.h = V(W * .5f + bz, H * .5f + bz, o.thick * .5f * P.s); b.kind = 1; b.tex = o.live.get(); b.bez = bz;
+            b.rad = o.rad * P.s; b.a = a; b.inW = W * .5f; b.inH = H * .5f; b.glow = 0; b.avg = V(o.avg[0], o.avg[1], o.avg[2]); C.boxes.push_back(b);
+        } else if (o.type == "text" || o.type == "node") {
+            if (!o.tex) { float hw, hh; o.tex = o.type == "text" ? textTex(o, hw, hh, 1) : nodeTex(o, hw, hh); o.size = V(hw * 2, hh * 2, 0); }
+            Card c; float hw = o.size.x * .5f * P.s, hh = o.size.y * .5f * P.s; V off = o.type == "text" ? P.ax[0] * (o.align == "l" ? hw : o.align == "r" ? -hw : 0.f) : V(0.f);
+            c.c = P.c + off; c.u = P.ax[0]; c.v = P.ax[1]; c.n = P.ax[2]; c.hw = hw; c.hh = hh; c.tex = o.tex.get(); c.a = a; c.glow = o.glow;
+            c.tint = o.type == "text" ? S.named(o.color, V(1.f)) : V(1.f); C.cards.push_back(c);
+        } else if (o.type == "line") {
+            auto pv = o.pts.eval(t); float dr = o.draw.f(t, 1.f); size_t n = pv.size() / 3; if (n < 2) continue;
+            float total = 0; for (size_t i = 1; i < n; i++) total += len(V(pv[i * 3], pv[i * 3 + 1], pv[i * 3 + 2]) - V(pv[i * 3 - 3], pv[i * 3 - 2], pv[i * 3 - 1]));
+            float run = 0, lim = total * dr;
+            for (size_t i = 1; i < n && run < lim; i++) {
+                V p0(pv[i * 3 - 3], pv[i * 3 - 2], pv[i * 3 - 1]), p1(pv[i * 3], pv[i * 3 + 1], pv[i * 3 + 2]); float L = len(p1 - p0); if (L < 1e-5f) continue;
+                float f = min(1.f, (lim - run) / L); p1 = mixv(p0, p1, f); run += L; V d = unit(p1 - p0), mid = (p0 + p1) * .5f;
+                V u = fabsf(d.z) > .9f ? V(1, 0, 0) : unit(cross(d, V(0, 0, 1))); V w = cross(d, u);
+                Box b; b.c = mid; b.ax[0] = d; b.ax[1] = u; b.ax[2] = unit(w); float hw = o.width * .5f; b.h = V(len(p1 - p0) * .5f + hw, hw, hw);
+                b.kind = 2; b.tex = nullptr; b.a = a; b.emit = S.named(o.color, S.lineCol); b.glow = o.glow > 0 ? o.glow : .6f; b.bez = b.rad = b.inW = b.inH = 0; b.avg = V(0.f); C.boxes.push_back(b);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- captions
+struct CapImg { shared_ptr<Tex> tex; int w, h; };
+map<int, CapImg> capImgs;
+CapImg& capImg(int i, int W) {
+    auto it = capImgs.find(i); if (it != capImgs.end()) return it->second;
+    Font& F = getFont("Allo-Medium"); float px = W * 46.f / 1920.f; string s = caps[i].text; vector<pair<string, bool>> runs; bool em = false; string cur;
+    for (char c : s) { if (c == '*') { if (!cur.empty()) runs.push_back({cur, em}); cur.clear(); em = !em; } else cur += c; }
+    if (!cur.empty()) runs.push_back({cur, em});
+    float tw = 0; for (auto& r : runs) tw += textWidth(F, r.first, px, .005f);
+    int asc, desc, gap; stbtt_GetFontVMetrics(&F.f, &asc, &desc, &gap); float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px);
+    int pad = (int)(px * .5f), Wd = (int)ceilf(tw) + 2 * pad, Ht = (int)ceilf((asc - desc) * sc) + 2 * pad; Bmp b(Wd, Ht);
+    // soft shadow pass then text
+    float x = (float)pad; for (auto& r : runs) { drawText(b, F, r.first, x + 2, pad + asc * sc + 2, px, .005f, V(0.f)); x += textWidth(F, r.first, px, .005f); }
+    for (auto& v : b.p) v *= .55f;
+    x = (float)pad; for (auto& r : runs) { drawText(b, F, r.first, x, pad + asc * sc, px, .005f, r.second ? S.accent : V(1.f)); x += textWidth(F, r.first, px, .005f); }
+    CapImg ci{bmpTex(b), Wd, Ht}; return capImgs[i] = ci;
+}
+
+// ---------------------------------------------------------------- main render
+int main(int argc, char** argv) {
+    if (argc < 6) { fprintf(stderr, "usage: render <film dir> <style id> <scene> <from s> <to s> [spp] [w h]\n"); return 2; }
+    filmDir = argv[1]; string styleId = argv[2], sceneId = argv[3]; float from = atof(argv[4]), to = atof(argv[5]);
+    int spp = argc > 6 ? atoi(argv[6]) : 8, W = argc > 8 ? atoi(argv[7]) : 1920, H = argc > 8 ? atoi(argv[8]) : 1080;
+    TL = loadJson(filmDir + "/timeline.json"); J styles = loadJson(filmDir + "/styles.json");
+    if (!styles.has(styleId)) { fprintf(stderr, "no style %s\n", styleId.c_str()); return 2; }
+    S.load(styles[styleId]); const char* fe = getenv("NEXUS_FONTS"); fontDir = fe ? fe : filmDir + "/" + TL["fonts"].str("../../../nexus-rune/assets/fonts");
+    loadScene(sceneId);
+    if (getenv("DBG")) for (auto& k : scene.cam) fprintf(stderr, "cam t=%.2f eye %.2f %.2f %.2f look %.2f %.2f %.2f w %.2f\n", k.t, k.eye.x, k.eye.y, k.eye.z, k.look.x, k.look.y, k.look.z, k.width);
+    for (auto& c : TL["captions"].a) { float gt = (float)c["t"].num() - scene.start; if (gt > -5 && gt < scene.dur) caps.push_back({gt, (float)c["dur"].num(), c["text"].str()}); }
+    int f0 = (int)lround(from * 60), f1 = (int)lround(to * 60); unsigned nth = max(1u, thread::hardware_concurrency());
+    vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
+    auto t0 = chrono::steady_clock::now();
+    for (int f = f0; f < f1; f++) {
+        float t = f / 60.f; Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t);
+        if (getenv("DBG")) for (auto& b : C.boxes) fprintf(stderr, "box kind %d c %.2f %.2f %.2f h %.2f %.2f %.2f a %.2f\n", b.kind, b.c.x, b.c.y, b.c.z, b.h.x, b.h.y, b.h.z, b.a);
+        V look; float fw; camAt(t, C.eye, look, fw); C.fwd = unit(look - C.eye); C.right = unit(cross(C.fwd, V(0, 1, 0))); C.up = cross(C.right, C.fwd);
+        float dist = len(look - C.eye); C.focal = dist / fw; C.pixAng = 1.f / (W * C.focal); float aperture = (float)TL["aperture"].num(.1) * min(dist / 4.9f, 1.f);
+        atomic<int> nextRow{0};
+        auto work = [&]() {
+            for (int y; (y = nextRow++) < H;) for (int x = 0; x < W; x++) {
+                uint32_t hs = hash32(x * 9781u + y * 6271u + 17u); float ox = rnd(hs), oy = rnd(hs ^ 0x55555u), rot = rnd(hs ^ 0xabcdefu) * 6.2831853f; V acc, g;
+                for (int s = 0; s < spp; s++) {
+                    float px = fmodf(.5f + s * .7548776662f + ox, 1.f), py = fmodf(.5f + s * .5698402909f + oy, 1.f);
+                    V dir = C.fwd + (C.right * (x + px - .5f * W) + C.up * (.5f * H - (y + py))) * (1.f / (W * C.focal));
+                    float rr = sqrtf((s + .5f) / spp) * aperture, th = s * 2.39996f + rot;
+                    V eye = C.eye + C.right * (rr * cosf(th)) + C.up * (rr * sinf(th)), Pf = C.eye + dir * (dist / dot(dir, C.fwd)), rd = unit(Pf - eye);
+                    V c = trace(C, eye, rd, 0, C.pixAng / sqrtf((float)spp) * .9f, 0, &g, nullptr);
+                    acc += V(min(c.x, 1.5f), min(c.y, 1.5f), min(c.z, 1.5f));
+                }
+                acc = acc * (1.f / spp); g = g * (1.f / spp); size_t i = ((size_t)y * W + x) * 3;
+                frame[i] = acc.x; frame[i + 1] = acc.y; frame[i + 2] = acc.z; glow[i] = g.x; glow[i + 1] = g.y; glow[i + 2] = g.z;
+            }
+        };
+        vector<thread> th; for (unsigned i = 0; i < nth; i++) th.emplace_back(work); for (auto& x : th) x.join();
+        // bloom: two blurred, down-sampled copies of the glow layer
+        if (S.bloom > 0) {
+            for (int lvl = 0; lvl < 2; lvl++) {
+                int D = lvl == 0 ? 4 : 16, w = W / D, h = H / D; vector<float> a((size_t)w * h * 3, 0.f), b(a.size());
+                for (int y = 0; y < h * D; y++) for (int x = 0; x < w * D; x++) for (int c = 0; c < 3; c++) a[((size_t)(y / D) * w + x / D) * 3 + c] += glow[((size_t)y * W + x) * 3 + c] / (D * D);
+                int r = lvl == 0 ? 6 : 5;
+                for (int pass = 0; pass < 2; pass++) {
+                    for (int y = 0; y < h; y++) for (int c = 0; c < 3; c++) { float s = 0; for (int x = -r; x <= r; x++) s += a[((size_t)y * w + max(0, min(x, w - 1))) * 3 + c];
+                        for (int x = 0; x < w; x++) { b[((size_t)y * w + x) * 3 + c] = s / (2 * r + 1); s += a[((size_t)y * w + min(w - 1, x + r + 1)) * 3 + c] - a[((size_t)y * w + max(0, x - r)) * 3 + c]; } }
+                    for (int x = 0; x < w; x++) for (int c = 0; c < 3; c++) { float s = 0; for (int y = -r; y <= r; y++) s += b[((size_t)max(0, min(y, h - 1)) * w + x) * 3 + c];
+                        for (int y = 0; y < h; y++) { a[((size_t)y * w + x) * 3 + c] = s / (2 * r + 1); s += b[((size_t)min(h - 1, y + r + 1) * w + x) * 3 + c] - b[((size_t)max(0, y - r) * w + x) * 3 + c]; } }
+                }
+                float k = S.bloom * (lvl == 0 ? .9f : 1.1f);
+                for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+                    float fx = clamp1((x + .5f) / D - .5f > 0 ? ((x + .5f) / D - .5f) / max(1, w - 1) : 0) * (w - 1), fy = clamp1((y + .5f) / D - .5f > 0 ? ((y + .5f) / D - .5f) / max(1, h - 1) : 0) * (h - 1);
+                    int ix = min((int)fx, w - 1), iy = min((int)fy, h - 1), jx = min(ix + 1, w - 1), jy = min(iy + 1, h - 1); float ax = fx - ix, ay = fy - iy;
+                    for (int c = 0; c < 3; c++) {
+                        float v = (a[((size_t)iy * w + ix) * 3 + c] * (1 - ax) + a[((size_t)iy * w + jx) * 3 + c] * ax) * (1 - ay) + (a[((size_t)jy * w + ix) * 3 + c] * (1 - ax) + a[((size_t)jy * w + jx) * 3 + c] * ax) * ay;
+                        frame[((size_t)y * W + x) * 3 + c] += v * k;
+                    }
+                }
+            }
+        }
+        // captions (flat overlay)
+        for (size_t ci = 0; ci < caps.size(); ci++) {
+            float lt = t - caps[ci].t; if (lt < 0 || lt > caps[ci].dur) continue;
+            float in = ez(2, lt / .34f), outA = 1 - ez(3, (lt - (caps[ci].dur - .2f)) / .2f), al = in * outA; if (al <= 0) continue;
+            CapImg& im = capImg((int)ci, W); float scl = (.94f + .06f * in) , cx = W * .5f, cy = H - 44.f * W / 1920.f - im.h * .5f + 14.f * (1 - in) * W / 1920.f;
+            int x0 = (int)(cx - im.w * scl * .5f), x1 = (int)(cx + im.w * scl * .5f), y0 = (int)(cy - im.h * scl * .5f), y1 = (int)(cy + im.h * scl * .5f);
+            for (int y = max(0, y0); y < min(H, y1); y++) for (int x = max(0, x0); x < min(W, x1); x++) {
+                float o[4]; im.tex->bilinear(0, (x + .5f - x0) / (x1 - x0), (y + .5f - y0) / (y1 - y0), o); size_t i = ((size_t)y * W + x) * 3;
+                float qx = fabsf(x + .5f - cx) - (im.w * scl * .5f - im.h * scl * .5f), qy = y + .5f - cy, pd = len(V(max(qx, 0.f), qy, 0)) - im.h * scl * .5f;
+                float pill = clamp1(.5f - pd) * .62f * al; for (int c = 0; c < 3; c++) frame[i + c] *= 1 - pill;
+                float a = o[3] * al; for (int c = 0; c < 3; c++) frame[i + c] = frame[i + c] * (1 - a) + o[c] * al;
+            }
+        }
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) for (int c = 0; c < 3; c++) {
+            float d = (rnd(hash32(x + y * 4099u + c * 131071u + f * 7919u)) + rnd(hash32(x * 31u + y * 17u + c + f * 104729u + 5)) - 1.f) / 255.f;
+            out[((size_t)y * W + x) * 3 + c] = (uint8_t)(clamp1(frame[((size_t)y * W + x) * 3 + c] + d) * 255.f + .5f);
+        }
+        fwrite(out.data(), 1, out.size(), stdout);
+        double el = chrono::duration<double>(chrono::steady_clock::now() - t0).count();
+        if ((f - f0) % 30 == 0 || f == f1 - 1) fprintf(stderr, "frame %d/%d  %.3f s/frame\n", f - f0 + 1, f1 - f0, el / (f - f0 + 1));
+    }
+    return 0;
+}
