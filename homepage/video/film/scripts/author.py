@@ -72,10 +72,10 @@ flash = [("02_rune", 5, [.62, .62], 1150, -10), ("02_tui", 2, [.4, .62], 1150, 1
 fk = [clip(n, 2.34375 + i * .9375, .9375, inn) for i, (n, inn, *_r) in enumerate(flash)]
 mk = {"type": "text", "id": "mark", "text": "Nexus", "font": "Allo-Bold", "em": 1.5, "color": "ink", "glow": .3,
       "p": T(K(0.4, [0, 1.5, 3.0]), K(1.4, [0, 1.5, 0.8], "out")), "a": T(K(0.4, 0), K(.8, 1, "out"), K(2.0, 1), K(2.3, 0, "in"))}
-scr = screen(fk); scr["a"] = T(K(0.3, 0), K(0.6, 1, "out"), K(6.0, 1), K(6.8, 0.35, "inout"))
+scr = screen(fk); scr["backdrop"] = True; scr["a"] = T(K(0.3, 0), K(0.6, 1, "out"), K(6.0, 1), K(6.8, 0.35, "inout"))
 scr["p"] = T(K(6.0, [0, 1.1, 0]), K(6.8, [0, 1.1, -3.0], "inout"))
 def label(id, text, font, em, y, color, t0):
-    return {"type": "text", "id": id, "text": text, "font": font, "em": em, "color": color, "p": T(K(t0, [0, y, 0.5]), K(t0 + .6, [0, y, 1.0], "out")), "a": T(K(t0, 0), K(t0 + .35, 1, "out"))}
+    return {"type": "text", "id": id, "text": text, "font": font, "em": em, "color": color, "colorLight": "ink", "p": T(K(t0, [0, y, 0.5]), K(t0 + .6, [0, y, 1.0], "out")), "a": T(K(t0, 0), K(t0 + .35, 1, "out"))}
 logo = {"type": "logo", "id": "logo", "em": 2.2, "color": "accent", "glow": .45, "p": T(K(6.1, [0, 2.25, 0.2]), K(6.9, [0, 2.25, 1.0], "out")), "a": T(K(6.1, 0), K(6.5, 1, "out"))}
 k1 = [{"t": 0, "eye": [0, 1.5, 6.5], "look": [0, 1.5, 0], "width": 5.0}, {"t": 2.2, "eye": [0, 1.5, 4.0], "look": [0, 1.5, 0], "width": 3.2, "e": "inout"}, W(2.34375)]
 for i, (n, inn, uv, sw, yaw) in enumerate(flash): k1.append(F(2.34375 + i * .9375, uv, sw, yaw, e="hold"))
@@ -84,12 +84,12 @@ k1.append({"t": 6.9, "eye": [0, 1.7, 7.5], "look": [0, 1.7, 0], "width": 5.4, "e
 S["s01"] = ([mk, scr, logo, label("nx", "Nexus", "Allo-Bold", .8, 1.1, "ink", 6.4), label("tag", "Runs on your laptop. Keeps running without you.", "Allo-Medium", .2, .6, "muted", 7.0)], k1)
 # 10 outro: mark, domain, install line typed
 def tx(id, text, font, em, y, color, a0, typ=None, x=0, align="c"):
-    d = {"type": "text", "id": id, "text": text, "font": font, "em": em, "color": color, "align": align,
+    d = {"type": "text", "id": id, "text": text, "font": font, "em": em, "color": color, "colorLight": "ink", "align": align,
          "p": T(K(a0, [x, y, -1.0]), K(a0 + .6, [x, y, 0], "out")), "a": T(K(a0, 0), K(a0 + .3, 1, "out"))}
     if typ: d.update(typeAt=typ, cps=26)
     return d
 install = "curl -LsSf https://github.com/nottherealsanta/nexus/releases/latest/download/install.sh | sh"
-back = screen([clip("02_rune", 0, 21.0, 3.0)], id="back", pos=(2.4, 1.2, -2.6)); back["a"] = .45; back["r"] = [0, -22, 0]
+back = screen([clip("02_rune", 0, 21.0, 3.0)], id="back", pos=(2.4, 1.2, -2.6)); back["a"] = .45; back["backdrop"] = True; back["r"] = [0, -22, 0]
 lg = {"type": "logo", "id": "logo", "em": 1.5, "color": "accent", "glow": .45, "p": T(K(0.0, [0, 2.4, 0.2]), K(1.0, [0, 2.4, 1.0], "out")), "a": T(K(0.0, 0), K(.25, 1, "out"))}
 S["s10"] = ([back, lg, tx("mark", "Nexus", "Allo-Bold", .85, 1.7, "ink", .15), tx("dom", "nexus.santa.build", "OpenMono-Medium", .28, 1.05, "accent", 2.4),
              tx("inst", install, "OpenMono-Regular", .115, .45, "muted", 4.6, typ=4.8, x=-3.3, align="l")],

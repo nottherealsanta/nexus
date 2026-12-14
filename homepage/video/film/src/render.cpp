@@ -266,7 +266,7 @@ struct Strip { float az, y, w, len, blur, k, sweepAmp, sweepFreq, phase; V col; 
 struct Style {
     string name; V bg, bgEdge, floorBase, bodyDiff, keyDir, fresCol, bezel, ink, muted, accent, success, lineCol, nodeFill, spillCol;
     float floorNear = .3f, f0 = .05f, refl = 1, decay = 3, rough = .03f, ripple = 0, floorEnv = 0, shadow = 0, spill = 0, diffBase = .02f, diffKey = .05f,
-          metal = 1, fresK = .3f, bev = .03f, bloom = .8f, knee = .715f, floorFuzz = .25f, screenGain = 1, wet = 0, sunK = 0, shadowDepth = .85f, lift = 0, desat = 0, dust = 0, halo = 0, vig = 0, grain = 0, apertureK = 1, sunBody = 0, sunFloor = 0, sway = 1;
+          metal = 1, fresK = .3f, bev = .03f, bloom = .8f, knee = .715f, floorFuzz = .25f, screenGain = 1, wet = 0, sunK = 0, shadowDepth = .85f, lift = 0, desat = 0, dust = 0, halo = 0, vig = 0, grain = 0, apertureK = 1, sunBody = 0, sunFloor = 0, sway = 1, lightBg = 0, backdropA = 1;
     V sunCol = V(1.f, .96f, .88f);
     vector<Strip> env;
     static V c3(const J& j, V d) { return j.a.size() >= 3 ? V((float)j.a[0].num(), (float)j.a[1].num(), (float)j.a[2].num()) : d; }
@@ -280,7 +280,7 @@ struct Style {
         auto F = [&](const char* k, float& d) { if (j.has(k)) d = (float)j[k].num(); };
         F("floorNear", floorNear); F("f0", f0); F("refl", refl); F("decay", decay); F("rough", rough); F("ripple", ripple); F("floorEnv", floorEnv);
         F("shadow", shadow); F("spill", spill); F("diffBase", diffBase); F("diffKey", diffKey); F("metal", metal); F("fresK", fresK); F("bev", bev);
-        F("bloom", bloom); F("knee", knee); F("floorFuzz", floorFuzz); F("screenGain", screenGain); F("sunK", sunK); F("shadowDepth", shadowDepth); F("lift", lift); F("desat", desat); F("dust", dust); F("halo", halo); F("vig", vig); F("grain", grain); F("apertureK", apertureK); F("sunBody", sunBody); F("sunFloor", sunFloor); F("sway", sway); F("wet", wet);
+        F("bloom", bloom); F("knee", knee); F("floorFuzz", floorFuzz); F("screenGain", screenGain); F("sunK", sunK); F("shadowDepth", shadowDepth); F("lift", lift); F("desat", desat); F("dust", dust); F("halo", halo); F("vig", vig); F("grain", grain); F("apertureK", apertureK); F("sunBody", sunBody); F("sunFloor", sunFloor); F("sway", sway); F("lightBg", lightBg); F("backdropA", backdropA); F("wet", wet);
         for (auto& s : j["env"].a) env.push_back({(float)s["az"].num(), (float)s["y"].num(), (float)s["w"].num(), (float)s["len"].num(), (float)s["blur"].num(),
             (float)s["k"].num(), (float)s["sweep"].num(), (float)s["freq"].num(1), (float)s["phase"].num(), c3(s["col"], V(1.f))});
     }
@@ -297,7 +297,7 @@ struct Style {
 // ---------------------------------------------------------------- scene objects
 struct ClipSeg { string clip; float at, dur, in; };
 struct Obj {
-    string type, id, text, font, align, full; float typeT0 = -1, cps = 0; int typeN = -1; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
+    string type, id, text, font, align, full, colorLight; bool backdrop = false; float typeT0 = -1, cps = 0; int typeN = -1; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
     string color; vector<ClipSeg> clips; vector<unique_ptr<Reader>> readers; shared_ptr<Tex> tex; int srcW = 1920; V col;
     // live state
     shared_ptr<Tex> live; long liveSeg = -1, liveIdx = -1; float avg[3] = {0, 0, 0};
@@ -418,6 +418,7 @@ V shadeBox(const Ctx& C, const Box& b, V pl, int fa, float fs, V rd, float t, fl
             float lod = log2f(max(fp * b.tex->w[0] / (2 * b.inW) / max(fabsf(dot(rd, b.ax[2])), .15f), 1e-6f));
             b.tex->sample(max(0.f, min(u, 1.f)), max(0.f, min(v, 1.f)), lod, o);
             col = V(o[0], o[1], o[2]) * (S.screenGain * b.a);
+            if (S.backdropA < 1.f) col = mixv(S.bg, V(o[0], o[1], o[2]) * S.screenGain, b.a);
             if (S.sunK > 0) {
                 V P = b.c + b.ax[0] * pl.x + b.ax[1] * pl.y + b.ax[2] * pl.z; float l = col.x * .3f + col.y * .59f + col.z * .11f;
                 col = mixv(col, V(l), S.desat); col = V(S.lift) + col * S.screenGain; float sun = sunAt(P);
@@ -514,7 +515,7 @@ void loadScene(const string& id) {
             o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
             auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
             o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
-            o->track = (float)oj["tracking"].num(0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink");
+            o->track = (float)oj["tracking"].num(0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink"); o->colorLight = oj["colorLight"].str(); o->backdrop = oj["backdrop"].num(0) != 0;
             for (auto& c : oj["clips"].a) {
                 o->clips.push_back({c["clip"].str(), (float)c["at"].num(), (float)c["dur"].num(), (float)c["in"].num()});
                 auto r = make_unique<Reader>(); r->path = filmDir + "/../footage/clips/" + c["clip"].str() + ".mp4"; r->probe(); o->srcW = r->w; o->readers.push_back(move(r));
@@ -605,7 +606,9 @@ shared_ptr<Tex> nodeTex(Obj& o, float& hw, float& hh) {
 void buildFrame(Ctx& C, float t) {
     C.boxes.clear(); C.cards.clear();
     for (auto& op : scene.objs) {
-        Obj& o = *op; float a = o.a.f(t, 1.f); if (a <= .002f) continue;
+        Obj& o = *op; float a = o.a.f(t, 1.f);
+        if (o.backdrop && S.backdropA < 1.f) a *= 1.f + (S.backdropA - 1.f) * (1.f - smooth((a - .35f) / .65f));
+        if (a <= .002f) continue;
         Pose P = poseOf(o, t);
         if (o.type == "screen") {
             updateScreen(o, t); if (!o.live) continue;
@@ -625,7 +628,7 @@ void buildFrame(Ctx& C, float t) {
             if (!o.tex) { float hw, hh; o.tex = o.type == "text" ? textTex(o, hw, hh, 1) : nodeTex(o, hw, hh); o.size = V(hw * 2, hh * 2, 0); }
             Card c; float hw = o.size.x * .5f * P.s, hh = o.size.y * .5f * P.s; V off = o.type == "text" ? P.ax[0] * (o.align == "l" ? hw : o.align == "r" ? -hw : 0.f) : V(0.f);
             c.c = P.c + off; c.u = P.ax[0]; c.v = P.ax[1]; c.n = P.ax[2]; c.hw = hw; c.hh = hh; c.tex = o.tex.get(); c.a = a; c.glow = o.glow;
-            c.tint = o.type == "text" ? S.named(o.color, V(1.f)) : V(1.f); C.cards.push_back(c);
+            c.tint = o.type == "text" ? S.named(S.lightBg > 0 && !o.colorLight.empty() ? o.colorLight : o.color, V(1.f)) : V(1.f); C.cards.push_back(c);
         } else if (o.type == "line") {
             auto pv = o.pts.eval(t); float dr = o.draw.f(t, 1.f); size_t n = pv.size() / 3; if (n < 2) continue;
             float total = 0; for (size_t i = 1; i < n; i++) total += len(V(pv[i * 3], pv[i * 3 + 1], pv[i * 3 + 2]) - V(pv[i * 3 - 3], pv[i * 3 - 2], pv[i * 3 - 1]));

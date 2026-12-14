@@ -196,7 +196,9 @@
      1.0
     ]
    }
-  ]
+  ],
+  "lightBg": 1,
+  "backdropA": 0
  },
  "528": {
   "name": "Functionalist industrial design",
@@ -303,7 +305,9 @@
      0.95
     ]
    }
-  ]
+  ],
+  "lightBg": 1,
+  "backdropA": 0
  },
  "503": {
   "name": "Wet streets at night",
