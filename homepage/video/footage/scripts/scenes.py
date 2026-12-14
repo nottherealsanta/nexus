@@ -699,7 +699,7 @@ description: Review a diff for bugs, missing tests and unclear names before it s
 # Code review
 
 Read the diff, list problems by severity, and say what test would catch each.
-"""}
+""", "team-skills/release-notes/SKILL.md": SKILL_MD}
 
 
 # every project shows as shop-api (the phone header shows the project name; the footer shows ~/code/shop-api)

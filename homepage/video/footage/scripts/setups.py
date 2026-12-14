@@ -72,6 +72,15 @@ def add_skill(ctx: Ctx) -> None:
     (folder / "SKILL.md").write_text(scenes.SKILL_MD)
 
 
+def home_skill_source(ctx: Ctx) -> None:
+    """Put the project's team-skills folder in the scratch home for `/learn ~/team-skills`."""
+    import shutil
+    src = ctx.ws / "team-skills"
+    dst = ctx.ws.parents[1] / "team-skills"
+    if src.is_dir():
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+
+
 def send_text(ctx: Ctx, text: str) -> None:
     prompt(ctx, text)
 

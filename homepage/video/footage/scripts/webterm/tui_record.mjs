@@ -55,6 +55,10 @@ await page.addStyleTag({ content: "html,body{overflow:hidden} .xterm-screen{marg
 
 const press = async (k) => {
   if (k.startsWith("type:")) await page.keyboard.type(k.slice(5), { delay: 70 });
+  else if (k.startsWith("click:")) {
+    const [x, y] = k.slice(6).split(",").map(Number);
+    await page.mouse.click(x, y);
+  }
   else await page.keyboard.press(k);
 };
 // bring the TUI to the wanted session before recording
