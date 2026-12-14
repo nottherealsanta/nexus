@@ -550,3 +550,15 @@ PROMPTS = {
 }
 TITLES = {"skills": "Release notes with a new skill", "mcp": "Pending orders via MCP", "fork": "Speed up /items", "providers": "Switch models mid-session", "code": "Batch inspection in one cell", "sync": "Fix the flaky retry", "subagents": "Add API rate limiting"}
 AGENTS = {"skills": "build", "mcp": "build", "fork": "build", "providers": "build", "code": "build", "sync": "build", "subagents": "orchestrate"}
+
+# scene 6 lives in scenes_browser.py (imported last: it needs Step/tool from this module)
+import scenes_browser  # noqa: E402
+
+_BROWSER_SCENES = ("browser", "browser_comment", "browser_comment_tui", "browser_page")
+ACTORS.update({k: scenes_browser.browser_step for k in _BROWSER_SCENES})
+for _k in _BROWSER_SCENES:
+    WORKSPACES[_k] = scenes_browser.BROWSER_FILES
+    PROJECTS[_k] = "acme-pricing"
+    PROMPTS[_k] = "Open the pricing page on localhost, try the yearly toggle and show me how it looks."
+    TITLES[_k] = "Check the pricing page"
+    AGENTS[_k] = "build"

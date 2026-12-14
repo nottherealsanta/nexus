@@ -4,6 +4,7 @@ An action runs in the capture process while the clients record: it does what a u
 (write a file, send a message from "another client", change config) against the scratch Core and workspace.
 """
 import json
+import os
 import subprocess
 import time
 from dataclasses import dataclass
@@ -73,3 +74,53 @@ def add_skill(ctx: Ctx) -> None:
 
 def send_text(ctx: Ctx, text: str) -> None:
     prompt(ctx, text)
+
+
+# ---------------------------------------------------------------- scene 6: browser + page comments
+
+_page_servers: list = []
+
+
+def serve_page(ctx: Ctx) -> None:
+    """Serve the scratch workspace (the demo pricing page) on the fixed port the scripted model opens."""
+    import atexit
+    import scenes_browser
+    # the MCP launcher the Core spawns for browser-use drops UV_* variables: under the scratch HOME uv must still find
+    # its managed Python and package cache, so link the real ones in (read-only use; the user's browser data is untouched)
+    uv_home = Path.home()
+    for rel in (".local/share/uv", ".cache/uv"):
+        link = Path("/tmp/nxbh") / rel
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if not link.exists():
+            link.symlink_to(uv_home / rel)
+    import socket
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", scenes_browser.BROWSER_PORT)) == 0:
+            raise RuntimeError(f"port {scenes_browser.BROWSER_PORT} is in use (a leftover demo page server?)")
+    p = subprocess.Popen(["python3", "-m", "http.server", str(scenes_browser.BROWSER_PORT), "--bind", "127.0.0.1"],
+                         cwd=ctx.ws, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    _page_servers.append(p)
+    if not os.environ.get("NEXUS_KEEP_PAGE"):
+        atexit.register(p.kill)
+    time.sleep(0.7)
+
+
+def browser_comment(ctx: Ctx, text: str = "make this button bigger") -> None:
+    """The user's point-and-comment on the Pro plan button, as Rune posts it: `POST /api/browser/tabs/{id}/comment`
+    (the extension overlay posts the same pins to /api/browser/ext/comment). The element comes from the same
+    hit-test endpoint the overlay uses; Core adds the page title/url and a cropped screenshot of the pinned area."""
+    tab = next(t for t in ctx.api("GET", "/api/browser/tabs")["tabs"] if t["session"] == ctx.sid)
+    found = None
+    for y in range(470, 540, 6):  # the CEF engine's viewport is 1200x900: the button sits near (476..558, 492..513)
+        for x in (500, 530):
+            el = ctx.api("POST", f"/api/browser/tabs/{tab['id']}/hit-test/point", {"x": x, "y": y})["element"]
+            if el["selector"] == "#choose-pro":
+                found = el
+                break
+        if found:
+            break
+    if found is None:
+        raise RuntimeError("the pricing button was not found by hit-test")
+    ctx.api("POST", f"/api/browser/tabs/{tab['id']}/comment", {"pins": [{
+        "kind": "element", "selector": found["selector"], "role": found["role"], "name": found["name"], "comment": text,
+        "x": found["x"], "y": found["y"], "w": found["w"], "h": found["h"], "html": found["html"]}]})
