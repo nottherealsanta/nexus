@@ -1,0 +1,56 @@
+# Footage pipeline
+
+Real Nexus clients, recorded at 1920x1080 / 60 fps (h264 MP4), against a real Core whose *model* is scripted.
+Nothing here touches `~/.nexus` or a running Core: each capture makes a scratch `NEXUS10_HOME` and workspace under
+`work/<name>-<scene>/` and a Core on a free port. Media, `work/` and `clips/` are gitignored.
+
+## Method
+
+| Client | How it is recorded |
+|---|---|
+| Rune (desktop and phone) | `nexus-rune --realtime --video` : the real binary renders headless on the wall clock against the live Core (1280x720 pt at 1.5x = 1920x1080; phone 430x932 pt at 3x = 1290x2796). `--script` replays taps/typing. |
+| TUI | the real `nexus-tui` in a PTY, drawn by xterm.js in headless Chromium (1920x1080, font 22, 147x43 cells), CDP `Page.startScreencast` (PNG, wall-clock timestamps) re-timed to 60 fps CFR with ffmpeg. |
+| Core | real Core (store, bus, HTTP/SSE, real tools) with `scripts/demo_core.py`: the provider is scripted by `scripts/scenes.py`. Tools (read, bash, patch, session, message_session, code ...) really run in the scratch workspace. |
+
+All clients of a scene record **at the same time against the same Core**, so they show the same session and live sync is real.
+
+## Capture a clip
+
+One-time: `cd nexus-rune && cargo build`, `cd nexus-tui && cargo build`, `cd scripts/webterm && npm install`
+(needs Playwright's Chromium; the script falls back to any `chromium-*` in `~/Library/Caches/ms-playwright`, or set `CHROMIUM=`).
+
+```sh
+cd homepage/video/footage
+python3 scripts/capture.py sync      --name 02 --duration 14                       # 02_tui / 02_rune / 02_phone
+python3 scripts/capture.py subagents --name 04 --clients tui,rune --duration 46 --speed 1.6 --clip-start 16 --clip-len 15
+scripts/contact.sh                                                                  # clips/contact.png + ffprobe lines
+```
+
+`--clients tui,rune,phone`, `--speed` scales every scripted delay (slower = more to watch), `--clip-start/--clip-len`
+trim the raw recording (kept in `work/<name>-<scene>/raw_*.mp4`) to the interesting window. Keep clips 4-15 s.
+Look at frames: `ffmpeg -ss 6 -i clips/x.mp4 -frames:v 1 f.png`; `scripts/sheet.sh out.png COLS WIDTH imgs...` tiles them.
+
+## Script a new scene
+
+1. `scenes.py`: add a function `<name>_step(req, n)` returning a `Step` (thought, text, `tool(name, **args)` calls,
+   `pause_before`, stream speeds). `n` = how many assistant messages the conversation already has; the step may read
+   the conversation (`last_results`, `user_texts`, `session_ids`) to branch, e.g. to react to a steer. Register it in
+   `ACTORS`, give it `WORKSPACES` files (written before the run), `PROMPTS`, `TITLES`, `AGENTS` (the session agent,
+   e.g. `orchestrate`). Sub agents are recognised by a phrase in their first prompt (`CHILD_KEYS`).
+2. `capture.py`: add `CAPTURES[<scene>]` with `tui_steps` (timed `keys`: Playwright key names, `type:<text>`;
+   e.g. `Control+p`, `type:Subagents`, `Enter` opens the right sidebar) and `rune_script` (`{"t","type":"tap","key":"location-subagents"}`;
+   find keys with `nexus-rune ... --tree out.json`).
+3. `capture.py <scene> --name NN`.
+
+Ideas per later scene: forks = `tool("fork", prompt=..., wait=False)` (the scripted provider sees the fork marker in the
+user message, see `nexus-core/nexus/mock/provider.py`); skills = write a `SKILL.md` into the workspace
+`.nexus/skills/` mid-scene from a timed `run` step; MCP = `[mcp]` config + a stdio MCP server script in the
+workspace; providers/model picker = tap/key script only (no model call needed); ask card = `tool("ask", questions=[...])`;
+code cell = `tool("code", code=...)` (verified: `CODE_CELL` in scenes.py, runs in the real Monty kernel).
+
+## Limits found
+
+- Rune has no key to open a collapsed `1 cell` / tool group except tapping it (`--script`); TUI uses `alt+d` for detail.
+- `--realtime` Rune clips start ~0.3 s after the TUI one (they are launched after it logs `REC_START`).
+- TUI frames only exist when the screen changes (about 10-35/s), so very fast TUI motion is as smooth as the TUI itself.
+
