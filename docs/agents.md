@@ -373,15 +373,15 @@ fails with a clear error and never substitutes another agent.
 `kind: "btw"` session, with the original session in `fork.parent_id` but no relational parent, no parent tool
 call and no report delivery. The parent's messages and timeline are untouched. It copies the frozen system prompt,
 tool definitions, settled history, model, effort and effective cache key, including when the parent is busy.
-Its own marker asks for a brief answer after at most 10 tool calls. The daemon counts outer and nested calls,
-refuses the 11th, blocks every write/control/subagent/messaging call and unannotated or mutating MCP tool, restricts
-shell execution to exact foreground read commands, and disables ordinary command hooks. Tool schemas remain for
-prefix equality; they are not permission to execute. User extension tools are refused because they have no read-only
-contract. The normal fork's 20-model-step ceiling is an additional bound, not a replacement for the 10-call cap.
+It runs under the fork's machinery and rules (read-only gate, shell, MCP, extensions, hooks and the honest-partial-report
+budget fallback with tool schemas retained). Two things differ: a smaller budget of 10 tool calls (outer and nested)
+and 120 seconds per turn instead of 100 and 180, and a fixed marker that tells the model this is a quick read-only
+side question to answer fast and to the point; the user's question follows it. The only extra refusal is `ask`: a
+hidden modal cannot answer questions. The fork's 20-model-step ceiling still applies.
 
 Both clients expose the side run's inherited prefix and full ordered context through folds in its live modal;
 closing cancels it. Mobile gets the same modal. See [the API contract](api.md#handoff-titles-and-btw), including
-reconnect checkpoints and the conservative shell allowlist. Real-provider cache reuse on this path remains unverified.
+reconnect checkpoints. Real-provider cache reuse on this path remains unverified.
 
 ### `fork`
 
@@ -439,8 +439,8 @@ can be a prompt-cache hit:
   request asks for an honest partial report without further tool calls. The fork
   keeps the tool schemas in that request for provider replay, but Core won't
   execute the tools. The parent gets the report as a normal result and can take
-  over or continue the fork with `message_session`. `/btw` retains its separate
-  10-call cap. These are tool budgets, not a deadline for the final reply.
+  over or continue the fork with `message_session`. `/btw` uses the same budget path with
+  10 calls and 120 seconds. These are tool budgets, not a deadline for the final reply.
 - **No subagents at all:** the fork cannot launch any, and the daemon refuses its `session` and `fork` calls ("refused: a fork cannot
   launch subagents or forks …") and its `message_session` calls ("refused: a
   fork cannot message other sessions …"), with advice to do the task itself

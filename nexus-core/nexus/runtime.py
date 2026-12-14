@@ -195,19 +195,12 @@ FORK_MAX_CALLS = 100
 SCOUT_MAX_CALLS = 150
 FORK_MAX_SECONDS = 180
 BTW_MAX_CALLS = 10
-BTW_BASH = {
-    "pwd": "pwd",
-    "git status": "git -c core.fsmonitor=false --no-optional-locks status",
-    "git status --short": "git -c core.fsmonitor=false --no-optional-locks status --short",
-    "git diff": "git -c core.fsmonitor=false --no-optional-locks diff --no-ext-diff --no-textconv",
-    "git diff --stat": "git -c core.fsmonitor=false --no-optional-locks diff --no-ext-diff --no-textconv --stat",
-    "git log -5 --oneline": "git --no-optional-locks log -5 --oneline",
-}
+BTW_MAX_SECONDS = 120
 BTW_MARKER = (
-    "[Nexus side question] You are answering a side question about the inherited session. "
-    "This is read-only. You may make at most 10 tool calls, including nested code calls. "
-    "Do not fork, launch subagents, message sessions or change files or state. "
-    "After the budget is used, answer briefly with what you know. Nothing returns to the parent.\n\nQuestion: "
+    "[Nexus side question] This is a quick side question from the user, answered in a hidden side view that is not "
+    "part of the main conversation. Only read: make no edits and run no long-running or heavy commands (no builds or "
+    f"full test suites). You have at most {BTW_MAX_CALLS} tool calls and about two minutes, so be quick, answer fast "
+    "and be very much to the point.\n\nQuestion: "
 )
 FORK_MARKER = (
     "[Nexus fork] You are in a forked session of {parent}. It is read-only: `edit`, `write`, `patch`, MCP tools "
@@ -3279,11 +3272,6 @@ class Runtime:
         root = self._root(session)
 
         async def run_bash(args: dict[str, Any], ctx: ToolContext) -> str:
-            if session.kind == "btw":
-                command = BTW_BASH.get(args.get("command"))
-                if not command or args.get("background"):
-                    raise ToolError("refused: side questions allow only these foreground commands: " + ", ".join(BTW_BASH))
-                args = {**args, "command": command}
             background = args.get("background", False)
             if not isinstance(background, bool):
                 raise ToolError("background must be a boolean")
@@ -3430,10 +3418,11 @@ class Runtime:
             instructions=snapshot["system_prompt"],
             reasoning_effort=self.resolve_effort(session, snapshot, ref)[0],
             max_steps=min(spec["steps"] or MAX_STEPS, FORK_MAX_STEPS) if session.fork else spec["steps"] or MAX_STEPS,
-            max_tool_calls=(FORK_MAX_CALLS if session.fork and session.kind != "btw"
+            max_tool_calls=(BTW_MAX_CALLS if session.kind == "btw" else FORK_MAX_CALLS if session.fork
                             else SCOUT_MAX_CALLS if not session.fork and spec["name"] == "scout" else None),
-            max_tool_seconds=FORK_MAX_SECONDS if session.fork else None,
-            retain_tools_on_budget=bool(session.fork and session.kind != "btw"),
+            max_tool_seconds=(BTW_MAX_SECONDS if session.kind == "btw" else FORK_MAX_SECONDS) if session.fork else None,
+            retain_tools_on_budget=bool(session.fork),
+            on_tool_attempt=(lambda calls: self._btw_budget(session.id, calls)) if session.kind == "btw" else None,
             publish_hook=lambda event: self.bus.publish(to_json(event)["type"], to_json(event), session_id=session.id),
             model_efforts={item: self.resolve_effort(session, snapshot, item)[0] for item, *_ in fallback_models},
             messages=[m.message for m in self.store.messages(session.id)],
@@ -3456,9 +3445,17 @@ class Runtime:
             render=lambda message: self.render_media(message, model),
         )
 
+    def _btw_budget(self, session_id: str, calls: int) -> None:
+        session = self.store.session(session_id)
+        if session is None:
+            return
+        info = session.fork_info()
+        info["calls"] = calls
+        with self.store.db:
+            self.store.db.execute("update session set fork = ? where id = ?", (json.dumps(info), session_id))
+        self.bus.publish("btw.budget", {"calls": calls}, session_id=session_id)
+
     def _hook_runner(self, session: Session, workspace: Path) -> HookRunner | None:
-        if session.kind == "btw":
-            return None
         hooks, _ = config_hooks()
         return HookRunner(hooks, workspace, session_id=session.id) if hooks else None
 
@@ -4814,25 +4811,8 @@ class Runtime:
                 raise
             return True
         name, quiet = call.name, call.name in AUTO_APPROVED
-        if session.kind == "btw":
-            info = session.fork_info()
-            if info["calls"] >= BTW_MAX_CALLS:
-                raise ToolError("refused: the 10-call side-question budget is exhausted. Answer now without tools.")
-            info["calls"] += 1
-            with self.store.db:
-                self.store.db.execute("update session set fork = ? where id = ?", (json.dumps(info), session_id))
-            self.bus.publish("btw.budget", {"calls": info["calls"]}, session_id=session_id)
-            if info["calls"] == BTW_MAX_CALLS:
-                self.inboxes.setdefault(session_id, []).append(
-                    "[Nexus notice: side-question tool budget] All 10 tool calls have been used. Answer now without tools.")
-            allowed = {"read", "grep", "glob", "ls", "code", "web_search", "web_fetch", "firecrawl", "skill",
-                       "bash", mcp_files.MCP_SEARCH, mcp_files.MCP_CALL}
-            if call.name not in allowed:
-                raise ToolError(f"refused: `{call.name}` is not a read-only side-question tool. Answer with read tools.")
-            if call.name == "bash" and (args.get("command") not in BTW_BASH or args.get("background")):
-                raise ToolError("refused: side questions allow only these foreground commands: " + ", ".join(BTW_BASH))
-            if call.name == "bash":
-                quiet = True
+        if session.kind == "btw" and call.name == "ask":
+            raise ToolError("refused: /btw cannot ask the user questions; answer with what you have")
         if session.fork and call.name in FORK_REFUSED:
             raise ToolError(f"refused: a fork is read-only, so `{call.name}` is unavailable. Report the change you "
                             "would make, and the session that forked you makes it.")

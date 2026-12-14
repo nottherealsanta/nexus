@@ -237,6 +237,7 @@ class Agent:
         max_tool_calls: int | None = None,
         max_tool_seconds: float | None = None,
         retain_tools_on_budget: bool = False,
+        on_tool_attempt: Callable[[int], None] | None = None,
         publish_hook: Callable[[HookFired], None] | None = None,
         cache_dispatch: Callable[[Provider, Request, str], Awaitable[None]] | None = None,
     ) -> None:
@@ -272,6 +273,7 @@ class Agent:
         self.max_tool_calls = max_tool_calls
         self.max_tool_seconds = max_tool_seconds
         self.retain_tools_on_budget = retain_tools_on_budget
+        self.on_tool_attempt = on_tool_attempt
         self.publish_hook = publish_hook
         self.cache_dispatch = cache_dispatch
         self._tool_calls = 0
@@ -560,6 +562,8 @@ class Agent:
             yield ToolResult(call.id, f"refused: {error}; answer now without tools", is_error=True)
             return
         self._tool_calls += 1
+        if self.on_tool_attempt:
+            self.on_tool_attempt(self._tool_calls)
         async for event in self._execute_tool(call, args, ctx):
             yield event
 

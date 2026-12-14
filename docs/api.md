@@ -1248,7 +1248,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `bus.overflow` | `{dropped_after, generation, head}`: stream control, never stored; resume from your cursor or resync |
 | `oneshot` | `{kind: "handoff" or "title", request, text, usage, model?}`: a tool-free request and reply, stored, never model context. Historical `btw` events remain readable |
 | `btw.started` | On the parent: `{session, request_id, question, inherited}` correlates a modal with its hidden child, without adding a message |
-| `btw.budget` | On the child: `{calls}` includes outer and nested code calls, up to 10. Further calls are refused |
+| `btw.budget` | On the child: `{calls}` includes outer and nested code calls, up to 10, emitted after each counted attempt. The 11th is not executed |
 | `session.handoff_started` | `{session_id, reason}` on the session whose summary is being written. Until `session.handoff` or `session.handoff_failed`, session JSON has `handing_off: true` and every turn start, prompt, queue or second handoff is refused with 409 |
 | `session.handoff` / `session.handoff_failed` | `{from, to, reason}` on the old session, or `{session_id, reason, error}` when a handoff (manual or automatic) failed |
 | loop and stream events | from [stream-events.md](stream-events.md): `wire_request`, `wire_response`, `wire_event`, `text_delta`, `reasoning_delta`, `tool_call_started`, `tool_args_delta`, `part_done`, `usage`, `done`, `step_start`, `tool_start`, `tool_end`, `turn_end`, `hook_fired` |
@@ -2200,13 +2200,13 @@ busy or deliver a report; `fork.parent_id` records the source. Session JSON incl
 btw creation/update events from user-facing session lists. Deleting the source session cleans up its side runs;
 project removal/deletion includes them in its pending-work checks and shutdown.
 
-The daemon permits at most 10 tool calls, counting nested code calls and refused attempts. On the tenth it adds
-a visible answer-now notice; every subsequent call is refused. Write tools, workspace/control tools, subagents,
-forks, messaging, user extensions, interactive questions and MCP tools without an explicit read-only annotation
-are refused. Shell execution is limited to a small exact foreground allowlist (`pwd`, `git status`,
-`git status --short`, `git diff`, `git diff --stat`, `git log -5 --oneline`); Git optional locks, external diff,
-textconv and filesystem-monitor hooks are disabled where applicable. Ordinary configured command hooks do not
-run in a btw. Tool definitions remain identical to the parent's for caching, not as an execution grant.
+A btw follows the `fork` tool's rules with a smaller budget: at most 10 tool calls (outer and nested code calls) and
+120 seconds per turn. At 8 calls it gets the fork's budget notice; once the budget is used the 11th attempt is not
+executed and tools are disabled so the model gives an honest partial report. Write tools, workspace/control tools,
+subagents, forks, messaging, background shell jobs, extensions without READ_ONLY and MCP tools without a read-only
+annotation are refused, as in a fork; reading shell commands and configured hooks run as they do in a fork. The one
+btw-only refusal is `ask`, since the hidden modal cannot answer questions. The marker is fixed text ahead of the
+user's question. Tool definitions remain identical to the parent's for caching, not as an execution grant.
 
 The modal folds the inherited request prefix (`i`) and full ordered side-run context (`c`); expanding context
 shows the marker, canonical tool arguments/results, model-visible notices and replies. Compact tool progress,
