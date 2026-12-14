@@ -572,6 +572,20 @@ shared_ptr<Tex> textTex(Obj& o, float& hw, float& hh, float scale) {
     Bmp b(W, H); drawText(b, F, o.text, pad, pad + asc * sc, px, o.track, V(1.f));
     hw = W / res * .5f; hh = H / res * .5f; (void)scale; return bmpTex(b);
 }
+// homepage/mark.svg: 13 strokes of "M0 10h6l5-10" (stroke 3.2, viewBox 84x52), rasterised as an alpha card
+shared_ptr<Tex> logoTex() {
+    static const float off[13][2] = {{24, 2}, {72, 2}, {18, 12}, {30, 12}, {66, 12}, {12, 22}, {36, 22}, {60, 22}, {6, 32}, {42, 32}, {54, 32}, {0, 42}, {48, 42}};
+    const float res = 10.f, pad = 4.f; int W = (int)((84 + 2 * pad) * res), H = (int)((52 + 2 * pad) * res); Bmp b(W, H);
+    auto segd = [](float px, float py, float ax, float ay, float bx, float by) {
+        float dx = bx - ax, dy = by - ay, t = clamp1(((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)); return len(V(px - ax - t * dx, py - ay - t * dy, 0));
+    };
+    for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+        float px = (x + .5f) / res - pad, py = (y + .5f) / res - pad, d = 1e9f;
+        for (auto& o : off) d = min(d, min(segd(px, py, o[0], o[1] + 10, o[0] + 6, o[1] + 10), segd(px, py, o[0] + 6, o[1] + 10, o[0] + 11, o[1])));
+        float a = clamp1(.5f + (1.6f - d) * res); float* q = &b.p[((size_t)y * W + x) * 4]; q[0] = q[1] = q[2] = q[3] = a;
+    }
+    return bmpTex(b);
+}
 shared_ptr<Tex> nodeTex(Obj& o, float& hw, float& hh) {
     float res = 300.f; int W = (int)(o.size.x * res), H = (int)(o.size.y * res); Bmp b(W, H); float r = H * .5f;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
@@ -598,6 +612,10 @@ void buildFrame(Ctx& C, float t) {
             float W = o.size.x * P.s, H = o.size.y * P.s, bz = o.bez * P.s;
             Box b; b.c = P.c; for (int i = 0; i < 3; i++) b.ax[i] = P.ax[i]; b.h = V(W * .5f + bz, H * .5f + bz, o.thick * .5f * P.s); b.kind = 1; b.tex = o.live.get(); b.bez = bz;
             b.rad = o.rad * P.s; b.a = a; b.inW = W * .5f; b.inH = H * .5f; b.glow = 0; b.avg = V(o.avg[0], o.avg[1], o.avg[2]); C.boxes.push_back(b);
+        } else if (o.type == "logo") {
+            if (!o.tex) o.tex = logoTex();
+            float u = o.em / 84.f * P.s; Card c; c.c = P.c; c.u = P.ax[0]; c.v = P.ax[1]; c.n = P.ax[2]; c.hw = 46 * u; c.hh = 30 * u; c.tex = o.tex.get(); c.a = a; c.glow = o.glow;
+            c.tint = S.named(o.color, S.accent); C.cards.push_back(c);
         } else if (o.type == "text" || o.type == "node") {
             if (o.type == "text" && o.typeT0 >= 0) {
                 int n = max(0, min((int)o.full.size(), (int)((t - o.typeT0) * o.cps)));
