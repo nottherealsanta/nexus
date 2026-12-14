@@ -123,7 +123,12 @@ window.OPTIONS = {
     "music": "c",
     "voice": "nina"
   },
-  "styles": [],
+  "styles": [
+    "../renders/style_503.mp4",
+    "../renders/style_506.mp4",
+    "../renders/style_507.mp4",
+    "../renders/style_528.mp4"
+  ],
   "audio_files": [
     "../audio/music.wav",
     "../audio/music_a.wav",
