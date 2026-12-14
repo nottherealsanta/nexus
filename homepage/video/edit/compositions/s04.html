@@ -1,0 +1,103 @@
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #s04-head {
+      position: absolute;
+      left: 110px;
+      top: 82px;
+      z-index: 8;
+    }
+    #s04-title {
+      margin-top: 26px;
+      font-size: 104px;
+      line-height: 1;
+    }
+    #s04-rune,
+    #s04-tui {
+      left: 240px;
+      top: 160px;
+      width: 1440px;
+      height: 848px;
+    }
+    #s04-badge {
+      position: absolute;
+      right: 240px;
+      top: 1080px;
+      z-index: 9;
+    }
+    #s04-chips {
+      position: absolute;
+      right: 240px;
+      top: 88px;
+      z-index: 8;
+      display: flex;
+      gap: 10px;
+    }
+    #s04-chips .chip {
+      font-size: 15px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      color: var(--muted);
+      background: #141416;
+    }
+    #s04-chips .chip b {
+      color: var(--accent);
+      font-weight: 400;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s04">
+    <div class="stage">
+      <div class="glow" id="s04-glow" style="left: 300px; top: -460px"></div>
+      <div class="grid" id="s04-grid" style="opacity: 0.4"></div>
+
+      <div id="s04-head">
+        <div class="kicker"><span class="bar"></span><span class="num">04</span><span>Sub agents</span></div>
+        <div id="s04-title" class="title"><span class="word">IT</span> <span class="word accent">DELEGATES.</span></div>
+      </div>
+
+      <div id="s04-chips">
+        <div class="chip">scout</div>
+        <div class="chip">build ×2</div>
+        <div class="chip"><b>own worktrees</b></div>
+      </div>
+
+      <div class="win" id="s04-rune">
+        <div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">nexus — s-8f2a — desktop app</span><span class="win-tag">orchestrator</span></div>
+        <div class="win-body">
+          <video id="s04-vrune" class="clip" data-start="2.34375" data-hf-media-start-basis="local" data-duration="10.15625" data-media-start="1.5" data-track-index="1" muted playsinline src="assets/clips/04_rune.mp4"></video>
+        </div>
+      </div>
+
+      <div class="win" id="s04-tui" data-layout-allow-overlap>
+        <div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">nexus — s-8f2a — terminal</span><span class="win-tag">3 children</span></div>
+        <div class="win-body">
+          <video id="s04-vtui" class="clip" data-start="12.5" data-hf-media-start-basis="local" data-duration="8.59375" data-media-start="2" data-track-index="1" muted playsinline src="assets/clips/04_tui.mp4"></video>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.nxApplyClips();
+    const tl = gsap.timeline({ paused: true });
+
+    gsap.set("#s04-tui", { opacity: 0 });
+
+    nxTitleRise(tl, "#s04-title", 0.47);
+    nxTitleOut(tl, "#s04-title", 2.04);
+
+    nxWinIn(tl, "#s04-rune", 2.34375, 48, 0.97);
+    tl.fromTo("#s04-chips > .chip", { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.4, ease: "power3.out", stagger: 0.1 }, 5.4);
+
+    // Camera: push into the children sidebar on the right.
+    tl.fromTo("#s04-vrune", { scale: 1.01, transformOrigin: "100% 42%" }, { scale: 1.4, duration: 10.0, ease: "power1.inOut" }, 2.5);
+
+    // Cut to the same session in the TUI.
+    tl.to("#s04-rune", { opacity: 0, duration: 0.14, ease: "none" }, 12.34);
+    tl.set("#s04-tui", { opacity: 1 }, 12.5);
+    tl.fromTo("#s04-vtui", { scale: 1.0, transformOrigin: "100% 42%" }, { scale: 1.34, duration: 8.4, ease: "power1.inOut" }, 12.5);
+
+    window.__timelines["s04"] = tl;
+  </script>
+</template>

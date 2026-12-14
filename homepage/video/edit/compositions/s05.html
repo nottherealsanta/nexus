@@ -1,0 +1,144 @@
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #s05-head {
+      position: absolute;
+      left: 110px;
+      top: 82px;
+      z-index: 8;
+    }
+    #s05-title {
+      margin-top: 26px;
+      font-size: 104px;
+      line-height: 1;
+    }
+    #s05-win {
+      left: 120px;
+      top: 300px;
+      width: 1136px;
+      height: 677px;
+    }
+    #s05-tree {
+      position: absolute;
+      left: 1330px;
+      top: 300px;
+      width: 500px;
+      height: 560px;
+      z-index: 6;
+      overflow: visible;
+    }
+    #s05-root {
+      position: absolute;
+      left: 1370px;
+      top: 300px;
+      width: 420px;
+      padding: 14px 18px;
+      border-radius: 12px;
+      border: 1px solid rgba(232, 164, 110, 0.5);
+      background: #191616;
+      font-family: "OpenMono", monospace;
+      font-size: 16px;
+      color: var(--accent);
+      letter-spacing: 0.08em;
+      z-index: 8;
+    }
+    .forkrow {
+      position: absolute;
+      left: 1410px;
+      width: 400px;
+      padding: 16px 20px;
+      border-radius: 12px;
+      background: #151517;
+      border: 1px solid #2b2b2e;
+      z-index: 8;
+    }
+    .forkrow b {
+      display: block;
+      font-size: 24px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .forkrow span {
+      display: block;
+      margin-top: 4px;
+      font-family: "OpenMono", monospace;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    #s05-cache {
+      position: absolute;
+      left: 1370px;
+      top: 862px;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-family: "OpenMono", monospace;
+      font-size: 15px;
+      letter-spacing: 0.08em;
+      color: var(--success);
+      background: rgba(143, 196, 106, 0.09);
+      border: 1px solid rgba(143, 196, 106, 0.35);
+      z-index: 8;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s05">
+    <div class="stage">
+      <div class="glow" id="s05-glow" style="left: 1200px; top: -420px"></div>
+      <div class="grid" id="s05-grid" style="opacity: 0.4"></div>
+
+      <div id="s05-head">
+        <div class="kicker"><span class="bar"></span><span class="num">05</span><span>Self-forking</span></div>
+        <div id="s05-title" class="title"><span class="word">FORK</span> <span class="word accent">IT.</span></div>
+      </div>
+
+      <div class="win" id="s05-win">
+        <div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">nexus — s-8f2a — fork session</span><span class="win-tag">3 branches</span></div>
+        <div class="win-body">
+          <video id="s05-v" class="clip" data-clip="05_fork" data-start="2.34375" data-hf-media-start-basis="local" data-duration="10.78125" data-media-start="1" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s05-ph" class="ph clip" data-start="2.34375" data-duration="10.78125" data-track-index="2">
+            <div class="ph-tag">placeholder · 1 clip</div>
+            <div class="ph-title">Session fork, three branches</div>
+            <div class="ph-note">Fork the running session; each branch keeps the cached prefix. Real desktop-app capture, expected 1920x1080 60 fps.</div>
+            <div class="ph-file">waiting for <b>05_fork_rune.mp4</b> — add it to <b>assets/clips.js</b></div>
+          </div>
+        </div>
+      </div>
+
+      <svg id="s05-tree" viewBox="0 0 500 560" xmlns="http://www.w3.org/2000/svg">
+        <path id="s05-p1" d="M250 48 V120 Q250 140 230 140 H78 V172" fill="none" stroke="#3a3a3f" stroke-width="2" />
+        <path id="s05-p2" d="M250 48 V300 Q250 320 230 320 H78 V334" fill="none" stroke="#3a3a3f" stroke-width="2" />
+        <path id="s05-p3" d="M250 48 V480 Q250 500 230 500 H78 V474" fill="none" stroke="#3a3a3f" stroke-width="2" />
+        <circle cx="250" cy="48" r="5" fill="#e8a46e" />
+      </svg>
+
+      <div id="s05-root">fork · s-8f2a</div>
+      <div class="forkrow" id="s05-b1" style="top: 470px"><b>fork A</b><span>try the layout rewrite</span></div>
+      <div class="forkrow" id="s05-b2" style="top: 610px"><b>fork B</b><span>keep the old renderer</span></div>
+      <div class="forkrow" id="s05-b3" style="top: 750px"><b>fork C</b><span>throw it all away</span></div>
+      <div id="s05-cache">cached prefix · shared by all three</div>
+    </div>
+  </div>
+
+  <script>
+    window.nxApplyClips();
+    const tl = gsap.timeline({ paused: true });
+
+    nxTitleRise(tl, "#s05-title", 0.47);
+    nxTitleOut(tl, "#s05-title", 2.02);
+    nxWinIn(tl, "#s05-win", 2.34375, 50, 0.965);
+    tl.fromTo("#s05-v", { scale: 1.005, transformOrigin: "50% 45%" }, { scale: 1.035, duration: 10.5, ease: "none" }, 2.4);
+
+    gsap.set("#s05-tree", { opacity: 0 });
+    tl.fromTo("#s05-root", { opacity: 0, y: -12 }, { opacity: 1, y: 0, duration: 0.45, ease: "power3.out" }, 4.2);
+    tl.to("#s05-tree", { opacity: 1, duration: 0.2, ease: "none" }, 4.2);
+    gsap.set("#s05-p1, #s05-p2, #s05-p3", { strokeDasharray: 1200, strokeDashoffset: 1200 });
+    tl.to("#s05-p1, #s05-p2, #s05-p3", { strokeDashoffset: 0, duration: 0.55, ease: "power2.inOut", stagger: 0.06 }, 4.55);
+    tl.fromTo("#s05-b1", { opacity: 0, x: -18 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 4.75);
+    tl.fromTo("#s05-b2", { opacity: 0, x: -18 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 5.05);
+    tl.fromTo("#s05-b3", { opacity: 0, x: -18 }, { opacity: 1, x: 0, duration: 0.4, ease: "power3.out" }, 5.35);
+    tl.fromTo("#s05-cache", { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.3)" }, 7.6);
+
+    window.__timelines["s05"] = tl;
+  </script>
+</template>

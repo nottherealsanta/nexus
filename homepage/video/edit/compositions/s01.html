@@ -1,0 +1,164 @@
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #s01-lock {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 300px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      z-index: 6;
+    }
+    #s01-mark {
+      width: 250px;
+      height: 155px;
+    }
+    #s01-word {
+      margin-top: 34px;
+      display: flex;
+      gap: 0.3em;
+      font-family: "Allo", sans-serif;
+      font-weight: 700;
+      font-size: 126px;
+      line-height: 1;
+      letter-spacing: 0.02em;
+      color: var(--ink);
+    }
+    #s01-word span {
+      display: inline-block;
+    }
+    #s01-rule {
+      margin-top: 30px;
+      width: 300px;
+      height: 2px;
+      background: var(--accent);
+      transform-origin: 50% 50%;
+    }
+    #s01-tag {
+      margin-top: 26px;
+      font-family: "OpenMono", monospace;
+      font-size: 18px;
+      letter-spacing: 0.34em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+    #s01-bug {
+      position: absolute;
+      left: 80px;
+      top: 966px;
+      z-index: 8;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-family: "OpenMono", monospace;
+      font-size: 14px;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      text-transform: uppercase;
+      background: rgba(11, 11, 11, 0.78);
+      border: 1px solid #2b2b2e;
+      border-radius: 999px;
+      padding: 9px 16px;
+    }
+    #s01-bug b {
+      color: var(--accent);
+      font-weight: 400;
+    }
+    .flash {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+    }
+    .flash video {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #s01-vignette {
+      position: absolute;
+      inset: 0;
+      z-index: 7;
+      background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 42%, rgba(0, 0, 0, 0.45) 100%);
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s01">
+    <div class="stage">
+      <div class="glow" id="s01-glow" style="left: 460px; top: -360px"></div>
+      <div class="grid" id="s01-grid" style="opacity: 0.5"></div>
+
+      <div class="flash">
+        <video id="s01-f1" class="clip" data-start="2.34375" data-hf-media-start-basis="local" data-duration="0.9375" data-media-start="5" data-track-index="1" muted playsinline src="assets/clips/02_rune.mp4"></video>
+      </div>
+      <div class="flash">
+        <video id="s01-f2" class="clip" data-start="3.28125" data-hf-media-start-basis="local" data-duration="0.9375" data-media-start="2" data-track-index="1" muted playsinline src="assets/clips/02_tui.mp4"></video>
+      </div>
+      <div class="flash">
+        <video id="s01-f3" class="clip" data-start="4.21875" data-hf-media-start-basis="local" data-duration="0.9375" data-media-start="7" data-track-index="1" muted playsinline src="assets/clips/04_rune.mp4"></video>
+      </div>
+      <div class="flash">
+        <video id="s01-f4" class="clip" data-start="5.15625" data-hf-media-start-basis="local" data-duration="0.9375" data-media-start="3" data-track-index="1" muted playsinline src="assets/clips/04_tui.mp4"></video>
+      </div>
+      <div id="s01-vignette"></div>
+
+      <div id="s01-bug"><b>001</b><span>Nexus / the Core is on this laptop</span></div>
+
+      <div id="s01-lock">
+        <svg id="s01-mark" class="mark" viewBox="0 0 84 52" xmlns="http://www.w3.org/2000/svg">
+          <defs><path id="s01-stroke" d="M0 10h6l5-10" /></defs>
+          <use href="#s01-stroke" x="24" y="2" /><use href="#s01-stroke" x="72" y="2" />
+          <use href="#s01-stroke" x="18" y="12" /><use href="#s01-stroke" x="30" y="12" /><use href="#s01-stroke" x="66" y="12" />
+          <use href="#s01-stroke" x="12" y="22" /><use href="#s01-stroke" x="36" y="22" /><use href="#s01-stroke" x="60" y="22" />
+          <use href="#s01-stroke" x="6" y="32" /><use href="#s01-stroke" x="42" y="32" /><use href="#s01-stroke" x="54" y="32" />
+          <use href="#s01-stroke" x="0" y="42" /><use href="#s01-stroke" x="48" y="42" />
+        </svg>
+        <div id="s01-word"><span>N</span><span>E</span><span>X</span><span>U</span><span>S</span></div>
+        <div id="s01-rule"></div>
+        <div id="s01-tag">Runs on your laptop. Keeps running without you.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.nxApplyClips();
+    const tl = gsap.timeline({ paused: true });
+
+    gsap.set("#s01-lock", { opacity: 0 });
+    gsap.set("#s01-mark use", { opacity: 0 });
+    gsap.set("#s01-word span", { opacity: 0, filter: "blur(8px)" });
+    gsap.set("#s01-rule", { scaleX: 0 });
+    gsap.set("#s01-tag", { opacity: 0 });
+    gsap.set("#s01-bug", { opacity: 0 });
+    gsap.set(".flash video", { scale: 1.06 });
+
+    // Mark and name.
+    tl.to("#s01-lock", { opacity: 1, duration: 0.24, ease: "none" }, 0.47);
+    tl.to("#s01-mark use", { opacity: 1, duration: 0.3, ease: "power2.out", stagger: 0.026 }, 0.5);
+    tl.to("#s01-word span", { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power3.out", stagger: 0.06 }, 0.72);
+    tl.fromTo("#s01-lock", { scale: 0.975 }, { scale: 1, duration: 0.75, ease: "power3.out" }, 0.47);
+    tl.to("#s01-rule", { scaleX: 1, duration: 0.45, ease: "power3.inOut" }, 1.15);
+    tl.to("#s01-tag", { opacity: 1, duration: 0.35, ease: "power2.out" }, 1.32);
+
+    // Out to the rapid flashes.
+    tl.to("#s01-lock", { opacity: 0, y: -26, scale: 1.03, duration: 0.3, ease: "power2.in" }, 2.0);
+    tl.to("#s01-bug", { opacity: 1, duration: 0.25, ease: "none" }, 2.34);
+    tl.fromTo("#s01-f1", { scale: 1.06, xPercent: -1 }, { scale: 1.0, xPercent: 0, duration: 0.94, ease: "power2.out" }, 2.34375);
+    tl.fromTo("#s01-f2", { scale: 1.06, yPercent: 1 }, { scale: 1.0, yPercent: 0, duration: 0.94, ease: "power2.out" }, 3.28125);
+    tl.fromTo("#s01-f3", { scale: 1.06, xPercent: 1 }, { scale: 1.0, xPercent: 0, duration: 0.94, ease: "power2.out" }, 4.21875);
+    tl.fromTo("#s01-f4", { scale: 1.06, yPercent: -1 }, { scale: 1.0, yPercent: 0, duration: 0.94, ease: "power2.out" }, 5.15625);
+    tl.to("#s01-bug", { opacity: 0, duration: 0.2, ease: "none" }, 5.95);
+
+    // Mark returns for the line.
+    tl.to("#s01-lock", { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: "power4.out" }, 6.09375);
+    tl.to("#s01-bug", { opacity: 1, duration: 0.2, ease: "none" }, 6.4);
+    tl.to("#s01-word span", { opacity: 0.35, duration: 0.3, ease: "none" }, 9.4);
+
+    window.__timelines["s01"] = tl;
+  </script>
+</template>
