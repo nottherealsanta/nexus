@@ -4,11 +4,11 @@ This folder holds two things:
 
 1. **The website** for https://nexus.santa.build: static files (`index.html`, `style.css`, `page.js`, `fonts/`,
    `assets/`, `icons/`, `mark.svg`). No build step.
-2. **The demo video** (`video/`): a ≤ 2:30, 1920×1080, 60 fps screen-share film of the Nexus clients (terminal,
-   desktop app, web app, phone app), with music and voiceover, made entirely on this machine.
+2. **The demo video** (`video/`): a screen-share film of the Nexus clients (terminal, desktop app, web app, phone
+   app) with music and voiceover, made entirely on this machine. **New target: ~1:30, 1920×1080, 60 fps.**
 
-A new agent picks up from here. Read the whole file: **[Status and next steps](#status-and-next-steps)** says what
-the user wants changed. The per-stage docs it points to have the commands.
+A new agent picks up from here. Read the whole file. **[Next version: user direction](#next-version-user-direction)**
+is the work to do; everything above it is the current state. The per-stage docs it points to have the commands.
 
 ---
 
@@ -16,189 +16,136 @@ the user wants changed. The per-stage docs it points to have the commands.
 
 | What | Where |
 |---|---|
-| Redesign (minimal, Rune-like, video centrepiece; Rune mockup removed) | **branch `homepage-redesign`**, worktree `/Users/santa/repos/nexus-homepage` (HEAD `a1b6b1ed`). **Not merged to `main` yet**: `main`'s `homepage/` is still the old design. Merge it before deploying again. |
-| Design tokens | Rune dark theme from `interface/theme.toml`: canvas `#0B0B0B`, panel `#1e1e1e`, raised `#242424`, text `#ffffff`, muted `#868c93`, accent `#e8a46e`, success `#8fc46a`. Fonts Allo + OpenMono (OFL, copied into `fonts/`). |
-| Wording rules (user) | Never say "Rune" on the site or in the video; say terminal (TUI), desktop app, web app, phone app. Nexus runs **on your own laptop** as a server: clients connect to it and it keeps running when they close. Never imply it's a cloud/remote service. |
-| Video element | `<video id="demo">` in `index.html`; its `src` is a placeholder `https://media.santa.build/nexus/nexus-demo-1080p60.mp4`, poster `assets/demo-poster.jpg` (temporary). Also add a VP9/WebM `<source>`: some Chromium builds (Helium, the Nexus browser) cannot play H.264. |
+| Redesign (minimal, Rune-like, video centrepiece) | **branch `homepage-redesign`**, worktree `/Users/santa/repos/nexus-homepage` (HEAD `a1b6b1ed`). **Not merged to `main` yet**: `main`'s `homepage/` is still the old design. Merge it before deploying again. |
+| Design tokens | Rune dark theme from `interface/theme.toml`: canvas `#0B0B0B`, panel `#1e1e1e`, raised `#242424`, text `#ffffff`, muted `#868c93`, accent `#e8a46e`, success `#8fc46a`. Fonts Allo + **OpenMono** (OFL, in `fonts/` on the branch). |
+| Wording rules (user) | Never say "Rune" on the site or in the video; say terminal (TUI), desktop app, web app, phone app. Nexus runs **on your own machine** as a server: clients connect to it and it keeps running when they close. Never imply it's a cloud/remote service. |
+| Video element | `<video id="demo">` in `index.html`; `src` placeholder `https://media.santa.build/nexus/nexus-demo-1080p60.mp4`, poster `assets/demo-poster.jpg` (temporary). Also add a VP9/WebM `<source>`: some Chromium builds (Helium, the Nexus browser) cannot play H.264. |
 
-### Hosting (already set up 2026-12-14; the user said **no deploys for now**)
+### Hosting (set up 2026-12-14; the user said **no deploys for now**)
 
 - Site: container (Caddy, read-only) on the `app` VM at `127.0.0.1:8093`, behind Cloudflare tunnel `app`, proxied
-  CNAME `nexus`. Built by hand like `alphatoezero` (no deploy-on-push). Recorded in `../santa.build` commit `ffaf2e2`
-  (AGENTS.md current state + log, `subdomains.json`, new `nexus/` build context; **not pushed**).
-- Video storage: R2 bucket `nexus-media`, public custom domain `media.santa.build`, CORS for GET/HEAD + Range from
-  `https://nexus.santa.build`. The `cf` CLI lives on `build-box` (`ssh root@build-box`, `export PATH=/opt/node/bin:$PATH`).
-  `cf r2 objects put` caps uploads at 300 MB and has no cache-control option. A test object `nexus/test.txt` is still there.
-- `scripts/deploy.sh [site-dir]`: builds and starts the site container on `app` (pass the worktree's `homepage` until merged).
-- `scripts/upload-media.sh <file> [key]`: copies a file to build-box and puts it in R2 (key defaults to `nexus/<name>`).
+  CNAME `nexus`. Built by hand (no deploy-on-push). Recorded in `../santa.build` commit `ffaf2e2` (**not pushed**).
+- Video storage: R2 bucket `nexus-media`, public domain `media.santa.build`, CORS GET/HEAD + Range from
+  `https://nexus.santa.build`. The `cf` CLI is on `build-box` (`ssh root@build-box`, `export PATH=/opt/node/bin:$PATH`).
+  `cf r2 objects put` caps uploads at 300 MB, no cache-control option. A test object `nexus/test.txt` is still there.
+- `scripts/deploy.sh [site-dir]` builds/starts the site container; `scripts/upload-media.sh <file> [key]` puts a file in R2.
 - Rollback: on `app`, copy `/srv/apps/nexus/.env.prev` to `.env`, then `docker compose up -d`.
 
 ---
 
-## 2. The demo video: pipeline
+## 2. The demo video: pipeline (current state, 2026-12-14)
 
 ```mermaid
 flowchart LR
-  S[SCRIPT.md] --> V[voice: TTS per scene]
-  S --> F[footage: real clients, scripted model]
-  M[music: ACE] --> X[mix: sync + duck + loudnorm]
+  S[SCRIPT.md] --> V[voice: Libra TTS per line]
+  S --> F[footage: real clients, scripted model, 4K]
+  M[music: ACE] --> X[mix: place lines + flat music bed]
   V --> X
-  F --> R[film: C++ renderer, timeline.json]
-  R --> O[master mp4, no audio]
-  X --> Z[mux: final mp4 + webm]
+  V --> T[slots.json]
+  T --> A[author.py -> timeline.json]
+  F --> A
+  A --> R[C++ renderer]
+  R --> O[picture]
+  X --> Z[mux: mp4 + webm]
   O --> Z
 ```
 
-| Stage | Folder | Doc / entry point |
+All work is on `main` in `/Users/santa/repos/nexus` (not the homepage worktree). Commit only your own paths
+(`git commit -- homepage/video/...`); **never `git add -A`** and **never `git pull --rebase`** in this repo (local
+history has merges; a rebase tries to replay many commits and conflicts). Publish with `git push origin main`; if
+rejected, `git pull --no-rebase`. Everything big is gitignored (`*.wav`, `*.mp4`, `renders/`, `footage/clips/`,
+`footage/work/`, `film/chunks/`, `film/stills/`, `cpp-3d-styles/`, venvs).
+
+| Stage | Where | Current state |
 |---|---|---|
-| Script | `video/SCRIPT.md` | 10 scenes: time slot, visuals, voiceover line. **To be rewritten** (see below). |
-| Footage | `video/footage/` | **[footage/README.md](video/footage/README.md)**: how real clips are recorded and how to script a new scene. |
-| Voice | `video/audio/scripts/vo.py` | Libra TTS (`Ekam/Libra-TTS`, venv `video/.venv-tts`). |
-| Music | `video/audio/scripts/music.sh`, `music2.sh` | ACE Music (`/Applications/ACE Music.app/Contents/MacOS/acemusic`). |
-| SFX | `video/audio/scripts/sfx.sh` | ffmpeg-synthesised whooshes/risers (Stable Audio SFX weights are not on either machine). |
-| Mix | `video/audio/scripts/mix_variants.py`, `video/film/scripts/mix.mjs` | Beat-synced music, VO placement, ducking, −15 LUFS. |
-| Picture | `video/film/` | **[film/README.md](video/film/README.md)** + section 2.5 below: C++ ray tracer, `timeline.json`, `styles.json`. |
-| Mux | `video/audio/scripts/mux.sh` | master + mix → `renders/final/NN_<style>_<music>_<voice>.mp4`. |
-| Review page | `video/options/` | Local page for comparing music, voices, styles and finished films. |
+| Script | `video/SCRIPT.md` | v2.3. VO lines are machine-readable: `- <id> \| <pause before s> \| <text>`, one TTS file per line. Shots table + framing rules below the lines. |
+| Footage | `video/footage/` — **[footage/README.md](video/footage/README.md)** | 32 clips in `footage/clips/`, **3840×2160 60 fps h264** (Rune `--size 1920x1080 --scale 2`; TUI xterm.js DOM renderer, DPR 2, font 16, 198×56 cells); phone `02_phone` 1290×2796. Old versions in `clips/v1/`, `clips/v2_720/`. 4K stills in `footage/work/stills_v4/`. |
+| Voice | `video/audio/scripts/vo_lines.py` | Libra TTS (`Ekam/Libra-TTS`, venv `video/.venv-tts`), voice **jon**, profile `jon_cheerful_v23` (style cheerful everywhere, no tags). Files in `audio/vo/jon_cheerful_v23/<id>.wav`, `durations.json`, `slots_v6.json`. ASR-checked with whisper.cpp base.en. |
+| Music | `video/audio/scripts/music3.sh`, `music_info.py` | ACE Music. User picked **track 3 "outrun aggressive arps"** (`audio/music/v3/03_outrun_aggressive_arps.wav`, seed 73, 129.6 BPM). |
+| Mix | `video/audio/scripts/mix_v6.py` | `audio/mix/v6_jon_cheerful_outrun.wav` (146.9 s): lines placed at slot start + script pauses, **flat music bed at −14 dB under the whole film (no rises; the user disliked short swells)**, drop on the scene 9 start, −15 LUFS / TP −1.5. `beats_v6_outrun.json` = beat/bar grid. |
+| Picture | `video/film/` — **[film/README.md](video/film/README.md)** | C++ ray tracer (the user chose the "Code to Video (C++)" skill, https://github.com/petergpt/cpp-3d-styles cloned to `video/cpp-3d-styles/`; **not HyperFrames**). `film/scripts/author.py` builds `timeline.json` from one config `film/scripts/profile.json` (script, slots, durations, beats); handles 4K textures. Styles in `styles.json` (507, 506, 528, 503, leaf). |
+| Preview | `video/renders/preview/v3_507_preview.mp4` | Last preview (540p30, 146.9 s, style 507, outrun mix). Stills `renders/preview/stills_507/`. **The user reviewed this and gave the direction below.** |
+| Mux / review | `audio/scripts/mux.sh`, `video/options/` | Not done for v6. |
 
-Everything big is gitignored (`*.wav`, `*.mp4`, `renders/`, `footage/clips/`, `footage/work/`, `film/chunks/`,
-`film/stills/`, `cpp-3d-styles/`, venvs). Scripts, timeline, styles and docs are committed. Commit only your own paths
-(`git commit -- homepage/...`); never `git add -A` in this repo.
+Renderer notes: build `clang++ -std=c++20 -O3 -ffp-contract=fast -fno-math-errno src/render.cpp -o render`;
+stills `scripts/still.sh <style> <scene> <local s> <out.png> [spp]`; preview `scripts/preview_full.sh`; masters
+`scripts/master.sh` (resumable per-scene chunks). ~0.3 s/frame at 1080p 10 spp; render on `hamming` too
+(`ssh hamming`, M4 16 GB, `~/nexus-film/`). Timeline objects `screen`, `text`, `node`, `line`, `logo`; camera keys
+world `{eye, look, width}` or focus `{focus, uv, srcw, yaw, pitch}` (`srcw` in source px). The skill demands an
+independent review by "GPT-6.3-Astra with the Video Tool plugin": not available here, so say it's missing.
 
-### 2.1 Footage (real UI, scripted model)
+Footage = real Core (scratch `NEXUS10_HOME` + scratch `HOME`, never `~/.nexus`), real tools, scripted model shown as
+**`deepseek-v4.1-flash-1214` · provider `opencode`** (user decision), workspace `~/code/shop-api`. Settings →
+Providers calls that provider "OpenCode Go" (real client naming).
 
-Real Core (scratch `NEXUS10_HOME` + scratch `HOME`, free port, never the user's `~/.nexus`), real tools, scripted model
-(`footage/scripts/demo_core.py`, `scenes.py`, `scenes_browser.py`). Rune desktop and phone record with
-`nexus-rune --realtime --video` + `--script` taps. The TUI records in xterm.js in headless Chromium via CDP screencast,
-retimed to 60 fps. All clients of a scene record against the **same** Core, so live sync is real.
+Machine: memory budget ≤ 16 GB on this Mac; `hamming` is free. ACE: `acemusic service start` /
+`acemusic run "<desc>" --duration N --seed S -o out.wav --format wav --json -q` / `service stop`; don't run while a
+kinnam Ideogram worker runs.
 
-Clips in `footage/clips/` (1920×1080 60 fps unless noted):
+### Related client work done in this round (landed, pinned in Prime)
 
-| Scene | Clips |
-|---|---|
-| 2 sync | `02_tui`, `02_rune`, `02_phone` (1290×2796) |
-| 3 providers | `03_providers_{tui,rune}`: Claude, OpenAI, Copilot (Gemini models via Copilot), Ollama; model picker, mid-session switch |
-| 4 sub agents | `04_{tui,rune}`: scout + 2 builders, steer a working child |
-| 5 fork | `05_fork_{tui,rune}`: 3 forks; cached-token numbers are scripted |
-| 6 browser | `06_browser_{tui,rune}`, `06_comment_{tui,rune}`, `06_page_comment` (real CEF engine, real Rune page-comment UI) |
-| 7 MCP | `07_mcp_{tui,rune}`: real stdio MCP server `footage/scripts/demo_mcp.py` |
-| 8 skills | `08_skills_{tui,rune}`: SKILL.md dropped in mid-session, loaded next turn (no "Skills changed" toast in Rune) |
-| 9 montage | `09_code_{rune,tui}`, `09_ask_rune`, `09_automation_rune`, `09_worktree_{rune,tui}`, `09_manager_rune`, `09_inspector_{rune,tui}`, `09_mermaid_{rune,tui}`, `09_terminal_rune` |
-
-Known footage issues:
-- The footer shows a long workspace path (`~/repos/nexus/homepage/video/footage/work/02-sync/ws`). Re-record with a
-  short one (for example `~/code/shop-api`) by changing where `capture.py` creates the workspace.
-- No Firecrawl clip: Firecrawl is installed (`firecrawl-local`) but the Core runs under a scratch `HOME` and cannot find it.
-- The TUI shows no inline images, and its `automation` approval and terminal-dock shortcut didn't work in capture.
-- Building the clients: `cargo build` in `nexus-tui/` and `nexus-rune/`; `npm install` in `footage/scripts/webterm`.
-
-### 2.2 Voice
-
-- **The user liked the `jon` voice** (Libra TTS, `style="cheerful"`, `pace="fast"`). Its 10 scene files are kept in
-  `audio/vo/jon/` as the reference for the target voice. Everything else was deleted.
-- Command (from `video/audio/`): `../.venv-tts/bin/python scripts/vo.py all jon` (reads the voiceover column of
-  `../SCRIPT.md`; `vo.py all jon 3` redoes one scene). Note: the script writes `nina` to `vo/` and others to `vo/<voice>/`.
-- Next TTS to try (user request), in order:
-  1. **LFM3 Omni** (speech output), aiming for a jon-like voice: weights `/Users/santa/repos/kinnam/weights/LFM3-Omni-2B-MLX-8bit`
-     (MLX, 8-bit). Earlier work on it may be in the worktree `/Users/santa/repos/kinnam-omni-voice` (a kinnam branch);
-     check there for a working runner before writing one.
-  2. **Fish Audio drama** (`/Users/santa/repos/kinnam/weights/fish-audio-drama-3-4bit`). **The download is incomplete**:
-     `model-00001.safetensors.part`/`.chunks` and missing shards 00002 and 00004. Finish it (see the download notes in
-     `kinnam/AGENTS.md`: use parallel range requests, or rsync from `hamming` if it's there) before using it.
-- Memory budget on this Mac: ≤ 16 GB. `hamming` (M4, 16 GB, `ssh hamming`) is free to use.
-
-### 2.3 Music
-
-- ACE Music, instrumental, 150 s: `acemusic service start`, then
-  `acemusic run "<description>" --duration 150 --seed N -o out.wav --format wav --json -q`, then `acemusic service stop`.
-  About 1.3 s of compute per second of audio. Don't run it while a kinnam Ideogram worker is running.
-- Tried and rejected as "not interesting enough": progressive house 128 BPM (seed 33), synthwave 126 (11), future
-  garage 124 (22), nu-disco 118 (44), liquid drum & bass 172 (55). All deleted.
-- **User direction: synth, cyberpunk.** Generate several candidates (dark driving synth, cyberpunk/darksynth, 120–130
-  BPM, heavy bass, arpeggios, big drop), then let the user choose.
-- Beat sync: `mix_variants.py` measures BPM (comb search on the onset envelope), time-stretches with `atempo` to the
-  edit tempo (no `rubberband` in this ffmpeg), puts a bar-aligned drop exactly on a chosen cut, loops cleanly over
-  silent tails and fades out over the last 2 s.
-
-### 2.4 Mix
-
-`audio/scripts/mix_variants.py` (and the older `film/scripts/mix.mjs`): each VO line is normalised (−16 LUFS),
-placed per scene, and music ducked −20 dB under the voice (−10 dB in the cold open). The result is two-pass
-`loudnorm` to −15 LUFS, TP −1.5. Measure the **real** VO durations with ffprobe; never trust a stale `durations.json`.
-`mix_variants.py` still has the old combo list hard-coded; update it for the new voice and music.
-
-### 2.5 Picture: the C++ renderer (`video/film/`)
-
-The user asked for the **Code to Video (C++)** skill (https://github.com/petergpt/cpp-3d-styles, cloned to
-`video/cpp-3d-styles/`, gitignored), **not HyperFrames** (a HyperFrames edit was built and then deleted).
-Read `cpp-3d-styles/AGENTS.md` and `skills/code-to-video-cpp/SKILL.md`. The skill demands an independent review by
-"GPT-6.3-Astra with the Video Tool plugin": that isn't available here, so say a review is missing rather than claim it.
-
-- CPU ray tracer: footage plays as emissive textures on glossy 3D screen slabs, with thin-lens depth of field, floor
-  reflections, bloom, flat captions and the `mark.svg` logo as a vector.
-- Build: `clang++ -std=c++20 -O3 -ffp-contract=fast -fno-math-errno src/render.cpp -o render`.
-- Still: `scripts/still.sh <style> <scene> <local s> <out.png> [spp]`.
-- Master: `scripts/master.sh <style> [s03 s04 | concat]`: one resumable chunk per scene in `chunks/<style>/`, then concat.
-  `THREADS=n`, `STEP=2` (preview). `scripts/preview_full.sh <style> <out> [w h spp]` makes a 540p film in about 2 minutes.
-- Speed at 1080p, 10 spp: about 0.27–0.39 s per frame. A full film (8747 frames) takes 45–55 min per style on one Mac.
-  Copy `film/`, `footage/clips` and the fonts to `hamming:~/nexus-film/` and render there in parallel (it was used that way).
-- `timeline.json`: scenes (start, duration, objects, camera), captions in global seconds (`*accent*` markup), music, sfx.
-  - Objects: `screen`, `text`, `node`, `line`, `logo`. Properties are constants or `{"keys":[{"t","v","e"}]}`.
-  - Camera keys: world `{eye, look, width}` or focus `{focus:<screen>, uv:[u,v], srcw:<source px across frame>, yaw, pitch}`.
-  - `scripts/author.py` generates scenes 1 and 3–10. Scene 2 is hand-written. Edit `author.py`, not those scenes in the JSON.
-- `styles.json`: the look as data:
-  - `507`: black-on-black rim light.
-  - `506`: white seamless.
-  - `528`: functionalist grey/orange.
-  - `503`: wet neon night.
-  - `leaf`: a photographed matte screen with window light, swaying palm-leaf shadows and dust, from a photo the user sent.
-  - Light styles use the `backdrop` and `colorLight` object flags.
+- Rune automation approval card is a readable summary (nexus-rune `d4f83ba`, nexus-tui `b04aa08`, Prime `4999ad37`).
+- Rune footer branch refreshes on `session.directory_changed` (nexus-rune `4ad801c`).
+- Rune Settings redesigned as a full-window page with real controls (nexus-rune `68b3aae`, Prime `0e62c1db`).
+  Open: at 1080p the page leaves a lot of empty space (narrow column, blank lower half) — ask the user if they want
+  it wider. MCP-detail and agent/model picker dialogs keep the old dialog chrome.
+- Pre-existing, not fixed: 5 failing Rune headless tests (`ask_child_is_visible…`, `composer_picker_hover…`,
+  `dictation_field_silence…`, `manager_pipeline_dictation…`, `the_busy_light_composer…`); `check_manifest.py` flags
+  `strings.recorder.recent.title` unused. Prime's `nexus-rune` checkout has an **uncommitted `src/compose.rs` edit
+  that no agent of this round made** (Enter runs a slash command directly) — leave it alone, ask the user.
+- Fish Audio drama weights (`kinnam/weights/fish-audio-drama-3-4bit`) are now fully downloaded; not used (user chose Libra).
 
 ---
 
-## Status and next steps
+## Next version: user direction
 
-State on 2026-12-14: 10 full films (5 styles × music/voice combinations) were made, reviewed by the user, and
-**deleted at the user's request**. Kept: footage clips, the jon voice, scripts, the renderer, timeline, styles and docs.
+The user watched `renders/preview/v3_507_preview.mp4` and asked for all of the following. **Nothing below is
+implemented yet.** Rules from earlier still apply: no "Rune" on screen; it runs on your machine; offer 3–5 options
+when choosing music/style/voice; don't deploy until asked; text on screen must be readable.
 
-User feedback, which defines the next version:
+### Length, voice, music
+- **Make it short: ~1.5 min (90 s).**
+- **Voice at 1.3× speed** (same jon cheerful voice). Do it with a clean time-stretch of the rendered lines (no pitch
+  change; ffmpeg `atempo=1.3` or better), or Libra `pace="fast"` if that sounds better — compare and check ASR.
+- **New music, same vibe as the outrun track (track 3), 90 s long.** Generate with ACE (start from the track 3 prompt
+  and seed 73 in `audio/scripts/music3.sh`, `--duration 90`), a few candidates, let the user pick. Keep the flat bed
+  (no volume rises), place the drop on a key cut.
 
-1. **Restructure fully.** Keep the overall cut and pacing, which the user called good. Rewrite `SCRIPT.md`:
-   - **Jokes:** better ones.
-   - **Timing:** a dramatic pause before each punchline; the delivery was too rushed.
-   - **Facts to keep:** Nexus runs on your laptop as a server; many clients; it keeps running when clients close.
-   - **Features:**
-     - phone app
-     - providers
-     - sub agents you can message and continue
-     - self-forking on the prompt cache
-     - browser + page comments
-     - MCP
-     - skills learned mid-session
-     - the built-in sandboxed Python kernel (Monty) behind the `code` tool
-     - Firecrawl and browser use
-     - asking the user questions
-     - automations
-     - automatic worktree management
-     - Manager, inspector
-2. **Voice:** jon-like. Try the LFM3 Omni model first, then Fish Audio drama (section 2.2). Leave real pauses: render
-   each sentence separately and place it on the timeline, rather than one fast block per scene.
-3. **Music:** more interesting, synth/cyberpunk (section 2.3). Re-sync the cuts to the new tempo.
-4. **Visuals: what's on screen must be better.**
-   - **Zoom:** shots are sometimes zoomed in too far or not set on the right thing. Framing was estimated from 640 px
-     thumbnails, so verify every target in 1080p stills.
-   - **Crisp text:** frame with `srcw` ≥ 1400 (≥ 0.73 source px per output px), keep yaw and pitch near 0 on reading
-     shots, and turn depth of field, bloom, grain and halation off over text.
-   - **Known misses:** the giant blurry "Nexus" overlay in scenes 1 and 10, the tiny install line in scene 10, the
-     neon floor streaks over text in style 503, and the scene 1 logo beat (6.1–9.8 s), which is a plain pull-back.
-   - **Re-record footage:** use a short workspace path and slower, clearer actions where a shot needs time to read.
-5. **Then** render a quick preview, check it, render the masters (all styles the user wants), mix, mux, make WebM copies,
-   and refresh the review page. Merge `homepage-redesign` and deploy only when the user says so.
+### Look
+- **Font: OpenMono everywhere** — captions, the logo wordmark, any text in the film (OFL, in the homepage worktree
+  `fonts/`). **Logo should be in this font.**
+- **No orange theme: just white and black.** Remove the orange accent from captions, logo, underline, highlights.
+- **"Take inspiration from this photo, or the aesthetics of the video."** The user referenced a photo in that
+  message, but it was not attached in this session — **ask the user for it.**
+- **Captions: OpenMono, no background pill**, and find more interesting ways to show them (kinetic type, reveals,
+  typed-out text, placement tied to the UI — your proposal; show the user options).
+- **Camera: fewer flat extreme close-ups.** Shots can be farther away and in 3D — "a close-up 3D way" (angled
+  screens in space, depth, parallax) rather than flat crops. To keep text crisp when moving close, the user suggests
+  **finding the best local super-resolution model** (search for it; must run on this Mac/hamming) and upscaling the
+  frames/clips used in close-ups.
+- **The real browser must be in dark mode** — the pricing page in scene 6 is the only light part of the film. Make
+  the demo page (and browser chrome if shown) dark; re-record the 06 clips.
 
-Rules that came from the user during this work:
-- No "Rune" on screen.
-- It runs on your laptop.
-- Super close-ups, but the text must stay readable.
-- Offer 3–5 options for style, music and voice.
-- Keep the film ≤ 2:30 at 1080p60.
-- Don't deploy until asked.
+### Script / scenes
+- Wording: **"your laptop" → "your machine"** (VO, captions, everywhere).
+- **Sub agents (scene 4):** don't say "delegates" and then explain — remove that line and just show it. Instead of
+  the right sidebar, show **the context timeline, then click on the sub agent and look at the sub agent's own
+  timeline**. Remove "Finally, a colleague who reads the whole thread." (Needs a footage re-record: Rune clip that
+  clicks into a child session.)
+- **Forking (scene 5):** say it simply: if the agent decides there are many paths, it can fork itself, and the forks
+  share the prompt cache, so it's cheap. Something like that.
+- **Skills (scene 8):** just show the **`/learn` command**, and say it can be used at any point in the session.
+  (Needs a footage re-record showing `/learn`.)
+- **Remove "Even the bad ideas."** (scene 9).
+- **Outro (scene 10):** remove `nexus.santa.build`; remove the install script. Just the logo on top and the word
+  **"nexus"** in OpenMono below it.
+
+### Suggested order
+1. Get the photo from the user. Rewrite `SCRIPT.md` for ~90 s with the changes above; show the user the new lines.
+2. In parallel: music candidates (90 s); super-resolution model search + test on one 4K still; footage re-records
+   (dark browser page, scene 4 child-timeline click-through, scene 8 `/learn`).
+3. Voice: re-render changed lines, apply 1.3×, recompute slots (`vo_lines.py`, new profile/slots file).
+4. Film: OpenMono, black-and-white, new caption treatment, 3D camera language, new outro; `profile.json` → new
+   slots/beats; stills check at 1080p; 540p preview for the user.
+5. After approval: masters (ask which styles), mix, mux, WebM, refresh `video/options/`. Merge `homepage-redesign`
+   and deploy only when the user says so.
