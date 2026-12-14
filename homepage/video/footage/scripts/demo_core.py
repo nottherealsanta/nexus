@@ -41,7 +41,7 @@ async def nap(seconds: float) -> None:
 class Scripted:
     """Turns a scene step (see scenes.Step) into the provider event stream."""
 
-    name = "scripted"
+    name = "opencode"
 
     def body(self, req):
         return {"model": req.model, "messages": len(req.messages), "tools": [t.name for t in req.tools]}
@@ -98,6 +98,9 @@ def fixture_providers(store) -> None:
             "gemini-3-pro-preview": m("Gemini 3 Pro", 1000000, 64000, 2.0, 12.0, 0.2, "2025-11-18"),
             "gemini-2.5-pro": m("Gemini 2.5 Pro", 1000000, 64000, 1.25, 10.0, 0.31, "2025-06-17"),
         }},
+        "opencode-go": {"models": {
+            "deepseek-v4.1-flash-1214": m("deepseek-v4.1-flash-1214", 256000, 64000, 0.1, 0.4, 0.01, "2026-12-14"),
+        }},
     }
 
     async def load(*args, **kwargs):
@@ -107,13 +110,13 @@ def fixture_providers(store) -> None:
         return [catalog.ModelInfo("ollama", n, n, None, None, False, (), None, None, None, d)
                 for n, d in (("qwen3-coder:30b", "2025-10-02"), ("llama3.3:70b", "2025-08-12"), ("gpt-oss:20b", "2025-08-05"))]
 
-    live = ["claude", "openai", "copilot", "ollama"]
+    live = ["claude", "openai", "copilot", "ollama", "opencode"]
     catalog.load = load
     catalog.discover_ollama = ollama
     hub.connected = lambda: list(live)
     runtime_module.connected = lambda: list(live)
     server.connected = lambda: list(live)
-    store.set_preference("model.last", "claude/claude-sonnet-4-5")
+    store.set_preference("model.last", "opencode/deepseek-v4.1-flash-1214")
 
 
 def main() -> None:
@@ -126,7 +129,7 @@ def main() -> None:
     provider = Scripted()
     runtime_module.provider_for = lambda ref: (provider, ref.partition("/")[2] or "m")
     store = Store(h / "nexus.db")
-    store.set_preference("model.last", "scripted/demo-model")
+    store.set_preference("model.last", "opencode/deepseek-v4.1-flash-1214")
     if os.environ.get("NEXUS_DEMO_PROVIDERS") == "1":
         fixture_providers(store)
     rt = make_runtime(store)

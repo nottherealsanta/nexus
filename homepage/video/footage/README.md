@@ -85,3 +85,7 @@ The `code` cell (`CODE_CELL` in scenes.py) is one line `asyncio.gather(bash, rea
 - The `skill` tool is only declared when the session starts with a skill, so the `skills` scene seeds `code-review` first.
 - Browser scenes use `HOME=/private/tmp/nxbh` (a real path, so clients abbreviate it); `m_worktree` uses `/private/tmp/nxh-<name>` so the "directory changed" notice is short; a scratch `.zshrc` hides the real user and host in the terminal dock.
 - Check a capture with `sqlite3 work/<n>/home/nexus.db "select count(*) from session"` (1 expected, more only for sub agents/forks) and `select name,is_error from turn_tool`.
+
+## Model label
+
+The scripted model is presented as `opencode/deepseek-v4.1-flash-1214` (`demo_core.py`: provider name, `model.last`, and an `opencode-go` entry in the providers fixture, which the Core's catalog maps to the "opencode" connection). All projects are named `shop-api` (`scenes.py`, last lines). Client labels that cannot be changed from here: the Settings > Providers row reads "OpenCode Go".
