@@ -155,7 +155,8 @@ toggle (not approved for mobile), so finished runs are hidden there; a waiting r
   `orchestrate` have it), root sessions only, refused in forks. Actions: `list`, `get`, `create`, `update` (the whole
   file in `content`), `delete`, `pause`, `resume`, `run`. **`create`, `update`, `resume` and `run` always ask the user**,
   in `allow` sessions too, over allow rules, and a session grant never covers the next one (user decision: the user has
-  to allow an automation to be created). The approval shows the call's arguments, so the user reads the whole file. A
+  to allow an automation to be created). The approval shows the call's action and automation name; for `create` and
+  `update` it also shows the schedule, agent and notify rows and the prompt body as plain text. A
   file that does not parse is refused before anyone is asked (`automation not created: <reason>`). `list`, `get`,
   `pause` and `delete` do not ask. A `deny` rule still refuses.
 - `write`, `edit` and `patch` into an automations folder (any project's or the global one) always ask too.
