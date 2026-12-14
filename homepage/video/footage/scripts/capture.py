@@ -32,8 +32,9 @@ sys.path.insert(0, str(HERE))
 import scenes  # noqa: E402
 from drive import api as drive_api  # noqa: E402
 
-RUNE = REPO / "nexus-rune/target/debug/nexus-rune"
-CORE = REPO / "nexus-core"
+MAIN = Path(os.environ.get("NEXUS_MAIN", "/Users/santa/repos/nexus"))  # worktrees have no built binaries: use the main checkout
+RUNE = MAIN / "nexus-rune/target/debug/nexus-rune"
+CORE = MAIN / "nexus-core"
 
 # tui_steps: timed TUI actions (see webterm/tui_record.mjs); rune_script: timed Rune input events (nexus-rune --script
 # format: {"t", "type": "tap"|"type"|"key", "key"|"text"}), replayed by the headless client against the live Core.
@@ -101,6 +102,28 @@ CAPTURES.update({
                "rune_script": [{"t": 1.5, "type": "tap", "x": 395, "y": 458}, {"t": 2.8, "type": "tap", "x": 418, "y": 460},
                              {"t": 4.2, "type": "tap", "x": 1213, "y": 388}]},
 })
+
+BROWSER_ENV = {"SSH_CONNECTION": "demo 0 demo 22", "HOME": "/tmp/nxbh"}  # short: browser-use's unix socket path under HOME must stay under 103 bytes
+BROWSER_ENV["NEXUS_BROWSER_ENGINE"] = str(Path.home() / ".local/lib/nexus/browser-engine/0.1.3/Nexus Browser Engine.app")  # the installed CEF engine (HOME is scratch)  # Core treats the host as displayless: headless browser, no window on the user's screen
+CAPTURES["browser"] = {"core_env": BROWSER_ENV, "short_home": True, "setup": "serve_page", "tui_steps": [],
+                       "rune_script": [{"t": 2.0, "type": "tap", "key": "browser-chip-open", "wait_s": 25},
+                                       {"t": 9.0, "type": "tap", "x": 417, "y": 64},
+                                       {"t": 10.0, "type": "tap", "key": "group:tool:demo_browser_3_0:toggle", "wait_s": 10},
+                                       {"t": 10.8, "type": "tap", "key": "tool:demo_browser_5_0:toggle", "wait_s": 5}]}
+_COMMENT_UI = [  # the real Rune page-comment flow: open the page tab, switch comments on, click the button, type, Enter
+    {"t": 0.8, "type": "tap", "key": "browser-chip-open"},
+    {"t": 1.8, "type": "tap", "x": 975, "y": 99},
+    {"t": 2.8, "type": "tap", "x": 714, "y": 619},
+    {"t": 3.8, "type": "type", "text": "make this button bigger", "every": 0.05},
+    {"t": 5.4, "type": "key", "name": "Enter"}]
+CAPTURES["browser_comment"] = {"core_env": BROWSER_ENV, "short_home": True, "setup": "serve_page", "warm": True, "tui_steps": [],
+                               "rune_script": _COMMENT_UI + [
+                                   {"t": 6.6, "type": "tap", "x": 417, "y": 64},
+                                   {"t": 14.8, "type": "tap", "x": 605, "y": 64}]}
+CAPTURES["browser_page"] = {"core_env": BROWSER_ENV, "short_home": True, "setup": "serve_page", "warm": True, "tui_steps": [],
+                            "rune_script": _COMMENT_UI}
+CAPTURES["browser_comment_tui"] = {"core_env": BROWSER_ENV, "short_home": True, "setup": "serve_page", "warm": True,
+                                   "actions": [{"t": 2.5, "do": "browser_comment"}], "tui_steps": [], "rune_script": []}
 import setups  # noqa: E402
 
 PHONE = ("430x932", "3")
@@ -137,7 +160,12 @@ def main():
     (FOOTAGE / "clips").mkdir(exist_ok=True)
     (home / "config.toml").write_text('[tools.permission]\nbash = "allow"\n\n[ui]\nonboarded = true\n' + cfg.get("config", ""))
     port = free_port()
-    env = {**os.environ, "NEXUS10_HOME": str(home), "NEXUS_PORT": str(port), "NEXUS_DEMO_SCENE": a.scene,
+    home_env = home
+    if cfg.get("short_home"):  # the CEF engine's control socket lives in $NEXUS10_HOME/run: unix socket paths are short
+        home_env = Path("/tmp") / f"nxb-{name}"
+        home_env.unlink(missing_ok=True)
+        home_env.symlink_to(home)
+    env = {**os.environ, "NEXUS10_HOME": str(home_env), "NEXUS_PORT": str(port), "NEXUS_DEMO_SCENE": a.scene,
            "NEXUS_DEMO_SPEED": a.speed,
            # the Core runs with a scratch HOME so none of the user's skills, git config or agent files leak into clips
            "HOME": str(work / "userhome"), "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache/uv")),
@@ -178,7 +206,7 @@ def main():
             (work / "steps.json").write_text(json.dumps(steps))
             tui = subprocess.Popen(
                 ["node", str(HERE / "webterm/tui_record.mjs"), "--home", str(home), "--cwd", str(ws), "--open", title,
-                 "--out", str(work / "raw_tui.mp4"), "--duration", str(a.duration),
+                 "--bin", str(MAIN / "nexus-tui/target/debug/nexus-tui"), "--out", str(work / "raw_tui.mp4"), "--duration", str(a.duration),
                  "--steps", str(work / "steps.json")],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             procs.append(tui)
@@ -222,7 +250,7 @@ def main():
         if not a.keep:
             try:
                 os.killpg(core.pid, signal.SIGTERM)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
 
 
