@@ -169,7 +169,8 @@
         "e": "inout"
        }
       ]
-     }
+     },
+     "backdrop": true
     },
     {
      "type": "logo",
@@ -219,6 +220,7 @@
      "font": "Allo-Bold",
      "em": 0.8,
      "color": "ink",
+     "colorLight": "ink",
      "p": {
       "keys": [
        {
@@ -261,6 +263,7 @@
      "font": "Allo-Medium",
      "em": 0.2,
      "color": "muted",
+     "colorLight": "ink",
      "p": {
       "keys": [
        {
@@ -3153,6 +3156,7 @@
       -2.6
      ],
      "a": 0.45,
+     "backdrop": true,
      "r": [
       0,
       -22,
@@ -3207,6 +3211,7 @@
      "font": "Allo-Bold",
      "em": 0.85,
      "color": "ink",
+     "colorLight": "ink",
      "align": "c",
      "p": {
       "keys": [
@@ -3250,6 +3255,7 @@
      "font": "OpenMono-Medium",
      "em": 0.28,
      "color": "accent",
+     "colorLight": "ink",
      "align": "c",
      "p": {
       "keys": [
@@ -3293,6 +3299,7 @@
      "font": "OpenMono-Regular",
      "em": 0.115,
      "color": "muted",
+     "colorLight": "ink",
      "align": "l",
      "p": {
       "keys": [
