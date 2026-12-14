@@ -73,3 +73,23 @@ def add_skill(ctx: Ctx) -> None:
 
 def send_text(ctx: Ctx, text: str) -> None:
     prompt(ctx, text)
+
+
+def git_init(ctx: Ctx) -> None:
+    """Make the workspace a git repository with one commit (worktree scene)."""
+    for c in (("git", "init", "-q", "-b", "main"), ("git", "add", "-A"), ("git", "commit", "-qm", "Initial commit")):
+        sh(ctx, *c)
+
+
+def answer_question(ctx: Ctx, option: str = "ttl") -> None:
+    """Answer the pending `ask` question like a client would."""
+    qs = ctx.api("GET", f"/api/session/{ctx.sid}/question")
+    q = qs[0] if isinstance(qs, list) else qs["questions"][0]
+    ctx.api("POST", f"/api/session/{ctx.sid}/question/{q['id']}",
+            {"answers": [{"question_id": qq["id"], "selected": [option]} for qq in q["questions"]]})
+
+
+def manager_consent(ctx: Ctx) -> None:
+    """Accept the Manager's privacy notice (as a user already did), so the dropdown opens without the dialog."""
+    state = ctx.api("GET", "/api/manager")
+    ctx.api("POST", "/api/manager/consent", {"accept": True, "version": state["consent"]["version"]})
