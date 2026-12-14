@@ -127,7 +127,8 @@ window.OPTIONS = {
     "../renders/style_503.mp4",
     "../renders/style_506.mp4",
     "../renders/style_507.mp4",
-    "../renders/style_528.mp4"
+    "../renders/style_528.mp4",
+    "../renders/style_leaf.mp4"
   ],
   "audio_files": [
     "../audio/music.wav",
