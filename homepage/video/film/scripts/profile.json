@@ -1,6 +1,13 @@
 {
  "script": "../SCRIPT.md",
- "slots": "../audio/vo/jon_cheerful_v23/slots_v6.json",
- "durations": "../audio/vo/jon_cheerful_v23/durations.json",
- "beats": "../audio/mix/beats_v6_outrun.json"
+ "slots": "../audio/vo/jon_cheerful_v30/slots_v7.json",
+ "durations": "../audio/vo/jon_cheerful_v30/durations.json",
+ "beats": "../audio/mix/beats_v7_outrun.json",
+ "captionStyle": "kinetic",
+ "splash": {
+  "clip": "02_rune",
+  "in": 0.0,
+  "duration": 4.0,
+  "fade": 0.35
+ }
 }
