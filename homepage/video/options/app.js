@@ -131,6 +131,10 @@
     voiceGrid.append(card);
   }
 
+  // Browsers without H.264 (some Chromium builds) get the VP9 WebM copy next to each MP4.
+  const h264 = document.createElement('video').canPlayType('video/mp4; codecs="avc1.640028"') !== '';
+  const playable = (src) => (h264 ? src : src.replace(/\.mp4$/i, '.webm'));
+
   const films = data.films || [];
   document.querySelector('#film-count').textContent = `${films.length} of 10 films`;
   const filmGrid = document.querySelector('#film-grid');
@@ -143,7 +147,7 @@
     video.controls = true;
     video.playsInline = true;
     video.preload = 'metadata';
-    video.src = src;
+    video.src = playable(src);
     video.setAttribute('aria-label', `Film ${nn}`);
     const title = document.createElement('div');
     title.className = 'style-title';
@@ -169,7 +173,7 @@
       video.loop = true;
       video.playsInline = true;
       video.preload = 'metadata';
-      video.src = src;
+      video.src = playable(src);
       video.setAttribute('aria-label', `Style ${id} video preview`);
       const title = document.createElement('div');
       title.className = 'style-title';
@@ -181,7 +185,7 @@
       option.textContent = `Style ${id}`;
       styleSelect.append(option);
     }
-    mixVideo.src = styles[0];
+    mixVideo.src = playable(styles[0]);
     mixEmpty.textContent = `Previewing ${styles[0].split('/').pop().replace(/\.mp4$/i, '')}`;
   } else {
     const empty = document.createElement('div');
@@ -215,7 +219,7 @@
 
   styleSelect.addEventListener('change', () => {
     if (!styleSelect.value) return;
-    mixVideo.src = styleSelect.value;
+    mixVideo.src = playable(styleSelect.value);
     mixVideo.load();
     mixEmpty.textContent = `Previewing ${styleSelect.value.split('/').pop().replace(/\.mp4$/i, '')}`;
   });
