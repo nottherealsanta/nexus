@@ -94,28 +94,29 @@ plan(localStorage.plan || 'monthly');
 </body></html>
 """,
         "styles.css": """* { box-sizing: border-box; }
-body { margin: 0; font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; background: #f6f7fb; color: #1b1f2a; }
-header { display: flex; justify-content: space-between; padding: 18px 48px; background: #fff; border-bottom: 1px solid #e3e6ee; }
+html { color-scheme: dark; }
+body { margin: 0; font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; background: #0b0b0b; color: #f2f3f5; }
+header { display: flex; justify-content: space-between; padding: 18px 48px; background: #121212; border-bottom: 1px solid #262626; }
 main { max-width: 980px; margin: 0 auto; padding: 40px 24px; text-align: center; }
 h1 { font-size: 40px; margin: 8px 0; }
-.sub { color: #6b7385; margin: 0 0 24px; }
-.toggle { display: inline-flex; background: #e7e9f1; border-radius: 999px; padding: 4px; margin-bottom: 32px; }
-.toggle button { border: 0; background: none; padding: 8px 18px; border-radius: 999px; font-size: 15px; cursor: pointer; }
-.toggle button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
-.toggle i { color: #1a9d5a; font-style: normal; font-size: 12px; }
+.sub { color: #9aa1ab; margin: 0 0 24px; }
+.toggle { display: inline-flex; background: #1e1e1e; border: 1px solid #2c2c2c; border-radius: 999px; padding: 4px; margin-bottom: 32px; }
+.toggle button { border: 0; background: none; color: #a9b0ba; padding: 8px 18px; border-radius: 999px; font-size: 15px; cursor: pointer; }
+.toggle button.on { background: #2f2f2f; color: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.5); }
+.toggle i { color: #8fc46a; font-style: normal; font-size: 12px; }
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
-.card { background: #fff; border: 1px solid #e3e6ee; border-radius: 14px; padding: 28px 24px; text-align: left; }
-.card.hot { border-color: #5b5bf0; box-shadow: 0 8px 28px rgba(91,91,240,.18); }
+.card { background: #161616; border: 1px solid #282828; border-radius: 14px; padding: 28px 24px; text-align: left; }
+.card.hot { border-color: #5b5bf0; box-shadow: 0 8px 28px rgba(91,91,240,.25); }
 .card h2 { margin: 0; font-size: 18px; }
 .price { font-size: 44px; font-weight: 700; margin: 12px 0; }
-.price small { font-size: 16px; color: #6b7385; font-weight: 400; }
-ul { padding-left: 18px; color: #4a5164; line-height: 1.9; margin: 0 0 24px; }
+.price small { font-size: 16px; color: #9aa1ab; font-weight: 400; }
+ul { padding-left: 18px; color: #b3b9c2; line-height: 1.9; margin: 0 0 24px; }
 .cta {
   font-size: 11px;
   padding: 4px 10px;
   border: 0; border-radius: 8px; background: #5b5bf0; color: #fff; cursor: pointer;
 }
-.cta.ghost { background: #eceefb; color: #3b3bc4; }
+.cta.ghost { background: #24262e; color: #c7cbff; }
 """,
         "README.md": "# acme-pricing\n\nStatic pricing page. Served on http://127.0.0.1:%d/.\n" % BROWSER_PORT,
 }
