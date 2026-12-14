@@ -297,7 +297,7 @@ struct Style {
 // ---------------------------------------------------------------- scene objects
 struct ClipSeg { string clip; float at, dur, in; };
 struct Obj {
-    string type, id, text, font, align; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
+    string type, id, text, font, align, full; float typeT0 = -1, cps = 0; int typeN = -1; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
     string color; vector<ClipSeg> clips; vector<unique_ptr<Reader>> readers; shared_ptr<Tex> tex; int srcW = 1920; V col;
     // live state
     shared_ptr<Tex> live; long liveSeg = -1, liveIdx = -1; float avg[3] = {0, 0, 0};
@@ -510,7 +510,7 @@ void loadScene(const string& id) {
     for (auto& sj : TL["scenes"].a) if (sj["id"].str() == id) {
         scene.id = id; scene.start = (float)sj["start"].num(); scene.dur = (float)sj["duration"].num(); scene.authored = sj.has("objects");
         for (auto& oj : sj["objects"].a) {
-            auto o = make_unique<Obj>(); o->type = oj["type"].str(); o->id = oj["id"].str(); o->text = oj["text"].str(); o->font = oj["font"].str("Allo-Bold");
+            auto o = make_unique<Obj>(); o->type = oj["type"].str(); o->id = oj["id"].str(); o->text = oj["text"].str(); o->full = o->text; o->typeT0 = oj.has("typeAt") ? (float)oj["typeAt"].num() : -1.f; o->cps = (float)oj["cps"].num(24); o->font = oj["font"].str("Allo-Bold");
             o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
             auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
             o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
@@ -599,6 +599,11 @@ void buildFrame(Ctx& C, float t) {
             Box b; b.c = P.c; for (int i = 0; i < 3; i++) b.ax[i] = P.ax[i]; b.h = V(W * .5f + bz, H * .5f + bz, o.thick * .5f * P.s); b.kind = 1; b.tex = o.live.get(); b.bez = bz;
             b.rad = o.rad * P.s; b.a = a; b.inW = W * .5f; b.inH = H * .5f; b.glow = 0; b.avg = V(o.avg[0], o.avg[1], o.avg[2]); C.boxes.push_back(b);
         } else if (o.type == "text" || o.type == "node") {
+            if (o.type == "text" && o.typeT0 >= 0) {
+                int n = max(0, min((int)o.full.size(), (int)((t - o.typeT0) * o.cps)));
+                if (n == 0) continue;
+                if (n != o.typeN) { o.typeN = n; o.text = o.full.substr(0, n); o.tex.reset(); }
+            }
             if (!o.tex) { float hw, hh; o.tex = o.type == "text" ? textTex(o, hw, hh, 1) : nodeTex(o, hw, hh); o.size = V(hw * 2, hh * 2, 0); }
             Card c; float hw = o.size.x * .5f * P.s, hh = o.size.y * .5f * P.s; V off = o.type == "text" ? P.ax[0] * (o.align == "l" ? hw : o.align == "r" ? -hw : 0.f) : V(0.f);
             c.c = P.c + off; c.u = P.ax[0]; c.v = P.ax[1]; c.n = P.ax[2]; c.hw = hw; c.hh = hh; c.tex = o.tex.get(); c.a = a; c.glow = o.glow;
@@ -650,7 +655,8 @@ int main(int argc, char** argv) {
     int f0 = (int)lround(from * 60), f1 = (int)lround(to * 60); unsigned nth = max(1u, thread::hardware_concurrency());
     vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
     auto t0 = chrono::steady_clock::now();
-    for (int f = f0; f < f1; f++) {
+    int step = getenv("STEP") ? atoi(getenv("STEP")) : 1;
+    for (int f = f0; f < f1; f += step) {
         float t = f / 60.f; Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t); buildGobo(C.T);
         if (getenv("DBG")) for (auto& b : C.boxes) fprintf(stderr, "box kind %d c %.2f %.2f %.2f h %.2f %.2f %.2f a %.2f\n", b.kind, b.c.x, b.c.y, b.c.z, b.h.x, b.h.y, b.h.z, b.a);
         V look; float fw; camAt(t, C.eye, look, fw); C.fwd = unit(look - C.eye); C.right = unit(cross(C.fwd, V(0, 1, 0))); C.up = cross(C.right, C.fwd);
@@ -716,7 +722,7 @@ int main(int argc, char** argv) {
         }
         fwrite(out.data(), 1, out.size(), stdout);
         double el = chrono::duration<double>(chrono::steady_clock::now() - t0).count();
-        if ((f - f0) % 30 == 0 || f == f1 - 1) fprintf(stderr, "frame %d/%d  %.3f s/frame\n", f - f0 + 1, f1 - f0, el / (f - f0 + 1));
+        if (((f - f0) / step) % 30 == 0) fprintf(stderr, "frame %d/%d  %.3f s/frame\n", (f - f0) / step + 1, (f1 - f0 + step - 1) / step, el / ((f - f0) / step + 1));
     }
     return 0;
 }
