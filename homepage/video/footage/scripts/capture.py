@@ -89,7 +89,7 @@ CAPTURES.update({
     "m_ask": {"tui_steps": [], "rune_script": [
         {"t": 4.0, "type": "tap", "x": 373, "y": 396}, {"t": 5.0, "type": "tap", "x": 387, "y": 547}]},
     "m_automation": {"tui_steps": [], "rune_script": [{"t": 5.0, "type": "tap", "x": 382, "y": 548}]},
-    "m_worktree": {"setup": "git_init", "tui_steps": [], "rune_script": []},
+    "m_worktree": {"setup": "git_init", "tmp_home": True, "tui_steps": [], "rune_script": []},
     "m_mermaid": {"tui_steps": [], "rune_script": []},
     "m_manager": {"setup": "manager_consent", "config": "\n[manager]\nenabled = true\n", "tui_steps": [{"t": 1.5, "keys": ["Control+p", "type:manager", "Enter"]}],
                   "rune_script": [{"t": 4.5, "type": "tap", "key": "manager"}] + [{"t": 5.5 + 0.5 * i, "type": "tap", "x": 1250, "y": 74} for i in range(3)]},
@@ -105,7 +105,7 @@ CAPTURES.update({
                "hold": True},
 })
 
-BROWSER_ENV = {"SSH_CONNECTION": "demo 0 demo 22", "HOME": "/tmp/nxbh"}  # short: browser-use's unix socket path under HOME must stay under 103 bytes
+BROWSER_ENV = {"SSH_CONNECTION": "demo 0 demo 22", "HOME": "/private/tmp/nxbh"}  # short: browser-use's unix socket path under HOME must stay under 103 bytes
 BROWSER_ENV["NEXUS_BROWSER_ENGINE"] = str(Path.home() / ".local/lib/nexus/browser-engine/0.1.3/Nexus Browser Engine.app")  # the installed CEF engine (HOME is scratch)  # Core treats the host as displayless: headless browser, no window on the user's screen
 CAPTURES["browser"] = {"core_env": BROWSER_ENV, "short_home": True, "setup": "serve_page", "tui_steps": [],
                        "rune_script": [{"t": 2.0, "type": "tap", "key": "browser-chip-open", "wait_s": 25},
@@ -163,12 +163,17 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     # the workspace lives under the scratch HOME so the clients abbreviate it to ~/code/shop-api in the footer
     uhome = Path(cfg.get("core_env", {}).get("HOME", work / "userhome"))
+    if cfg.get("tmp_home"):  # a short real path: the worktree notice prints absolute paths
+        uhome = Path("/private/tmp") / f"nxh-{name}"
+        cfg = {**cfg, "core_env": {**cfg.get("core_env", {}), "HOME": str(uhome)}}
+        shutil.rmtree(uhome, ignore_errors=True)
     if cfg.get("core_env", {}).get("HOME"):
         shutil.rmtree(uhome, ignore_errors=True)
     home, ws = work / "home", uhome / "code" / "shop-api"
     home.mkdir(parents=True, mode=0o700)
     ws.mkdir(parents=True)
     (FOOTAGE / "clips").mkdir(exist_ok=True)
+    (uhome / ".zshrc").write_text("PROMPT='%~ %# '\n")  # the terminal dock must not show the real user and host
     (home / "config.toml").write_text('[tools.permission]\nbash = "allow"\n\n[ui]\nonboarded = true\n' + cfg.get("config", ""))
     port = free_port()
     home_env = home

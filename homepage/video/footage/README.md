@@ -78,3 +78,10 @@ demo page from the scratch workspace. Rune keys: `browser-chip-open`; pane contr
 
 Record raw (12 s) then trim, e.g. `capture.py m_code --name 09raw_m_code --clients rune,tui --duration 12 --ui-speed 1.4 --speed 1.3`, trim with ffmpeg `-ss/-t` (code 1.5+8, ask 2.5+8, automation 3+8, worktree 2+8, mermaid 3+7, inspector 2+8, manager 3.5+7, terminal 5+7).
 The `code` cell (`CODE_CELL` in scenes.py) is one line `asyncio.gather(bash, read, bash)` so Rune's two-line preview and the TUI both show the batching; clients hide the cell output unless "raw" is opened.
+
+## Pitfalls fixed in the second pass
+
+- `tui_record.mjs` waits until the TUI has drawn the session list before `Ctrl+K` + title. Typing earlier went into the composer and created a duplicate session that ran the scene twice (the second `patch` then failed: "Edit retry.py failed").
+- The `skill` tool is only declared when the session starts with a skill, so the `skills` scene seeds `code-review` first.
+- Browser scenes use `HOME=/private/tmp/nxbh` (a real path, so clients abbreviate it); `m_worktree` uses `/private/tmp/nxh-<name>` so the "directory changed" notice is short; a scratch `.zshrc` hides the real user and host in the terminal dock.
+- Check a capture with `sqlite3 work/<n>/home/nexus.db "select count(*) from session"` (1 expected, more only for sub agents/forks) and `select name,is_error from turn_tool`.
