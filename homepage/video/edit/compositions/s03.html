@@ -1,0 +1,121 @@
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #s03-head {
+      position: absolute;
+      left: 110px;
+      top: 82px;
+      z-index: 8;
+    }
+    #s03-title {
+      margin-top: 26px;
+      font-size: 104px;
+      line-height: 1;
+    }
+    #s03-list {
+      position: absolute;
+      left: 110px;
+      top: 430px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      z-index: 8;
+    }
+    .prow {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      width: 520px;
+      padding: 14px 22px;
+      border-radius: 12px;
+      background: #131315;
+      border: 1px solid #26262a;
+      font-size: 28px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .prow i {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: block;
+    }
+    .prow span.tag {
+      margin-left: auto;
+      font-family: "OpenMono", monospace;
+      font-size: 14px;
+      letter-spacing: 0.1em;
+      color: var(--muted);
+    }
+    .prow.on i {
+      background: var(--success);
+    }
+    .prow.on span.tag {
+      color: var(--success);
+    }
+    #s03-switch {
+      margin-top: 14px;
+      font-family: "OpenMono", monospace;
+      font-size: 17px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    #s03-switch b {
+      color: var(--success);
+      font-weight: 400;
+    }
+    #s03-win {
+      left: 760px;
+      top: 236px;
+      width: 1040px;
+      height: 623px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s03">
+    <div class="stage">
+      <div class="glow" id="s03-glow" style="left: 900px; top: -480px"></div>
+      <div class="grid" id="s03-grid" style="opacity: 0.4"></div>
+
+      <div id="s03-head">
+        <div class="kicker"><span class="bar"></span><span class="num">03</span><span>Providers</span></div>
+        <div id="s03-title" class="title"><span class="word">ANY</span> <span class="word accent">MODEL.</span></div>
+      </div>
+
+      <div id="s03-list">
+        <div class="prow on"><i></i>Claude<span class="tag">connected</span></div>
+        <div class="prow on"><i></i>OpenAI<span class="tag">connected</span></div>
+        <div class="prow on"><i></i>Gemini<span class="tag">connected</span></div>
+        <div class="prow on"><i></i>Local models<span class="tag">ollama</span></div>
+        <div id="s03-switch">switch mid-session <b>✓</b></div>
+      </div>
+
+      <div class="win" id="s03-win">
+        <div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">nexus — providers — model picker</span><span class="win-tag">model-agnostic</span></div>
+        <div class="win-body">
+          <video id="s03-v" class="clip" data-clip="03_providers" data-start="2.34375" data-hf-media-start-basis="local" data-duration="9.84375" data-media-start="1.5" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s03-ph" class="ph clip" data-start="2.34375" data-duration="9.84375" data-track-index="2">
+            <div class="ph-tag">placeholder · 1 clip</div>
+            <div class="ph-title">Provider connect + model picker</div>
+            <div class="ph-note">Connect a provider, list models, switch mid-session. Real desktop-app capture, expected 1920x1080 60 fps.</div>
+            <div class="ph-file">waiting for <b>03_providers_rune.mp4</b> — add it to <b>assets/clips.js</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.nxApplyClips();
+    const tl = gsap.timeline({ paused: true });
+
+    nxTitleIn(tl, "#s03-title", 0.47);
+    tl.fromTo(".prow", { opacity: 0, x: -22 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out", stagger: 0.16 }, 3.6);
+    tl.fromTo("#s03-switch", { opacity: 0 }, { opacity: 1, duration: 0.4, ease: "power2.out" }, 5.6);
+    nxWinSlide(tl, "#s03-win", 2.34375, 140);
+    tl.fromTo("#s03-v", { scale: 1.01, transformOrigin: "50% 45%" }, { scale: 1.045, duration: 9.7, ease: "none" }, 2.4);
+
+    window.__timelines["s03"] = tl;
+  </script>
+</template>

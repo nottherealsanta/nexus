@@ -1,0 +1,194 @@
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #s09-kicker {
+      position: absolute;
+      left: 110px;
+      top: 74px;
+      z-index: 10;
+    }
+    .slot {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+    }
+    .slot .win {
+      left: 310px;
+      top: 292px;
+      width: 1300px;
+      height: 769px;
+    }
+    .feat {
+      position: absolute;
+      left: 310px;
+      top: 128px;
+      display: flex;
+      align-items: baseline;
+      gap: 26px;
+      z-index: 9;
+    }
+    .feat .idx {
+      font-family: "OpenMono", monospace;
+      font-size: 20px;
+      letter-spacing: 0.16em;
+      color: var(--accent);
+    }
+    .feat .fname {
+      font-size: 72px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
+    .feat .fsub {
+      font-family: "OpenMono", monospace;
+      font-size: 18px;
+      color: var(--muted);
+      letter-spacing: 0.04em;
+    }
+    #s09-final {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #0b0b0b;
+      text-align: center;
+    }
+    #s09-final .big {
+      font-size: 92px;
+      font-weight: 700;
+      line-height: 1.14;
+      letter-spacing: -0.025em;
+    }
+    #s09-final .big div span {
+      display: inline-block;
+    }
+    #s09-final .big .accent {
+      color: var(--accent);
+    }
+    #s09-final .small {
+      margin-top: 30px;
+      font-family: "OpenMono", monospace;
+      font-size: 18px;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s09">
+    <div class="stage">
+      <div class="glow" id="s09-glow" style="left: 400px; top: -500px"></div>
+      <div class="grid" id="s09-grid" style="opacity: 0.4"></div>
+
+      <div id="s09-kicker" class="kicker"><span class="bar"></span><span class="num">09</span><span>And there's more</span></div>
+
+      <div class="slot" id="s09-a">
+        <div class="feat"><span class="idx">01</span><span class="fname">Monty</span><span class="fsub">sandboxed Python kernel in every session</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">code cell — every tool call in one batch</span><span class="win-tag">monty</span></div><div class="win-body">
+          <video id="s09-v1" class="clip" data-clip="09_code" data-start="0.46875" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="1.2" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph1" class="ph clip" data-start="0.46875" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 01/09</div><div class="ph-title">Sandboxed Python kernel (Monty)</div><div class="ph-file">waiting for <b>09_code_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-b">
+        <div class="feat"><span class="idx">02</span><span class="fname">Firecrawl</span><span class="fsub">and browser use, built in</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">firecrawl + browser — built in</span><span class="win-tag">built in</span></div><div class="win-body">
+          <video id="s09-v2" class="clip" data-clip="09_firecrawl" data-start="2.109375" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="0.8" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph2" class="ph clip" data-start="2.109375" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 02/09</div><div class="ph-title">Firecrawl + browser use</div><div class="ph-file">waiting for <b>09_firecrawl_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-c">
+        <div class="feat"><span class="idx">03</span><span class="fname">Terminal</span><span class="fsub">the real terminal, in the session</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">terminal dock — plain shell</span><span class="win-tag">terminal</span></div><div class="win-body">
+          <video id="s09-v3" class="clip" data-clip="09_terminal" data-start="3.75" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="1" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph3" class="ph clip" data-start="3.75" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 03/09</div><div class="ph-title">Terminal dock</div><div class="ph-file">waiting for <b>09_terminal_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-d">
+        <div class="feat"><span class="idx">04</span><span class="fname">It asks you</span><span class="fsub">one question, one card</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">ask — waiting for you</span><span class="win-tag">ask</span></div><div class="win-body">
+          <video id="s09-v4" class="clip" data-clip="09_ask" data-start="5.390625" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="1.4" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph4" class="ph clip" data-start="5.390625" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 04/09</div><div class="ph-title">Ask card</div><div class="ph-file">waiting for <b>09_ask_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-e">
+        <div class="feat"><span class="idx">05</span><span class="fname">Automations</span><span class="fsub">on a schedule, without you</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">automations — every weekday 09:00</span><span class="win-tag">scheduled</span></div><div class="win-body">
+          <video id="s09-v5" class="clip" data-clip="09_automations" data-start="7.03125" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="1" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph5" class="ph clip" data-start="7.03125" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 05/09</div><div class="ph-title">Automations</div><div class="ph-file">waiting for <b>09_automation_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-f">
+        <div class="feat"><span class="idx">06</span><span class="fname">Worktrees</span><span class="fsub">creates, switches, cleans up</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">worktree — create / switch</span><span class="win-tag">automatic</span></div><div class="win-body">
+          <video id="s09-v6" class="clip" data-clip="09_worktrees" data-start="8.671875" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="1" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph6" class="ph clip" data-start="8.671875" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 06/09</div><div class="ph-title">Worktrees</div><div class="ph-file">waiting for <b>09_worktree_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-g">
+        <div class="feat"><span class="idx">07</span><span class="fname">Manager</span><span class="fsub">watches every session</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">manager — notification dropdown</span><span class="win-tag">via manager</span></div><div class="win-body">
+          <video id="s09-v7" class="clip" data-clip="09_manager" data-start="10.3125" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="1" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph7" class="ph clip" data-start="10.3125" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 07/09</div><div class="ph-title">Manager</div><div class="ph-file">waiting for <b>09_manager_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-h">
+        <div class="feat"><span class="idx">08</span><span class="fname">Mermaid</span><span class="fsub">diagrams in the transcript</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">mermaid — request flow, drawn in the timeline</span><span class="win-tag">mermaid</span></div><div class="win-body">
+          <video id="s09-v8" class="clip" data-clip="09_mermaid" data-start="11.953125" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="1" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph8" class="ph clip" data-start="11.953125" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 08/09</div><div class="ph-title">Mermaid</div><div class="ph-file">waiting for <b>09_mermaid_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div class="slot" id="s09-i">
+        <div class="feat"><span class="idx">09</span><span class="fname">Inspector</span><span class="fsub">the whole session, inspectable</span></div>
+        <div class="win"><div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">inspector — turns, tools, events</span><span class="win-tag">read only</span></div><div class="win-body">
+          <video id="s09-v9" class="clip" data-clip="09_inspector" data-start="13.59375" data-hf-media-start-basis="local" data-duration="1.640625" data-media-start="0.8" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s09-ph9" class="ph clip" data-start="13.59375" data-duration="1.640625" data-track-index="2"><div class="ph-tag">placeholder · montage 09/09</div><div class="ph-title">Inspector</div><div class="ph-file">waiting for <b>09_inspector_rune.mp4</b></div></div>
+        </div></div>
+      </div>
+
+      <div id="s09-final">
+        <div class="big"><div><span>EVERYTHING</span> <span>THE</span> <span>MODEL</span> <span>SEES,</span></div><div class="accent"><span>YOU</span> <span>SEE.</span></div></div>
+        <div class="small">one timeline · nothing hidden</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.nxApplyClips();
+    const tl = gsap.timeline({ paused: true });
+
+    const slots = ["#s09-a", "#s09-b", "#s09-c", "#s09-d", "#s09-e", "#s09-f", "#s09-g", "#s09-h", "#s09-i"];
+    const starts = [0.46875, 2.109375, 3.75, 5.390625, 7.03125, 8.671875, 10.3125, 11.953125, 13.59375];
+    const dirs = [-1, 1, -1, 1, -1, 1, -1, 1, -1];
+
+    gsap.set(slots.join(", "), { opacity: 0 });
+    gsap.set("#s09-final", { opacity: 0 });
+    gsap.set("#s09-final .big span", { opacity: 0, filter: "blur(9px)" });
+
+    slots.forEach(function (sel, i) {
+      const at = starts[i];
+      tl.fromTo(sel, { opacity: 0, x: 90 * dirs[i] }, { opacity: 1, x: 0, duration: 0.22, ease: "power4.out" }, at);
+      tl.fromTo(sel + " .feat", { opacity: 0, x: 40 * dirs[i] }, { opacity: 1, x: 0, duration: 0.24, ease: "power4.out" }, at + 0.03);
+      tl.to(sel + " video", { scale: 1.06, duration: 1.64, ease: "none" }, at);
+      if (i < slots.length - 1) tl.to(sel, { opacity: 0, duration: 0.1, ease: "power2.in" }, at + 1.54);
+    });
+
+    tl.to("#s09-i", { opacity: 0, duration: 0.12, ease: "power2.in" }, 15.12);
+    tl.to("#s09-final", { opacity: 1, duration: 0.3, ease: "none" }, 15.234375);
+    tl.to("#s09-final .big span", { opacity: 1, filter: "blur(0px)", duration: 0.26, ease: "power3.out", stagger: 0.07 }, 15.3);
+    tl.fromTo("#s09-final .small", { opacity: 0 }, { opacity: 1, duration: 0.5, ease: "power2.out" }, 16.5);
+
+    window.__timelines["s09"] = tl;
+  </script>
+</template>

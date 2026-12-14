@@ -1,0 +1,59 @@
+<template>
+  <link rel="stylesheet" href="assets/film.css" />
+  <style>
+    #s06-head {
+      position: absolute;
+      left: 110px;
+      top: 82px;
+      z-index: 8;
+    }
+    #s06-title {
+      margin-top: 26px;
+      font-size: 104px;
+      line-height: 1;
+    }
+    #s06-win {
+      left: 240px;
+      top: 200px;
+      width: 1440px;
+      height: 848px;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s06">
+    <div class="stage">
+      <div class="glow" id="s06-glow" style="left: -380px; top: -460px"></div>
+      <div class="grid" id="s06-grid" style="opacity: 0.4"></div>
+
+      <div id="s06-head">
+        <div class="kicker"><span class="bar"></span><span class="num">06</span><span>Browser + comments</span></div>
+        <div id="s06-title" class="title"><span class="word">REAL</span> <span class="word accent">BROWSER.</span></div>
+      </div>
+
+      <div class="win" id="s06-win">
+        <div class="win-bar"><span class="win-dot"></span><span class="win-dot"></span><span class="win-dot"></span><span class="win-title">chrome — pricing page — agent controlled</span><span class="win-tag">live browser</span></div>
+        <div class="win-body">
+          <video id="s06-v" class="clip" data-clip="06_browser" data-start="2.34375" data-hf-media-start-basis="local" data-duration="13.59375" data-media-start="0.2" data-track-index="1" muted playsinline src="assets/clips/_placeholder.mp4"></video>
+          <div id="s06-ph" class="ph clip" data-start="2.34375" data-duration="13.59375" data-track-index="2">
+            <div class="ph-tag">placeholder · 1 clip</div>
+            <div class="ph-title">Agent drives a browser, user comments</div>
+            <div class="ph-note">Navigate, click, screenshot; comment on a page element; the agent fixes it. Real web-app capture, expected 1920x1080 60 fps.</div>
+            <div class="ph-file">waiting for <b>06_page_comment.mp4</b> — add it to <b>assets/clips.js</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.nxApplyClips();
+    const tl = gsap.timeline({ paused: true });
+
+    nxTitleIn(tl, "#s06-title", 0.47);
+    nxTitleOut(tl, "#s06-title", 2.04);
+    nxWinSlide(tl, "#s06-win", 2.34375, -140);
+    tl.fromTo("#s06-v", { scale: 1.01, transformOrigin: "62% 45%" }, { scale: 1.05, duration: 13.4, ease: "none" }, 2.4);
+    
+    window.__timelines["s06"] = tl;
+  </script>
+</template>
