@@ -131,6 +131,27 @@
     voiceGrid.append(card);
   }
 
+  const films = data.films || [];
+  document.querySelector('#film-count').textContent = `${films.length} of 10 films`;
+  const filmGrid = document.querySelector('#film-grid');
+  for (const src of films) {
+    const name = src.split('/').pop().replace(/\.mp4$/i, '');
+    const [nn, style, music, voice] = name.split('_');
+    const card = document.createElement('article');
+    card.className = 'card style-card';
+    const video = document.createElement('video');
+    video.controls = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = src;
+    video.setAttribute('aria-label', `Film ${nn}`);
+    const title = document.createElement('div');
+    title.className = 'style-title';
+    title.innerHTML = `<h3>${nn} · style ${style}</h3><span>music ${music} · ${voice}</span>`;
+    card.append(video, title);
+    filmGrid.append(card);
+  }
+
   const styles = data.styles || [];
   document.querySelector('#style-count').textContent = `${styles.length} ${styles.length === 1 ? 'style' : 'styles'}`;
   const styleSelect = document.querySelector('#mix-style');
