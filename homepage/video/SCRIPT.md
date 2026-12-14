@@ -1,4 +1,4 @@
-# Nexus demo video: script (v2.1, trimmed for the jon_mixed read)
+# Nexus demo video: script (v2.2, trimmed for the jon_mixed read)
 
 Target: 1920×1080, 60 fps, ≤ 2:30 (aim 2:27). Same cut and scene slots as v1 (the user liked the pacing); new jokes,
 and **a real pause before every punchline**. Never say "Rune": say terminal, desktop app, web app, phone app.
@@ -14,11 +14,9 @@ scene (the first line of a scene: from the scene start). A pause ≥ 0.6 s marks
 table below is a slot, not a hard cut: the mix may shift a scene's lines by up to ±0.5 s to land on the beat.
 
 ### 1 · Cold open (0:00–0:10)
-- 01a | 0.5 | This is Nexus.
-- 01b | 0.2 | A coding agent that runs on your laptop, as a server.
-- 01c | 0.2 | Close every window. It keeps working.
-- 01d | 0.4 | It doesn't need you.
-- 01e | 0.7 | Nothing personal.
+- 01a | 0.5 | Nexus. A coding agent that runs on your laptop, as a server.
+- 01b | 0.3 | It works without you.
+- 01c | 0.7 | Nothing personal.
 
 ### 2 · One server, every client (0:10–0:32)
 - 02a | 0.3 | Start in the terminal.
@@ -31,9 +29,8 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 
 ### 3 · Providers (0:32–0:44)
 - 03a | 0.3 | Bring any provider. Claude, OpenAI, Gemini, or local models.
-- 03b | 0.2 | Switch mid-session.
-- 03c | 0.4 | Nexus doesn't play favourites.
-- 03d | 0.7 | Publicly.
+- 03b | 0.3 | Nexus has no favourites.
+- 03c | 0.6 | Publicly.
 
 ### 4 · Sub agents (0:44–1:06)
 - 04a | 0.3 | Big task? It delegates.
@@ -44,13 +41,13 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 
 ### 5 · Self-forking (1:06–1:18)
 - 05a | 0.3 | Not sure which approach wins? It forks itself.
-- 05b | 0.2 | Every fork shares the prompt cache. Three ideas, about the price of one.
-- 05c | 0.7 | Indecision has never been this affordable.
+- 05b | 0.2 | Forks share the prompt cache, so three ideas cost about one.
+- 05c | 0.6 | Indecision has never been this cheap.
 
 ### 6 · Browser and page comments (1:18–1:34)
-- 06a | 0.3 | It drives a real browser. Clicks, forms, screenshots.
+- 06a | 0.3 | It drives a real browser.
 - 06b | 0.3 | See something off? Comment right on the page.
-- 06c | 0.2 | The agent gets the element and the screenshot.
+- 06c | 0.2 | The agent gets the element and a screenshot.
 - 06d | 0.5 | Finally, a precise way to say:
 - 06e | 0.6 | make it pop.
 
@@ -64,13 +61,12 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 - 08c | 0.7 | No team offsite.
 
 ### 9 · Montage (1:54–2:16)
-- 09a | 0.3 | And there's more.
-- 09b | 0.2 | A sandboxed Python kernel, built on Monty.
-- 09c | 0.2 | Firecrawl and browser use, built in.
-- 09d | 0.2 | Stuck? It asks you.
-- 09e | 0.2 | Automations on a schedule. Worktrees, managed for you.
-- 09f | 0.2 | A Manager watches every session. The inspector shows what the model saw.
-- 09g | 0.7 | Even the bad ideas.
+- 09a | 0.3 | A sandboxed Python kernel, on Monty.
+- 09b | 0.2 | Firecrawl and browser use, built in.
+- 09c | 0.2 | Stuck? It asks you.
+- 09d | 0.2 | Automations on a schedule. Worktrees, managed.
+- 09e | 0.2 | A Manager watches every session. The inspector shows what the model saw.
+- 09f | 0.6 | Even the bad ideas.
 
 ### 10 · Outro (2:16–2:27)
 - 10a | 0.4 | One server, on your laptop. Every client. Every model.
