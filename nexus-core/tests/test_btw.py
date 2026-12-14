@@ -223,3 +223,27 @@ async def test_btw_runs_fork_rules_shell_and_hooks(env):
     assert "README.md" in _outputs(rt, child.id)[0]
     assert child.fork_info()["calls"] == 1
     assert rt._agent(child, refresh=False).max_tool_seconds == 120
+
+
+async def test_btw_refuses_a_call_that_needs_approval_instead_of_asking(env):
+    rt, client, provider, workspace, _ = env
+    provider.replies = [[_call("ls1", "bash", command="ls")], [Text("done")]]
+    parent = await _parent(client, workspace)
+    rt.update_session(parent["id"], permission="ask")
+    r = await client.post(f"/api/session/{parent['id']}/btw", json={"question": "look"})
+    await _idle(rt)
+    child = rt.session(r.json()["session"])
+    assert "cannot ask for approval" in _outputs(rt, child.id)[0]
+    assert not rt.approvals
+    assert not rt.store.events(child.id, types=["permission.asked"])
+
+
+async def test_btw_runs_an_approved_call_under_permission_allow(env):
+    rt, client, provider, workspace, _ = env
+    provider.replies = [[_call("ls1", "bash", command="ls")], [Text("done")]]
+    parent = await _parent(client, workspace)
+    rt.update_session(parent["id"], permission="allow")
+    r = await client.post(f"/api/session/{parent['id']}/btw", json={"question": "look"})
+    await _idle(rt)
+    assert "README.md" in _outputs(rt, r.json()["session"])[0]
+    assert not rt.approvals

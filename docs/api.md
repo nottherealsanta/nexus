@@ -2206,7 +2206,7 @@ executed and tools are disabled so the model gives an honest partial report. Wri
 subagents, forks, messaging, background shell jobs, extensions without READ_ONLY and MCP tools without a read-only
 annotation are refused, as in a fork; reading shell commands and configured hooks run as they do in a fork. The one
 btw-only refusal is `ask`, since the hidden modal cannot answer questions. The marker is fixed text ahead of the
-user's question. Tool definitions remain identical to the parent's for caching, not as an execution grant.
+user's question. Tool definitions remain identical to the parent's for caching, not as an execution grant. A call that would need a user approval under the session's permissions is refused rather than asked, because the modal has no approval card; allow rules, grants and permission `allow` pass as usual and deny rules still refuse.
 
 The modal folds the inherited request prefix (`i`) and full ordered side-run context (`c`); expanding context
 shows the marker, canonical tool arguments/results, model-visible notices and replies. Compact tool progress,

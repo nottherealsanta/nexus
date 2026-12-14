@@ -4870,6 +4870,9 @@ class Runtime:
         # A deny rule already raised above, so a grant never beats one; an always-asking call ignores grants.
         if not always_ask and grant in self.grants.get(session_id, ()):
             return True
+        if session.kind == "btw":
+            raise ToolError("refused: /btw cannot ask for approval, and this call needs one under the session's "
+                            "permissions; answer with read tools or what you have")
         approval_id = new_id("per")
         request = {"id": approval_id, "session_id": session_id, "tool": call.name, "call_id": call.id, "args": args,
                    "grant": grant}
