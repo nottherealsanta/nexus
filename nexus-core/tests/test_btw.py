@@ -52,17 +52,16 @@ async def test_btw_refuses_the_eleventh_call_in_one_batch(env):
     outputs = _outputs(rt, r.json()["session"])
     assert len(outputs) == 12
     assert all("README.md" in out for out in outputs[:10])
-    assert all("10-call" in out and "Answer now" in out for out in outputs[10:])
+    assert all("10-call tool budget is exhausted" in out for out in outputs[10:])
+    messages = [m for m in rt.store.messages(r.json()["session"])]
+    assert any("tool budget" in str(m.message) for m in messages)
 
 
 @pytest.mark.parametrize("name,args", [
     ("edit", {"path": "README.md", "old_string": "hello", "new_string": "bad"}),
     ("write", {"path": "README.md", "content": "bad"}),
-    ("fork", {"prompt": "bad"}),
-    ("session", {"agent": "quick", "prompt": "bad"}),
-    ("message_session", {"session": "bad", "message": "bad"}),
     ("expose_workspace_tools", {}),
-    ("bash", {"command": "touch bad"}),
+    ("bash", {"command": "sleep 1", "background": True}),
     ("ask", {"questions": []}),
 ])
 async def test_btw_hard_refusals(env, name, args):
@@ -78,6 +77,19 @@ async def test_btw_hard_refusals(env, name, args):
     assert rt.store.messages(parent["id"]) == []
 
 
+async def test_btw_cannot_launch_forks_or_message_sessions(env):
+    rt, client, provider, workspace, _ = env
+    provider.replies = [[Text("done")]]
+    parent = await _parent(client, workspace)
+    r = await client.post(f"/api/session/{parent['id']}/btw", json={"question": "hello"})
+    await _idle(rt)
+    child = rt.session(r.json()["session"])
+    with pytest.raises(ToolError, match="a fork cannot launch"):
+        await rt._launch(child.id, {"agent": "quick", "prompt": "bad"}, None)
+    with pytest.raises(ToolError, match="a fork cannot message"):
+        rt._message_child(child.id, {"session": "bad", "message": "bad"})
+
+
 async def test_btw_nested_code_calls_share_the_budget(env):
     rt, client, provider, workspace, _ = env
     provider.replies = [[_call("code", "code", code='for i in range(12):\n    print(await read(path="."))')], [Text("done")]]
@@ -87,6 +99,7 @@ async def test_btw_nested_code_calls_share_the_budget(env):
     child = rt.session(r.json()["session"])
     assert child.fork_info()["calls"] == 10
     assert "10-call" in _outputs(rt, child.id)[0]
+    assert [e["data"]["calls"] for e in rt.store.events(child.id, types=["btw.budget"])] == list(range(1, 11))
 
 
 async def test_btw_validation(env):
@@ -127,7 +140,6 @@ async def test_btw_can_be_cancelled_without_interrupting_the_parent(env, monkeyp
         yield Text("unreachable")
     monkeypatch.setattr(provider, "stream", stream)
     parent = await _parent(client, workspace)
-    rt.update_session(parent["id"], permission="ask")
     r = await client.post(f"/api/session/{parent['id']}/btw", json={"question": "where?"})
     child_id = r.json()["session"]
     await asyncio.sleep(0.01)
@@ -201,13 +213,13 @@ async def test_project_removal_checks_side_runs_and_deletion_interrupts_them(env
     assert rt.store.session(r.json()["session"]) is None
 
 
-async def test_btw_allows_a_safe_shell_command_but_no_command_hooks(env):
+async def test_btw_runs_fork_rules_shell_and_hooks(env):
     rt, client, provider, workspace, _ = env
-    provider.replies = [[_call("pwd1", "bash", command="pwd")], [Text("done")]]
+    provider.replies = [[_call("pwd1", "bash", command="ls")], [Text("done")]]
     parent = await _parent(client, workspace)
-    rt.update_session(parent["id"], permission="ask")
     r = await client.post(f"/api/session/{parent['id']}/btw", json={"question": "where?"})
     await _idle(rt)
     child = rt.session(r.json()["session"])
-    assert str(workspace) in _outputs(rt, child.id)[0]
-    assert rt._hook_runner(child, workspace) is None
+    assert "README.md" in _outputs(rt, child.id)[0]
+    assert child.fork_info()["calls"] == 1
+    assert rt._agent(child, refresh=False).max_tool_seconds == 120
