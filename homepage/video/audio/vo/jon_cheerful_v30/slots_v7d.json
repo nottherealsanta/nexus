@@ -1,0 +1,15 @@
+{
+ "0": {"start": 0.0, "duration": 4.0, "name": "splash", "vo": false},
+ "1": {"start": 4.0, "duration": 5.69},
+ "2": {"start": 9.69, "duration": 13.56},
+ "3": {"start": 23.25, "duration": 6.99},
+ "4": {"start": 30.24, "duration": 11.48},
+ "5": {"start": 41.72, "duration": 5.63},
+ "6": {"start": 47.35, "duration": 7.53},
+ "7": {"start": 54.88, "duration": 4.79},
+ "8": {"start": 59.67, "duration": 4.62},
+ "9": {"start": 64.29, "duration": 14.31},
+ "10": {"start": 78.6, "duration": 10.76},
+ "music_windows": [],
+ "note": "v7d cut: same VO placement as v7c; scene 10 extended so the film ends 3.0 s after 10d ends (86.359 s). Music uses the track's real ending fade."
+}

@@ -64,7 +64,7 @@ left to right into the app.
 - 09d | 0.1 | Automations on a schedule. Worktrees, managed.
 - 09e | 0.1 | A Manager watches every session. The inspector shows what the model saw.
 
-### 10 · Outro (1:19–1:27)
+### 10 · Outro (1:19–1:29)
 - 10a | 0.2 | One server, on your machine. Every client. Every model.
 - 10b | 0.2 | Nexus.
 - 10c | 0.3 | Go build something.
@@ -84,7 +84,7 @@ left to right into the app.
 | 7 | 0:55–1:00 | MCP | MCP server connected; its tools appear and get called. |
 | 8 | 1:00–1:04 | Skills | `/learn` command in the session; skill added and loaded on the next turn. |
 | 9 | 1:04–1:19 | Montage | ~2.5 s per feature, one kinetic caption each, in VO order: `code` cell in the Monty kernel batching tool calls; Firecrawl scrape + browser use; ask card; automation; worktree create/switch; Manager dropdown; inspector. Mermaid and terminal dock only if time allows. |
-| 10 | 1:19–1:27 | Outro | Logo mark on top, the word **"nexus"** in OpenMono below it. No URL, no install command. |
+| 10 | 1:19–1:29 | Outro | Logo mark on top, the word **"nexus"** in OpenMono below it. No URL, no install command. Holds 3.0 s after 10d as the music resolves into its real ending fade. |
 
 Framing rules (from the v1 review): verify every camera target in 1080p stills; reading shots use `srcw` ≥ 1400,
 yaw/pitch near 0, and no depth of field, bloom, grain or halation over text; no neon floor streaks over text.
