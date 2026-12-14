@@ -1,4 +1,4 @@
-# Nexus demo video: script (v2.2, trimmed for the jon_mixed read)
+# Nexus demo video: script (v2.3: cheerful read, three jokes cut)
 
 Target: 1920×1080, 60 fps, ≤ 2:30 (aim 2:27). Same cut and scene slots as v1 (the user liked the pacing); new jokes,
 and **a real pause before every punchline**. Never say "Rune": say terminal, desktop app, web app, phone app.
@@ -16,7 +16,6 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 ### 1 · Cold open (0:00–0:10)
 - 01a | 0.5 | Nexus. A coding agent that runs on your laptop, as a server.
 - 01b | 0.3 | It works without you.
-- 01c | 0.7 | Nothing personal.
 
 ### 2 · One server, every client (0:10–0:32)
 - 02a | 0.3 | Start in the terminal.
@@ -25,7 +24,6 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 - 02d | 0.5 | Close them both.
 - 02e | 0.2 | The agent keeps going. It lives on the server, not in the window.
 - 02f | 0.4 | Check in from your phone.
-- 02g | 0.7 | Yes, from bed. Nobody has to know.
 
 ### 3 · Providers (0:32–0:44)
 - 03a | 0.3 | Bring any provider. Claude, OpenAI, Gemini, or local models.
@@ -42,7 +40,6 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 ### 5 · Self-forking (1:06–1:18)
 - 05a | 0.3 | Not sure which approach wins? It forks itself.
 - 05b | 0.2 | Forks share the prompt cache, so three ideas cost about one.
-- 05c | 0.6 | Indecision has never been this cheap.
 
 ### 6 · Browser and page comments (1:18–1:34)
 - 06a | 0.3 | It drives a real browser.
