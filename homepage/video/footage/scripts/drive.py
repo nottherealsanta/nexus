@@ -30,11 +30,11 @@ def main():
         import scenes
         scene, ws = a
         ws = Path(ws)
-        files = scenes.WORKSPACES.get(scene) or scenes.WORKSPACES["subagents"]
+        files = scenes.WORKSPACES.get(scene) or scenes.WORKSPACES[scenes.WORKSPACE_FROM.get(scene, "subagents")]
         for rel, text in files.items():
             (ws / rel).parent.mkdir(parents=True, exist_ok=True)
             (ws / rel).write_text(text)
-        name = {"sync": "retry-kit", "subagents": "shop-api", "code": "shop-api"}[scene]
+        name = scenes.PROJECTS.get(scene, "shop-api")
         proj = api(home, "POST", "/api/project", {"path": str(ws), "name": name})
         s = api(home, "POST", "/api/session", {"project": proj["id"], "agent": scenes.AGENTS[scene]})
         api(home, "PATCH", f"/api/session/{s['id']}", {"title": scenes.TITLES[scene]})
@@ -48,4 +48,5 @@ def main():
         print(json.dumps(api(home, "GET", f"/api/session/{a[0]}")))
 
 
-main()
+if __name__ == "__main__":
+    main()

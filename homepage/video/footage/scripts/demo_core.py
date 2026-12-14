@@ -73,6 +73,49 @@ class Scripted:
         yield Done("tool_calls" if step.calls else "end_turn")
 
 
+def fixture_providers(store) -> None:
+    """Pretend four providers are connected (no credentials, no network): Claude, OpenAI, Gemini (via GitHub Copilot)
+    and a local Ollama. The catalog is a models.dev-shaped fixture; the scripted model answers for every ref."""
+    from nexus import server
+    from nexus.llmhub import catalog, hub
+
+    def m(name, ctx, out, cin, cout, cread, date, reasoning=True):
+        return {"name": name, "tool_call": True, "reasoning": reasoning, "limit": {"context": ctx, "output": out},
+                "cost": {"input": cin, "output": cout, "cache_read": cread}, "release_date": date,
+                "modalities": {"input": ["text", "image"], "output": ["text"]}}
+
+    data = {
+        "anthropic": {"models": {
+            "claude-opus-4-5": m("Claude Opus 4.5", 200000, 64000, 5.0, 25.0, 0.5, "2025-11-24"),
+            "claude-sonnet-4-5": m("Claude Sonnet 4.5", 200000, 64000, 3.0, 15.0, 0.3, "2025-09-29"),
+            "claude-haiku-4-5": m("Claude Haiku 4.5", 200000, 64000, 1.0, 5.0, 0.1, "2025-10-15"),
+        }},
+        "openai": {"models": {
+            "gpt-5.1": m("GPT-5.1", 400000, 128000, 1.25, 10.0, 0.125, "2025-11-13"),
+            "gpt-5-mini": m("GPT-5 mini", 400000, 128000, 0.25, 2.0, 0.025, "2025-08-07"),
+        }},
+        "github-copilot": {"models": {
+            "gemini-3-pro-preview": m("Gemini 3 Pro", 1000000, 64000, 2.0, 12.0, 0.2, "2025-11-18"),
+            "gemini-2.5-pro": m("Gemini 2.5 Pro", 1000000, 64000, 1.25, 10.0, 0.31, "2025-06-17"),
+        }},
+    }
+
+    async def load(*args, **kwargs):
+        return data, "fixture"
+
+    async def ollama(*args, **kwargs):
+        return [catalog.ModelInfo("ollama", n, n, None, None, False, (), None, None, None, d)
+                for n, d in (("qwen3-coder:30b", "2025-10-02"), ("llama3.3:70b", "2025-08-12"), ("gpt-oss:20b", "2025-08-05"))]
+
+    live = ["claude", "openai", "copilot", "ollama"]
+    catalog.load = load
+    catalog.discover_ollama = ollama
+    hub.connected = lambda: list(live)
+    runtime_module.connected = lambda: list(live)
+    server.connected = lambda: list(live)
+    store.set_preference("model.last", "claude/claude-sonnet-4-5")
+
+
 def main() -> None:
     import uvicorn
 
@@ -84,6 +127,8 @@ def main() -> None:
     runtime_module.provider_for = lambda ref: (provider, ref.partition("/")[2] or "m")
     store = Store(h / "nexus.db")
     store.set_preference("model.last", "scripted/demo-model")
+    if os.environ.get("NEXUS_DEMO_PROVIDERS") == "1":
+        fixture_providers(store)
     rt = make_runtime(store)
     token = secrets.token_urlsafe(32)
     url = f"http://127.0.0.1:{port}"

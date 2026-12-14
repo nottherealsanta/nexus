@@ -304,7 +304,18 @@ def code_step(req, n: int) -> Step:
     return Step(text="All three came back in one step: two functions, the limiter source, tests passing.", pause_before=0.3)
 
 
+def providers_step(req, n: int) -> Step:
+    if len(user_texts(req)) > 1:
+        return Step(text=f"Now answering on **{req.model}**. Same session, same context, different model: "
+                         "nothing was lost in the switch.", pause_before=0.4)
+    if n == 0:
+        return Step(think="Read the helper before describing it.", calls=[tool("read", path="retry.py")], pause_before=0.5)
+    return Step(text="`retry()` calls a function up to `attempts` times and sleeps `delay` seconds between tries. "
+                     "It swallows the last error, which is the bug.", pause_before=0.3)
+
+
 ACTORS = {
+    "providers": providers_step,
     "code": code_step,
     "sync": sync_step,
     "subagents": subagents_step,
@@ -316,6 +327,7 @@ ACTORS = {
 # ---------------------------------------------------------------- workspaces (seeded before the clip)
 
 WORKSPACES: dict[str, dict[str, str]] = {
+    "providers": {},
     "code": {},
     "sync": {
         "retry.py": '''import time
@@ -413,10 +425,13 @@ if __name__ == "__main__":
     },
 }
 
+WORKSPACE_FROM = {"providers": "sync"}
+PROJECTS = {"sync": "retry-kit", "providers": "retry-kit"}
 PROMPTS = {
+    "providers": "What does the retry helper do?",
     "code": "Check the limiter: list the functions, read it and run the tests.",
     "sync": "The retry test is flaky. Can you find out why and fix it?",
     "subagents": "Add rate limiting to the API and document it.",
 }
-TITLES = {"code": "Batch inspection in one cell", "sync": "Fix the flaky retry", "subagents": "Add API rate limiting"}
-AGENTS = {"code": "build", "sync": "build", "subagents": "orchestrate"}
+TITLES = {"providers": "Switch models mid-session", "code": "Batch inspection in one cell", "sync": "Fix the flaky retry", "subagents": "Add API rate limiting"}
+AGENTS = {"providers": "build", "code": "build", "sync": "build", "subagents": "orchestrate"}
