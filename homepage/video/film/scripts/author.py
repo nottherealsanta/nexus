@@ -163,6 +163,25 @@ def ceil_beat(t, beats):
 
 B = BEAT
 SIZE = [3.4, 1.9125]
+# Shared scene-2 / 10a diagram layout: screens centred with even margins, a compact node,
+# and bracket verticals ending on the screens' outer top edges.
+DIAG_SCREEN_X = 1.85
+DIAG_SCREEN_Y = 1.1
+DIAG_BEZ = .035
+DIAG_SCREEN_TOP = DIAG_SCREEN_Y + SIZE[1] * .5 + DIAG_BEZ
+DIAG_NODE_SIZE = [2.35, .41]
+DIAG_NODE_Y = 2.74
+DIAG_NODE_TRACKING = .02
+DIAG_BRACKET_Y = DIAG_NODE_Y - DIAG_NODE_SIZE[1] * .5 - .12
+DIAG_LOOK_Y = 1.18
+DIAG_CAM_W = 8.2
+
+
+def diagram_branch_points(side):
+    return [0, round(DIAG_NODE_Y - DIAG_NODE_SIZE[1] * .5 + .025, 5), 0,
+            0, round(DIAG_BRACKET_Y, 5), 0,
+            side * DIAG_SCREEN_X, round(DIAG_BRACKET_Y, 5), 0,
+            side * DIAG_SCREEN_X, round(DIAG_SCREEN_TOP, 5), 0]
 
 
 def K(t, v, e=None):
@@ -394,9 +413,9 @@ def build_s02():
 
     objs = []
 
-    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [4.2, .5],
-                 "glow": .6,
-                 "p": T(K(0, [0, 2.85, 0]), K(t_trans, [0, 2.85, 0], "lin"),
+    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": DIAG_NODE_SIZE,
+                 "tracking": DIAG_NODE_TRACKING, "glow": .6,
+                 "p": T(K(0, [0, DIAG_NODE_Y, 0]), K(t_trans, [0, DIAG_NODE_Y, 0], "lin"),
                        K(t_phone, [-1.30, 2.85, 0], "inout")),
                  "s": T(K(0, .85), K(.45, 1, "back"),
                        K(max(.5, ls_e), 1), K(ls_e + .35, 1.05, "inout"), K(ls_e + .95, 1, "inout"),
@@ -410,26 +429,28 @@ def build_s02():
 
     line_in = 0.0
     objs.append({"type": "line", "id": "l_tui", "color": "line", "glow": .6,
-                 "pts": T(K(line_in, [0, 2.69, 0, 0, 2.45, 0, -1.85, 2.45, 0, -1.85, 2.16, 0])),
+                 "pts": T(K(line_in, diagram_branch_points(-1))),
                  "draw": T(K(line_in, 0), K(line_in + .4, 1, "out")),
                  "a": T(K(close_start, 1), K(close_end + .25, 0, "in"))})
     objs.append({"type": "line", "id": "l_desktop", "color": "line", "glow": .6,
-                 "pts": T(K(line_in, [0, 2.69, 0, 0, 2.45, 0, 1.85, 2.45, 0, 1.85, 2.16, 0])),
+                 "pts": T(K(line_in, diagram_branch_points(1))),
                  "draw": T(K(line_in, 0), K(line_in + .4, 1, "out")),
                  "a": T(K(close_start, 1), K(close_end + .25, 0, "in"))})
     # Phone shot composition: the server node becomes the left label, connector, full portrait phone right.
     objs.append({"type": "line", "id": "l_phone", "color": "line", "glow": .6,
                  "width": .014,
-                 "pts": [0.0, 2.85, 0, 1.0, 2.85, 0],
+                 "pts": [round(-1.30 + DIAG_NODE_SIZE[0] * .619 * .5, 4), 2.85, 0, 1.0, 2.85, 0],
                  "draw": T(K(t_line, 0), K(t_line + .15, 1, "out")),
                  "a": T(K(0, 0), K(t_line, 0, "lin"), K(t_line + .03, 1, "lin"))})
 
-    tui = screen([clip("02_tui", t_tui_start, tui_dur, in_tui)], id="tui", pos=(-1.85, 1.1, 0))
-    tui["p"] = T(K(t_tui_start, [-1.85, 1.1, 0]), K(close_start, [-1.85, 1.1, 0]),
+    tui = screen([clip("02_tui", t_tui_start, tui_dur, in_tui)], id="tui", pos=(-DIAG_SCREEN_X, DIAG_SCREEN_Y, 0))
+    tui["p"] = T(K(t_tui_start, [-DIAG_SCREEN_X, DIAG_SCREEN_Y, 0]),
+                 K(close_start, [-DIAG_SCREEN_X, DIAG_SCREEN_Y, 0]),
                  K(close_end, [-2.05, 1.1, -0.2], "in"))
     tui["a"] = T(K(0, 1), K(close_start, 1), K(close_end, 0, "in"))
-    desk = screen([clip("02_rune", t_desk_start, desk_dur, in_desk)], id="desktop", pos=(1.85, 1.1, 0))
-    desk["p"] = T(K(0, [1.85, 1.1, 0]), K(close_start, [1.85, 1.1, 0]),
+    desk = screen([clip("02_rune", t_desk_start, desk_dur, in_desk)], id="desktop", pos=(DIAG_SCREEN_X, DIAG_SCREEN_Y, 0))
+    desk["p"] = T(K(0, [DIAG_SCREEN_X, DIAG_SCREEN_Y, 0]),
+                  K(close_start, [DIAG_SCREEN_X, DIAG_SCREEN_Y, 0]),
                   K(close_end, [2.05, 1.1, -0.2], "in"))
     desk["a"] = T(K(0, 1), K(close_start, 1), K(close_end, 0, "in"))
     phone = screen([clip("02_phone", t_phone_in, phone_dur, in_phone)], id="phone", pos=(1.55, 2.85, 0), size=[1.06, 2.297])
@@ -440,7 +461,8 @@ def build_s02():
     phone["a"] = comp_a
     objs += [tui, desk, phone]
 
-    cam = [W(0), W(intro)]
+    cam = [W(0, eye_y=DIAG_LOOK_Y, look_y=DIAG_LOOK_Y, width=DIAG_CAM_W),
+           W(intro, eye_y=DIAG_LOOK_Y, look_y=DIAG_LOOK_Y, width=DIAG_CAM_W)]
     cam.append(camf(intro + .35, "s02_desktop", e="hold", obj="desktop"))
     cam.append(camf(min(ls_c - .05, intro + 1.4), "s02_desktop", e="lin", obj="desktop"))
     cam.append(camf(ls_c + .1, "s02_tui", e="hold", obj="tui"))
@@ -784,17 +806,17 @@ def build_s10():
     # 10a: composed node + clients diagram (readable, not black).
     objs = []
     hide = T(K(0, 1), K(logo_t0, 0, "hold"))
-    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": [4.2, .5],
-                 "glow": .6, "p": [0, 2.85, 0], "s": 1, "a": hide})
+    objs.append({"type": "node", "id": "core", "text": "NEXUS CORE · YOUR MACHINE", "size": DIAG_NODE_SIZE,
+                 "tracking": DIAG_NODE_TRACKING, "glow": .6, "p": [0, DIAG_NODE_Y, 0], "s": 1, "a": hide})
     objs.append({"type": "line", "id": "l_tui", "color": "line", "glow": .6,
-                 "pts": [0, 2.69, 0, 0, 2.45, 0, -1.85, 2.45, 0, -1.85, 2.16, 0],
+                 "pts": diagram_branch_points(-1),
                  "draw": 1, "a": hide})
     objs.append({"type": "line", "id": "l_desktop", "color": "line", "glow": .6,
-                 "pts": [0, 2.69, 0, 0, 2.45, 0, 1.85, 2.45, 0, 1.85, 2.16, 0],
+                 "pts": diagram_branch_points(1),
                  "draw": 1, "a": hide})
-    tui = screen([clip("02_tui", 0.0, logo_t0 + .03, 8.6)], id="tui", pos=(-1.85, 1.1, 0))
+    tui = screen([clip("02_tui", 0.0, logo_t0 + .03, 8.6)], id="tui", pos=(-DIAG_SCREEN_X, DIAG_SCREEN_Y, 0))
     tui["a"] = hide
-    desk = screen([clip("02_rune", 0.0, logo_t0 + .03, 6.2)], id="desktop", pos=(1.85, 1.1, 0))
+    desk = screen([clip("02_rune", 0.0, logo_t0 + .03, 6.2)], id="desktop", pos=(DIAG_SCREEN_X, DIAG_SCREEN_Y, 0))
     desk["a"] = hide
     objs += [tui, desk]
 
@@ -818,8 +840,9 @@ def build_s10():
             "s": T(K(t_word, .95), K(t_word + .28, 1.0, "back")),
             "a": T(K(t_word, 0), K(t_word + .26, 1, "out"))}
     cam = [
-        {"t": 0.0, "eye": [-0.12, 1.55, 10.4], "look": [-0.12, 1.45, 0], "width": 7.55},
-        {"t": round(logo_t0 - .02, 5), "eye": [0.02, 1.53, 10.4], "look": [0.02, 1.45, 0], "width": 7.9, "e": "inout"},
+        {"t": 0.0, "eye": [0.0, DIAG_LOOK_Y, 10.4], "look": [0.0, DIAG_LOOK_Y, 0], "width": 8.1},
+        {"t": round(logo_t0 - .02, 5), "eye": [0.0, DIAG_LOOK_Y, 10.4], "look": [0.0, DIAG_LOOK_Y, 0],
+         "width": 8.3, "e": "inout"},
         {"t": round(logo_t0, 5), "eye": [0, look_y, 7.0], "look": [0, look_y, 0], "width": 4.0, "e": "hold"},
         {"t": round(dur, 5), "eye": [0, look_y, 7.0], "look": [0, look_y, 0], "width": 4.0, "e": "lin"},
     ]

@@ -545,7 +545,7 @@ void loadScene(const string& id) {
             o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
             auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
             o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
-            o->track = (float)oj["tracking"].num(0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink"); o->colorLight = oj["colorLight"].str(); o->backdrop = oj["backdrop"].num(0) != 0;
+            o->track = (float)oj["tracking"].num(o->type == "node" ? .12 : 0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink"); o->colorLight = oj["colorLight"].str(); o->backdrop = oj["backdrop"].num(0) != 0;
             if (oj.has("anim")) { auto& aj = oj["anim"]; o->hasAnim = true; o->animT0 = (float)aj["t0"].num(0); o->animAssemble = (float)aj["assemble"].num(.55); o->animSweepT0 = (float)aj["sweep"].num(.8); o->animSweepDur = (float)aj["sweepDur"].num(.9); o->animFlashT0 = (float)aj["flash"].num(1.8); o->animFlashDur = (float)aj["flashDur"].num(.16);
                 o->animFlash2T0 = (float)aj["flash2"].num(-1); o->animFlash2Dur = (float)aj["flash2Dur"].num(0); }
             for (auto& c : oj["clips"].a) {
@@ -752,9 +752,9 @@ shared_ptr<Tex> nodeTex(Obj& o, float& hw, float& hh) {
         float fill = clamp1(.5f - d), edge = clamp1(.5f - fabsf(d + 1.5f) / 1.5f) * 1.0f; float* q = &b.p[((size_t)y * W + x) * 4];
         V c = S.nodeFill * fill; c = mixv(c, S.accent, edge * .85f); q[0] = c.x; q[1] = c.y; q[2] = c.z; q[3] = max(fill, edge);
     }
-    Font& F = getFont("OpenMono-Medium"); float px = H * .32f, tw = textWidth(F, o.text, px, .12f), x0 = (W - tw) * .5f + H * .12f;
+    Font& F = getFont("OpenMono-Medium"); float px = H * .32f, tw = textWidth(F, o.text, px, o.track), x0 = (W - tw) * .5f + H * .12f;
     int asc, desc, gap; stbtt_GetFontVMetrics(&F.f, &asc, &desc, &gap); float sc = stbtt_ScaleForMappingEmToPixels(&F.f, px);
-    drawText(b, F, o.text, x0, H * .5f + (asc + desc) * sc * .5f, px, .12f, S.accent);
+    drawText(b, F, o.text, x0, H * .5f + (asc + desc) * sc * .5f, px, o.track, S.accent);
     float dr = H * .06f, dx = x0 - H * .26f, dy = H * .5f;
     for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { float d = len(V(x + .5f - dx, y + .5f - dy, 0)) - dr; float a = clamp1(.5f - d); if (a > 0) { float* q = &b.p[((size_t)y * W + x) * 4];
         q[0] = S.success.x * a + q[0] * (1 - a); q[1] = S.success.y * a + q[1] * (1 - a); q[2] = S.success.z * a + q[2] * (1 - a); q[3] = a + q[3] * (1 - a); } }
