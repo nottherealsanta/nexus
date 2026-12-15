@@ -3,10 +3,11 @@
 
 Run from homepage/video/audio/ with ../.venv-audio/bin/python scripts/mix_v7e.py
 
-Same placement/loudness as v7d, cut 4.0 s earlier (no splash): the music source
-is trimmed by 4.0 s at the head with a 0.25 s linear fade-in, so music, beat grid
-and real ending match the earlier v7d-minus-4s v7e mix. Drop on scene 9 start,
--15 LUFS / TP -1.5 (post-trim -15.03).
+Same placement/loudness as v7d, cut 4.0 s earlier (no splash) and scenes 3-10
+shifted +3 beats for scene 2: the music source is trimmed by 4.0 s at the head
+with a 0.25 s linear fade-in; the drop still lands on scene 9 start, so the
+music starts 3 beats earlier in the source and the real ending shifts with the
+film. Drop on scene 9 start, -15 LUFS / TP -1.5 (post-trim -15.03).
 """
 from __future__ import annotations
 
