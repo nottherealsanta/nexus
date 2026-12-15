@@ -19,7 +19,7 @@ is the work to do; everything above it is the current state. The per-stage docs 
 | Redesign (minimal, Rune-like, video centrepiece) | **branch `homepage-redesign`**, worktree `/Users/santa/repos/nexus-homepage` (HEAD `a1b6b1ed`). **Not merged to `main` yet**: `main`'s `homepage/` is still the old design. Merge it before deploying again. |
 | Design tokens | Rune dark theme from `interface/theme.toml`: canvas `#0B0B0B`, panel `#1e1e1e`, raised `#242424`, text `#ffffff`, muted `#868c93`, accent `#e8a46e`, success `#8fc46a`. Fonts Allo + **OpenMono** (OFL, in `fonts/` on the branch). |
 | Wording rules (user) | Never say "Rune" on the site or in the video; say terminal (TUI), desktop app, web app, phone app. Nexus runs **on your own machine** as a server: clients connect to it and it keeps running when they close. Never imply it's a cloud/remote service. |
-| Video element | `<video id="demo">` in `index.html`; `src` placeholder `https://media.santa.build/nexus/nexus-demo-1080p60.mp4`, poster `assets/demo-poster.jpg` (temporary). Also add a VP9/WebM `<source>`: some Chromium builds (Helium, the Nexus browser) cannot play H.264. |
+| Video element | `<iframe id="demo">` in `index.html`: YouTube embed of https://youtu.be/0js2PR8X6_I via `youtube-nocookie.com` (user decision 2026-12-15; replaces the self-hosted R2 `<video>`). Deployed 2026-12-15. |
 
 ### Hosting (set up 2026-12-14; the user said **no deploys for now**)
 
