@@ -27,7 +27,7 @@ on `part_done`. Id-less events never advance `Last-Event-ID`. Updated clients ar
 deltas or repeatedly resync until the response is saved; canonical assistant
 messages remain available.
 Requests in `/turn` also carry nullable `partial`, `http_status` and `ttfb`
-(seconds); interrupted partials are diagnostic-only, never model context.
+(seconds); a request the user interrupts keeps its streamed text as an assistant message (no reasoning or unfinished tool calls); other partials are diagnostic-only, never model context.
 
 `GET /api/session/{id}/diagnostics` returns `{keep, compaction, waits}` (durable
 question/permission asked/replied records). `POST` accepts `{"keep": true|false}`

@@ -359,8 +359,9 @@ stream; a request-local sequence merges queued deltas with that checkpoint.
 checkpoints it to `turn_request.partial` at most once a second while streaming,
 and at completed-part and terminal boundaries. `/turn` substitutes the current
 in-memory partial while the request runs. Saving its assistant message clears
-the partial atomically. Interrupted/failed requests retain diagnostic partials;
-recovery describes their counts, never puts them into model context. Legacy
+the partial atomically. A user interrupt saves the streamed text as an assistant message;
+other interrupted/failed requests retain diagnostic partials, and recovery
+describes their counts, never putting them into model context. Legacy
 requests without checkpoints still use their retained events during transition.
 
 Wire payloads remain content-addressed in `event_body`. A versioned request

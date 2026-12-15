@@ -394,7 +394,7 @@ async def test_running_partial_served_exactly_and_deltas_are_never_stored(daemon
     sub.close()
 
 
-async def test_interruption_keeps_partial_separate_from_model_context(daemon):
+async def test_interruption_keeps_streamed_text_as_an_assistant_message(daemon):
     rt, client, provider, workspace = daemon
     provider.replies = [[TextDelta("diagnostic"), "hang"]]
     session = (await client.post("/api/session", json={"directory": str(workspace)})).json()
@@ -408,9 +408,10 @@ async def test_interruption_keeps_partial_separate_from_model_context(daemon):
     await _idle(rt, sid)
     turn = rt.store.turns_for_session(sid)[-1]
     [request] = rt.store.requests_for_turn(turn["id"])
-    assert request["partial"]["parts"][0]["text"] == "diagnostic"
-    assert not any(m.message.role == "assistant" for m in rt.store.messages(sid))
-    assert rt.store.partial_summary(request)["counts"]["text_delta"]["chars"] == 10
+    assert request["status"] == "interrupted"
+    assert request["message_id"] is not None
+    saved = [m for m in rt.store.messages(sid) if m.message.role == "assistant"]
+    assert [[p.text for p in m.message.parts] for m in saved] == [["diagnostic"]]
 
 
 async def test_finished_session_compaction_does_not_change_context_or_turns(daemon):

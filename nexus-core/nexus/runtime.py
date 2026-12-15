@@ -4437,6 +4437,14 @@ class Runtime:
                     logging.getLogger(__name__).warning("turn %s: closing the interrupted stream failed: %r",
                                                         turn_id, closing.exception())
             if active_request is not None:
+                # The text streamed so far stays in the conversation (the model and every client see it).
+                # Reasoning and unfinished tool calls cannot be replayed, so they are not kept.
+                if partial is not None:
+                    text = "".join(p.get("text", "") for p in partial.parts if p["type"] == "text").rstrip()
+                    if text:
+                        stored = self.store.save_assistant_message(
+                            session_id, Message("assistant", (Text(text),)), turn_id=turn_id, request_id=active_request)
+                        self._publish_message(session_id, stored)
                 self.store.interrupt_request(active_request, reason="interrupted by the user",
                                              reasoning_seconds=clock.seconds())
             if active_attempt is not None:

@@ -29,8 +29,10 @@ both clients. Saved messages remain canonical and available.
 
 `turn_request.partial` is a diagnostic checkpoint, persisted at one-second
 intervals and completed-part/terminal boundaries. `/turn` serves current memory
-while running. Interrupted partials never become assistant messages or model
-context; the inspector labels them diagnostic-only.
+while running. When the user interrupts, the text streamed so far is saved as an assistant
+message (announced as `message.added` before the interrupted error), so the model
+and every client keep it; reasoning and unfinished tool calls are not kept.
+Other interrupted or failed partials stay diagnostic-only, never model context.
 
 Wire envelopes use `payload_state: full|expired`. Their bodies are compressed
 and content-addressed in `event_body`; request manifests share history items,
