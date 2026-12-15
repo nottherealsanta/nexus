@@ -40,5 +40,5 @@
   "duration": 10.76
  },
  "music_windows": [],
- "note": "v7e cut: no splash, all scene starts shifted -4.0 s; scene 10 ends 3.0 s after 10d (82.359 s); 85.36 s mix with music real ending fade."
+ "note": "v7e cut: no splash, all scene starts shifted -4.0 s; scene starts unchanged for the 02e/04b re-voice and 02d pause +1.0 s (1.3 s in SCRIPT.md); scene 10 ends 3.0 s after 10d (82.359 s); 85.36 s mix with music real ending fade."
 }

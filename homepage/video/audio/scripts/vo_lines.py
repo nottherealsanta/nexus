@@ -43,7 +43,7 @@ ALL_IDS = [
 ]
 
 LINE_RE = re.compile(r"^-\s+(\d{2}[a-z])\s*\|\s*([0-9]+(?:\.[0-9]+)?)\s*\|\s*(.+?)\s*$")
-SCENE_RE = re.compile(r"^###\s+(\d+)\s+·.*?\((\d+):(\d+)[-–](\d+):(\d+)\)")
+SCENE_RE = re.compile(r"^###\s+(\d+)\s+·.*?\((\d+):(\d+(?:\.\d+)?)[-–](\d+):(\d+(?:\.\d+)?)\)")
 TAG_RE = re.compile(r"<[^<>]{1,40}>")
 
 
@@ -234,7 +234,7 @@ def parse_scenes(path: Path):
         m = SCENE_RE.match(line)
         if m:
             n, smin, ssec, emin, esec = m.groups()
-            scenes[int(n)] = (int(smin) * 60 + int(ssec), int(emin) * 60 + int(esec))
+            scenes[int(n)] = (int(smin) * 60 + float(ssec), int(emin) * 60 + float(esec))
     if not scenes:
         raise ValueError(f"no scene headings found in {path}")
     return scenes

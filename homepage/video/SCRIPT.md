@@ -23,8 +23,8 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 - 02a | 0.15 | Start in the terminal.
 - 02b | 0.1 | Open the same session in the desktop app.
 - 02c | 0.1 | Type in one, it shows up in the other.
-- 02d | 0.3 | Close them both.
-- 02e | 0.1 | The agent keeps going. It lives on the server, not in the window.
+- 02d | 1.3 | Close them both.
+- 02e | 0.1 | The agent keeps going. It lives in the background, not in a window.
 - 02f | 0.2 | Check in from your phone.
 
 ### 3 · Providers (0:19.2–0:26.2)
@@ -32,7 +32,7 @@ table below is a slot, not a hard cut: the mix may shift a scene's lines by up t
 - 03b | 0.4 | Nexus has no favourites.
 
 ### 4 · Sub agents (0:26.2–0:37.7)
-- 04b | 0.2 | A scout reads the code. Builders work in parallel, each in its own worktree.
+- 04b | 0.2 | A scout reads the code. Builder agents can work in parallel and can use separate worktrees.
 - 04c | 0.2 | Change of plan? Message a sub agent mid-task.
 - 04d | 0.15 | Continue it later. It remembers everything.
 

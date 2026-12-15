@@ -1,0 +1,379 @@
+{
+ "version": "v7e",
+ "profile": "jon_cheerful_v30",
+ "slots_file": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/slots_v7e.json",
+ "slots": {
+  "1": {
+   "start": 0.0,
+   "duration": 5.69
+  },
+  "2": {
+   "start": 5.69,
+   "duration": 13.56
+  },
+  "3": {
+   "start": 19.25,
+   "duration": 6.99
+  },
+  "4": {
+   "start": 26.24,
+   "duration": 11.48
+  },
+  "5": {
+   "start": 37.72,
+   "duration": 5.63
+  },
+  "6": {
+   "start": 43.35,
+   "duration": 7.53
+  },
+  "7": {
+   "start": 50.88,
+   "duration": 4.79
+  },
+  "8": {
+   "start": 55.67,
+   "duration": 4.62
+  },
+  "9": {
+   "start": 60.29,
+   "duration": 14.31
+  },
+  "10": {
+   "start": 74.6,
+   "duration": 10.76
+  },
+  "music_windows": [],
+  "note": "v7e cut: no splash, all scene starts shifted -4.0 s; scene starts unchanged for the 02e/04b re-voice and 02d pause +1.0 s (1.3 s in SCRIPT.md); scene 10 ends 3.0 s after 10d (82.359 s); 85.36 s mix with music real ending fade."
+ },
+ "film_duration": 85.36,
+ "scene9_start": 60.29,
+ "vo_plan": [
+  {
+   "id": "01a",
+   "scene": 1,
+   "start": 0.2,
+   "end": 3.767,
+   "dur": 3.567,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/01a.wav"
+  },
+  {
+   "id": "01b",
+   "scene": 1,
+   "start": 4.067,
+   "end": 5.585,
+   "dur": 1.518,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/01b.wav"
+  },
+  {
+   "id": "02a",
+   "scene": 2,
+   "start": 5.84,
+   "end": 7.269,
+   "dur": 1.429,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/02a.wav"
+  },
+  {
+   "id": "02b",
+   "scene": 2,
+   "start": 7.369,
+   "end": 9.718,
+   "dur": 2.349,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/02b.wav"
+  },
+  {
+   "id": "02c",
+   "scene": 2,
+   "start": 9.818,
+   "end": 12.228,
+   "dur": 2.41,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/02c.wav"
+  },
+  {
+   "id": "02d",
+   "scene": 2,
+   "start": 13.528,
+   "end": 14.812,
+   "dur": 1.284,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/02d.wav"
+  },
+  {
+   "id": "02e",
+   "scene": 2,
+   "start": 14.912,
+   "end": 18.683,
+   "dur": 3.771,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/02e.wav"
+  },
+  {
+   "id": "02f",
+   "scene": 2,
+   "start": 18.883,
+   "end": 20.302,
+   "dur": 1.419,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/02f.wav"
+  },
+  {
+   "id": "03a",
+   "scene": 3,
+   "start": 19.45,
+   "end": 23.947,
+   "dur": 4.497,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/03a.wav"
+  },
+  {
+   "id": "03b",
+   "scene": 3,
+   "start": 24.347,
+   "end": 26.143,
+   "dur": 1.796,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/03b.wav"
+  },
+  {
+   "id": "04b",
+   "scene": 4,
+   "start": 26.44,
+   "end": 31.048,
+   "dur": 4.608,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/04b.wav"
+  },
+  {
+   "id": "04c",
+   "scene": 4,
+   "start": 31.248,
+   "end": 34.75,
+   "dur": 3.502,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/04c.wav"
+  },
+  {
+   "id": "04d",
+   "scene": 4,
+   "start": 34.9,
+   "end": 37.563,
+   "dur": 2.663,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/04d.wav"
+  },
+  {
+   "id": "05a",
+   "scene": 5,
+   "start": 37.87,
+   "end": 40.465,
+   "dur": 2.595,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/05a.wav"
+  },
+  {
+   "id": "05b",
+   "scene": 5,
+   "start": 40.615,
+   "end": 43.252,
+   "dur": 2.637,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/05b.wav"
+  },
+  {
+   "id": "06a",
+   "scene": 6,
+   "start": 43.5,
+   "end": 45.416,
+   "dur": 1.916,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/06a.wav"
+  },
+  {
+   "id": "06b",
+   "scene": 6,
+   "start": 45.566,
+   "end": 48.165,
+   "dur": 2.599,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/06b.wav"
+  },
+  {
+   "id": "06c",
+   "scene": 6,
+   "start": 48.265,
+   "end": 50.731,
+   "dur": 2.466,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/06c.wav"
+  },
+  {
+   "id": "07a",
+   "scene": 7,
+   "start": 51.03,
+   "end": 52.947,
+   "dur": 1.917,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/07a.wav"
+  },
+  {
+   "id": "07b",
+   "scene": 7,
+   "start": 53.347,
+   "end": 55.575,
+   "dur": 2.228,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/07b.wav"
+  },
+  {
+   "id": "08a",
+   "scene": 8,
+   "start": 55.82,
+   "end": 58.7,
+   "dur": 2.88,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/08a.wav"
+  },
+  {
+   "id": "08b",
+   "scene": 8,
+   "start": 58.9,
+   "end": 60.144,
+   "dur": 1.244,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/08b.wav"
+  },
+  {
+   "id": "09a",
+   "scene": 9,
+   "start": 60.44,
+   "end": 63.036,
+   "dur": 2.596,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/09a.wav"
+  },
+  {
+   "id": "09b",
+   "scene": 9,
+   "start": 63.136,
+   "end": 65.468,
+   "dur": 2.332,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/09b.wav"
+  },
+  {
+   "id": "09c",
+   "scene": 9,
+   "start": 65.568,
+   "end": 67.117,
+   "dur": 1.549,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/09c.wav"
+  },
+  {
+   "id": "09d",
+   "scene": 9,
+   "start": 67.217,
+   "end": 70.289,
+   "dur": 3.072,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/09d.wav"
+  },
+  {
+   "id": "09e",
+   "scene": 9,
+   "start": 70.389,
+   "end": 74.452,
+   "dur": 4.063,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/09e.wav"
+  },
+  {
+   "id": "10a",
+   "scene": 10,
+   "start": 74.8,
+   "end": 78.139,
+   "dur": 3.339,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/10a.wav"
+  },
+  {
+   "id": "10b",
+   "scene": 10,
+   "start": 78.339,
+   "end": 79.274,
+   "dur": 0.935,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/10b.wav"
+  },
+  {
+   "id": "10c",
+   "scene": 10,
+   "start": 79.574,
+   "end": 81.003,
+   "dur": 1.429,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/10c.wav"
+  },
+  {
+   "id": "10d",
+   "scene": 10,
+   "start": 81.303,
+   "end": 82.359,
+   "dur": 1.056,
+   "src": "/Users/santa/repos/nexus/homepage/video/audio/vo/jon_cheerful_v30/10d.wav"
+  }
+ ],
+ "asr": null,
+ "music_selection": {
+  "chosen": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/01_outrun_seed73.wav",
+  "seed": 73,
+  "candidates": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/info.json",
+  "reason": "seed 73 recreation of track 3, trimmed 4.0 s at head for the v7e no-splash cut; 6-bar loop fills the running time before the natural ending."
+ },
+ "tracks": {
+  "outrun": {
+   "track": "outrun",
+   "file": "/Users/santa/repos/nexus/homepage/video/audio/music/v7/01_outrun_seed73.wav",
+   "measured_bpm": 130.003,
+   "grid_phase_s": 0.133,
+   "beat_s": 0.461528,
+   "bar_s": 1.846111,
+   "trim_head_s": 4.0,
+   "drop_onset_track_s": 72.035,
+   "drop_center_track_s": 72.725,
+   "drop_rise_db": 8.3,
+   "film_drop_s": 60.29,
+   "usable_end_s": 85.92,
+   "drop_track_s": 72.035,
+   "start_offset_s": 11.745,
+   "loop_start_track_s": 73.42,
+   "loop_end_track_s": 84.496,
+   "loop_bars": 6,
+   "loop_len_s": 11.077,
+   "film_time_of_loop": 72.751,
+   "looped": true,
+   "real_ending_used": true,
+   "real_ending_begins_track_s": 84.496,
+   "real_ending_begins_film_s": 83.828,
+   "track_end_track_s": 85.92,
+   "track_end_film_s": 85.252,
+   "residual_silence_s": 0.108,
+   "mix": {
+    "file": "/Users/santa/repos/nexus/homepage/video/audio/mix/v7e_jon_cheerful_outrun.wav",
+    "seconds": 85.36,
+    "samplerate": 48000,
+    "channels": 2,
+    "frames": 4097280,
+    "lufs": -15.0,
+    "true_peak_dbtp": -1.7,
+    "post_trim_db": 0.0,
+    "loudnorm_pass1": {
+     "input_i": "-16.11",
+     "input_tp": "-1.53",
+     "input_lra": "3.00",
+     "input_thresh": "-27.25",
+     "output_i": "-15.06",
+     "output_tp": "-1.50",
+     "output_lra": "2.70",
+     "output_thresh": "-26.07",
+     "normalization_type": "dynamic",
+     "target_offset": "0.06"
+    }
+   },
+   "beats": {
+    "file": "/Users/santa/repos/nexus/homepage/video/audio/mix/beats_v7e_outrun.json",
+    "n_beats": 185,
+    "n_bars": 46
+   },
+   "ab_excerpt": {
+    "file": "/Users/santa/repos/nexus/homepage/video/audio/mix/v7e_ab_outrun_scene9_40s.mp3",
+    "start": 54.29,
+    "duration": 40.0
+   },
+   "envelope": {
+    "music_db": -14.0,
+    "fade_in_s": 0.25,
+    "fade_in_curve": "linear",
+    "fade_out_s": 0.0,
+    "rises": [],
+    "note": "constant level under whole film; music source trimmed 4.0 s at head; track real ending fade to silence",
+    "music_windows": []
+   }
+  }
+ }
+}
