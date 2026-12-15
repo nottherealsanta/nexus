@@ -4,80 +4,14 @@
  "height": 1080,
  "bpm": 130.003,
  "beat": 0.461528,
- "duration": 89.36,
+ "duration": 85.36,
  "fonts": "fonts",
  "captionStyle": "kinetic",
  "aperture": 0.1,
  "scenes": [
   {
-   "id": "s00",
-   "start": 0.0,
-   "duration": 4.0,
-   "vo": "00",
-   "objects": [
-    {
-     "type": "flat",
-     "id": "splash",
-     "clips": [
-      {
-       "clip": "00_splash_rune",
-       "at": 0.0,
-       "dur": 3.14,
-       "in": 0.0
-      }
-     ],
-     "a": {
-      "keys": [
-       {
-        "t": 0.0,
-        "v": 1
-       },
-       {
-        "t": 4.0,
-        "v": 1
-       }
-      ]
-     }
-    }
-   ],
-   "camera": [
-    {
-     "t": 0,
-     "eye": [
-      0.0,
-      1.65,
-      10.4
-     ],
-     "look": [
-      0.0,
-      1.55,
-      0
-     ],
-     "width": 7.8
-    },
-    {
-     "t": 4.0,
-     "eye": [
-      0.0,
-      1.65,
-      10.4
-     ],
-     "look": [
-      0.0,
-      1.55,
-      0
-     ],
-     "width": 7.8
-    }
-   ],
-   "aperture": 0,
-   "bloom": 0,
-   "grain": 0,
-   "halo": 0
-  },
-  {
    "id": "s01",
-   "start": 4.0,
+   "start": 0.0,
    "duration": 5.69,
    "vo": "01",
    "voOffset": 0.2,
@@ -112,35 +46,6 @@
       0
      ],
      "a": 1
-    },
-    {
-     "type": "flat",
-     "id": "splash_in",
-     "clips": [
-      {
-       "clip": "00_splash_rune",
-       "at": 0.0,
-       "dur": 0.01,
-       "in": 3.13
-      }
-     ],
-     "a": {
-      "keys": [
-       {
-        "t": 0.0,
-        "v": 1
-       },
-       {
-        "t": 0.06,
-        "v": 1
-       },
-       {
-        "t": 0.42,
-        "v": 0,
-        "e": "inout"
-       }
-      ]
-     }
     }
    ],
    "camera": [
@@ -157,19 +62,6 @@
      "dist": 2.0
     },
     {
-     "t": 0.85,
-     "focus": "main",
-     "uv": [
-      0.5,
-      0.5
-     ],
-     "srcw": 3860,
-     "yaw": 0.0,
-     "pitch": 0.0,
-     "dist": 2.0,
-     "e": "lin"
-    },
-    {
      "t": 2.15,
      "focus": "main",
      "uv": [
@@ -181,7 +73,7 @@
      "pitch": 9.36,
      "dist": 2.0,
      "safeBottom": 0.85,
-     "e": "inout"
+     "e": "lin"
     },
     {
      "t": 5.64,
@@ -205,7 +97,7 @@
   },
   {
    "id": "s02",
-   "start": 9.69,
+   "start": 5.69,
    "duration": 13.56,
    "vo": "02",
    "voOffset": 0.15,
@@ -213,13 +105,13 @@
     {
      "clip": "02_tui",
      "at": 1.4,
-     "dur": 6.108000000000002,
+     "dur": 6.1080000000000005,
      "in": 5.922000000000001
     },
     {
      "clip": "02_rune",
      "at": 1.65,
-     "dur": 5.858000000000002,
+     "dur": 5.8580000000000005,
      "in": 6.272
     },
     {
@@ -901,7 +793,7 @@
   },
   {
    "id": "s03",
-   "start": 23.25,
+   "start": 19.25,
    "duration": 6.99,
    "vo": "03",
    "voOffset": 0.2,
@@ -963,15 +855,28 @@
    ],
    "camera": [
     {
-     "t": 0.65,
+     "t": 0.0,
+     "focus": "main",
+     "uv": [
+      0.5,
+      0.5
+     ],
+     "srcw": 4850.0,
+     "yaw": -13.416,
+     "pitch": 8.535,
+     "dist": 2.0,
+     "safeBottom": 0.825
+    },
+    {
+     "t": 1.3,
      "focus": "main",
      "uv": [
       0.6,
       0.26
      ],
      "srcw": 2100.0,
-     "yaw": -12.778,
-     "pitch": 8.599,
+     "yaw": -12.503,
+     "pitch": 8.558,
      "dist": 2.0,
      "e": "inout"
     },
@@ -1092,7 +997,7 @@
   },
   {
    "id": "s04",
-   "start": 30.24,
+   "start": 26.24,
    "duration": 11.48,
    "vo": "04",
    "voOffset": 0.2,
@@ -1142,15 +1047,28 @@
    ],
    "camera": [
     {
-     "t": 0.6,
+     "t": 0.0,
+     "focus": "main",
+     "uv": [
+      0.5,
+      0.5
+     ],
+     "srcw": 4850.0,
+     "yaw": -14.416,
+     "pitch": 8.535,
+     "dist": 2.0,
+     "safeBottom": 0.825
+    },
+    {
+     "t": 1.3,
      "focus": "main",
      "uv": [
       0.47,
       0.58
      ],
      "srcw": 2800.0,
-     "yaw": -13.816,
-     "pitch": 8.598,
+     "yaw": -13.503,
+     "pitch": 8.558,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "inout"
@@ -1233,7 +1151,7 @@
   },
   {
    "id": "s05",
-   "start": 41.72,
+   "start": 37.72,
    "duration": 5.63,
    "vo": "05",
    "voOffset": 0.15,
@@ -1271,15 +1189,28 @@
    ],
    "camera": [
     {
-     "t": 0.65,
+     "t": 0.0,
+     "focus": "main",
+     "uv": [
+      0.5,
+      0.5
+     ],
+     "srcw": 4850.0,
+     "yaw": -14.416,
+     "pitch": 9.535,
+     "dist": 2.0,
+     "safeBottom": 0.825
+    },
+    {
+     "t": 1.25,
      "focus": "main",
      "uv": [
       0.52,
       0.55
      ],
      "srcw": 2900.0,
-     "yaw": -13.778,
-     "pitch": 9.599,
+     "yaw": -13.509,
+     "pitch": 9.565,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "inout"
@@ -1348,7 +1279,7 @@
   },
   {
    "id": "s06",
-   "start": 47.35,
+   "start": 43.35,
    "duration": 7.53,
    "vo": "06",
    "voOffset": 0.15,
@@ -1422,15 +1353,28 @@
    ],
    "camera": [
     {
-     "t": 0.72,
+     "t": 0.0,
+     "focus": "main",
+     "uv": [
+      0.5,
+      0.5
+     ],
+     "srcw": 4850.0,
+     "yaw": -14.416,
+     "pitch": 9.535,
+     "dist": 2.0,
+     "safeBottom": 0.825
+    },
+    {
+     "t": 1.15,
      "focus": "main",
      "uv": [
       0.54,
       0.48
      ],
      "srcw": 4000.0,
-     "yaw": -13.728,
-     "pitch": 9.6,
+     "yaw": -13.528,
+     "pitch": 9.577,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "inout"
@@ -1541,7 +1485,7 @@
   },
   {
    "id": "s07",
-   "start": 54.88,
+   "start": 50.88,
    "duration": 4.79,
    "vo": "07",
    "voOffset": 0.15,
@@ -1591,15 +1535,28 @@
    ],
    "camera": [
     {
-     "t": 0.65,
+     "t": 0.0,
+     "focus": "main",
+     "uv": [
+      0.5,
+      0.5
+     ],
+     "srcw": 4850.0,
+     "yaw": 15.584,
+     "pitch": 8.535,
+     "dist": 2.0,
+     "safeBottom": 0.825
+    },
+    {
+     "t": 1.1,
      "focus": "main",
      "uv": [
       0.577,
       0.173
      ],
      "srcw": 1600.0,
-     "yaw": 16.222,
-     "pitch": 9.599,
+     "yaw": 16.458,
+     "pitch": 9.582,
      "dist": 2.0,
      "e": "inout"
     },
@@ -1666,7 +1623,7 @@
   },
   {
    "id": "s08",
-   "start": 59.67,
+   "start": 55.67,
    "duration": 4.62,
    "vo": "08",
    "voOffset": 0.15,
@@ -1716,15 +1673,28 @@
    ],
    "camera": [
     {
-     "t": 0.72,
+     "t": 0.0,
+     "focus": "main",
+     "uv": [
+      0.5,
+      0.5
+     ],
+     "srcw": 4850.0,
+     "yaw": -13.416,
+     "pitch": 8.535,
+     "dist": 2.0,
+     "safeBottom": 0.825
+    },
+    {
+     "t": 1.2,
      "focus": "main",
      "uv": [
       0.54,
       0.75
      ],
      "srcw": 3200.0,
-     "yaw": -12.728,
-     "pitch": 8.6,
+     "yaw": -12.517,
+     "pitch": 8.572,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "inout"
@@ -1779,7 +1749,7 @@
   },
   {
    "id": "s09",
-   "start": 64.29,
+   "start": 60.29,
    "duration": 14.31,
    "vo": "09",
    "voOffset": 0.15,
@@ -1904,28 +1874,14 @@
      "t": 0.0,
      "focus": "main",
      "uv": [
-      0.53,
-      0.55
+      0.48,
+      0.5
      ],
-     "srcw": 2900,
-     "yaw": -14.416,
-     "pitch": 9.535,
+     "srcw": 4800,
+     "yaw": -12.916,
+     "pitch": 8.735,
      "dist": 2.0,
-     "safeBottom": 0.85,
-     "e": "hold"
-    },
-    {
-     "t": 0.55,
-     "focus": "main",
-     "uv": [
-      0.542,
-      0.56
-     ],
-     "srcw": 2885,
-     "yaw": -13.856,
-     "pitch": 9.596,
-     "dist": 2.0,
-     "safeBottom": 0.85,
+     "safeBottom": 0.825,
      "e": "lin"
     },
     {
@@ -1933,25 +1889,25 @@
      "focus": "main",
      "uv": [
       0.52,
-      0.5
-     ],
-     "srcw": 3000,
-     "yaw": -14.433,
-     "pitch": 8.144,
-     "dist": 2.0,
-     "safeBottom": 0.85,
-     "e": "hold"
-    },
-    {
-     "t": 3.3192,
-     "focus": "main",
-     "uv": [
-      0.532,
       0.51
      ],
-     "srcw": 2985,
-     "yaw": -15.119,
-     "pitch": 7.931,
+     "srcw": 5200,
+     "yaw": -14.933,
+     "pitch": 7.944,
+     "dist": 2.0,
+     "safeBottom": 0.825,
+     "e": "lin"
+    },
+    {
+     "t": 2.7692,
+     "focus": "main",
+     "uv": [
+      0.56,
+      0.5
+     ],
+     "srcw": 3250,
+     "yaw": -15.433,
+     "pitch": 8.344,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "lin"
@@ -1960,54 +1916,54 @@
      "t": 4.1538,
      "focus": "main",
      "uv": [
-      0.54,
-      0.5
+      0.5,
+      0.52
      ],
-     "srcw": 3300,
-     "yaw": -16.065,
-     "pitch": 8.633,
+     "srcw": 2750,
+     "yaw": -14.565,
+     "pitch": 8.033,
      "dist": 2.0,
      "safeBottom": 0.85,
-     "e": "hold"
+     "e": "lin"
     },
     {
-     "t": 4.66145,
+     "t": 4.1538,
      "focus": "main",
      "uv": [
-      0.552,
-      0.51
+      0.45,
+      0.49
      ],
-     "srcw": 3285,
-     "yaw": -16.409,
-     "pitch": 8.499,
+     "srcw": 4850,
+     "yaw": -18.065,
+     "pitch": 8.633,
      "dist": 2.0,
-     "safeBottom": 0.85,
+     "safeBottom": 0.825,
      "e": "lin"
     },
     {
      "t": 5.0768,
      "focus": "main",
      "uv": [
-      0.53,
-      0.58
+      0.55,
+      0.51
      ],
-     "srcw": 2600,
-     "yaw": 12.5,
+     "srcw": 4950,
+     "yaw": -13.0,
      "pitch": 7.429,
      "dist": 2.0,
-     "safeBottom": 0.85,
-     "e": "hold"
+     "safeBottom": 0.825,
+     "e": "lin"
     },
     {
-     "t": 5.6268,
+     "t": 5.0768,
      "focus": "main",
      "uv": [
-      0.542,
-      0.59
+      0.58,
+      0.6
      ],
-     "srcw": 2585,
-     "yaw": 12.663,
-     "pitch": 7.401,
+     "srcw": 2900,
+     "yaw": 14.5,
+     "pitch": 7.829,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "lin"
@@ -2016,54 +1972,54 @@
      "t": 6.9229,
      "focus": "main",
      "uv": [
-      0.54,
-      0.58
+      0.48,
+      0.55
      ],
-     "srcw": 2700,
-     "yaw": -13.998,
-     "pitch": 7.621,
+     "srcw": 2500,
+     "yaw": 12.502,
+     "pitch": 7.421,
      "dist": 2.0,
      "safeBottom": 0.85,
-     "e": "hold"
+     "e": "lin"
     },
     {
-     "t": 7.4729,
+     "t": 6.9229,
      "focus": "main",
      "uv": [
-      0.552,
-      0.59
+      0.46,
+      0.56
      ],
-     "srcw": 2685,
-     "yaw": -13.322,
-     "pitch": 7.808,
+     "srcw": 4800,
+     "yaw": -12.998,
+     "pitch": 7.821,
      "dist": 2.0,
-     "safeBottom": 0.85,
+     "safeBottom": 0.825,
      "e": "lin"
     },
     {
      "t": 8.3075,
      "focus": "main",
      "uv": [
-      0.52,
-      0.56
+      0.56,
+      0.58
      ],
-     "srcw": 2800,
-     "yaw": 15.386,
-     "pitch": 8.129,
+     "srcw": 5200,
+     "yaw": -14.614,
+     "pitch": 8.529,
      "dist": 2.0,
-     "safeBottom": 0.85,
-     "e": "hold"
+     "safeBottom": 0.825,
+     "e": "lin"
     },
     {
-     "t": 8.8575,
+     "t": 8.3075,
      "focus": "main",
      "uv": [
-      0.532,
-      0.57
+      0.57,
+      0.55
      ],
-     "srcw": 2785,
-     "yaw": 15.496,
-     "pitch": 8.326,
+     "srcw": 3050,
+     "yaw": 17.386,
+     "pitch": 8.529,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "lin"
@@ -2072,54 +2028,68 @@
      "t": 10.1536,
      "focus": "main",
      "uv": [
-      0.65,
-      0.36
+      0.47,
+      0.57
      ],
-     "srcw": 3800,
-     "yaw": 15.576,
+     "srcw": 2650,
+     "yaw": 13.576,
      "pitch": 8.593,
      "dist": 2.0,
      "safeBottom": 0.85,
-     "e": "hold"
+     "e": "lin"
     },
     {
-     "t": 10.7036,
+     "t": 10.1536,
      "focus": "main",
      "uv": [
-      0.662,
-      0.37
+      0.45,
+      0.41
      ],
-     "srcw": 3785,
-     "yaw": 14.89,
-     "pitch": 8.588,
+     "srcw": 4850,
+     "yaw": 17.576,
+     "pitch": 9.193,
      "dist": 2.0,
-     "safeBottom": 0.85,
+     "safeBottom": 0.825,
      "e": "lin"
     },
     {
      "t": 11.9997,
      "focus": "main",
      "uv": [
-      0.53,
-      0.48
+      0.55,
+      0.37
      ],
-     "srcw": 3400,
-     "yaw": -16.384,
-     "pitch": 9.301,
+     "srcw": 4980,
+     "yaw": 10.616,
+     "pitch": 8.101,
      "dist": 2.0,
-     "safeBottom": 0.85,
-     "e": "hold"
+     "safeBottom": 0.825,
+     "e": "lin"
     },
     {
-     "t": 12.5497,
+     "t": 11.9997,
      "focus": "main",
      "uv": [
-      0.542,
+      0.57,
+      0.47
+     ],
+     "srcw": 3550,
+     "yaw": -14.384,
+     "pitch": 9.701,
+     "dist": 2.0,
+     "safeBottom": 0.85,
+     "e": "lin"
+    },
+    {
+     "t": 14.31,
+     "focus": "main",
+     "uv": [
+      0.47,
       0.49
      ],
-     "srcw": 3385,
-     "yaw": -16.496,
-     "pitch": 9.1,
+     "srcw": 3150,
+     "yaw": -16.504,
+     "pitch": 8.103,
      "dist": 2.0,
      "safeBottom": 0.85,
      "e": "lin"
@@ -2132,7 +2102,7 @@
   },
   {
    "id": "s10",
-   "start": 78.6,
+   "start": 74.6,
    "duration": 10.76,
    "vo": "10",
    "voOffset": 0.2,
@@ -2305,7 +2275,7 @@
     {
      "type": "logo",
      "id": "logo",
-     "em": 1.312,
+     "em": 0.435,
      "color": "ink",
      "glow": 0.5,
      "anim": {
@@ -2320,7 +2290,7 @@
      },
      "p": [
       0,
-      2.075,
+      1.925,
       0
      ],
      "s": {
@@ -2394,11 +2364,11 @@
      "text": "nexus",
      "font": "OpenMono-Medium",
      "tracking": 0.025,
-     "em": 0.46,
+     "em": 0.153,
      "color": "ink",
      "p": [
       0,
-      1.3,
+      1.668,
       0
      ],
      "s": {
@@ -2505,139 +2475,139 @@
  },
  "sfx": [
   {
-   "t": 0.599,
+   "t": 0.291,
    "file": "impact_2.wav",
    "gain": 0.42
   },
   {
-   "t": 9.69,
+   "t": 5.69,
    "file": "whoosh_1.wav",
    "gain": 0.3
   },
   {
-   "t": 30.24,
+   "t": 26.24,
    "file": "whoosh_2.wav",
    "gain": 0.32
   },
   {
-   "t": 47.35,
+   "t": 43.35,
    "file": "whoosh_1.wav",
    "gain": 0.32
   },
   {
-   "t": 64.29,
+   "t": 60.29,
    "file": "impact_1.wav",
    "gain": 0.45
   },
   {
-   "t": 76.8,
+   "t": 72.8,
    "file": "riser_1.wav",
    "gain": 0.42
   }
  ],
  "captions": [
   {
-   "t": 8.117,
+   "t": 4.117,
    "dur": 1.513,
    "text": "It works *without you.*"
   },
   {
-   "t": 10.24,
+   "t": 6.24,
    "dur": 1.8,
    "text": "Runs on your machine. Clients are *windows* into it."
   },
   {
-   "t": 17.962,
+   "t": 13.962,
    "dur": 3.601,
    "text": "The agent keeps going. It lives on the server, not in the *window.*"
   },
   {
-   "t": 21.683,
+   "t": 17.683,
    "dur": 1.507,
    "text": "Check in from your phone."
   },
   {
-   "t": 28.347,
+   "t": 24.347,
    "dur": 1.833,
    "text": "Nexus has no favourites."
   },
   {
-   "t": 44.665,
+   "t": 40.665,
    "dur": 2.625,
    "text": "Forks share the prompt cache, so it's *cheap.*"
   },
   {
-   "t": 49.616,
+   "t": 45.616,
    "dur": 2.629,
    "text": "See something off? Comment right on the *page.*"
   },
   {
-   "t": 52.315,
+   "t": 48.315,
    "dur": 2.505,
    "text": "The agent gets the element and a *screenshot.*"
   },
   {
-   "t": 57.397,
+   "t": 53.397,
    "dur": 2.213,
    "text": "More tools. *Fewer tabs.*"
   },
   {
-   "t": 62.95,
+   "t": 58.95,
    "dur": 1.28,
    "text": "*No restart.*"
   },
   {
-   "t": 64.39,
+   "t": 60.39,
    "dur": 1.55,
    "text": "Monty kernel"
   },
   {
-   "t": 67.159,
+   "t": 63.159,
    "dur": 1.225,
    "text": "Firecrawl"
   },
   {
-   "t": 68.544,
+   "t": 64.544,
    "dur": 0.763,
    "text": "Browser use"
   },
   {
-   "t": 69.467,
+   "t": 65.467,
    "dur": 1.55,
    "text": "Ask"
   },
   {
-   "t": 71.313,
+   "t": 67.313,
    "dur": 1.225,
    "text": "Automations"
   },
   {
-   "t": 72.698,
+   "t": 68.697,
    "dur": 1.55,
    "text": "Worktrees"
   },
   {
-   "t": 74.544,
+   "t": 70.544,
    "dur": 1.55,
    "text": "Manager"
   },
   {
-   "t": 76.39,
+   "t": 72.39,
    "dur": 1.55,
    "text": "Inspector"
   },
   {
-   "t": 78.8,
+   "t": 74.8,
    "dur": 3.399,
    "text": "One server, on your machine. Every client. Every model."
   },
   {
-   "t": 83.574,
+   "t": 79.574,
    "dur": 1.529,
    "text": "Go build something."
   },
   {
-   "t": 85.303,
+   "t": 81.303,
    "dur": 4.037,
    "text": "Or let it.",
    "style": "composer",

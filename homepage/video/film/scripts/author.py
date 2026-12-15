@@ -43,7 +43,6 @@ if cfg_path:
     cfg = json.load(open(cfg_path))
 
 SCRIPT_PATH = cfg.get("script", "../SCRIPT.md")
-SPLASH = cfg.get("splash")
 CAPTION_STYLE = cfg.get("captionStyle", "kinetic")
 SLOTS_PATH = cfg["slots"]
 DURATIONS_PATH = cfg["durations"]
@@ -97,6 +96,8 @@ for ln in script_text.splitlines():
 # Global line times: scene start + music-only window (if any) + cumulative pauses + previous durations.
 line_times = {}
 for sc, lids in scene_lines.items():
+    if sc not in slots:
+        continue
     st, dur = slots[sc]
     t = st + win_at_start(sc)
     for lid in lids:
@@ -248,33 +249,42 @@ def clamp(v, a, b):
 CAM_DEFAULT = {"yaw": -14.0, "pitch": 8.5, "dist": 2.0, "orbit_yaw": 1.5, "orbit_pitch": 0.6}
 CAM = {
     "s01_final": ([.52, .52], 3400, -15, 9),
+    "s03_wide": ([.50, .50], 4850, -14, 8),
     "s03_providers": ([.60, .26], 2100, -14, 8),
     "s03_picker": ([.54, .45], 3200, -15, 8),
     "s03_gemini": ([.54, .52], 3000, -15, 9),
     "s03_confirm": ([.51, .50], 3000, -13, 8),
+    "s04_wide": ([.50, .50], 4850, -15, 8),
     "s04_parent": ([.47, .58], 2800, -15, 8),
     "s04_child": ([.50, .58], 2800, 14, 8),
     "s04_result": ([.48, .67], 2600, -13, 8),
     "s04_chat": ([.47, .58], 2800, -15, 8),
     "s04_sidebar": ([.50, .58], 2800, 14, 8),
-    "s04_wide": ([.50, .58], 2800, -14, 8),
     "s04_scout": ([.50, .58], 2800, 14, 8),
+    "s05_wide": ([.50, .50], 4850, -15, 9),
     "s05_chat": ([.52, .55], 2900, -15, 9),
     "s05_sidebar": ([.52, .55], 2900, 14, 8),
+    "s06_wide": ([.50, .50], 4850, -15, 9),
     "s06_browser": ([.54, .48], 4000, -15, 9),
     "s06_comment": ([.54, .62], 3700, 15, 9),
     "s06_fix": ([.52, .52], 2800, -15, 9),
     "s06_page": ([.54, .53], 4000, 14, 8),
+    "s07_wide": ([.50, .50], 4850, 15, 8),
     "s07_settings": ([.577, .173], 1600, 15, 9),
     "s07_chat": ([.52, .50], 3000, -15, 9),
+    "s08_wide": ([.50, .50], 4850, -14, 8),
     "s08_chat": ([.54, .75], 3200, -14, 8),
     "s08_loading": ([.52, .53], 3100, 14, 8),
+    "s09_code_wide": ([.50, .50], 4850, -14, 8),
     "s09_code": ([.53, .55], 2900, -15, 9),
     "s09_firecrawl": ([.52, .50], 3000, -15, 8),
+    "s09_browser_wide": ([.50, .50], 4850, -14, 8),
     "s09_browser": ([.54, .50], 3300, -15, 9),
     "s09_ask": ([.53, .58], 2600, 14, 8),
+    "s09_automation_wide": ([.50, .50], 4850, -14, 8),
     "s09_automation": ([.54, .58], 2700, -14, 8),
     "s09_worktree": ([.52, .56], 2800, 14, 8),
+    "s09_manager_wide": ([.50, .50], 4850, 14, 8),
     "s09_manager": ([.65, .36], 3800, 15, 8),
     "s09_inspector": ([.53, .48], 3400, -15, 9),
     "s09_mermaid": ([.53, .52], 3000, -14, 8),
@@ -330,47 +340,19 @@ def line_caption(lid, text, start_lead=0.0, tail=0.35):
     return True
 
 
-# ---------------------------------------------------------------- scene 0: launch splash (flat screen recording)
-def build_s00():
-    sc = 0
-    st, dur = slots[sc]
-    objs = []
-    if SPLASH:
-        sp_clip = SPLASH.get("clip", "01_splash")
-        sp_in = float(SPLASH.get("in", 0.0))
-        sp_fade = min(float(SPLASH.get("fade", 0.35)), max(0.0, dur - 0.05))
-        keys = [K(0.0, 1)]
-        if sp_fade > 0.001:
-            keys += [K(dur - sp_fade, 1), K(dur, 0, "out")]
-        else:
-            keys.append(K(dur, 1))
-        clip_dur = min(dur, max(0.2, 3.14 - sp_in))
-        objs.append({"type": "flat", "id": "splash", "clips": [clip(sp_clip, 0.0, clip_dur, sp_in)], "a": T(*keys)})
-    cam = [W(0, eye_y=1.65, look_y=1.55), W(dur, eye_y=1.65, look_y=1.55)]
-    return add_scene(sc, objs, cam, fx={"aperture": 0, "bloom": 0, "grain": 0, "halo": 0})
-
-
 # ---------------------------------------------------------------- scene 1: cold open
 def build_s01():
     sc = 1
     st, dur = slots[sc]
     objs = []
-    # Continue straight from the splash's final Rune UI frame (full-frame, no black gap):
-    # the 3D screen starts matched full-frame underneath a flat frame of the splash end and
-    # the camera eases into the angled 3D shot language while the flat layer dissolves out.
     clips = [clip("02_rune", 0.0, dur, 3.4)]
     scr = screen(clips)
     scr["p"] = [0, 1.55, 0]
     objs.append(scr)
-    objs.append({"type": "flat", "id": "splash_in",
-                 "clips": [clip("00_splash_rune", 0.0, 0.01, 3.13)],
-                 "a": T(K(0.0, 1), K(0.06, 1), K(0.42, 0, "inout"))})
     cam = []
     cam.append(F(0.0, [.5, .5], 3860, yaw=0, pitch=0, obj="main", safeBottom=None,
                  orbit_yaw=0, orbit_pitch=0))
-    cam.append(F(0.85, [.5, .5], 3860, yaw=0, pitch=0, obj="main", safeBottom=None,
-                 orbit_yaw=0, orbit_pitch=0, e="lin"))
-    cam.append(camf(2.15, "s01_final", e="inout"))
+    cam.append(camf(2.15, "s01_final", e="lin"))
     cam.append(camf(dur - .05, "s01_final", e="lin", ph=.01, pw=.008, ps=-15))
     cam.sort(key=lambda k: k["t"])
     return add_scene(sc, objs, cam, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips],
@@ -510,7 +492,8 @@ def build_s03():
     scr = screen(clips)
     confirm_t = cutC + max(0.0, 12.0 - inC)
     cam = []
-    cam.append(camf(intro + .3, "s03_providers", e="inout", safeBottom=None))
+    cam.append(camf(0.0, "s03_wide", safeBottom=0.825))
+    cam.append(camf(intro + .95, "s03_providers", e="inout", safeBottom=None))
     cam.append(camf(min(cutA - .3, intro + 1.8), "s03_providers", e="lin", pw=.07, safeBottom=None))
     cam.append(camf(min(cutA - .15, intro + 3.1), "s03_providers", e="inout", pw=.15, safeBottom=None))
     cam.append(camf(cutA - .05, "s03_providers", e="lin", pw=.22, safeBottom=None))
@@ -542,7 +525,8 @@ def build_s04():
              clip("04_rune", parent_end, dur - parent_end, 7.8)]
     scr = screen(clips)
     cam = []
-    cam.append(camf(intro + .25, "s04_parent", e="inout"))
+    cam.append(camf(0.0, "s04_wide", safeBottom=0.825))
+    cam.append(camf(intro + .95, "s04_parent", e="inout"))
     cam.append(camf(parent_end - .15, "s04_parent", e="lin", pw=.01))
     cam.append(camf(parent_end + .15, "s04_child", e="inout"))
     cam.append(camf(min(dur - 1.6, parent_end + 2.2), "s04_child", e="lin", pw=.01))
@@ -571,7 +555,8 @@ def build_s05():
     clips = [clip("05_fork_rune", intro, d5, in5)]
     scr = screen(clips)
     cam = []
-    cam.append(camf(intro + .3, "s05_chat", e="inout"))
+    cam.append(camf(0.0, "s05_wide", safeBottom=0.825))
+    cam.append(camf(intro + .9, "s05_chat", e="inout"))
     cam.append(camf(max(intro + .8, b_s - .15), "s05_chat", e="lin"))
     cam.append(camf(b_s + .1, "s05_sidebar", e="inout"))
     cam.append(camf(min(dur - .9, b_s + 1.4), "s05_sidebar", e="lin", pw=.012))
@@ -602,7 +587,8 @@ def build_s06():
              clip("06_page_comment", t_fix_end, max(.3, dur - t_fix_end), 10.0)]
     scr = screen(clips)
     cam = []
-    cam.append(camf(intro + .22, "s06_browser", e="inout"))
+    cam.append(camf(0.0, "s06_wide", safeBottom=0.825))
+    cam.append(camf(intro + .65, "s06_browser", e="inout"))
     cam.append(camf(t_browser_end - .05, "s06_browser", e="lin", pw=.008))
     cam.append(camf(t_browser_end + .15, "s06_comment", e="inout"))
     cam.append(camf(t_comment_end - .06, "s06_comment", e="lin", pw=.01))
@@ -637,7 +623,8 @@ def build_s07():
              clip("07_mcp_rune", cutB, durB, inB)]
     scr = screen(clips)
     cam = []
-    cam.append(camf(intro + .3, "s07_settings", e="inout", safeBottom=None))
+    cam.append(camf(0.0, "s07_wide", safeBottom=0.825))
+    cam.append(camf(intro + .75, "s07_settings", e="inout", safeBottom=None))
     cam.append(camf(cutB - .05, "s07_settings", e="lin", safeBottom=None))
     cam.append(camf(cutB + .3, "s07_chat", e="inout"))
     cam.append(camf(min(dur - .5, cutB + 1.6), "s07_chat", e="lin", pw=.02))
@@ -662,7 +649,8 @@ def build_s08():
              clip("08_skills_rune", seg_end, max(.4, dur - seg_end), 10.2)]
     scr = screen(clips)
     cam = []
-    cam.append(camf(intro + .22, "s08_chat", e="inout"))
+    cam.append(camf(0.0, "s08_wide", safeBottom=0.825))
+    cam.append(camf(intro + .7, "s08_chat", e="inout"))
     cam.append(camf(seg_end - .12, "s08_chat", e="lin", pw=.008))
     cam.append(camf(seg_end + .12, "s08_loading", e="inout"))
     cam.append(camf(dur - .08, "s08_loading", e="lin", pw=.012))
@@ -697,14 +685,27 @@ def build_s09():
     d_s, d_e = l("09d"), l("09d", 1)
     e_s, e_e = l("09e"), l("09e", 1)
     shots = [
-        ("09_code_rune", 2.0, "s09_code", "Monty kernel"),
-        ("09_firecrawl_rune", 4.6, "s09_firecrawl", "Firecrawl"),
-        ("06_browser_rune", 4.5, "s09_browser", "Browser use"),
-        ("09_ask_rune", 2.8, "s09_ask", "Ask"),
-        ("09_automation_rune", 2.3, "s09_automation", "Automations"),
-        ("09_worktree_rune", 2.5, "s09_worktree", "Worktrees"),
-        ("09_manager_rune", 4.2, "s09_manager", "Manager"),
-        ("09_inspector_rune", 2.5, "s09_inspector", "Inspector"),
+        ("09_code_rune", 2.0, "s09_code", "s09_code_wide", "Monty kernel"),
+        ("09_firecrawl_rune", 4.6, "s09_firecrawl", "s09_firecrawl", "Firecrawl"),
+        ("06_browser_rune", 4.5, "s09_browser", "s09_browser_wide", "Browser use"),
+        ("09_ask_rune", 2.8, "s09_ask", "s09_ask", "Ask"),
+        ("09_automation_rune", 2.3, "s09_automation", "s09_automation_wide", "Automations"),
+        ("09_worktree_rune", 2.5, "s09_worktree", "s09_worktree", "Worktrees"),
+        ("09_manager_rune", 4.2, "s09_manager", "s09_manager_wide", "Manager"),
+        ("09_inspector_rune", 2.5, "s09_inspector", "s09_inspector", "Inspector"),
+    ]
+    # Each montage shot is one continuous linear camera move (no hold, no settle at the cut).
+    # Even shots are whole-screen framings, odd shots close readings; lateral drifts and
+    # yaw/pitch orbit alternate direction between consecutive clips.
+    moves = [
+        ((.48, .50, 4800, -13.5, 8.2), (.52, .51, 5200, -15.5, 7.8)),   # code: wide, pull out, right
+        ((.56, .50, 3250, -16.0, 8.2), (.50, .52, 2750, -13.5, 8.4)),   # firecrawl: close, push in, left
+        ((.45, .49, 4850, -17.0, 9.0), (.55, .51, 4950, -11.5, 8.0)),   # browser: wide, drift right, orbit
+        ((.58, .60, 2900, 16.0, 8.4), (.48, .55, 2500, 12.5, 7.8)),     # ask: close, push in, left
+        ((.46, .56, 4800, -13.0, 8.2), (.56, .58, 5200, -16.0, 8.4)),   # automation: wide, pull out, right
+        ((.57, .55, 3050, 16.0, 8.4), (.47, .57, 2650, 13.0, 8.0)),     # worktree: close, push in, left
+        ((.45, .41, 4850, 17.0, 8.6), (.55, .37, 4980, 12.0, 7.8)),     # manager: wide, drift right, orbit
+        ((.57, .47, 3550, -13.0, 9.4), (.47, .49, 3150, -16.5, 8.6)),   # inspector: close, push in, left
     ]
     win = win_at_start(sc)
     feature_start = floor_beat(win - 0.05, lbs) if win >= 0.8 else 0.0
@@ -744,32 +745,33 @@ def build_s09():
             t0, t1 = intro_bounds[i], intro_bounds[i + 1]
             if t1 - t0 < 0.08:
                 continue
-            name, inn, key, _label = shots[(i * 3 + 3) % len(shots)]
+            name, inn, key, wide_key, _label = shots[(i * 3 + 3) % len(shots)]
             clips.append(clip(name, t0, t1 - t0, inn + 0.25))
-            cp = cam_params(key)
-            cam.append(F(t0, cp["uv"], cp["srcw"], yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="hold"))
+            cp = cam_params(key if i % 2 else wide_key)
+            cam.append(F(t0, cp["uv"], cp["srcw"], yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="lin"))
             cam.append(F(t1 - .015, [cp["uv"][0] + .02, cp["uv"][1] + .015], cp["srcw"] - 25,
                          yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="lin"))
     n = min(len(shots), len(cuts) - 1)
     for i in range(n):
         t0, t1 = cuts[i], cuts[i + 1]
-        name, inn, key, label = shots[i]
+        name, inn, key, wide_key, label = shots[i]
         d = max(0.12, t1 - t0)
         clips.append(clip(name, t0, d, inn))
-        cp = cam_params(key)
-        cam.append(F(t0, cp["uv"], cp["srcw"], yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="hold"))
-        cam.append(F(min(t1 - .02, t0 + min(.55, d * .55)), [cp["uv"][0] + .012, cp["uv"][1] + .01], cp["srcw"] - 15,
-                     yaw=cp["yaw"], pitch=cp["pitch"], dist=cp["dist"], e="lin"))
+        is_wide = i % 2 == 0
+        cp = cam_params(wide_key if is_wide else key)
+        start, end = moves[i % len(moves)]
+        def pose(t, vals, e=None):
+            u, v, srcw, yaw, pitch = vals
+            return F(t, [u, v], srcw, yaw=yaw, pitch=pitch, dist=cp["dist"],
+                     orbit_yaw=cp["orbit_yaw"], orbit_pitch=cp["orbit_pitch"],
+                     safeBottom=0.825 if is_wide else 0.85, e=e)
+        cam.append(pose(t0, start, e="lin"))
+        cam.append(pose(t1, end, e="lin"))
         add_cap(st + t0 + 0.10, min(d - 0.16, 1.55), label)
     scr = screen(clips)
     scr["p"] = [0, 1.1, 0]
     cam.sort(key=lambda k: k["t"])
-    fixed = []
-    for k in cam:
-        if fixed and k["t"] <= fixed[-1]["t"] + 1e-3:
-            continue
-        fixed.append(k)
-    return add_scene(sc, [scr], fixed, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
+    return add_scene(sc, [scr], cam, footage=[{"clip": c["clip"], "at": c["at"], "dur": c["dur"], "in": c["in"]} for c in clips])
 
 
 # ---------------------------------------------------------------- scene 10: outro
@@ -796,12 +798,12 @@ def build_s10():
     desk["a"] = hide
     objs += [tui, desk]
 
-    # Logo + wordmark section: 1/3 frame width, centred slightly above middle.
+    # Logo + wordmark section: ~1/9 frame width, pair re-centred.
     look_y = 1.85
-    logo_y = 2.075
-    word_y = 1.30
+    logo_y = 1.925
+    word_y = 1.668
     flash2_local = dur - 1.12
-    logo = {"type": "logo", "id": "logo", "em": 1.312, "color": "ink", "glow": .5,
+    logo = {"type": "logo", "id": "logo", "em": 0.435, "color": "ink", "glow": .5,
             "anim": {"t0": round(logo_t0, 5), "assemble": .42, "sweep": .46, "sweepDur": .52,
                      "flash": -1, "flashDur": 0,
                      "flash2": round(flash2_local - logo_t0, 5), "flash2Dur": .24},
@@ -811,7 +813,7 @@ def build_s10():
             "a": T(K(0, 0), K(logo_t0 - .001, 0, "hold"), K(logo_t0, 1, "hold"))}
     t_word = logo_t0 + .98
     word = {"type": "text", "id": "wordmark", "text": "nexus", "font": "OpenMono-Medium", "tracking": .025,
-            "em": .46, "color": "ink",
+            "em": .153, "color": "ink",
             "p": [0, word_y, 0],
             "s": T(K(t_word, .95), K(t_word + .28, 1.0, "back")),
             "a": T(K(t_word, 0), K(t_word + .26, 1, "out"))}
@@ -886,7 +888,7 @@ def build_captions():
 
 
 # ---------------------------------------------------------------- assemble
-scenes = ([build_s00()] if 0 in slots else []) + [build_s01(), build_s02(), build_s03(), build_s04(), build_s05(),
+scenes = [build_s01(), build_s02(), build_s03(), build_s04(), build_s05(),
           build_s06(), build_s07(), build_s08(), build_s09(), build_s10()]
 build_captions()
 captions.sort(key=lambda c: c["t"])
@@ -898,7 +900,7 @@ def beat_global(t):
 
 sfx = []
 sfx.append({"t": round(beat_global(min(0.5, slots[1][0] + 0.48)), 3), "file": "impact_2.wav", "gain": 0.42})
-if len(scenes[0]["camera"]) > 2:
+if 0 in slots and len(scenes[0]["camera"]) > 2:
     fl = next((k["t"] for k in scenes[0]["camera"] if k.get("focus") == "main"), 1.9)
     sfx.append({"t": round(beat_global(slots[1][0] + fl), 3), "file": "whoosh_1.wav", "gain": 0.34})
 for sc, fname, gain in ((2, "whoosh_1.wav", .30), (4, "whoosh_2.wav", .32), (6, "whoosh_1.wav", .32), (9, "impact_1.wav", .45)):
