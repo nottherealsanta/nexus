@@ -312,7 +312,7 @@ struct Style {
 // ---------------------------------------------------------------- scene objects
 struct ClipSeg { string clip; float at, dur, in; };
 struct Obj {
-    string type, id, text, font, align, full, colorLight; bool backdrop = false; float typeT0 = -1, cps = 0; int typeN = -1; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
+    string type, id, text, font, align, full, colorLight; bool backdrop = false, mono = true; float typeT0 = -1, cps = 0; int typeN = -1; Track p, r, s, a, draw, pts; V size; float thick = .07f, bez = .035f, rad = .05f, em = 1, track = 0, glow = 0, width = .012f;
     string color; vector<ClipSeg> clips; vector<unique_ptr<Reader>> readers; shared_ptr<Tex> tex; int srcW = 1920; V col;
     bool hasAnim = false; float animT0 = 0, animAssemble = .55f, animSweepT0 = .8f, animSweepDur = .9f, animFlashT0 = 1.8f, animFlashDur = .16f, animFlash2T0 = -1, animFlash2Dur = 0;
     // live state
@@ -545,7 +545,7 @@ void loadScene(const string& id) {
             o->align = oj["align"].str("c"); o->p = track(oj, "p"); o->r = track(oj, "r"); o->s = track(oj, "s"); o->a = track(oj, "a"); o->draw = track(oj, "draw"); o->pts = track(oj, "pts");
             auto sz = Track::nums(oj["size"]); if (sz.size() >= 2) o->size = V(sz[0], sz[1], 0);
             o->thick = (float)oj["thick"].num(.07); o->bez = (float)oj["bez"].num(.035); o->rad = (float)oj["rad"].num(.05); o->em = (float)oj["em"].num(1);
-            o->track = (float)oj["tracking"].num(o->type == "node" ? .12 : 0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink"); o->colorLight = oj["colorLight"].str(); o->backdrop = oj["backdrop"].num(0) != 0;
+            o->track = (float)oj["tracking"].num(o->type == "node" ? .12 : 0); o->glow = (float)oj["glow"].num(0); o->width = (float)oj["width"].num(.012); o->color = oj["color"].str("ink"); o->colorLight = oj["colorLight"].str(); o->backdrop = oj["backdrop"].num(0) != 0; o->mono = oj["mono"].num(1) != 0;
             if (oj.has("anim")) { auto& aj = oj["anim"]; o->hasAnim = true; o->animT0 = (float)aj["t0"].num(0); o->animAssemble = (float)aj["assemble"].num(.55); o->animSweepT0 = (float)aj["sweep"].num(.8); o->animSweepDur = (float)aj["sweepDur"].num(.9); o->animFlashT0 = (float)aj["flash"].num(1.8); o->animFlashDur = (float)aj["flashDur"].num(.16);
                 o->animFlash2T0 = (float)aj["flash2"].num(-1); o->animFlash2Dur = (float)aj["flash2Dur"].num(0); }
             for (auto& c : oj["clips"].a) {
@@ -976,7 +976,8 @@ int main(int argc, char** argv) {
     vector<float> frame((size_t)W * H * 3), glow((size_t)W * H * 3); vector<uint8_t> out((size_t)W * H * 3);
     auto t0 = chrono::steady_clock::now();
     int step = getenv("STEP") ? atoi(getenv("STEP")) : 1;
-    struct FlatFrame { const uint8_t* px; float a; };
+    struct FlatFrame { const uint8_t* px; float a; bool mono; };
+    vector<uint8_t> keepColor;
     for (int f = f0; f < f1; f += step) {
         float t = f / 60.f;
         vector<FlatFrame> flats;
@@ -985,8 +986,9 @@ int main(int argc, char** argv) {
             int seg = 0; for (size_t i = 0; i < op->clips.size(); i++) if (t >= op->clips[i].at) seg = (int)i;
             auto& c = op->clips[seg]; float lt = max(0.f, min(t - c.at, c.dur)); long idx = lroundf((c.in + lt) * 60.f);
             Reader& r = *op->readers[seg]; r.get(idx);
-            if (r.cur.size() == out.size()) flats.push_back({r.cur.data(), min(1.f, fa)});
+            if (r.cur.size() == out.size()) flats.push_back({r.cur.data(), min(1.f, fa), op->mono});
         }
+        keepColor.clear();
         Ctx C; C.W = W; C.H = H; C.spp = spp; C.T = t + scene.start; buildFrame(C, t); buildGobo(C.T);
         if (getenv("DBG")) for (auto& b : C.boxes) fprintf(stderr, "box kind %d c %.2f %.2f %.2f h %.2f %.2f %.2f a %.2f\n", b.kind, b.c.x, b.c.y, b.c.z, b.h.x, b.h.y, b.h.z, b.a);
         V look; float fw; camAt(t, C.eye, look, fw); C.fwd = unit(look - C.eye); C.right = unit(cross(C.fwd, V(0, 1, 0))); C.up = cross(C.right, C.fwd);
@@ -1062,11 +1064,23 @@ int main(int argc, char** argv) {
             out[((size_t)y * W + x) * 3 + c] = (uint8_t)(clamp1(frame[((size_t)y * W + x) * 3 + c] + d) * 255.f + .5f);
         }
         for (auto& fl : flats) {
-            if (fl.a >= .999f) memcpy(out.data(), fl.px, out.size());
-            else for (size_t i = 0; i < out.size(); i++) out[i] = (uint8_t)(out[i] * (1 - fl.a) + fl.px[i] * fl.a + .5f);
+            if (fl.a >= .999f) {
+                memcpy(out.data(), fl.px, out.size());
+                if (!fl.mono) {
+                    if (keepColor.empty()) keepColor.assign((size_t)W * H, 1);
+                    else fill(keepColor.begin(), keepColor.end(), 1);
+                }
+            } else {
+                for (size_t i = 0; i < out.size(); i++) out[i] = (uint8_t)(out[i] * (1 - fl.a) + fl.px[i] * fl.a + .5f);
+                if (!fl.mono) {
+                    if (keepColor.empty()) keepColor.assign((size_t)W * H, 0);
+                    for (size_t p = 0; p < (size_t)W * H; p++) keepColor[p] = 1;
+                }
+            }
         }
         drawCaptions(out.data(), W, H, t);
-        if (S.monoAccent > 0) for (size_t i = 0; i < out.size(); i += 3) {
+        if (S.monoAccent > 0) for (size_t p = 0, i = 0; i < out.size(); i += 3, p++) {
+            if (!keepColor.empty() && keepColor[p]) continue;
             float r = out[i] / 255.f, g = out[i + 1] / 255.f, b = out[i + 2] / 255.f;
             float mx = max(r, max(g, b)), mn = min(r, min(g, b)), df = mx - mn;
             if (df > .0015f && mx > .18f && df / mx > .20f) {

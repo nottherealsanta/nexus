@@ -827,33 +827,17 @@ def build_s10():
     desk["a"] = hide
     objs += [tui, desk]
 
-    # Logo + wordmark section: ~1/9 frame width, pair re-centred.
-    look_y = 1.85
-    logo_y = 1.925
-    word_y = 1.668
-    flash2_local = dur - 1.12
-    logo = {"type": "logo", "id": "logo", "em": 0.435, "color": "ink", "glow": .5,
-            "anim": {"t0": round(logo_t0, 5), "assemble": .42, "sweep": .46, "sweepDur": .52,
-                     "flash": -1, "flashDur": 0,
-                     "flash2": round(flash2_local - logo_t0, 5), "flash2Dur": .24},
-            "p": [0, logo_y, 0],
-            "s": T(K(logo_t0, .90), K(logo_t0 + .48, 1.0, "back"), K(dur, 1.0)),
-            "r": T(K(logo_t0, [-5, 7, -3]), K(logo_t0 + .45, [0, 0, 0], "back"), K(dur, [0, 0, 0])),
-            "a": T(K(0, 0), K(logo_t0 - .001, 0, "hold"), K(logo_t0, 1, "hold"))}
-    t_word = logo_t0 + .98
-    word = {"type": "text", "id": "wordmark", "text": "nexus", "font": "OpenMono-Medium", "tracking": .025,
-            "em": .153, "color": "ink",
-            "p": [0, word_y, 0],
-            "s": T(K(t_word, .95), K(t_word + .28, 1.0, "back")),
-            "a": T(K(t_word, 0), K(t_word + .26, 1, "out"))}
+    # 10b: animated CRT logo clip (amber, exempt from the monochrome grade).
+    logo = {"type": "flat", "id": "crt_logo",
+            "clips": [clip("10_logo_crt", logo_t0, dur - logo_t0, 0.0)],
+            "a": T(K(0, 0), K(logo_t0 - .001, 0, "hold"), K(logo_t0, 1, "hold")),
+            "mono": False}
     cam = [
         {"t": 0.0, "eye": [0.0, DIAG_LOOK_Y, 10.4], "look": [0.0, DIAG_LOOK_Y, 0], "width": 8.1},
         {"t": round(logo_t0 - .02, 5), "eye": [0.0, DIAG_LOOK_Y, 10.4], "look": [0.0, DIAG_LOOK_Y, 0],
          "width": 8.3, "e": "inout"},
-        {"t": round(logo_t0, 5), "eye": [0, look_y, 7.0], "look": [0, look_y, 0], "width": 4.0, "e": "hold"},
-        {"t": round(dur, 5), "eye": [0, look_y, 7.0], "look": [0, look_y, 0], "width": 4.0, "e": "lin"},
     ]
-    objs += [logo, word]
+    objs += [logo]
     return add_scene(sc, objs, cam, fx={"aperture": 0, "bloom": .35, "grain": 0, "halo": 0}, fadeOut=.55)
 
 
