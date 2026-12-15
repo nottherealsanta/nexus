@@ -4,9 +4,11 @@ CPU ray tracer for the Nexus demo film, built from the cpp-3d-styles skill (stud
 eased motion, shoulder tonemap). Footage plays as emissive textures on glossy slabs (bicubic when magnified,
 mip-filtered otherwise); thin-lens depth of field; glossy floor reflections; bloom on glowing layers.
 
-The v7 direction (2026-12-14, revised v7e): **OpenMono everywhere**, **black and white**, no caption pill, a
+The v7 direction (2026-12-14, revised v7f): **OpenMono everywhere**, **black and white**, no caption pill, a
 farther and angled 3D camera language, whole-screen framings alongside close readings, and an outro with only
-the mark and the word "nexus" (small, ~1/10 frame width). v7e removes the opening splash entirely.
+the mark and the word "nexus" (small, ~1/10 frame width). v7e removed the opening splash entirely; v7f adds the
+new 86.745 s audio cut, the scene-2 typing/echo hold, retimed scene-7 MCP footage, and the compact shared
+scene-2/10a diagram.
 
 - `fonts/`: **OpenMono Regular/Medium/Bold/Italic** + `OpenMono-OFL.txt`, copied from
   `nexus-rune/assets/fonts/` (the homepage's `fonts/OpenMono-Regular.ttf` is the same OFL face). All film text
@@ -36,8 +38,9 @@ the mark and the word "nexus" (small, ~1/10 frame width). v7e removes the openin
   and beat grid from one config, so changing voice/mix/beats is a re-run rather than hand edits.
   `scripts/profiles/` holds named configs (`v3.json`, `v5.json`, `v6.json`, `v7.json`). Slots may include a
   `music_windows` list; windows at scene start shift VO lines and give a music-only visual beat, windows at
-  scene end give the outro hold. The default is now the v7e 85.36 s cut (`slots_v7e.json`,
-  `beats_v7e_outrun.json`, all times −4.0 s from v7d, no scene 0, 3 s music tail after 10d).
+  scene end give the outro hold. The default is now the v7f 86.745 s cut (`slots_v7e.json`,
+  `beats_v7e_outrun.json`: scene 2 extended by 3 beats, scenes 3–10 shifted +1.384583 s, 02d pause 1.3 s,
+  no scene 0, 3 s music tail after 10d).
 - Build: `clang++ -std=c++20 -O3 -ffp-contract=fast -fno-math-errno src/render.cpp -o render`
 - Footage textures: source clips are 4K (3840x2160); camera `srcw` is always in source px. `NEXUS_TEX_MAX=<px>`
   caps the decoded texture size for speed/memory (the 540p preview sets 1920; 1080p stills decode native).
@@ -45,7 +48,7 @@ the mark and the word "nexus" (small, ~1/10 frame width). v7e removes the openin
   audio)
 - Still: `scripts/still.sh <style> <scene> <s> <out.png> [spp]`
 - Preview: `scripts/preview_full.sh <style> <out.mp4> [w h spp]` (540p, 30 fps; the script's built-in fallback
-  still says `v7d_jon_cheerful_outrun.wav`, so pass `AUDIO=../audio/mix/v7e_jon_cheerful_outrun.wav` for v7e).
+  still says `v7d_jon_cheerful_outrun.wav`, so pass `AUDIO=../audio/mix/v7e_jon_cheerful_outrun.wav` for v7f).
 - Audio: `node scripts/mix.mjs` writes `audio/mix.wav` (-15 LUFS; probes real VO durations).
 - `vendor/stb_truetype.h` is public domain.
 
@@ -101,6 +104,13 @@ your phone." sits in the bottom band. All camera moves in scene 2 are screen-to-
 with both subjects fully in frame (desktop ↔ terminal are hard cuts; the node-to-phone transition never shows a
 cropped device or a black gap).
 
+In v7f, scene 2's 02c section shows the typing in the terminal (camera `s02_tui` on the composer), cuts to the
+desktop app before the echoed message lands, and pushes in with `s02_echo` on the echoed composer message
+("Also add a jitter option with a test", desktop 11.583–13.983 s) for a 1.3 s hold before the screens close.
+The extra 02d pause gives the hold and keeps the close, "Agent still running", and node-to-phone beats on the
+new VO times. The diagram itself uses the shared compact layout: node `[2.35, 0.41]` with `tracking: 0.02`,
+bracket verticals ending on the screens' outer top edges, and both screens fully framed with even margins.
+
 ## Opening (v7e: no splash)
 
 v7e removes scene 0 and the splash entirely: there is no `splash` key in `scripts/profile.json` or
@@ -112,14 +122,19 @@ The v7e audio is the v7d mix trimmed by 4.0 s with a 0.25 s fade-in (the VO star
 and its waveform has ~0.22 s of leading silence, so the fade-in finishes before speech). `slots_v7e.json` and
 `beats_v7e_outrun.json` are shifted −4.0 s from v7d; the music's real ending fade is kept, giving an 85.36 s film.
 
-**Integration fields** (current v7e wiring):
+**Integration fields** (current v7f wiring):
 
 - `scripts/profile.json`:
   `slots` → `../audio/vo/jon_cheerful_v30/slots_v7e.json`,
   `durations` → `../audio/vo/jon_cheerful_v30/durations.json`,
   `beats` → `../audio/mix/beats_v7e_outrun.json`, `captionStyle` → `kinetic` (no splash key).
-- `slots_v7e.json`: scenes 1–10 at v7d times −4.0 s (scene 1 starts at 0.0); scene 10 is 10.76 s so the film ends
-  3.0 s after 10d (82.359 s) with the music's real ending fade (duration 85.36 s).
+- `slots_v7e.json`: v7f extends scene 2 to 14.944583 s (three extra beats) and shifts scenes 3–10 by
+  +1.384583 s; the film is 86.745 s, ending 3.0 s after 10d with the music's real ending fade. The 02e and 04b
+  captions use the re-voiced v7f text (04b is split across two timed captions to fit the caption band).
+- Scene 2 footage timing: `02_tui` typing 9.167→11.767 s, submit 11.833 s; `02_rune` echo appears 11.583 s and
+  holds to clip end 13.983 s. Scene 7's re-recorded `07_mcp_rune` retargets old settings in-point 3.2415→2.6242
+  and old chat in-point 9.0→6.0 (settings page 1.9–4.35 s, prompt 4.517 s, first MCP call row 6.100 s, answer
+  7.567 s, final layout 9.05–15.0 s).
 - Footage in-points for the v3 re-records: scene 4 uses `04_rune` (`1.8–5.7` parent timeline/tap, then
   `7.8–15.0` child timeline to result); scene 6 uses `06_browser_rune` (`8.0–9.3`, dark pricing/yearly toggle),
   `06_page_comment` (`2.8–5.3` comment card, `10.0–11.13` fixed dark page), and `06_comment_rune` (`2.6–4.2`
@@ -137,7 +152,7 @@ glyph cells, a light runs left to right through the 13 `_/` character groups (ea
 tight glyph-shaped glow and fades, no oval spotlight). Ambient dots are drawn only for an explicit `ambient`
 object; the outro has none ("nothing else on screen").
 
-Outro (scene 10, v7e): 10a is the scene-2 node + terminal/desktop diagram with a slow pull-back under the normal
+Outro (scene 10, v7f): 10a is the scene-2 node + terminal/desktop diagram with a slow pull-back under the normal
 caption; 10b cuts to the black field and the logo assembles from particles at ~1/9–1/10 frame width
 (`em: 0.435`, ≈0.11 of frame width), re-centred around the middle with the wordmark scaled down proportionally
 (`em: 0.153`) and placed below it; the left-to-right group sweep is kept (no ambient dots), then the OpenMono
@@ -146,20 +161,20 @@ caption with a blinking block cursor, placed at `y: 0.915` in the same band and 
 typed line hold through the 3 s tail; a second flash fires about 1 s before the end, and the scene fades to
 black over its last 0.55 s.
 
-## Preview, master and mux (v7e)
+## Preview, master and mux (v7f)
 
 ```sh
 cd homepage/video/film
 python3 scripts/author.py
 AUDIO=../audio/mix/v7e_jon_cheerful_outrun.wav \
-  scripts/preview_full.sh 507 ../renders/preview/v7e_507_preview.mp4 960 540 3
+  scripts/preview_full.sh 507 ../renders/preview/v7f_507_preview.mp4 960 540 3
 # chunks can be rendered on this Mac and hamming (same film/footage layout in ~/nexus-film)
 scripts/master.sh 507            # resumable per-scene chunks -> ../renders/master_507.mp4
 ../audio/scripts/mux.sh 507 ../audio/mix/v7e_jon_cheerful_outrun.wav  # wait for approval first
 ```
 
 `audio/scripts/mux.sh [style] [mix.wav]` defaults to style `507` and
-`audio/mix/v7d_jon_cheerful_outrun.wav` unless a mix path is passed; for v7e pass
+`audio/mix/v7d_jon_cheerful_outrun.wav` unless a mix path is passed; for v7f pass
 `../audio/mix/v7e_jon_cheerful_outrun.wav`. It cuts both outputs to the mix duration, copying h264 into MP4 with
 AAC 256k/faststart and encoding VP9 + Opus WebM. **Do not master/mux until the user approves the 540p
 preview + 1 fps sheets.**

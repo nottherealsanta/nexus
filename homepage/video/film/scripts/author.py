@@ -308,8 +308,9 @@ CAM = {
     "s09_inspector": ([.53, .48], 3400, -15, 9),
     "s09_mermaid": ([.53, .52], 3000, -14, 8),
     "s09_terminal": ([.47, .53], 3200, -15, 9),
-    "s02_tui": ([.52, .55], 2900, -15, 9),
+    "s02_tui": ([.57, .55], 2700, -15, 9),
     "s02_desktop": ([.52, .55], 2900, 14, 9),
+    "s02_echo": ([.57, .58], 2350, 14, 8),
     "s02_phone": ([.50, .30], 1900, -13, 8),
 }
 
@@ -390,23 +391,25 @@ def build_s02():
     ls_d = l("02d")
     ls_e = l("02e")
     ls_f = l("02f")
-    close_start = max(ls_d + 0.05, intro + 1.0)
-    close_end = close_start + 0.62
 
     t_tui_start = max(0.9, intro - 0.35)
-    target_sync_tui = ls_c + 0.35
-    in_tui = clamp(9.0 - (target_sync_tui - t_tui_start), 0.5, 13.0)
-    tui_dur = max(0.5, close_end - t_tui_start)
+    t_type_start = ls_c + 0.16
+    in_tui = clamp(9.167 - (t_type_start - t_tui_start), 0.5, 13.0)
 
     t_desk_start = max(t_tui_start + 0.25, ls_b - 0.15)
     target_sync_desk = ls_c + 0.65
     in_desk = clamp(9.4 - (target_sync_desk - t_desk_start), 0.5, 13.0)
+    t_echo = t_desk_start + (11.583 - in_desk)
+    t_cut_desktop = t_echo - 0.55
+    close_start = max(ls_d + 0.35, t_echo + 1.30)
+    close_end = close_start + 0.62
+    tui_dur = max(0.5, close_end - t_tui_start)
     desk_dur = max(0.5, close_end - t_desk_start)
 
-    t_trans = 11.05
-    t_phone_in = 11.30
-    t_line = 11.47
-    t_phone = 11.52
+    t_trans = l("02e", 1) - 0.74
+    t_phone_in = t_trans + 0.25
+    t_line = t_trans + 0.42
+    t_phone = t_trans + 0.47
     in_phone = 8.0
     phone_dur = max(0.5, dur - t_phone_in)
     comp_a = T(K(0, 0), K(t_phone_in, 0, "lin"), K(t_phone_in + .16, 1, "lin"))
@@ -466,9 +469,10 @@ def build_s02():
     cam.append(camf(intro + .35, "s02_desktop", e="hold", obj="desktop"))
     cam.append(camf(min(ls_c - .05, intro + 1.4), "s02_desktop", e="lin", obj="desktop"))
     cam.append(camf(ls_c + .1, "s02_tui", e="hold", obj="tui"))
-    cam.append(camf(ls_c + .95, "s02_tui", e="lin", obj="tui"))
-    cam.append(camf(ls_c + 1.6, "s02_desktop", e="hold", obj="desktop"))
-    cam.append(camf(max(ls_d - .25, ls_c + 1.75), "s02_desktop", e="lin", obj="desktop"))
+    cam.append(camf(t_cut_desktop - .04, "s02_tui", e="lin", obj="tui", ph=.01))
+    cam.append(camf(t_cut_desktop, "s02_desktop", e="hold", obj="desktop"))
+    cam.append(camf(t_echo + .24, "s02_echo", e="inout", obj="desktop"))
+    cam.append(camf(close_start - .06, "s02_echo", e="lin", obj="desktop", ps=-15))
     cam.append({"t": round(close_start, 5), "eye": [0.0, 1.82, 10.4], "look": [0, 1.75, 0], "width": 7.8, "e": "hold"})
     cam.append({"t": round(close_end, 5), "eye": [0.0, 1.82, 10.4], "look": [0, 1.75, 0], "width": 7.7, "e": "lin"})
     cam.append({"t": round(close_end + .45, 5), "eye": [0.55, 3.50, 8.0], "look": [0, 3.20, 0], "width": 5.4, "e": "inout"})
@@ -637,9 +641,12 @@ def build_s07():
     a_s, a_e = l("07a"), l("07a", 1)
     b_s, b_e = l("07b"), l("07b", 1)
     cutB = max(intro + 0.9, b_s - 0.1)
-    inA = clamp(4.0 - (max(intro + .3, (a_s + a_e) / 2) - intro), 0.3, 6.0)
+    # 07_mcp_rune was re-recorded in v7f: settings page moved from 2.0-6.2 to 1.9-4.35 s
+    # and chat events moved ~3.0 s earlier. Retarget each old in-point accordingly.
+    old_inA = clamp(4.0 - (max(intro + .3, (a_s + a_e) / 2) - intro), 0.3, 6.0)
+    inA = 1.9 + (old_inA - 2.0) * (4.35 - 1.9) / (6.2 - 2.0)
     durA = max(0.5, cutB - intro)
-    inB = 9.0
+    inB = 6.0
     durB = min(max(0.8, dur - cutB), 15.0 - inB)
     clips = [clip("07_mcp_rune", intro, durA, inA),
              clip("07_mcp_rune", cutB, durB, inB)]
@@ -861,7 +868,8 @@ def build_captions():
     b_s2 = loc_line("02b", 0, 2)
     add_cap(s2 + 0.55, min(3.4, max(1.8, b_s2 - 0.4)), "Runs on your machine. Clients are *windows* into it.")
     if has_lid("02e"):
-        line_caption("02e", "The agent keeps going. It lives on the server, not in the *window.*", start_lead=0.05, tail=0.08)
+        line_caption("02e", "The agent keeps going. It lives in the background, not in a *window.*",
+                     start_lead=0.05, tail=0.08)
     if has_lid("02f"):
         line_caption("02f", "Check in from your phone.", start_lead=0.0, tail=0.10)
     if has_lid("02g"):
@@ -874,6 +882,13 @@ def build_captions():
     elif has_lid("03b"):
         line_caption("03b", "Nexus has no favourites.", tail=0.4)
     # Scene 4
+    if has_lid("04b"):
+        a = lt("04b", 0)
+        add_cap(a + 0.18, 1.18, "A scout reads the code.")
+        b0 = a + 1.45
+        b1 = min(lt("04b", 1) + 0.35, slots[4][0] + slots[4][1] - .06)
+        add_cap(b0, max(0.65, b1 - b0),
+                "Builder agents can work in parallel and can use *separate worktrees.*")
     if has_lid("04e"):
         line_caption("04e", "Finally, a colleague who reads the *whole thread.*", start_lead=0.05, tail=0.35)
     # Scene 5
