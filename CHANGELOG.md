@@ -15,6 +15,13 @@
 - Let users provide custom free-text answers to every `ask` question in the Core API, TUI, and NSH.
 - Running `nexus` or `nexus tui` opens the terminal client directly, passing through command-line flags.
 
+## [0.23.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.23.0) (2026-12-15)
+
+
+### Features
+
+* **homepage:** deploy and media upload scripts ([0400738](https://github.com/nottherealsanta/nexus/commit/0400738b2f72f6c256fa2d440509539b9888d33c))
+
 ## [0.22.1](https://github.com/nottherealsanta/nexus/compare/v0.22.0...v0.22.1) (2026-12-04)
 
 
