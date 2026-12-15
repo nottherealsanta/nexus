@@ -4,9 +4,9 @@ CPU ray tracer for the Nexus demo film, built from the cpp-3d-styles skill (stud
 eased motion, shoulder tonemap). Footage plays as emissive textures on glossy slabs (bicubic when magnified,
 mip-filtered otherwise); thin-lens depth of field; glossy floor reflections; bloom on glowing layers.
 
-The v7 direction (2026-12-14): **OpenMono everywhere**, **black and white**, no caption pill, a farther and
-angled 3D camera language, a flat launch-splash recording at the head, and an outro with only the mark and
-the word "nexus".
+The v7 direction (2026-12-14, revised v7e): **OpenMono everywhere**, **black and white**, no caption pill, a
+farther and angled 3D camera language, whole-screen framings alongside close readings, and an outro with only
+the mark and the word "nexus" (small, ~1/10 frame width). v7e removes the opening splash entirely.
 
 - `fonts/`: **OpenMono Regular/Medium/Bold/Italic** + `OpenMono-OFL.txt`, copied from
   `nexus-rune/assets/fonts/` (the homepage's `fonts/OpenMono-Regular.ttf` is the same OFL face). All film text
@@ -26,25 +26,26 @@ the word "nexus".
     perspective, bloom, vignette or grain. A clip recorded at 1920x1080 is copied byte-for-byte (the only
     exception is the film-wide orange-hue grade described above).
   - camera keys: world `{eye, look, width}` or `{focus:<screen id>, uv:[u,v], srcw:<source px across frame>, yaw,
-    pitch, dist}`. Reading shots are close angled 3D framings at `srcw` roughly 1900-2800 on the 4K source
-    (wider only for establishing shots), with yaw/pitch around 13-18°/8-10°; `dist` controls perspective
-    strength (2.0 default) and `orbit_yaw`/`orbit_pitch` add gentle parallax. Scenes with reading text set
-    `aperture`/`bloom`/`grain`/`halo` to 0. Screen slabs have only a very dark subtle edge/bezel (no white rim);
-    the UI itself is the visual edge.
+    pitch, dist}`. Reading shots are close angled 3D framings at `srcw` roughly 1900-2800 on the 4K source, with
+    yaw/pitch around 13-18°/8-10°; whole-screen shots use `srcw` ≈ 4850 (the full 3840 source plus margin, with
+    `safeBottom` ≈ 0.825 so the whole UI window fits above the caption band) and keep the gentle angle. `dist`
+    controls perspective strength (2.0 default) and `orbit_yaw`/`orbit_pitch` add gentle parallax. Scenes with
+    reading text set `aperture`/`bloom`/`grain`/`halo` to 0. Screen slabs have only a very dark subtle
+    edge/bezel (no white rim); the UI itself is the visual edge.
 - `scripts/author.py [config.json]` (default `scripts/profile.json`): reads the script, voice slots/durations
   and beat grid from one config, so changing voice/mix/beats is a re-run rather than hand edits.
   `scripts/profiles/` holds named configs (`v3.json`, `v5.json`, `v6.json`, `v7.json`). Slots may include a
   `music_windows` list; windows at scene start shift VO lines and give a music-only visual beat, windows at
-  scene end give the outro hold. The default is now the v7d 89.36 s cut (`slots_v7d.json`,
-  `beats_v7d_outrun.json`, 3 s music tail after 10d).
+  scene end give the outro hold. The default is now the v7e 85.36 s cut (`slots_v7e.json`,
+  `beats_v7e_outrun.json`, all times −4.0 s from v7d, no scene 0, 3 s music tail after 10d).
 - Build: `clang++ -std=c++20 -O3 -ffp-contract=fast -fno-math-errno src/render.cpp -o render`
 - Footage textures: source clips are 4K (3840x2160); camera `srcw` is always in source px. `NEXUS_TEX_MAX=<px>`
   caps the decoded texture size for speed/memory (the 540p preview sets 1920; 1080p stills decode native).
 - Render: `scripts/render_style.sh <style> <scene> <from s> <to s> <out.mp4> [spp]` (scene-local seconds, muxes
   audio)
 - Still: `scripts/still.sh <style> <scene> <s> <out.png> [spp]`
-- Preview: `scripts/preview_full.sh <style> <out.mp4> [w h spp]` (540p, 30 fps; defaults to the newest mix,
-  `v7d_jon_cheerful_outrun.wav`; override with `AUDIO=../audio/mix/<file>.wav`).
+- Preview: `scripts/preview_full.sh <style> <out.mp4> [w h spp]` (540p, 30 fps; the script's built-in fallback
+  still says `v7d_jon_cheerful_outrun.wav`, so pass `AUDIO=../audio/mix/v7e_jon_cheerful_outrun.wav` for v7e).
 - Audio: `node scripts/mix.mjs` writes `audio/mix.wav` (-15 LUFS; probes real VO durations).
 - `vendor/stb_truetype.h` is public domain.
 
@@ -81,10 +82,17 @@ CAM = {"s04_parent": ([.47, .58], 2200, -16, 9), "s06_comment": ([.54, .65], 225
 ```
 
 This is the default language, not a special shot: `camf()`/`F()` emit focus cameras with the angle and orbit
-already applied. `srcw` is the source width across the frame in px, so larger = farther away; the v7c defaults
-are closer angled framings on the part of the UI each line is about (timeline cards, composer with `/learn`,
-comment card/pricing button, Manager dropdown, inspector) while keeping text readable, and wider only for
-establishing shots/intros. Override any entry per shot without changing the renderer.
+already applied. `srcw` is the source width across the frame in px, so larger = farther away. Reading shots are
+close angled framings on the part of the UI each line is about (timeline cards, composer with `/learn`, comment
+card/pricing button, Manager dropdown, inspector) while keeping text readable; whole-screen shots use
+`srcw` ≈ 4850 with the same gentle yaw/pitch so the entire UI window is visible above the caption band. v7e
+opens each of scenes 3–8 on a whole-screen shot before easing into its close reading shot, and alternates
+whole-screen and close framings across the scene 9 montage. Override any entry per shot without changing the
+renderer.
+
+Montage (scene 9) camera moves are continuous piecewise-linear moves across each clip: no hold keys and no
+ease-to-zero at cuts. Consecutive clips vary their push/pull, lateral drift and yaw/pitch orbit direction; the
+cut to the next clip lands on a camera already moving.
 
 Scene 2 ends with a composed phone shot: the "Agent still running" node slowly pushes in, then shrinks and
 slides left into the server label while the full portrait phone fades in right-of-centre (slight 3D angle,
@@ -93,58 +101,25 @@ your phone." sits in the bottom band. All camera moves in scene 2 are screen-to-
 with both subjects fully in frame (desktop ↔ terminal are hard cuts; the node-to-phone transition never shows a
 cropped device or a black gap).
 
-## Opening splash (flat 0–4 s)
+## Opening (v7e: no splash)
 
-The v7 script has a **scene 0** splash slot (0–4 s, music only) and scene 1 starts at 4.0 s on the revealed app.
-The recording is placed as a `flat` object, so it plays full-frame, unangled, 1:1, with no camera move. With
-`fade: 0.0` scene 0 holds the revealed Rune UI to the cut (no fade to black). Scene 1 opens on a flat clip of the
-same splash frame (pixel-exact with scene 0's last frame) that cross-dissolves into the 3D screen, whose focus
-camera starts full-frame frontal and eases into the angled shot language. There is no logo beat in scene 1.
+v7e removes scene 0 and the splash entirely: there is no `splash` key in `scripts/profile.json` or
+`scripts/author.py`, and no `flat` splash layer or cross-dissolve in scene 1. Scene 1 starts at t=0 on the 3D
+screen, already moving: its first camera segment is a linear push/ease from the full-frame frontal 3D screen
+into the angled `s01_final` framing. There is no logo beat in scene 1.
 
-The author config key is:
+The v7e audio is the v7d mix trimmed by 4.0 s with a 0.25 s fade-in (the VO starts at 0.2 s in the trimmed file
+and its waveform has ~0.22 s of leading silence, so the fade-in finishes before speech). `slots_v7e.json` and
+`beats_v7e_outrun.json` are shifted −4.0 s from v7d; the music's real ending fade is kept, giving an 85.36 s film.
 
-```json
-"splash": {"clip": "00_splash_rune", "in": 0.0, "duration": 4.0, "fade": 0.0}
-```
-
-`clip` is a basename in `footage/clips/`; the recording is 3840x2160 60 fps (1920x1080@2x) like the other
-clips. The current `00_splash_rune.mp4` is 3.600 s (final TUI-matched splash): flash 2.52 s, curtain
-2.68–3.13 s, then the revealed app. Scene 0 shows the clip through 3.14 s and holds that full-frame app frame
-until 4.0 s (no fade out); the flat path copies it 1:1 and scene 1's first frame matches it exactly.
-The generated timeline scene 0 object has `dur: 3.14` and an `a` track held at 1 through 4.0 s.
-
-```json
-{"type": "flat", "id": "splash",
- "clips": [{"clip": "00_splash_rune", "at": 0.0, "dur": 4.0, "in": 0.0}],
- "a": {"keys": [{"t": 0.0, "v": 1}, {"t": 3.6, "v": 1}, {"t": 4.0, "v": 0, "e": "out"}]}}
-```
-
-If a future slots file has no scene 0, author.py falls back to putting the flat clip at the head of scene 1
-with the same fields. If the recording is 1920x1080 (not 2x), the flat path still copies it 1:1 at 1080p output;
-the reader only adds an ffmpeg scale when the target output size differs.
-
-**Swapping the splash clip** (e.g. the redesigned TUI-style splash): the clip is a parameter and scene 0 has its
-own master chunk, so only scene 0 needs re-rendering:
-
-```sh
-cd homepage/video/film
-# either replace footage/clips/00_splash_rune.mp4 keeping the name, or edit splash.clip in scripts/profile.json
-python3 scripts/author.py
-rm -f chunks/507/s00.mp4
-SPP=10 ./scripts/master.sh 507 s00          # rebuild scene-0 chunk only
-./scripts/master.sh 507 concat              # concat all existing scene chunks -> ../renders/master_507.mp4
-../audio/scripts/mux.sh                     # re-mux mp4 + webm
-```
-
-**Integration fields** (current v7 wiring):
+**Integration fields** (current v7e wiring):
 
 - `scripts/profile.json`:
-  `slots` → `../audio/vo/jon_cheerful_v30/slots_v7d.json`,
+  `slots` → `../audio/vo/jon_cheerful_v30/slots_v7e.json`,
   `durations` → `../audio/vo/jon_cheerful_v30/durations.json`,
-  `beats` → `../audio/mix/beats_v7d_outrun.json`, `captionStyle` → `kinetic`,
-  `splash` → `{"clip": "00_splash_rune", "in": 0.0, "duration": 4.0, "fade": 0.0}`.
-- `slots_v7d.json`: same VO placement and scene starts as v7c; scene 10 is extended to 10.76 s so the film ends
-  3.0 s after 10d (86.359 s) with the music's real ending fade (duration 89.36 s).
+  `beats` → `../audio/mix/beats_v7e_outrun.json`, `captionStyle` → `kinetic` (no splash key).
+- `slots_v7e.json`: scenes 1–10 at v7d times −4.0 s (scene 1 starts at 0.0); scene 10 is 10.76 s so the film ends
+  3.0 s after 10d (82.359 s) with the music's real ending fade (duration 85.36 s).
 - Footage in-points for the v3 re-records: scene 4 uses `04_rune` (`1.8–5.7` parent timeline/tap, then
   `7.8–15.0` child timeline to result); scene 6 uses `06_browser_rune` (`8.0–9.3`, dark pricing/yearly toggle),
   `06_page_comment` (`2.8–5.3` comment card, `10.0–11.13` fixed dark page), and `06_comment_rune` (`2.6–4.2`
@@ -162,26 +137,30 @@ glyph cells, a light runs left to right through the 13 `_/` character groups (ea
 tight glyph-shaped glow and fades, no oval spotlight). Ambient dots are drawn only for an explicit `ambient`
 object; the outro has none ("nothing else on screen").
 
-Outro (scene 10, v7d): 10a is the scene-2 node + terminal/desktop diagram with a slow pull-back under the normal
-caption; 10b cuts to the black field and the logo assembles from particles at 1/3 frame width, centred at 40%
-height, with the left-to-right group sweep (no ambient dots), then the OpenMono word "nexus" fades in below it;
-10c is a normal bottom-band caption; 10d `"Or let it."` is the typed `composer` caption with a blinking block
-cursor, placed at `y: 0.915` in the same band and replacing 10c. Logo + wordmark + typed line hold through the
-3 s tail; a second flash fires about 1 s before the end, and the scene fades to black over its last 0.55 s.
+Outro (scene 10, v7e): 10a is the scene-2 node + terminal/desktop diagram with a slow pull-back under the normal
+caption; 10b cuts to the black field and the logo assembles from particles at ~1/9–1/10 frame width
+(`em: 0.435`, ≈0.11 of frame width), re-centred around the middle with the wordmark scaled down proportionally
+(`em: 0.153`) and placed below it; the left-to-right group sweep is kept (no ambient dots), then the OpenMono
+word "nexus" fades in below it. 10c is a normal bottom-band caption; 10d `"Or let it."` is the typed `composer`
+caption with a blinking block cursor, placed at `y: 0.915` in the same band and replacing 10c. Logo + wordmark +
+typed line hold through the 3 s tail; a second flash fires about 1 s before the end, and the scene fades to
+black over its last 0.55 s.
 
-## Preview, master and mux (v7d)
+## Preview, master and mux (v7e)
 
 ```sh
 cd homepage/video/film
 python3 scripts/author.py
-scripts/preview_full.sh 507 ../renders/preview/v7d_507_preview.mp4 960 540 3
+AUDIO=../audio/mix/v7e_jon_cheerful_outrun.wav \
+  scripts/preview_full.sh 507 ../renders/preview/v7e_507_preview.mp4 960 540 3
 # chunks can be rendered on this Mac and hamming (same film/footage layout in ~/nexus-film)
 scripts/master.sh 507            # resumable per-scene chunks -> ../renders/master_507.mp4
-../audio/scripts/mux.sh          # -> ../renders/final/nexus-demo-1080p60.mp4 + .webm
+../audio/scripts/mux.sh 507 ../audio/mix/v7e_jon_cheerful_outrun.wav  # wait for approval first
 ```
 
 `audio/scripts/mux.sh [style] [mix.wav]` defaults to style `507` and
-`audio/mix/v7d_jon_cheerful_outrun.wav`; it cuts both outputs to the mix duration, copying h264 into MP4 with
+`audio/mix/v7d_jon_cheerful_outrun.wav` unless a mix path is passed; for v7e pass
+`../audio/mix/v7e_jon_cheerful_outrun.wav`. It cuts both outputs to the mix duration, copying h264 into MP4 with
 AAC 256k/faststart and encoding VP9 + Opus WebM. **Do not master/mux until the user approves the 540p
 preview + 1 fps sheets.**
 
@@ -191,7 +170,7 @@ The v7 palettes are neutral and `monoAccent: 1` desaturates any orange-hue pixel
 stills numerically:
 
 ```sh
-python3 scripts/check_orange.py stills/v7d_1080/*.png
+python3 scripts/check_orange.py stills/v7e/*.png
 ```
 
 The helper counts pixels with hue 12-45°, saturation > 0.22 and value > 0.18 (the usual orange test). All v7
@@ -204,15 +183,15 @@ luma, leaving near-black neutral UI untouched (the curtain frames stay pixel-exa
 - Normal captions sit in the bottom ~15% dark band. Focus cameras emit `safeBottom: 0.85`, which frames the
   screen so its bottom edge sits at ~85% height and the UI stays above the caption scrim; `frame` can shift the
   subject horizontally/vertically, and `safeBottom: null` is used for shots with no caption where the subject
-  should fill the frame (MCP form, provider list, `/learn` composer). The scene 2 phone shot uses a world
-  camera so the full portrait device fits above the 02f caption band.
+  should fill the frame (MCP form, provider list, `/learn` composer). Whole-screen shots use `safeBottom: 0.825`
+  with `srcw` ≈ 4850 so the full UI window sits above the caption band under the gentle angle. The scene 2
+  phone shot uses a world camera so the full portrait device fits above the 02f caption band.
 - Outro: 10a caption over the composed node/clients diagram; no separate "Nexus." caption on 10b (the logo and
   wordmark are it); 10c is a normal bottom-band caption under the logo; 10d `"Or let it."` is a `"style":
   "composer"` caption in the bottom band (`y: 0.915`), typed char-by-char over the VO's duration with a solid
   white block cursor blinking at ~530 ms period, replacing 10c and holding through the 3 s tail. A final logo
   flash fires ~1 s before the end, then `fadeOut: 0.55` fades the whole frame to black. Nothing else is on
-  screen during the logo section. Scene 0's splash clip remains a parameter (`splash.clip`), scene 0 chunk is
-  separate.
+  screen during the logo section. v7e has no scene 0 or splash clip.
 
 ## Logo exactness
 
@@ -220,7 +199,7 @@ The renderer draws exactly the five rows from `nexus-tui/src/paint.rs::LOGO`:
 `"    _/      _/"`, `"   _/_/    _/"`, `"  _/  _/  _/"`, `" _/    _/_/"`, `"_/      _/"`.
 Rows are parsed up to `strlen(row)` (never past the row end), giving 26 glyph cells in 13 `_/` groups; the
 earlier extra row-4 group was an out-of-bounds read. No underline and no tag/URL/install text; the outro has no
-ambient dots. The mark is ~0.33 of frame width in the outro. The screen slabs have only a very dark edge (no
+ambient dots. The mark is ~0.11 of frame width in the v7e outro. The screen slabs have only a very dark edge (no
 white rim).
 
 ## Super-resolution findings (2026-12-14)

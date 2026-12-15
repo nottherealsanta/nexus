@@ -1,0 +1,44 @@
+{
+ "1": {
+  "start": 0.0,
+  "duration": 5.69
+ },
+ "2": {
+  "start": 5.69,
+  "duration": 13.56
+ },
+ "3": {
+  "start": 19.25,
+  "duration": 6.99
+ },
+ "4": {
+  "start": 26.24,
+  "duration": 11.48
+ },
+ "5": {
+  "start": 37.72,
+  "duration": 5.63
+ },
+ "6": {
+  "start": 43.35,
+  "duration": 7.53
+ },
+ "7": {
+  "start": 50.88,
+  "duration": 4.79
+ },
+ "8": {
+  "start": 55.67,
+  "duration": 4.62
+ },
+ "9": {
+  "start": 60.29,
+  "duration": 14.31
+ },
+ "10": {
+  "start": 74.6,
+  "duration": 10.76
+ },
+ "music_windows": [],
+ "note": "v7e cut: no splash, all scene starts shifted -4.0 s; scene 10 ends 3.0 s after 10d (82.359 s); 85.36 s mix with music real ending fade."
+}
