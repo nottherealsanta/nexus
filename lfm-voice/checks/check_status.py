@@ -44,7 +44,7 @@ for name, utterance, expected_delegate in CASES:
         if expected_delegate:
             ok = len(delegates) == 1 and bool(delegates[0]) and tools == ['ask_manager'] and answer == 'Opening the session.' and chunks > 0
         else:
-            ok = not delegates and not tools and chunks > 0 and 'approval' in answer.casefold() and 'question' in answer.casefold()
+            ok = not delegates and tools == ['status_update'] and chunks > 0 and answer == DIGEST
         failed |= not ok
         print(f'| {utterance} | {"delegate" if delegates else "local"} | {delegates[0] if delegates else answer} | {"PASS" if ok else "FAIL"} |', flush=True)
 if failed:

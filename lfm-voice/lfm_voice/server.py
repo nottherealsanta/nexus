@@ -22,7 +22,7 @@ from mlx_vlm import load
 from mlx_vlm.generate.common import generation_stream
 from .demo_tools import DemoTools, TOOL_SCHEMAS, matches_request, parse_calls
 from .turnsense import TurnSense, WINDOW_SAMPLES
-from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, is_status_request
+from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.getenv('LFM_PORT', '7861'))
@@ -86,12 +86,23 @@ class VoiceModel:
             if cancelled.is_set():
                 return None
             if manager:
-                calls = [call for call in calls if matches_manager_request(call, heard, digest)]
-                if digest and is_status_request(heard):
-                    calls = []
+                valid_status = any(matches_status_update(call, heard, digest) for call in calls)
+                valid_manager = any(matches_manager_request(call, heard, digest) for call in calls)
+                if is_status_request(heard) and digest and (valid_status or valid_manager):
+                    calls = [{"function": {"name": "status_update", "arguments": {}}}]
+                elif is_status_request(heard) and not digest and any(
+                        (call.get("function", {}).get("name") == "status_update"
+                         and call.get("function", {}).get("arguments") == {})
+                        or matches_manager_request(call, heard, "status") for call in calls):
+                    calls = [{"function": {"name": "ask_manager", "arguments": {"request": heard}}}]
+                else:
+                    calls = [call for call in calls if matches_manager_request(call, heard, digest)]
             else:
                 calls = [call for call in calls if matches_request(call, heard)]
-        if calls and manager:
+        if calls and manager and calls[0]["function"]["name"] == "status_update":
+            emit({"type": "tool", "name": "status_update", "text": "Checking"})
+            text = digest[:600]
+        elif calls and manager:
             text = delegate(heard)
             if cancelled.is_set():
                 return None

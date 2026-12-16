@@ -6,6 +6,8 @@ JSON server messages have `type` and `turn`: `text` carries incremental `text`; 
 
 Core may send `{"type":"status","text":"<digest>"}` on connection or whenever Nexus state changes; it has no turn ID. The server keeps only the latest string, truncates it to 600 characters, and snapshots it for subsequent turns. An empty string clears it. Manager-mode router and chat prompts receive it as `Right now in Nexus:`; demo mode ignores it. An in-flight turn keeps its original snapshot.
 
+A local status reply emits `tool` with `name: "status_update"` and `text: "Checking"`, then speaks the digest verbatim; it sends no `delegate` or `action` message to Core.
+
 During playback, binary barge frames consist of u32 `(turn | 1<<31)` and 320 16 kHz PCM16 samples. The first frame arms Trelis for the reply. Cancel, heard, and playback stop disarm it.
 
 In manager mode, a validated request emits `delegate` with `turn` and ASR `heard`, then `tool` with name `ask_manager` and text `Asking the Manager`. Reply with JSON `speak` containing the same `turn` and a `text` string. The server speaks it and emits `done`. After 90 seconds (configurable via `LFM_DELEGATE_TIMEOUT`, in seconds) it speaks `The Manager didn't answer in time.` A new turn or cancel cancels the wait and acknowledges with `cancelled` for the interrupted turn. Demo mode does not use these messages.
