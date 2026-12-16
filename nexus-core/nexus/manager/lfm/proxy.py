@@ -42,7 +42,11 @@ class LfmVoice:
         if len(heard) > 4000:
             heard = "[earlier speech omitted] " + heard[-4000:]
         self.pending[key] = []
-        self.svc.live_utterance(self.call, heard, key)
+        choice = event.get("choice")
+        if isinstance(choice, dict):
+            self.svc.live_utterance(self.call, heard, key, choice)
+        else:
+            self.svc.live_utterance(self.call, heard, key)
 
     def speak(self, text: str, delegation_id: str | None) -> None:
         if delegation_id in self.pending and text.strip():
@@ -85,7 +89,10 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
         async def send_status(text: str) -> None:
             await upstream.send(json.dumps({"type": "status", "text": text}))
 
-        watcher = DigestWatcher(svc, send_status)
+        async def send_menu(menu: dict[str, Any]) -> None:
+            await upstream.send(json.dumps(menu))
+
+        watcher = DigestWatcher(svc, send_status, send_menu=send_menu)
         async def from_client() -> None:
             while True:
                 message = await websocket.receive()

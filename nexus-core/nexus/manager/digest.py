@@ -11,9 +11,10 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import context as ctx
+from .menu import build_menu
 from .redact import redact
 from .tools import ManagerTools
 
@@ -97,8 +98,10 @@ class DigestWatcher:
     """Calls ``send(text)`` with the digest on start and after relevant changes: debounced, only when it changed."""
 
     def __init__(self, svc: ManagerService, send: Callable[[str], Awaitable[None]], *, initial: str | None = None,
-                 interval: float | None = None) -> None:
-        self.svc, self.send = svc, send
+                 interval: float | None = None,
+                 send_menu: Callable[[dict[str, Any]], Awaitable[None]] | None = None) -> None:
+        self.svc, self.send, self.send_menu = svc, send, send_menu
+        self.last_menu: str | None = None
         self.last = initial
         self.interval = INTERVAL if interval is None else interval
         self._sent_at = -1e9 if initial is None else time.monotonic()
@@ -114,16 +117,29 @@ class DigestWatcher:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
 
+    async def _push_menu(self) -> None:
+        if self.send_menu is None:
+            return
+        try:
+            menu = build_menu(self.svc)
+        except Exception:
+            log.warning("action menu failed", exc_info=True)
+            return
+        if menu.version != self.last_menu:
+            self.last_menu = menu.version
+            await self.send_menu(menu.wire())
+
     async def _push(self) -> None:
         try:
             text = build_digest(self.svc)
         except Exception:
             log.warning("status digest failed", exc_info=True)
-            return
-        if text != self.last:
+            text = self.last
+        if text is not None and text != self.last:
             self.last = text
             self._sent_at = time.monotonic()
             await self.send(text)
+        await self._push_menu()
 
     async def _run(self) -> None:
         with contextlib.suppress(asyncio.CancelledError):

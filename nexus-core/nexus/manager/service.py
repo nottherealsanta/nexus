@@ -40,6 +40,7 @@ from ..loop import Agent
 from ..paths import home
 from ..store import Project, Session
 from . import context as ctx
+from . import menu as menu_mod
 from .attention import Attention
 from .consent import Consent
 from .context import WorldRow
@@ -95,6 +96,7 @@ class Utterance:
     source: str
     delegation_id: str | None = None
     episode_id: str | None = None
+    local: Any = None  # tier 1: a menu_mod.Binding Core executes itself
 
 
 Narrator = Callable[[str], Awaitable[str]]
@@ -408,14 +410,15 @@ class ManagerService:
             raise Forbidden("no GPT-Live call is open")
         return self.live
 
-    def live_utterance(self, call: Call, text: str, delegation_id: str) -> None:
+    def live_utterance(self, call: Call, text: str, delegation_id: str, choice: Any = None) -> None:
         """The voice model delegated: the user's own transcript is an utterance with authority."""
         if self.call is not call or not call.active:
             return
         self.last_activity = self.clock()
         turn_id = f"mt_{secrets.token_hex(6)}"
         self._publish("manager.caption", {"turn_id": turn_id, "role": "user", "text": text, "final": True})
-        self._queue.put_nowait(Utterance(turn_id, text, "speech", delegation_id))
+        local = menu_mod.resolve(self, choice, text) if choice is not None else None
+        self._queue.put_nowait(Utterance(turn_id, text, "speech", delegation_id, local=local))
 
     def live_ended(self, voice: LiveVoice) -> None:
         """The voice call ended by itself (lost, closed by the service): the Manager call goes on, with the error shown."""
@@ -553,6 +556,7 @@ class ManagerService:
         call.turns += 1
         turn = TurnState(turn_id=utterance.turn_id, source=utterance.source, heard=utterance.text, index=call.turns,
                          delegation_id=utterance.delegation_id, episode_id=utterance.episode_id)
+        turn.local = utterance.local
         self.turn = turn
         self._set_phase(call, "thinking")
         try:
@@ -599,6 +603,8 @@ class ManagerService:
         try:
             if turn.cancelled:
                 return
+            if turn.local is not None and await self._execute_local(episode.id, turn, text):
+                return
             started = self.runtime.prompt(episode.id, text)
             turn.runtime_turn_id = started["turn_id"]
             task = self.runtime.turns.get(episode.id)
@@ -614,6 +620,36 @@ class ManagerService:
             self._fail(call, turn, self._error_for(record.get("error") or {}))
         elif record["status"] == "completed":
             self._set_error(call, None)
+
+    async def _execute_local(self, episode_id: str, turn: TurnState, text: str) -> bool:
+        """Tier 1: run the picked action through the ordinary Manager tool; True when it succeeded and is recorded.
+
+        A refusal or error returns False with nothing appended, and the caller runs the normal Luna turn.
+        """
+        action = turn.local
+        tools = self.tools
+        try:
+            if action.action == "answer":
+                await tools.answer_question({"handle": action.handle, "question": action.request_id, "answers": [
+                    {"question_id": action.question_id, "selected": [action.option_id]}]})
+                sentence = f"Answered {action.handle}: {action.label}."
+            elif action.action == "decide":
+                await tools.decide_approval({"handle": action.handle, "approval": action.request_id,
+                                             "allow": bool(action.allow)})
+                sentence = f"{'Allowed' if action.allow else 'Denied'} {action.handle} to {action.summary}."
+            elif action.action == "relay":
+                await tools.send_to_session({"handle": action.handle, "text": turn.heard})
+                sentence = f"Sent your words to {action.handle}."
+            else:
+                return False
+        except Exception as exc:  # noqa: BLE001 - the tool already audited it; Luna takes the turn
+            log.info("tier-1 action refused: %s", exc)
+            return False
+        sentence = redact(sentence)
+        for role, content in (("user", text), ("assistant", sentence)):
+            stored = self.store.append_message(episode_id, Message(role, (Text(content),)))
+            self.runtime._publish_message(episode_id, stored)
+        return True
 
     @staticmethod
     def _error_for(error: dict[str, Any]) -> dict[str, str]:

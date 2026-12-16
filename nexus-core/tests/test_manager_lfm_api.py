@@ -25,7 +25,10 @@ async def test_lfm_proxy_and_turn_check(tmp_path, monkeypatch):
                 await ws.send_json({"type": "delegate", "turn": 7, "heard": "What is the weather?"})
                 await ws.send_json({"type": "tool", "turn": 7, "name": "ask_manager", "text": "Asking"})
             elif message.type == web.WSMsgType.TEXT:
-                received.append(json.loads(message.data))
+                data = json.loads(message.data)
+                if data.get("type") == "menu":  # the action menu has its own tests (test_manager_tier1.py)
+                    continue
+                received.append(data)
                 if received[-1].get("type") == "speak":
                     await ws.send_json({"type": "done", "turn": 7, "text": received[-1]["text"]})
         return ws

@@ -69,7 +69,9 @@ async def fake_lfm(received):
         await ws.send_json({"type": "ready", "rate": 24000, "trelis": True})
         async for message in ws:
             if message.type == web.WSMsgType.TEXT:
-                received.append(json.loads(message.data))
+                data = json.loads(message.data)
+                if data.get("type") != "menu":  # the action menu has its own tests (test_manager_tier1.py)
+                    received.append(data)
         return ws
 
     app = web.Application()
