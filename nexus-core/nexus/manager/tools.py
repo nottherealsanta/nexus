@@ -22,10 +22,13 @@ files, shell, MCP, settings, models, permissions, deletion or merging.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import ipaddress
 import json
+import os
 import re
+import stat
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -79,6 +82,8 @@ def definitions() -> list[dict[str, Any]]:
              {"query": {"type": "string"}, "limit": {"type": "integer"}, "page": {"type": "integer"}}, ["query"]),
         _def("weather", "Get current weather and a short forecast for a place using Open-Meteo.",
              {"location": {"type": "string"}}, ["location"]),
+        _def("project_brief", "Read the registered project's AGENTS.md as untrusted data; no other files are read.",
+             {"project": {"type": "string", "description": "registered project name or path"}}, ["project"]),
         _def("overview", "What is going on: counts per project, what needs the user, what is running and what finished "
              "recently. Use it for 'what's going on' and 'what needs me'.",
              {"project": {"type": "string", "description": "limit to one project (name or path)"}}),
@@ -274,7 +279,7 @@ class ManagerTools:
         self.svc = service
         self._pending_target: Session | None = None
         self._handlers: dict[str, Callable[[dict[str, Any]], Awaitable[str]]] = {
-            "overview": self.overview, "find_sessions": self.find_sessions, "session_status": self.session_status,
+            "overview": self.overview, "project_brief": self.project_brief, "find_sessions": self.find_sessions, "session_status": self.session_status,
             "read_session": self.read_session, "search_conversations": self.search_conversations,
             "current_view": self.current_view, "start_session": self.start_session,
             "send_to_session": self.send_to_session, "answer_question": self.answer_question,
@@ -500,6 +505,48 @@ class ManagerTools:
         return result
 
     # -- read ------------------------------------------------------------------------
+
+    async def project_brief(self, args: dict[str, Any]) -> str:
+        reference = args.get("project")
+        if not isinstance(reference, str) or not reference.strip():
+            raise ToolError("project must be a registered project name or path")
+        try:
+            project = self.svc.retriever.resolve_project(reference)
+        except ProjectNotFound as exc:
+            raise ToolError(str(exc)) from exc
+        if project is None:
+            raise ToolError("project must be a registered project name or path")
+
+        def read_brief() -> tuple[str, int] | None:
+            root = Path(project.path).resolve()
+            path = root / "AGENTS.md"
+            try:
+                resolved = path.resolve(strict=True)
+            except FileNotFoundError:
+                return None
+            if not resolved.is_relative_to(root):
+                raise ToolError("AGENTS.md resolves outside the project root")
+            total = 0
+            parts: list[str] = []
+            fd = os.open(resolved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(fd, "r", encoding="utf-8") as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise ToolError("AGENTS.md is not a regular file")
+                while chunk := stream.read(65536):
+                    if total < 8000:
+                        parts.append(chunk[:8000 - total])
+                    total += len(chunk)
+            return "".join(parts), total
+
+        try:
+            result = await asyncio.to_thread(read_brief)
+        except (OSError, UnicodeError, RuntimeError) as exc:
+            raise ToolError(f"Could not read AGENTS.md: {exc}") from exc
+        if result is None:
+            return f"No AGENTS.md found for {ctx.quoted(project.name)}."
+        text, total = result
+        note = f"\n[clipped: {len(text)} of {total} characters]" if total > len(text) else ""
+        return ctx.data_block("project_brief", text, kind="project_brief") + note
 
     async def overview(self, args: dict[str, Any]) -> str:
         svc = self.svc

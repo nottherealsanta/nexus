@@ -30,6 +30,7 @@ TurnSense, Trelis barge-in); it is not redesigned.
 11. **The Concierge gives the Manager a voice:** one assistant to the user; it chats, answers "What's up?" from the
     status digest, and hands everything else to the Manager with `ask_manager`. Codex voice keeps plain delegation.
 12. **Manager composer:** "Manager" in purple with the session's model and effort; `!` is plain text; no steer/queue.
+13. **Project brief:** the Manager reads only a registered project's root `AGENTS.md`, clipped and fenced as data, before handing off new work.
 
 ## Acceptance utterances (beyond the brief's §9)
 
