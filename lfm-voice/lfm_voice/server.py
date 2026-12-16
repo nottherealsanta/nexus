@@ -22,7 +22,7 @@ from mlx_vlm import load
 from mlx_vlm.generate.common import generation_stream
 from .demo_tools import DemoTools, TOOL_SCHEMAS, matches_request, parse_calls
 from .turnsense import TurnSense, WINDOW_SAMPLES
-from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request
+from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, is_status_request
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.getenv('LFM_PORT', '7861'))
@@ -63,9 +63,10 @@ class VoiceModel:
         self.samples_per_frame = self.codec.config.stft_frame_stack * self.codec.config.stft_hop_length
         self.output_rate = self.codec.config.sampling_rate
 
-    def reply(self, audio, history, cancelled, emit, demo=None, delegate=None):
+    def reply(self, audio, history, cancelled, emit, demo=None, delegate=None, digest=""):
         manager = delegate is not None
-        messages = [{"role": "system", "content": CONCIERGE_ROUTER_SYSTEM if manager else ROUTER_SYSTEM}]
+        status = f"\n\nRight now in Nexus:\n{digest[:600]}" if manager and digest else ""
+        messages = [{"role": "system", "content": (CONCIERGE_ROUTER_SYSTEM + status) if manager else ROUTER_SYSTEM}]
         user = {"role": "user", "content": [{"type": "audio"}]}
         for _, answer in history:
             messages.append(user)
@@ -84,8 +85,12 @@ class VoiceModel:
             heard, _ = self.stream_reply(asr, [audio], cancelled, emit, mode="text", max_tokens=128)
             if cancelled.is_set():
                 return None
-            guard = matches_manager_request if manager else matches_request
-            calls = [call for call in calls if guard(call, heard)]
+            if manager:
+                calls = [call for call in calls if matches_manager_request(call, heard, digest)]
+                if digest and is_status_request(heard):
+                    calls = []
+            else:
+                calls = [call for call in calls if matches_request(call, heard)]
         if calls and manager:
             text = delegate(heard)
             if cancelled.is_set():
@@ -102,7 +107,7 @@ class VoiceModel:
             # Speak the validated outcome rather than letting the model invent a confirmation.
             text = " ".join(result["summary"] for result in results)
         else:
-            chat_system = CONCIERGE_CHAT_SYSTEM if manager else CHAT_SYSTEM
+            chat_system = CONCIERGE_CHAT_SYSTEM + status if manager else CHAT_SYSTEM
             messages[0]["content"] = chat_system
             text, spoken = self.stream_reply(messages, clips, cancelled, emit, mode='interleaved')
             if spoken:
@@ -229,6 +234,7 @@ async def voice(ws: WebSocket):
     audio_turn = None
     awaiting_playback = None
     manager_answer = None
+    digest = ""
 
     async def stop_turn():
         nonlocal turn, awaiting_playback, audio_turn
@@ -246,7 +252,7 @@ async def voice(ws: WebSocket):
             detector.playback_started(new_reply=new_reply)
         return next((event for event in detector.feed(pcm) if event.kind == 'barge'), None)
 
-    async def speak(audio, current_id, previous):
+    async def speak(audio, current_id, previous, current_digest):
         nonlocal awaiting_playback, audio_turn
         nonlocal manager_answer
         cancelled = threading.Event()
@@ -284,7 +290,8 @@ async def voice(ws: WebSocket):
                     loop.call_soon_threadsafe(output.put_nowait, value)
             try:
                 answer = engine.reply(audio, previous, cancelled, emit, demo,
-                                      delegate if os.getenv('LFM_TOOLS', 'demo') == 'manager' else None)
+                                      delegate if os.getenv('LFM_TOOLS', 'demo') == 'manager' else None,
+                                      current_digest)
                 emit({"type": "done", "text": answer})
             except Exception:
                 log.exception("Live voice generation failed")
@@ -322,7 +329,12 @@ async def voice(ws: WebSocket):
                     command = json.loads(control)
                 except ValueError:
                     continue
-                if not isinstance(command, dict) or command.get("turn") != turn_id:
+                if not isinstance(command, dict):
+                    continue
+                if command.get("type") == "status" and isinstance(command.get("text"), str):
+                    digest = command["text"][:600]
+                    continue
+                if command.get("turn") != turn_id:
                     continue
                 if command.get("type") == "speak" and manager_answer is not None and not manager_answer.done() and isinstance(command.get("text"), str):
                     manager_answer.set_result(command["text"])
@@ -379,7 +391,7 @@ async def voice(ws: WebSocket):
                 opening_turn_id, opening = turn_id, (audio, None)
             else:
                 previous.insert(0, opening)
-            turn = asyncio.create_task(speak(audio, turn_id, previous))
+            turn = asyncio.create_task(speak(audio, turn_id, previous, digest))
     except (WebSocketDisconnect, OSError):
         return
     finally:
