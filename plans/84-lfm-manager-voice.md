@@ -27,7 +27,6 @@ TurnSense, Trelis barge-in); it is not redesigned.
 8. **Actions:** the Concierge has no action tools. The Manager opens projects, sessions and websites and starts recording; website and recording actions are client events.
 9. **Typeable Manager sessions:** typed messages go to the Manager like handed-over speech. Default model `copilot/gpt-6-luna`, medium effort.
 10. **Session selection:** handoffs continue the latest Manager session unless it is archived; typed input targets the chosen session. Use compaction, not time or size rollover.
-
 11. **The Concierge gives the Manager a voice:** one assistant to the user; it chats, answers "What's up?" from the
     status digest, and hands everything else to the Manager with `ask_manager`. Codex voice keeps plain delegation.
 12. **Manager composer:** "Manager" in purple with the session's model and effort; `!` is plain text; no steer/queue.
@@ -36,6 +35,7 @@ TurnSense, Trelis barge-in); it is not redesigned.
 
 All of these are Concierge + Manager (the Concierge hands over; the Manager acts). Chit-chat stays Concierge only;
 "What's up?" is answered locally from Core's status digest (`status_update`, spoken verbatim).
+
 | Utterance | Expected Manager action |
 | --- | --- |
 | "Open the <name> project" | `open_project` / `navigate`, screen moves |
