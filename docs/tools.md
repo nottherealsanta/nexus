@@ -204,7 +204,7 @@ for approval or an `ask` question.
 `browser_exec` and `browser_screenshot` give the model a real browser. They are
 ordinary grantable tools, like `bash` or `web_fetch`: an agent without a `tools`
 list (such as `build`) has them, and an agent with a list has them only if it names
-them (`scout` does not). `disabled_tools` switches either off. They run on upstream
+them (`scout` does). `disabled_tools` switches either off. They run on upstream
 browser-use (pinned `browser-use[cli]==1.0.2`, started with `uvx`; see
 `nexus/browser.py`), which is not an MCP server in
 Settings. browser-use's other tools (`browser_login` for its cloud, and

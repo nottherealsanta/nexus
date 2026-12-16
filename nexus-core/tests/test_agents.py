@@ -18,7 +18,9 @@ def test_builtins_parse_with_their_modes():
     # Only orchestrate can start sessions, and build can only fork; both manage automations; scout is read-only.
     assert {a.name: a.control for a in found.agents.values() if a.control} == {
         "orchestrate": ("session", "automation"), "build": ("fork", "automation")}
-    assert found.get("scout").tools == ("read", "grep", "glob", "code") and found.get("build").tools is None
+    assert found.get("scout").tools == (
+        "read", "grep", "glob", "bash", "web_search", "web_fetch", "firecrawl", "code", "browser_exec", "browser_screenshot",
+    ) and found.get("build").tools is None
 
 
 def test_unset_delegates_inherit_the_parent_model(tmp_path, monkeypatch):

@@ -1,0 +1,278 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1200" width="900" height="1200">
+  <defs>
+    <!-- Pure pitch-black CRT void with soft central phosphor radiance that fades to exact #000000 -->
+    <radialGradient id="ambient-glow" cx="50%" cy="51%" r="42%">
+      <stop offset="0%" stop-color="#e8a46e" stop-opacity="0.20"/>
+      <stop offset="32%" stop-color="#d46e2a" stop-opacity="0.09"/>
+      <stop offset="68%" stop-color="#7a260a" stop-opacity="0.02"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Horizontal left-trailed light streak gradient -->
+    <linearGradient id="left-trail" x1="100%" y1="0%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#ffc98a" stop-opacity="0.72"/>
+      <stop offset="32%" stop-color="#e8823c" stop-opacity="0.34"/>
+      <stop offset="70%" stop-color="#b8340e" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#000000" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Hot white-to-warm CRT wordmark gradient -->
+    <linearGradient id="wordmark-fill" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="65%" stop-color="#fff8f0"/>
+      <stop offset="100%" stop-color="#ffe6c7"/>
+    </linearGradient>
+
+    <!-- 5-row warm Nexus amber phosphor gradient for `_/` mark -->
+    <linearGradient id="mark-amber" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff6e8"/>
+      <stop offset="28%" stop-color="#ffd29d"/>
+      <stop offset="64%" stop-color="#e8a46e"/>
+      <stop offset="100%" stop-color="#ff7433"/>
+    </linearGradient>
+
+    <!-- Underbar gradients -->
+    <linearGradient id="bar-grad-1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff8a42"/>
+      <stop offset="45%" stop-color="#e8a46e"/>
+      <stop offset="85%" stop-color="#ffd29d"/>
+      <stop offset="100%" stop-color="#e8a46e"/>
+    </linearGradient>
+    <linearGradient id="bar-grad-2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff4824"/>
+      <stop offset="38%" stop-color="#e87a38"/>
+      <stop offset="78%" stop-color="#e8a46e"/>
+      <stop offset="100%" stop-color="#d46828"/>
+    </linearGradient>
+
+    <!-- Fine horizontal CRT scanlines (every 3px, pure black gaps so #000 stays #000) -->
+    <pattern id="scanlines" width="4" height="3" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1.55" fill="#000000" fill-opacity="0"/>
+      <rect y="1.55" width="4" height="1.45" fill="#000000" fill-opacity="0.40"/>
+    </pattern>
+
+    <!-- Subtle vertical CRT phosphor slot-mask (multiplicative dark bars so black stays #000000) -->
+    <pattern id="slot-mask" width="4" height="4" patternUnits="userSpaceOnUse">
+      <rect x="0" width="3" height="4" fill="#000000" fill-opacity="0"/>
+      <rect x="3" width="1" height="4" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+
+    <!-- Exact Monaspace Argon Regular `_/` pair as pure vector paths (advance=20, line=37) -->
+    <g id="glyph-pair">
+      <!-- `_` underscore -->
+      <rect x="1.6" y="34.0" width="16.8" height="2.7" rx="0.35"/>
+      <!-- `/` forward slash in adjacent monospace column -->
+      <polygon points="33.2,7.2 36.8,7.2 25.5,34.4 21.9,34.4"/>
+    </g>
+
+    <!-- Full 5-row Nexus `_/` slanted-N mark:
+           "    _/      _/"
+           "   _/_/    _/"
+           "  _/  _/  _/"
+           " _/    _/_/"
+           "_/      _/"
+    -->
+    <g id="nexus-mark">
+      <!-- Row 0 -->
+      <use href="#glyph-pair" x="80" y="0"/>
+      <use href="#glyph-pair" x="240" y="0"/>
+      <!-- Row 1 -->
+      <use href="#glyph-pair" x="60" y="37"/>
+      <use href="#glyph-pair" x="100" y="37"/>
+      <use href="#glyph-pair" x="220" y="37"/>
+      <!-- Row 2 -->
+      <use href="#glyph-pair" x="40" y="74"/>
+      <use href="#glyph-pair" x="120" y="74"/>
+      <use href="#glyph-pair" x="200" y="74"/>
+      <!-- Row 3 -->
+      <use href="#glyph-pair" x="20" y="111"/>
+      <use href="#glyph-pair" x="140" y="111"/>
+      <use href="#glyph-pair" x="180" y="111"/>
+      <!-- Row 4 -->
+      <use href="#glyph-pair" x="0" y="148"/>
+      <use href="#glyph-pair" x="160" y="148"/>
+    </g>
+
+    <!-- Eurostile / Microgramma Extended inspired bold geometric slanted uppercase NEXUS
+         Height: 82 (y: 0..82), width: 404 (x: 0..404), uniform 16.5px stroke, squircle corners -->
+    <g id="nexus-wordmark" transform="skewX(-16)">
+      <!-- N (0..74) -->
+      <path d="M0 82 V0 H18.5 L56.5 53 V0 H74 V82 H55.5 L17.5 29 V82 Z"/>
+      <!-- E (88..154) -->
+      <path d="M88 0 H154 V15.5 H105.5 V33 H148 V48.5 H105.5 V66.5 H154 V82 H88 Z"/>
+      <!-- X (166..238) -->
+      <path d="M166 0 H188 L202 27.5 L216 0 H238 L214 40.5 L239 82 H217 L202 53.5 L187 82 H165 L190 40.5 Z"/>
+      <!-- U (250..322) -->
+      <path d="M250 0 H267.5 V56 C267.5 63.5 271.5 66.5 279 66.5 H293 C300.5 66.5 304.5 63.5 304.5 56 V0 H322 V57 C322 73 312 82 295 82 H277 C260 82 250 73 250 57 Z"/>
+      <!-- S (334..404) -->
+      <path d="M358 0 H381 C397 0 404 7.5 404 21 V23.5 H386.5 V21.5 C386.5 16.5 383.5 14.5 377.5 14.5 H360.5 C354.5 14.5 351.5 16.8 351.5 22 C351.5 27.2 354.5 29.5 361 30.5 L381.5 33.5 C397.5 35.8 405 43.2 405 57.5 C405 73.2 395.5 82 379 82 H356.5 C340 82 332 74 332 59.5 V56.5 H349.5 V58.8 C349.5 64.5 353 67.2 360 67.2 H377.5 C384.5 67.2 387.5 64.5 387.5 58.8 C387.5 53 384.5 50.2 377.5 49.2 L357 46.2 C341.5 43.8 334 36.5 334 22.8 C334 8 343.2 0 358 0 Z"/>
+    </g>
+
+    <!-- Heavy warm CRT phosphor bloom -->
+    <filter id="crt-bloom" x="-40%" y="-50%" width="180%" height="200%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="10" result="b2"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="26" result="b3"/>
+      <feColorMatrix in="b3" type="matrix"
+        values="1.25 0    0    0 0
+                0    0.72 0    0 0
+                0    0    0.32 0 0
+                0    0    0    0.85 0" result="b3w"/>
+      <feColorMatrix in="b2" type="matrix"
+        values="1.12 0    0    0 0
+                0    0.84 0    0 0
+                0    0    0.55 0 0
+                0    0    0    0.9 0" result="b2w"/>
+      <feMerge>
+        <feMergeNode in="b3w"/>
+        <feMergeNode in="b2w"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Wordmark & bar CRT bloom -->
+    <filter id="soft-bloom" x="-25%" y="-45%" width="150%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.8" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="b2"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="18" result="b3"/>
+      <feColorMatrix in="b3" type="matrix"
+        values="1.15 0    0    0 0
+                0    0.78 0    0 0
+                0    0    0.42 0 0
+                0    0    0    0.60 0" result="b3w"/>
+      <feMerge>
+        <feMergeNode in="b3w"/>
+        <feMergeNode in="b2"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Directional horizontal phosphor smear -->
+    <filter id="h-smear" x="-40%" y="-30%" width="180%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="20 1.4"/>
+    </filter>
+
+    <!-- Tagline glow -->
+    <filter id="tag-glow" x="-15%" y="-60%" width="130%" height="220%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.8" result="tb"/>
+      <feMerge>
+        <feMergeNode in="tb"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Very subtle film dust/grain strictly additive at low alpha, faded to zero at canvas edge via mask -->
+    <radialGradient id="grain-fade" cx="50%" cy="51%" r="45%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="1"/>
+      <stop offset="65%" stop-color="#ffffff" stop-opacity="0.4"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="center-mask">
+      <rect width="900" height="1200" fill="url(#grain-fade)"/>
+    </mask>
+    <filter id="crt-grain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" seed="17" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="gray"/>
+      <feComponentTransfer in="gray">
+        <feFuncA type="linear" slope="0.06"/>
+      </feComponentTransfer>
+    </filter>
+  </defs>
+
+  <!-- 1. Pure pitch-black CRT void -->
+  <rect width="900" height="1200" fill="#000000"/>
+  <rect width="900" height="1200" fill="url(#ambient-glow)"/>
+
+  <!-- 2. Horizontal phosphor light streaks trailing left from each of the 5 `_/` rows -->
+  <g opacity="0.78" filter="url(#h-smear)">
+    <rect x="60"  y="527" width="175" height="9"  fill="url(#left-trail)"/>
+    <rect x="50"  y="558" width="168" height="9"  fill="url(#left-trail)"/>
+    <rect x="42"  y="589" width="160" height="9"  fill="url(#left-trail)"/>
+    <rect x="34"  y="620" width="152" height="9"  fill="url(#left-trail)"/>
+    <rect x="28"  y="651" width="144" height="10" fill="url(#left-trail)"/>
+    <!-- Subtle warm streak behind the bottom CRT bar -->
+    <rect x="92"  y="682" width="690" height="7"  fill="#e8a46e" fill-opacity="0.34"/>
+  </g>
+
+  <!-- 3. Main Lockup dead-centered in 900x1200 frame -->
+  <g id="lockup">
+    <!-- === NEXUS `_/` MONO MARK (left side: x=113..344, y=520..669) === -->
+    <!-- RGB chromatic aberration fringe (Cyan left-up, Red-orange right-down) -->
+    <g transform="translate(112, 514) scale(0.84)" opacity="0.62" filter="url(#soft-bloom)">
+      <use href="#nexus-mark" transform="translate(-2.6, -0.7)" fill="#24d8ff"/>
+      <use href="#nexus-mark" transform="translate(2.6, 0.8)" fill="#ff3819"/>
+    </g>
+
+    <!-- Primary glowing warm amber `_/` mark -->
+    <g transform="translate(112, 514) scale(0.84)" filter="url(#crt-bloom)">
+      <use href="#nexus-mark" fill="url(#mark-amber)"/>
+    </g>
+
+    <!-- Crisp hot-white inner phosphor core -->
+    <g transform="translate(112, 514) scale(0.84)" opacity="0.92">
+      <use href="#nexus-mark" fill="#fffaf3"/>
+    </g>
+
+    <!-- === BOLD EXTENDED GEOMETRIC WORDMARK: NEXUS (right side: x=351..788, y=556..640) === -->
+    <!-- RGB chromatic aberration channels -->
+    <g transform="translate(376, 556) scale(1.02)" opacity="0.68" filter="url(#soft-bloom)">
+      <use href="#nexus-wordmark" transform="translate(-3.0, -0.8)" fill="#24d8ff"/>
+      <use href="#nexus-wordmark" transform="translate(3.0, 0.9)" fill="#ff3819"/>
+    </g>
+
+    <!-- Luminous white body with warm CRT halation -->
+    <g transform="translate(376, 556) scale(1.02)" filter="url(#soft-bloom)">
+      <use href="#nexus-wordmark" fill="url(#wordmark-fill)"/>
+    </g>
+
+    <!-- === DUAL RETRO CRT HORIZONTAL BARS (cleanly below both mark & wordmark) === -->
+    <!-- Chromatic fringe behind bars -->
+    <g opacity="0.45">
+      <polygon points="346,655 760,655 757.5,663 343.5,663" fill="#24d8ff"/>
+      <polygon points="349,657 763,657 760.5,665 346.5,665" fill="#ff3819"/>
+      <polygon points="108,682 752,682 749.5,689.5 105.5,689.5" fill="#24d8ff"/>
+      <polygon points="111,684 755,684 752.5,691.5 108.5,691.5" fill="#ff3819"/>
+    </g>
+    <!-- Glowing amber-copper bars -->
+    <g filter="url(#soft-bloom)">
+      <!-- Upper bar directly beneath NEXUS -->
+      <polygon points="347.5,656 761.5,656 759,664 345,664" fill="url(#bar-grad-1)"/>
+      <!-- Lower bar spanning cleanly beneath the entire `_/` + NEXUS lockup -->
+      <polygon points="109.5,683 753.5,683 751,690.5 107,690.5" fill="url(#bar-grad-2)"/>
+    </g>
+    <!-- Crisp bar cores -->
+    <polygon points="347.5,656 761.5,656 759,664 345,664" fill="url(#bar-grad-1)"/>
+    <polygon points="109.5,683 753.5,683 751,690.5 107,690.5" fill="url(#bar-grad-2)"/>
+
+    <!-- === 1980s INDUSTRIAL DIVISION TAGLINE === -->
+    <g font-family="'Monaspace Argon', 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace"
+       font-size="14" font-weight="600" letter-spacing="3.4" text-anchor="middle">
+      <text x="448.6" y="722.5" fill="#24d8ff" opacity="0.45">AUTONOMOUS COMPUTING / AGENT HARNESS SYSTEMS</text>
+      <text x="451.4" y="723.5" fill="#ff3819" opacity="0.45">AUTONOMOUS COMPUTING / AGENT HARNESS SYSTEMS</text>
+      <text x="450" y="723" fill="#fae0c3" filter="url(#tag-glow)">
+        AUTONOMOUS COMPUTING <tspan fill="#ff4824" font-weight="700">/</tspan> AGENT HARNESS SYSTEMS
+      </text>
+    </g>
+  </g>
+
+  <!-- 4. Full-canvas CRT aperture-grille slot mask & horizontal scanlines (black stays #000000) -->
+  <rect width="900" height="1200" fill="url(#slot-mask)"/>
+  <rect width="900" height="1200" fill="url(#scanlines)"/>
+
+  <!-- 5. Softly masked analog film grain & tiny CRT glass dust specs -->
+  <rect width="900" height="1200" filter="url(#crt-grain)" mask="url(#center-mask)"/>
+  <g fill="#ffe9d2" opacity="0.24">
+    <circle cx="176" cy="438" r="0.9"/>
+    <circle cx="642" cy="462" r="0.7"/>
+    <circle cx="294" cy="792" r="0.8"/>
+    <circle cx="718" cy="748" r="0.9"/>
+    <circle cx="488" cy="412" r="0.65"/>
+    <circle cx="132" cy="738" r="0.7"/>
+    <circle cx="764" cy="510" r="0.75"/>
+    <circle cx="384" cy="832" r="0.65"/>
+    <circle cx="566" cy="808" r="0.8"/>
+    <circle cx="222" cy="512" r="0.6"/>
+  </g>
+</svg>
