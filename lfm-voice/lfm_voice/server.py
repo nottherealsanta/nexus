@@ -38,6 +38,9 @@ MODEL_IDS = {
     'omni': 'LiquidAI/LFM3-Omni-2B-MLX-4bit',
 }
 MLX_CACHE_LIMIT_MIB = 256
+# Cap on speech-producing passes (interleaved chat and TTS). The reference used 384 tokens, which cut long
+# replies off at roughly 15-25 s of speech; raised to 1024 (user, 2026-12-16). Override with LFM_MAX_TOKENS.
+REPLY_MAX_TOKENS = int(os.getenv('LFM_MAX_TOKENS', '1024'))
 ROUTER_SYSTEM = """Respond with function calls when the user requests a demo action.
 
 Use set_light to turn a named demo room light on or off, get_light_state to check one, and get_demo_weather for any weather request, including requests for a city or current weather. The result is fictional, not live. If the room is unclear, do not call a tool. A lone "hmm" or "um" isn't a request. For other requests, do not call a tool.
@@ -135,7 +138,7 @@ class VoiceModel:
                 raise ValueError("No speech was generated")
         return None if cancelled.is_set() else text
 
-    def stream_reply(self, messages, clips, cancelled, emit, *, mode, tools=None, transcript=None, max_tokens=384):
+    def stream_reply(self, messages, clips, cancelled, emit, *, mode, tools=None, transcript=None, max_tokens=REPLY_MAX_TOKENS):
         tokenizer = self.processor.tokenizer
         prompt = tokenizer.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=True, enable_thinking=False, tools=tools,
