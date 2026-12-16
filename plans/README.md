@@ -21,6 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 85 | [LFM handles simple Manager actions locally (tier 1)](85-lfm-tier1-manager.md) | In progress: Core matcher merged, 22/22 offline end to end | Live check by the user with the microphone |
 | 83 | [`nexus-wake`: offline wake word on Core ML](83-wake-word.md) | Phase 6 (wake word in the TUI and Rune) live-tested; gates 1–5 passed | User checks listener handover and no wake during speech; parity screenshots, lint, manifest and CPU checks |
 | 82 | [Attach a terminal to a session](82-terminal-session-attach.md) | Planning, open questions | User answers Q1–Q5 |
 | 81 | [Where real sessions stop or lose time](81-session-outcomes.md) | Research and planning | Add three synthetic cases to 75; prioritize stream diagnosis and 74's wait/cursor work |

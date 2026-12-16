@@ -1,0 +1,48 @@
+# 85 — LFM handles simple Manager actions locally (tier 1); one Manager timeline
+
+State: in progress (started 2026-12-16). Builds on [84](84-lfm-manager-voice.md).
+
+## Idea (user, 2026-12-16)
+
+The Manager is an inbox plus commands that Core runs. Models only turn words into commands. Three tiers, one assistant,
+one timeline:
+
+| Tier | Who | Does |
+| --- | --- | --- |
+| 0 | Core code | attention lines, status digest, authority checks, audit, the timeline |
+| 1 | local LFM | picks one line from a menu Core builds: answer a pending question, allow or deny an approval, send the user's words to a session, status, chat |
+| 2 | Luna (`manager.model`) | starting sessions and anything open-ended or multi-step, with all Manager tools |
+
+## Decisions
+
+1. **Core matches, LFM routes (user, 2026-12-16, option A).** LFM keeps its original router (chat, status, hand to
+   the Manager). For every hand-off Core matches the transcript against what is waiting (option label or number with
+   sound-alike matching; clear yes/no plus a session; "ask/tell <session> …") and acts locally only when exactly one
+   action matches; otherwise Luna. Superseded: an LFM-picked numbered menu (end to end 2/22 wrong actions, 3/10
+   local, chat misrouted to status).
+2. **Core runs matched actions** through the existing Manager tool code (`answer_question`, `decide_approval`,
+   `send_to_session`) in the Manager worker, with the same `TurnState`, presented/fingerprint/affirmation checks, rate
+   caps and audit. A relay sends the ASR transcript verbatim. A words guard (option label or number; fuzzy session name)
+   runs first.
+3. **Refusal or doubt goes to Luna.** A stale menu, failed guard or refused tool runs a normal Luna turn.
+4. **One timeline.** A local action appends the same turn input Luna would have received and a short result message
+   to the current Manager episode, so the timeline and Luna's next turn show it. No client change.
+5. Starting a session stays with Luna (project choice, project brief, worktree). Typed input always goes to Luna.
+
+## Evidence so far
+
+Offline probe of LFM3-Audio-2B with tool calling (`lfm-voice/checks/manager_lite_probe.py`, 20 cases, 80 runs):
+57/80 right tool, 0 false actions, median routing 0.83 s. Weak on chat in single-turn runs and on choosing between read
+tools; hence the menu.
+
+## Steps
+
+- [x] 1. Core: candidate actions, local execution with Luna fallback, words guards, timeline messages, tests
+      (merged 0761c1eb).
+- [x] 2. LFM menu routing (merged, then measured end to end and superseded by decision 1).
+- [x] 2b. Remove LFM menu routing (10bd6dfc); Core deterministic matcher on LFM hand-offs (64787e44). End to end
+      with the real LFM server, synthesised speech and Core's matcher: 22/22 correct, 0 false actions, 10/10 local
+      (one run). Known limit: a sentence naming one session fully and another by one word counts only the first.
+- [ ] 3. Integration in a real Core (scratch `$NEXUS10_HOME`) with real sessions waiting on a question and an
+      approval.
+- [ ] 4. Live check by the user with the microphone.
