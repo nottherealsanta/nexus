@@ -23,6 +23,10 @@ TurnSense, Trelis barge-in); it is not redesigned.
    search tools.
 5. **Wake word always starts the Manager** voice call (enabling the Manager if needed).
 6. **Keep warm:** settings to keep the LFM server (models resident) and the GPT-Live connection warm.
+7. **Names:** Concierge is the voice model (LFM or Codex voice), and Manager is the session it hands deeper work to. The UI tiers read "Concierge" and "Concierge + Manager".
+8. **Actions:** the Concierge has no action tools. The Manager opens projects, sessions and websites and starts recording; website and recording actions are client events.
+9. **Typeable Manager sessions:** typed messages go to the Manager like handed-over speech. Default model `copilot/gpt-6-luna`, medium effort.
+10. **Session selection:** handoffs continue the latest Manager session unless it is archived; typed input targets the chosen session. Use compaction, not time or size rollover.
 
 7. **Names (user, 2026-12-16): Concierge + Manager.** The *Concierge* is the voice model (LFM or Codex voice): it
    chats and does quick actions itself. The *Manager* is the luna session it hands deeper work to. The UI tiers read

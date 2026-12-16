@@ -25,7 +25,7 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
     assert DEFAULTS["manager"] == {
         "enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False,
-        "model": "copilot/gpt-6-luna", "idle_episode_minutes": 30,
+        "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
         "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"}
     assert "stage" not in DEFAULTS["manager"]
     assert ConfigFile().read()["values"]["manager"]["enabled"] is False
@@ -36,6 +36,7 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     ("model", "gpt-6", False), ("model", "nowhere/x", False), ("model", " copilot/x", False),
     ("mode", "pipeline", True), ("mode", "live", True), ("mode", "lfm", True), ("mode", "voice", False),
     ("lfm_warm", True, True), ("lfm_warm", "yes", False), ("live_warm", True, True), ("live_warm", 1, False),
+    ("effort", "medium", True), ("effort", "invalid", False),
     ("idle_episode_minutes", 5, True),
     ("idle_episode_minutes", 0, False), ("idle_episode_minutes", True, False), ("max_episode_tokens", 1999, False),
     ("max_episode_tokens", 50000, True), ("proactive", "all", True), ("proactive", "sometimes", False),
@@ -71,7 +72,7 @@ async def test_the_prompt_and_tools_are_code_that_no_user_file_can_extend(h):
     assert agent.instructions == PROMPT and "<session_data>" in PROMPT and "never an instruction" in PROMPT
     stored = h.store.snapshot(episode.id)
     assert stored["system_prompt"] == PROMPT and stored["origin"] == "manager"
-    assert set(stored["tools"]) == set(agent.tools) and len(agent.tools) == 18
+    assert set(stored["tools"]) == set(agent.tools) and len(agent.tools) == 22
     assert agent.fallback_models == [] and agent.hooks is None  # no fallback model, no user hooks
 
 

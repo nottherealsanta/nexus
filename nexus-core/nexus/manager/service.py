@@ -85,6 +85,7 @@ class Call:
     active: bool = True
     preview: dict[str, Any] | None = None
     preview_at: float = 0.0
+    typed_only: bool = False
 
 
 @dataclass
@@ -93,6 +94,7 @@ class Utterance:
     text: str
     source: str
     delegation_id: str | None = None
+    episode_id: str | None = None
 
 
 Narrator = Callable[[str], Awaitable[str]]
@@ -195,7 +197,7 @@ class ManagerService:
 
     def _holder(self, stream_id: Any) -> Call:
         call = self.call
-        if (call is None or not call.active or not isinstance(stream_id, str)
+        if (call is None or not call.active or call.typed_only or not isinstance(stream_id, str)
                 or not secrets.compare_digest(stream_id.encode(), call.stream_id.encode())):
             raise Forbidden("this client does not hold the Manager call")
         return call
@@ -222,6 +224,8 @@ class ManagerService:
             if call is not None and call.active and call.stream_id == stream_id:
                 call.client_id = client_id
                 return self._start_result(call)
+            if call is not None and call.active and call.typed_only:
+                raise Conflict("the Manager is handling a typed message; try again when it finishes", code="manager_busy")
             if call is not None and call.active:
                 # The previous holder sees the new call_id and "Moved to ...".
                 retired = self._retire(call, publish=True)
@@ -282,7 +286,7 @@ class ManagerService:
         voice, self.live = self.live, None
         self._live_starting = False
         worker, self._worker = self._worker, None
-        episode = self._episode_id()
+        episode = (self.turn.episode_id if self.turn is not None else None) or self._episode_id()
         interrupt = None
         if self.turn is not None and episode is not None:
             self.turn.cancelled = True
@@ -458,6 +462,31 @@ class ManagerService:
         self._queue.put_nowait(Utterance(turn_id, text, source))
         return {"turn_id": turn_id}
 
+    async def typed_session(self, episode_id: str, text: Any) -> dict[str, Any]:
+        """Queue the user's words in the selected Manager session, even without a voice call."""
+        from ..runtime import Conflict
+
+        episode = self.store.session(episode_id)
+        if episode is None or episode.kind != "manager":
+            raise ValueError("not a Manager session")
+        if episode.archived:
+            raise Conflict("unarchive the Manager session before sending a message", code="session_archived")
+        if not isinstance(text, str) or not text.strip() or len(text) > MAX_UTTERANCE_CHARS:
+            raise ValueError(f"text must be non-empty and at most {MAX_UTTERANCE_CHARS} characters")
+        self._require_consent(Conflict, audio=False)
+        async with self._lock:
+            call = self.call
+            if call is None or not call.active:
+                call = Call(call_id=f"call_{secrets.token_hex(8)}", stream_id="", client_id="typed",
+                            started=self.clock(), typed_only=True)
+                self.call = call
+                self._queue = asyncio.Queue()
+                self._worker = asyncio.create_task(self._work(call))
+            turn_id = f"mt_{secrets.token_hex(6)}"
+            self._queue.put_nowait(Utterance(turn_id, text.strip(), "typed", episode_id=episode_id))
+            self.last_activity = self.clock()
+        return {"turn_id": turn_id, "status": "busy"}
+
     def wake(self, text: str) -> dict[str, Any] | None:
         """Seam for the attention queue (M4): a turn with no user words, which may inform and ask but never act."""
         call = self.call
@@ -488,7 +517,7 @@ class ManagerService:
             return {"cancelled": False, "muted": True, "dropped": dropped,
                     "reason": "the turn already changed a session, so it keeps going"}
         turn.cancelled = True
-        episode = self._episode_id()
+        episode = turn.episode_id or self._episode_id()
         if episode is not None:
             await self.runtime.interrupt(episode)
         call.speaking = False
@@ -502,6 +531,13 @@ class ManagerService:
             if not call.active:
                 return
             await self._run_turn(call, utterance)
+            if call.typed_only:
+                async with self._lock:
+                    if self.call is call and self._queue.empty():
+                        call.active = False
+                        self.call = None
+                        self._worker = None
+                        return
 
     def _set_phase(self, call: Call, phase: str) -> None:
         if call.active and call.phase != phase:
@@ -516,7 +552,7 @@ class ManagerService:
     async def _run_turn(self, call: Call, utterance: Utterance) -> None:
         call.turns += 1
         turn = TurnState(turn_id=utterance.turn_id, source=utterance.source, heard=utterance.text, index=call.turns,
-                         delegation_id=utterance.delegation_id)
+                         delegation_id=utterance.delegation_id, episode_id=utterance.episode_id)
         self.turn = turn
         self._set_phase(call, "thinking")
         try:
@@ -540,7 +576,7 @@ class ManagerService:
         self._publish("manager.caption", {"turn_id": turn.turn_id, "role": "manager", "text": text, "final": True})
 
     async def _execute(self, call: Call, turn: TurnState) -> None:
-        episode, first, recap = await self._admit()
+        episode, first, recap = await self._admit(turn.episode_id)
         turn.episode_id = episode.id
         rows = self.world()
         snapshot = delta = None
@@ -708,9 +744,8 @@ class ManagerService:
         return self.store.preference(EPISODE_PREF)
 
     def current_episode(self) -> Session | None:
-        episode_id = self._episode_id()
-        session = self.store.session(episode_id) if episode_id else None
-        return session if session is not None and session.kind == "manager" else None
+        sessions = self.episodes()
+        return max(sessions, key=lambda session: session.created) if sessions else None
 
     def episodes(self) -> list[Session]:
         """Every Manager episode, newest first."""
@@ -731,7 +766,7 @@ class ManagerService:
 
         defs = definitions()
         return {"version": 1, "origin": "manager", "created": time.time(), "kind": "manager",
-                "agent": {"name": "manager", "model": ref, "effort": None, "steps": MAX_STEPS, "source": "builtin",
+                "agent": {"name": "manager", "model": ref, "effort": self.settings()["effort"], "steps": MAX_STEPS, "source": "builtin",
                           "path": None, "fingerprint": "builtin"},
                 "tools": [d["name"] for d in defs], "tool_definitions": {d["name"]: d for d in defs},
                 "system_prompt": self._prompt(), "directory": str(home() / "manager")}
@@ -745,7 +780,7 @@ class ManagerService:
     def _new_episode(self, ref: str, *, continued_from: str | None = None) -> Session:
         project = self._project()
         session = self.store.create_session(
-            project, title="Manager", agent="manager", model=ref, permission="allow", kind="manager",
+            project, title="Manager", agent="manager", model=ref, effort=self.settings()["effort"], permission="allow", kind="manager",
             snapshot=self._snapshot(ref), directory=project.path, continued_from=continued_from)
         self.store.set_preference(EPISODE_PREF, session.id)
         self.baseline = None
@@ -753,37 +788,17 @@ class ManagerService:
         self.bus.publish("manager.session", {"session": self.session_json(session)})
         return session
 
-    def _episode_tokens(self, episode: Session) -> int:
-        measured = self.runtime.measured_input(episode.id, episode.model)
-        if measured is not None:
-            return measured
-        total = 0
-        for stored in self.store.messages(episode.id):
-            for part in stored.message.parts:
-                total += ctx.estimate_tokens(getattr(part, "text", "") or getattr(part, "output", "")
-                                             or getattr(part, "arguments", "") or "")
-        return total
-
-    def rollover_reason(self, episode: Session, settings: dict[str, Any] | None = None) -> str | None:
-        settings = settings or self.settings()
-        if self.clock() - episode.updated >= settings["idle_episode_minutes"] * 60:
-            return "idle"
-        if self._episode_tokens(episode) >= settings["max_episode_tokens"]:
-            return "size"
-        return None
-
-    async def _admit(self) -> tuple[Session, bool, str | None]:
+    async def _admit(self, target_id: str | None = None) -> tuple[Session, bool, str | None]:
         """The episode this turn runs in, whether it is a fresh one, and the recap it starts from."""
         settings = self.settings()
         ref = settings["model"]
-        episode = self.current_episode()
-        if episode is None:
+        episode = self.store.session(target_id) if target_id is not None else self.current_episode()
+        if target_id is not None and (episode is None or episode.kind != "manager" or episode.archived):
+            raise ValueError("the selected Manager session is unavailable")
+        if episode is None or episode.archived:
             return self._new_episode(ref), True, None
-        if self.rollover_reason(episode, settings):
-            recap = await self.recap(episode)
-            return self._new_episode(ref, continued_from=episode.id), True, recap.text()
-        if episode.model != ref:
-            self.store.update_session(episode.id, model=ref)
+        if episode.model != ref or episode.effort != settings["effort"]:
+            self.store.update_session(episode.id, model=ref, effort=settings["effort"])
             episode = self.store.session(episode.id) or episode
         return episode, False, None
 
@@ -918,7 +933,7 @@ class ManagerService:
                 "effort_source": "session" if session.effort else "provider",
                 "tools": (self.store.snapshot(session.id) or {}).get("tools", self._tool_names()),
                 "disabled_tools": [], "status": "busy" if session.id in self.runtime.turns else "idle",
-                "archived": False, "revision": session.revision, "continued_from": session.continued_from,
+                "archived": bool(session.archived), "revision": session.revision, "continued_from": session.continued_from,
                 "created": session.created, "updated": session.updated,
                 "last_user_message_at": session.last_user_message_at, "children": []}
 

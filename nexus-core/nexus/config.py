@@ -42,7 +42,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "pwa": {"enabled": False},
     "voice": {"stt_model": "moondream/parakeet-redux"},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
-    "manager": {"enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False, "model": "copilot/gpt-6-luna", "idle_episode_minutes": 30,
+    "manager": {"enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }
 
@@ -114,8 +114,9 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "manager.lfm_warm": {"type": "boolean", "description": "keep the LFM server and models running while Core runs"},
     "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},
-    "manager.idle_episode_minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "description": "a new Manager episode starts after this many idle minutes"},
-    "manager.max_episode_tokens": {"type": "integer", "minimum": 2000, "maximum": 200000, "description": "a new Manager episode starts when the current one passes this many tokens"},
+    "manager.effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "reasoning effort used for Manager turns"},
+    "manager.idle_episode_minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "description": "legacy setting; Manager sessions no longer roll over after idle time"},
+    "manager.max_episode_tokens": {"type": "integer", "minimum": 2000, "maximum": 200000, "description": "legacy setting; Manager sessions use compaction instead of token-based rollover"},
     "manager.proactive": {"type": "string", "enum": ["off", "attention", "all"], "description": "when the Manager may speak unprompted (used from M4)"},
     "manager.proactive_interval_seconds": {"type": "integer", "minimum": 1, "maximum": 600, "description": "at most one unprompted Manager line per this many seconds"},
     "manager.approvals": {"type": "string", "enum": ["spoken"], "description": "how the Manager answers approvals: a spoken yes is enough (D1)"},
@@ -218,7 +219,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
             low, high = {"idle_episode_minutes": (1, 1440), "max_episode_tokens": (2000, 200000),
                          "proactive_interval_seconds": (1, 600)}[key]
             return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-        allowed = {"mode": ("lfm", "pipeline", "live"), "proactive": ("off", "attention", "all"),
+        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live"), "proactive": ("off", "attention", "all"),
                    "approvals": ("spoken",), "talk": ("tap",)}[key]
         return isinstance(value, str) and value in allowed
     if section in ("voice", "speech"):

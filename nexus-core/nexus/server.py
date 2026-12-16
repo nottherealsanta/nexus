@@ -2575,7 +2575,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         body = await _body(request)
         mutation = getattr(request.state, "mutation", None)
         if runtime.session(p(request, "id")).kind == "manager":
-            raise Conflict("The Manager debug session is read-only; type to the Manager in its dropdown.", code="manager_session_read_only")
+            if body.get("images") or body.get("pastes") or body.get("mode", "send") != "send":
+                raise ValueError("Manager session prompts accept text in send mode only")
+            result = await runtime.manager.typed_session(p(request, "id"), body.get("text"))
+            if mutation is not None:
+                result = {**result, "idempotency_key": mutation["key"]}
+            return JSONResponse(result, status_code=202)
         if body.get("mode") == "interrupt":
             result = await runtime.interrupt_prompt(p(request, "id"), str(body.get("text", "")), images=body.get("images"), pastes=body.get("pastes"), mutation=mutation, typed=True)
         else:

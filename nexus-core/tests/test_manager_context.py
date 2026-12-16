@@ -1,8 +1,6 @@
 """The Manager's read-only context modal (docs/manager.md): what Core returns for both clients."""
 from __future__ import annotations
 
-import time
-
 from manager_support import Harness
 
 from nexus.llmhub.types import Message, Text
@@ -64,24 +62,17 @@ async def test_long_logs_and_blocks_announce_what_was_cut(tmp_path, monkeypatch)
         await h.close()
 
 
-async def test_a_new_episode_shows_the_recap_and_the_earlier_episode(tmp_path, monkeypatch):
+async def test_archived_episode_starts_new_episode(tmp_path, monkeypatch):
     h = Harness(tmp_path, monkeypatch, idle_episode_minutes=1)
     try:
-        async def narrator(material: str) -> str:
-            return "The user asked what is going on."
-
-        h.manager.narrator = narrator
         h.open_stream()
         await h.start()
         await h.say("note")
-        h.manager.clock = lambda: time.time() + 120  # the episode is now older than the idle window
+        previous = h.manager.current_episode()
+        h.store.set_tree_archived(previous.id, True)
         await h.say("note")
         body = (await h.client.get("/api/manager/context")).json()
         assert len(body["episodes"]) == 2
-        assert body["episode"]["continued_from"] == body["episodes"][1]["id"]
-        doc = body["document"]
-        assert "Recap of the previous conversation" in doc
-        assert "The user asked what is going on." in doc
-        assert "earlier: 1" in doc
+        assert body["episode"]["id"] != previous.id
     finally:
         await h.close()

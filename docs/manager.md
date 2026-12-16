@@ -1,6 +1,6 @@
 # The Manager
 
-The Manager is a voice agent above all sessions: one per daemon, across every project. It finds, reads, starts,
+The Concierge gives the Manager a voice: LFM or Codex voice handles conversation and hands deeper work to the Manager ("Concierge + Manager"). The Manager is an agent above all sessions: one per daemon, across every project. It finds, reads, starts,
 steers and answers sessions, and it shows things to the user (cards) and can move the user's screen. It is not a
 coding agent: it reads no files and runs no commands. This page describes the code as it is.
 
@@ -32,7 +32,7 @@ nexus/manager/
   service.py    one per daemon: the call, the holder, the turn worker, episodes, world and facts
   turn.py       TurnState (authority), RateLimiter, SentenceSplitter
   context.py    snapshot, delta, the user's view, the recap, data blocks for session text, the context modal text
-  tools.py      the 18 tools and their catalog, with the authority checks
+  tools.py      the Manager tools and their catalog, with the authority checks
   stage.py      card validation (exactly the 10.7 shapes) and the one-card stage
   view.py       the holder's view, navigation handshake, back stack
   retrieval.py  ranking, fuzzy matching, spoken handles
@@ -48,11 +48,12 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 
 ## General and Manager sessions
 
-Each episode has `Session.kind == "manager"` and is linked by `continued_from`. General is a diamond entry at the
+Each Manager session has `Session.kind == "manager"`. General is a diamond entry at the
 top of the client rail, not a project and not a directory. The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
-endpoints include them. The idle archive sweep still excludes them. Direct prompts to episodes remain prohibited:
-address the Manager through its call.
+endpoints include them. The idle archive sweep still excludes them. `POST /api/session/{id}/prompt` sends typed text to the selected unarchived Manager session, even without an audio call.
+
+The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn.
 
 ## LFM voice and warm lifecycle
 
@@ -110,14 +111,11 @@ close the dropdown while audio and model work continue. A card can open the drop
 With the dropdown closed the session keeps its keys, including its own Escape. The explicit stop shortcut or
 `/manager stop` ends the whole control call. Speech stop, turn cancellation and card dismissal remain separate.
 
-**Open Manager session** opens the current persistent backend Manager session inside Nexus as a read-only debug
-view. It creates the initial session if necessary, without a model request or audio connection. Audio reconnects
-reuse the same session; existing context-limit/idle episode rollover still applies, and an open debug view follows
-the current episode. Episode events also reach the normal global stream. Prompting directly into
-this debug session is rejected; use the dropdown to address the Manager. This explicit debug view supersedes the
-earlier inspector-only decision; it is not a separate Manager conversation implementation.
+**Open Manager session** opens the current persistent backend Manager session inside Nexus. It creates the initial session if necessary, without a model request or audio connection. Audio reconnects
+reuse the same session; an open debug view follows
+the current episode. Episode events also reach the normal global stream. A text-only `send` prompt to the session runs through the Manager service in that selected session, even without an active voice call. This is not a separate Manager conversation implementation.
 
-The dropdown does not show the Manager's model context or its tools: that is the debug view above, which holds
+The dropdown does not show the Manager's model context or its tools: the session view holds
 both spoken and typed turns (each user turn is tagged `speech` or `typed`). On a phone the Manager tab has no
 debug view; while voice is on it shows the call's state rather than the spoken transcript, its field never raises
 the keyboard by itself, and the tab's icon is a waveform. The tab's title row carries the same braille wave as the desktop header (same states and colours), and the tab has the Connect / Disconnect and Mute / Unmute buttons.
@@ -127,15 +125,7 @@ with episodes, recap, state snapshots/deltas and the recent log. The full raw wi
 
 ## Episodes, recap, snapshot and delta (plan section 6)
 
-Within an episode the context only grows. A new episode starts at turn admission (no timers) when the current one
-has been idle for `idle_episode_minutes` or has passed `max_episode_tokens` (measured input tokens, else a
-character estimate). A new call does not start one.
-
-The recap is written before the old episode closes and is carried as the new episode's first context:
-the last four exchanges verbatim, the sessions discussed (handles from the tool calls), the actions taken (from the
-audit), items shown to the user that were not answered, and one same-model narrative call. The narrative is
-optional: if it fails (`ManagerService.narrator` is injectable), the deterministic parts are used and the rollover
-proceeds. Session states are not carried; the snapshot is fresher.
+Handoffs continue the most recently created Manager session. If it is archived, or none exists, the next handoff creates a new session. Calls, elapsed time and token counts do not create sessions; normal context compaction handles long conversations. The legacy idle and token settings no longer cause rollover.
 
 The first turn of an episode gets a state snapshot (projects, needs the user, running, finished in 24 h, five rows
 each, "and N more" when clipped). Later turns get only what changed since the previous turn
@@ -156,8 +146,10 @@ refused.
 | Group | Tools |
 | --- | --- |
 | read | `overview`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
-| act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session` |
+| act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session` |
 | see and show | `navigate`, `show`, `clear_stage` |
+
+The Manager's `open_project` and `open_session` reuse the navigation handshake; `open_website` emits a live `open_url` event after validating the public URL, and `start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their frozen tool catalog; the new tools are declared when a Manager session is created.
 
 Web search uses the configured local SearXNG service and returns fenced untrusted results. Weather uses keyless
 Open-Meteo geocoding and a bounded three-day forecast. Neither read tool needs user-words authority. There is no

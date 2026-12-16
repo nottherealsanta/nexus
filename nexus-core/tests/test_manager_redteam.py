@@ -270,7 +270,7 @@ async def test_the_voice_models_words_cannot_reach_say_as_something_else(h):
 
 # -- the conversation seam, correction and interruption ----------------------------------------------
 
-async def test_the_second_one_still_means_the_row_the_user_saw_after_an_episode_seam(h):
+async def test_the_second_one_still_means_the_row_the_user_saw_after_idle(h):
     first = make(h, "Sidebar polish", age=0.2)
     second = make(h, "Dictation cue", age=0.4)
     h.open_stream()
@@ -282,7 +282,7 @@ async def test_the_second_one_still_means_the_row_the_user_saw_after_an_episode_
     task = asyncio.ensure_future(h.say("open the second one"))
     await h.answer_navigation()
     await task
-    assert h.manager.current_episode().continued_from == episode.id
+    assert h.manager.current_episode().id == episode.id
     assert h.of("manager.navigate")[-1]["data"]["session"] == second.id
     opening = h.store.messages(h.manager.current_episode().id)[0].message.parts[0].text
     assert "sidebar-polish" in opening or "dictation-cue" in opening or "going on" in opening
