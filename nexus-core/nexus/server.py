@@ -530,6 +530,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     # One recorder worker owns every synchronous (and possibly fsyncing) recorder operation.
     recorder = RecorderHost(runtime.bus, client_views, scheduler=scheduler)
     wake = WakeService(runtime.bus, client_views)
+    from .manager.lfm.lifecycle import Lifecycle
+    from .manager.lfm.supervisor import Supervisor
+    from .manager.live.warm import WarmPeer
+
+    runtime.manager.live_warm_pool = WarmPeer(runtime.manager)
+    lfm = Supervisor()
+    lfm_lifecycle = Lifecycle(lfm, runtime.manager)
+    lfm_start_task: asyncio.Task[Any] | None = None
+    lfm_lifecycle.call_start_task = lambda: lfm_start_task
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
@@ -2890,20 +2899,84 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         session = runtime.manager.current_episode()
         return JSONResponse(runtime.manager.session_json(session) if session else None, headers={"cache-control": "no-store"})
 
+    async def manager_lfm_status(request: Request) -> Response:
+        return JSONResponse(lfm.status(), headers={"cache-control": "no-store"})
+
+    async def manager_lfm_turn_check(request: Request) -> Response:
+        import httpx
+
+        runtime.manager.require_holder(request.query_params.get("stream_id", ""))
+        if lfm.status()["state"] != "ready":
+            return JSONResponse({"error": "LFM voice is not ready"}, status_code=503)
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(lfm.url + "/turn-check", content=await request.body(),
+                                             headers={"origin": lfm.url, "content-type": "application/octet-stream"})
+            return Response(response.content, status_code=response.status_code,
+                            headers={"content-type": response.headers.get("content-type", "application/json")})
+        except httpx.HTTPError:
+            return JSONResponse({"error": "LFM voice is unavailable"}, status_code=503)
+
+    async def manager_lfm_voice(websocket: WebSocket) -> None:
+        from .manager.lfm.proxy import bridge
+
+        if token and not hmac.compare_digest(websocket.query_params.get("token", ""), token):
+            await websocket.close(code=4401)
+            return
+        try:
+            call = runtime.manager._holder(websocket.query_params.get("stream_id", ""))
+        except Forbidden:
+            await websocket.close(code=4403)
+            return
+        if runtime.manager.settings()["mode"] != "lfm" or lfm.status()["state"] != "ready":
+            await websocket.close(code=4404)
+            return
+        try:
+            await bridge(websocket, lfm, runtime.manager, call)
+        except OSError:
+            with suppress(Exception):
+                await websocket.close(code=1011)
+
     async def manager_live_stop(request: Request) -> Response:
         body = await _body(request)
         await runtime.manager.live_stop(_view_text(body.get("stream_id"), "stream_id", required=True) or "")
         return Response(status_code=204)
 
+    async def start_manager_call(stream_id: str, client_id: str, *, audio: bool) -> dict[str, Any]:
+        result = await runtime.manager.start(stream_id, client_id, audio=audio)
+        if audio and result["mode"] == "lfm":
+            nonlocal lfm_start_task
+            if lfm_start_task is None or lfm_start_task.done():
+                lfm_start_task = asyncio.create_task(lfm.start())
+        return result
+
     async def manager_start(request: Request) -> Response:
         body = await _body(request)
-        stream_id = _view_text(body.get("stream_id"), "stream_id", required=True)
-        client_id = _view_text(body.get("client_id"), "client_id", required=True)
+        stream_id = _view_text(body.get("stream_id"), "stream_id", required=True) or ""
+        client_id = _view_text(body.get("client_id"), "client_id", required=True) or ""
         audio = body.get("audio", True)
         if not isinstance(audio, bool):
             raise TypeError("audio must be a boolean")
-        return JSONResponse(await runtime.manager.start(stream_id or "", client_id or "", audio=audio),
+        return JSONResponse(await start_manager_call(stream_id, client_id, audio=audio),
                             headers={"cache-control": "no-store"})
+
+    async def manager_wake(request: Request) -> Response:
+        nonlocal config_revision
+        body = await _body(request)
+        stream_id = _view_text(body.get("stream_id"), "stream_id", required=True) or ""
+        client_id = _view_text(body.get("client_id"), "client_id", required=True) or ""
+        async with config_lock:
+            current = config.read()
+            enabled_now = not current["values"]["manager"]["enabled"]
+            if enabled_now:
+                try:
+                    result = config.patch(current["revision"], {"manager.enabled": True}, [])
+                except ConfigConflict as exc:
+                    return JSONResponse({"error": str(exc), "code": "revision_conflict"}, status_code=409)
+                config_revision = result["revision"]
+                runtime.bus.publish("config.changed", {"revision": config_revision})
+        result = await start_manager_call(stream_id, client_id, audio=True)
+        return JSONResponse({**result, "enabled_now": enabled_now}, headers={"cache-control": "no-store"})
 
     async def manager_stop(request: Request) -> Response:
         body = await _body(request)
@@ -3204,8 +3277,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/manager/audit", route(manager_audit)),
         Route("/api/manager/consent", route(manager_consent), methods=["POST"]),
         Route("/api/manager/session", route(manager_session), methods=["GET", "POST"]),
+        Route("/api/manager/lfm", route(manager_lfm_status)),
+        Route("/api/manager/lfm/turn-check", route(manager_lfm_turn_check), methods=["POST"]),
+        WebSocketRoute("/api/manager/lfm/voice", manager_lfm_voice),
         Route("/api/manager/live/stop", route(manager_live_stop), methods=["POST"]),
         Route("/api/manager/start", route(manager_start), methods=["POST"]),
+        Route("/api/manager/wake", route(manager_wake), methods=["POST"]),
         Route("/api/manager/stop", route(manager_stop), methods=["POST"]),
         Route("/api/manager/live/start", route(manager_live_start), methods=["POST"]),
         WebSocketRoute("/api/manager/live/audio", manager_live_audio),
@@ -3236,6 +3313,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
         push_watcher = asyncio.create_task(watch_push())
         wake_watcher = asyncio.create_task(wake.run())
+        lfm_watcher = asyncio.create_task(lfm_lifecycle.run())
+        live_warm_watcher = asyncio.create_task(runtime.manager.live_warm_pool.run())
         await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         try:
             yield
@@ -3250,6 +3329,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             catalog_warm.cancel()
             push_watcher.cancel()
             wake_watcher.cancel()
+            lfm_watcher.cancel()
+            live_warm_watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await usage_watcher
             with suppress(asyncio.CancelledError):
@@ -3265,11 +3346,17 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             await recorder.close()
             await voice.close()
             await file_watches.close()
+            if lfm_start_task is not None:
+                lfm_start_task.cancel()
+                await asyncio.gather(lfm_start_task, return_exceptions=True)
+            await asyncio.gather(lfm_watcher, live_warm_watcher, return_exceptions=True)
+            await lfm.stop()
             await runtime.shutdown()
             await terminal_service.shutdown()
 
     app = Starlette(routes=routes, lifespan=lifespan, middleware=[Middleware(GZipMiddleware, compresslevel=1)])
     # Raw per-stream registry for the future Manager; it does not choose a call holder.
+    app.state.lfm = lfm
     app.state.client_views = client_views
     app.state.file_watches = file_watches
     app.state.perf = perf

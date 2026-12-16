@@ -42,7 +42,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "pwa": {"enabled": False},
     "voice": {"stt_model": "moondream/parakeet-redux"},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
-    "manager": {"enabled": False, "mode": "pipeline", "model": "copilot/gpt-6-luna", "idle_episode_minutes": 30,
+    "manager": {"enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False, "model": "copilot/gpt-6-luna", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }
 
@@ -110,7 +110,9 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
-    "manager.mode": {"type": "string", "enum": ["pipeline", "live"], "description": "which voice front end runs: pipeline (STT, the Manager, TTS) or live (GPT-Live over the ChatGPT sign-in; experimental)"},
+    "manager.mode": {"type": "string", "enum": ["lfm", "live", "pipeline"], "description": "which voice front end runs: local LFM, GPT-Live, or pipeline"},
+    "manager.lfm_warm": {"type": "boolean", "description": "keep the LFM server and models running while Core runs"},
+    "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},
     "manager.idle_episode_minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "description": "a new Manager episode starts after this many idle minutes"},
     "manager.max_episode_tokens": {"type": "integer", "minimum": 2000, "maximum": 200000, "description": "a new Manager episode starts when the current one passes this many tokens"},
@@ -202,7 +204,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
             return value in ("allow", "ask")
         return True
     if section == "manager":
-        if key == "enabled":
+        if key in ("enabled", "lfm_warm", "live_warm"):
             return isinstance(value, bool)
         if key == "model":
             from .llmhub.hub import split_ref
@@ -216,7 +218,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
             low, high = {"idle_episode_minutes": (1, 1440), "max_episode_tokens": (2000, 200000),
                          "proactive_interval_seconds": (1, 600)}[key]
             return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-        allowed = {"mode": ("pipeline", "live"), "proactive": ("off", "attention", "all"),
+        allowed = {"mode": ("lfm", "pipeline", "live"), "proactive": ("off", "attention", "all"),
                    "approvals": ("spoken",), "talk": ("tap",)}[key]
         return isinstance(value, str) and value in allowed
     if section in ("voice", "speech"):

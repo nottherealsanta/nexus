@@ -68,8 +68,9 @@ def _default_factory(svc: ManagerService) -> LiveTransport:
 
 class LiveVoice:
     def __init__(self, svc: ManagerService, call: Call, factory: Factory | None = None,
-                 peer_factory: PeerFactory | None = None) -> None:
+                 peer_factory: PeerFactory | None = None, prepared: tuple[Peer, str] | None = None) -> None:
         self.svc, self.call = svc, call
+        self._prepared = prepared
         self._transport: LiveTransport | None = None
         self._factory = factory or (lambda: _default_factory(svc))
         self._peer_factory: PeerFactory = peer_factory or AiortcPeer
@@ -93,18 +94,22 @@ class LiveVoice:
         transport = self._factory()
         self._transport = transport
         try:
-            peer = self._peer_factory()
+            peer = self._prepared[0] if self._prepared is not None else self._peer_factory()
         except ImportError:
             raise LiveError("live_unsupported", "GPT-Live audio needs the aiortc package; reinstall Nexus.") from None
         self.peer = peer
         peer.on_lost = lambda why: self._on_closed("peer_lost", why)
         peer.on_state = self._peer_state
         try:
-            offer = await peer.offer()
+            offer = self._prepared[1] if self._prepared is not None else await peer.offer()
+            self._prepared = None
             answer = await asyncio.wait_for(transport.start(
                 offer, LiveSession(instructions=INSTRUCTIONS, voice=voice),
                 on_event=self._on_event, on_closed=self._on_closed), 60.0)
             await peer.accept(answer.answer_sdp)
+        except asyncio.CancelledError:
+            await self.close("startup_failed")
+            raise
         except TimeoutError:
             await self.close("startup_failed")
             raise LiveError("live_timeout", "Timed out starting the call") from None

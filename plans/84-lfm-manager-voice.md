@@ -29,7 +29,7 @@ TurnSense, Trelis barge-in); it is not redesigned.
 - [x] 1. LFM server in Prime `lfm-voice/` (port of `live_voice.py`, demo + manager tool modes, delegate protocol,
       checks).
 - [ ] 2. `nexus-voice` Rust crate: VPIO engine, turn logic, earcons, protocol client, metrics, CLI for acceptance.
-- [ ] 3. Core: `lfm` mode, server supervisor, WebSocket/turn-check proxy, delegation, warm settings, `nexus voice lfm`.
+- [x] 3. Core: `lfm` mode, server supervisor, WebSocket/turn-check proxy, delegation, warm settings, `nexus voice lfm`. GPT-Live warm uses a local WebRTC offer only; no unowned provider call. Real LFM audio acceptance remains in step 6.
 - [x] 4. Core: visible Manager episodes for the General rail entry; weather and web search Manager tools.
 - [ ] 5. TUI + Rune: `lfm` mode via `nexus-voice`, settings, diamond rail entry, wake starts the Manager.
 - [ ] 6. Live acceptance (§9 of the brief): end to end, chat, interruption counts, AEC check, end of turn, resources.
