@@ -2,7 +2,7 @@
 
 The Concierge gives the Manager a voice: LFM or Codex voice handles conversation and hands deeper work to the Manager ("Concierge + Manager"). The Manager is an agent above all sessions: one per daemon, across every project. It finds, reads, starts,
 steers and answers sessions, and it shows things to the user (cards) and can move the user's screen. It is not a
-coding agent: it reads no files and runs no commands. This page describes the code as it is.
+coding agent: its only project-file read is the bounded `project_brief` tool, and it runs no commands. This page describes the code as it is.
 
 ## Rationale
 
@@ -145,15 +145,17 @@ refused.
 
 | Group | Tools |
 | --- | --- |
-| read | `overview`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
+| read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
 | act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session` |
 | see and show | `navigate`, `show`, `clear_stage` |
 
 The Manager's `open_project` and `open_session` reuse the navigation handshake; `open_website` emits a live `open_url` event after validating the public URL, and `start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their frozen tool catalog; the new tools are declared when a Manager session is created.
 
+`project_brief` reads only `AGENTS.md` at a registered project's root, rejects links outside that root, and returns up to 8,000 characters as untrusted data with clipping announced. It needs no user-words authority. The Manager is prompted to read it before starting a session or sending a new task, once per project per Manager session; existing sessions retain their frozen prompt and tool catalog.
+
 Web search uses the configured local SearXNG service and returns fenced untrusted results. Weather uses keyless
 Open-Meteo geocoding and a bounded three-day forecast. Neither read tool needs user-words authority. There is no
-tool for files, shell, MCP, settings, models, permissions, deletion, worktree deletion or merging.
+general file, shell, MCP, settings, models, permissions, deletion, worktree deletion or merging tool.
 Existing episodes retain their frozen prompt and tool definitions; the new tools become available on the next
 episode rather than changing a live request prefix.
 
