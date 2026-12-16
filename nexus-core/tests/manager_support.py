@@ -35,6 +35,7 @@ class Harness:
         self.home = tmp_path / "home"
         monkeypatch.setenv("NEXUS10_HOME", str(self.home))
         if enabled:
+            settings.setdefault("mode", "pipeline")
             enable_manager(self.home, model, **settings)
         self.store = Store(tmp_path / "nexus.db")
         self.rt = make_runtime(self.store)
