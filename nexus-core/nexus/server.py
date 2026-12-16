@@ -2936,19 +2936,41 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         await runtime.manager.live_stop(_view_text(body.get("stream_id"), "stream_id", required=True) or "")
         return Response(status_code=204)
 
-    async def manager_start(request: Request) -> Response:
-        body = await _body(request)
-        stream_id = _view_text(body.get("stream_id"), "stream_id", required=True)
-        client_id = _view_text(body.get("client_id"), "client_id", required=True)
-        audio = body.get("audio", True)
-        if not isinstance(audio, bool):
-            raise TypeError("audio must be a boolean")
-        result = await runtime.manager.start(stream_id or "", client_id or "", audio=audio)
+    async def start_manager_call(stream_id: str, client_id: str, *, audio: bool) -> dict[str, Any]:
+        result = await runtime.manager.start(stream_id, client_id, audio=audio)
         if audio and result["mode"] == "lfm":
             nonlocal lfm_start_task
             if lfm_start_task is None or lfm_start_task.done():
                 lfm_start_task = asyncio.create_task(lfm.start())
-        return JSONResponse(result, headers={"cache-control": "no-store"})
+        return result
+
+    async def manager_start(request: Request) -> Response:
+        body = await _body(request)
+        stream_id = _view_text(body.get("stream_id"), "stream_id", required=True) or ""
+        client_id = _view_text(body.get("client_id"), "client_id", required=True) or ""
+        audio = body.get("audio", True)
+        if not isinstance(audio, bool):
+            raise TypeError("audio must be a boolean")
+        return JSONResponse(await start_manager_call(stream_id, client_id, audio=audio),
+                            headers={"cache-control": "no-store"})
+
+    async def manager_wake(request: Request) -> Response:
+        nonlocal config_revision
+        body = await _body(request)
+        stream_id = _view_text(body.get("stream_id"), "stream_id", required=True) or ""
+        client_id = _view_text(body.get("client_id"), "client_id", required=True) or ""
+        async with config_lock:
+            current = config.read()
+            enabled_now = not current["values"]["manager"]["enabled"]
+            if enabled_now:
+                try:
+                    result = config.patch(current["revision"], {"manager.enabled": True}, [])
+                except ConfigConflict as exc:
+                    return JSONResponse({"error": str(exc), "code": "revision_conflict"}, status_code=409)
+                config_revision = result["revision"]
+                runtime.bus.publish("config.changed", {"revision": config_revision})
+        result = await start_manager_call(stream_id, client_id, audio=True)
+        return JSONResponse({**result, "enabled_now": enabled_now}, headers={"cache-control": "no-store"})
 
     async def manager_stop(request: Request) -> Response:
         body = await _body(request)
@@ -3254,6 +3276,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         WebSocketRoute("/api/manager/lfm/voice", manager_lfm_voice),
         Route("/api/manager/live/stop", route(manager_live_stop), methods=["POST"]),
         Route("/api/manager/start", route(manager_start), methods=["POST"]),
+        Route("/api/manager/wake", route(manager_wake), methods=["POST"]),
         Route("/api/manager/stop", route(manager_stop), methods=["POST"]),
         Route("/api/manager/live/start", route(manager_live_start), methods=["POST"]),
         WebSocketRoute("/api/manager/live/audio", manager_live_audio),
