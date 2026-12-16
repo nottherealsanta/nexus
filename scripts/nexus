@@ -148,6 +148,7 @@ tui() {
     NEXUS_TUI_LAUNCH_DIR="$PWD_AT_START" NEXUS_TUI_CORE_CMD="$(core_cmd)" exec "$bin" "$@"
   fi
   ensure_cargo
+  printf '› Rebuilding the TUI (sources changed)...\n'
   (cd "$TUI" && NEXUS_TUI_LAUNCH_DIR="$PWD_AT_START" NEXUS_TUI_CORE_CMD="$(core_cmd)" cargo run --quiet ${profile[@]+"${profile[@]}"} -- "$@")
 }
 
