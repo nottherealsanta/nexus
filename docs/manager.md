@@ -63,6 +63,10 @@ log stays in the inspector. Normal discovery still hides these sessions. `tests/
 `Session` gained `kind`, `topic` and `topic_seq`; `Project` gained `hidden`; `message` gained `origin`. An existing
 0.10 database gains the columns in place on open (schema version unchanged, like the payload-storage columns).
 
+## LFM server lifecycle
+
+`manager.lfm_warm` starts the local LFM server at Core startup and keeps it resident. When off, Core stops it after two minutes without an active Manager call; `NEXUS_LFM_IDLE_SECONDS` overrides the idle delay for tests. Core stops the server on shutdown. Changes to the setting are observed while Core is running.
+
 ## The call
 
 One call at a time. A client opens `GET /api/event`, reads `stream_id` from `server.connected`, and starts the call

@@ -530,10 +530,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     # One recorder worker owns every synchronous (and possibly fsyncing) recorder operation.
     recorder = RecorderHost(runtime.bus, client_views, scheduler=scheduler)
     wake = WakeService(runtime.bus, client_views)
+    from .manager.lfm.lifecycle import Lifecycle
     from .manager.lfm.supervisor import Supervisor
 
     lfm = Supervisor()
+    lfm_lifecycle = Lifecycle(lfm, runtime.manager)
     lfm_start_task: asyncio.Task[Any] | None = None
+    lfm_lifecycle.call_start_task = lambda: lfm_start_task
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
@@ -3307,6 +3310,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
         push_watcher = asyncio.create_task(watch_push())
         wake_watcher = asyncio.create_task(wake.run())
+        lfm_watcher = asyncio.create_task(lfm_lifecycle.run())
         await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         try:
             yield
@@ -3321,6 +3325,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             catalog_warm.cancel()
             push_watcher.cancel()
             wake_watcher.cancel()
+            lfm_watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await usage_watcher
             with suppress(asyncio.CancelledError):
@@ -3339,6 +3344,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if lfm_start_task is not None:
                 lfm_start_task.cancel()
                 await asyncio.gather(lfm_start_task, return_exceptions=True)
+            await asyncio.gather(lfm_watcher, return_exceptions=True)
             await lfm.stop()
             await runtime.shutdown()
             await terminal_service.shutdown()
