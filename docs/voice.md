@@ -13,37 +13,56 @@ are tested; a real microphone and a real local STT model remain unverified.
 Adapted from old Nexus `docs/voice.md`. Models come from the standard Hugging Face
 cache (`$HF_HUB_CACHE`, `$HF_HOME/hub`, `$XDG_CACHE_HOME/huggingface/hub`, then
 `~/.cache/huggingface/hub`). Nexus keeps no copy of its own. The runtime is the
-optional extra: `nexus voice init` (Moondream Photon through `moondream`, PyTorch,
-numpy, Hugging Face Hub and ptts).
+optional extra: `nexus voice init` installs the packages the platform needs
+(Cohere through MLX `mlx-audio` on Apple silicon, Moondream Photon through
+`moondream`, PyTorch, numpy, Hugging Face Hub and ptts).
 
-Defaults, changeable in `config.toml`: `[voice] stt_model =
-"moondream/parakeet-redux"`, `[speech] tts_model = "gradium/phonon-31m-en"`.
+Defaults, changeable in `config.toml`: `[voice] stt_model` is
+`mlx-community/cohere-transcribe-2.0-nano-8bit` on macOS arm64 and
+`moondream/parakeet-redux` on other supported platforms (Linux x86-64/aarch64);
+`[speech] tts_model = "gradium/phonon-31m-en"`.
 
-The STT model is Moondream's packed ternary Parakeet Redux checkpoint (177.8 MB
-of weights, 179 MB including its config, tokenizer and ternary manifest). Photon
-reads the base-3 packed checkpoint; the CPU and Metal paths keep the packed
-codes, and CUDA uses Kestrel's resident dense form. Nexus does not decode a
-custom weight container or build an f32 Transformers model.
+The default STT model on Apple silicon is Cohere Transcribe 2 Nano (MLX 8-bit,
+568 MB including its configs, tokenizers and weights), loaded through
+`mlx-audio` at a pinned Git commit. The fallback engine is Moondream's packed
+ternary Parakeet Redux checkpoint (177.8 MB of weights, 179 MB including its
+config, tokenizer and ternary manifest). Photon reads the base-3 packed
+checkpoint; the CPU and Metal paths keep the packed codes, and CUDA uses
+Kestrel's resident dense form. Nexus does not decode a custom weight container
+or build a f32 Transformers model. An explicit
+`stt_model = "moondream/parakeet-redux"` on a Mac keeps working through Photon.
 
 ## Status
 
 `GET /api/voice` returns `{stt, tts}`, each `{state, repo, revision, cache_path,
 size, error}`. `state` is `unsupported`, `runtime_missing`, `absent`,
 `downloading`, `ready`, `loaded` or `error`. It never loads a model or downloads
-(`nexus/voice/hf_cache.py`, `nexus/voice/status.py`). STT uses one pinned
-snapshot: `moondream/parakeet-redux` at revision
-`2bf128600aac4b16946f7ed8372e56117fe5e23b`, with `model.safetensors`,
-`config.json`, `ternary.json` and `tokenizer.json`. The manifest sizes and
-SHA-256 hashes are checked before a download is reported as ready. For an absent
-pinned model `size` is the expected download size, so consent dialogs show the
-real figure. The installed runtime must be exactly `moondream 2.6.1` with
-`kestrel 0.9.1`; any other version is reported as `runtime_missing` with a
-reinstall message.
+(`nexus/voice/hf_cache.py`, `nexus/voice/status.py`). Every STT model uses one
+pinned snapshot:
 
-STT inference is supported on macOS 14 or newer on Apple silicon (the locked
-PyTorch 2.14 wheel is macOS 14+), and on glibc Linux x86-64 (glibc 2.28 or newer)
-and aarch64 (glibc 2.34 or newer). The native Kestrel and PyTorch wheels have
-CPython 3.14 builds for those platforms. The model weights are CC-BY-4.0. The
+- `mlx-community/cohere-transcribe-2.0-nano-8bit` at revision
+  `a672c2ff33b580749bd81473b4526a1a0b021e9f`, with every tree file except
+  `README.md` and `.gitattributes` (11 files, 568,348,043 bytes);
+- `moondream/parakeet-redux` at revision
+  `2bf128600aac4b16946f7ed8372e56117fe5e23b`, with `model.safetensors`,
+  `config.json`, `ternary.json` and `tokenizer.json`.
+
+The manifest sizes and SHA-256 hashes are checked before a download is reported
+as ready. For an absent pinned model `size` is the expected download size, so
+consent dialogs show the real figure. The selected engine's runtime modules are
+checked: `mlx_audio`, `mlx`, `numpy` and `huggingface_hub` for Cohere;
+`moondream`, `kestrel`, `kestrel_native`, `kestrel_kernels`, `torch`, `numpy`
+and `huggingface_hub` for Parakeet. For Parakeet the installed runtime must also
+be exactly `moondream 2.6.1` with `kestrel 0.9.1`; any other version is reported
+as `runtime_missing` with a reinstall message.
+
+Cohere inference is supported on macOS on Apple silicon. Setting it on any other
+platform reports `unsupported` with a message to use
+`moondream/parakeet-redux`. Parakeet STT inference is supported on macOS 14 or
+newer on Apple silicon (the locked PyTorch 2.14 wheel is macOS 14+), and on
+glibc Linux x86-64 (glibc 2.28 or newer) and aarch64 (glibc 2.34 or newer). The
+native Kestrel and PyTorch wheels have CPython 3.14 builds for those platforms.
+The Cohere weights are Apache-2.0; the Parakeet weights are CC-BY-4.0. The
 Photon runtime is installed separately from PyPI; at the version examined, its
 `kestrel-kernels` dependency is proprietary M87 Labs software and Kestrel
 enables basic usage telemetry by default. Nexus does not redistribute the
@@ -86,27 +105,34 @@ global `voice.progress` event with `model: "stt"`, `state`, `bytes_done`,
 reporting `ready`. The worker writes to the standard HF cache, not a Nexus model
 directory.
 
-The Photon runtime is not imported or started at daemon startup.
-`POST /api/voice/stt/prepare` starts it from the verified local snapshot before
-capture; transcription also starts it on demand. STT runs in one isolated child
-process (`nexus/voice/worker.py`) so the daemon's environment is never changed:
+No STT runtime is imported or started at daemon startup.
+`POST /api/voice/stt/prepare` starts the selected engine from the verified local
+snapshot before capture; transcription also starts it on demand. STT runs in one
+isolated child process (`nexus/voice/worker.py`) so the daemon's environment is
+never changed:
 
-- The parent passes `MODEL_ID` only to select the registered Photon family; the
-  verified local `model_path` is authoritative for the checkpoint, tokenizer and
-  ternary manifest. The worker gives Photon an owned directory of symlinks, so
-  Kestrel takes its local checkpoint branch. A missing or deleted cache fails as
-  a missing file instead of an implicit `snapshot_download`.
-- Kestrel's telemetry reporter is replaced by a no-op and its Hugging Face
-  config probe is disabled. A process-local Python socket guard, best effort and
-  not an OS sandbox, rejects non-loopback DNS lookups and connections made
-  through Python's socket module. Native runtime libraries can bypass it; the
-  exact reviewed versions and offline mode are the primary guarantees.
-- The reviewed runtime is exactly `moondream 2.6.1` with `kestrel 0.9.1`. The
-  worker checks the installed distributions and fails closed on any other
-  version instead of silently applying the private telemetry/probe shims to an
-  unreviewed release.
+- The model id selects the engine and is passed to the worker with the verified
+  local snapshot path; no remote repo resolution is intended. Cohere loads the
+  snapshot directory with `mlx_audio.stt.load` and calls `generate` with a
+  float32 16 kHz array and `language="en"`. Parakeet gives Photon an owned
+  directory of symlinks, so Kestrel takes its local checkpoint branch; the
+  snapshot is authoritative for the checkpoint, tokenizer and ternary manifest.
+  A missing or deleted cache fails as a missing file instead of an implicit
+  `snapshot_download`.
+- For Photon, Kestrel's telemetry reporter is replaced by a no-op and its Hugging
+  Face config probe is disabled. A process-local Python socket guard, best
+  effort and not an OS sandbox, rejects non-loopback DNS lookups and connections
+  made through Python's socket module. Native runtime libraries can bypass it;
+  the pinned versions, offline environment and local snapshot are the primary
+  guarantees.
+- The reviewed Parakeet runtime is exactly `moondream 2.6.1` with
+  `kestrel 0.9.1`. The worker checks the installed distributions and fails closed
+  on any other version instead of silently applying the private telemetry/probe
+  shims to an unreviewed release. Cohere uses `mlx-audio` from the pinned Git
+  commit (`mlx-audio 0.6.12`, `mlx 0.32.5`).
 - The verified sizes and SHA-256 hashes are checked by Core before the worker
-  starts. A missing or corrupt snapshot fails closed.
+  starts. A missing or corrupt snapshot fails closed. No engine silently switches
+  to another model on a load error.
 
 Inference is serialized on the single worker. Internal recorder-window jobs share that worker:
 interactive requests have priority, pending recorder previews are replaceable, and recorder finals
@@ -123,10 +149,12 @@ Older configuration files may still say
 `[voice] stt_model = "ConwayResearch/Underdog-Bark-3.0-Clean"`. That engine is
 no longer supported. `GET /api/voice`, `nexus voice status` and dictation report
 an explicit message asking you to set `[voice] stt_model =
-"moondream/parakeet-redux"` in `config.toml` and download the new model. Nexus
-does not rewrite the setting automatically and does not delete the cached Bark
-files as part of the migration. An explicit Remove action in Settings still
-deletes only the configured repository after its own confirmation.
+"mlx-community/cohere-transcribe-2.0-nano-8bit"` on Apple silicon or
+`"moondream/parakeet-redux"` elsewhere in `config.toml` and download the new
+model. Nexus does not rewrite the setting automatically and does not delete the
+cached Bark files as part of the migration. An explicit Remove action in
+Settings still deletes only the configured repository after its own
+confirmation.
 
 ## Speech
 
@@ -399,25 +427,28 @@ runtime provides audio input.
 
 ## Installing the runtime
 
-The heavy packages (Moondream Photon, PyTorch, numpy, Hugging Face Hub and ptts) are
-the optional `voice` extra and are never installed with Nexus. `nexus voice init`
-installs them quietly into the environment Nexus runs from (`uv pip install --python <that
-python>`, or `pip` without uv), preserving errors. It prints model status and asks you to
-restart Core (`nexus daemon stop` then `nexus daemon start`). It downloads both configured
-models into the Hugging Face cache, verifying the pinned STT snapshot. Failures are reported
-per model and return a nonzero exit code; rerun the command to retry. `nexus voice status`
-shows the status without installing.
-The extra pins `moondream==2.6.1` and `kestrel==0.9.1`; the worker refuses any other
-installed version rather than applying the reviewed private shims to it.
-Models are downloaded only on request (through init or Settings). In a development checkout `uv sync`
-removes these packages again; use `uv sync --extra voice` there instead.
+The heavy packages (MLX `mlx-audio` on Apple silicon, Moondream Photon, PyTorch, numpy,
+Hugging Face Hub and ptts) are the optional `voice` extra and are never installed with
+Nexus. Platform markers pick what each platform needs; `mlx-audio` is pinned to a Git commit
+and only installed on macOS arm64. `nexus voice init` installs the applicable requirements
+quietly into the environment Nexus runs from (`uv pip install --python <that python>`, or
+`pip` without uv), preserving errors. It prints model status and asks you to restart Core
+(`nexus daemon stop` then `nexus daemon start`). It downloads both configured models into the
+Hugging Face cache, verifying the pinned STT snapshot. Failures are reported per model and
+return a nonzero exit code; rerun the command to retry. `nexus voice status` shows the status
+without installing. The extra pins `moondream==2.6.1` and `kestrel==0.9.1` for Parakeet;
+the worker refuses any other installed version rather than applying the reviewed private
+shims to it. Models are downloaded only on request (through init or Settings). In a
+development checkout `uv sync` removes these packages again; use `uv sync --extra voice`
+there instead.
 
 ## Settings: Voice and speech
 
 Both clients show the models in Settings → Voice and speech (manifest section `dictation`):
 state, repo, size, cache path and any error (for example `nexus voice init`) per model, from
-`GET /api/voice`. Download asks for consent first (repo, about 179 MB for speech to text and
-65 MB for text to speech, from Hugging Face into the standard cache), then calls
+`GET /api/voice`. Download asks for consent first (repo, size: about 568 MB for the Cohere
+speech-to-text model on Apple silicon or about 179 MB for Parakeet Redux, and 65 MB for text
+to speech, from Hugging Face into the standard cache), then calls
 `POST /api/voice/stt/download` or `/tts/download` and follows `voice.progress`
 (STT events use `model: "stt"`; TTS events use `target: "tts"`, with `state`, `repo` and `error`). Remove
 confirms (Cancel is the default) and calls `DELETE /api/voice/{stt|tts}`, which deletes only
@@ -431,19 +462,20 @@ A real audio/model benchmark is opt-in and never downloads anything. Download th
 through the app first, then from `nexus-core`:
 
 ```sh
-uv run --extra voice python -m nexus.voice.benchmark speech.wav --device cpu --repeat 3
+uv run --extra voice python -m nexus.voice.benchmark speech.wav --model mlx-community/cohere-transcribe-2.0-nano-8bit --repeat 3
+uv run --extra voice python -m nexus.voice.benchmark speech.wav --model moondream/parakeet-redux --device cpu --repeat 3
 ```
 
-It uses the same isolated offline worker and prints load time, per-run transcription
-time, real-time factor and RSS. **No real audio or model benchmark has been run for this
-change**; the results above are not measured numbers.
+It uses the same isolated offline worker for both engines (the default is the platform
+default) and prints load time, per-run transcription time, real-time factor and RSS. The
+2026-12-16 benchmark is in `reports/stt-benchmark-2026-12-16.md`.
 
 ## Verification status
 
 Decision (2026-10-29): section I is accepted without a run against real audio, a real
 model download or a browser. Everything above is covered by unit, fake-worker and API
 tests. The Bark path is gone; its cached files are left for the user to remove. The
-pinned Parakeet Redux hashes and allowlist come from the Hugging Face revision metadata.
-The real pinned model was prepared successfully on Apple silicon with PyTorch
-2.14.1. Real microphone capture, transcription, and playback and
-Settings in a browser are not verified. The opt-in benchmark above has not been run.
+pinned Cohere and Parakeet Redux hashes and allowlists come from the Hugging Face
+revisions. Both pinned models were prepared and transcribed real speech on Apple silicon
+(Cohere MLX and Parakeet CPU, 2026-12-16). Real microphone capture, playback and Settings
+in a browser are not verified.

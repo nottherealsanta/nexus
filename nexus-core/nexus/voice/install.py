@@ -95,7 +95,7 @@ def init() -> int:
         print(f"› Preparing {label.lower()} model ({entry['repo']})...", flush=True)
         try:
             if name == "stt":
-                download.download_stt(ModelStore())
+                download.download_stt(ModelStore(entry["repo"]))
             else:
                 repo, revision, files = status._chosen(status.TTS, entry["repo"])["repos"][0]
                 download.download_tts(repo, revision, files)

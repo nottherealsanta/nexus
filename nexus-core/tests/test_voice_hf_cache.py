@@ -1,5 +1,5 @@
-from nexus.voice import hf_cache, status
-from nexus.voice.store import EXPECTED_SIZE
+from nexus.voice import hf_cache, status, store
+from nexus.voice.store import COHERE_MANIFEST, COHERE_MODEL_ID, COHERE_REVISION, EXPECTED_SIZE, EXPECTED_SIZES
 
 H = "a" * 40
 
@@ -12,8 +12,9 @@ def make(root, repo, files, ref="main", incomplete=False):
     snap = d / "snapshots" / H
     snap.mkdir(parents=True)
     for f in files:
+        (snap / f).parent.mkdir(parents=True, exist_ok=True)
         (snap / f).write_bytes(b"x" * 10)
-        (d / "blobs" / f).write_bytes(b"x" * 10)
+        (d / "blobs" / f.replace("/", "_")).write_bytes(b"x" * 10)
     if incomplete:
         (d / "blobs" / "z.incomplete").write_bytes(b"")
 
@@ -58,14 +59,60 @@ def test_status_states(monkeypatch, tmp_path):
     assert status.status()["tts"]["state"] == "ready"
 
 
-def test_stt_status_reports_the_pinned_model_and_download_size(monkeypatch, tmp_path):
+def test_stt_status_reports_the_pinned_parakeet_model_and_download_size(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "config.toml").write_text(
+        '[voice]\nstt_model = "moondream/parakeet-redux"\n', encoding="utf-8"
+    )
     monkeypatch.setattr(status, "_platform_stt_supported", lambda: True)
     stt = status.status()["stt"]
     assert stt["repo"] == "moondream/parakeet-redux"
     assert stt["revision"] == "2bf128600aac4b16946f7ed8372e56117fe5e23b"
     assert stt["state"] == "absent"
     assert stt["size"] == EXPECTED_SIZE > 0
+
+
+def test_stt_status_reports_the_pinned_cohere_model_and_checks_its_modules(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "config.toml").write_text(
+        f'[voice]\nstt_model = "{COHERE_MODEL_ID}"\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(status, "_platform_stt_supported", lambda: True)
+    monkeypatch.setattr(store.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(store.platform, "machine", lambda: "arm64")
+    stt = status.status()["stt"]
+    assert stt["repo"] == COHERE_MODEL_ID
+    assert stt["revision"] == COHERE_REVISION
+    assert stt["state"] == "absent"
+    assert stt["size"] == EXPECTED_SIZES[COHERE_MODEL_ID]
+    make(tmp_path, COHERE_MODEL_ID, list(COHERE_MANIFEST), ref=COHERE_REVISION)
+    snapshots = tmp_path / ("models--" + COHERE_MODEL_ID.replace("/", "--")) / "snapshots"
+    (snapshots / H).rename(snapshots / COHERE_REVISION)
+    monkeypatch.setattr(status, "_missing", lambda modules: [] if "mlx_audio" in modules else ["mlx_audio"])
+    assert status.entry(status.STT_ENGINES[COHERE_MODEL_ID], supported=True)["state"] == "ready"
+    monkeypatch.setattr(status, "_missing", lambda modules: ["mlx_audio"] if "mlx_audio" in modules else [])
+    missing = status.entry(status.STT_ENGINES[COHERE_MODEL_ID], supported=True)
+    assert missing["state"] == "runtime_missing" and "mlx_audio" in missing["error"]
+
+
+def test_cohere_on_linux_reports_unsupported(monkeypatch, tmp_path):
+    monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path / "hub"))
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "config.toml").write_text(
+        f'[voice]\nstt_model = "{COHERE_MODEL_ID}"\n', encoding="utf-8"
+    )
+    monkeypatch.setattr(status, "_platform_stt_supported", lambda: True)
+    monkeypatch.setattr(store.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(store.platform, "machine", lambda: "x86_64")
+    stt = status.status()["stt"]
+    assert stt["state"] == "unsupported"
+    assert "macOS on Apple silicon" in stt["error"]
+    assert "moondream/parakeet-redux" in stt["error"]
 
 
 def test_stt_status_rejects_an_unreviewed_runtime_version(monkeypatch, tmp_path):

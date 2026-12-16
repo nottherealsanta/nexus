@@ -8,14 +8,30 @@ from importlib import metadata
 from typing import Any
 
 from . import hf_cache
-from .store import EXPECTED_SIZES, REPOS, REVIEWED_RUNTIME, unsupported_reason
+from .store import (
+    COHERE_MANIFEST,
+    COHERE_MODEL_ID,
+    COHERE_REVISION,
+    EXPECTED_SIZES,
+    MODEL_ID,
+    REPOS,
+    REVIEWED_RUNTIME,
+    unsupported_reason,
+)
 
 STT = {
-    "repos": [(repo.repo, repo.revision, list(repo.files)) for repo in REPOS],
+    "repos": [(repo.repo, repo.revision, list(repo.files)) for repo in REPOS if repo.repo == MODEL_ID],
     "modules": ["moondream", "kestrel", "kestrel_native", "kestrel_kernels", "torch", "numpy", "huggingface_hub"],
     "versions": REVIEWED_RUNTIME,
     "extra": "voice",
 }
+COHERE_STT = {
+    "repos": [(COHERE_MODEL_ID, COHERE_REVISION, list(COHERE_MANIFEST))],
+    "modules": ["mlx_audio", "mlx", "numpy", "huggingface_hub"],
+    "versions": {},
+    "extra": "voice",
+}
+STT_ENGINES = {MODEL_ID: STT, COHERE_MODEL_ID: COHERE_STT}
 TTS = {
     "repos": [("gradium/phonon-31m-en", "main", ["config.json", "model.q8.gguf", "tokenizer.json",
                                                "default-voice.safetensors"])],
@@ -127,8 +143,9 @@ def status() -> dict[str, Any]:
     system = platform.system()
     stt_repo = values["voice"]["stt_model"]
     supported = _platform_stt_supported()
-    stt = entry(_chosen(STT, stt_repo), supported=supported)
-    if stt["state"] == "ready" and (error := _mac_torch_error()):
+    spec = STT_ENGINES.get(stt_repo, STT)
+    stt = entry(_chosen(spec, stt_repo), supported=supported)
+    if stt_repo == MODEL_ID and stt["state"] == "ready" and (error := _mac_torch_error()):
         stt.update(state="runtime_missing", error=error)
     reason = unsupported_reason(stt_repo)
     if reason is not None:

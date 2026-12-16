@@ -1,7 +1,7 @@
 """Lazy STT model lifecycle, consented cache download and fair serialized inference.
 
-Photon runs in one dedicated child process, keeping torch, Kestrel and its
-telemetry reporter out of the daemon's process. The worker is loaded on the
+The selected engine (Cohere MLX or Photon) runs in one dedicated child process,
+keeping its runtime out of the daemon's process. The worker is loaded on the
 first transcription only and closed after an idle hour.
 
 One scheduler admits every caller to the same worker. Interactive dictation and
@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from .model import TranscribeResult, VoiceError
-from .store import EXPECTED_SIZE, EXPECTED_SIZES, MODEL_ID, ModelPaths, ModelStore, unsupported_reason
+from .store import EXPECTED_SIZES, MODEL_ID, ModelPaths, ModelStore, unsupported_reason
 
 _PATH = re.compile(r"(?:[A-Za-z]:\\|~?/)[^\s'\",;)]*")
 IDLE_UNLOAD_SECONDS = 3600
@@ -102,25 +102,14 @@ class Engine(Protocol):
     async def close(self) -> None: ...
 
 
-def _default_engine(paths: ModelPaths) -> Engine:
-    from .engine import PhotonWorkerEngine
-
-    return PhotonWorkerEngine(paths)
-
-
-def _default_available() -> bool:
-    from .engine import PhotonWorkerEngine
-
-    return PhotonWorkerEngine.available()
-
-
-_default_engine.available = staticmethod(_default_available)
-
-
-def _default_download(store: ModelStore) -> ModelPaths:
+def _default_download(store: ModelStore, repo: str) -> ModelPaths:
     from .download import download_stt
 
-    return download_stt(store)
+    return download_stt(store, repo)
+
+
+def _expected_size(repo: str) -> int:
+    return EXPECTED_SIZES.get(repo, 0)
 
 
 class VoiceManager:
@@ -147,9 +136,9 @@ class VoiceManager:
         ):
             raise ValueError("recorder_execute_timeout_s must be a positive number or None")
         self.repo_getter = repo_getter
-        self.engine_factory = engine_factory or _default_engine
+        self.engine_factory = engine_factory
         self.store = store or ModelStore()
-        self.download_runner = download_runner or _default_download
+        self.download_runner = download_runner
         self.idle_unload_seconds = idle_unload_seconds
         self._max_recorder_finals = max_recorder_finals
         self.recorder_execute_timeout_s = recorder_execute_timeout_s
@@ -172,6 +161,26 @@ class VoiceManager:
 
     def _repo(self) -> str:
         return self.repo_getter() if callable(self.repo_getter) else self.repo_getter
+
+    def _available(self) -> bool:
+        if self.engine_factory is not None:
+            availability = getattr(self.engine_factory, "available", None)
+            return True if not callable(availability) else bool(availability())
+        from .engine import available_for
+
+        return available_for(self._repo())
+
+    async def _verified_paths(self) -> ModelPaths:
+        if isinstance(self.store, ModelStore):
+            return await asyncio.to_thread(self.store.verified_paths, self._repo())
+        return await asyncio.to_thread(self.store.verified_paths)
+
+    def _make_engine(self, paths: ModelPaths) -> Engine:
+        if self.engine_factory is not None:
+            return self.engine_factory(paths)
+        from .engine import engine_for
+
+        return engine_for(self._repo(), paths)
 
     @property
     def loaded(self) -> bool:
@@ -211,11 +220,10 @@ class VoiceManager:
             return "voice_model_unsupported"
         if self._engine is not None:
             return None
-        availability = getattr(self.engine_factory, "available", None)
-        if callable(availability) and not availability():
+        if not self._available():
             return "voice_dependency_missing"
         try:
-            await asyncio.to_thread(self.store.verified_paths)
+            await self._verified_paths()
         except FileNotFoundError:
             return "voice_model_not_cached"
         except Exception:  # noqa: BLE001 - any cache verification failure is a stable invalid status
@@ -231,7 +239,7 @@ class VoiceManager:
         return {
             "state": self._download_state,
             "bytes_done": self._download_bytes,
-            "bytes_total": EXPECTED_SIZE,
+            "bytes_total": _expected_size(self._repo()),
             "error": self._download_error,
         }
 
@@ -514,18 +522,17 @@ class VoiceManager:
             raise VoiceError("voice_model_unsupported", reason)
         if self._engine is not None:
             return self._engine
-        availability = getattr(self.engine_factory, "available", None)
-        if callable(availability) and not availability():
+        if not self._available():
             raise VoiceError("voice_dependency_missing", "STT needs the voice extra: nexus voice init")
         try:
-            paths = await asyncio.to_thread(self.store.verified_paths)
+            paths = await self._verified_paths()
         except FileNotFoundError as exc:
             raise VoiceError("voice_model_not_cached", "The STT model is not downloaded") from exc
         except Exception as exc:
             self._last_error = _describe(exc)
             raise VoiceError("voice_model_invalid", "The cached STT model failed verification") from exc
 
-        engine = self.engine_factory(paths)
+        engine = self._make_engine(paths)
         try:
             await engine.load()
         except asyncio.CancelledError:
@@ -558,30 +565,32 @@ class VoiceManager:
         self._download_state = "downloading"
         self._download_error = None
         self._download_bytes = 0
-        self._download_task = asyncio.create_task(self._run_download(publish), name="nexus-voice-download")
+        repo = self._repo()
+        self._download_task = asyncio.create_task(self._run_download(publish, repo), name="nexus-voice-download")
         data = self.download_status
         publish({"model": "stt", **data})
         return data
 
-    async def _run_download(self, publish: Callable[[dict[str, Any]], None]) -> None:
+    async def _run_download(self, publish: Callable[[dict[str, Any]], None], repo: str) -> None:
         baseline = self.store.cache_sizes()
+        expected = _expected_size(repo)
         last_done = 0
         try:
-            worker = asyncio.create_task(asyncio.to_thread(self.download_runner, self.store))
+            if self.download_runner is None:
+                worker = asyncio.create_task(asyncio.to_thread(_default_download, self.store, repo))
+            else:
+                worker = asyncio.create_task(asyncio.to_thread(self.download_runner, self.store))
             while not worker.done():
                 await asyncio.sleep(0.5)
                 current = self.store.cache_sizes()
-                done = sum(
-                    min(EXPECTED_SIZES[repo], max(0, current[repo] - baseline.get(repo, 0)))
-                    for repo in EXPECTED_SIZES
-                )
+                done = min(expected, max(0, current.get(repo, 0) - baseline.get(repo, 0)))
                 if done != last_done:
                     self._download_bytes = done
                     last_done = done
                     publish({"model": "stt", **self.download_status})
             await worker
             self._download_state = "ready"
-            self._download_bytes = EXPECTED_SIZE
+            self._download_bytes = expected
             self._last_error = None
             publish({"model": "stt", **self.download_status})
         except Exception as exc:  # noqa: BLE001 - a download failure must update status and publish an event

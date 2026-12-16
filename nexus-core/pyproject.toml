@@ -38,6 +38,7 @@ voice = [
     "huggingface-hub>=0.34",
     "kestrel==0.9.1; (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64'))",
     "moondream==2.6.1; (sys_platform == 'darwin' and platform_machine == 'arm64') or (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64'))",
+    "mlx-audio @ git+https://github.com/Blaizzy/mlx-audio.git@1e3eb780dc1f35913170c174988257a244d13246 ; sys_platform == 'darwin' and platform_machine == 'arm64'",
     "numpy>=1.26",
     "ptts>=0.4.1,<1",
     "torch>=2.8,<2.15; sys_platform == 'darwin' and platform_machine == 'arm64'",
@@ -47,6 +48,9 @@ voice = [
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["nexus"]

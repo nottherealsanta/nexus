@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 from . import hf_cache
+from . import store as model_store
 from .store import REPOS, ModelPaths, ModelStore
 
 
-def download_stt(store: ModelStore) -> ModelPaths:
-    """Download only the pinned manifest allowlist, then verify every byte."""
+def download_stt(store: ModelStore, repo: str | None = None) -> ModelPaths:
+    """Download only the selected pinned manifest allowlist, then verify every byte."""
     from huggingface_hub import snapshot_download
 
-    for repo in REPOS:
-        snapshot_download(
-            repo_id=repo.repo,
-            revision=repo.revision,
-            allow_patterns=list(repo.files),
-            cache_dir=str(hf_cache.cache_dir()),
-            local_files_only=False,
-        )
-    return store.verified_paths()
+    selected = repo or getattr(store, "repo", None) or model_store.MODEL_ID
+    spec = next((item for item in REPOS if item.repo == selected), None)
+    if spec is None:
+        raise ValueError(f"no pinned voice manifest for {selected}")
+    snapshot_download(
+        repo_id=spec.repo,
+        revision=spec.revision,
+        allow_patterns=list(spec.files),
+        cache_dir=str(hf_cache.cache_dir()),
+        local_files_only=False,
+    )
+    return store.verified_paths(selected)
 
 
 __all__ = ["download_stt"]

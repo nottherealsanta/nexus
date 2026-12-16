@@ -16,7 +16,10 @@ from nexus.voice import download, store
 def test_pinned_repository_and_allowlist() -> None:
     assert store.MODEL_ID == "moondream/parakeet-redux"
     assert store.REVISION == "2bf128600aac4b16946f7ed8372e56117fe5e23b"
-    assert store.REPOS == (store.RepoSnapshot(store.MODEL_ID, store.REVISION, tuple(store.MANIFEST)),)
+    assert store.REPOS == (
+        store.RepoSnapshot(store.MODEL_ID, store.REVISION, tuple(store.MANIFEST)),
+        store.RepoSnapshot(store.COHERE_MODEL_ID, store.COHERE_REVISION, tuple(store.COHERE_MANIFEST)),
+    )
     assert set(store.MANIFEST) == {"model.safetensors", "config.json", "ternary.json", "tokenizer.json"}
     assert store.MANIFEST["model.safetensors"] == (
         177_774_490,
@@ -24,6 +27,57 @@ def test_pinned_repository_and_allowlist() -> None:
     )
     assert store.MANIFEST["ternary.json"][0] == 57_970
     assert store.EXPECTED_SIZE == 179_005_408 == sum(size for size, _ in store.MANIFEST.values())
+
+
+def test_cohere_pinned_repository_and_allowlist() -> None:
+    assert store.COHERE_MODEL_ID == "mlx-community/cohere-transcribe-2.0-nano-8bit"
+    assert store.COHERE_REVISION == "a672c2ff33b580749bd81473b4526a1a0b021e9f"
+    assert set(store.COHERE_MANIFEST) == {
+        "config.json",
+        "generation_config.json",
+        "model.safetensors",
+        "model.safetensors.index.json",
+        "processor_config.json",
+        "special_tokens_map.json",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "chat_template.jinja",
+        "alignment_tokenizer/tokenizer.json",
+        "alignment_tokenizer/tokenizer_config.json",
+    }
+    assert "README.md" not in store.COHERE_MANIFEST and ".gitattributes" not in store.COHERE_MANIFEST
+    assert store.COHERE_MANIFEST["model.safetensors"] == (
+        564_756_357,
+        "f2f6c7d47702ff49b4b17d94f1876d92e136d6abfd74cc2364ddf0769764790f",
+    )
+    assert store.EXPECTED_SIZES[store.COHERE_MODEL_ID] == 568_348_043 == sum(
+        size for size, _ in store.COHERE_MANIFEST.values()
+    )
+
+
+def test_default_model_depends_on_apple_silicon() -> None:
+    assert store.default_stt_model("Darwin", "arm64") == store.COHERE_MODEL_ID
+    assert store.default_stt_model("Darwin", "x86_64") == store.MODEL_ID
+    assert store.default_stt_model("Linux", "x86_64") == store.MODEL_ID
+    assert store.default_stt_model("Linux", "aarch64") == store.MODEL_ID
+
+
+def test_cohere_is_unsupported_off_apple_silicon() -> None:
+    assert store.unsupported_reason(store.COHERE_MODEL_ID, system="Darwin", machine="arm64") is None
+    reason = store.unsupported_reason(store.COHERE_MODEL_ID, system="Linux", machine="x86_64")
+    assert reason is not None
+    assert "macOS on Apple silicon" in reason
+    assert store.MODEL_ID in reason
+
+
+def test_verify_snapshot_accepts_nested_manifest_paths(tmp_path) -> None:
+    payload = b"nested tokenizer"
+    manifest = {"nested/dir/tokenizer.json": (len(payload), hashlib.sha256(payload).hexdigest())}
+    (tmp_path / "nested" / "dir").mkdir(parents=True)
+    (tmp_path / "nested" / "dir" / "tokenizer.json").write_bytes(payload)
+    assert store.verify_snapshot("test/repo", tmp_path, manifest) == tmp_path
+    with pytest.raises(store.ModelVerificationError, match="invalid voice manifest path"):
+        store.verify_snapshot("test/repo", tmp_path, {"../escape": (1, "0" * 64)})
 
 
 def test_bark_repo_has_an_explicit_migration_message() -> None:
