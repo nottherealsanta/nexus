@@ -22,7 +22,7 @@ from mlx_vlm import load
 from mlx_vlm.generate.common import generation_stream
 from .demo_tools import DemoTools, TOOL_SCHEMAS, matches_request, parse_calls
 from .turnsense import TurnSense, WINDOW_SAMPLES
-from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, MENU_SYSTEM, menu_prompt, parse_menu_pick, menu_action
+from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.getenv('LFM_PORT', '7861'))
@@ -66,24 +66,8 @@ class VoiceModel:
         self.samples_per_frame = self.codec.config.stft_frame_stack * self.codec.config.stft_hop_length
         self.output_rate = self.codec.config.sampling_rate
 
-    def route_menu(self, audio, history, menu, digest, cancelled, emit):
-        """Pick a menu line for the clip. Returns (action, line, heard); action is chat, status or delegate."""
-        user = {"role": "user", "content": [{"type": "audio"}]}
-        # Route each utterance alone: earlier spoken replies are not numbers and pull the pick towards chat or line 1.
-        messages = [{"role": "system", "content": menu_prompt(menu, digest)}, user]
-        clips = [audio]
-        text, _ = self.stream_reply(messages, clips, cancelled, emit, mode="text", max_tokens=8)
-        line = parse_menu_pick(text, menu["lines"])
-        if cancelled.is_set() or line["kind"] in ("chat", "status"):
-            return line["kind"], line, None
-        asr = [{"role": "system", "content": "Perform ASR in English."}, user]
-        heard, _ = self.stream_reply(asr, [audio], cancelled, emit, mode="text", max_tokens=128)
-        return menu_action(line, heard), line, heard
-
-    def reply(self, audio, history, cancelled, emit, demo=None, delegate=None, digest="", menu=None):
+    def reply(self, audio, history, cancelled, emit, demo=None, delegate=None, digest=""):
         manager = delegate is not None
-        if manager and menu:
-            return self.reply_menu(audio, history, cancelled, emit, delegate, digest, menu)
         status = f"\n\nRight now in Nexus:\n{digest[:600]}" if manager and digest else ""
         messages = [{"role": "system", "content": (CONCIERGE_ROUTER_SYSTEM + status) if manager else ROUTER_SYSTEM}]
         user = {"role": "user", "content": [{"type": "audio"}]}
@@ -152,39 +136,6 @@ class VoiceModel:
             _, spoken = self.stream_reply(tts, [], cancelled, emit, mode="audio", transcript=text)
             if not spoken and not cancelled.is_set():
                 raise ValueError("No speech was generated")
-        return None if cancelled.is_set() else text
-
-    def reply_menu(self, audio, history, cancelled, emit, delegate, digest, menu):
-        action, line, heard = self.route_menu(audio, history, menu, digest, cancelled, emit)
-        if cancelled.is_set():
-            return None
-        status = f"\n\nRight now in Nexus:\n{digest[:600]}" if digest else ""
-        if action == "status" and digest:
-            emit({"type": "tool", "name": "status_update", "text": "Checking"})
-            text = digest[:600]
-        elif action == "delegate":
-            text = delegate(heard, {"version": menu["version"], "n": line["n"]})
-            if cancelled.is_set():
-                return None
-        else:
-            user = {"role": "user", "content": [{"type": "audio"}]}
-            messages = [{"role": "system", "content": CONCIERGE_CHAT_SYSTEM + status}]
-            for _, answer in history:
-                messages.append(user)
-                if answer is not None:
-                    messages.append({"role": "assistant", "content": answer})
-            messages.append(user)
-            text, spoken = self.stream_reply(messages, [c for c, _ in history] + [audio], cancelled, emit, mode='interleaved')
-            if spoken:
-                return text
-            text = text or "I didn't catch that. Could you say it again?"
-        tts = [
-            {"role": "system", "content": "Perform TTS in American English using a female voice."},
-            {"role": "user", "content": text},
-        ]
-        _, spoken = self.stream_reply(tts, [], cancelled, emit, mode="audio", transcript=text)
-        if not spoken and not cancelled.is_set():
-            raise ValueError("No speech was generated")
         return None if cancelled.is_set() else text
 
     def stream_reply(self, messages, clips, cancelled, emit, *, mode, tools=None, transcript=None, max_tokens=REPLY_MAX_TOKENS):
@@ -298,7 +249,6 @@ async def voice(ws: WebSocket):
     awaiting_playback = None
     manager_answer = None
     digest = ""
-    menu = None
 
     async def stop_turn():
         nonlocal turn, awaiting_playback, audio_turn
@@ -316,7 +266,7 @@ async def voice(ws: WebSocket):
             detector.playback_started(new_reply=new_reply)
         return next((event for event in detector.feed(pcm) if event.kind == 'barge'), None)
 
-    async def speak(audio, current_id, previous, current_digest, current_menu=None):
+    async def speak(audio, current_id, previous, current_digest):
         nonlocal awaiting_playback, audio_turn
         nonlocal manager_answer
         cancelled = threading.Event()
@@ -324,16 +274,16 @@ async def voice(ws: WebSocket):
         manager_answer = loop.create_future()
         answer_future = manager_answer
 
-        async def wait_manager(heard, choice=None):
-            await ws.send_json({"type": "delegate", "turn": current_id, "heard": heard, **({"choice": choice} if choice else {})})
+        async def wait_manager(heard):
+            await ws.send_json({"type": "delegate", "turn": current_id, "heard": heard})
             await ws.send_json({"type": "tool", "name": "ask_manager", "text": "Asking the Manager", "turn": current_id})
             try:
                 return await asyncio.wait_for(answer_future, float(os.getenv('LFM_DELEGATE_TIMEOUT', '90')))
             except asyncio.TimeoutError:
                 return "The Manager didn't answer in time."
 
-        def delegate(heard, choice=None):
-            future = asyncio.run_coroutine_threadsafe(wait_manager(heard, choice), loop)
+        def delegate(heard):
+            future = asyncio.run_coroutine_threadsafe(wait_manager(heard), loop)
             from concurrent.futures import CancelledError, TimeoutError
             while not cancelled.is_set():
                 try:
@@ -355,7 +305,7 @@ async def voice(ws: WebSocket):
             try:
                 answer = engine.reply(audio, previous, cancelled, emit, demo,
                                       delegate if os.getenv('LFM_TOOLS', 'demo') == 'manager' else None,
-                                      current_digest, current_menu)
+                                      current_digest)
                 emit({"type": "done", "text": answer})
             except Exception:
                 log.exception("Live voice generation failed")
@@ -397,14 +347,6 @@ async def voice(ws: WebSocket):
                     continue
                 if command.get("type") == "status" and isinstance(command.get("text"), str):
                     digest = command["text"][:600]
-                    continue
-                if command.get("type") == "menu":
-                    lines = command.get("lines")
-                    if isinstance(command.get("version"), str) and isinstance(lines, list):
-                        lines = [{"n": l["n"], "text": l["text"], "kind": l["kind"]} for l in lines
-                                 if isinstance(l, dict) and isinstance(l.get("n"), int) and isinstance(l.get("text"), str)
-                                 and l.get("kind") in ("act", "luna", "status", "chat")]
-                        menu = {"version": command["version"], "lines": lines} if lines else None
                     continue
                 if command.get("turn") != turn_id:
                     continue
@@ -463,7 +405,7 @@ async def voice(ws: WebSocket):
                 opening_turn_id, opening = turn_id, (audio, None)
             else:
                 previous.insert(0, opening)
-            turn = asyncio.create_task(speak(audio, turn_id, previous, digest, menu))
+            turn = asyncio.create_task(speak(audio, turn_id, previous, digest))
     except (WebSocketDisconnect, OSError):
         return
     finally:
