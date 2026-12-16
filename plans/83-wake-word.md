@@ -1,6 +1,6 @@
 # 83 — `nexus-wake`: offline "Nexus" / "Hey Nexus" wake word on Core ML
 
-State: **Phase 6 next** (started 2026-12-15; gates 1–5 passed). Each phase has a gate; the next phase starts only when the gate's
+State: **Phase 6 live-tested; integration checks pending** (started 2026-12-15; gates 1–5 passed). Each phase has a gate; the next phase starts only when the gate's
 evidence is recorded here.
 
 ## Outcome
@@ -236,6 +236,28 @@ and step latency (2.0 vs 11.6 ms), which leaves the CPU free and keeps the loop 
 keeps `CPUAndNeuralEngine`.
 
 **Gate 5 passed (2026-12-16).**
+
+### Phase 6
+
+Landed (each reviewed, then pushed to its origin/main): `nexus-wake` `b3eb543` (`Detector::embedded` with models
+compiled in and extracted to a content-keyed cache; `Sensitivity` Low = 0.5 FA/h thresholds, Normal = 1 FA/h (0.62),
+High = Normal − 0.05; CLI deps behind a `cli` feature); interface `bf29a4e` (Voice and speech rows `dictation.wake`,
+`dictation.wake_nexus`, `dictation.wake_hey_nexus`, `dictation.wake_sensitivity`; strings `wake.header.listening`,
+`wake.header.elsewhere`; scenario `wake-settings.json`); Core `9faf264` merged as `d9c365d6` (in-memory
+`nexus/wake.py`: listener lease, latest acquire wins, 20 s lease / 5 s heartbeat / 20 s detach grace;
+`POST /api/wake` → `wake.detected`; `POST|GET /api/voice/playback` → `voice.playback`; 53 wake/voice/recorder
+tests pass); Rune `77d6bd6` (one exclusive microphone owner: Dictation, Recorder, ManagerLive exclusive; Wake lowest,
+preempted within 500 ms; free-watch to resume), Rune `55a152f` + `416ec61` (wake listener; turning the setting on
+counts as focus), TUI `2faa104` (same owner semantics in `audio_capture.rs`, `wake.rs`, focus reporting). Tests: TUI
+lib 633 + behaviour 134 pass; Rune lib 495 pass, headless_smoke 271 pass with the 5 baseline failures also failing on
+origin/main. Real Core ML smoke test in each client detects the fixture (TUI: 3.0 s cold, 0.4 s warm load).
+
+Live test (user, 2026-12-16, real microphone): the TUI and Rune both start dictation on the wake word. The Rune app
+bundle from `scripts/nexus` lacked `NSMicrophoneUsageDescription`; added. Off switches in Rune's light theme are a
+faint white pill (pre-existing, all switches).
+
+Still to record for the gate: lease moving between two clients, no wake while Nexus speaks, parity screenshots,
+clippy/fmt/manifest checks, idle-listening CPU of each client.
 
 ### Phase 1
 
