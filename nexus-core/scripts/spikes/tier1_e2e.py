@@ -29,6 +29,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
+import voice_clips
 from _pytest.monkeypatch import MonkeyPatch
 from manager_seed import seed
 from manager_support import Harness, Pending
@@ -94,10 +95,7 @@ def free_port() -> int:
 
 
 def synth(text: str, voice: str, d: Path, i: int) -> np.ndarray:
-    aiff, wav = d / f"{voice}-{i}.aiff", d / f"{voice}-{i}.wav"
-    subprocess.run(["say", "-v", voice, "-o", str(aiff), text], check=True)
-    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(aiff), str(wav)], check=True)
-    with wave.open(str(wav)) as w:
+    with wave.open(str(voice_clips.clip(text, voice))) as w:
         return np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype("<f4") / 32768
 
 

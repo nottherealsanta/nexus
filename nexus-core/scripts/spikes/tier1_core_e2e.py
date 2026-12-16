@@ -54,10 +54,8 @@ SCENARIOS = {
 
 
 def synth(text: str, directory: Path, name: str) -> bytes:
-    aiff, wav = directory / f"{name}.aiff", directory / f"{name}.wav"
-    subprocess.run(["say", "-o", str(aiff), text], check=True)
-    subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16@16000", "-c", "1", str(aiff), str(wav)], check=True)
-    with wave.open(str(wav)) as w:
+    import voice_clips
+    with wave.open(str(voice_clips.clip(text))) as w:
         raw = w.readframes(w.getnframes())
     import array
     pcm = array.array("h")

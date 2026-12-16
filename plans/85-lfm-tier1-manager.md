@@ -61,4 +61,10 @@ tools; hence the menu.
 - [ ] 3b. The same two mishearings with the real Luna. Approved (2026-12-16) but blocked: a scratch home has no
       Copilot credential (`<home>/auth.json` only). Needs a device-flow sign-in in a scratch home, or the user's
       explicit choice to copy the `copilot` entry.
-- [ ] 4. Live check by the user with the microphone.
+- [x] 4. Live check by the user with the microphone (user, 2026-12-16: works).
+- [x] 5. Transcription engine for hand-offs. LFM transcribes only on hand-off (and short clips while something is
+      pending). Compared with Core's Parakeet Redux on 152 cached clips (`nexus-core/scripts/spikes/stt_compare.py`):
+      LFM WER 15.0%, names 50/104, 223/303 ms; Parakeet WER 18.1%, names 43/104, 89/106 ms. Kept LFM.
+- Test clips are synthesised once and cached (`nexus-core/scripts/spikes/voice_clips.py`, distnoted watchdog): on
+  2026-12-16 hundreds of `say` processes likely drove `distnoted` to 42 GB (with MonitorControl/BetterDisplay
+  reacting to coreaudiod notifications) and the machine ran out of memory.
