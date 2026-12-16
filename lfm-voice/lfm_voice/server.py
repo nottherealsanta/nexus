@@ -18,6 +18,8 @@ import numpy as np
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from huggingface_hub import snapshot_download
+from mlx_audio.stt import load as load_stt
 from mlx_vlm import load
 from mlx_vlm.generate.common import generation_stream
 from .demo_tools import DemoTools, TOOL_SCHEMAS, matches_request, parse_calls
@@ -40,6 +42,8 @@ MODEL_IDS = {
     'audio': 'LiquidAI/LFM3-Audio-2B-MLX-4bit',
     'omni': 'LiquidAI/LFM3-Omni-2B-MLX-4bit',
 }
+COHERE_MODEL_ID = "mlx-community/cohere-transcribe-2.0-nano-8bit"
+COHERE_REVISION = "a672c2ff33b580749bd81473b4526a1a0b021e9f"
 MLX_CACHE_LIMIT_MIB = 256
 # Cap on speech-producing passes (interleaved chat and TTS). The reference used 384 tokens, which cut long
 # replies off at roughly 15-25 s of speech; raised to 1024 (user, 2026-12-16). Override with LFM_MAX_TOKENS.
@@ -62,12 +66,16 @@ class VoiceModel:
             raise ValueError('LFM_MODEL must be audio or omni')
         self.model_id = MODEL_IDS[variant]
         self.model, self.processor = load(self.model_id)
+        self.asr = load_stt(str(snapshot_download(COHERE_MODEL_ID, revision=COHERE_REVISION)))
         tts = os.getenv('LFM_TTS', 'native')
         if tts != 'native':
             raise ValueError('LFM_TTS must be native')
         self.codec = self.model.codec()
         self.samples_per_frame = self.codec.config.stft_frame_stack * self.codec.config.stft_hop_length
         self.output_rate = self.codec.config.sampling_rate
+
+    def transcribe(self, audio):
+        return self.asr.generate(np.asarray(audio, dtype=np.float32), language="en").text.strip()
 
     def reply(self, audio, history, cancelled, emit, demo=None, delegate=None, digest="", pending=0):
         manager = delegate is not None
@@ -88,8 +96,7 @@ class VoiceModel:
         heard = None
         if calls:
             # Check the current utterance, not model guesses or a request from earlier in chat.
-            asr = [{"role": "system", "content": "Perform ASR in English."}, user]
-            heard, _ = self.stream_reply(asr, [audio], cancelled, emit, mode="text", max_tokens=128)
+            heard = self.transcribe(audio)
             if cancelled.is_set():
                 return None
             if manager:
@@ -112,8 +119,7 @@ class VoiceModel:
         if manager and pending > 0 and not calls and len(audio) <= SHORT_REPLY_SAMPLES:
             # A short bare reply ("yes", "option one") to something Core announced is an answer, not chat.
             if heard is None:
-                asr = [{"role": "system", "content": "Perform ASR in English."}, user]
-                heard, _ = self.stream_reply(asr, [audio], cancelled, emit, mode="text", max_tokens=128)
+                heard = self.transcribe(audio)
                 if cancelled.is_set():
                     return None
             if is_pending_reply(heard):

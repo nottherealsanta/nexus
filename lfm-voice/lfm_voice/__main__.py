@@ -15,6 +15,7 @@ def main():
         os.environ["HF_HUB_OFFLINE"] = "0"
         from huggingface_hub import snapshot_download
         snapshot_download("LiquidAI/LFM3-Audio-2B-MLX-4bit")
+        snapshot_download("mlx-community/cohere-transcribe-2.0-nano-8bit", revision="a672c2ff33b580749bd81473b4526a1a0b021e9f")
         snapshot_download("brgroup/TurnSense", revision="341dd68c9df87d74d35b9cee63a1dcf0fff24966", allow_patterns="TurnSense1.1/*")
         snapshot_download("Trelis/barge-in-detector")
         snapshot_download("UsefulSensors/moonshine-tiny", revision="390624ed33d594443aa4aa221f5b9f283b545b5a")

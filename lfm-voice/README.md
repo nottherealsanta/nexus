@@ -1,10 +1,10 @@
 # LFM voice server
 
-Python 3.12 on Apple Silicon. Run `uv sync`, then `uv run python -m lfm_voice download` online to populate the four model caches. The Trelis repository is gated: accept its conditions and log in with `hf auth login`. Alternatively set `LFM_TRELIS_DIR` to a directory containing `barge-in-detector.pt`. The server defaults to Hugging Face offline mode; no token is embedded.
+Python 3.12 on Apple Silicon. Run `uv sync`, then `uv run python -m lfm_voice download` online to populate the model caches. The Trelis repository is gated: accept its conditions and log in with `hf auth login`. Alternatively set `LFM_TRELIS_DIR` to a directory containing `barge-in-detector.pt`. The server defaults to Hugging Face offline mode; no token is embedded.
 
 Run `uv run python -m lfm_voice serve --tools demo --port 7861` or use `--tools manager` for the Concierge, the Manager's voice. Manager mode retains the single `ask_manager` tool for actions, Nexus requests and live data; social chat stays local. `--barge trelis|off` controls interruption detection. `LFM_PORT`, `LFM_BARGE`, `LFM_TTS=native`, and `LFM_MODEL=audio` are supported. See [PROTOCOL.md](PROTOCOL.md). `LFM_TEST_WAVS` points the reference checks at the reference WAV directory. Run `uv run python checks/check_concierge.py --port 7861` against a manager-mode server to check the recorded routing examples without playing audio.
 
-Assets: LiquidAI/LFM3-Audio-2B-MLX-4bit, brgroup/TurnSense (revision 341dd68c9df87d74d35b9cee63a1dcf0fff24966), Trelis/barge-in-detector, UsefulSensors/moonshine-tiny (revision 390624ed33d594443aa4aa221f5b9f283b545b5a). Model licences are in their respective repositories; vendored Trelis source and notices are in `trelis-notices/` (Apache-2.0). Weights are not vendored.
+Assets: LiquidAI/LFM3-Audio-2B-MLX-4bit, mlx-community/cohere-transcribe-2.0-nano-8bit (revision a672c2ff33b580749bd81473b4526a1a0b021e9f; ASR via `mlx-audio` pinned to Git `1e3eb780dc1f35913170c174988257a244d13246`), brgroup/TurnSense (revision 341dd68c9df87d74d35b9cee63a1dcf0fff24966), Trelis/barge-in-detector, UsefulSensors/moonshine-tiny (revision 390624ed33d594443aa4aa221f5b9f283b545b5a). Model licences are in their respective repositories; vendored Trelis source and notices are in `trelis-notices/` (Apache-2.0). Weights are not vendored.
 
 ## Known issues carried over
 

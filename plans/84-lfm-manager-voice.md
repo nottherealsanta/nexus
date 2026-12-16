@@ -59,6 +59,17 @@ All of these are Concierge + Manager (the Concierge hands over; the Manager acts
       Audio paths not yet run live.
 - [ ] 6. Live acceptance (§9 of the brief): end to end, chat, interruption counts, AEC check, end of turn, resources.
 
+## ASR runtime (2026-12-16)
+
+Cohere Transcribe 2 Nano replaces the second LFM3 "Perform ASR in English." pass for tool-turn and short-pending
+transcripts. Model `mlx-community/cohere-transcribe-2.0-nano-8bit` at revision
+`a672c2ff33b580749bd81473b4526a1a0b021e9f`; runtime `mlx-audio` from Git pinned to
+`1e3eb780dc1f35913170c174988257a244d13246`. Cohere loads with LFM3 at server startup (offline from the HF cache) and
+runs on the existing single-worker voice executor; LFM3 keeps routing, chat and TTS. `python -m lfm_voice download`
+fetches the snapshot; `heard`/`delegate` protocol and tool-turn-only gating are unchanged. Local check on
+"Ask the manager to run the tests in nexus core.": Cohere 0.049 s vs LFM3 0.146 s (warm), same transcript; manager-mode
+`check_concierge.py` 8/8 PASS (same as `main`); server RSS with both models loaded ~3.15 GiB.
+
 ## Known issues carried over (do not fix by switching models)
 
 1. 2B chat quality: occasional invented facts (e.g. copying an earlier tool answer).
