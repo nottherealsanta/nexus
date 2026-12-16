@@ -9,7 +9,8 @@ import pytest
 from manager_seed import seed
 from manager_support import Harness, Pending
 
-from nexus.manager.menu import build_menu, match
+from nexus.manager.digest import DigestWatcher
+from nexus.manager.menu import build_menu, match, pending_count
 from nexus.manager.turn import TurnState
 
 
@@ -183,6 +184,8 @@ async def test_menu_omits_two_question_requests(rig):
 
 @pytest.mark.parametrize(("heard", "expected"), [
     ("Postgres", ("answer", "Postgres")),                  # the only session asking
+    ("Postgres please", ("answer", "Postgres")), ("Option one", ("answer", "Postgres")),
+    ("The second one", ("answer", "SQLite")),
     ("option two", ("answer", "SQLite")), ("the second one", ("answer", "SQLite")), ("two", ("answer", "SQLite")),
     ("auth refactor, go with posters", ("answer", "Postgres")),
     ("use Postgres for the docs pass", ("luna",)),         # names another session
@@ -201,7 +204,10 @@ async def test_answer_rules(rig, heard, expected):
     ("yes, docs pass", ("allow",)), ("yes and no", ("luna",)),      # both polarities
     ("yes to the login bug", ("luna",)),                    # names another session
     ("approve everything", ("luna",)), ("deny all of them", ("luna",)),
-    ("ok what is it deleting", ("allow",)),                  # a yes word with no session named is a yes
+    ("Allow it", ("allow",)), ("Ask the docs pass if it's sure, yes", ("luna",)),   # words addressed to the session
+    ("Ask the docks passive it's sure, yes.", ("luna",)), ("Yes and tell login bug to stop", ("luna",)),
+    ("Don't answer auth refactor yet", ("luna",)), ("Don't answer old refecta yet.", ("luna",)),  # not a bare no
+    ("ok what is it deleting", ("luna",)),                   # no session named: only a short yes or no counts
 ])
 async def test_decision_rules(rig, heard, expected):
     h, svc, project, _ = rig
@@ -236,6 +242,19 @@ async def test_unpresented_approval_is_not_a_bare_yes_target(rig):
     ("Tell wake word and login bug to stop", ("luna",)),     # two sessions
     ("Ask docs pass yes or no", ("luna",)),                  # polarity while an approval is pending
     ("Ask the weather", ("luna",)),                          # names nobody
+    ("Tell author factor to use postcards.", ("luna",)),     # something is pending on auth-refactor: not a relay
+    ("Tell auth refactor to stop", ("luna",)), ("Remind docs pass about the build", ("luna",)),
+    ("Say to docs pass that it can stop", ("luna",)), ("Let auth refactor know I'm back", ("luna",)),
+    ("Ask docs pass what it's deleting", ("relay", "docs-pass")),   # a question to it is fine
+    ("Can you please ask auth refactor why it needs a migration", ("relay", "auth-refactor")),
+    ("Can you ask wake word to run the tests", ("relay", "wake-word")),
+    ("Please tell terraform migration to stop", ("relay", "terraform-migration")),
+    ("Tell me about the auth refactor", ("luna",)),          # "tell me" is not a relay
+    ("Tell me about the Orthrefactor.", ("luna",)),
+    ("Tell auth refactor to use Postgres and ask login bug for a status", ("luna",)),   # two requests
+    ("Tell Orth refactor to use Postgres and ask login bug for a status.", ("luna",)),
+    ("Ask all to reflect to why it needs a migration at all.", ("luna",)),  # only "migration" was heard right
+    ("Ask or to reflect why it needs a migration at all.", ("luna",)),
 ])
 async def test_relay_rules(rig, heard, expected):
     h, svc, project, _ = rig
@@ -313,3 +332,41 @@ async def test_only_the_lfm_path_runs_locally(rig):
     svc.live.tier1 = False  # a GPT-Live voice
     await delegate(h, svc, "Postgres")
     assert len(prompts) == 1 and w["qid"] in h.rt.questions
+
+
+async def test_pending_count_is_the_presented_items(rig):
+    h, svc, project, _ = rig
+    s = session(h, project, "docs-pass")
+    Pending(h).approval(s, "rm -rf build/")
+    assert pending_count(svc) == 0  # not shown yet
+    await present(h, svc, s, "approval")
+    assert pending_count(svc) == 1
+    await world(h, svc, project)
+    assert pending_count(svc) == 3  # plus the world's question and its own approval (shown)
+
+
+async def test_status_is_sent_again_when_only_the_pending_count_changes(rig):
+    h, svc, project, _ = rig
+    s = session(h, project, "docs-pass")
+    Pending(h).approval(s, "rm -rf build/")
+    sent = []
+
+    async def send(text, pending):
+        sent.append((text, pending))
+
+    watcher = DigestWatcher(svc, send, interval=0.0, pending=True)
+    watcher.start()
+    try:
+        await asyncio.wait_for(_until(lambda: len(sent) == 1), 5)
+        assert sent[0][1] == 0
+        await present(h, svc, s, "approval")
+        h.rt.bus.publish("manager.speech", {"text": "x"}, session_id=None)
+        await asyncio.wait_for(_until(lambda: len(sent) == 2), 5)
+        assert sent[1] == (sent[0][0], 1)
+    finally:
+        await watcher.stop()
+
+
+async def _until(check):
+    while not check():
+        await asyncio.sleep(0.01)

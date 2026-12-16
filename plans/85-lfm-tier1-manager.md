@@ -28,6 +28,12 @@ one timeline:
 4. **One timeline.** A local action appends the same turn input Luna would have received and a short result message
    to the current Manager episode, so the timeline and Luna's next turn show it. No client change.
 5. Starting a session stays with Luna (project choice, project brief, worktree). Typed input always goes to Luna.
+6. **Core stays strict; Luna handles mishearings (user, 2026-12-16).** No looser sound-alike matching in Core: an
+   uncertain transcript goes to Luna as `<user_said source="speech">`, and its prompt already says names may be
+   misheard. Slower, not wrong.
+7. **LFM hands more to Core.** A router tool call dropped by the guards is still delegated unless the words are
+   social or filler; with `status.pending > 0`, a short clip is transcribed and decision words ("Yes", "No",
+   "Option one") are delegated. A bare "Yes" with nothing pending goes to Luna.
 
 ## Evidence so far
 
@@ -43,6 +49,14 @@ tools; hence the menu.
 - [x] 2b. Remove LFM menu routing (10bd6dfc); Core deterministic matcher on LFM hand-offs (64787e44). End to end
       with the real LFM server, synthesised speech and Core's matcher: 22/22 correct, 0 false actions, 10/10 local
       (one run). Known limit: a sentence naming one session fully and another by one word counts only the first.
-- [ ] 3. Integration in a real Core (scratch `$NEXUS10_HOME`) with real sessions waiting on a question and an
-      approval.
+- [x] 2c. Wider testing. 4 macOS voices x 38 utterances (`nexus-core/scripts/spikes/tier1_e2e.py`): 139/152
+      correct, 0 false actions, 12 safe fallbacks to Luna (mishearings), 1 miss; routing median 0.74 s, p90 1.06 s.
+      Matcher rules added on the way: "tell me" is not a relay; two requests go to Luna; a relay needs the whole
+      session name; while something is pending on a session only "ask …" relays; decisions never fire inside a
+      request.
+- [x] 3. Real Core (`nexus-core/scripts/spikes/tier1_core_e2e.py`, scripted Manager model, scratch home): 8/10.
+      Local allow, deny, bare "Yes", bare "No" and "Option two" changed the real session with no model turn and
+      showed in the Manager timeline. The 2 failures ("dictation queue", "sqly") were mishearings that went to the
+      scripted model, which cannot interpret them.
+- [ ] 3b. The same two mishearings with the real Luna (needs the user's approval: real provider calls).
 - [ ] 4. Live check by the user with the microphone.

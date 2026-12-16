@@ -150,7 +150,7 @@ def _name_tokens(handle: str, title: str) -> set[str]:
     return {t for t in _words(spelled) if len(t) >= 3 and t not in FILLER and t not in GENERIC}
 
 
-def named_sessions(words: list[str], world: list[tuple[str, str, str]]) -> set[str]:
+def named_sessions(words: list[str], world: list[tuple[str, str, str]], *, strong_only: bool = False) -> set[str]:
     """Sessions the words fuzzily name. A session whose whole name was heard outranks one named by a single word."""
     strong: set[str] = set()
     weak: set[str] = set()
@@ -161,21 +161,25 @@ def named_sessions(words: list[str], world: list[tuple[str, str, str]]) -> set[s
             strong.add(session_id)
         elif hit:
             weak.add(session_id)
-    return strong or weak
+    return strong if strong_only else strong or weak
 
 
-def opens_with_request(words: list[str]) -> bool:
-    """Starts like "ask ...", "tell ...", "say to ...", "let ... know", "check with ...", "remind ..."."""
+def _strip_lead(words: list[str]) -> list[str]:
     rest = list(words)
     while True:
         lead = next((p for p in LEAD if tuple(rest[:len(p)]) == p), None)
         if lead is None:
-            break
+            return rest
         rest = rest[len(lead):]
+
+
+def opens_with_request(words: list[str]) -> bool:
+    """Starts like "ask ...", "tell ...", "say to ...", "let ... know", "check with ...", "remind ..."."""
+    rest = _strip_lead(words)
     if not rest:
         return False
     if rest[0] in OPENERS:
-        return True
+        return rest[1:2] not in (["me"], ["us"], ["myself"])  # "tell me about ..." asks Luna, it does not relay
     if rest[0] == "say" and rest[1:2] == ["to"]:
         return True
     if rest[0] == "check" and rest[1:2] == ["with"]:
@@ -212,6 +216,16 @@ def _option_matches(binding: Binding, words: list[str], units: list[str], *, num
             or (number != 1 and cardinal in words))
 
 
+def pending_count(svc: ManagerService) -> int:
+    """Pending questions and approvals that have been shown to the user, so a bare "yes" could act on them."""
+    try:
+        ids = {b.request_id for line in build_menu(svc).lines if (b := line.binding) is not None
+               and b.action in ("answer", "decide") and b.request_id in svc.presented}
+    except Exception:  # noqa: BLE001 - a failed count is no pending items
+        return 0
+    return len(ids)
+
+
 def match(svc: ManagerService, heard: str) -> Binding | None:
     """The one local action the heard words call for, or None (a normal Luna turn)."""
     try:
@@ -225,6 +239,7 @@ def match(svc: ManagerService, heard: str) -> Binding | None:
     units = _units(words)
     named = named_sessions(words, world)
     opening = opens_with_request(words)
+    requests = sum(w in OPENERS for w in words)  # "tell X ... and ask Y ..." is two actions
     found: list[Binding] = []
 
     answers = [b for b in bindings if b.action == "answer"]
@@ -237,7 +252,8 @@ def match(svc: ManagerService, heard: str) -> Binding | None:
 
     decisions = [b for b in bindings if b.action == "decide"]
     pole = polarity(words)
-    if pole and not (set(words) & QUANTIFIERS):
+    bare = set(words) <= FILLER | {"s"}  # no session named: only a short yes or no counts
+    if pole and not opening and not (set(words) & QUANTIFIERS) and (named or bare):
         approvals = {b.session_id for b in decisions if b.request_id in svc.presented}
         for b in decisions:
             if b.request_id not in svc.presented or b.allow != (pole == "yes"):
@@ -246,10 +262,13 @@ def match(svc: ManagerService, heard: str) -> Binding | None:
                 continue
             found.append(b)
 
-    if not found and opening and len(named) == 1:
+    strong = named_sessions(words, world, strong_only=True)  # a relay needs the whole name heard
+    if not found and opening and requests <= 1 and len(named) == 1 and named <= strong:
         target = next(iter(named))
-        pending_approval = any(b.session_id == target for b in decisions)
+        pending = any(b.session_id == target for b in (*answers, *decisions))
+        asks = _strip_lead(words)[:1] == ["ask"]
+        # while something waits on that session only a question to it relays; "tell ..." may be an answer
         for b in bindings:
-            if b.action == "relay" and b.session_id == target and not (pending_approval and set(words) & POLAR):
+            if b.action == "relay" and b.session_id == target and not (pending and (not asks or set(words) & POLAR)):
                 found.append(b)
     return found[0] if len(found) == 1 else None

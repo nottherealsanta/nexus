@@ -67,7 +67,7 @@ The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.eff
 ### Tier 1: Core runs a clear action itself
 
 The LFM server routes only chat, status and a plain `delegate` (`{"type":"delegate","turn":..,"heard":"<ASR transcript>"}`);
-Core sends it the `status` digest and nothing else. For each `delegate` on the LFM path (typed input, GPT-Live and the
+Core sends it the `status` digest and nothing else: `{"type":"status","text":<digest>,"pending":<int>}`, where `pending` is the number of pending questions plus approvals that have been shown to the user (the ones the matcher could act on). It is sent on connect and whenever the digest text or the count changes, so the server can send short bare replies ("Yes", "No", "Allow it", "Option one") to Core while something is pending. For each `delegate` on the LFM path (typed input, GPT-Live and the
 pipeline voice are unchanged) Core decides deterministically from `heard`, with no model pick
 (`nexus/manager/menu.py`, `match`). Candidate actions come from live state (`build_menu`: one per pending question
 option, allow/deny per pending approval, relay for up to five root sessions); a candidate carries a private binding
@@ -80,7 +80,9 @@ ordinary Luna turn.
 - **Allow / deny:** a clear yes or no (not both; "everything"/"all" never counts). The approval's session is named, or it
   is the only presented pending approval. Bare "Yes" after the attention line allows. No other session is named.
 - **Relay:** the words open with ask/tell/say to/let … know/check with/remind (after "can you", "please"), name exactly one
-  session, and carry no yes/no when that session has a pending approval; no answer or decision matched.
+  session, and carry no yes/no when that session has a pending approval; no answer or decision matched. When a question
+  or approval is pending on that session only "ask ..." relays (a question to it); "tell/remind/say to ..." may be an
+  answer, so it is Luna's.
   "Summarize what the docs pass changed" has no opening, so it is Luna's.
 
 A session is named when its handle or title words are heard fuzzily; a session whose whole name was heard outranks one

@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 from . import context as ctx
+from .menu import pending_count
 from .redact import redact
 from .tools import ManagerTools
 
@@ -31,6 +32,7 @@ INTERVAL = 2.0  # at most one send per this many seconds
 WATCHED = frozenset({
     "session.status", "session.created", "session.updated", "session.deleted",
     "permission.asked", "permission.replied", "question.asked", "question.replied",
+    "manager.speech", "manager.card",  # an item is presented to the user: the pending count may change
 })
 
 
@@ -97,8 +99,10 @@ class DigestWatcher:
     """Calls ``send(text)`` with the digest on start and after relevant changes: debounced, only when it changed."""
 
     def __init__(self, svc: ManagerService, send: Callable[[str], Awaitable[None]], *, initial: str | None = None,
-                 interval: float | None = None) -> None:
-        self.svc, self.send = svc, send
+                 interval: float | None = None, pending: bool = False) -> None:
+        """``pending``: ``send(text, pending_count)`` is called, also when only the count changed."""
+        self.svc, self.send, self.with_pending = svc, send, pending
+        self.last_pending: int | None = None
         self.last = initial
         self.interval = INTERVAL if interval is None else interval
         self._sent_at = -1e9 if initial is None else time.monotonic()
@@ -120,10 +124,11 @@ class DigestWatcher:
         except Exception:
             log.warning("status digest failed", exc_info=True)
             return
-        if text != self.last:
-            self.last = text
+        count = pending_count(self.svc) if self.with_pending else None
+        if text != self.last or count != self.last_pending:
+            self.last, self.last_pending = text, count
             self._sent_at = time.monotonic()
-            await self.send(text)
+            await (self.send(text, count) if self.with_pending else self.send(text))
 
     async def _run(self) -> None:
         with contextlib.suppress(asyncio.CancelledError):

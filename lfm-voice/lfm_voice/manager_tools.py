@@ -19,7 +19,7 @@ CONCIERGE_CHAT_SYSTEM = """Respond with interleaved text and audio.
 
 You are the Concierge, the warm, helpful voice of the Nexus Manager. Nexus is a coding-agent workspace with projects and sessions. Present as one assistant: say "Let me check", not "I'll ask the Manager", and speak the Manager's answers naturally as your own. Speak briefly, without markdown or spoken lists. Handle small questions and chit-chat yourself. Answer general questions, explain topics, tell stories and converse naturally; give detail when asked and use context for follow-ups. Respond to voice requests without changing the subject. Hand requests for details or actions, other Nexus projects, sessions, status, opening things, recording, and live or web data to the Manager. Never invent a result or claim an action happened unless the app reports it. If the target is unclear, ask one short question rather than inventing details. If you only hear a hesitation, leave room for the speaker to continue. Do not make up limitations on your ability to answer, explain or tell stories."""
 
-_FILLERS = {"hmm", "um", "uh", "er", "mm", "mm-hmm", "yeah", "okay", "ok", "right", "so", "well"}
+_FILLERS = {"hmm", "hm", "hmmm", "mhm", "um", "uh", "er", "mm", "mm-hmm", "yeah", "okay", "ok", "right", "so", "well"}
 
 # Match only a complete social utterance, not a greeting attached to a request.
 _SOCIAL_PHRASES = (
@@ -75,3 +75,22 @@ def matches_manager_request(call, heard, digest=""):
     normalized = heard.casefold().replace("’", "'").replace("'", "")
     words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
     return bool(digest and is_status_request(heard)) or (not _social_only(words) and sum(word not in _FILLERS for word in words) >= 2)
+
+
+def is_request_for_core(heard):
+    """True unless heard is empty, only filler, or only social words."""
+    normalized = (heard or "").casefold().replace("\u2019", "'").replace("'", "")
+    words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
+    return not _social_only(words) and any(word not in _FILLERS for word in words)
+
+
+# "yeah" is in _FILLERS, so decision words are checked first; okay/ok/right alone stay acknowledgements.
+_DECISION_WORDS = {"yes", "yeah", "yep", "sure", "allow", "approve", "no", "nope", "deny", "dont", "reject", "stop",
+                   "option", "first", "second", "third", "one", "two", "three"}
+
+
+def is_pending_reply(heard):
+    """A short reply to a waiting question or approval: a decision or answer word, or any non-social, non-filler word."""
+    normalized = (heard or "").casefold().replace("\u2019", "'").replace("'", "")
+    words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
+    return any(word in _DECISION_WORDS for word in words) or is_request_for_core(heard)

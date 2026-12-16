@@ -113,7 +113,7 @@ async def test_proxy_sends_status_on_connect_and_on_change_debounced(h, monkeypa
         async with websockets.connect(url) as ws:
             await ws.recv()
             await until(lambda: received, what="the status on connect")
-            assert received == [{"type": "status", "text": "Nothing is running and nothing needs you."}]
+            assert received == [{"type": "status", "text": "Nothing is running and nothing needs you.", "pending": 0}]
             # a change that does not alter the text sends nothing
             h.rt.bus.publish("session.status", {"status": "idle"}, session_id=None)
             await asyncio.sleep(0.6)

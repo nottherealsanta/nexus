@@ -84,10 +84,10 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
             svc.live = voice
         await websocket.accept()
 
-        async def send_status(text: str) -> None:
-            await upstream.send(json.dumps({"type": "status", "text": text}))
+        async def send_status(text: str, pending: int) -> None:
+            await upstream.send(json.dumps({"type": "status", "text": text, "pending": pending}))
 
-        watcher = DigestWatcher(svc, send_status)
+        watcher = DigestWatcher(svc, send_status, pending=True)
         async def from_client() -> None:
             while True:
                 message = await websocket.receive()
