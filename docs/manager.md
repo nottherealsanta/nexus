@@ -64,28 +64,33 @@ The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.eff
 
 `manager.live_warm` uses the conservative fallback: while enabled in live mode Core prepares a local WebRTC peer and SDP offer, and the next GPT-Live audio start adopts it. It prepares a fresh peer after the call ends. It does not preconnect or authenticate to the provider: a remote call without a holder could emit transcripts and delegations before there is an authoritative user turn or episode. Disabling the setting closes the unused peer. This has only fake-transport tests, not a real-service check.
 
-### Tier 1: Core runs a menu pick
+### Tier 1: Core runs a clear action itself
 
-Beside the `status` digest, Core sends the LFM server an action menu on connect and whenever it changes:
-`{"type":"menu","version":"m_<hash>","lines":[{"n":1,"text":"answer auth-refactor's question: Postgres","kind":"act"},...]}`.
-`kind` is `act` (Core executes it), `luna` (hand to Luna), `status` (LFM speaks the digest) or `chat` (no action).
-Lines come from live state: one per pending question option, `allow`/`deny` per pending approval, `send your words to
-session <handle>` for up to five root sessions (pending first, then working, then newest finished; unarchived), then
-four fixed lines: `start a new session` (luna), `what's up / status update` (status), `something else: find, summarise,
-open, web, weather, multi-step` (luna), `just chatting, no action` (chat). Each line keeps a private binding (session,
-request, option, decision) that is never sent; the version is a hash of the lines (`nexus/manager/menu.py`).
+The LFM server routes only chat, status and a plain `delegate` (`{"type":"delegate","turn":..,"heard":"<ASR transcript>"}`);
+Core sends it the `status` digest and nothing else. For each `delegate` on the LFM path (typed input, GPT-Live and the
+pipeline voice are unchanged) Core decides deterministically from `heard`, with no model pick
+(`nexus/manager/menu.py`, `match`). Candidate actions come from live state (`build_menu`: one per pending question
+option, allow/deny per pending approval, relay for up to five root sessions); a candidate carries a private binding
+(session, request, option, decision). Core acts locally only when exactly one action matches; none or several is an
+ordinary Luna turn.
 
-For an `act` or `luna` pick the server sends `{"type":"delegate","turn":..,"heard":"<ASR transcript>","choice":{"version":"m_..","n":2}}`
-(`choice` may be absent: a normal Luna turn). Core rebuilds the menu and acts locally only when the version matches,
-`n` exists and the line is `act`; otherwise it is an ordinary Luna turn. A words guard runs first: an answer needs the
-option label or its number ("2", "two", "option two", "second") in the heard words; a relay needs the heard words to
-fuzzily name the session (retrieval's fuzzy and phonetic matching). The worker then admits the episode and builds the
-turn input exactly as for Luna, but calls the existing tool (`answer_question`, `decide_approval`, `send_to_session`
-with the heard words verbatim), so every authority, shown-first and rate-cap check, the audit row and `manager.acted`
-apply unchanged. On success it appends the turn input as a user message and a short result sentence ("Answered
-auth-refactor: SQLite.") as an assistant message through the normal `message.added` path, and speaks the sentence as
-`speak`; the one Manager timeline and Luna's next turn show it. If the tool refuses or errors, nothing is appended and
-Luna takes the turn. Typed input, GPT-Live and pipeline voices are unchanged.
+- **Answer:** the words match an option label (fuzzy and phonetic, so "posters" is Postgres and "SQ light" is SQLite) or
+  its number ("2", "two", "option two", "second"; numbers do not count after an ask/tell opening). The question's session
+  is named, or is the only one asking, and the words name no other session.
+- **Allow / deny:** a clear yes or no (not both; "everything"/"all" never counts). The approval's session is named, or it
+  is the only presented pending approval. Bare "Yes" after the attention line allows. No other session is named.
+- **Relay:** the words open with ask/tell/say to/let … know/check with/remind (after "can you", "please"), name exactly one
+  session, and carry no yes/no when that session has a pending approval; no answer or decision matched.
+  "Summarize what the docs pass changed" has no opening, so it is Luna's.
+
+A session is named when its handle or title words are heard fuzzily; a session whose whole name was heard outranks one
+named by a single word ("a migration" does not name terraform-migration when "auth refactor" is also heard).
+The worker then admits the episode and builds the turn input exactly as for Luna, but calls the existing tool
+(`answer_question`, `decide_approval`, `send_to_session` with the heard words verbatim), so every authority, shown-first
+and rate-cap check, the audit row and `manager.acted` apply unchanged. On success it appends the turn input as a user
+message and a short result sentence ("Answered auth-refactor: SQLite.") as an assistant message through the normal
+`message.added` path and speaks the sentence as `speak`; the one Manager timeline and Luna's next turn show it. If the
+tool refuses or errors, nothing is appended and Luna takes the turn.
 
 `manager.lfm_warm` starts the local LFM server at Core startup and keeps it resident. When off, Core stops it after two minutes without an active Manager call; `NEXUS_LFM_IDLE_SECONDS` overrides the idle delay for tests. Core stops the server on shutdown. Changes to the setting are observed while Core is running.
 
