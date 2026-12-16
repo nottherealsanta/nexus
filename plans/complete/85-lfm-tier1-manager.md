@@ -1,6 +1,6 @@
 # 85 — LFM handles simple Manager actions locally (tier 1); one Manager timeline
 
-State: in progress (started 2026-12-16). Builds on [84](84-lfm-manager-voice.md).
+State: complete (2026-12-16). Builds on [84](../84-lfm-manager-voice.md).
 
 ## Idea (user, 2026-12-16)
 
@@ -58,7 +58,7 @@ tools; hence the menu.
       Local allow, deny, bare "Yes", bare "No" and "Option two" changed the real session with no model turn and
       showed in the Manager timeline. The 2 failures ("dictation queue", "sqly") were mishearings that went to the
       scripted model, which cannot interpret them.
-- [ ] 3b. The same two mishearings with the real Luna. Approved (2026-12-16) but blocked: a scratch home has no
+- [ ] 3b. Skipped: the user accepts mishearings going to Luna. The same two mishearings with the real Luna were approved (2026-12-16) but blocked: a scratch home has no
       Copilot credential (`<home>/auth.json` only). Needs a device-flow sign-in in a scratch home, or the user's
       explicit choice to copy the `copilot` entry.
 - [x] 4. Live check by the user with the microphone (user, 2026-12-16: works).

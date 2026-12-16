@@ -21,7 +21,6 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 85 | [LFM handles simple Manager actions locally (tier 1)](85-lfm-tier1-manager.md) | In progress: 0 false actions in 152 voiced runs; 8/10 in a real Core | Real-Luna check of two mishearings (needs approval); live microphone check |
 | 83 | [`nexus-wake`: offline wake word on Core ML](83-wake-word.md) | Phase 6 (wake word in the TUI and Rune) live-tested; gates 1–5 passed | User checks listener handover and no wake during speech; parity screenshots, lint, manifest and CPU checks |
 | 82 | [Attach a terminal to a session](82-terminal-session-attach.md) | Planning, open questions | User answers Q1–Q5 |
 | 81 | [Where real sessions stop or lose time](81-session-outcomes.md) | Research and planning | Add three synthetic cases to 75; prioritize stream diagnosis and 74's wait/cursor work |
@@ -50,6 +49,7 @@ In `plans/complete/`. Moving a plan does not certify unchecked work complete.
 
 | # | File | Follow-ups still open |
 | --- | --- | --- |
+| 85 | [LFM handles simple Manager actions locally (tier 1)](complete/85-lfm-tier1-manager.md) | Real-Luna check of two mishearings skipped (no scratch-home Copilot credential; user accepts mishearings going to Luna); 4 pre-existing `nexus check` failures (launcher and background-bash tests) |
 | 74 | [Tool improvements from session history](complete/74-tool-usage-improvements.md) | Rerun `scripts/tool-usage-report` after 2026-12-26 and compare; item 9 (reread suppression) deferred by the user; full gate stopped at pre-existing TUI `cargo fmt` differences |
 | 72 | [Better use of the `code` tool](complete/72-code-tool-usage.md) | Rerun `scripts/code-usage-report` after 2026-12-24 |
 | 69 | [Composable Nexus (Nexus Prime)](complete/69-composable-split.md) | §3: Rune Linux build, CI `nsh` job, `rune_build_web` still clones `references/rune`, flaky phone-list Rune test, crates.io decision |
