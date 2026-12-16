@@ -16,7 +16,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from typing import ClassVar
+from typing import Any, ClassVar
 
 #: Sources that carry the user's own words. Everything else is informational only.
 USER_SOURCES = ("typed", "speech")
@@ -41,6 +41,7 @@ class TurnState:
     decisions: int = 0
     delegation_id: str | None = None  # GPT-Live: the hand-off this turn answers
     counts: dict[str, int] = field(default_factory=dict)
+    local: Any = None  # tier 1 action Core runs itself (menu.Binding)
 
     @property
     def authority(self) -> bool:
