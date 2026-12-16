@@ -248,7 +248,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/agent/{name}` | `?project=` or `?directory=` | `Agent` with `prompt` |
 | POST | `/api/agent/{name}/customize` | `?project=` or `?directory=` | 200 `Agent` (like `GET /api/agent/{name}`): copy the built-in to `<home>/agents` and record its hash; 404 no built-in, 409 already customized |
 | POST | `/api/agent/{name}/reset` | | 200 `{backup}`: move `<home>/agents/<name>.md` to `backups/agents-<time>/` and forget it; 404 no built-in or no copy |
-| GET | `/api/project` | | `[Project]`: General first, then projects in saved rail order |
+| GET | `/api/project` | | `[Project]` in saved rail order; the Manager's internal storage project is excluded |
 | POST | `/api/project` | `{path, name?}` | the project at `path`, created if new; an existing inactive project is restored to `current` in place |
 | POST | `/api/project/pick` | `{directory?}` | Open a native folder picker on the Core host; `{path}` is the resolved absolute path, or null on cancel. The optional initial directory expands `~` and is ignored if it does not exist. 409 if a picker is already open; 501 if unavailable or it fails. No server-side timeout. |
 | GET | `/api/project/{id}` | | `Project` |
@@ -273,7 +273,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
 | POST | `/api/project/{id}/mcp/{name}/restart` | | close and reconnect a project server; returns the row |
-| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include` | `[Session]` |
+| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include`; `?kind=manager` for Manager episodes | `[Session]`; defaults to user sessions |
 | POST | `/api/session` | `{project` or `directory` or `parent, agent?, title?, model?, permission?, effort?, disabled_tools?, worktree?}` | `Session`; with `parent`, a child in the parent's directory (`launched_by: "user"`); `worktree: true` asks the agent to start in a new worktree ([below](#starting-in-a-worktree)) |
 | GET | `/api/session/{id}` | | `Session` |
 | PATCH | `/api/session/{id}` | `{agent?, title?, model?, permission?, effort?, disabled_tools?, expected_revision?}` (`""` clears model or effort; `If-Match` also accepted) | `Session`; a stale revision is 409 |
@@ -1598,10 +1598,11 @@ speaks; Core does not otherwise act on the flag.
 
 ### The Manager
 
-Full description: [manager.md](manager.md). Project payloads carry `kind: "general"` for General and `"project"`
-for ordinary projects. General is always first, is not a repository, and cannot be removed, renamed, moved or made
-inactive. Its `path` is internal storage, not a checkout. `GET /api/session?project=ID` includes its Manager
-episodes (`kind: "manager"`); their events and messages appear in normal streams and timeline endpoints. Manager
+Full description: [manager.md](manager.md). General is a diamond entry in the client rail, not a project or a
+directory. `GET /api/session?kind=manager` lists Manager episodes (`kind: "manager"`, `project_id: null`); the
+default session list remains user sessions. `kind=manager` cannot be combined with `project` or `directory`.
+Snapshots include the same Manager episodes with a null `project_id`, and their events and messages appear in
+normal streams and timeline endpoints. `session.created` identifies the episode as `kind: "manager"`. Manager
 control events are durable global events (`session_id: null`) and episode events carry the episode session id.
 
 **Audio is optional.** `audio: false` on start only requires the Manager model consent. It does not open a microphone or GPT-Live; `/live/start` retains its separate Live consent check.

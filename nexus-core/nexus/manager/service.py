@@ -721,7 +721,7 @@ class ManagerService:
     def _project(self) -> Project:
         path = home() / "manager"
         path.mkdir(mode=0o700, parents=True, exist_ok=True)
-        project, _ = self.store.project_for_path(str(path), "General", hidden=True)
+        project, _ = self.store.project_for_path(str(path), "Manager", hidden=True)
         return project
 
     def _snapshot(self, ref: str) -> dict[str, Any]:
@@ -910,7 +910,7 @@ class ManagerService:
 
     def session_json(self, session: Session) -> dict[str, Any]:
         """A minimal description of a Manager episode."""
-        return {"id": session.id, "project_id": session.project_id, "directory": session.directory,
+        return {"id": session.id, "project_id": None, "directory": session.directory,
                 "title": session.title, "agent": session.agent, "kind": session.kind, "parent_id": None, "fork": None,
                 "model": session.model, "model_source": "session", "effort": session.effort,
                 "effort_source": "session" if session.effort else "provider",

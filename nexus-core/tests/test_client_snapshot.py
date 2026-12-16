@@ -72,8 +72,7 @@ async def test_snapshot_has_a_watermark_state_and_a_bounded_session_view(daemon)
     assert snapshot["watermark"]["generation"] == rt.store.log_generation()
     assert snapshot["watermark"]["head"] == rt.store.log_head()
     assert snapshot["watermark"]["head_cursor"].endswith(f":{rt.store.log_head()}")
-    assert snapshot["projects"][0]["kind"] == "general"
-    assert [p["id"] for p in snapshot["projects"][1:]] == [project["id"]]
+    assert [p["id"] for p in snapshot["projects"]] == [project["id"]]
     assert [s["id"] for s in snapshot["sessions"]] == [session["id"]]
     current = await client.call("GET", f"/api/session/{session['id']}")
     assert snapshot["sessions"][0]["revision"] == current["revision"]

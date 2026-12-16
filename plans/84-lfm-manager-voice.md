@@ -1,4 +1,4 @@
-# 84 — LFM3 Audio as the Manager's local voice; General (diamond) project
+# 84 — LFM3 Audio as the Manager's local voice; General (diamond) rail entry
 
 State: in progress (started 2026-12-16).
 
@@ -18,8 +18,8 @@ TurnSense, Trelis barge-in); it is not redesigned.
 3. **Tools:** in Manager mode LFM gets one `ask_manager` tool, guarded by the current clip's ASR transcript; Core
    sends that transcript (not model text) to the Manager and LFM speaks the answer via a TTS pass. The demo
    lights/weather tools stay in a standalone demo mode used for the acceptance checks.
-4. **Manager episodes become visible sessions** in a pinned first rail entry, the diamond **General** project (no
-   repository). This replaces the former "Manager has no timeline" exception. The Manager gains weather and web
+4. **Manager episodes become visible sessions** under the pinned first rail entry, the diamond **General** (not a
+   project). This replaces the former "Manager has no timeline" exception. The Manager gains weather and web
    search tools.
 5. **Wake word always starts the Manager** voice call (enabling the Manager if needed).
 6. **Keep warm:** settings to keep the LFM server (models resident) and the GPT-Live connection warm.
@@ -30,7 +30,7 @@ TurnSense, Trelis barge-in); it is not redesigned.
       checks).
 - [ ] 2. `nexus-voice` Rust crate: VPIO engine, turn logic, earcons, protocol client, metrics, CLI for acceptance.
 - [ ] 3. Core: `lfm` mode, server supervisor, WebSocket/turn-check proxy, delegation, warm settings, `nexus voice lfm`.
-- [x] 4. Core: General project with visible Manager episodes; weather and web search Manager tools.
+- [x] 4. Core: visible Manager episodes for the General rail entry; weather and web search Manager tools.
 - [ ] 5. TUI + Rune: `lfm` mode via `nexus-voice`, settings, diamond rail entry, wake starts the Manager.
 - [ ] 6. Live acceptance (§9 of the brief): end to end, chat, interruption counts, AEC check, end of turn, resources.
 

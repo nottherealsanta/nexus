@@ -1251,15 +1251,14 @@ async def test_project_order_status_and_snapshot_share_one_saved_order(setup):
     # Move the third before the first, then the first to the end.
     moved = await client.post(f"/api/project/{ids[2]}/move", json={"before": ids[0]})
     assert moved.status_code == 200, moved.text
-    assert moved.json()["projects"][0]["kind"] == "general"
-    assert [p["id"] for p in moved.json()["projects"][1:]] == [ids[2], ids[0], ids[1]]
-    assert [p["position"] for p in moved.json()["projects"][1:]] == [0, 1, 2]
+    assert [p["id"] for p in moved.json()["projects"]] == [ids[2], ids[0], ids[1]]
+    assert [p["position"] for p in moved.json()["projects"]] == [0, 1, 2]
     end = await client.post(f"/api/project/{ids[2]}/move", json={"before": None})
-    assert [p["id"] for p in end.json()["projects"][1:]] == [ids[0], ids[1], ids[2]]
+    assert [p["id"] for p in end.json()["projects"]] == [ids[0], ids[1], ids[2]]
     listed = (await client.get("/api/project")).json()
-    assert [p["id"] for p in listed[1:]] == [ids[0], ids[1], ids[2]]
+    assert [p["id"] for p in listed] == [ids[0], ids[1], ids[2]]
     snapshot = (await client.get("/api/snapshot")).json()
-    assert [p["id"] for p in snapshot["projects"][1:]] == [ids[0], ids[1], ids[2]]
+    assert [p["id"] for p in snapshot["projects"]] == [ids[0], ids[1], ids[2]]
     # A single before/after key is required, and the neighbour must exist.
     assert (await client.post(f"/api/project/{ids[0]}/move", json={})).status_code == 400
     assert (await client.post(f"/api/project/{ids[0]}/move", json={"before": "prj_nope"})).status_code == 400
@@ -1271,7 +1270,7 @@ async def test_project_order_status_and_snapshot_share_one_saved_order(setup):
     assert inactive.json()["status"] == "inactive"
     assert (await client.patch(f"/api/project/{ids[2]}", json={"status": "hidden"})).status_code == 400
     assert (await client.patch(f"/api/project/{ids[2]}", json={})).status_code == 400
-    assert [p["status"] for p in (await client.get("/api/project")).json()][1:] == ["current", "passive", "inactive"]
+    assert [p["status"] for p in (await client.get("/api/project")).json()] == ["current", "passive", "inactive"]
 
 
 async def test_posting_an_inactive_project_path_restores_it_in_place(setup):
@@ -1295,7 +1294,7 @@ async def test_posting_an_inactive_project_path_restores_it_in_place(setup):
     assert (body["id"], body["status"], body["position"], body["name"]) == (
         target["id"], "current", target["position"], target["name"])
     assert body["revision"] == inactive["revision"] + 1
-    assert [p["id"] for p in (await client.get("/api/project")).json()][1:] == [p["id"] for p in made]
+    assert [p["id"] for p in (await client.get("/api/project")).json()] == [p["id"] for p in made]
     assert [s["id"] for s in (await client.get(f"/api/session?project={target['id']}")).json()] == [session["id"]]
     events = rt.store.replay(head, rt.store.log_head(), 100)
     assert [(e["type"], e["data"]["id"], e["data"]["status"], e["data"]["revision"]) for e in events] == [
@@ -1361,13 +1360,16 @@ async def test_directory_lookups_do_not_restore_an_inactive_project(setup):
     assert rt.store.replay(head, rt.store.log_head(), 100) == []
 
 
-async def test_general_project_is_not_changed_by_a_path_post(setup):
-    rt, client, _provider, _workspace = setup
-    manager = rt.store.projects()[0]
+async def test_a_hidden_project_is_never_restored_by_a_path_post(setup):
+    rt, client, _provider, workspace = setup
+    manager_path = workspace.parent / "manager"
+    manager_path.mkdir()
+    manager, _ = rt.store.project_for_path(str(manager_path), "Manager", hidden=True)
+    rt.store.update_project(manager.id, status="inactive")
     head = rt.store.log_head()
-    reply = await client.post("/api/project", json={"path": manager.path})
-    assert reply.json()["id"] == manager.id and reply.json()["kind"] == "general"
-    assert (await client.patch(f"/api/project/{manager.id}", json={"status": "inactive"})).status_code == 400
+    reply = await client.post("/api/project", json={"path": str(manager_path)})
+    assert reply.json()["id"] == manager.id and reply.json()["status"] == "inactive"
+    assert rt.store.project(manager.id).status == "inactive"
     assert rt.store.replay(head, rt.store.log_head(), 100) == []
 
 
@@ -1382,16 +1384,16 @@ async def test_project_move_replay_does_not_overwrite_a_later_move(setup):
     headers = {"Idempotency-Key": "project-move-replay"}
     head = rt.store.log_head()
     first = await client.post(path, json={"before": ids[0]}, headers=headers)
-    assert [p["id"] for p in first.json()["projects"][1:]] == [ids[2], ids[0], ids[1]]
+    assert [p["id"] for p in first.json()["projects"]] == [ids[2], ids[0], ids[1]]
     later = await client.post(f"/api/project/{ids[1]}/move", json={"before": ids[2]})
-    assert [p["id"] for p in later.json()["projects"][1:]] == [ids[1], ids[2], ids[0]]
+    assert [p["id"] for p in later.json()["projects"]] == [ids[1], ids[2], ids[0]]
     replay = await client.post(path, json={"before": ids[0]}, headers=headers)
     assert replay.json() == first.json()
     snapshot = (await client.get("/api/snapshot")).json()
-    assert [p["id"] for p in snapshot["projects"][1:]] == [ids[1], ids[2], ids[0]]
+    assert [p["id"] for p in snapshot["projects"]] == [ids[1], ids[2], ids[0]]
     events = rt.store.replay(head, rt.store.log_head(), 100)
     orders = [event["data"]["order"] for event in events if event["type"] == "project.reordered"]
-    assert [order[1:] for order in orders] == [[ids[2], ids[0], ids[1]], [ids[1], ids[2], ids[0]]]
+    assert orders == [[ids[2], ids[0], ids[1]], [ids[1], ids[2], ids[0]]]
 
 
 async def test_concurrent_project_moves_apply_to_current_order(setup):
@@ -1408,7 +1410,7 @@ async def test_concurrent_project_moves_apply_to_current_order(setup):
     assert first.status_code == second.status_code == 200
     final = [p["id"] for p in (await client.get("/api/project")).json()]
     # Either serialization is valid; both moves must take effect in that order.
-    assert final[1:] in ([ids[1], ids[2], ids[0]], [ids[2], ids[0], ids[1]])
+    assert final in ([ids[1], ids[2], ids[0]], [ids[2], ids[0], ids[1]])
     assert final in ([p["id"] for p in first.json()["projects"]], [p["id"] for p in second.json()["projects"]])
 
 
@@ -1420,9 +1422,8 @@ async def test_project_order_survives_a_restart(setup):
     second = (await client.post("/api/project", json={"path": str(other)})).json()
     assert (await client.post(f"/api/project/{second['id']}/move", json={"before": first["id"]})).status_code == 200
     reopened = Store(rt.store.path)
-    assert reopened.projects()[0].kind == "general"
-    assert [p.id for p in reopened.projects()[1:]] == [second["id"], first["id"]]
-    assert [p.position for p in reopened.projects()[1:]] == [0, 1]
+    assert [p.id for p in reopened.projects()] == [second["id"], first["id"]]
+    assert [p.position for p in reopened.projects()] == [0, 1]
     reopened.close()
 
 

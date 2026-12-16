@@ -282,8 +282,7 @@ def failure_advice(error: dict[str, Any]) -> tuple[str, str]:
 
 
 def project_json(p: Project) -> dict[str, Any]:
-    return {"id": p.id, "path": p.path, "name": "General" if p.kind == "general" else p.name,
-            "kind": p.kind, "created": p.created, "updated": p.updated,
+    return {"id": p.id, "path": p.path, "name": p.name, "created": p.created, "updated": p.updated,
             "revision": p.revision, "position": p.position, "status": p.status}
 
 
@@ -430,8 +429,7 @@ class Runtime:
         bus.attach(store)  # every published event is durable before any subscriber sees it
         self.recovered: list[dict[str, Any]] = []
         from .manager.service import ManagerService
-        self.manager = ManagerService(self)
-        self.manager._project()
+        self.manager = ManagerService(self)  # the hidden Manager above all sessions; idle until a call starts
 
     def recover(self) -> list[dict[str, Any]]:
         """Reconcile turns a crash left unfinished. Runs before the daemon serves requests."""
@@ -648,8 +646,6 @@ class Runtime:
         return detached
 
     async def delete_project(self, project_id: str) -> None:
-        if self.project(project_id).kind == "general":
-            raise ValueError("General cannot be deleted")
         sessions = self.store.sessions(project_id, kind=None)
         if any(self.inputs.list(session.id) for session in sessions):
             raise Conflict("project has pending inputs; remove them before deleting it")

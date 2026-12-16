@@ -6,38 +6,19 @@ import httpx
 import pytest
 
 from nexus.manager.tools import ManagerTools, definitions
-from nexus.runtime import project_json
 from nexus.store import Store
 from nexus.tools import web_search
 from nexus.tools.base import ToolError
 
 
-def test_general_existing_project_and_guards(tmp_path):
+def test_internal_manager_project_stays_hidden_after_reopen(tmp_path):
     store = Store(tmp_path / "state.db")
-    general, _ = store.project_for_path(str(tmp_path), "Manager", hidden=True)
-    directory = tmp_path / "repo"
-    directory.mkdir()
-    repo, _ = store.project_for_path(str(directory))
-    assert [p.id for p in store.projects()] == [general.id, repo.id]
-    assert project_json(store.project(general.id))["name"] == "General"
-    assert project_json(store.project(general.id))["kind"] == "general"
-    with pytest.raises(ValueError):
-        store.update_project(general.id, name="Repo")
-    with pytest.raises(ValueError):
-        store.update_project(general.id, status="inactive")
-    with pytest.raises(ValueError):
-        store.reorder_project(general.id, before=repo.id)
-    with pytest.raises(ValueError):
-        store.reorder_project(repo.id, before=general.id)
-    assert [p.id for p in store.reorder_project(repo.id, after=general.id, use_before=False)] == [general.id, repo.id]
-    with pytest.raises(ValueError):
-        store.delete_project(general.id)
-    with pytest.raises(ValueError):
-        store.unregister_project(general.id)
+    manager, _ = store.project_for_path(str(tmp_path), "Manager", hidden=True)
+    assert store.projects() == []
     store.close()
     reopened = Store(tmp_path / "state.db")
-    assert reopened.projects()[0].id == general.id
-    assert project_json(reopened.projects()[0])["name"] == "General"
+    assert reopened.projects() == []
+    assert reopened.projects(hidden=True)[0].id == manager.id
     reopened.close()
 
 

@@ -423,7 +423,8 @@ async def test_debug_session_is_fixed_without_a_call_or_model_request(h):
     assert h.manager.call is None and h.manager.live is None
     assert not h.of("request.start")
     normal = (await h.client.get("/api/session")).json()
-    assert session["id"] in str(normal)
+    assert session["id"] not in str(normal)
+    assert session["id"] in str((await h.client.get("/api/session?kind=manager")).json())
     snapshot = (await h.client.get("/api/snapshot", params={"session": session["id"]})).json()
     assert any(row["id"] == session["id"] and row["kind"] == "manager" for row in snapshot["sessions"])
     assert session["id"] in str((await h.client.get("/api/snapshot")).json())

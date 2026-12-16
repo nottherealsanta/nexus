@@ -39,12 +39,12 @@ async def test_a_manager_episode_is_in_snapshot_but_not_user_only_store_queries(
     assert [s.title for s in store.sessions(archived="exclude")] == ["Visible work"]
     assert store.sessions(kind="manager") == [episode] or [s.id for s in store.sessions(kind="manager")] == [episode.id]
     assert {s.id for s in store.sessions(kind=None)} >= {episode.id}
-    assert [p.name for p in store.projects()] == ["General", "nexus"]
-    assert store.projects()[0].kind == "general"
+    assert [p.name for p in store.projects()] == ["nexus"]
+    assert "Manager" in {p.name for p in store.projects(hidden=True)}
     assert store.stale_root_sessions(before=time.time() + 10 * 86400) == [s.id for s in store.sessions()]
     snapshot = store.state_snapshot()
     assert episode.id in {s["id"] for s in snapshot["sessions"]}
-    assert snapshot["projects"][0]["kind"] == "general"
+    assert next(s for s in snapshot["sessions"] if s["id"] == episode.id)["project_id"] is None
     # Search: the Manager's own words are found only when asked for.
     assert store.search("going") == [] and store.search("Manager") == []
     assert store.search("going", kind="manager")
@@ -54,14 +54,17 @@ async def test_the_http_api_lists_a_manager_episode(h):
     episode = await run_a_manager_turn(h)
     get = lambda path: h.client.get(path)
     sessions = (await get("/api/session?archived=include")).json()
-    assert {s["title"] for s in sessions} == {"Visible work", "Manager"}
+    assert [s["title"] for s in sessions] == ["Visible work"]
+    manager = (await get("/api/session?kind=manager")).json()
+    assert [s["id"] for s in manager] == [episode.id]
+    assert manager[0]["kind"] == "manager" and manager[0]["project_id"] is None
     projects = (await get("/api/project")).json()
-    assert [p["name"] for p in projects] == ["General", "nexus"]
-    assert projects[0]["kind"] == "general"
+    assert [p["name"] for p in projects] == ["nexus"]
     snapshot = (await get("/api/snapshot")).json()
-    assert episode.id in str(snapshot) and snapshot["projects"][0]["kind"] == "general"
+    assert episode.id in str(snapshot) and [p["name"] for p in snapshot["projects"]] == ["nexus"]
     assert (await get("/api/search?q=going")).json()["hits"] == []
-    assert episode.id in (await get("/api/session?project=" + h.rt.store.projects()[0].id)).text
+    assert episode.id not in (await get("/api/session?project=" + h.rt.store.projects()[0].id)).text
+    assert (await get("/api/session?kind=manager&project=" + projects[0]["id"])).status_code == 400
 
 
 async def test_stream_carries_a_manager_episodes_events_and_log_keeps_them(h):
@@ -76,6 +79,8 @@ async def test_stream_carries_a_manager_episodes_events_and_log_keeps_them(h):
     task = asyncio.ensure_future(collect(rail, seen))
     await asyncio.sleep(0.3)
     assert any(e["session_id"] == episode.id and e["type"] == "session.created" for e in seen)
+    created = next(e for e in seen if e["session_id"] == episode.id and e["type"] == "session.created")
+    assert created["data"]["kind"] == "manager" and created["data"]["project_id"] is None
     assert any(e["session_id"] == episode.id and e["type"] == "message.added" for e in seen)
     assert any(e["type"] == "manager.state" for e in seen)  # global manager events still flow
     durable = h.store.events(episode.id)

@@ -9,8 +9,9 @@ coding agent: it reads no files and runs no commands. This page describes the co
 - **The Manager does not change with the voice.** Pipeline, GPT-Live and typed input all feed the same model,
   prompt, tools and context; a voice only turns sound into text and text into sound. Typed input is one more voice,
   for quiet rooms and testing without a microphone.
-- **It is a visible session** in General, so it gets the loop, retries, provider auth, wire log, usage ledger and
-  crash recovery. Its episode timeline is visible like any other session; the raw log stays in the inspector.
+- **It is a visible session** under the diamond General entry in the rail, so it gets the loop, retries, provider
+  auth, wire log, usage ledger and crash recovery. Its episode timeline is visible like any other session; the raw
+  log stays in the inspector.
 - **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
   state snapshot keep it short and current.
 - **Authority comes from the user's words only.** A spoken "yes" may answer an approval, but only with the
@@ -47,11 +48,11 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 
 ## General and Manager sessions
 
-Each episode has `Session.kind == "manager"` and is linked by `continued_from`. Episodes live in General, a
-special non-repository project backed by `$NEXUS10_HOME/manager`. Existing homes reuse the former hidden project.
-General appears first in project lists with `kind: "general"`; it cannot be removed, renamed, moved or archived.
-Normal session lists, snapshots, event streams and timeline endpoints include its episodes. The idle archive sweep
-still excludes them. Direct prompts to episodes remain prohibited: address the Manager through its call.
+Each episode has `Session.kind == "manager"` and is linked by `continued_from`. General is a diamond entry at the
+top of the client rail, not a project and not a directory. The Manager's internal storage project remains hidden.
+`GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
+endpoints include them. The idle archive sweep still excludes them. Direct prompts to episodes remain prohibited:
+address the Manager through its call.
 
 ## The call
 
