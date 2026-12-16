@@ -292,51 +292,19 @@ async def test_first_turn_has_a_snapshot_and_later_turns_only_a_delta(h):
     assert users[1].rstrip().endswith("</user_said>")
 
 
-async def test_an_idle_episode_rolls_over_with_a_recap_and_continued_from(h):
-    h.project()
+async def test_idle_and_size_do_not_roll_over_and_archive_starts_new_session(h):
     h.open_stream()
     await h.start()
     await h.say("what's going on?")
     first = h.manager.current_episode()
     h.manager.clock = lambda: time.time() + 31 * 60
-    h.manager.narrator = lambda material: _async("They looked at the board.")
+    await h.say("what's going on?")
+    assert h.manager.current_episode().id == first.id
+    h.store.set_tree_archived(first.id, True)
     await h.say("what's going on?")
     second = h.manager.current_episode()
-    assert second.id != first.id and second.continued_from == first.id and second.kind == "manager"
-    opening = h.store.messages(second.id)[0].message.parts[0].text
-    assert "<manager_recap>" in opening and "They looked at the board." in opening
-    assert "User: what's going on?" in opening and "State of Nexus now" in opening
-    assert [e.id for e in h.manager.episodes()] == [second.id, first.id]
-
-
-async def test_a_failed_narrative_still_rolls_over_with_the_deterministic_recap(h):
-    h.open_stream()
-    await h.start()
-    await h.say("what's going on?")
-    h.manager.clock = lambda: time.time() + 31 * 60
-
-    async def broken(material):
-        raise RuntimeError("model down")
-
-    h.manager.narrator = broken
-    await h.say("what's going on?")
-    opening = h.store.messages(h.manager.current_episode().id)[0].message.parts[0].text
-    assert "Last 1 exchanges, verbatim" in opening
-
-
-async def test_an_oversize_episode_rolls_over(tmp_path, monkeypatch):
-    big = Harness(tmp_path, monkeypatch, max_episode_tokens=2000)
-    try:
-        big.open_stream()
-        await big.start()
-        await big.say("what's going on?")
-        first = big.manager.current_episode()
-        monkeypatch.setattr(big.manager, "_episode_tokens", lambda episode: 5000)
-        big.manager.narrator = lambda material: _async("")
-        await big.say("what's going on?")
-        assert big.manager.current_episode().continued_from == first.id
-    finally:
-        await big.close()
+    assert second.id != first.id and not second.archived
+    assert len(h.manager.episodes()) == 2
 
 
 async def test_a_new_call_does_not_start_a_new_episode(h):

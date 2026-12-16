@@ -708,9 +708,8 @@ class ManagerService:
         return self.store.preference(EPISODE_PREF)
 
     def current_episode(self) -> Session | None:
-        episode_id = self._episode_id()
-        session = self.store.session(episode_id) if episode_id else None
-        return session if session is not None and session.kind == "manager" else None
+        sessions = self.episodes()
+        return max(sessions, key=lambda session: session.created) if sessions else None
 
     def episodes(self) -> list[Session]:
         """Every Manager episode, newest first."""
@@ -753,35 +752,13 @@ class ManagerService:
         self.bus.publish("manager.session", {"session": self.session_json(session)})
         return session
 
-    def _episode_tokens(self, episode: Session) -> int:
-        measured = self.runtime.measured_input(episode.id, episode.model)
-        if measured is not None:
-            return measured
-        total = 0
-        for stored in self.store.messages(episode.id):
-            for part in stored.message.parts:
-                total += ctx.estimate_tokens(getattr(part, "text", "") or getattr(part, "output", "")
-                                             or getattr(part, "arguments", "") or "")
-        return total
-
-    def rollover_reason(self, episode: Session, settings: dict[str, Any] | None = None) -> str | None:
-        settings = settings or self.settings()
-        if self.clock() - episode.updated >= settings["idle_episode_minutes"] * 60:
-            return "idle"
-        if self._episode_tokens(episode) >= settings["max_episode_tokens"]:
-            return "size"
-        return None
-
     async def _admit(self) -> tuple[Session, bool, str | None]:
         """The episode this turn runs in, whether it is a fresh one, and the recap it starts from."""
         settings = self.settings()
         ref = settings["model"]
         episode = self.current_episode()
-        if episode is None:
+        if episode is None or episode.archived:
             return self._new_episode(ref), True, None
-        if self.rollover_reason(episode, settings):
-            recap = await self.recap(episode)
-            return self._new_episode(ref, continued_from=episode.id), True, recap.text()
         if episode.model != ref or episode.effort != settings["effort"]:
             self.store.update_session(episode.id, model=ref, effort=settings["effort"])
             episode = self.store.session(episode.id) or episode

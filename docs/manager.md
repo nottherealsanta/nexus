@@ -114,7 +114,7 @@ With the dropdown closed the session keeps its keys, including its own Escape. T
 
 **Open Manager session** opens the current persistent backend Manager session inside Nexus as a read-only debug
 view. It creates the initial session if necessary, without a model request or audio connection. Audio reconnects
-reuse the same session; existing context-limit/idle episode rollover still applies, and an open debug view follows
+reuse the same session; an open debug view follows
 the current episode. Episode events also reach the normal global stream. Prompting directly into
 this debug session is rejected; use the dropdown to address the Manager. This explicit debug view supersedes the
 earlier inspector-only decision; it is not a separate Manager conversation implementation.
@@ -129,15 +129,7 @@ with episodes, recap, state snapshots/deltas and the recent log. The full raw wi
 
 ## Episodes, recap, snapshot and delta (plan section 6)
 
-Within an episode the context only grows. A new episode starts at turn admission (no timers) when the current one
-has been idle for `idle_episode_minutes` or has passed `max_episode_tokens` (measured input tokens, else a
-character estimate). A new call does not start one.
-
-The recap is written before the old episode closes and is carried as the new episode's first context:
-the last four exchanges verbatim, the sessions discussed (handles from the tool calls), the actions taken (from the
-audit), items shown to the user that were not answered, and one same-model narrative call. The narrative is
-optional: if it fails (`ManagerService.narrator` is injectable), the deterministic parts are used and the rollover
-proceeds. Session states are not carried; the snapshot is fresher.
+Handoffs continue the most recently created Manager session. If it is archived, or none exists, the next handoff creates a new session. Calls, elapsed time and token counts do not create sessions; normal context compaction handles long conversations. The legacy idle and token settings no longer cause rollover.
 
 The first turn of an episode gets a state snapshot (projects, needs the user, running, finished in 24 h, five rows
 each, "and N more" when clipped). Later turns get only what changed since the previous turn
