@@ -731,7 +731,7 @@ class ManagerService:
 
         defs = definitions()
         return {"version": 1, "origin": "manager", "created": time.time(), "kind": "manager",
-                "agent": {"name": "manager", "model": ref, "effort": None, "steps": MAX_STEPS, "source": "builtin",
+                "agent": {"name": "manager", "model": ref, "effort": self.settings()["effort"], "steps": MAX_STEPS, "source": "builtin",
                           "path": None, "fingerprint": "builtin"},
                 "tools": [d["name"] for d in defs], "tool_definitions": {d["name"]: d for d in defs},
                 "system_prompt": self._prompt(), "directory": str(home() / "manager")}
@@ -745,7 +745,7 @@ class ManagerService:
     def _new_episode(self, ref: str, *, continued_from: str | None = None) -> Session:
         project = self._project()
         session = self.store.create_session(
-            project, title="Manager", agent="manager", model=ref, permission="allow", kind="manager",
+            project, title="Manager", agent="manager", model=ref, effort=self.settings()["effort"], permission="allow", kind="manager",
             snapshot=self._snapshot(ref), directory=project.path, continued_from=continued_from)
         self.store.set_preference(EPISODE_PREF, session.id)
         self.baseline = None
@@ -782,8 +782,8 @@ class ManagerService:
         if self.rollover_reason(episode, settings):
             recap = await self.recap(episode)
             return self._new_episode(ref, continued_from=episode.id), True, recap.text()
-        if episode.model != ref:
-            self.store.update_session(episode.id, model=ref)
+        if episode.model != ref or episode.effort != settings["effort"]:
+            self.store.update_session(episode.id, model=ref, effort=settings["effort"])
             episode = self.store.session(episode.id) or episode
         return episode, False, None
 

@@ -54,6 +54,8 @@ top of the client rail, not a project and not a directory. The Manager's interna
 endpoints include them. The idle archive sweep still excludes them. Direct prompts to episodes remain prohibited:
 address the Manager through its call.
 
+The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn.
+
 ## LFM voice and warm lifecycle
 
 `manager.mode = "lfm"` is Core's default. The separately installed Python server runs on loopback, in manager tool mode, with offline Hugging Face access; set `NEXUS_LFM_VOICE_DIR` to override its project location. `nexus voice lfm init` installs its runtime and downloads models; `nexus voice lfm status` queries Core. Core starts the supervisor on an audio call, reports loading via `GET /api/manager/lfm`, and proxies the holder's WebSocket and turn checks. The LFM server's `delegate` transcript goes to the Manager as a speech utterance, and Core returns the Manager's complete response as `speak`; the client never receives `delegate`. The audio client is not yet implemented.
