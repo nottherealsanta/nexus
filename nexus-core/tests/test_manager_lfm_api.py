@@ -97,7 +97,7 @@ async def test_lfm_proxy_and_turn_check(tmp_path, monkeypatch):
             assert json.loads(await ws.recv())['type'] == 'tool'
             assert json.loads(await ws.recv()) == {"type": "done", "turn": 7, "text": "It is sunny."}
         assert heard == [(h.manager.call, 'What is the weather?', '7')]
-        assert received == [b'input', {"type": "speak", "turn": 7, "text": "It is sunny."}]
+        assert received[0]['type'] == 'status' and received[1:] == [b'input', {"type": "speak", "turn": 7, "text": "It is sunny."}]
     finally:
         server.should_exit = True
         await task
