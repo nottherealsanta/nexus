@@ -248,7 +248,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/agent/{name}` | `?project=` or `?directory=` | `Agent` with `prompt` |
 | POST | `/api/agent/{name}/customize` | `?project=` or `?directory=` | 200 `Agent` (like `GET /api/agent/{name}`): copy the built-in to `<home>/agents` and record its hash; 404 no built-in, 409 already customized |
 | POST | `/api/agent/{name}/reset` | | 200 `{backup}`: move `<home>/agents/<name>.md` to `backups/agents-<time>/` and forget it; 404 no built-in or no copy |
-| GET | `/api/project` | | `[Project]`, most recently used first |
+| GET | `/api/project` | | `[Project]` in saved rail order; the Manager's internal storage project is excluded |
 | POST | `/api/project` | `{path, name?}` | the project at `path`, created if new; an existing inactive project is restored to `current` in place |
 | POST | `/api/project/pick` | `{directory?}` | Open a native folder picker on the Core host; `{path}` is the resolved absolute path, or null on cancel. The optional initial directory expands `~` and is ignored if it does not exist. 409 if a picker is already open; 501 if unavailable or it fails. No server-side timeout. |
 | GET | `/api/project/{id}` | | `Project` |
@@ -273,7 +273,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
 | POST | `/api/project/{id}/mcp/{name}/restart` | | close and reconnect a project server; returns the row |
-| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include` | `[Session]` |
+| GET | `/api/session` | `?project=`, `?directory=` or `?parent=`, plus `?archived=exclude\|only\|include`; `?kind=manager` for Manager episodes | `[Session]`; defaults to user sessions |
 | POST | `/api/session` | `{project` or `directory` or `parent, agent?, title?, model?, permission?, effort?, disabled_tools?, worktree?}` | `Session`; with `parent`, a child in the parent's directory (`launched_by: "user"`); `worktree: true` asks the agent to start in a new worktree ([below](#starting-in-a-worktree)) |
 | GET | `/api/session/{id}` | | `Session` |
 | PATCH | `/api/session/{id}` | `{agent?, title?, model?, permission?, effort?, disabled_tools?, expected_revision?}` (`""` clears model or effort; `If-Match` also accepted) | `Session`; a stale revision is 409 |
@@ -324,7 +324,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/session/{id}/question/{qid}` | `{answers: [{question_id, selected?, text?}, …]}` | 204; 400 invalid answer, 404 unknown question or session, 409 already resolved |
 | POST | `/api/client/view` | `{stream_id, client_id, project?, session?, panel?}` | the stored ephemeral view; 400 invalid id, 404 unknown project or session, 409 `stream_closed` or `client_mismatch` ([Client views](#client-views-ephemeral)) |
 | GET | `/api/manager` | | `{enabled, mode, model, consent, live_consent, call: {call_id, holder, phase, error, card, live} or null}`: restores the Manager call after a reconnect; `call.live` is the GPT-Live diagnostics or `null` ([The Manager](#the-manager)) |
-| GET/POST | `/api/manager/session` | none | GET current Manager session metadata or null; POST ensures/reuses it without audio or model work. An explicit `/api/snapshot?session=ID` retains this selected session metadata across reconnects; default snapshots still hide it. Explicit read-only debug navigation; normal session prompt returns 409 `manager_session_read_only` |
+| GET/POST | `/api/manager/session` | none | GET current Manager session metadata or null; POST ensures/reuses it without audio or model work. Episodes appear in normal lists and snapshots; normal session prompt returns 409 `manager_session_read_only` |
 | POST | `/api/manager/live/stop` | `{stream_id}` | 204; holder only, closes audio while preserving the control call and backend session |
 | POST | `/api/manager/start` | `{stream_id, client_id, audio?: boolean}` | start the call on this client, or move it here: `{call_id, holder, mode, model}`; 409 `manager_disabled` or `stream_closed` |
 | POST | `/api/manager/stop` | `{stream_id}` | 204; ends the call, never stops a session |
@@ -336,7 +336,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/manager/card/dismiss` | `{stream_id, card_id}` | 204; a stale card id changes nothing |
 | POST | `/api/manager/navigate/result` | `{stream_id, request_id, ok, reason?}` | 204; an unknown or late request id is ignored |
 | GET | `/api/manager/episode` | | the Manager's own past conversations, newest first, `[{id, created, updated, continued_from, model}]`; open one with the session routes or the inspector |
-| GET | `/api/manager/context` | | `{title, document, episode, episodes, clipped}`: the Manager's current hidden context as bounded, read-only text (episodes, recap, state snapshots and deltas, recent log) for the header's debug modal ([manager.md](manager.md#the-context-modal-debugging)) |
+| GET | `/api/manager/context` | | `{title, document, episode, episodes, clipped}`: the Manager's context as bounded, read-only text (episodes, recap, state snapshots and deltas, recent log) for the header's debug modal ([manager.md](manager.md#the-context-modal-debugging)) |
 | GET | `/api/manager/audit` | `?limit=&tool=` | what the Manager did on the user's words, newest first: `[{id, time, episode_id, turn_id, tool, target, heard, ok, result}]` |
 | GET | `/api/event` | `?session=` (that session and its descendants), `?cursor=<generation>:<id>` (or `Last-Event-ID`) | server-sent events (below) |
 | GET | `/api/info` (handshake) | | `api_version` is `{major, minor}`. A client sends nothing past `/api/info` when the major differs; a newer minor only adds fields, so older clients keep working and say what they lack |
@@ -1598,10 +1598,12 @@ speaks; Core does not otherwise act on the flag.
 
 ### The Manager
 
-Full description: [manager.md](manager.md). This is the contract a client builds against. The Manager's events are
-ordinary durable global events (`session_id: null`), so they replay from a cursor like any other; a hidden Manager
-episode's own events (`message.added`, `session.status`, wire events) never reach any stream except one filtered to
-that episode's id.
+Full description: [manager.md](manager.md). General is a diamond entry in the client rail, not a project or a
+directory. `GET /api/session?kind=manager` lists Manager episodes (`kind: "manager"`, `project_id: null`); the
+default session list remains user sessions. `kind=manager` cannot be combined with `project` or `directory`.
+Snapshots include the same Manager episodes with a null `project_id`, and their events and messages appear in
+normal streams and timeline endpoints. `session.created` identifies the episode as `kind: "manager"`. Manager
+control events are durable global events (`session_id: null`) and episode events carry the episode session id.
 
 **Audio is optional.** `audio: false` on start only requires the Manager model consent. It does not open a microphone or GPT-Live; `/live/start` retains its separate Live consent check.
 
@@ -1614,7 +1616,7 @@ accepted by `stop`, `say`, `cancel`, `activity`, `card/dismiss` and `navigate/re
 call ends when the holder's event stream closes. `409 manager_disabled` when `[manager] enabled` is false.
 
 `GET /api/manager/context` is the palette's read-only formatted debug view. It needs no call or holder and returns the same text
-for both clients: `document` has the hidden episodes (current and earlier), the recap the current episode started
+for both clients: `document` has the episodes (current and earlier), the recap the current episode started
 with, each turn's `<nexus_state>` block (snapshot or delta, with the user view when sent), and the recent log of
 messages, reasoning summaries, tool calls and results. It is bounded and says what it cut: the last 40 log entries
 and last 12 state blocks are shown, entries are cut at 1200 characters, and `clipped` carries

@@ -30,7 +30,7 @@ files and run no commands. You find, read, start, steer and answer sessions, and
   near matches as likely but confirm before you act on a weak one.
 
 # What you can do
-- Look: overview, find_sessions, session_status, read_session, search_conversations, current_view.
+- Look: overview, find_sessions, session_status, read_session, search_conversations, current_view, web_search, weather.
 - Act, only when the user asked you to in this turn: start_session, send_to_session, answer_question,
   decide_approval, interrupt_session, archive_session, unarchive_session.
 - Show: show a card on the stage, navigate the user's screen, clear the stage. Showing never changes a session.

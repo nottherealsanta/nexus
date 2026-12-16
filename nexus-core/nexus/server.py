@@ -2331,10 +2331,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return JSONResponse(await runtime.read_session(parent_id, lambda: [
                 runtime.session_json(s) for s in runtime.store.children(parent_id, archived=archived)]))
         project_id = request.query_params.get("project")
+        kind = request.query_params.get("kind", "user")
+        if kind not in ("user", "manager"):
+            raise ValueError("kind must be 'user' or 'manager'")
+        if kind == "manager" and (project_id or request.query_params.get("directory")):
+            raise ValueError("Manager sessions do not belong to a project")
         if request.query_params.get("directory"):
             project_id = runtime.open_project(request.query_params["directory"]).id
         return JSONResponse(await runtime.read(
-            lambda: runtime.sessions_json(runtime.store.sessions(project_id, archived=archived))))
+            lambda: runtime.sessions_json(runtime.store.sessions(project_id, archived=archived, kind=kind))))
 
     async def session(request: Request) -> Response:
         sid = p(request, "id")
@@ -2481,11 +2486,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             data["inputs"] = runtime.inputs.list()
             return data
         data = await runtime.read(view)
-        # An explicit debug selection must survive reconnect snapshots. Ordinary
-        # discovery still excludes every Manager session and its hidden project.
-        selected = data.pop("_selected")
-        if selected is not None and selected.kind == "manager":
-            data["sessions"].append(runtime.manager.session_json(selected))
+        data.pop("_selected")
         data["approvals"] = [request_ for sid_, _, request_ in runtime.approvals.values()]
         data["questions"] = runtime.pending_questions()
         return await ajson(data, headers={"x-nexus-log-generation": data["watermark"]["generation"],

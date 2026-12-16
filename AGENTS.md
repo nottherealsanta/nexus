@@ -46,10 +46,9 @@ file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberat
   [plans/05-mobile-and-design.md](plans/05-mobile-and-design.md#mobile-scope); adding to it needs the user's approval.
 - One timeline: the timeline a UI shows reflects the agent's context. Everything the model receives is shown in
   order, and the UI shows nothing the model does not have (presenting context well is a core idea).
-  **Exception: the Manager** (`docs/manager.md`): its own context has no timeline; the user sees its header
-  indicator and notification dropdown, a read-only backend session for debugging, and the raw log in the inspector.
-  What it sends or answers shows in every session it touches, labelled `via Manager`; a card shows what the Manager
-  asked to show. Do not add a separate Manager chat implementation.
+  The Manager's episodes have ordinary timelines under the diamond General entry in the rail (`docs/manager.md`).
+  What it sends or answers also shows in each session it touches, labelled `via Manager`. Do not add a separate
+  Manager chat implementation.
   **Exception: external worker children** (`docs/external-workers.md`, D2): an external worker's timeline opens
   with a card saying what context Nexus could not see and what was not applied, then shows everything Nexus
   observes, in order. Nothing else may use this exception.

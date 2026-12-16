@@ -5,7 +5,7 @@ Nexus are in the [porting ledger](../docs/porting-ledger.md). Older plan history
 
 ## Rules every item keeps
 
-- Keep the visible, ordered context timeline (rules and the Manager and external worker exceptions are in
+- Keep the visible, ordered context timeline (rules and the external worker exception are in
   `AGENTS.md`); deletion and clipping are announced.
 - The TUI is the reference and Rune mimics every TUI function; a UI change lands in both in the same change
   ([parity skill](../.agents/skills/nexus-ui-parity/SKILL.md)). A difference needs the user's approval and a ledger
