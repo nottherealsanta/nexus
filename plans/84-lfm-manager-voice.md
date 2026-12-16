@@ -24,6 +24,35 @@ TurnSense, Trelis barge-in); it is not redesigned.
 5. **Wake word always starts the Manager** voice call (enabling the Manager if needed).
 6. **Keep warm:** settings to keep the LFM server (models resident) and the GPT-Live connection warm.
 
+7. **Names (user, 2026-12-16): Concierge + Manager.** The *Concierge* is the voice model (LFM or Codex voice): it
+   chats and does quick actions itself. The *Manager* is the luna session it hands deeper work to. The UI tiers read
+   "Concierge" and "Concierge + Manager".
+8. **The Concierge gives the Manager a voice** (user, 2026-12-16, replacing an earlier "Concierge actions" idea): it is
+   a good voice model that chats and works closely with the Manager, with one tool, `ask_manager` (guarded by the
+   current clip's ASR transcript). Every action belongs to the Manager: `open_project`, `open_session`,
+   `start_recording` (client ends the voice call, starts the recorder), `open_website` (system default browser, never
+   shell `open`), `weather`, `web_search`. Codex voice keeps plain delegation.
+10. **Manager session continuity:** every handoff continues the most recent Manager session; a new one starts only
+    when the last one is archived (or none exists).
+9. **Manager sessions are typeable:** the composer shows "Manager" in purple; typed messages go to the Manager like
+   handed-over speech. The default Manager model is `copilot/gpt-6-luna` at medium effort.
+
+## Acceptance utterances (beyond the brief's §9)
+
+| Utterance | Expected |
+| --- | --- |
+All of these are Concierge + Manager (the Concierge hands over; the Manager acts). Chit-chat stays Concierge only.
+
+| Utterance | Expected Manager action |
+| --- | --- |
+| "Open the <name> project" | `open_project` / `navigate`, screen moves |
+| "Open a session about …" | `open_session`: best match opened |
+| "Start recording" | `start_recording`: voice call ends, recorder starts |
+| "What is the weather in Bangalore?" | `weather` |
+| "When is the next event from Apple?" | `web_search` |
+| "Open Hugging Face" | `open_website` → https://huggingface.co in the default browser |
+| "How's your day going?" | none (Concierge chats) |
+
 ## Steps
 
 - [x] 1. LFM server in Prime `lfm-voice/` (port of `live_voice.py`, demo + manager tool modes, delegate protocol,
