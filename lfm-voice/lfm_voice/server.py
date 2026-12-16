@@ -22,12 +22,14 @@ from mlx_vlm import load
 from mlx_vlm.generate.common import generation_stream
 from .demo_tools import DemoTools, TOOL_SCHEMAS, matches_request, parse_calls
 from .turnsense import TurnSense, WINDOW_SAMPLES
+from .stretch import TimeStretcher
 from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, is_request_for_core, is_pending_reply
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.getenv('LFM_PORT', '7861'))
 INPUT_RATE = 16000
 MAX_SECONDS = 16
+SPEECH_RATE = 1.5
 SHORT_REPLY_SAMPLES = int(INPUT_RATE * 2.5)
 TURN_HEADER = struct.Struct("<I")
 MAX_BYTES = TURN_HEADER.size + INPUT_RATE * MAX_SECONDS * 4
@@ -159,16 +161,19 @@ class VoiceModel:
         )
         frames, tokens = [], []
         sent = 0
+        stretcher = TimeStretcher(SPEECH_RATE, self.output_rate)
 
-        def send_audio(end):
+        def send_audio(end, final=False):
             nonlocal sent
-            if end <= sent or cancelled.is_set():
+            if not frames or (end <= sent and not final) or cancelled.is_set():
                 return
             # Keep one codec frame of lookahead for inverse-STFT overlap at chunk joins.
             decoded = self.codec.decode(mx.stack(frames, axis=-1))
             samples = np.asarray(decoded[sent * self.samples_per_frame:end * self.samples_per_frame])
-            pcm = (np.clip(samples, -1, 1) * 32767).astype("<i2", copy=False)
-            emit(pcm.tobytes())
+            stretched = stretcher.process(samples, final=final)
+            if len(stretched):
+                pcm = (np.clip(stretched, -1, 1) * 32767).astype("<i2", copy=False)
+                emit(pcm.tobytes())
             sent = end
             emit({"type": "text", "text": transcript or tokenizer.decode(tokens, skip_special_tokens=True)})
 
@@ -188,7 +193,7 @@ class VoiceModel:
                         send_audio(len(frames) - 1)
             if cancelled.is_set():
                 return "", False
-            send_audio(len(frames))
+            send_audio(len(frames), final=True)
         return tokenizer.decode(tokens, skip_special_tokens=True).strip(), bool(frames)
 
 
