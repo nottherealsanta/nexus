@@ -214,3 +214,21 @@ async def test_effort_is_remembered_per_model(env):
     assert (orchestrate["model"], orchestrate["effort"]) == ("scripted/b", "low")
     switched = (await client.post(f"/api/session/{build['id']}/model", json={"model": "scripted/b"})).json()
     assert switched["effort"] == "low"
+
+
+async def test_the_last_selected_root_agent_is_remembered_for_the_draft(env):
+    make, workspace = env
+    _, client = await make()
+    project = (await client.post("/api/project", json={"path": str(workspace)})).json()["id"]
+    assert (await client.get("/api/draft/agent", params={"project": project})).json() == {"agent": ""}
+    session = (await client.post("/api/session", json={"project": project, "agent": "orchestrate", "model": "scripted/a"})).json()
+    assert (await client.get("/api/draft/agent", params={"project": project})).json() == {"agent": "orchestrate"}
+    await client.post(f"/api/session/{session['id']}/agent", json={"agent": "free"})
+    assert (await client.get("/api/draft/agent", params={"project": project})).json() == {"agent": "free"}
+    # A subagent's agent and an unknown agent are not the draft's.
+    await client.post("/api/session", json={"parent": session["id"], "agent": "build"})
+    assert (await client.get("/api/draft/agent", params={"project": project})).json() == {"agent": "free"}
+    await client.post("/api/model/last", json={"agent": "build", "model": "scripted/b"})
+    assert (await client.get("/api/draft/agent", params={"project": project})).json() == {"agent": "build"}
+    _, restarted = await make()
+    assert (await restarted.get("/api/draft/agent", params={"project": project})).json() == {"agent": "build"}

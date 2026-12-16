@@ -935,6 +935,18 @@ class Runtime:
         self.store.set_preference(self.LAST_MODEL, ref)
         self.store.set_preference(self._agent_model_key(agent), ref)
 
+    LAST_AGENT = "agent.last"
+
+    def remember_agent(self, agent: str) -> None:
+        """Record an explicit root-session agent selection: what the next new-session draft starts with."""
+        if agent:
+            self.store.set_preference(self.LAST_AGENT, agent)
+
+    def remembered_agent(self, project_path: str | None = None) -> str:
+        """The agent last selected for a root session, or `""` when none was or it cannot run a root session here."""
+        agent = self.store.preference(self.LAST_AGENT) or ""
+        return agent if agent in [a.name for a in self.agents(project_path).allowed(child=False)] else ""
+
     # -- session snapshots -----------------------------------------------------
 
     def _registry(self) -> dict[str, Tool]:

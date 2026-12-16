@@ -244,6 +244,11 @@ A new root session resolves its model in this order and **stores** it, so the se
 same model as session creation. Nothing replaces a remembered model that has become unavailable (a provider signed out,
 a model gone): clients show the state and ask for another choice.
 
+Nexus also remembers the last agent selected for a root session (`agent.last`: a session created with an `agent`, an
+agent switch on a root session, `POST /api/model/last`). `GET /api/draft/agent?project=` reads it (empty when none was
+selected or the agent cannot run a root session there); clients start a new-session draft with that agent and then ask
+`GET /api/model/last?agent=` for its model.
+
 Switching agents never changes a session's model. A session that was running its agent's pinned model stores it first.
 A subagent without an explicit model, a configured `[agents.models]` pool (with a connected provider) or a
 pinning agent inherits its parent's current model.

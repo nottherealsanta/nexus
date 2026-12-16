@@ -22,6 +22,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/provider | the provider table, with `connected` |
 | GET | /api/model | models of connected providers (models.dev); `?provider=` |
 | GET | /api/model/last | `{model, source}`: the remembered model for this agent, else the last selected anywhere |
+| GET | /api/draft/agent | `{agent}`: the agent last selected for a root session, `""` when none or it cannot run here; `?project=` |
 | GET | /api/agent | agents for `?project=` or `?directory=` (built-in, global, project) and file problems |
 | GET | /api/agent/{name} | one agent, with its full prompt |
 | POST | /api/agent/{name}/customize | copy the built-in into `<home>/agents` and record it (404 no built-in, 409 already customized) |
@@ -954,12 +955,17 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 if not isinstance(effort, str):
                     raise ValueError("effort must be a string")
             runtime.remember_model(agent, model)
+            runtime.remember_agent(agent)
             if "effort" in body:
                 runtime.remember_effort(agent, effort, model)
             return JSONResponse({"model": model, "source": "agent"})
         query = request.query_params
         ref, source = runtime.remembered_model(query.get("agent"))
         return JSONResponse({"model": ref, "source": source})
+
+    async def draft_agent(request: Request) -> Response:
+        """The agent a new-session draft starts with: the last one selected for a root session."""
+        return JSONResponse({"agent": runtime.remembered_agent(agent_project_path(request))})
 
     def agent_json(agent: Any, *, prompt: bool, found: Any, values: dict[str, Any] | None = None) -> dict[str, Any]:
         data = {k: getattr(agent, k) for k in ("name", "description", "source", "path", "mode", "color", "model", "effort", "tools", "steps")}
@@ -2329,6 +2335,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 target, title=body.get("title"), model=body.get("model"), permission=body.get("permission"),
                 effort=body.get("effort"), agent=body.get("agent"), parent=parent, disabled_tools=body.get("disabled_tools"),
                 worktree=body.get("worktree", False))
+            if parent is None and body.get("agent"):
+                runtime.remember_agent(session.agent)
             if parent is None and body.get("model"):
                 runtime.remember_model(session.agent, body["model"])
             if parent is None and isinstance(body.get("effort"), str):
@@ -2361,6 +2369,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if body.get("model") and "effort" not in body and not runtime.session(sid).parent_id:
                 fields["effort"] = runtime.model_effort(body["model"]) or None
             session = runtime.update_session(sid, **fields)
+            if not session.parent_id and body.get("agent"):
+                runtime.remember_agent(session.agent)
             if not session.parent_id and body.get("model"):
                 runtime.remember_model(session.agent, body["model"])
             if not session.parent_id and isinstance(body.get("effort"), str):
@@ -2533,7 +2543,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         expected = _expected_revision(request, body)
         if expected is not None:
             fields["expected_revision"] = expected
-        return JSONResponse(runtime.session_json(runtime.update_session(p(request, "id"), **fields)))
+        session = runtime.update_session(p(request, "id"), **fields)
+        if not session.parent_id:
+            runtime.remember_agent(session.agent)
+        return JSONResponse(runtime.session_json(session))
 
     async def session_workspace_tools(request: Request) -> Response:
         sid = p(request, "id")
@@ -3233,6 +3246,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/artifact/{id}", route(artifact_one)),
         Route("/api/session", route(sessions), methods=["GET", "POST"]),
         Route("/api/draft/context", route(draft_context), methods=["POST"]),
+        Route("/api/draft/agent", route(draft_agent)),
         Route("/api/session/{id}", route(session), methods=["GET", "PATCH", "DELETE"]),
         Route("/api/session/{id}/model", route(session_model), methods=["POST"]),
         Route("/api/session/{id}/switch-cost", route(session_switch_cost)),
