@@ -122,7 +122,8 @@ class Attention:
     # -- the queue --------------------------------------------------------------------
 
     def _add(self, kind: str, session_id: str, ref: str | None, *, early: bool = False) -> None:
-        if self.svc.store.is_hidden(session_id):
+        session = self.svc.store.session(session_id)
+        if self.svc.store.is_hidden(session_id) or (session is not None and session.kind == "manager"):
             return
         key = f"{kind}:{ref or session_id}"
         if key in self.items:

@@ -675,6 +675,10 @@ class Project:
     position: int = 0  # user-defined display order among the user's projects
     status: str = "current"  # "current" | "passive" | "inactive"
 
+    @property
+    def kind(self) -> str:
+        return "general" if self.hidden == 1 else "project"
+
 
 @dataclass(frozen=True, slots=True)
 class Session:
@@ -695,7 +699,7 @@ class Session:
     archived: int = 0  # 0/1; archive/unarchive applies to the whole tree
     revision: int = 1  # monotonic configuration revision (expected-revision preconditions)
     continued_from: str | None = None  # the session whose handoff summary this one starts from
-    kind: str = "user"  # "user" | "manager": a Manager episode is hidden from every default list
+    kind: str = "user"  # "user" | "manager" | "detached" | "btw"
     topic: str | None = None  # one sentence about what the session is for, written lazily (nexus/manager/topics.py)
     topic_seq: int = 0  # the message sequence the topic was written from
     fork: str | None = None  # JSON {"parent_id", "inherited"} for a fork child (runtime `session` agent "fork")
@@ -751,9 +755,8 @@ class Store:
         self._migrate_payload_storage()
         self._migrate_search_index()
         self._generation = self._ensure_log()
-        # Sessions that are not the user's (Manager episodes): kept in memory so the
-        # event stream can drop their events without a query per event.
-        self._hidden: set[str] = {r["id"] for r in self.db.execute("select id from session where kind != 'user'")}
+        # Detached and btw sessions are kept in memory so streams can filter them without a query per event.
+        self._hidden: set[str] = {r["id"] for r in self.db.execute("select id from session where kind not in ('user', 'manager')")}
         # The async facade (docs/daemon.md § Storage threading): `await store.w.x(...)` runs a method on the
         # writer thread, `await store.r.x(...)` runs a read method in a snapshot on a read-only connection.
         self._threads = StoreThreads(self, READ_METHODS)
@@ -1186,6 +1189,8 @@ class Store:
         default list, search, snapshot and event stream already excludes. Opening the same path again restores
         them. Returns the ids of the sessions that left the lists.
         """
+        if (project := self.project(project_id)) and project.kind == "general":
+            raise ValueError("General cannot be removed")
         with self.db:
             ids = [r["id"] for r in self.db.execute(
                 "select id from session where project_id = ? and kind = 'user'", (project_id,))]
@@ -1198,19 +1203,23 @@ class Store:
         return ids
 
     def projects(self, *, hidden: bool = False) -> list[Project]:
-        """The user's projects in their saved order. `hidden=True` also returns the Manager's own project."""
-        clause = "" if hidden else " where hidden = 0"
-        return [Project(**r) for r in self.db.execute(
-            f"select * from project{clause} order by position, created, id")]
+        """General first, then the user's projects in their saved order."""
+        clause = "" if hidden else " where hidden != 2"
+        return [Project(**(dict(r) | ({"name": "General"} if r["hidden"] == 1 else {})))
+                for r in self.db.execute(
+                    f"select * from project{clause} order by case when hidden = 1 then 0 else 1 end, position, created, id")]
 
     def project(self, project_id: str) -> Project | None:
         row = self.db.execute("select * from project where id = ?", (project_id,)).fetchone()
-        return Project(**row) if row else None
+        return Project(**(dict(row) | ({"name": "General"} if row["hidden"] == 1 else {}))) if row else None
 
     def update_project(self, project_id: str, *, name: str | None = None, status: str | None = None,
                        expected_revision: int | None = None) -> Project | None:
+        project = self.project(project_id)
+        if project and project.kind == "general" and (name is not None or status is not None):
+            raise ValueError("General cannot be renamed or change status")
         if name is None and status is None:
-            return self.project(project_id)
+            return project
         if status is not None and status not in ("current", "passive", "inactive"):
             raise ValueError("project status must be 'current', 'passive' or 'inactive'")
         fields, values = [], []
@@ -1244,6 +1253,12 @@ class Store:
         current rows, never a stale list from a client, and every visible project
         is renumbered in one transaction.
         """
+        if (project := self.project(project_id)) and project.kind == "general":
+            raise ValueError("General cannot be moved")
+        if (neighbour := self.project(before)) and neighbour.kind == "general":
+            raise ValueError("No project can be moved before General")
+        if (neighbour := self.project(after)) and neighbour.kind == "general":
+            after = None
         with self.db:
             rows = self.db.execute(
                 "select id from project where hidden = 0 order by position, created, id").fetchall()
@@ -1264,6 +1279,8 @@ class Store:
         return self.projects()
 
     def delete_project(self, project_id: str) -> bool:
+        if (project := self.project(project_id)) and project.kind == "general":
+            raise ValueError("General cannot be deleted")
         with self.db:
             return self.db.execute("delete from project where id = ?", (project_id,)).rowcount > 0
 
@@ -1311,12 +1328,12 @@ class Store:
             self.db.execute("update project set updated = ? where id = ?", (now, project.id))
             self.db.execute("insert into session_diagnostics (session_id, migrated) values (?, 1)", (session.id,))
             self._index_title(session.id, session.title)
-        if kind != "user":
+        if kind not in ("user", "manager"):
             self._hidden.add(session.id)
         return session
 
     def is_hidden(self, session_id: str | None) -> bool:
-        """Whether a session is a Manager episode (its events never reach a default stream)."""
+        """Whether a session's events are excluded from the default stream."""
         return session_id is not None and session_id in self._hidden
 
     def snapshot(self, session_id: str) -> dict[str, Any] | None:
@@ -1388,14 +1405,13 @@ class Store:
         `archived` is `include` (the storage default, all sessions), `exclude` or
         `only`. The HTTP API applies `exclude` by default. Archive state is
         stored on every session of a tree, so filtering rows filters trees.
-        `kind` defaults to the user's own sessions; the Manager's hidden episodes
-        (`kind="manager"`) are returned only when asked for, and `None` means every kind.
+        `kind` defaults to user sessions; `visible` includes Manager episodes, and `None` means every kind.
         """
         clause = _archive_clause(archived)
         if kind is not None:
-            if kind not in ("user", "manager", "detached", "btw"):
-                raise ValueError("kind must be 'user', 'manager', 'detached', 'btw' or None")
-            clause += f" and kind = '{kind}'"
+            if kind not in ("user", "manager", "detached", "btw", "visible"):
+                raise ValueError("invalid session kind")
+            clause += " and kind in ('user', 'manager')" if kind == "visible" else f" and kind = '{kind}'"
         if project_id:
             rows = self.db.execute(
                 f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session"
@@ -3454,8 +3470,9 @@ class Store:
             head = self.log_head()
             floor = self.log_floor()
             generation = self.log_generation()
-            projects = [dict(row) for row in self.db.execute(
-                "select * from project where hidden = 0 order by position, created, id")]
+            from dataclasses import asdict
+
+            projects = [asdict(p) | {"kind": p.kind} for p in self.projects()]
             # `worker` (an external worker child's launch facts, frozen in its snapshot) rides on the row so a
             # client that rebuilds from this snapshot labels the child and shows its card exactly as
             # `session.updated` does. Old labels are normalized for display; the stored snapshot is untouched.
@@ -3469,7 +3486,7 @@ class Store:
                     " as last_user_message_at"
                     " from session s"
                     " left join session_snapshot ss on ss.session_id = s.id"
-                    " where s.kind = 'user' order by s.updated desc"):
+                    " where s.kind in ('user', 'manager') order by s.updated desc"):
                 item = dict(row)
                 worker = json.loads(item["worker"]) if item["worker"] else None
                 item["worker"] = display_worker(worker)
