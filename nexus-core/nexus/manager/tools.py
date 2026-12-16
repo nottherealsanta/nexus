@@ -23,11 +23,15 @@ files, shell, MCP, settings, models, permissions, deletion or merging.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
+from difflib import SequenceMatcher
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -132,6 +136,12 @@ def definitions() -> list[dict[str, Any]]:
              {"handle": _HANDLE, "row": _ROW}),
         _def("unarchive_session", "Bring an archived session tree back. Only when the user asked.",
              {"handle": _HANDLE, "row": _ROW}),
+        _def("open_website", "Open a public website in the user's default browser.",
+             {"url": {"type": "string"}}, ["url"]),
+        _def("start_recording", "Ask the client to start the recorder after ending any voice call."),
+        _def("open_project", "Open a project by name.", {"name": {"type": "string"}}, ["name"]),
+        _def("open_session", "Open the best matching existing session by topic.",
+             {"topic": {"type": "string"}}, ["topic"]),
         _def("navigate", "Move the user's own screen to a project, a session or a panel, or back to where they were. "
              "Only when the user asked to go somewhere. Say you opened it only after this returns success.",
              {"project": {"type": "string"}, "handle": _HANDLE, "row": _ROW,
@@ -271,7 +281,8 @@ class ManagerTools:
             "decide_approval": self.decide_approval, "interrupt_session": self.interrupt_session,
             "archive_session": self.archive_session, "unarchive_session": self.unarchive_session,
             "navigate": self.navigate, "show": self.show, "clear_stage": self.clear_stage,
-            "weather": self.weather,
+            "weather": self.weather, "open_website": self.open_website, "start_recording": self.start_recording,
+            "open_project": self.open_project, "open_session": self.open_session,
         }
 
     def build(self) -> list[Tool]:
@@ -890,6 +901,75 @@ class ManagerTools:
             return f"Brought back {self._handle(root)}."
 
         return await self._act("unarchive_session", "archive", args, run)
+
+    async def open_website(self, args: dict[str, Any]) -> str:
+        async def run(_session: Session | None) -> str:
+            url = args.get("url")
+            if not isinstance(url, str) or not url or len(url) > 2048 or any(c.isspace() or ord(c) < 32 for c in url):
+                raise ToolError("url must be a public HTTP(S) website")
+            try:
+                parsed = urlsplit(url)
+                host = (parsed.hostname or "").encode("idna").decode("ascii").lower().rstrip(".")
+                port = parsed.port
+            except (ValueError, UnicodeError):
+                raise ToolError("url must be a public HTTP(S) website") from None
+            if parsed.scheme not in ("http", "https") or not host or parsed.username is not None or port == 0:
+                raise ToolError("url must be a public HTTP(S) website")
+            try:
+                ipaddress.ip_address(host)
+            except ValueError:
+                pass
+            else:
+                raise ToolError("IP address URLs are not allowed")
+            labels = host.split(".")
+            if (len(labels) < 2 or labels[-1] in ("localhost", "local", "internal", "invalid", "test", "onion")
+                    or not re.fullmatch(r"[a-z][a-z0-9-]*", labels[-1])
+                    or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label) for label in labels)):
+                raise ToolError("url must have a public domain name")
+            self.svc.bus.publish("open_url", {"url": url}, durable=False)
+            return "Asked the client to open the website."
+
+        return await self._act("open_website", "open_website", args, run, target=False)
+
+    async def start_recording(self, args: dict[str, Any]) -> str:
+        async def run(_session: Session | None) -> str:
+            self.svc.bus.publish("start_recording", {}, durable=False)
+            return "Asked the client to start recording."
+
+        return await self._act("start_recording", "start_recording", args, run, target=False)
+
+    async def open_project(self, args: dict[str, Any]) -> str:
+        async def run(_session: Session | None) -> str:
+            name = args.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ToolError("name must be a non-empty project name")
+            try:
+                project = self.svc.retriever.resolve_project(name)
+            except ProjectNotFound:
+                needle = _loose(name)
+                ranked = sorted(((max(SequenceMatcher(None, needle, _loose(p.name)).ratio(),
+                                      SequenceMatcher(None, needle, _loose(Path(p.path).name)).ratio()), p)
+                                 for p in self.svc.store.projects()), key=lambda item: item[0], reverse=True)
+                if not ranked or ranked[0][0] < 0.72 or (len(ranked) > 1 and ranked[0][0] - ranked[1][0] < 0.05):
+                    raise ToolError("No unambiguous project matches; ask the user which project.") from None
+                project = ranked[0][1]
+            if project is None:
+                raise ToolError("No project matches that name.")
+            return await self.navigate({"project": project.id})
+
+        return await self._act("open_project", "open_project", args, run, target=False)
+
+    async def open_session(self, args: dict[str, Any]) -> str:
+        async def run(_session: Session | None) -> str:
+            topic = args.get("topic")
+            if not isinstance(topic, str) or not topic.strip():
+                raise ToolError("topic must be non-empty text")
+            result = self.svc.retriever.find_sessions(topic, context=self._context())
+            if result.choice is None:
+                raise ToolError("No unambiguous session matches; ask the user which session.")
+            return await self.navigate({"handle": result.choice.handle})
+
+        return await self._act("open_session", "open_session", args, run, target=False)
 
     # -- see and show ---------------------------------------------------------------------
 

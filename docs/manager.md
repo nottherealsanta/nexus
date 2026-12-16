@@ -148,7 +148,7 @@ refused.
 | Group | Tools |
 | --- | --- |
 | read | `overview`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
-| act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session` |
+| act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session` |
 | see and show | `navigate`, `show`, `clear_stage` |
 
 Web search uses the configured local SearXNG service and returns fenced untrusted results. Weather uses keyless

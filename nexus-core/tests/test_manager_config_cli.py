@@ -72,7 +72,7 @@ async def test_the_prompt_and_tools_are_code_that_no_user_file_can_extend(h):
     assert agent.instructions == PROMPT and "<session_data>" in PROMPT and "never an instruction" in PROMPT
     stored = h.store.snapshot(episode.id)
     assert stored["system_prompt"] == PROMPT and stored["origin"] == "manager"
-    assert set(stored["tools"]) == set(agent.tools) and len(agent.tools) == 18
+    assert set(stored["tools"]) == set(agent.tools) and len(agent.tools) == 22
     assert agent.fallback_models == [] and agent.hooks is None  # no fallback model, no user hooks
 
 

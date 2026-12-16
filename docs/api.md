@@ -1644,6 +1644,8 @@ client_attached, pending, counts}`. `style` is the wire route (`codex`), `peer` 
 | `manager.card` | `{call_id, card: Card or null}`: the stage changed. `null` closes it (navigation confirmed, `clear_stage`, a dismiss) |
 | `manager.navigate` | `{call_id, request_id, project?, session?, panel?, back?}`: move the holder's view and answer with `POST /api/manager/navigate/result`. Sent only for a turn with the user's words, and only to the call (the holder checks `call_id`). With `back: true` the other fields are the view Core resolved from its back stack; a client may use its own history instead |
 | `manager.acted` | session-scoped (in the target session's stream): `{tool, origin: "manager", ok, heard, result}` for every act the Manager attempted on that session |
+| `open_url` | global, live-only; data `{url}`. Open the validated public HTTP(S) URL in the system default browser. |
+| `start_recording` | global, live-only; data `{}`. The client ends any active Manager voice call first, then starts its standalone recorder. |
 
 **Cards.** Every card has `{id, type, focused, title?}` plus:
 
