@@ -22,7 +22,7 @@ from mlx_vlm import load
 from mlx_vlm.generate.common import generation_stream
 from .demo_tools import DemoTools, TOOL_SCHEMAS, matches_request, parse_calls
 from .turnsense import TurnSense, WINDOW_SAMPLES
-from .manager_tools import MANAGER_ROUTER_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request
+from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.getenv('LFM_PORT', '7861'))
@@ -65,7 +65,7 @@ class VoiceModel:
 
     def reply(self, audio, history, cancelled, emit, demo=None, delegate=None):
         manager = delegate is not None
-        messages = [{"role": "system", "content": MANAGER_ROUTER_SYSTEM if manager else ROUTER_SYSTEM}]
+        messages = [{"role": "system", "content": CONCIERGE_ROUTER_SYSTEM if manager else ROUTER_SYSTEM}]
         user = {"role": "user", "content": [{"type": "audio"}]}
         for _, answer in history:
             messages.append(user)
@@ -102,9 +102,7 @@ class VoiceModel:
             # Speak the validated outcome rather than letting the model invent a confirmation.
             text = " ".join(result["summary"] for result in results)
         else:
-            chat_system = CHAT_SYSTEM
-            if manager:
-                chat_system = chat_system.replace('Mention simulated lights or fictional demo weather only when asked about your capabilities or when relevant to a request for real devices or live data.', 'For Nexus, live data or actions, the app hands the request to the Manager; do not claim results yourself.')
+            chat_system = CONCIERGE_CHAT_SYSTEM if manager else CHAT_SYSTEM
             messages[0]["content"] = chat_system
             text, spoken = self.stream_reply(messages, clips, cancelled, emit, mode='interleaved')
             if spoken:
