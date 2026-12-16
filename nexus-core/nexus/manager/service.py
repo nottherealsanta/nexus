@@ -933,7 +933,7 @@ class ManagerService:
                 "effort_source": "session" if session.effort else "provider",
                 "tools": (self.store.snapshot(session.id) or {}).get("tools", self._tool_names()),
                 "disabled_tools": [], "status": "busy" if session.id in self.runtime.turns else "idle",
-                "archived": False, "revision": session.revision, "continued_from": session.continued_from,
+                "archived": bool(session.archived), "revision": session.revision, "continued_from": session.continued_from,
                 "created": session.created, "updated": session.updated,
                 "last_user_message_at": session.last_user_message_at, "children": []}
 
