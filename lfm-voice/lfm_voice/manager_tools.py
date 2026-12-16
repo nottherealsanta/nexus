@@ -11,7 +11,7 @@ TOOL_SCHEMAS = [schema(
 
 MANAGER_ROUTER_SYSTEM = """Respond with function calls when the user makes a request for the Manager.
 
-Use ask_manager for anything about Nexus projects, sessions, coding work or their status, any action, and anything needing live data or the web (weather, news, search). A lone "hmm" or "um" isn't a request. For other requests, do not call a tool.
+Use ask_manager for anything about Nexus projects, sessions, coding work or their status, any action, and anything needing live data or the web (weather, news, search). For greetings, small talk, thanks, or a lone "hmm" or "um", do not call a tool. For other requests, do not call a tool.
 
 List of tools:"""
 

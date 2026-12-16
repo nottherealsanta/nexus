@@ -254,23 +254,26 @@ async def voice(ws: WebSocket):
         cancelled = threading.Event()
         output = asyncio.Queue()
         manager_answer = loop.create_future()
+        answer_future = manager_answer
 
         async def wait_manager(heard):
             await ws.send_json({"type": "delegate", "turn": current_id, "heard": heard})
             await ws.send_json({"type": "tool", "name": "ask_manager", "text": "Asking the Manager", "turn": current_id})
             try:
-                return await asyncio.wait_for(manager_answer, 90)
+                return await asyncio.wait_for(answer_future, float(os.getenv('LFM_DELEGATE_TIMEOUT', '90')))
             except asyncio.TimeoutError:
                 return "The Manager didn't answer in time."
 
         def delegate(heard):
             future = asyncio.run_coroutine_threadsafe(wait_manager(heard), loop)
-            from concurrent.futures import TimeoutError
+            from concurrent.futures import CancelledError, TimeoutError
             while not cancelled.is_set():
                 try:
                     return future.result(timeout=0.1)
                 except TimeoutError:
                     continue
+                except CancelledError:
+                    return ""
             future.cancel()
             return ""
         header = TURN_HEADER.pack(current_id)
@@ -307,6 +310,8 @@ async def voice(ws: WebSocket):
             return
         finally:
             cancelled.set()
+            if not answer_future.done():
+                answer_future.cancel()
             worker.cancel()
 
     try:
@@ -356,7 +361,11 @@ async def voice(ws: WebSocket):
                 continue
             if current_id <= turn_id:
                 continue
+            interrupted = turn is not None and not turn.done()
+            previous_turn_id = turn_id
             await stop_turn()
+            if interrupted:
+                await ws.send_json({"type": "cancelled", "turn": previous_turn_id})
             turn_id = current_id
             if len(raw) % 4 or not TURN_HEADER.size + 6400 <= len(raw) <= MAX_BYTES:
                 await ws.send_json({"type": "error", "turn": turn_id, "text": "Speech clips must be 0.1–16 seconds."})

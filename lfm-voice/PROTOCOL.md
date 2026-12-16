@@ -6,6 +6,6 @@ JSON server messages have `type` and `turn`: `text` carries incremental `text`; 
 
 During playback, binary barge frames consist of u32 `(turn | 1<<31)` and 320 16 kHz PCM16 samples. The first frame arms Trelis for the reply. Cancel, heard, and playback stop disarm it.
 
-In manager mode, a validated request emits `delegate` with `turn` and ASR `heard`, then `tool` with name `ask_manager` and text `Asking the Manager`. Reply with JSON `speak` containing the same `turn` and a `text` string. The server speaks it and emits `done`. After 90 seconds it speaks `The Manager didn't answer in time.` A new turn or cancel cancels the wait. Demo mode does not use these messages.
+In manager mode, a validated request emits `delegate` with `turn` and ASR `heard`, then `tool` with name `ask_manager` and text `Asking the Manager`. Reply with JSON `speak` containing the same `turn` and a `text` string. The server speaks it and emits `done`. After 90 seconds (configurable via `LFM_DELEGATE_TIMEOUT`, in seconds) it speaks `The Manager didn't answer in time.` A new turn or cancel cancels the wait and acknowledges with `cancelled` for the interrupted turn. Demo mode does not use these messages.
 
 `POST /turn-check` takes `application/octet-stream` mono 16 kHz float32, 0.1–8 seconds, with the same Origin requirement. It returns `{ "finished": true|false }`; a busy detector returns 503.
