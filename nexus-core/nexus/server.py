@@ -532,7 +532,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     wake = WakeService(runtime.bus, client_views)
     from .manager.lfm.lifecycle import Lifecycle
     from .manager.lfm.supervisor import Supervisor
+    from .manager.live.warm import WarmPeer
 
+    runtime.manager.live_warm_pool = WarmPeer(runtime.manager)
     lfm = Supervisor()
     lfm_lifecycle = Lifecycle(lfm, runtime.manager)
     lfm_start_task: asyncio.Task[Any] | None = None
@@ -3311,6 +3313,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         push_watcher = asyncio.create_task(watch_push())
         wake_watcher = asyncio.create_task(wake.run())
         lfm_watcher = asyncio.create_task(lfm_lifecycle.run())
+        live_warm_watcher = asyncio.create_task(runtime.manager.live_warm_pool.run())
         await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         try:
             yield
@@ -3326,6 +3329,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             push_watcher.cancel()
             wake_watcher.cancel()
             lfm_watcher.cancel()
+            live_warm_watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await usage_watcher
             with suppress(asyncio.CancelledError):
@@ -3344,7 +3348,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if lfm_start_task is not None:
                 lfm_start_task.cancel()
                 await asyncio.gather(lfm_start_task, return_exceptions=True)
-            await asyncio.gather(lfm_watcher, return_exceptions=True)
+            await asyncio.gather(lfm_watcher, live_warm_watcher, return_exceptions=True)
             await lfm.stop()
             await runtime.shutdown()
             await terminal_service.shutdown()

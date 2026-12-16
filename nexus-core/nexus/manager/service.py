@@ -131,6 +131,7 @@ class ManagerService:
         self._live_starting = False  # a voice is being opened; `live` may already be set
         self.live_factory: Callable[[], Any] | None = None  # tests inject a fake transport
         self.peer_factory: Callable[[], Any] | None = None  # ... and a fake WebRTC peer
+        self.live_warm_pool: Any = None
 
     # -- wiring ---------------------------------------------------------------
 
@@ -332,7 +333,8 @@ class ManagerService:
                                payload={"consent": status})
             if self.live is not None or self._live_starting:
                 raise Conflict("a GPT-Live call is already open for this Manager call", code="live_busy")
-            voice = LiveVoice(self, call, self.live_factory, self.peer_factory)
+            prepared = self.live_warm_pool.take() if self.live_warm_pool is not None and self.settings()["live_warm"] else None
+            voice = LiveVoice(self, call, self.live_factory, self.peer_factory, prepared=prepared)
             # Visible to stop, status and _retire while it opens: opening its own
             # WebRTC peer and signing the signaling call can take seconds, and
             # the Manager lock must not be held for any of it.

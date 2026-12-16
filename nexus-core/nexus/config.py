@@ -112,7 +112,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
     "manager.mode": {"type": "string", "enum": ["lfm", "live", "pipeline"], "description": "which voice front end runs: local LFM, GPT-Live, or pipeline"},
     "manager.lfm_warm": {"type": "boolean", "description": "keep the LFM server and models running while Core runs"},
-    "manager.live_warm": {"type": "boolean", "description": "keep GPT-Live connected between calls while the Manager is enabled in live mode"},
+    "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},
     "manager.idle_episode_minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "description": "a new Manager episode starts after this many idle minutes"},
     "manager.max_episode_tokens": {"type": "integer", "minimum": 2000, "maximum": 200000, "description": "a new Manager episode starts when the current one passes this many tokens"},
