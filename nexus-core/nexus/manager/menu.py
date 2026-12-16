@@ -15,7 +15,7 @@ from . import context as ctx
 from . import stage as cards
 from .redact import redact
 from .retrieval import _fold, _token_similarity, _tokens
-from .tools import AFFIRMATIVE, NEGATIVE
+from .tools import AFFIRMATIVE, FILLER, NEGATIVE
 
 if TYPE_CHECKING:
     from .service import ManagerService
@@ -31,6 +31,7 @@ ORDINALS = {1: ("one", "first"), 2: ("two", "second"), 3: ("three", "third"), 4:
             5: ("five", "fifth"), 6: ("six", "sixth"), 7: ("seven", "seventh"), 8: ("eight", "eighth"),
             9: ("nine", "ninth")}
 RELAY_SIMILARITY = 0.8
+GENERIC = frozenset({"session", "sessions", "for", "with", "use", "new", "fix", "add"})
 DENY_WORDS = NEGATIVE | {"block"}
 
 
@@ -107,7 +108,7 @@ def build_menu(svc: ManagerService) -> Menu:
                     seen.add((request["id"], str(option.get("id"))))
                     entries.append((f"answer {handle}'s question: {label}", "act", Binding(
                         "answer", session.id, handle, request["id"], str(question.get("id")),
-                        str(option.get("id")), number, label)))
+                        str(option.get("id")), number, label, title=session.title or "")))
         for request in approvals:
             approval_id = next((k for k, (sid, _, r) in runtime.approvals.items() if r is request), None)
             if approval_id is None or ("a", approval_id) in seen:
@@ -117,7 +118,8 @@ def build_menu(svc: ManagerService) -> Menu:
                                            request=request)["summary"])
             for allow, verb in ((True, "allow"), (False, "deny")):
                 entries.append((f"{verb} {handle} to {summary}", "act",
-                                Binding("decide", session.id, handle, approval_id, allow=allow, summary=summary)))
+                                Binding("decide", session.id, handle, approval_id, allow=allow, summary=summary,
+                                        title=session.title or "")))
     relayed = 0
     for row in ordered:
         if relayed >= MAX_RELAY:
@@ -140,8 +142,32 @@ def _words(text: str) -> list[str]:
     return re.sub(r"[^\w]+", " ", _fold(text)).split()
 
 
-def guard(binding: Binding, heard: str) -> bool:
+def _name_tokens(handle: str, title: str) -> set[str]:
+    spelled = f"{handle} {title}".replace("-", " ").replace("_", " ")
+    return {t for t in _words(spelled) if len(t) >= 3 and t not in FILLER and t not in GENERIC}
+
+
+def _names(words: list[str], names: set[str]) -> bool:
+    return any(_token_similarity(w, n)[0] >= RELAY_SIMILARITY for w in words if len(w) >= 3 for n in names)
+
+
+def names_other_session(binding: Binding, heard: str, world: list[tuple[str, str, str]]) -> bool:
+    """Whether the heard words fuzzily name a session other than the binding's target."""
+    words = _words(heard)
+    mine = _name_tokens(binding.handle, binding.title)
+    for session_id, handle, title in world:
+        if session_id == binding.session_id:
+            continue
+        theirs = _name_tokens(handle, title) - mine
+        if theirs and _names(words, theirs):
+            return True
+    return False
+
+
+def guard(binding: Binding, heard: str, world: list[tuple[str, str, str]] | None = None) -> bool:
     """Cheap words check before Core acts on the LFM's pick."""
+    if world and names_other_session(binding, heard, world):
+        return False
     words = _words(heard)
     if binding.action == "answer":
         label = _words(binding.label)
@@ -175,4 +201,5 @@ def resolve(svc: ManagerService, choice: Any, heard: str) -> Binding | None:
     line = menu.line(choice.get("n"))
     if line is None or line.kind != "act" or line.binding is None:
         return None
-    return line.binding if guard(line.binding, heard) else None
+    world = [(r.session_id, r.handle, r.title) for r in svc.world()]
+    return line.binding if guard(line.binding, heard, world) else None

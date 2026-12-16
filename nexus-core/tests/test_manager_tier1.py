@@ -237,3 +237,51 @@ async def test_menu_omits_two_question_requests(rig):
                                                 aio.get_running_loop().create_future())
     texts = [line.text for line in build_menu(svc).lines]
     assert not any("Alpha" in t or "Beta" in t for t in texts)
+
+
+async def _world(rig, approval=False):
+    h, svc, project, prompts = rig
+    auth = session(h, project, "Auth refactor")
+    docs = session(h, project, "Docs pass")
+    session(h, project, "Login bug")
+    if approval:
+        _aid, future, _ = Pending(h).approval(docs, "rm -rf build/")
+        await present(h, svc, docs, "approval")
+        return h, svc, prompts, docs, future
+    qid = Pending(h).question(auth)
+    await present(h, svc, auth)
+    return h, svc, prompts, auth, qid
+
+
+@pytest.mark.parametrize(("heard", "label"), [("Use Postgres for the docs pass", "Postgres"),
+                                              ("Yes, let the docs pass run that", "SQLite")])
+async def test_answer_naming_another_session_goes_to_luna(rig, heard, label):
+    h, svc, prompts, _, qid = await _world(rig)
+    menu = build_menu(svc)
+    line = next(x for x in menu.lines if x.text.endswith(label))
+    await delegate(h, svc, heard, menu, line)
+    assert len(prompts) == 1 and qid in h.rt.questions
+
+
+async def test_asr_misheard_session_name_still_answers_locally(rig):
+    h, svc, prompts, _, qid = await _world(rig)
+    menu = build_menu(svc)
+    line = next(x for x in menu.lines if x.text.endswith("Postgres"))
+    await delegate(h, svc, "Tell author refactor to use Postgres", menu, line)
+    assert prompts == [] and qid not in h.rt.questions
+
+
+async def test_deny_with_summarize_words_goes_to_luna(rig):
+    h, svc, prompts, _, future = await _world(rig, approval=True)
+    menu = build_menu(svc)
+    line = next(x for x in menu.lines if x.text.startswith("deny "))
+    await delegate(h, svc, "Summarize what the docs pass changed", menu, line)
+    assert len(prompts) == 1 and not future.done()
+
+
+async def test_relay_naming_another_session_goes_to_luna(rig):
+    h, svc, prompts, _, _ = await _world(rig)
+    menu = build_menu(svc)
+    line = next(x for x in menu.lines if x.text.startswith("send your words to session auth"))
+    await delegate(h, svc, "Tell the login bug session to also update the changelog", menu, line)
+    assert len(prompts) == 1
