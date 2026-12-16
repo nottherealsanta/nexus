@@ -18,8 +18,8 @@ TurnSense, Trelis barge-in); it is not redesigned.
 3. **Tools:** in Manager mode LFM gets one `ask_manager` tool, guarded by the current clip's ASR transcript; Core
    sends that transcript (not model text) to the Manager and LFM speaks the answer via a TTS pass. The demo
    lights/weather tools stay in a standalone demo mode used for the acceptance checks.
-4. **Manager episodes become visible sessions** under the pinned first rail entry, the diamond **General** (not a
-   project). This replaces the former "Manager has no timeline" exception. The Manager gains weather and web
+4. **Manager episodes become visible sessions** under **General** (not a project; first a pinned diamond rail entry, since moved to
+   **View all sessions** in the Manager dropdown). This replaces the former "Manager has no timeline" exception. The Manager gains weather and web
    search tools.
 5. **Wake word always starts the Manager** voice call (enabling the Manager if needed).
 6. **Keep warm:** settings to keep the LFM server (models resident) and the GPT-Live connection warm.

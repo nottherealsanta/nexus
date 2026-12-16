@@ -1603,8 +1603,8 @@ speaks; Core does not otherwise act on the flag.
 
 ### The Manager
 
-Full description: [manager.md](manager.md). General is a diamond entry in the client rail, not a project or a
-directory. `GET /api/session?kind=manager` lists Manager episodes (`kind: "manager"`, `project_id: null`); the
+Full description: [manager.md](manager.md). General is the list of Manager sessions that the Manager dropdown's **View all sessions** opens (it has no client
+rail entry), not a project or a directory. `GET /api/session?kind=manager` lists Manager episodes (`kind: "manager"`, `project_id: null`); the
 default session list remains user sessions. `kind=manager` cannot be combined with `project` or `directory`.
 Snapshots include the same Manager episodes with a null `project_id`, and their events and messages appear in
 normal streams and timeline endpoints. `session.created` identifies the episode as `kind: "manager"`. Manager

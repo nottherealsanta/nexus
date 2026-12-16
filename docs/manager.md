@@ -9,7 +9,7 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
 - **The Manager does not change with the voice.** LFM, pipeline, GPT-Live and typed input all feed the same model,
   prompt, tools and context; a voice only turns sound into text and text into sound. Typed input is one more voice,
   for quiet rooms and testing without a microphone.
-- **It is a visible session** under the diamond General entry in the rail, so it gets the loop, retries, provider
+- **It is a visible session** under General (the Manager dropdown's **View all sessions**), so it gets the loop, retries, provider
   auth, wire log, usage ledger and crash recovery. Its episode timeline is visible like any other session; the raw
   log stays in the inspector.
 - **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
@@ -48,8 +48,9 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 
 ## General and Manager sessions
 
-Each Manager session has `Session.kind == "manager"`. General is a diamond entry at the
-top of the client rail, not a project and not a directory. The Manager's internal storage project remains hidden.
+Each Manager session has `Session.kind == "manager"`. General is the sessions-sidebar list the
+Manager dropdown's **View all sessions** button opens (below **Open Manager session**), not a project, a directory or a rail
+entry (the rail holds projects only; picking one leaves General). The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
 endpoints include them. The idle archive sweep still excludes them. `POST /api/session/{id}/prompt` sends typed text to the selected unarchived Manager session, even without an audio call.
 
