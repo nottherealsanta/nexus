@@ -6,7 +6,7 @@ The clients, shared Rust crates and interface are separate repositories included
 file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberate changes from old Nexus.
 
 - **A component is its own repository.** Edit, test, commit and push inside `nexus-tui/`, `nexus-rune/`,
-  `nexus-nsh/`, `interface/`, `nexus-vt/`, `nexus-mermaid/`, `nexus-annotate/`, `nexus-recorder-spool/` or
+  `nexus-nsh/`, `interface/`, `nexus-vt/`, `nexus-mermaid/`, `nexus-annotate/`, `nexus-recorder-spool/`, `nexus-voice/` or
   `nexus-search/` first, then bump its pin in Prime (`git -C <component> checkout <sha>`, `git add <component>`).
   Never edit a component file only in Prime. Changing a shared crate also means bumping the dependent clients'
   Cargo `rev` in their repositories, then their pins. `nexus components status` checks pins; `nexus components link`

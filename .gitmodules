@@ -25,3 +25,6 @@
 [submodule "nexus-nsh"]
 	path = nexus-nsh
 	url = https://github.com/nottherealsanta/nexus-nsh
+[submodule "nexus-voice"]
+	path = nexus-voice
+	url = https://github.com/nottherealsanta/nexus-voice
