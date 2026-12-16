@@ -2,7 +2,7 @@ import tomllib
 from pathlib import Path
 
 from nexus.voice import install
-from nexus.voice.store import KESTREL_VERSION, PHOTON_VERSION
+from nexus.voice.store import KESTREL_VERSION, MLX_AUDIO_COMMIT, PHOTON_VERSION
 
 
 def test_voice_extra_pins_the_reviewed_runtime_for_pip_installs():
@@ -10,6 +10,10 @@ def test_voice_extra_pins_the_reviewed_runtime_for_pip_installs():
     requirements = project["project"]["optional-dependencies"]["voice"]
     assert any(item.startswith(f"moondream=={PHOTON_VERSION};") for item in requirements)
     assert any(item.startswith(f"kestrel=={KESTREL_VERSION};") for item in requirements)
+    mlx = next(item for item in requirements if item.startswith("mlx-audio"))
+    assert f"git+https://github.com/Blaizzy/mlx-audio.git@{MLX_AUDIO_COMMIT}" in mlx
+    assert "sys_platform == 'darwin' and platform_machine == 'arm64'" in mlx
+    assert project["tool"]["hatch"]["metadata"]["allow-direct-references"] is True
 
 
 def test_requirements_drop_the_extra_marker(monkeypatch):

@@ -2,11 +2,12 @@
 
 The pinned snapshot must already be in the standard Hugging Face cache (download
 it through Settings or ``POST /api/voice/stt/download`` first). The benchmark
-uses the same isolated, offline Photon worker as the daemon.
+uses the same isolated, offline worker as the daemon and supports both engines.
 
 Run from ``nexus-core``:
 
     uv run --extra voice python -m nexus.voice.benchmark speech.wav --device cpu --repeat 3
+    uv run --extra voice python -m nexus.voice.benchmark speech.wav --model mlx-community/cohere-transcribe-2.0-nano-8bit
 
 For the recorder feasibility gate (plan 54 A1), run the simulated-live mode:
 
@@ -28,9 +29,9 @@ from pathlib import Path
 from typing import Any
 
 from .audio import parse_wav
-from .engine import PhotonWorkerEngine
+from .engine import engine_for
 from .live_sim import BacklogSample, LiveSimConfig, simulate_wav
-from .store import ModelPaths, ModelStore
+from .store import COHERE_MODEL_ID, MODEL_ID, ModelPaths, ModelStore, default_stt_model
 
 
 def _max_rss_bytes(children: bool = False) -> int:
@@ -74,7 +75,7 @@ def _read_process_rss_bytes(pid: int | None) -> int | None:
 
 
 def _worker_pid(engine: Any) -> int | None:
-    # PhotonWorkerEngine owns the isolated worker process; it has no public pid accessor.
+    # The worker engine owns the isolated child process; it has no public pid accessor.
     process = getattr(engine, "_process", None)
     pid = getattr(process, "pid", None)
     return pid if isinstance(pid, int) and pid > 0 else None
@@ -92,8 +93,8 @@ def _worker_rss_reason(engine: Any) -> str:
     return "worker RSS could not be read from /proc"
 
 
-async def _load_engine(paths: ModelPaths, device: str) -> tuple[PhotonWorkerEngine, float]:
-    engine = PhotonWorkerEngine(paths, device=device)
+async def _load_engine(model_id: str, paths: ModelPaths, device: str) -> tuple[Any, float]:
+    engine = engine_for(model_id, paths, device=device)
     started = time.perf_counter()
     await engine.load()
     return engine, time.perf_counter() - started
@@ -104,6 +105,7 @@ async def _run_live(
     wav: bytes,
     config: LiveSimConfig,
     device: str,
+    model_id: str = MODEL_ID,
 ) -> dict[str, Any]:
     """Measure the combined preview + final workload through the cached model.
 
@@ -112,9 +114,9 @@ async def _run_live(
     timeline is simulated, but every inference window is a real bounded call.
     """
 
-    cold_engine, cold_load_s = await _load_engine(paths, device)
+    cold_engine, cold_load_s = await _load_engine(model_id, paths, device)
     await cold_engine.close()
-    engine, warm_load_s = await _load_engine(paths, device)
+    engine, warm_load_s = await _load_engine(model_id, paths, device)
     rss_samples: list[dict[str, Any]] = []
     worker_reason = _worker_rss_reason(engine)
 
@@ -147,7 +149,7 @@ async def _run_live(
             },
             "rss_notes": {
                 "parent_rss_bytes": "current parent process RSS; macOS falls back to the RUSAGE_SELF high-water mark",
-                "worker_rss_bytes": "current Photon worker RSS where available; null when unavailable",
+                "worker_rss_bytes": "current STT worker RSS where available; null when unavailable",
                 "max_rss_bytes": "parent process high-water mark, not a time series",
                 "worker_max_rss_bytes": "RUSAGE_CHILDREN high-water mark, not a time series",
             },
@@ -158,8 +160,15 @@ async def _run_live(
     return payload
 
 
-async def _run(paths: ModelPaths, wav: bytes, duration_s: float, device: str, repeat: int) -> dict[str, Any]:
-    engine = PhotonWorkerEngine(paths, device=device)
+async def _run(
+    paths: ModelPaths,
+    wav: bytes,
+    duration_s: float,
+    device: str,
+    repeat: int,
+    model_id: str = MODEL_ID,
+) -> dict[str, Any]:
+    engine = engine_for(model_id, paths, device=device)
     started = time.perf_counter()
     await engine.load()
     load_s = time.perf_counter() - started
@@ -186,8 +195,10 @@ async def _run(paths: ModelPaths, wav: bytes, duration_s: float, device: str, re
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Benchmark the cached moondream/parakeet-redux model offline.")
+    parser = argparse.ArgumentParser(description="Benchmark the cached STT model offline.")
     parser.add_argument("wav", nargs="?", type=Path, help="mono 16 kHz PCM16 WAV, 0.2-120 seconds")
+    parser.add_argument("--model", choices=[MODEL_ID, COHERE_MODEL_ID], default=default_stt_model(),
+                        help="STT model id (default: the platform default)")
     parser.add_argument("--device", choices=["auto", "cpu", "mps", "cuda"], default="auto")
     parser.add_argument("--repeat", type=int, default=1, help="transcriptions after the initial load (default 1)")
     parser.add_argument(
@@ -225,7 +236,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Cannot read {wav_path}: {exc}", file=sys.stderr)
         return 2
     try:
-        paths = ModelStore().verified_paths()
+        paths = ModelStore().verified_paths(args.model)
     except FileNotFoundError:
         print("The pinned STT model is not in the Hugging Face cache; download it first.", file=sys.stderr)
         return 2
@@ -234,9 +245,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         if live:
-            result = asyncio.run(_run_live(paths, wav, config, args.device))
+            result = asyncio.run(_run_live(paths, wav, config, args.device, args.model))
         else:
-            result = asyncio.run(_run(paths, wav, info.duration_s, args.device, args.repeat))
+            result = asyncio.run(_run(paths, wav, info.duration_s, args.device, args.repeat, args.model))
     except Exception as exc:  # noqa: BLE001
         print(f"Benchmark failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

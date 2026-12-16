@@ -58,7 +58,7 @@ Read these files again before implementation; this is a source snapshot, not a c
 
 | Evidence | Current behavior | Consequence |
 | --- | --- | --- |
-| `docs/voice.md`, `nexus-core/nexus/voice/model.py`, `engine.py` | Local `moondream/parakeet-redux` through the isolated Photon worker; `_PhotonRuntime.transcribe` invokes `transcribe(audio=wav, timestamps="none")` and extracts text | Reuse the pinned model/runtime. The present adapter exposes neither streaming decoder state nor word timestamps. Do not assume upstream streaming support. |
+| `docs/voice.md`, `nexus-core/nexus/voice/model.py`, `engine.py` | Local STT through the isolated worker: Cohere Transcribe 2 Nano MLX on Apple silicon by default, `moondream/parakeet-redux` through Photon as fallback/Linux default; `_CohereRuntime` calls `generate(..., language="en")`, `_PhotonRuntime.transcribe` invokes `transcribe(audio=wav, timestamps="none")` and extracts text | Reuse the selected pinned model/runtime. Neither adapter exposes streaming decoder state or word timestamps. Do not assume upstream streaming support. |
 | `nexus-core/nexus/voice/audio.py` | WAV input is mono, 16 kHz PCM16, 0.2–120 seconds | This is a **per-request** limit, not a one-hour session limit. Keep inference windows bounded; do not raise the existing validator to one hour. |
 | `nexus-core/nexus/voice/manager.py` | Inference is serialized; busy partial previews fail fast with `voice_busy`; regular work has a pending limit | New recorder scheduling must cooperate with existing voice callers, not create unbounded competing requests. This module manages the STT service, not the product's Manager UI. |
 | `nexus-nsh/src/dictation-logic.ts`, `dictation.ts` | Preview eligibility every 0.4 seconds, a 20-second preview window, one preview in flight, and a 120-second capture cap | Live text is possible through repeated short-clip inference, but current cadence is not a measured latency guarantee. Do not extend the dictation buffer indefinitely. |
@@ -198,7 +198,7 @@ exit / Keep recording by cancelling exit. Starting on another device is a new re
 
 ### Initial algorithm (tune through measurement)
 
-Use **bounded repeated inference**, not a claim that Photon is already a streaming decoder.
+Use **bounded repeated inference**, not a claim that the current STT engine (Cohere MLX or Photon) is already a streaming decoder.
 
 1. Prepare the cached model on Start in parallel with capture. Missing runtime/model/download consent
    never blocks saving audio: show `Recording audio · Transcription unavailable/preparing`. Download

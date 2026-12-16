@@ -20,6 +20,7 @@ from tomlkit.exceptions import ParseError
 
 from . import browser_engines
 from .paths import home
+from .voice.store import default_stt_model
 
 # Only settings whose semantics are already defined here are exposed. Later
 # increments can extend this inventory without changing the file format.
@@ -40,7 +41,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "browser": {"engine": browser_engines.DEFAULT, "always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
     "pwa": {"enabled": False},
-    "voice": {"stt_model": "moondream/parakeet-redux"},
+    "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
     "manager": {"enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
@@ -107,7 +108,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
                              "description": "with full_definitions off: at most this many tools (all servers together) are listed by name"},
     "pwa.enabled": {"type": "boolean",
                     "description": "serve the Rune phone app on loopback and through Tailscale HTTPS; off until you turn it on"},
-    "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache"},
+    "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache; selects the Cohere MLX engine or the Parakeet Photon engine"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
     "manager.mode": {"type": "string", "enum": ["lfm", "live", "pipeline"], "description": "which voice front end runs: local LFM, GPT-Live, or pipeline"},

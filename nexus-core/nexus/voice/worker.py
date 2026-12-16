@@ -1,15 +1,16 @@
-"""Isolated Photon worker for speech to text.
+"""Isolated STT worker for speech to text.
 
-The parent (``PhotonWorkerEngine``) starts this module once, waits for a
-``{"ready": true, "device": ...}`` line, then writes one
+The parent (``PhotonWorkerEngine`` or ``CohereWorkerEngine``) starts this module
+once, waits for a ``{"ready": true, "device": ...}`` line, then writes one
 ``{"bytes": N}\\n`` header followed by N bytes of a validated WAV and reads a
 ``{"text": ...}`` or ``{"error": code, "message": ...}`` line.
 
 The worker is configured offline: Hugging Face is offline, Kestrel's telemetry
-reporter is replaced by a no-op, proxy variables are absent, and a best-effort
-Python socket guard rejects non-loopback DNS lookups and connections. Native
-runtime libraries are not sandboxed; the exact reviewed runtime versions and the
-pinned local checkpoint path are the primary guarantees.
+reporter is replaced by a no-op for Photon, proxy variables are absent, and a
+best-effort Python socket guard rejects non-loopback DNS lookups and
+connections. Native runtime libraries are not sandboxed; the exact reviewed
+runtime versions and the pinned local checkpoint path are the primary
+guarantees.
 """
 
 from __future__ import annotations
@@ -22,8 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from . import offline
-from .engine import _build_runtime
-from .store import MODEL_ID, REVIEWED_RUNTIME
+from .engine import _build_cohere_runtime, _build_runtime
+from .store import COHERE_MODEL_ID, MODEL_ID, REVIEWED_RUNTIME
 
 _MAX_AUDIO_BYTES = 4 * 1024 * 1024
 
@@ -44,8 +45,10 @@ def _failure(exc: BaseException) -> dict[str, Any]:
     return {"error": code, "message": text[:300] or type(exc).__name__}
 
 
-def _check_runtime_versions() -> None:
-    """Fail closed rather than applying reviewed shims to an unreviewed runtime."""
+def _check_runtime_versions(model_id: str = MODEL_ID) -> None:
+    """Fail closed rather than applying reviewed Photon shims to an unreviewed runtime."""
+    if model_id == COHERE_MODEL_ID:
+        return
     for package, expected in REVIEWED_RUNTIME.items():
         try:
             actual = metadata.version(package)
@@ -73,19 +76,25 @@ def _serve() -> int:
         return 1
     model_dir = Path(model_dir_value)
     device = os.environ.get("NEXUS_VOICE_DEVICE", "auto")
+    model_id = os.environ.get("NEXUS_VOICE_MODEL_ID", MODEL_ID)
+    if model_id not in {MODEL_ID, COHERE_MODEL_ID}:
+        _emit(out, {"error": "load_failed", "message": f"unsupported STT model {model_id}"})
+        return 1
     try:
-        _check_runtime_versions()
+        _check_runtime_versions(model_id)
     except BaseException as exc:  # noqa: BLE001 - fail closed before importing an unreviewed runtime
         _emit(out, _failure(exc))
         return 1
     with offline.guard():
-        offline.disable_photon_network()
+        if model_id == MODEL_ID:
+            offline.disable_photon_network()
+        builder = _build_cohere_runtime if model_id == COHERE_MODEL_ID else _build_runtime
         try:
-            runtime, resolved = _build_runtime(model_dir, device)
+            runtime, resolved = builder(model_dir, device)
         except BaseException as exc:  # noqa: BLE001 - report every startup failure to the parent
             _emit(out, _failure(exc))
             return 1
-        _emit(out, {"ready": True, "device": resolved, "model": MODEL_ID})
+        _emit(out, {"ready": True, "device": resolved, "model": model_id})
         try:
             while True:
                 line = inp.readline()

@@ -1,3 +1,17 @@
+Cohere Transcribe 2 Nano (MLX 8-bit)
+https://huggingface.co/mlx-community/cohere-transcribe-2.0-nano-8bit
+Revision: a672c2ff33b580749bd81473b4526a1a0b021e9f
+Base model: CohereLabs/cohere-transcribe-2.0-nano
+
+The model weights are distributed under the Apache License 2.0. Nexus did not
+modify the weights. The optional `voice` extra installs `mlx-audio` from its
+pinned Git commit on macOS arm64 under its own terms; Nexus does not redistribute
+the runtime.
+
+The files are listed in nexus/voice/store.py, downloaded separately after user
+confirmation, and checked against pinned sizes and SHA-256 hashes. They are not
+included in the Nexus distribution.
+
 Moondream Parakeet Redux
 https://huggingface.co/moondream/parakeet-redux
 Revision: 2bf128600aac4b16946f7ed8372e56117fe5e23b

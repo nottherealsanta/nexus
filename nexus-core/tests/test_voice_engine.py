@@ -4,19 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import types
 from pathlib import Path
 
 import pytest
 
 from nexus.voice.audio import silence
 from nexus.voice.engine import (
+    CohereWorkerEngine,
     PhotonWorkerEngine,
     _anchor,
+    _build_cohere_runtime,
     _build_runtime,
+    _CohereRuntime,
     _PhotonRuntime,
     _resolve_device,
+    available_for,
+    engine_for,
 )
-from nexus.voice.store import MANIFEST, MODEL_ID
+from nexus.voice.store import COHERE_MANIFEST, COHERE_MODEL_ID, MANIFEST, MODEL_ID
 
 
 def model_dir(tmp_path) -> None:
@@ -64,6 +70,92 @@ def test_runtime_rejects_a_non_text_result(tmp_path) -> None:
     with pytest.raises(TypeError, match="invalid transcript"):
         runtime.transcribe(silence(0.3))
     runtime.close()
+
+
+def cohere_model_dir(tmp_path) -> None:
+    for name in COHERE_MANIFEST:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_bytes(b"fixture")
+
+
+def test_cohere_runtime_validates_the_wav_and_passes_language_en(tmp_path) -> None:
+    cohere_model_dir(tmp_path)
+    calls: list[tuple[object, dict]] = []
+
+    class Result:
+        text = " hello cohere "
+
+    class Model:
+        def generate(self, samples, **kwargs):
+            calls.append((samples, kwargs))
+            return Result()
+
+    runtime = _CohereRuntime(Model())
+    wav = silence(0.3)
+    assert runtime.transcribe(wav) == "hello cohere"
+    samples, kwargs = calls[0]
+    assert kwargs == {"language": "en"}
+    assert samples.dtype.name == "float32"
+    assert samples.shape == (4_800,)
+    assert float(samples.max()) == 0.0
+    with pytest.raises(ValueError):
+        runtime.transcribe(b"not a wav")
+    runtime.close()
+    assert runtime._model is None
+
+
+def test_cohere_runtime_rejects_a_non_text_result(tmp_path) -> None:
+    cohere_model_dir(tmp_path)
+
+    class Model:
+        def generate(self, _samples, **_kwargs):
+            return type("Result", (), {"text": None})()
+
+    runtime = _CohereRuntime(Model())
+    with pytest.raises(TypeError, match="invalid transcript"):
+        runtime.transcribe(silence(0.3))
+    runtime.close()
+
+
+def test_cohere_loads_the_verified_local_snapshot_with_mlx_audio(monkeypatch, tmp_path) -> None:
+    cohere_model_dir(tmp_path)
+    calls: list[tuple[str, dict]] = []
+
+    class Model:
+        def generate(self, samples, **kwargs):
+            return type("Result", (), {"text": "local"})()
+
+    def load(path, **kwargs):
+        calls.append((path, kwargs))
+        return Model()
+
+    package = types.ModuleType("mlx_audio")
+    package.__path__ = []
+    stt = types.ModuleType("mlx_audio.stt")
+    stt.load = load
+    monkeypatch.setitem(sys.modules, "mlx_audio", package)
+    monkeypatch.setitem(sys.modules, "mlx_audio.stt", stt)
+    runtime, device = _build_cohere_runtime(tmp_path, "auto")
+    assert device == "mps"
+    assert calls == [(str(tmp_path), {})]
+    assert runtime.transcribe(silence(0.3)) == "local"
+    runtime.close()
+    with pytest.raises(ValueError, match="Apple Metal"):
+        _build_cohere_runtime(tmp_path, "cpu")
+
+
+def test_engine_selection_uses_the_model_id(monkeypatch) -> None:
+    assert isinstance(engine_for(MODEL_ID, Path("/fake")), PhotonWorkerEngine)
+    assert isinstance(engine_for(COHERE_MODEL_ID, Path("/fake")), CohereWorkerEngine)
+    with pytest.raises(ValueError, match="no STT engine"):
+        engine_for("org/other", Path("/fake"))
+    present = {"mlx_audio", "mlx", "numpy", "huggingface_hub"}
+    from nexus.voice import engine
+
+    monkeypatch.setattr(engine, "find_spec", lambda name: object() if name in present else None)
+    assert available_for(COHERE_MODEL_ID)
+    present.discard("mlx_audio")
+    assert not available_for(COHERE_MODEL_ID)
 
 
 @pytest.mark.parametrize("missing", ["moondream", "kestrel", "kestrel_native", "kestrel_kernels", "torch", "numpy", "huggingface_hub"])
@@ -243,6 +335,7 @@ async def test_worker_protocol_is_offline_and_reports_errors(tmp_path) -> None:
     assert env["HF_HUB_DISABLE_TELEMETRY"] == "1"
     assert env["OMP_WAIT_POLICY"] == "passive"
     assert env["NEXUS_VOICE_MODEL_DIR"] == str(tmp_path)
+    assert env["NEXUS_VOICE_MODEL_ID"] == MODEL_ID
     assert "MOONDREAM_API_KEY" not in env
     assert "HTTPS_PROXY" not in env and "https_proxy" not in env
     try:
@@ -380,6 +473,39 @@ async def test_real_worker_loads_fake_photon_offline_and_from_the_local_anchor(t
         await engine.load()
         assert engine.device == "cpu"
         assert await engine.transcribe(silence(0.3)) == "worker transcript"
+    finally:
+        await engine.close()
+
+
+async def test_real_worker_loads_fake_cohere_offline_from_the_local_snapshot(tmp_path, monkeypatch) -> None:
+    model = tmp_path / "model"
+    model.mkdir()
+    cohere_model_dir(model)
+    fake = tmp_path / "fake"
+    (fake / "mlx_audio").mkdir(parents=True)
+    (fake / "mlx_audio" / "__init__.py").write_text("")
+    (fake / "mlx_audio" / "stt.py").write_text(
+        "import os\n"
+        "class Result:\n"
+        "    text = ' cohere worker transcript '\n"
+        "class Model:\n"
+        "    def generate(self, samples, **kwargs):\n"
+        "        os.write(1, b'native mlx log\\n')\n"
+        "        assert kwargs == {'language': 'en'}\n"
+        "        assert str(samples.dtype) == 'float32'\n"
+        "        assert os.environ.get('HF_HUB_OFFLINE') == '1'\n"
+        "        return Result()\n"
+        "def load(path):\n"
+        "    assert os.path.isdir(path)\n"
+        "    assert os.path.isfile(os.path.join(path, 'config.json'))\n"
+        "    return Model()\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(fake))
+    engine = CohereWorkerEngine(model)
+    try:
+        await engine.load()
+        assert engine.device == "mps"
+        assert await engine.transcribe(silence(0.3)) == "cohere worker transcript"
     finally:
         await engine.close()
 

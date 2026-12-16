@@ -321,14 +321,15 @@ def test_benchmark_live_sim_cli_uses_bounded_windows_without_a_model(monkeypatch
 
     engines: list[FakeWorker] = []
 
-    def factory(paths, *, device="auto"):
+    def factory(model_id, paths, *, device="auto"):
         del paths, device
+        assert model_id == benchmark.default_stt_model()
         engine = FakeWorker()
         engines.append(engine)
         return engine
 
-    monkeypatch.setattr(benchmark, "PhotonWorkerEngine", factory)
-    monkeypatch.setattr(benchmark.ModelStore, "verified_paths", lambda self: ModelPaths(tmp_path))
+    monkeypatch.setattr(benchmark, "engine_for", factory)
+    monkeypatch.setattr(benchmark.ModelStore, "verified_paths", lambda self, repo=None: ModelPaths(tmp_path))
 
     code = benchmark.main(
         ["--live-sim", str(wav_path), "--window", "1", "--cadence", "0.5", "--silence", "0.5"]
@@ -373,7 +374,7 @@ def test_benchmark_live_rss_samples_worker_when_available(monkeypatch, tmp_path)
             parse_wav(data)
             return "text"
 
-    monkeypatch.setattr(benchmark, "PhotonWorkerEngine", lambda paths, *, device: FakeWorker())
+    monkeypatch.setattr(benchmark, "engine_for", lambda model_id, paths, *, device: FakeWorker())
     monkeypatch.setattr(benchmark, "_worker_rss_bytes", lambda engine: 64 * 1024 * 1024)
 
     payload = asyncio.run(
