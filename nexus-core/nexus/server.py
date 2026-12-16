@@ -205,6 +205,8 @@ from .voice.audio import MAX_WAV_BYTES, VoiceAudioError, parse_wav
 from .voice.manager import VoiceManager
 from .voice.model import VoiceError
 from .voice.speech import SpeechError, SpeechService, final_answer
+from .wake import WakeService
+from .wake import routes as wake_routes
 from .workers.registry import unavailable as zmx_unavailable
 from .workers.registry import visible as zmx_visible
 from .workers.registry import warm_agy_models as zmx_warm_agy_models
@@ -250,6 +252,13 @@ _KEYED = ("/prompt", "/continue")
 def _is_recorder_path(path: str) -> bool:
     """The recorder API owns its idempotency, so the generic mutation journal must not see it."""
     return path == "/api/recordings" or path.startswith("/api/recordings/")
+
+
+def _is_wake_path(path: str) -> bool:
+    """Wake and playback state is in-memory and live-only, so the mutation journal must not see it."""
+    return (path == "/api/wake" or path.startswith("/api/wake/")
+            or path == "/api/voice/playback")
+
 
 Handler = Callable[[Request], Awaitable[Response]]
 
@@ -520,6 +529,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     scheduler = RecorderScheduler(voice)
     # One recorder worker owns every synchronous (and possibly fsyncing) recorder operation.
     recorder = RecorderHost(runtime.bus, client_views, scheduler=scheduler)
+    wake = WakeService(runtime.bus, client_views)
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
@@ -766,7 +776,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 key = _idempotency_key(request)
                 # The recorder has its own create idempotency and natural idempotency for chunks/stop/delete;
                 # journalling a create response would persist its raw lease/recovery tokens in `nexus.db`.
-                if key is None or request.method not in _MUTATING or _is_recorder_path(request.url.path):
+                if (key is None or request.method not in _MUTATING
+                        or _is_recorder_path(request.url.path) or _is_wake_path(request.url.path)):
                     return await inner(request)
                 raw = await request.body()
                 if len(raw) > _body_limit(request):
@@ -3206,6 +3217,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     ]
     routes.extend(terminal_routes(terminal_service, runtime, route, token=token, url=url))
     routes.extend(recorder_routes(recorder, route, titler=runtime.recording_title))
+    routes.extend(wake_routes(wake, route))
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
@@ -3222,6 +3234,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         perf_watcher = asyncio.create_task(perf.watch())
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
         push_watcher = asyncio.create_task(watch_push())
+        wake_watcher = asyncio.create_task(wake.run())
         await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         try:
             yield
@@ -3235,10 +3248,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             perf_watcher.cancel()
             catalog_warm.cancel()
             push_watcher.cancel()
+            wake_watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await usage_watcher
             with suppress(asyncio.CancelledError):
                 await push_watcher
+            with suppress(asyncio.CancelledError):
+                await wake_watcher
             await push.close()
             await pwa.shutdown()
             with suppress(asyncio.CancelledError):
@@ -3257,6 +3273,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     app.state.file_watches = file_watches
     app.state.perf = perf
     app.state.recorder = recorder
+    app.state.wake = wake
     return app
 
 

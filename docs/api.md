@@ -240,6 +240,11 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/services/{id}/start` | empty | 202 with the service row (`starting`, or its current state when already running or starting); starts `search` in the background, so poll `GET /api/services`; 404 for an unknown id, 422 `search_start_failed` when it cannot start here |
 | POST | `/api/voice/speak` | `{session_id}` | streams the latest completed answer as `audio/wav` ([voice.md](voice.md#speech)) |
 | POST | `/api/voice/speak/stop` | empty | `{stopped}` |
+| GET, POST | `/api/wake/listener` | GET none; POST `{client_id, stream_id}` | GET `{holder_client_id, since}` (current public state, for new connections). POST acquires the one wake listener lease (latest acquire wins and takes it over) and returns `{token, lease_seconds, heartbeat_seconds}` (`no-store`). Bound to a connected event stream; 409 `stream_closed`/`stream_unbound`/`client_mismatch`. Publishes live-only `wake.listener` ([voice.md](voice.md#wake-word)) |
+| POST | `/api/wake/listener/heartbeat` | `{token}` | 200 public state; renews the 20 s lease (nominal 5 s heartbeat). 409 `not_holder`/`stream_detached` |
+| POST | `/api/wake/listener/release` | `{token}` | 204; idempotent. Publishes live-only `wake.listener` when it releases the current holder |
+| POST | `/api/wake` | `{token, phrase: "nexus"\|"hey_nexus", score: 0..1, at: client timestamp}` | 202 `{accepted: true}` from the current holder only; publishes live-only `wake.detected`. 409 `not_holder`; 400 bad body. Logs carry phrase/score/timing only ([voice.md](voice.md#wake-word)) |
+| GET, POST | `/api/voice/playback` | GET none; POST `{client_id, stream_id, playing: bool}` | GET `{playing, client_ids}` for new connections. POST sets that stream's playing state, returns the same global state and publishes live-only `voice.playback` on change. Bound to a connected event stream; 409 on stream/client mismatch |
 | GET | `/api/agent/{name}` | `?project=` or `?directory=` | `Agent` with `prompt` |
 | POST | `/api/agent/{name}/customize` | `?project=` or `?directory=` | 200 `Agent` (like `GET /api/agent/{name}`): copy the built-in to `<home>/agents` and record its hash; 404 no built-in, 409 already customized |
 | POST | `/api/agent/{name}/reset` | | 200 `{backup}`: move `<home>/agents/<name>.md` to `backups/agents-<time>/` and forget it; 404 no built-in or no copy |
@@ -1055,7 +1060,8 @@ data: {"version": "0.10.0.dev0", "generation": "log_1a2b3c4d5e6f7a8b", "head": 4
 
 Every later frame is normally one durable log row, and the SSE `id:` line is its
 cursor. Two kinds of frame break that shape: `bus.overflow` is stream control,
-and live-only events (today: `recorder.segment`) have `id: null` and no `id:`
+and live-only events (today: `recorder.segment`, `wake.listener`, `wake.detected`,
+`voice.playback`) have `id: null` and no `id:`
 line, so they are never replayed. Both are described below.
 
 A durable event looks like this:
@@ -1211,6 +1217,9 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `mcp.connected` / `mcp.disconnected` / `mcp.failed` / `mcp.tools_changed` | `{server, …}`: an MCP server's connection changed; global, live only ([mcp.md](mcp.md)) |
 | `mcp.login` | `{server, status: pending\|signed_in\|failed\|signed_out, message?, verification_uri?}` (project scope adds `project_id`, `scope`): an MCP OAuth sign-in's link and end; global, live only, no token ([mcp.md](mcp.md#remote-servers-and-oauth)) |
 | `extension.failed` | `{path, error}`: a user tool file is invalid; global, live only |
+| `wake.listener` | `{holder_client_id, since}`: the current wake listener holder (`null`, `since: null` when none; `since` is the holder's acquisition time) on acquire, takeover, release or expiry; global, live only |
+| `wake.detected` | `{client_id, phrase, score, at}`: a wake detection accepted from the current listener holder (`client_id` is the holder's label); global, live only |
+| `voice.playback` | `{playing, client_ids}`: whether any client is playing Nexus speech and the sorted playing client labels; global, live only, on change or stream detach |
 | `project.created` / `project.updated` | `Project`; global, stored |
 | `project.reordered` | `{order: [id, …]}`: all visible projects in their new saved order; global, stored |
 | `project.deleted` | `{id}`, plus `removed: true` when the project was unregistered with `remove` (its sessions are kept); global, stored |
@@ -1542,6 +1551,50 @@ shared durable event log. Nothing is uploaded anywhere beyond the configured
 Core — when that Core is remote, the audio is saved there, not on the client.
 Deleting a recording removes its stored audio and transcript together; a WAV or
 transcript copy already downloaded is outside Nexus's control.
+
+### Wake word and speech playback
+
+Core coordinates the TUI/Rune desktop offline wake word without audio leaving the client. The
+client integration lands separately; this section is the Core contract. State is in memory only
+and does not survive a daemon restart.
+
+**Listener lease.** One client holds the wake listener at a time. `POST /api/wake/listener`
+`{client_id, stream_id}` acquires it and returns `{token, lease_seconds, heartbeat_seconds}`
+(20 s lease, nominal 5 s heartbeat). The latest acquire wins: it takes the lease from any current
+holder (a client calls it when it gains focus with listening enabled). The request is bound to a
+connected event stream reported at `POST /api/client/view`; a closed, unbound or different-client
+stream is 409 (`stream_closed`, `stream_unbound`, `client_mismatch`). The token is a bearer
+capability: Core stores only its SHA-256 hash and never publishes it in a GET or event.
+
+`POST /api/wake/listener/heartbeat {token}` renews the lease (`200` public state); a wrong or
+expired token is `409 not_holder`, and a detached stream is `409 stream_detached` until the client
+acquires again. `POST /api/wake/listener/release {token}` releases it (`204`, idempotent; a stale
+token never releases a different holder). Expiry releases the lease; a stream detach starts the
+recorder's 20 s rebind grace, after which the lease expires if the client has not acquired it on a
+new stream. `GET /api/wake/listener` returns the public state `{holder_client_id, since}`
+(`since` is the holder's acquisition time, or `null` when nobody holds it). New clients learn the
+current state from this GET.
+
+Every change (acquire, takeover, release, expiry) publishes the global live-only
+`wake.listener` `{holder_client_id, since}`. A client that is no longer the holder stops
+listening and shows that listening is active elsewhere.
+
+**Detection.** `POST /api/wake {token, phrase, score, at}` accepts only the current holder's
+token: `phrase` is `nexus` or `hey_nexus`, `score` is a finite number 0–1 and `at` is the
+client's timestamp (string or number). It returns `202 {accepted: true}` and publishes the global
+live-only `wake.detected` `{client_id, phrase, score, at}`, where `client_id` is the holder's
+label. A non-holder or expired token is `409 not_holder`; a malformed body is `400`. Core logs
+only phrase, score and timing, never audio or the token.
+
+**Speech playback.** A client reports when it starts or stops playing Nexus speech:
+`POST /api/voice/playback {client_id, stream_id, playing}` returns the global state
+`{playing, client_ids}` (`playing` is true if any client is playing, `client_ids` is the sorted
+list of playing client labels) and publishes the global live-only `voice.playback` with the same
+shape on change. The request uses the same connected-stream binding and validation as the
+listener. `GET /api/voice/playback` returns the current state for newly connected clients. A
+stream's playing state is cleared when that stream detaches or expires, publishing
+`voice.playback` if the aggregate changed. Wake clients use it to pause listening while Nexus
+speaks; Core does not otherwise act on the flag.
 
 ### The Manager
 

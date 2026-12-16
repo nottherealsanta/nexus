@@ -137,6 +137,40 @@ offline (`HF_HUB_OFFLINE=1`), unloaded after 10 idle minutes. Errors are JSON
 422 for the rest (`speech_model_not_cached`, `speech_dependency_missing`, …).
 `POST /api/voice/speak/stop` stops the current answer; the worker stays loaded.
 
+## Wake word
+
+Core coordinates one offline wake-word listener across the TUI and Rune desktop. This section is
+the Core side only: listening on the microphone and the client UI (Settings, header indicator,
+starting dictation on detection) land separately. Core never receives wake audio; state here is
+in memory and does not survive a daemon restart.
+
+One client holds the wake listener at a time, bound to its connected event stream and a bearer
+token that Core stores only as a SHA-256 hash (never in a GET or event).
+`POST /api/wake/listener {client_id, stream_id}` acquires it and returns `{token,
+lease_seconds, heartbeat_seconds}`: a 20 s lease with a nominal 5 s heartbeat. The latest acquire
+wins and takes the lease over from any current holder, so clients call it when they gain focus
+with listening enabled. `POST /api/wake/listener/heartbeat {token}` renews it; `POST
+/api/wake/listener/release {token}` releases it (idempotent). Expiry releases it; when the bound
+event stream detaches, the recorder's 20 s rebind grace applies before it expires, and the
+reconnecting client acquires again on its new stream. `GET /api/wake/listener` returns the public
+state `{holder_client_id, since}` for newly connected clients.
+
+Every change (acquire, takeover, release, expiry) publishes the global live-only `wake.listener`
+`{holder_client_id, since}`. A client that is no longer the holder stops listening and shows
+that listening is active elsewhere. `POST /api/wake {token, phrase, score, at}` accepts a
+detection only from the current holder (`phrase` is `nexus` or `hey_nexus`, `score` 0–1, `at`
+the client timestamp), returns `202` and publishes the global live-only `wake.detected`
+`{client_id, phrase, score, at}`; a non-holder or expired token is 409 and a bad body is 400.
+Logs carry phrase, score and timing only.
+
+Core also keeps the global "a client is playing Nexus speech" state clients use to pause
+listening. `POST /api/voice/playback {client_id, stream_id, playing}` sets that stream's state
+and returns `{playing, client_ids}` (`playing` is true if any client is playing; `client_ids` is
+the sorted list of playing client labels), publishing the global live-only `voice.playback`
+event on change. `GET /api/voice/playback` returns the current state for newly connected
+clients. A client's playing state is cleared when its stream detaches or expires. The full
+route and event contract is in [api.md](api.md#wake-word-and-speech-playback).
+
 ## Notification sounds
 
 Both clients play two generated cues, best effort through the default audio
