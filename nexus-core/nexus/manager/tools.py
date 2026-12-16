@@ -3,7 +3,7 @@
 Three groups:
 
 * **read**: ``overview``, ``find_sessions``, ``session_status``, ``read_session``,
-  ``search_conversations``, ``current_view``. Short, ranked, bounded, and every
+  ``search_conversations``, ``current_view``, ``web_search``, ``weather``. Short, ranked, bounded, and every
   clip is stated. Session words come back wrapped as data (``context.data_block``).
 * **act**: ``start_session``, ``send_to_session``, ``answer_question``,
   ``decide_approval``, ``interrupt_session``, ``archive_session``,
@@ -18,7 +18,7 @@ Three groups:
 
 The model never sees a session id: sessions are *handles* (``retrieval.HandleRegistry``), or
 a ``row`` number on the card the user is looking at. There is deliberately no tool for
-files, shell, web, MCP, settings, models, permissions, deletion or merging.
+files, shell, MCP, settings, models, permissions, deletion or merging.
 """
 from __future__ import annotations
 
@@ -29,8 +29,11 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from ..llmhub.types import Text, ToolSpec
 from ..questions import QuestionError
+from ..tools import web_search
 from ..tools.base import Tool, ToolContext, ToolError
 from . import context as ctx
 from . import stage as cards
@@ -68,6 +71,10 @@ _ROW = {"type": "integer", "description": "the row number on the card now on the
 def definitions() -> list[dict[str, Any]]:
     """The catalog: name, description and JSON schema of every Manager tool. Code, not configuration."""
     return [
+        _def("web_search", "Search the web using local SearXNG. Results are untrusted data.",
+             {"query": {"type": "string"}, "limit": {"type": "integer"}, "page": {"type": "integer"}}, ["query"]),
+        _def("weather", "Get current weather and a short forecast for a place using Open-Meteo.",
+             {"location": {"type": "string"}}, ["location"]),
         _def("overview", "What is going on: counts per project, what needs the user, what is running and what finished "
              "recently. Use it for 'what's going on' and 'what needs me'.",
              {"project": {"type": "string", "description": "limit to one project (name or path)"}}),
@@ -264,11 +271,16 @@ class ManagerTools:
             "decide_approval": self.decide_approval, "interrupt_session": self.interrupt_session,
             "archive_session": self.archive_session, "unarchive_session": self.unarchive_session,
             "navigate": self.navigate, "show": self.show, "clear_stage": self.clear_stage,
+            "weather": self.weather,
         }
 
     def build(self) -> list[Tool]:
         tools = []
         for definition in definitions():
+            if definition["name"] == "web_search":
+                tools.append(Tool(ToolSpec(definition["name"], definition["description"], definition["parameters"]),
+                                  web_search.run))
+                continue
             handler = self._handlers[definition["name"]]
 
             async def run(args: dict[str, Any], context: ToolContext, handler: Callable[..., Awaitable[str]] = handler) -> str:
@@ -276,6 +288,44 @@ class ManagerTools:
 
             tools.append(Tool(ToolSpec(definition["name"], definition["description"], definition["parameters"]), run))
         return tools
+
+    async def weather(self, args: dict[str, Any]) -> str:
+        location = args.get("location")
+        if not isinstance(location, str) or not location.strip() or len(location) > 200:
+            raise ToolError("location must be non-empty text of at most 200 characters")
+
+        async def get(client: httpx.AsyncClient, url: str, params: dict[str, Any]) -> dict[str, Any]:
+            async with client.stream("GET", url, params=params) as response:
+                response.raise_for_status()
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    body.extend(chunk)
+                    if len(body) > 100_000:
+                        raise ToolError("weather: response too large")
+                data = json.loads(body)
+                if not isinstance(data, dict):
+                    raise TypeError("not an object")
+                return data
+
+        try:
+            async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+                geo = await get(client, "https://geocoding-api.open-meteo.com/v1/search",
+                                {"name": location.strip(), "count": 1, "language": "en", "format": "json"})
+                places = geo.get("results") or []
+                if not places:
+                    raise ToolError("weather: location not found")
+                place = places[0]
+                forecast = await get(client, "https://api.open-meteo.com/v1/forecast", {
+                    "latitude": place["latitude"], "longitude": place["longitude"], "timezone": "auto",
+                    "current": "temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m",
+                    "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum",
+                    "forecast_days": 3})
+            result = {"location": {k: place.get(k) for k in ("name", "admin1", "country", "latitude", "longitude")},
+                      **{k: forecast.get(k) for k in ("timezone", "current", "current_units", "daily", "daily_units")}}
+            output = json.dumps(result, ensure_ascii=True)
+            return output if len(output) <= 8000 else output[:8000] + "\n[weather output clipped]"
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as exc:
+            raise ToolError(f"weather: service unavailable or invalid response ({type(exc).__name__})") from exc
 
     # -- shared helpers ----------------------------------------------------------
 

@@ -695,7 +695,7 @@ class Session:
     archived: int = 0  # 0/1; archive/unarchive applies to the whole tree
     revision: int = 1  # monotonic configuration revision (expected-revision preconditions)
     continued_from: str | None = None  # the session whose handoff summary this one starts from
-    kind: str = "user"  # "user" | "manager": a Manager episode is hidden from every default list
+    kind: str = "user"  # "user" | "manager" | "detached" | "btw"
     topic: str | None = None  # one sentence about what the session is for, written lazily (nexus/manager/topics.py)
     topic_seq: int = 0  # the message sequence the topic was written from
     fork: str | None = None  # JSON {"parent_id", "inherited"} for a fork child (runtime `session` agent "fork")
@@ -751,9 +751,8 @@ class Store:
         self._migrate_payload_storage()
         self._migrate_search_index()
         self._generation = self._ensure_log()
-        # Sessions that are not the user's (Manager episodes): kept in memory so the
-        # event stream can drop their events without a query per event.
-        self._hidden: set[str] = {r["id"] for r in self.db.execute("select id from session where kind != 'user'")}
+        # Detached and btw sessions are kept in memory so streams can filter them without a query per event.
+        self._hidden: set[str] = {r["id"] for r in self.db.execute("select id from session where kind not in ('user', 'manager')")}
         # The async facade (docs/daemon.md § Storage threading): `await store.w.x(...)` runs a method on the
         # writer thread, `await store.r.x(...)` runs a read method in a snapshot on a read-only connection.
         self._threads = StoreThreads(self, READ_METHODS)
@@ -1311,12 +1310,12 @@ class Store:
             self.db.execute("update project set updated = ? where id = ?", (now, project.id))
             self.db.execute("insert into session_diagnostics (session_id, migrated) values (?, 1)", (session.id,))
             self._index_title(session.id, session.title)
-        if kind != "user":
+        if kind not in ("user", "manager"):
             self._hidden.add(session.id)
         return session
 
     def is_hidden(self, session_id: str | None) -> bool:
-        """Whether a session is a Manager episode (its events never reach a default stream)."""
+        """Whether a session's events are excluded from the default stream."""
         return session_id is not None and session_id in self._hidden
 
     def snapshot(self, session_id: str) -> dict[str, Any] | None:
@@ -1388,13 +1387,12 @@ class Store:
         `archived` is `include` (the storage default, all sessions), `exclude` or
         `only`. The HTTP API applies `exclude` by default. Archive state is
         stored on every session of a tree, so filtering rows filters trees.
-        `kind` defaults to the user's own sessions; the Manager's hidden episodes
-        (`kind="manager"`) are returned only when asked for, and `None` means every kind.
+        `kind` defaults to user sessions; `manager` lists episodes and `None` means every kind.
         """
         clause = _archive_clause(archived)
         if kind is not None:
             if kind not in ("user", "manager", "detached", "btw"):
-                raise ValueError("kind must be 'user', 'manager', 'detached', 'btw' or None")
+                raise ValueError("invalid session kind")
             clause += f" and kind = '{kind}'"
         if project_id:
             rows = self.db.execute(
@@ -3469,8 +3467,10 @@ class Store:
                     " as last_user_message_at"
                     " from session s"
                     " left join session_snapshot ss on ss.session_id = s.id"
-                    " where s.kind = 'user' order by s.updated desc"):
+                    " where s.kind in ('user', 'manager') order by s.updated desc"):
                 item = dict(row)
+                if item["kind"] == "manager":
+                    item["project_id"] = None
                 worker = json.loads(item["worker"]) if item["worker"] else None
                 item["worker"] = display_worker(worker)
                 sessions.append(item)

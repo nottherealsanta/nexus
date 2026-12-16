@@ -9,9 +9,9 @@ coding agent: it reads no files and runs no commands. This page describes the co
 - **The Manager does not change with the voice.** LFM, pipeline, GPT-Live and typed input all feed the same model,
   prompt, tools and context; a voice only turns sound into text and text into sound. Typed input is one more voice,
   for quiet rooms and testing without a microphone.
-- **It is a hidden session** so it gets the loop, retries, provider auth, wire log, usage ledger and crash recovery
-  for free. `Store` excludes it by default, so a call site that forgets cannot leak it; the raw log stays in the
-  inspector.
+- **It is a visible session** under the diamond General entry in the rail, so it gets the loop, retries, provider
+  auth, wire log, usage ledger and crash recovery. Its episode timeline is visible like any other session; the raw
+  log stays in the inspector.
 - **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
   state snapshot keep it short and current.
 - **Authority comes from the user's words only.** A spoken "yes" may answer an approval, but only with the
@@ -32,7 +32,7 @@ nexus/manager/
   service.py    one per daemon: the call, the holder, the turn worker, episodes, world and facts
   turn.py       TurnState (authority), RateLimiter, SentenceSplitter
   context.py    snapshot, delta, the user's view, the recap, data blocks for session text, the context modal text
-  tools.py      the 16 tools and their catalog, with the authority checks
+  tools.py      the 18 tools and their catalog, with the authority checks
   stage.py      card validation (exactly the 10.7 shapes) and the one-card stage
   view.py       the holder's view, navigation handshake, back stack
   retrieval.py  ranking, fuzzy matching, spoken handles
@@ -46,22 +46,13 @@ nexus/mock/scenarios/manager_demo.py   the scripted Manager model
 scripts/scripted_manager_core.py       a real Core with that model, for client tests and screenshots
 ```
 
-## Hidden sessions
+## General and Manager sessions
 
-The Manager is a hidden session: `Session.kind == "manager"`. One row per *episode*, linked by `continued_from`,
-all in a hidden project (`Project.hidden`, named "Manager", under `$NEXUS10_HOME/manager`). They give the Manager
-the loop, retries, provider auth, the wire log, the usage ledger and crash recovery for free.
-
-They are excluded in `Store`, so a call site that forgets cannot leak one: `sessions()`, `projects()`, `search()`,
-`stale_root_sessions()` (and so the idle archive sweep) and `state_snapshot()` return only the user's own
-sessions unless asked (`kind="manager"`, `hidden=True`). A stream drops every event of a hidden session unless it
-is filtered to that episode's own id (`eventlog.Stream`), so no client's rail ever sees one. The events stay in the
-durable log: `GET /api/manager/episode` lists the episode ids, and `/api/session/{id}/event`, `/message` and the
-inspector open one by id. The clients' dropdown opens the current episode as an explicit read-only debug session (below); the full raw wire
-log stays in the inspector. Normal discovery still hides these sessions. `tests/test_manager_store.py` is the leak test.
-
-`Session` gained `kind`, `topic` and `topic_seq`; `Project` gained `hidden`; `message` gained `origin`. An existing
-0.10 database gains the columns in place on open (schema version unchanged, like the payload-storage columns).
+Each episode has `Session.kind == "manager"` and is linked by `continued_from`. General is a diamond entry at the
+top of the client rail, not a project and not a directory. The Manager's internal storage project remains hidden.
+`GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
+endpoints include them. The idle archive sweep still excludes them. Direct prompts to episodes remain prohibited:
+address the Manager through its call.
 
 ## LFM voice and warm lifecycle
 
@@ -122,8 +113,7 @@ With the dropdown closed the session keeps its keys, including its own Escape. T
 **Open Manager session** opens the current persistent backend Manager session inside Nexus as a read-only debug
 view. It creates the initial session if necessary, without a model request or audio connection. Audio reconnects
 reuse the same session; existing context-limit/idle episode rollover still applies, and an open debug view follows
-the current episode. Canonical context is reloaded on public Manager updates without exposing hidden episode events
-to the normal global stream. Normal session discovery still excludes Manager sessions. Prompting directly into
+the current episode. Episode events also reach the normal global stream. Prompting directly into
 this debug session is rejected; use the dropdown to address the Manager. This explicit debug view supersedes the
 earlier inspector-only decision; it is not a separate Manager conversation implementation.
 
@@ -165,11 +155,15 @@ refused.
 
 | Group | Tools |
 | --- | --- |
-| read | `overview`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view` |
+| read | `overview`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
 | act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session` |
 | see and show | `navigate`, `show`, `clear_stage` |
 
-There is no tool for files, shell, web, MCP, settings, models, permissions, deletion, worktree deletion or merging.
+Web search uses the configured local SearXNG service and returns fenced untrusted results. Weather uses keyless
+Open-Meteo geocoding and a bounded three-day forecast. Neither read tool needs user-words authority. There is no
+tool for files, shell, MCP, settings, models, permissions, deletion, worktree deletion or merging.
+Existing episodes retain their frozen prompt and tool definitions; the new tools become available on the next
+episode rather than changing a live request prefix.
 
 ### Authority (plan section 9), enforced in code
 

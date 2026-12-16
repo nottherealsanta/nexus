@@ -64,5 +64,5 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | Reconnecting a client, durable event ids, cursors, replay and overflow | [api.md](api.md#event-stream), [daemon.md](daemon.md#durable-event-log) |
 | A daemon restart, interrupted turns, partial output, lost kernels or jobs after a crash | [daemon.md](daemon.md#crash-recovery), [api.md](api.md#crash-recovery) |
 | An endpoint, the event stream, a new client | [api.md](api.md) |
-| The Manager (hidden sessions, its tools and guards, finding sessions, cards, moving the user's screen) | [manager.md](manager.md), [api.md](api.md#the-manager) |
+| The Manager (General sessions, its tools and guards, finding sessions, cards, moving the user's screen) | [manager.md](manager.md), [api.md](api.md#the-manager) |
 | Starting or finding the daemon, projects, sessions, storage, interrupts | [daemon.md](daemon.md) |

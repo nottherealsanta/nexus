@@ -1,6 +1,6 @@
 """The Manager service: one per daemon, above every project (docs/manager.md sections 5 to 7 and 10.7).
 
-The Manager *is* a hidden session (``Session.kind == "manager"``), one row per
+The Manager has visible sessions (``Session.kind == "manager"``), one row per
 episode linked by ``continued_from``, so the loop, retries, provider auth, wire
 log, usage ledger and recovery are the ones every session has. ``Runtime._agent``
 hands such a session to :meth:`ManagerService.build_agent`, which supplies the
@@ -713,11 +713,11 @@ class ManagerService:
         return session if session is not None and session.kind == "manager" else None
 
     def episodes(self) -> list[Session]:
-        """Every Manager episode, newest first. The only place hidden sessions are listed."""
+        """Every Manager episode, newest first."""
         return self.store.sessions(kind="manager")
 
     def context_view(self) -> dict[str, Any]:
-        """The Manager's current hidden context for the clients' read-only debug modal (docs/manager.md)."""
+        """The Manager's context for the clients' read-only debug modal (docs/manager.md)."""
         return ctx.debug_document(self.store, self.current_episode(), self.episodes())
 
     def _project(self) -> Project:
@@ -749,6 +749,7 @@ class ManagerService:
             snapshot=self._snapshot(ref), directory=project.path, continued_from=continued_from)
         self.store.set_preference(EPISODE_PREF, session.id)
         self.baseline = None
+        self.bus.publish("session.created", self.session_json(session), session_id=session.id)
         self.bus.publish("manager.session", {"session": self.session_json(session)})
         return session
 
@@ -891,19 +892,31 @@ class ManagerService:
             raise ValueError("no model selected; set [manager] model")
         provider, model = runtime_module.provider_for(ref)  # an unavailable model fails the turn visibly: no fallback
         runtime = self.runtime
+        snapshot = self.store.snapshot(session.id) or {}
+        frozen = snapshot.get("tool_definitions") or {}
+        built = {tool.spec.name: tool for tool in self.tools.build()}
+        if frozen:
+            from ..llmhub.types import ToolSpec
+            from ..tools.base import Tool
+
+            tools = tuple(Tool(ToolSpec(name, definition["description"], definition["parameters"]), built[name].run)
+                          for name, definition in frozen.items() if name in built)
+        else:
+            tools = tuple(built.values())
         return Agent(
-            provider, model=model, workspace=Path(session.directory), tools=tuple(self.tools.build()),
-            instructions=self._prompt(), reasoning_effort=session.effort, max_steps=MAX_STEPS,
+            provider, model=model, workspace=Path(session.directory), tools=tools,
+            instructions=snapshot.get("system_prompt", self._prompt()), reasoning_effort=session.effort, max_steps=MAX_STEPS,
             messages=[m.message for m in self.store.messages(session.id)], conversation_id=session.id,
             retry_policy=runtime.retry_policy, model_ref=ref, fallback_models=[],
             render=lambda message: runtime.render_media(message, model))
 
     def session_json(self, session: Session) -> dict[str, Any]:
-        """A minimal, honest description of a Manager episode (it is never listed to clients)."""
-        return {"id": session.id, "project_id": session.project_id, "directory": session.directory,
+        """A minimal description of a Manager episode."""
+        return {"id": session.id, "project_id": None, "directory": session.directory,
                 "title": session.title, "agent": session.agent, "kind": session.kind, "parent_id": None, "fork": None,
                 "model": session.model, "model_source": "session", "effort": session.effort,
-                "effort_source": "session" if session.effort else "provider", "tools": self._tool_names(),
+                "effort_source": "session" if session.effort else "provider",
+                "tools": (self.store.snapshot(session.id) or {}).get("tools", self._tool_names()),
                 "disabled_tools": [], "status": "busy" if session.id in self.runtime.turns else "idle",
                 "archived": False, "revision": session.revision, "continued_from": session.continued_from,
                 "created": session.created, "updated": session.updated,

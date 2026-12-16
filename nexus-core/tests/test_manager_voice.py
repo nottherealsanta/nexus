@@ -191,7 +191,7 @@ async def test_sentences_leave_as_they_are_written_not_when_the_turn_ends(h, mon
     await h.settle()
     await asyncio.sleep(0.05)
     assert h.spoken()[1] == "The second sentence with [redacted] in it."
-    assert "sk-abc" not in str(h.events)
+    assert "sk-abc" not in str([e for e in h.events if e["type"].startswith("manager.")])
 
 
 async def test_cancel_mid_reply_mutes_the_rest_drops_the_queue_and_interrupts(h, monkeypatch):

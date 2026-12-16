@@ -424,11 +424,24 @@ async def test_debug_session_is_fixed_without_a_call_or_model_request(h):
     assert not h.of("request.start")
     normal = (await h.client.get("/api/session")).json()
     assert session["id"] not in str(normal)
+    assert session["id"] in str((await h.client.get("/api/session?kind=manager")).json())
     snapshot = (await h.client.get("/api/snapshot", params={"session": session["id"]})).json()
     assert any(row["id"] == session["id"] and row["kind"] == "manager" for row in snapshot["sessions"])
-    assert session["id"] not in str((await h.client.get("/api/snapshot")).json())
+    assert session["id"] in str((await h.client.get("/api/snapshot")).json())
     refused = await h.client.post(f"/api/session/{session['id']}/prompt", json={"text": "bypass"})
     assert refused.status_code == 409 and refused.json()["code"] == "manager_session_read_only"
+
+
+async def test_existing_episode_keeps_its_frozen_tool_prefix(h):
+    episode = h.manager._new_episode("mock/manager_demo")
+    snapshot = h.store.snapshot(episode.id)
+    snapshot["tools"] = [name for name in snapshot["tools"] if name not in ("web_search", "weather")]
+    snapshot["tool_definitions"] = {name: snapshot["tool_definitions"][name] for name in snapshot["tools"]}
+    snapshot["system_prompt"] = "old frozen prompt"
+    h.store.set_snapshot(episode.id, snapshot)
+    agent = h.manager.build_agent(episode)
+    assert list(agent.tools) == snapshot["tools"]
+    assert agent.instructions == "old frozen prompt"
 
 
 async def test_audio_stop_preserves_the_manager_control_call_and_debug_session(h):
