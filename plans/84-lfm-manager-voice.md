@@ -28,25 +28,14 @@ TurnSense, Trelis barge-in); it is not redesigned.
 9. **Typeable Manager sessions:** typed messages go to the Manager like handed-over speech. Default model `copilot/gpt-6-luna`, medium effort.
 10. **Session selection:** handoffs continue the latest Manager session unless it is archived; typed input targets the chosen session. Use compaction, not time or size rollover.
 
-7. **Names (user, 2026-12-16): Concierge + Manager.** The *Concierge* is the voice model (LFM or Codex voice): it
-   chats and does quick actions itself. The *Manager* is the luna session it hands deeper work to. The UI tiers read
-   "Concierge" and "Concierge + Manager".
-8. **The Concierge gives the Manager a voice** (user, 2026-12-16, replacing an earlier "Concierge actions" idea): it is
-   a good voice model that chats and works closely with the Manager, with one tool, `ask_manager` (guarded by the
-   current clip's ASR transcript). Every action belongs to the Manager: `open_project`, `open_session`,
-   `start_recording` (client ends the voice call, starts the recorder), `open_website` (system default browser, never
-   shell `open`), `weather`, `web_search`. Codex voice keeps plain delegation.
-10. **Manager session continuity:** every handoff continues the most recent Manager session; a new one starts only
-    when the last one is archived (or none exists).
-9. **Manager sessions are typeable:** the composer shows "Manager" in purple; typed messages go to the Manager like
-   handed-over speech. The default Manager model is `copilot/gpt-6-luna` at medium effort.
+11. **The Concierge gives the Manager a voice:** one assistant to the user; it chats, answers "What's up?" from the
+    status digest, and hands everything else to the Manager with `ask_manager`. Codex voice keeps plain delegation.
+12. **Manager composer:** "Manager" in purple with the session's model and effort; `!` is plain text; no steer/queue.
 
 ## Acceptance utterances (beyond the brief's §9)
 
-| Utterance | Expected |
-| --- | --- |
-All of these are Concierge + Manager (the Concierge hands over; the Manager acts). Chit-chat stays Concierge only.
-
+All of these are Concierge + Manager (the Concierge hands over; the Manager acts). Chit-chat stays Concierge only;
+"What's up?" is answered locally from Core's status digest (`status_update`, spoken verbatim).
 | Utterance | Expected Manager action |
 | --- | --- |
 | "Open the <name> project" | `open_project` / `navigate`, screen moves |
@@ -64,7 +53,9 @@ All of these are Concierge + Manager (the Concierge hands over; the Manager acts
 - [x] 2. `nexus-voice` Rust crate: VPIO engine, turn logic, earcons, protocol client, metrics, CLI for acceptance.
 - [x] 3. Core: `lfm` mode, server supervisor, WebSocket/turn-check proxy, delegation, warm settings, `nexus voice lfm`. GPT-Live warm uses a local WebRTC offer only; no unowned provider call. Real LFM audio acceptance remains in step 6.
 - [x] 4. Core: visible Manager episodes for the General rail entry; weather and web search Manager tools.
-- [ ] 5. TUI + Rune: `lfm` mode via `nexus-voice`, settings, diamond rail entry, wake starts the Manager.
+- [x] 5. TUI + Rune: `lfm` mode via `nexus-voice`, diamond General rail entry, wake starts the Manager, purple
+      Manager composer (typed input), `open_url` / `start_recording` events. Settings render from the manifest.
+      Audio paths not yet run live.
 - [ ] 6. Live acceptance (§9 of the brief): end to end, chat, interruption counts, AEC check, end of turn, resources.
 
 ## Known issues carried over (do not fix by switching models)
