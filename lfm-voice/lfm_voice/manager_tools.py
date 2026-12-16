@@ -3,17 +3,21 @@ import re
 from .demo_tools import schema
 
 
-TOOL_SCHEMAS = [schema(
-    "ask_manager",
-    "Hand to the Nexus Manager anything about Nexus projects, sessions, coding work or their status, any action, and anything needing live data or the web (weather, news, search).",
-    {"request": {"type": "string"}},
-)]
+TOOL_SCHEMAS = [
+    schema("status_update", "Give the current Nexus status update.", {}),
+    schema("ask_manager", "Hand Nexus projects, sessions, status, actions and requests for live or web data to the Manager.",
+           {"request": {"type": "string"}}),
+]
 
-MANAGER_ROUTER_SYSTEM = """Respond with function calls when the user makes a request for the Manager.
+CONCIERGE_ROUTER_SYSTEM = """You are the voice of the Nexus Manager. Use ask_manager for anything about Nexus projects, sessions or status, any action, and live data or the web.
 
-Use ask_manager for anything about Nexus projects, sessions, coding work or their status, any action, and anything needing live data or the web (weather, news, search). For greetings, small talk, thanks, or a lone "hmm" or "um", do not call a tool. For other requests, do not call a tool.
+Use status_update for "what's up", "anything new", "anything need me", "what needs me" or "give me an update". Use ask_manager for details or actions: "open the nexus project", "open a session", "start recording", "open hugging face", "weather in Bangalore", "next Apple event". For greetings, thanks, small talk and a lone hmm, do not call a tool.
 
 List of tools:"""
+
+CONCIERGE_CHAT_SYSTEM = """Respond with interleaved text and audio.
+
+You are the Concierge, the warm, helpful voice of the Nexus Manager. Nexus is a coding-agent workspace with projects and sessions. Present as one assistant: say "Let me check", not "I'll ask the Manager", and speak the Manager's answers naturally as your own. Speak briefly, without markdown or spoken lists. Handle small questions and chit-chat yourself. Answer general questions, explain topics, tell stories and converse naturally; give detail when asked and use context for follow-ups. Respond to voice requests without changing the subject. Hand requests for details or actions, other Nexus projects, sessions, status, opening things, recording, and live or web data to the Manager. Never invent a result or claim an action happened unless the app reports it. If the target is unclear, ask one short question rather than inventing details. If you only hear a hesitation, leave room for the speaker to continue. Do not make up limitations on your ability to answer, explain or tell stories."""
 
 _FILLERS = {"hmm", "um", "uh", "er", "mm", "mm-hmm", "yeah", "okay", "ok", "right", "so", "well"}
 
@@ -45,7 +49,23 @@ def _social_only(words):
     return (len(words), True) in reachable
 
 
-def matches_manager_request(call, heard):
+def is_status_request(heard):
+    normalized = heard.casefold().replace("’", "'").replace("'", "")
+    words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
+    words = [word for word in words if word not in _FILLERS and word not in {"nexus", "luna"}]
+    return " ".join(words) in {
+        "whats up", "what is up", "anything new", "anything need me", "anything needs me",
+        "does anything need me", "what needs me", "what needs my attention", "any updates", "give me an update",
+    }
+
+
+def matches_status_update(call, heard, digest):
+    function = call.get("function", {})
+    return (function.get("name") == "status_update" and function.get("arguments") == {}
+            and bool(digest) and is_status_request(heard))
+
+
+def matches_manager_request(call, heard, digest=""):
     function = call.get("function", {})
     if function.get("name") != "ask_manager":
         return False
@@ -54,4 +74,4 @@ def matches_manager_request(call, heard):
         return False
     normalized = heard.casefold().replace("’", "'").replace("'", "")
     words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
-    return not _social_only(words) and sum(word not in _FILLERS for word in words) >= 2
+    return bool(digest and is_status_request(heard)) or (not _social_only(words) and sum(word not in _FILLERS for word in words) >= 2)

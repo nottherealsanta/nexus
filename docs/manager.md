@@ -281,6 +281,25 @@ settled session as `idle` and never produces `finished_unread`. Rail counts are 
 snapshot; Core has none to switch, and switching them to `session_state` would need the clients' unread set, so
 they are unchanged.
 
+## What's up: the status digest
+
+The voice front end (the Concierge) answers "What's up?" at once from a status digest, with no handoff to the Manager.
+`nexus/manager/digest.py` builds it from the same sources as the `overview` tool (`svc.world()`, `context.columns`,
+`ManagerTools._pending`): plain spoken text of at most 600 characters, in this order: sessions that need the user
+(each with its title and why: an approval, a question, blocked, failed), then running count, then sessions finished in
+the last 24 hours, for example "2 sessions need you: 'wake word' is waiting for an approval; 'rail diamond' asked a
+question. 3 running. 1 finished: 'LFM server'." Over the cap, the waiting clauses are cut at a clause boundary
+("and 5 more") and a later sentence that does not fit is dropped whole. Core has no unread-notification source (unread
+is client-side), so none is spoken.
+
+- **LFM**: the proxy sends `{"type":"status","text":digest}` upstream when the connection opens, then after
+  `session.status`, `session.created|updated|deleted`, `permission.asked|replied` and `question.asked|replied` bus
+  events. `DigestWatcher` debounces to one send per 2 s and only sends changed text.
+- **GPT-Live**: the digest is appended to the instructions at call open (`prompt.with_status`). Mid-call changes use
+  the same watcher and go as quiet context (`session.context.append`, commentary channel) because the Codex route has
+  no instructions update; the voice uses them for later questions and does not read them out.
+- Only a digest, titles included (redacted), leaves Core; nothing is acted on from it. Tests: `tests/test_manager_digest.py`.
+
 ## Cards and the stage
 
 `stage.py` builds the seven cards of plan 10.4 in exactly the shapes of 10.7. The Manager's `show` tool names what

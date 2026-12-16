@@ -9,6 +9,7 @@ from typing import Any
 import websockets
 from starlette.websockets import WebSocketDisconnect
 
+from ..digest import DigestWatcher
 from ..redact import redact
 
 
@@ -81,6 +82,10 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
             svc.live = voice
         await websocket.accept()
 
+        async def send_status(text: str) -> None:
+            await upstream.send(json.dumps({"type": "status", "text": text}))
+
+        watcher = DigestWatcher(svc, send_status)
         async def from_client() -> None:
             while True:
                 message = await websocket.receive()
@@ -114,6 +119,7 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
                     await websocket.send_text(data)
 
         tasks = [asyncio.create_task(from_client()), asyncio.create_task(from_server())]
+        watcher.start()
         try:
             _, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for task in pending:
@@ -122,6 +128,7 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
         except WebSocketDisconnect:
             pass
         finally:
+            await watcher.stop()
             async with svc._lock:
                 if svc.live is voice:
                     svc.live = None
