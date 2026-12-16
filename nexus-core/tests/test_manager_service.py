@@ -396,8 +396,9 @@ async def test_debug_session_is_fixed_without_a_call_or_model_request(h):
     snapshot = (await h.client.get("/api/snapshot", params={"session": session["id"]})).json()
     assert any(row["id"] == session["id"] and row["kind"] == "manager" for row in snapshot["sessions"])
     assert session["id"] in str((await h.client.get("/api/snapshot")).json())
-    refused = await h.client.post(f"/api/session/{session['id']}/prompt", json={"text": "bypass"})
-    assert refused.status_code == 409 and refused.json()["code"] == "manager_session_read_only"
+    accepted = await h.client.post(f"/api/session/{session['id']}/prompt", json={"text": "hello"})
+    assert accepted.status_code == 202
+    await until(lambda: h.manager.call is None)
 
 
 async def test_existing_episode_keeps_its_frozen_tool_prefix(h):

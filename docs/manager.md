@@ -115,9 +115,7 @@ With the dropdown closed the session keeps its keys, including its own Escape. T
 **Open Manager session** opens the current persistent backend Manager session inside Nexus as a read-only debug
 view. It creates the initial session if necessary, without a model request or audio connection. Audio reconnects
 reuse the same session; an open debug view follows
-the current episode. Episode events also reach the normal global stream. Prompting directly into
-this debug session is rejected; use the dropdown to address the Manager. This explicit debug view supersedes the
-earlier inspector-only decision; it is not a separate Manager conversation implementation.
+the current episode. Episode events also reach the normal global stream. A text-only `send` prompt to the session runs through the Manager service in that selected session, even without an active voice call. This is not a separate Manager conversation implementation.
 
 The dropdown does not show the Manager's model context or its tools: that is the debug view above, which holds
 both spoken and typed turns (each user turn is tagged `speech` or `typed`). On a phone the Manager tab has no
