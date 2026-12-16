@@ -38,3 +38,10 @@ RECONNECT_NOTICE = (
     "The voice connection was briefly interrupted. Something the user said, or an update from the Manager, may have "
     "been missed. Do not repeat earlier handoffs. Say honestly that you may have missed something, and ask the user "
     "to repeat only if it matters.")
+
+
+def with_status(digest: str) -> str:
+    """The instructions plus the status digest at call open: what to say to "What's up?" without a handoff."""
+    return (f"{INSTRUCTIONS}\nStatus (what is going on right now; later updates arrive as quiet context)\n"
+            f"- {digest}\n- For \"What's up?\" or \"what's going on?\", say this in your own short words at once, "
+            "without handing off. Anything more detailed goes to the Manager.\n")

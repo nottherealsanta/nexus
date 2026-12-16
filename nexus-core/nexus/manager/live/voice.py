@@ -25,9 +25,10 @@ from collections import Counter
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from ..digest import DigestWatcher, build_digest
 from ..redact import redact
 from .media import AiortcPeer, Peer
-from .prompt import INSTRUCTIONS, RECONNECT_NOTICE
+from .prompt import INSTRUCTIONS, RECONNECT_NOTICE, with_status
 from .protocol import (
     DelegationCreated,
     ErrorEvent,
@@ -85,6 +86,7 @@ class LiveVoice:
         self._client: Any = None
         self.stats: Counter[str] = Counter()  # what the call has done so far, for GET /api/manager
         self.peer_state = "new"
+        self._watcher: DigestWatcher | None = None
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -101,12 +103,19 @@ class LiveVoice:
         peer.on_lost = lambda why: self._on_closed("peer_lost", why)
         peer.on_state = self._peer_state
         try:
+            digest = build_digest(self.svc)
+        except Exception:  # noqa: BLE001 - the call works without a digest
+            digest = ""
+        try:
             offer = self._prepared[1] if self._prepared is not None else await peer.offer()
             self._prepared = None
             answer = await asyncio.wait_for(transport.start(
-                offer, LiveSession(instructions=INSTRUCTIONS, voice=voice),
+                offer, LiveSession(instructions=with_status(digest) if digest else INSTRUCTIONS, voice=voice),
                 on_event=self._on_event, on_closed=self._on_closed), 60.0)
             await peer.accept(answer.answer_sdp)
+            if digest:
+                self._watcher = DigestWatcher(self.svc, self._status, initial=digest)
+                self._watcher.start()
         except asyncio.CancelledError:
             await self.close("startup_failed")
             raise
@@ -179,6 +188,7 @@ class LiveVoice:
         if self._ending:
             return
         self._ending = True
+        await self._stop_watcher()
         for task in list(self._tasks):
             task.cancel()
         transport, self._transport = self._transport, None
@@ -203,7 +213,17 @@ class LiveVoice:
         self._ending = True
         asyncio.ensure_future(self._drop())
 
+    async def _stop_watcher(self) -> None:
+        watcher, self._watcher = self._watcher, None
+        if watcher is not None:
+            await watcher.stop()
+
+    async def _status(self, text: str) -> None:
+        """A changed digest, as quiet context: the voice uses it for later questions and does not read it out."""
+        await self._append("Status update: " + text, "quiet", None)
+
     async def _drop(self) -> None:
+        await self._stop_watcher()
         transport, self._transport = self._transport, None
         peer, self.peer = self.peer, None
         if peer is not None:
