@@ -129,6 +129,7 @@ tui_fresh() {
   for path in "$TUI/src" "$TUI/vendor" "$TUI/fixtures" "$TUI/Cargo.toml" "$TUI/Cargo.lock" \
     "$MERMAID/src" "$MERMAID/fonts" "$MERMAID/Cargo.toml" "$ANNOTATE/src" "$ANNOTATE/Cargo.toml" \
     "$ROOT/nexus-recorder-spool/src" "$ROOT/nexus-recorder-spool/Cargo.toml" \
+    "$ROOT/nexus-voice/src" "$ROOT/nexus-voice/Cargo.toml" \
     "$ROOT/interface/manifest.toml" "$ROOT/interface/theme.toml" "$ROOT/interface/scenarios"; do
     [ -e "$path" ] && inputs+=("$path")
   done
@@ -917,6 +918,7 @@ COMPONENTS="nexus-vt nexus-vt nexus-vt
 nexus-mermaid nexus-mermaid nexus-mermaid
 nexus-annotate nexus-annotate nexus-annotate
 nexus-recorder-spool nexus-recorder-spool nexus-recorder-spool
+nexus-voice nexus-voice nexus-voice
 interface nexus-interface nexus-interface
 nexus-search nexus-search -
 nexus-tui nexus-tui -
