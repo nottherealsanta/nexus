@@ -14,6 +14,8 @@ from ..redact import redact
 
 
 class LfmVoice:
+    tier1 = True  # Core may run a clear action itself (nexus/manager/menu.py)
+
     def __init__(self, svc: Any, call: Any, upstream: Any) -> None:
         self.svc, self.call, self.upstream = svc, call, upstream
         self.pending: dict[str, list[str]] = {}
@@ -42,11 +44,7 @@ class LfmVoice:
         if len(heard) > 4000:
             heard = "[earlier speech omitted] " + heard[-4000:]
         self.pending[key] = []
-        choice = event.get("choice")
-        if isinstance(choice, dict):
-            self.svc.live_utterance(self.call, heard, key, choice)
-        else:
-            self.svc.live_utterance(self.call, heard, key)
+        self.svc.live_utterance(self.call, heard, key)
 
     def speak(self, text: str, delegation_id: str | None) -> None:
         if delegation_id in self.pending and text.strip():
@@ -89,10 +87,7 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
         async def send_status(text: str) -> None:
             await upstream.send(json.dumps({"type": "status", "text": text}))
 
-        async def send_menu(menu: dict[str, Any]) -> None:
-            await upstream.send(json.dumps(menu))
-
-        watcher = DigestWatcher(svc, send_status, send_menu=send_menu)
+        watcher = DigestWatcher(svc, send_status)
         async def from_client() -> None:
             while True:
                 message = await websocket.receive()

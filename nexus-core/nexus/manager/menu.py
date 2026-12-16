@@ -1,20 +1,19 @@
-"""The tier-1 action menu Core sends to the local LFM voice, and the resolution of a pick from it.
+"""Tier 1: the candidate actions Core could run itself, and the deterministic matcher that picks one.
 
-Every line has a private binding (session, request, option, decision) that is never sent. The LFM only
-returns ``{version, n}``; Core re-resolves that against a freshly built menu, so a stale pick is a Luna turn.
+Core never sends this list to the LFM server. For each ``delegate`` it matches the heard transcript against the
+candidate bindings (session, request, option, decision) and acts only when exactly one action matches.
 """
 from __future__ import annotations
 
-import hashlib
-import json
+import itertools
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from . import context as ctx
 from . import stage as cards
 from .redact import redact
-from .retrieval import _fold, _token_similarity, _tokens
+from .retrieval import _fold, _token_similarity
 from .tools import AFFIRMATIVE, FILLER, NEGATIVE
 
 if TYPE_CHECKING:
@@ -30,7 +29,8 @@ FIXED = (
 ORDINALS = {1: ("one", "first"), 2: ("two", "second"), 3: ("three", "third"), 4: ("four", "fourth"),
             5: ("five", "fifth"), 6: ("six", "sixth"), 7: ("seven", "seventh"), 8: ("eight", "eighth"),
             9: ("nine", "ninth")}
-RELAY_SIMILARITY = 0.8
+SIMILARITY = 0.8
+LABEL_SIMILARITY = 0.7
 GENERIC = frozenset({"session", "sessions", "for", "with", "use", "new", "fix", "add"})
 DENY_WORDS = NEGATIVE | {"block"}
 
@@ -57,22 +57,10 @@ class MenuLine:
     kind: str
     binding: Binding | None = field(default=None, compare=False)
 
-    def wire(self) -> dict[str, Any]:
-        return {"n": self.n, "text": self.text, "kind": self.kind}
-
 
 @dataclass(frozen=True)
 class Menu:
-    version: str
     lines: tuple[MenuLine, ...]
-
-    def wire(self) -> dict[str, Any]:
-        return {"type": "menu", "version": self.version, "lines": [line.wire() for line in self.lines]}
-
-    def line(self, n: Any) -> MenuLine | None:
-        if not isinstance(n, int) or isinstance(n, bool):
-            return None
-        return next((line for line in self.lines if line.n == n), None)
 
 
 def _flat(text: str, limit: int = 80) -> str:
@@ -134,12 +122,27 @@ def build_menu(svc: ManagerService) -> Menu:
     for text, kind in FIXED:
         entries.append((text, kind, None))
     lines = tuple(MenuLine(i, text, kind, binding) for i, (text, kind, binding) in enumerate(entries, 1))
-    digest = hashlib.sha256(json.dumps([[line.n, line.text, line.kind] for line in lines]).encode()).hexdigest()[:12]
-    return Menu(f"m_{digest}", lines)
+    return Menu(lines)
 
 
 def _words(text: str) -> list[str]:
     return re.sub(r"[^\w]+", " ", _fold(text)).split()
+
+
+QUANTIFIERS = frozenset({"everything", "all", "every", "any", "anything", "each"})
+LEAD = (("can", "you"), ("could", "you"), ("would", "you"), ("please",), ("hey",), ("ok",), ("okay",))
+OPENERS = frozenset({"ask", "tell", "remind"})
+POLAR = AFFIRMATIVE | DENY_WORDS
+
+
+def _like(unit: str, name: str) -> bool:
+    return len(unit) >= 3 and len(name) >= 3 and _token_similarity(unit, name)[0] >= SIMILARITY
+
+
+def _units(words: list[str]) -> list[str]:
+    """Single words and joins of two or three neighbours ("SQ light" is one word to the model)."""
+    return [*words, *("".join(words[i:i + 2]) for i in range(len(words) - 1)),
+            *("".join(words[i:i + 3]) for i in range(len(words) - 2))]
 
 
 def _name_tokens(handle: str, title: str) -> set[str]:
@@ -147,59 +150,106 @@ def _name_tokens(handle: str, title: str) -> set[str]:
     return {t for t in _words(spelled) if len(t) >= 3 and t not in FILLER and t not in GENERIC}
 
 
-def _names(words: list[str], names: set[str]) -> bool:
-    return any(_token_similarity(w, n)[0] >= RELAY_SIMILARITY for w in words if len(w) >= 3 for n in names)
-
-
-def names_other_session(binding: Binding, heard: str, world: list[tuple[str, str, str]]) -> bool:
-    """Whether the heard words fuzzily name a session other than the binding's target."""
-    words = _words(heard)
-    mine = _name_tokens(binding.handle, binding.title)
+def named_sessions(words: list[str], world: list[tuple[str, str, str]]) -> set[str]:
+    """Sessions the words fuzzily name. A session whose whole name was heard outranks one named by a single word."""
+    strong: set[str] = set()
+    weak: set[str] = set()
     for session_id, handle, title in world:
-        if session_id == binding.session_id:
-            continue
-        theirs = _name_tokens(handle, title) - mine
-        if theirs and _names(words, theirs):
-            return True
-    return False
+        tokens = _name_tokens(handle, title)
+        hit = {t for t in tokens if any(_like(w, t) for w in words)}
+        if hit and hit == tokens:
+            strong.add(session_id)
+        elif hit:
+            weak.add(session_id)
+    return strong or weak
 
 
-def guard(binding: Binding, heard: str, world: list[tuple[str, str, str]] | None = None) -> bool:
-    """Cheap words check before Core acts on the LFM's pick."""
-    if world and names_other_session(binding, heard, world):
+def opens_with_request(words: list[str]) -> bool:
+    """Starts like "ask ...", "tell ...", "say to ...", "let ... know", "check with ...", "remind ..."."""
+    rest = list(words)
+    while True:
+        lead = next((p for p in LEAD if tuple(rest[:len(p)]) == p), None)
+        if lead is None:
+            break
+        rest = rest[len(lead):]
+    if not rest:
         return False
-    words = _words(heard)
-    if binding.action == "answer":
-        label = _words(binding.label)
-        if label and any(words[i:i + len(label)] == label for i in range(len(words) - len(label) + 1)):
-            return True
-        number = binding.option_number or 0
-        names = ORDINALS.get(number, ())
-        return str(number) in words or any(name in words for name in names)
-    if binding.action == "relay":
-        names = [t for t in (*_words(binding.handle.replace("-", " ").replace("_", " ")), *_words(binding.title))
-                 if len(t) >= 3]
-        return any(_token_similarity(w, n)[0] >= RELAY_SIMILARITY for w in words if len(w) >= 3 for n in names)
-    if binding.action == "decide":
-        heard_set = set(_tokens(heard))
-        says_yes = bool(heard_set & AFFIRMATIVE) or {"do", "it"} <= heard_set
-        says_no = bool(heard_set & DENY_WORDS)
-        return (says_no and not says_yes) if binding.allow is False else (says_yes and not says_no)
-    return True
+    if rest[0] in OPENERS:
+        return True
+    if rest[0] == "say" and rest[1:2] == ["to"]:
+        return True
+    if rest[0] == "check" and rest[1:2] == ["with"]:
+        return True
+    return rest[0] == "let" and "know" in rest[1:]
 
 
-def resolve(svc: ManagerService, choice: Any, heard: str) -> Binding | None:
-    """The local action for a delegate's ``choice``, or None for a normal Luna turn."""
-    if not isinstance(choice, dict):
-        return None
+def polarity(words: list[str]) -> str | None:
+    heard = set(words)
+    yes = bool(heard & AFFIRMATIVE)
+    no = bool(heard & DENY_WORDS)
+    if no:
+        return None if yes else "no"  # "don't do it" is a no; "yes and no" is neither
+    return "yes" if yes or {"do", "it"} <= heard else None
+
+
+def _sound(word: str) -> str:
+    return re.sub(r"gh", "", word).rstrip("e")
+
+
+def _option_matches(binding: Binding, words: list[str], units: list[str], *, numbers: bool) -> bool:
+    label = "".join(_words(binding.label))
+    # ASR garbles a long option word ("posters" for Postgres, "SQ light" for SQLite): looser than for a session name
+    floor = LABEL_SIMILARITY if len(label) >= 6 else SIMILARITY
+    if label and any(len(u) >= 3 and _token_similarity(_sound(u), _sound(label), min_similarity=floor)[0] >= floor
+                     for u in units):
+        return True
+    if not numbers:
+        return False
+    number = binding.option_number or 0
+    cardinal, ordinal = ORDINALS.get(number, ("", ""))
+    after_option = [w for prev, w in itertools.pairwise(words) if prev == "option"]
+    return (str(number) in words or ordinal in words or cardinal in after_option
+            or (number != 1 and cardinal in words))
+
+
+def match(svc: ManagerService, heard: str) -> Binding | None:
+    """The one local action the heard words call for, or None (a normal Luna turn)."""
     try:
-        menu = build_menu(svc)
-    except Exception:  # noqa: BLE001 - no menu, no local action
+        bindings = [line.binding for line in build_menu(svc).lines if line.binding is not None]
+        world = [(r.session_id, r.handle, r.title) for r in svc.world()]
+    except Exception:  # noqa: BLE001 - no candidates, no local action
         return None
-    if choice.get("version") != menu.version:
+    words = _words(heard)
+    if not words:
         return None
-    line = menu.line(choice.get("n"))
-    if line is None or line.kind != "act" or line.binding is None:
-        return None
-    world = [(r.session_id, r.handle, r.title) for r in svc.world()]
-    return line.binding if guard(line.binding, heard, world) else None
+    units = _units(words)
+    named = named_sessions(words, world)
+    opening = opens_with_request(words)
+    found: list[Binding] = []
+
+    answers = [b for b in bindings if b.action == "answer"]
+    asking = {b.session_id for b in answers}
+    for b in answers:
+        if (named - {b.session_id}) or (named and b.session_id not in named) or (not named and len(asking) != 1):
+            continue
+        if _option_matches(b, words, units, numbers=not opening):
+            found.append(b)
+
+    decisions = [b for b in bindings if b.action == "decide"]
+    pole = polarity(words)
+    if pole and not (set(words) & QUANTIFIERS):
+        approvals = {b.session_id for b in decisions if b.request_id in svc.presented}
+        for b in decisions:
+            if b.request_id not in svc.presented or b.allow != (pole == "yes"):
+                continue
+            if (named - {b.session_id}) or (named and b.session_id not in named) or (not named and len(approvals) != 1):
+                continue
+            found.append(b)
+
+    if not found and opening and len(named) == 1:
+        target = next(iter(named))
+        pending_approval = any(b.session_id == target for b in decisions)
+        for b in bindings:
+            if b.action == "relay" and b.session_id == target and not (pending_approval and set(words) & POLAR):
+                found.append(b)
+    return found[0] if len(found) == 1 else None

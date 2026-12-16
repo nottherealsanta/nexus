@@ -410,14 +410,14 @@ class ManagerService:
             raise Forbidden("no GPT-Live call is open")
         return self.live
 
-    def live_utterance(self, call: Call, text: str, delegation_id: str, choice: Any = None) -> None:
+    def live_utterance(self, call: Call, text: str, delegation_id: str) -> None:
         """The voice model delegated: the user's own transcript is an utterance with authority."""
         if self.call is not call or not call.active:
             return
         self.last_activity = self.clock()
         turn_id = f"mt_{secrets.token_hex(6)}"
         self._publish("manager.caption", {"turn_id": turn_id, "role": "user", "text": text, "final": True})
-        local = menu_mod.resolve(self, choice, text) if choice is not None else None
+        local = menu_mod.match(self, text) if getattr(self.live, "tier1", False) else None
         self._queue.put_nowait(Utterance(turn_id, text, "speech", delegation_id, local=local))
 
     def live_ended(self, voice: LiveVoice) -> None:

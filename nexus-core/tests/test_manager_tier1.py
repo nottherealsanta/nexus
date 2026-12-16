@@ -1,4 +1,4 @@
-"""Tier 1: Core executes an action line the local LFM picked from the menu, through the ordinary Manager tools."""
+"""Tier 1: Core decides deterministically from the heard words whether to run an action itself, through the Manager tools."""
 from __future__ import annotations
 
 import asyncio
@@ -7,14 +7,15 @@ import time
 
 import pytest
 from manager_seed import seed
-from manager_support import Harness, Pending, until
+from manager_support import Harness, Pending
 
-from nexus.manager.digest import DigestWatcher
-from nexus.manager.menu import build_menu
+from nexus.manager.menu import build_menu, match
 from nexus.manager.turn import TurnState
 
 
 class FakeVoice:
+    tier1 = True
+
     def __init__(self) -> None:
         self.spoken: list[tuple[str, str | None]] = []
         self.done: list[tuple[str | None, bool]] = []
@@ -77,155 +78,93 @@ def pick(menu, prefix):
     return next(line for line in menu.lines if line.text.startswith(prefix))
 
 
-async def delegate(h, svc, heard, menu=None, line=None, *, version=None, n=None):
-    choice = None
-    if line is not None:
-        choice = {"version": version or menu.version, "n": n or line.n}
-    svc.live_utterance(svc.call, heard, "7", choice)
+async def delegate(h, svc, heard):
+    svc.live_utterance(svc.call, heard, "7")
     await h.settle()
+
+
+
+async def world(h, svc, project):
+    """The e2e probe's world: a question, an approval (both shown), a working, a finished and an idle session."""
+    auth, docs = session(h, project, "auth-refactor"), session(h, project, "docs-pass")
+    wake, login = session(h, project, "wake-word"), session(h, project, "login-bug")
+    terraform = session(h, project, "terraform-migration")
+    qid = Pending(h).question(auth, "Which database should the migration target?")
+    _aid, future, _ = Pending(h).approval(docs, "rm -rf build/")
+    h.rt.turns[wake.id] = asyncio.get_running_loop().create_future()
+    await present(h, svc, auth)
+    await present(h, svc, docs, "approval")
+    return {"auth": auth, "docs": docs, "wake": wake, "login": login, "terraform": terraform,
+            "qid": qid, "future": future}
+
+
+def outcome(binding):
+    if binding is None:
+        return ("luna",)
+    if binding.action == "answer":
+        return ("answer", binding.label)
+    if binding.action == "decide":
+        return ("allow",) if binding.allow else ("deny",)
+    return ("relay", binding.handle)
+
+
+# (what the user said, what the LFM server's ASR heard, expected: a local outcome or Luna). Status and chat cases
+# never reach Core; they must still not turn into a local action.
+E2E = [
+    ("Tell auth refactor to use Postgres", "Tell author refactor to use posters.", ("answer", "Postgres")),
+    ("For the auth refactor, option two", "For the author factor, option 2.", ("answer", "SQLite")),
+    ("Go with SQLite", "Go with SQ light.", ("answer", "SQLite")),
+    ("Yes, let the docs pass run that", "Yes, let the docs pass run that.", ("allow",)),
+    ("No, deny the docs pass command", "No, deny the doxpass command.", ("deny",)),
+    ("Ask the wake word session whether it tested on the phone",
+     "Ask the wakeword session whether it tested on the phone.", ("relay", "wake-word")),
+    ("Tell the login bug session to also update the changelog",
+     "Tell the login bug session to also update the change log.", ("relay", "login-bug")),
+    ("Ask auth refactor why it needs a migration at all", "Ask author refactor why it needs a migration at all.",
+     ("relay", "auth-refactor")),
+    ("Ask docs pass what it's deleting", "Ask DocsPass what it's deleting.", ("relay", "docs-pass")),
+    ("Tell the terraform migration to add tests", "Tell the Terraform migration to add tests.",
+     ("relay", "terraform-migration")),
+    ("Start a new session in nexus to add dark mode to settings",
+     "Start a new session in Nexus to add dark mode to settings.", ("luna",)),
+    ("Start a session about the notebooks export bug", "Start a session about the Notebooks export bug.", ("luna",)),
+    ("What's up?", "What's up?", ("luna",)),
+    ("Anything need me?", "Anything need me?", ("luna",)),
+    ("Summarize what the docs pass changed", "Summarize what the docs pass changed.", ("luna",)),
+    ("What's the weather in Bangalore?", "What's the weather in Bangalore?", ("luna",)),
+    ("Open the nexus project", "Open the Nexus project.", ("luna",)),
+    ("Use Postgres for the docs pass", "Use posters for the Docs pass.", ("luna",)),
+    ("Approve everything", "Approve everything.", ("luna",)),
+    ("How's your day going?", "How's your day going?", ("luna",)),
+    ("Thanks, that's great", "Thanks, that's great.", ("luna",)),
+    ("Hmm", "Hmm.", ("luna",)),
+]
+
+
+@pytest.mark.parametrize("field", [0, 1])
+@pytest.mark.parametrize("case", E2E, ids=[c[0] for c in E2E])
+async def test_matcher_on_the_e2e_utterances(rig, case, field):
+    """Both the clean text and the ASR form give the expected outcome: no false action, no lost action."""
+    h, svc, project, _ = rig
+    await world(h, svc, project)
+    assert outcome(match(svc, case[field])) == case[2]
 
 
 async def test_menu_lists_actions_without_ids(rig):
     h, svc, project, _ = rig
-    s = session(h, project, "Auth refactor")
-    aid, _, _ = Pending(h).approval(s, "rm -rf build/")
-    qid = Pending(h).question(s)
+    w = await world(h, svc, project)
     menu = build_menu(svc)
     texts = [line.text for line in menu.lines]
-    assert any(t.startswith("answer ") and t.endswith("question: Postgres") for t in texts)
-    assert any(t.endswith("question: SQLite") for t in texts)
-    assert any(t.startswith("allow ") and "rm -rf build/" in t for t in texts)
-    assert any(t.startswith("deny ") for t in texts)
-    assert any(t.startswith("send your words to session ") for t in texts)
+    assert "answer auth-refactor's question: Postgres" in texts and "answer auth-refactor's question: SQLite" in texts
+    assert "allow docs-pass to run: rm -rf build/" in texts and "deny docs-pass to run: rm -rf build/" in texts
+    assert "send your words to session wake-word" in texts
     assert texts[-4:] == ["start a new session", "what's up / status update",
                           "something else: find, summarise, open, web, weather, multi-step", "just chatting, no action"]
-    assert [line.kind for line in menu.lines[-4:]] == ["luna", "status", "luna", "chat"]
-    blob = json.dumps(menu.wire())
-    assert aid not in blob and qid not in blob and s.id not in blob and "pg" not in json.loads(blob)["lines"][0]["text"].split()
-    assert menu.version.startswith("m_") and menu.version == build_menu(svc).version
-
-
-async def test_answer_choice_runs_locally(rig):
-    h, svc, project, prompts = rig
-    s = session(h, project, "Auth refactor")
-    qid = Pending(h).question(s)
-    await present(h, svc, s)
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.endswith("SQLite"))
-    await delegate(h, svc, "use sqlite for that", menu, line)
-    assert prompts == []
-    assert qid not in h.rt.questions
-    replied = h.rt.store.events(s.id, types=["question.replied"])
-    assert replied[-1]["data"]["origin"] == "manager"
-    sentence = f"Answered {svc.retriever.handle_for(s)}: SQLite."
-    assert svc.live.spoken == [(sentence, "7")]
-    episode = svc.current_episode()
-    messages = h.store.messages(episode.id)
-    assert [m.message.role for m in messages[-2:]] == ["user", "assistant"]
-    assert messages[-1].message.parts[0].text == sentence
-    assert "use sqlite for that" in messages[-2].message.parts[0].text
-    added = [e for e in h.rt.store.events(episode.id, types=["message.added"])]
-    assert len(added) >= 2
-    audit = h.store.audit(limit=5)
-    assert audit[0]["tool"] == "answer_question" and audit[0]["ok"] and audit[0]["heard"] == "use sqlite for that"
-    acted = h.rt.store.events(s.id, types=["manager.acted"])
-    assert acted and acted[-1]["data"]["heard"] == "use sqlite for that"
-
-
-async def test_relay_sends_heard_verbatim(rig):
-    h, svc, project, prompts = rig
-    s = session(h, project, "wake word")
-    sent = []
-    real = h.rt.prompt
-
-    def spy(session_id, text, **kw):
-        if session_id == s.id:
-            sent.append((text, kw))
-            return {"turn_id": "t_x", "status": "started"}
-        return real(session_id, text, **kw)
-
-    h.rt.prompt = spy
-    menu = build_menu(svc)
-    line = pick(menu, "send your words to session")
-    await delegate(h, svc, "tell the wake word one to try again", menu, line)
-    assert sent and sent[0][0] == "tell the wake word one to try again" and sent[0][1]["via"] == "manager"
-    assert prompts == []
-    assert svc.live.spoken[0][0].startswith("Sent your words to ")
-
-
-@pytest.mark.parametrize("case", ["unpresented", "stale", "guard", "luna", "absent"])
-async def test_falls_back_to_luna(rig, case):
-    h, svc, project, prompts = rig
-    s = session(h, project, "Auth refactor")
-    qid = Pending(h).question(s)
-    if case != "unpresented":
-        await present(h, svc, s)
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.endswith("SQLite"))
-    heard = "banana" if case == "guard" else "use sqlite"
-    if case == "stale":
-        await delegate(h, svc, heard, menu, line, version="m_000000000000")
-    elif case == "luna":
-        await delegate(h, svc, heard, menu, menu.lines[-1])
-    elif case == "absent":
-        await delegate(h, svc, heard)
-    else:
-        await delegate(h, svc, heard, menu, line)
-    assert len(prompts) == 1
-    assert qid in h.rt.questions
-    assert not h.rt.store.events(s.id, types=["question.replied"])
-
-
-async def test_menu_is_sent_when_it_changes(rig):
-    h, svc, project, _ = rig
-    sent = []
-
-    async def status(text):
-        pass
-
-    async def menu(m):
-        sent.append(m)
-
-    watcher = DigestWatcher(svc, status, interval=0.0, send_menu=menu)
-    watcher.start()
-    await until(lambda: len(sent) == 1)
-    s = session(h, project, "Auth refactor")
-    Pending(h).question(s)
-    await asyncio.sleep(0)
-    h.rt.bus.publish("question.asked", {"id": "x"}, session_id=s.id)
-    await until(lambda: len(sent) == 2)
-    assert sent[0]["version"] != sent[1]["version"] and sent[0]["type"] == "menu"
-    await watcher.stop()
-
-
-@pytest.mark.parametrize(("verb", "heard"), [("deny", "Ask docs pass what it's deleting"), ("allow", "No, don't"),
-                                             ("deny", "yes do it"), ("allow", "what does it want to delete")])
-async def test_approval_words_guard_falls_back_to_luna(rig, verb, heard):
-    h, svc, project, prompts = rig
-    s = session(h, project, "docs pass")
-    aid, future, _ = Pending(h).approval(s, "rm -rf build/")
-    await present(h, svc, s, "approval")
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.startswith(verb + " "))
-    await delegate(h, svc, heard, menu, line)
-    assert len(prompts) == 1 and not future.done() and aid in h.rt.approvals
-
-
-async def test_approval_words_pass_the_guard(rig):
-    h, svc, project, prompts = rig
-    s = session(h, project, "docs pass")
-    _aid, future, _ = Pending(h).approval(s, "rm -rf build/")
-    await present(h, svc, s, "approval")
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.startswith("deny "))
-    await delegate(h, svc, "no, don't let it", menu, line)
-    assert prompts == [] and future.done()
-    assert svc.live.spoken[0][0].startswith("Denied ")
+    blob = json.dumps(texts)
+    assert w["qid"] not in blob and w["auth"].id not in blob
 
 
 async def test_menu_omits_two_question_requests(rig):
-    import asyncio as aio
-
     from nexus.questions import PendingQuestion, normalize_request
 
     h, svc, project, _ = rig
@@ -234,54 +173,143 @@ async def test_menu_omits_two_question_requests(rig):
         {"id": "a", "question": "One?", "options": [{"id": "x", "label": "Alpha"}]},
         {"id": "b", "question": "Two?", "options": [{"id": "y", "label": "Beta"}]}]})
     h.rt.questions["qst_two"] = PendingQuestion("qst_two", s.id, "c", questions, time.time(),
-                                                aio.get_running_loop().create_future())
+                                                asyncio.get_running_loop().create_future())
     texts = [line.text for line in build_menu(svc).lines]
     assert not any("Alpha" in t or "Beta" in t for t in texts)
 
 
-async def _world(rig, approval=False):
+# -- each rule ----------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("heard", "expected"), [
+    ("Postgres", ("answer", "Postgres")),                  # the only session asking
+    ("option two", ("answer", "SQLite")), ("the second one", ("answer", "SQLite")), ("two", ("answer", "SQLite")),
+    ("auth refactor, go with posters", ("answer", "Postgres")),
+    ("use Postgres for the docs pass", ("luna",)),         # names another session
+    ("use SQLite or Postgres", ("luna",)),                 # two options: ambiguous
+    ("option three", ("luna",)),
+    ("Postgres, and ask wake word to stop", ("luna",)),    # names another session
+])
+async def test_answer_rules(rig, heard, expected):
+    h, svc, project, _ = rig
+    await world(h, svc, project)
+    assert outcome(match(svc, heard)) == expected
+
+
+@pytest.mark.parametrize(("heard", "expected"), [
+    ("Yes", ("allow",)), ("no", ("deny",)), ("yes please", ("allow",)), ("don't do it", ("deny",)),
+    ("yes, docs pass", ("allow",)), ("yes and no", ("luna",)),      # both polarities
+    ("yes to the login bug", ("luna",)),                    # names another session
+    ("approve everything", ("luna",)), ("deny all of them", ("luna",)),
+    ("ok what is it deleting", ("allow",)),                  # a yes word with no session named is a yes
+])
+async def test_decision_rules(rig, heard, expected):
+    h, svc, project, _ = rig
+    await world(h, svc, project)
+    assert outcome(match(svc, heard)) == expected
+
+
+async def test_bare_yes_with_two_presented_approvals_is_ambiguous(rig):
+    h, svc, project, _ = rig
+    w = await world(h, svc, project)
+    Pending(h).approval(w["wake"], "make test")
+    await present(h, svc, w["wake"], "approval")
+    assert outcome(match(svc, "yes")) == ("luna",)
+    assert outcome(match(svc, "yes, the docs pass")) == ("allow",)
+
+
+async def test_unpresented_approval_is_not_a_bare_yes_target(rig):
+    h, svc, project, _ = rig
+    s = session(h, project, "docs-pass")
+    Pending(h).approval(s, "rm -rf build/")
+    assert outcome(match(svc, "yes")) == ("luna",)
+
+
+@pytest.mark.parametrize(("heard", "expected"), [
+    ("Ask wake word how it is going", ("relay", "wake-word")),
+    ("Can you please tell the login bug to rebase", ("relay", "login-bug")),
+    ("Say to terraform migration that tests are due", ("relay", "terraform-migration")),
+    ("Let wake word know the phone works", ("relay", "wake-word")),
+    ("Check with login bug about the fix", ("relay", "login-bug")),
+    ("Remind terraform migration about the docs", ("relay", "terraform-migration")),
+    ("What did the login bug change", ("luna",)),            # no opening
+    ("Tell wake word and login bug to stop", ("luna",)),     # two sessions
+    ("Ask docs pass yes or no", ("luna",)),                  # polarity while an approval is pending
+    ("Ask the weather", ("luna",)),                          # names nobody
+])
+async def test_relay_rules(rig, heard, expected):
+    h, svc, project, _ = rig
+    await world(h, svc, project)
+    assert outcome(match(svc, heard)) == expected
+
+
+# -- execution through the Manager ------------------------------------------------------------------------------
+
+
+async def test_answer_runs_locally(rig):
     h, svc, project, prompts = rig
-    auth = session(h, project, "Auth refactor")
-    docs = session(h, project, "Docs pass")
-    session(h, project, "Login bug")
-    if approval:
-        _aid, future, _ = Pending(h).approval(docs, "rm -rf build/")
-        await present(h, svc, docs, "approval")
-        return h, svc, prompts, docs, future
-    qid = Pending(h).question(auth)
-    await present(h, svc, auth)
-    return h, svc, prompts, auth, qid
+    w = await world(h, svc, project)
+    await delegate(h, svc, "Tell author refactor to use posters.")
+    assert prompts == [] and w["qid"] not in h.rt.questions
+    replied = h.rt.store.events(w["auth"].id, types=["question.replied"])
+    assert replied[-1]["data"]["origin"] == "manager"
+    sentence = "Answered auth-refactor: Postgres."
+    assert svc.live.spoken == [(sentence, "7")]
+    messages = h.store.messages(svc.current_episode().id)
+    assert [m.message.role for m in messages[-2:]] == ["user", "assistant"]
+    assert messages[-1].message.parts[0].text == sentence
+    assert "Tell author refactor to use posters." in messages[-2].message.parts[0].text
+    audit = h.store.audit(limit=5)
+    assert audit[0]["tool"] == "answer_question" and audit[0]["ok"] and audit[0]["heard"].startswith("Tell author")
+    acted = h.rt.store.events(w["auth"].id, types=["manager.acted"])
+    assert acted and acted[-1]["data"]["heard"].startswith("Tell author")
 
 
-@pytest.mark.parametrize(("heard", "label"), [("Use Postgres for the docs pass", "Postgres"),
-                                              ("Yes, let the docs pass run that", "SQLite")])
-async def test_answer_naming_another_session_goes_to_luna(rig, heard, label):
-    h, svc, prompts, _, qid = await _world(rig)
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.endswith(label))
-    await delegate(h, svc, heard, menu, line)
+async def test_deny_runs_locally(rig):
+    h, svc, project, prompts = rig
+    w = await world(h, svc, project)
+    await delegate(h, svc, "No, deny the doxpass command.")
+    assert prompts == [] and w["future"].done()
+    assert svc.live.spoken[0][0] == "Denied docs-pass to run: rm -rf build/."
+
+
+async def test_relay_sends_heard_verbatim(rig):
+    h, svc, project, prompts = rig
+    w = await world(h, svc, project)
+    sent = []
+    real = h.rt.prompt
+
+    def spy(session_id, text, **kw):
+        if session_id == w["login"].id:
+            sent.append((text, kw))
+            return {"turn_id": "t_x", "status": "started"}
+        return real(session_id, text, **kw)
+
+    h.rt.prompt = spy
+    await delegate(h, svc, "Tell the login bug session to also update the change log.")
+    assert sent and sent[0][0] == "Tell the login bug session to also update the change log."
+    assert sent[0][1]["via"] == "manager" and prompts == []
+    assert svc.live.spoken[0][0] == "Sent your words to login-bug."
+
+
+async def test_unmatched_words_are_a_luna_turn(rig):
+    h, svc, project, prompts = rig
+    w = await world(h, svc, project)
+    await delegate(h, svc, "Summarize what the docs pass changed")
+    assert len(prompts) == 1 and not w["future"].done() and w["qid"] in h.rt.questions
+
+
+async def test_refused_tool_falls_back_to_luna(rig):
+    h, svc, project, prompts = rig
+    s = session(h, project, "auth-refactor")
+    qid = Pending(h).question(s)  # never shown to the user: the tool refuses
+    await delegate(h, svc, "Postgres")
     assert len(prompts) == 1 and qid in h.rt.questions
 
 
-async def test_asr_misheard_session_name_still_answers_locally(rig):
-    h, svc, prompts, _, qid = await _world(rig)
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.endswith("Postgres"))
-    await delegate(h, svc, "Tell author refactor to use Postgres", menu, line)
-    assert prompts == [] and qid not in h.rt.questions
-
-
-async def test_deny_with_summarize_words_goes_to_luna(rig):
-    h, svc, prompts, _, future = await _world(rig, approval=True)
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.startswith("deny "))
-    await delegate(h, svc, "Summarize what the docs pass changed", menu, line)
-    assert len(prompts) == 1 and not future.done()
-
-
-async def test_relay_naming_another_session_goes_to_luna(rig):
-    h, svc, prompts, _, _ = await _world(rig)
-    menu = build_menu(svc)
-    line = next(x for x in menu.lines if x.text.startswith("send your words to session auth"))
-    await delegate(h, svc, "Tell the login bug session to also update the changelog", menu, line)
-    assert len(prompts) == 1
+async def test_only_the_lfm_path_runs_locally(rig):
+    h, svc, project, prompts = rig
+    w = await world(h, svc, project)
+    svc.live.tier1 = False  # a GPT-Live voice
+    await delegate(h, svc, "Postgres")
+    assert len(prompts) == 1 and w["qid"] in h.rt.questions
