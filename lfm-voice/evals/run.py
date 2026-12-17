@@ -5,8 +5,7 @@ Run from lfm-voice/:
 
 `--suite` is repeatable; names: chat, knowledge, longform, projects, sessions,
 new-sessions, approvals, status, live-data, filler-noise, multiturn, tone,
-robustness, or `all`. `audio2` is accepted as a mode name but the server has no
-audio2 pipeline yet (plan 86 step 3); it fails clearly before starting a server.
+robustness, or `all`. `audio2` runs LFM_MODEL=audio2 (plan 86 step 3).
 """
 from __future__ import annotations
 
@@ -600,14 +599,6 @@ def main(argv=None) -> int:
                     help="report label; default marks this branch as the pre-text-fix baseline")
     ap.add_argument("--date", default=date.today().isoformat())
     args = ap.parse_args(argv)
-
-    if args.mode == "audio2":
-        print(
-            "error: --mode audio2 is not available yet: the server has no LFM_MODEL=audio2 pipeline "
-            "(plan 86 step 3; LFM_MODEL accepts text, audio or omni). Re-run with --mode text or --mode audio.",
-            file=sys.stderr,
-        )
-        return 2
 
     from .judge import get_judge
     judge = get_judge(args.judge)
