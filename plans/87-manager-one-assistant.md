@@ -17,7 +17,8 @@ across many sessions", and the reused-session complaint below.
   A recap builder exists (`service.py:836-860`, `context.py:241-317`: last exchanges, discussed handles, audited
   actions, unresolved items) but **has no call site**; `_admit()` passes `recap=None`.
 - The Apple request called `web_search`, which failed: the local SearXNG was not running. The Manager said web search
-  was unavailable. "Things work" needs search to be available whenever the Manager is.
+  was unavailable. "Things work" needs search to be available whenever the Manager is. (The user started SearXNG by
+  hand afterwards; `http://127.0.0.1:18765/search` answered, 2026-12-17. Nothing starts it automatically yet.)
 - No persistent memory exists ("there are no lasting Manager preferences", `docs/manager.md:21-23`). The Manager
   prompt is frozen per episode and no file may extend it (`prompt.py:1-5`, `service.py:794-820`). Plan 77 §45: memory
   is user-pinned, scoped, revocable and visible, never retroactive prefix edits.
