@@ -68,7 +68,7 @@ async def run(args: argparse.Namespace) -> list[dict]:
     from nexus.store import Store
 
     config = home() / "config.toml"
-    config.write_text(f'[manager]\nenabled = true\nmodel = "{args.model}"\nproactive = "off"\n')
+    config.write_text(f'[manager]\nenabled = true\nmodel = "{args.model}"\n')
     store = Store(home() / "nexus.db")
     store.set_preference("model.last", "mock/hello")
     rt = make_runtime(store)

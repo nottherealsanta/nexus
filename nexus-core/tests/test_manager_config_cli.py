@@ -26,7 +26,7 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     assert DEFAULTS["manager"] == {
         "enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False,
         "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
-        "max_episode_tokens": 24000, "approvals": "spoken", "talk": "tap"}
+        "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"}
     assert "stage" not in DEFAULTS["manager"]
     assert ConfigFile().read()["values"]["manager"]["enabled"] is False
 
@@ -39,7 +39,8 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     ("effort", "medium", True), ("effort", "invalid", False),
     ("idle_episode_minutes", 5, True),
     ("idle_episode_minutes", 0, False), ("idle_episode_minutes", True, False), ("max_episode_tokens", 1999, False),
-    ("max_episode_tokens", 50000, True),
+    ("max_episode_tokens", 50000, True), ("proactive", "all", True), ("proactive", "sometimes", False),
+    ("proactive_interval_seconds", 5, True), ("proactive_interval_seconds", 0, False),
     ("approvals", "spoken", True), ("approvals", "confirm", False), ("talk", "tap", True), ("talk", "vad", False),
 ])
 def test_each_manager_setting_is_validated(tmp_path, monkeypatch, key, value, ok):
@@ -52,6 +53,18 @@ def test_each_manager_setting_is_validated(tmp_path, monkeypatch, key, value, ok
     else:
         with pytest.raises(ValueError):
             config.patch(revision, {f"manager.{key}": value}, [])
+
+
+def test_retired_proactive_settings_are_accepted_and_ignored(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("NEXUS10_HOME", str(home))
+    (home / "config.toml").write_text('[manager]\nenabled = true\nproactive = "all"\nproactive_interval_seconds = 5\n')
+    read = ConfigFile().read()
+    assert read["errors"] == []
+    assert read["values"]["manager"]["enabled"] is True
+    assert read["values"]["manager"]["proactive"] == "all"
+    assert read["values"]["manager"]["proactive_interval_seconds"] == 5
 
 
 def test_an_unknown_manager_key_is_reported_and_ignored(tmp_path, monkeypatch):

@@ -205,8 +205,8 @@ The Manager ([manager.md](manager.md)) is off until its soak passes.
 | `model` | `"copilot/gpt-6-luna"` | the one model the Manager runs on, a `provider/model` ref. An exception to "no default model" ([models.md](models.md)): if it is unavailable the Manager fails visibly (`manager.state.error`) and never falls back |
 | `idle_episode_minutes` | `30` | a new episode (and recap) after this many idle minutes, 1 to 1440 |
 | `max_episode_tokens` | `24000` | a new episode once the current one passes this many tokens, 2000 to 200000 |
-| `proactive` | `"attention"` | `off`: never unprompted. `attention`: approvals, questions, failures and blocked sessions. `all`: also a coalesced "3 sessions finished" on a lull ([manager.md](manager.md#attention-unprompted-lines)) |
-| `proactive_interval_seconds` | `20` | at most one unprompted line per this many seconds, 1 to 600 |
+| `proactive` | `"attention"` | retired; accepted and ignored. The Manager no longer speaks unprompted ([manager.md](manager.md#pull-no-unprompted-speech-or-cards)) |
+| `proactive_interval_seconds` | `20` | retired; accepted and ignored |
 | `approvals` | `"spoken"` | `spoken`: a spoken yes is enough, within the guards of manager.md section 9 |
 | `talk` | `"tap"` | tap to talk; hands-free comes later |
 
