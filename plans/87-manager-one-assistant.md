@@ -43,20 +43,30 @@ One assistant to the user; short, relevant context for the model underneath.
   Nexus work. Connectors (location, calendar, WhatsApp, the user's own apps) come later through one connector
   interface; this plan only leaves room for them.
 
-## Open questions for the user
+## Decisions (user, 2026-12-17)
 
-1. Episode rollover rule: idle gap (how long?), new day, topic change judged by the model, or a mix?
-2. Memory writes: automatic when the Manager judges something worth keeping (it says so: "I'll remember that"),
-   or only when the user asks?
-3. Memory scope: one global file, or global plus per-project notes?
-4. Web search fallback when SearXNG is down: start it from Core, use a hosted API (needs a key), or both?
-5. Connectors: which first (location, calendar, WhatsApp, other), and through MCP or built-in tools?
+1. **Rollover = the ordinary archive rule.** Manager episodes are archived like other sessions, automatically one
+   hour after the last message (today the idle sweep excludes them, `docs/manager.md:54`; that exclusion goes). The
+   next Manager turn after an archive starts a new episode seeded with the recap and the memory.
+2. **The Manager saves memory on its own** when it judges something worth keeping, and says so briefly.
+3. **One memory file for the user**, nothing about projects or sessions: those are added to the context dynamically
+   (snapshot, retrieval) as today.
+4. **Search always starts with Nexus**: Core starts SearXNG (and checks it) whenever Core runs; no hosted fallback.
+5. **Connectors through MCP**, which Nexus already integrates. The Manager gets MCP tools, declared up front at
+   episode creation (frozen prefix). This reverses "MCP is not exposed to the Manager" (`prompt.py:1-5`,
+   `docs/manager.md:173-190`); record it in `plans/decisions.md` and the porting ledger when it lands.
 
-## Steps (after the answers)
+## Steps
 
-- [ ] 1. Rollover + recap: wire `recap` into `_admit()` with the chosen rule; tests for reuse vs. rollover; docs.
-- [ ] 2. `memory.md`: file, `remember`/`forget` tools, loading at episode creation, visible in the timeline, docs.
-- [ ] 3. Search reliability: start/check SearXNG with the Manager, fallback, a clear spoken failure.
-- [ ] 4. Evaluation through Core (reuse 86's `lfm-voice/evals/` suite 15): multi-day conversations, memory recall,
-      everyday and web questions.
-- [ ] 5. Connector interface design (separate plan once the first connector is chosen).
+- [ ] 1. Rollover: include Manager episodes in the 1-hour idle archive sweep; `_admit()` starts a new episode after
+      an archive and passes the recap (`service.py:836-860`, `context.py:241-317`); recap visible in the new
+      timeline; tests for reuse within the hour vs. rollover after archive; docs.
+- [ ] 2. `memory.md` (`~/.nexus/manager/memory.md`, user facts only): loaded at episode creation into the first
+      user-side context block, `remember`/`forget` tools (declared up front), automatic saves with a short spoken
+      note, user-editable file, docs.
+- [ ] 3. SearXNG started and health-checked by Core at startup (how it runs today: a container listening on
+      `127.0.0.1:18765`); clear spoken failure if it still fails.
+- [ ] 4. MCP tools for the Manager: which configured servers, declared at episode creation, authority rules for
+      side-effecting tools; decisions/ledger rows.
+- [ ] 5. Evaluation through Core (reuse 86's `lfm-voice/evals/` suite 15): conversations across an archive, memory
+      recall, everyday, web and MCP questions.

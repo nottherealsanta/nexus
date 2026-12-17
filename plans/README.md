@@ -21,7 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 87 | [The Manager as one assistant: relevant context, memory, works for anything](87-manager-one-assistant.md) | Planning; starts after 86 | User answers the open questions |
+| 87 | [The Manager as one assistant: relevant context, memory, works for anything](87-manager-one-assistant.md) | Planning, decisions taken; starts after 86 | Step 1 (Manager episodes in the idle archive, recap) |
 | 86 | [Manager voice: text pipeline or LFM3-Audio, natural interruptions](86-manager-voice-choice.md) | In progress; decisions taken | Steps 1 (text-mode defects) and 2 (evals harness) running |
 | 83 | [`nexus-wake`: offline wake word on Core ML](83-wake-word.md) | Phase 6 (wake word in the TUI and Rune) live-tested; gates 1–5 passed | User checks listener handover and no wake during speech; parity screenshots, lint, manifest and CPU checks |
 | 82 | [Attach a terminal to a session](82-terminal-session-attach.md) | Planning, open questions | User answers Q1–Q5 |
