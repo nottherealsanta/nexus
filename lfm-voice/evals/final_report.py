@@ -68,6 +68,20 @@ def load_prev_gates():
     return out
 
 
+def load_prev_suites():
+    """(suite label, mode) -> (pass, route ok) from the 2026-12-17 report table."""
+    if not PREV_REPORT.exists():
+        return {}
+    out = {}
+    for line in PREV_REPORT.read_text().splitlines():
+        if not line.startswith("| ") or line.startswith("|---"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 11 and cells[1] in ("text", "audio2"):
+            out[(cells[0], cells[1])] = (cells[3], cells[4])
+    return out
+
+
 def checked(rows):
     return [r for r in rows if r.get("checks") is not None]
 
@@ -413,7 +427,38 @@ def render(data):
             f"| {gt['gate']} | {gt['rule']} | {gt['value']} | {'PASS' if gt['pass'] else 'FAIL'} | "
             f"{ga['value']} | {'PASS' if ga['pass'] else 'FAIL'} | "
             f"{pg.get('t', 'n/a')} | {pg.get('a2', 'n/a')} |")
+    prev_suites = load_prev_suites()
+    lines += ["", "### Notable differences vs the 2026-12-17 Phonon run", ""]
     lines += [
+        "- Inputs: 2026-12-17 used Phonon synthesis for every speech input (`user_voice_count=0`); this run uses",
+        "  the user's 10 chat recordings plus Libra-TTS for all other speech inputs (`phonon=0`).",
+    ]
+    for mode, mode_name in (("text", "T"), ("audio2", "A2")):
+        flips = []
+        for g in data[mode]["gates"]:
+            pg = prev.get(g["gate"])
+            if pg is None:
+                continue
+            old_pass = pg["t_pass"] if mode == "text" else pg["a2_pass"]
+            if bool(old_pass) != bool(g["pass"]):
+                flips.append(f"{g['gate']}: {'PASS' if old_pass else 'FAIL'}→{'PASS' if g['pass'] else 'FAIL'}")
+        lines.append(f"- {mode_name} gate flips: " + ("; ".join(flips) if flips else "none") + ".")
+    for mode in ("text", "audio2"):
+        changes = []
+        for sid, label in SUITES:
+            cur = data[mode]["per_suite"].get(sid)
+            old = prev_suites.get((label, mode))
+            if not cur or not old:
+                continue
+            cur_pass = f"{cur['passed']}/{cur['turns']}"
+            cur_route = f"{cur['route_ok']}/{cur['turns']}"
+            if cur_pass != old[0] or cur_route != old[1]:
+                changes.append(f"{label} {old[0]}→{cur_pass} pass, {old[1]}→{cur_route} route")
+        if changes:
+            lines.append(f"- {mode} per-suite changes: " + "; ".join(changes) + ".")
+    lines += [
+        "- Input-source changes that affected routing are recorded as measured behavior, not candidate fixes",
+        "  (e.g. user-voice chat recordings and Libra voices replace the Phonon inputs).",
         "",
         "Gate notes:",
         "- False actions = local-expected items routed elsewhere (suites 1–14); wrong-tool routing in",
