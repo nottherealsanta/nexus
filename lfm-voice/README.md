@@ -46,5 +46,7 @@ clock, barge frames `(turn | 1<<31)`, `playback_stopped` with optional `played_m
 synthesizes inputs with cached Phonon `ptts` voices (plus the approved extra catalogue voices when present),
 re-transcribes returned audio with Cohere, writes results to gitignored `evals/out/`, and renders
 `reports/manager-voice-eval-<date>.md` at the repository root. Non-speech and 10 dB/0 dB SNR noise conditions are
-synthetic. `evals/legacy/` holds the ported `/tmp/voice-e2e/` scripts and results; `evals/out/inputs/`,
-`evals/out/results-*`, and `evals/user_wavs/` are never committed.
+synthetic. `--input user` uses `evals/user_wavs/<id>.wav` where present instead of Phonon synthesis (and reports
+how many items used the user's voice); record them with `uv run python -m evals.record` (see
+[`evals/README.md`](evals/README.md)). `evals/legacy/` holds the ported `/tmp/voice-e2e/` scripts and results;
+`evals/out/inputs/`, `evals/out/results-*`, and `evals/user_wavs/` are never committed.

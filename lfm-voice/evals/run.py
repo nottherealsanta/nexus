@@ -37,6 +37,8 @@ from .client import SimClient, TurnRecord
 HERE = Path(__file__).resolve().parent
 LFM = HERE.parent
 OUT = HERE / "out"
+USER_WAVS = HERE / "user_wavs"
+INPUT_MODE = "phonon"
 SUITES_DIR = HERE / "suites"
 REPORT_ROOT = HERE.parents[1]
 DEFAULT_DIGEST = (
@@ -193,7 +195,28 @@ def item_status(item: dict) -> tuple[str, int]:
     return digest, pending
 
 
+def user_wav_audio(item_id, item: dict | None = None):
+    if INPUT_MODE != "user" or not item_id:
+        return None
+    path = USER_WAVS / f"{item_id}.wav"
+    if not path.exists():
+        return None
+    meta = {
+        "voice": None,
+        "condition": (item or {}).get("condition", "clean"),
+        "kind": "speech",
+        "synthetic": False,
+        "source": f"user_wavs/{path.name}",
+        "user_voice": True,
+        "item_id": item_id,
+    }
+    return np.asarray(synth.read_wav16(path), dtype=np.float32), path, meta
+
+
 def synth_audio(item: dict, voice_hint: str | None = None):
+    user = user_wav_audio(item.get("id"), item)
+    if user is not None:
+        return user
     audio, path, meta = synth.synth_item(item, voice_hint=voice_hint)
     return np.asarray(audio, dtype=np.float32), path, meta
 
@@ -302,6 +325,7 @@ class Runner:
         self.rows: list[dict] = []
         self.voices_used: set[str] = set()
         self.wavs_used: set[str] = set()
+        self.user_voice_items: set[str] = set()
         self.notes: list[str] = []
         self.peak_rss = None
 
@@ -317,6 +341,8 @@ class Runner:
             self.voices_used.add(meta["voice"])
         if meta.get("wav") or "recorded" in (meta.get("source") or ""):
             self.wavs_used.add(meta.get("source") or str(meta.get("wav")))
+        if meta.get("user_voice"):
+            self.user_voice_items.add(meta.get("item_id") or meta.get("source") or "")
 
     def run_simple_turn(self, client: SimClient, turn_id: int, item: dict, *, input_text: str | None = None,
                         delegate_reply: str | None = None, **kwargs) -> tuple[TurnRecord, np.ndarray, dict]:
@@ -484,6 +510,12 @@ class Runner:
             payload["kind"] = noise
         else:
             payload["text"] = text or ""
+        if not noise and key.endswith(":int"):
+            user = user_wav_audio(key[:-4], payload)
+            if user is not None:
+                audio, _path, meta = user
+                self.note_meta(meta)
+                return np.asarray(audio, dtype=np.float32), meta
         audio, path, meta = synth.synth_item(payload)
         self.note_meta(meta)
         return np.asarray(audio, dtype=np.float32), meta
@@ -1146,6 +1178,8 @@ def load_suite(name: str) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Manager voice evaluation runner (plan 86)")
     ap.add_argument("--mode", required=True, choices=["text", "audio2", "audio"])
+    ap.add_argument("--input", choices=["phonon", "user"], default="phonon",
+                    help="input speech source: Phonon synthesis (default) or user_wavs/<id>.wav where present, else Phonon")
     ap.add_argument("--suite", action="append", default=None,
                     help="suite name or 'all'; repeatable (default all)")
     ap.add_argument("--limit", type=int, default=0, help="limit items per suite (smoke runs)")
@@ -1160,6 +1194,8 @@ def main(argv=None) -> int:
                     help="report label; default marks this branch as the pre-text-fix baseline")
     ap.add_argument("--date", default=date.today().isoformat())
     args = ap.parse_args(argv)
+    global INPUT_MODE
+    INPUT_MODE = args.input
 
     from .judge import get_judge
     judge = get_judge(args.judge)
@@ -1239,6 +1275,11 @@ def main(argv=None) -> int:
         "MLX memory of the server process is not exposed cross-process; mlx_memory_mb is null and RSS of the "
         "server process tree is recorded per turn.",
     ]
+    if args.input == "user":
+        notes.append(
+            f"Input mode user: {len(runner.user_voice_items)} items used recordings from "
+            "evals/user_wavs/ where present; other items fell back to Phonon synthesis."
+        )
     if asr.error:
         notes.append(f"Cohere ASR issue during run: {asr.error}")
     notes.extend(synth.voice_notes())
@@ -1264,6 +1305,9 @@ def main(argv=None) -> int:
             "judge_note": json.dumps(judge.describe(), ensure_ascii=False),
             "voices_used": sorted(runner.voices_used),
             "recorded_wavs_used": sorted(runner.wavs_used),
+            "input": args.input,
+            "user_voice_count": len(runner.user_voice_items),
+            "user_voice_items": sorted(runner.user_voice_items),
             "cohere_model": COHERE_MODEL_ID,
             "cohere_revision": COHERE_REVISION,
             "asr_error": asr.error,
@@ -1275,6 +1319,8 @@ def main(argv=None) -> int:
     out_json = OUT / f"results-{args.date}-{args.mode}.json"
     out_json.write_text(json.dumps(results, indent=2))
     report_path = report.write_report(args.date, args.mode, results)
+    print(f"USER VOICE used for {len(runner.user_voice_items)} items"
+          + (f" ({', '.join(sorted(runner.user_voice_items))})" if runner.user_voice_items else ""))
     print(f"WROTE {out_json}")
     print(f"REPORT {report_path}")
     return 0
