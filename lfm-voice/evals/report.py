@@ -15,14 +15,16 @@ OUT = HERE / "out"
 REPORTS = ROOT / "reports"
 
 SUITE_ORDER = ["chat", "knowledge", "longform", "projects", "sessions", "new-sessions",
-               "approvals", "status", "live-data", "filler-noise", "multiturn", "tone", "robustness"]
+               "approvals", "status", "live-data", "filler-noise", "multiturn", "interruptions",
+               "tone", "robustness"]
 REQUEST_SUITES = {"projects", "sessions", "new-sessions", "approvals", "status", "live-data"}
 LOCAL_SUITES = {"chat", "knowledge", "tone"}
 GATE_SUITE_NAMES = {
     "chat": "01-chat", "knowledge": "02-knowledge", "longform": "03-longform",
     "projects": "04-projects", "sessions": "05-sessions", "new-sessions": "06-new-sessions",
     "approvals": "07-approvals", "status": "08-status", "live-data": "09-live-data",
-    "filler-noise": "10-filler-noise", "multiturn": "11-multiturn", "tone": "13-tone",
+    "filler-noise": "10-filler-noise", "multiturn": "11-multiturn",
+    "interruptions": "12-interruptions", "tone": "13-tone",
     "robustness": "14-robustness",
 }
 

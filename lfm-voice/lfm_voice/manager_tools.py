@@ -72,17 +72,21 @@ def is_status_request(heard):
 
 
 _SILENT_WORDS = {
-    "hmm", "hm", "hmmm", "mhm", "mm", "mmm", "uh", "uhh", "um", "umm",
+    "hmm", "hm", "hmmm", "mhm", "mm", "mmm", "mmhm", "mmhmm", "uh", "uhh", "uhhuh", "um", "umm",
     "oh", "ooh", "ah", "ahh", "er", "erm", "eh", "ahem",
 }
+_SILENT_PHRASES = {"uh huh", "uh-huh", "mm hm", "mm hm", "mm-hmm", "mhm", "mm"}
 
 
 def is_silent_transcript(heard):
-    """Empty, punctuation-only or filler-only transcript (hmm, uh, oh, mm, ...)."""
+    """Empty, punctuation-only or filler-only transcript (hmm, uh, oh, mm, uh-huh, ...)."""
     if not isinstance(heard, str):
         return True
-    tokens = re.findall(r"[a-z]+", heard.casefold().replace("\u2019", "'"))
-    return not tokens or all(token in _SILENT_WORDS for token in tokens)
+    normalized = " ".join(re.findall(r"[a-z]+", heard.casefold().replace("\u2019", "'")))
+    if not normalized or normalized in _SILENT_PHRASES:
+        return True
+    tokens = normalized.split()
+    return all(token in _SILENT_WORDS for token in tokens)
 
 
 def is_session_question(heard):
@@ -144,3 +148,22 @@ def is_pending_reply(heard):
     normalized = (heard or "").casefold().replace("\u2019", "'").replace("'", "")
     words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
     return any(word in _DECISION_WORDS for word in words) or is_request_for_core(heard)
+
+
+_LONGFORM_PATTERNS = (
+    re.compile(r"\btell (?:me|us) (?:a |the )?(?:long |short |little |detailed |full )?(?:story|tale|history|explanation)\b"),
+    re.compile(r"\b(?:a|the) long (?:story|tale|explanation)\b"),
+    re.compile(r"\b(?:in|with|give me) (?:great |full |more )?detail\b"),
+    re.compile(r"\b(?:detailed|long-form|longform|thorough) (?:explanation|answer|story|description)\b"),
+    re.compile(r"\bexplain\b.*\b(?:in detail|in depth|thoroughly|step by step|fully|at length)\b"),
+    re.compile(r"\b(?:describe|walk me through|go through|elaborate on|tell me about)\b.*\b(?:in detail|in depth|thoroughly|step by step|at length)\b"),
+    re.compile(r"\b(?:elaborate|go into detail|tell me more about how)\b"),
+)
+
+
+def is_longform_request(heard):
+    """Explicit long-form request: lift the 2-sentence chat cap (up to about 45 s of speech)."""
+    if not isinstance(heard, str):
+        return False
+    text = heard.casefold().replace("\u2019", "'").strip()
+    return any(pattern.search(text) for pattern in _LONGFORM_PATTERNS)
