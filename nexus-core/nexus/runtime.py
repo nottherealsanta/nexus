@@ -143,7 +143,7 @@ from .tools.base import clip
 from .worker_labels import display_worker
 from .workers.base import diagnostic_text
 
-AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, mcp_files.MCP_SEARCH, "bash_output", "bash_kill", "session", agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL,
+AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, mcp_files.MCP_SEARCH, "bash_output", "bash_kill", "session", agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL, agent_files.INSPECT_TOOL,
                  agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL, "code", "ask", "edit", "write",
                  *workspace_control.CONTROL_NAMES}
 CHILD_RESULT_CHARS = 30_000
@@ -1061,6 +1061,8 @@ class Runtime:
             names.append(agent_files.MESSAGE_TOOL)
             if messaging.get("listing") and agent_files.LIST_TOOL not in disabled:
                 names.append(agent_files.LIST_TOOL)
+            if messaging.get("inspect") and agent_files.INSPECT_TOOL not in disabled:
+                names.append(agent_files.INSPECT_TOOL)
         # Children report a block to their parent. Snapshots from before `escalate` existed lack the flag.
         if child and escalation and agent_files.ESCALATE_TOOL not in disabled:
             names.append(agent_files.ESCALATE_TOOL)
@@ -1171,6 +1173,27 @@ class Runtime:
         }
 
     @staticmethod
+    def _inspect_definition() -> dict[str, Any]:
+        return {
+            "name": agent_files.INSPECT_TOOL,
+            "description": (
+                "Inspect a sub agent you launched with `session` or `fork`: whether it is working or idle, its "
+                "current turn and running tool, recent tool calls and its latest answer. Use it to see what a child "
+                "is doing while it runs."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "session": {"type": "string", "description": "Id of a sub agent this session launched"},
+                    "last": {"type": "integer", "minimum": 1, "maximum": 20, "default": 5,
+                             "description": "How many recent tool calls to show (1-20, default 5)"},
+                },
+                "required": ["session"],
+                "additionalProperties": False,
+            },
+        }
+
+    @staticmethod
     def _escalate_definition() -> dict[str, Any]:
         return {
             "name": agent_files.ESCALATE_TOOL,
@@ -1208,6 +1231,8 @@ class Runtime:
             return self._message_definition()
         if name == agent_files.LIST_TOOL:
             return self._list_definition()
+        if name == agent_files.INSPECT_TOOL:
+            return self._inspect_definition()
         if name == agent_files.ESCALATE_TOOL:
             return self._escalate_definition()
         if name == agent_files.AUTOMATION_TOOL:
@@ -1305,7 +1330,7 @@ class Runtime:
         # Do not retrofit the tool into reconstructed history with an unknown request prefix.
         messaging = {"activated": origin != "reconstructed" and not child
                      and ("session" in spec.control or agent_files.FORK_TOOL in spec.control),
-                     "listing": True}
+                     "listing": True, "inspect": True}
         names = self.enabled_names(granted, list(spec.control), disabled, child, state, messaging, escalation=child,
                                    automation=automation)
         # Display order: the same list with nothing switched off, so a disabled tool keeps its place.
@@ -3110,7 +3135,7 @@ class Runtime:
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
             raise ValueError("disabled_tools must be a list of tool names")
         known = ([t.spec.name for t in DEFAULT_TOOLS + BASH_JOB_TOOLS] + list(agent_files.CONTROL_TOOLS)
-                 + [agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL, agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL,
+                 + [agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL, agent_files.INSPECT_TOOL, agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL,
                     skill_files.SKILL_TOOL, *mcp_files.MCP_TOOLS] + list(workspace_control.CONTROL_NAMES)
                  + list(browser_control.BROWSER_TOOLS) + list(extra))
         unknown = [n for n in names if n not in known]
@@ -3326,6 +3351,9 @@ class Runtime:
         async def run_list(args: dict[str, Any], ctx: ToolContext) -> str:
             return self._list_children(session.id)
 
+        async def run_inspect(args: dict[str, Any], ctx: ToolContext) -> str:
+            return self._inspect_child(session.id, args)
+
         async def run_escalate(args: dict[str, Any], ctx: ToolContext) -> str:
             return self._escalate(session, args)
 
@@ -3389,6 +3417,7 @@ class Runtime:
         bound: dict[str, Any] = {mcp_files.MCP_SEARCH: run_mcp_search, mcp_files.MCP_CALL: run_mcp_call,
                  skill_files.SKILL_TOOL: run_skill, "bash": run_bash, "bash_output": run_bash_output, "bash_kill": run_bash_kill,
                  "session": run_session, agent_files.FORK_TOOL: run_fork, agent_files.MESSAGE_TOOL: run_message, agent_files.LIST_TOOL: run_list,
+                 agent_files.INSPECT_TOOL: run_inspect,
                  agent_files.ESCALATE_TOOL: run_escalate,
                  agent_files.AUTOMATION_TOOL: run_automation, agent_files.NOTIFY_TOOL: run_notify,
                  "ask": run_ask,
@@ -3816,6 +3845,132 @@ class Runtime:
             rows.append(f"- {child.id} ({self._child_label(child)}) {status}: {title} [updated {child.updated}]")
         return f"{len(rows)} sub agent(s):\n" + "\n".join(rows)
 
+    @staticmethod
+    def _elapsed(seconds: float) -> str:
+        total = max(0, int(seconds))
+        if total < 60:
+            return f"{total}s"
+        if total < 3600:
+            return f"{total // 60}m {total % 60:02d}s"
+        return f"{total // 3600}h {(total % 3600) // 60:02d}m"
+
+    @staticmethod
+    def _tool_duration(seconds: float) -> str:
+        if seconds < 60:
+            return f"{max(0.0, seconds):.1f}s"
+        return Runtime._elapsed(seconds)
+
+    @staticmethod
+    def _tool_call_text(name: str, arguments: Any) -> str:
+        data = arguments
+        if isinstance(arguments, str):
+            try:
+                data = json.loads(arguments)
+            except ValueError:
+                data = arguments
+        if isinstance(data, dict):
+            if name == "bash" and isinstance(data.get("command"), str):
+                summary = data["command"]
+            elif name in ("edit", "read", "write") and isinstance(data.get("path"), str):
+                summary = data["path"]
+            else:
+                summary = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+        else:
+            summary = str(data)
+        summary = " ".join(summary.split())
+        if len(summary) > 120:
+            summary = summary[:119] + "…"
+        if not summary:
+            return name
+        return f"{name} `{summary}`" if name == "bash" else f"{name} {summary}"
+
+    @staticmethod
+    def _clip_answer(answer: str) -> str:
+        lines = answer.splitlines()
+        clipped = len(lines) > 5
+        text = "\n".join(lines[:5])
+        if len(text) > 600:
+            text = text[:599]
+            clipped = True
+        if clipped and len(text) >= 600:
+            text = text[:599]
+        return text + ("…" if clipped else "")
+
+    def _inspect_child(self, parent_id: str, args: dict[str, Any]) -> str:
+        child_id = args.get("session")
+        if not isinstance(child_id, str) or not child_id:
+            raise ToolError("session must be the id of a sub agent you launched")
+        last = args.get("last", 5)
+        if isinstance(last, bool) or not isinstance(last, int):
+            raise ToolError("last must be an integer between 1 and 20")
+        last = max(1, min(20, last))
+        child = self.store.session(child_id)
+        if child is None or child.parent_id != parent_id:
+            raise ToolError(f"{child_id} is not a child of this session; inspect only sessions you launched")
+        now = time.time()
+        working = child_id in self.turns
+        title = " ".join((child.title or "").split()) or "(untitled)"
+        lines = [f"{child.id} ({self._child_label(child)}) {'working' if working else 'idle'}: {title}"]
+        turns = self.store.turns_for_session(child_id)
+        size = self._child_size_parts(child_id)
+        if working:
+            turn = next((t for t in reversed(turns) if t["status"] == "running"), turns[-1] if turns else None)
+            segments = []
+            first = "running"
+            if turn and turn.get("started") is not None:
+                first += f" {self._elapsed(now - turn['started'])}"
+            if size and size[0]:
+                first += f", step {size[0]}"
+            segments.append(first)
+            if size and size[1] is not None:
+                segments.append(f"context {size[1]}% full")
+            activity = self.store.last_activity(child_id)
+            if activity is not None:
+                segments.append(f"last activity {self._elapsed(now - activity)} ago")
+            lines.append("turn: " + " | ".join(segments))
+            running = self.store.running_tool(child_id)
+            if running is not None:
+                line = f"running now: {self._tool_call_text(running['name'], running['arguments'])}"
+                if running["started"] is not None:
+                    line += f" for {self._elapsed(now - running['started'])}"
+                lines.append(line)
+        else:
+            turn = turns[-1] if turns else None
+            if turn is not None:
+                segments = []
+                if turn.get("status"):
+                    segments.append(str(turn["status"]))
+                if turn.get("finished") is not None:
+                    segments.append(f"finished {self._elapsed(now - turn['finished'])} ago")
+                if segments:
+                    lines.append("turn: " + ", ".join(segments))
+        rows = self.store.recent_tools(child_id, last)
+        if rows:
+            lines.append(f"last {len(rows)} tool call{'s' if len(rows) != 1 else ''} (newest first):")
+            for row in rows:
+                line = f"- {self._tool_call_text(row['name'], row['arguments'])}"
+                running_now = row["finished"] is None and row["state"] == "started"
+                if row["started"] is not None:
+                    end = row["finished"]
+                    if running_now:
+                        end = now
+                    if end is not None:
+                        line += f" {self._tool_duration(end - row['started'])}"
+                if row["is_error"]:
+                    line += " error"
+                if running_now:
+                    line += " (running)"
+                lines.append(line)
+        answer = ""
+        for stored in reversed(self.store.messages(child_id)):
+            if stored.message.role == "assistant":
+                answer = "".join(p.text for p in stored.message.parts if isinstance(p, Text))
+                if answer:
+                    break
+        if answer:
+            lines.append("last answer: " + self._clip_answer(answer))
+        return "\n".join(lines)
+
     def _escalate(self, child: Session, args: dict[str, Any]) -> str:
         """`escalate`: record a block for the parent. It grants nothing and asks the user nothing."""
         fields = []
@@ -3860,21 +4015,30 @@ class Runtime:
                 f"with `message_session` (session {child_id}) instead of starting a new sub agent, unless its "
                 "context is already large; drop the work only if the user says so.")
 
-    def _child_size(self, child_id: str) -> str:
-        """How full a child's context is and how many steps it has taken, so the parent can judge whether to
-        continue it or hand its work to a fresh child. Empty until a request has reported its input tokens."""
+    def _child_size_parts(self, child_id: str) -> tuple[int, int | None, bool] | None:
+        """A child's step count, context percent (if the window is known) and whether it is known."""
         row = self.store.db.execute(
             "select count(*) steps, (select model from turn_request where session_id = ?1 and input_tokens is not null"
             " order by started desc, rowid desc limit 1) model, (select input_tokens from turn_request where"
             " session_id = ?1 and input_tokens is not null order by started desc, rowid desc limit 1) used"
             " from turn_request where session_id = ?1", (child_id,)).fetchone()
         if not row or row["used"] is None:
-            return ""
-        steps = f"{row['steps']} step{'s' if row['steps'] != 1 else ''}"
+            return None
         window = self.cached_window_for(row["model"])
-        if not window:
+        percent = min(100, round(row["used"] * 100 / window)) if window else None
+        return row["steps"], percent, bool(window)
+
+    def _child_size(self, child_id: str) -> str:
+        """How full a child's context is and how many steps it has taken, so the parent can judge whether to
+        continue it or hand its work to a fresh child. Empty until a request has reported its input tokens."""
+        size = self._child_size_parts(child_id)
+        if size is None:
+            return ""
+        count, percent, window_known = size
+        steps = f"{count} step{'s' if count != 1 else ''}"
+        if not window_known:
             return f"\n\n[Sub agent size: {steps}; context window unknown]"
-        return f"\n\n[Sub agent size: context {min(100, round(row['used'] * 100 / window))}% full, {steps}]"
+        return f"\n\n[Sub agent size: context {percent}% full, {steps}]"
 
     def _child_report(self, child_id: str) -> str:
         child = self.session(child_id)

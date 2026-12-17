@@ -612,6 +612,14 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   snapshot (the `messaging.listing` flag; older snapshots do not gain it). It takes no
   arguments and lists the caller's direct children: id, `fork` or `agent <name>`,
   `working` or `idle`, title and last update. A fork's call is refused.
+- **`inspect_session`.** Offered beside `list_session` in new sessions' starting
+  snapshot under its own `messaging.inspect` flag; older snapshots (which may have
+  `listing`) do not gain it. It takes `session` (a direct child id) and optional
+  `last` (1–20, default 5) and returns compact text from Core's own state and Store:
+  status and title, running turn elapsed time, step and context size (the same figures
+  as the child's size report), running tool, recent tool calls newest first with
+  arguments clipped to one line of at most 120 characters, and the child's clipped
+  last answer. A non-child or grandchild id is a tool error.
 - **`message_session`.** New root sessions with `session` or `fork` include
   `message_session {session, message}` in the starting snapshot unless disabled.
   Creating a child never adds a tool to the prefix. Older snapshots retain
