@@ -566,8 +566,9 @@ class ManagerTools:
                                  or "none"),]
         for name, label in (("needs_you", "Needs the user"), ("running", "Running"), ("finished", "Finished in the last day")):
             items = by_column[name]
+            shown = items if name == "needs_you" else items[: ctx.SNAPSHOT_ROWS]
             lines.append(f"{label}: {len(items) or 'none'}")
-            for row in items[: ctx.SNAPSHOT_ROWS]:
+            for row in shown:
                 lines.append(f"  - {row.handle}: {ctx.quoted(row.title)} in {row.project}, "
                              f"{row.state.replace('_', ' ')}, {_age(now - row.updated)}")
                 if name == "needs_you":
@@ -578,8 +579,8 @@ class ManagerTools:
                             lines.append("      " + self._approval_line(request, self._handle_of(request["session_id"])))
                         for request in questions:
                             lines.append("      " + self._question_line(request, self._handle_of(request["session_id"])))
-            if len(items) > ctx.SNAPSHOT_ROWS:
-                lines.append(f"  - {len(items) - ctx.SNAPSHOT_ROWS} more not listed (clipped)")
+            if len(items) > len(shown):
+                lines.append(f"  - {len(items) - len(shown)} more not listed (clipped)")
         archived = sum(1 for r in rows if r.archived)
         if archived:
             lines.append(f"Archived: {archived} (not listed; find_sessions searches them)")

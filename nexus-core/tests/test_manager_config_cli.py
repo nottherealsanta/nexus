@@ -26,7 +26,7 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     assert DEFAULTS["manager"] == {
         "enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False,
         "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
-        "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"}
+        "max_episode_tokens": 24000, "approvals": "spoken", "talk": "tap"}
     assert "stage" not in DEFAULTS["manager"]
     assert ConfigFile().read()["values"]["manager"]["enabled"] is False
 
@@ -39,8 +39,7 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     ("effort", "medium", True), ("effort", "invalid", False),
     ("idle_episode_minutes", 5, True),
     ("idle_episode_minutes", 0, False), ("idle_episode_minutes", True, False), ("max_episode_tokens", 1999, False),
-    ("max_episode_tokens", 50000, True), ("proactive", "all", True), ("proactive", "sometimes", False),
-    ("proactive_interval_seconds", 5, True), ("proactive_interval_seconds", 0, False),
+    ("max_episode_tokens", 50000, True),
     ("approvals", "spoken", True), ("approvals", "confirm", False), ("talk", "tap", True), ("talk", "vad", False),
 ])
 def test_each_manager_setting_is_validated(tmp_path, monkeypatch, key, value, ok):

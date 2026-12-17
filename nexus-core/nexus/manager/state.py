@@ -100,7 +100,7 @@ PRECEDENCE: tuple[str, ...] = (
     IDLE,
 )
 
-#: States the attention queue speaks at the next pause (docs/manager.md section 8).
+#: States that need the user (docs/manager.md).
 ATTENTION_STATES = frozenset({NEEDS_APPROVAL, NEEDS_ANSWER, BLOCKED})
 
 #: Every value a :class:`SessionState` may carry.
@@ -166,7 +166,7 @@ class SessionState:
 
     @property
     def needs_attention(self) -> bool:
-        """Whether the attention queue should consider this session (section 8)."""
+        """Whether this session needs the user."""
         return self.state in ATTENTION_STATES
 
     @property

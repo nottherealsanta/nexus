@@ -44,7 +44,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-31m-en"},
     "manager": {"enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
-                "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
+                "max_episode_tokens": 24000, "approvals": "spoken", "talk": "tap"},
 }
 
 
@@ -118,8 +118,6 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "manager.effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "reasoning effort used for Manager turns"},
     "manager.idle_episode_minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "description": "legacy setting; Manager sessions no longer roll over after idle time"},
     "manager.max_episode_tokens": {"type": "integer", "minimum": 2000, "maximum": 200000, "description": "legacy setting; Manager sessions use compaction instead of token-based rollover"},
-    "manager.proactive": {"type": "string", "enum": ["off", "attention", "all"], "description": "when the Manager may speak unprompted (used from M4)"},
-    "manager.proactive_interval_seconds": {"type": "integer", "minimum": 1, "maximum": 600, "description": "at most one unprompted Manager line per this many seconds"},
     "manager.approvals": {"type": "string", "enum": ["spoken"], "description": "how the Manager answers approvals: a spoken yes is enough (D1)"},
     "manager.talk": {"type": "string", "enum": ["tap"], "description": "tap to talk; hands-free comes later"},
     "mcp.servers": {"type": "object", "masked_fields": ["env", "headers", "credential fields"]},
@@ -216,11 +214,10 @@ def _valid(section: str, key: str, value: Any) -> bool:
                 return bool(split_ref(value)[1].strip()) and split_ref(value)[0] not in ("claude-code", "agy")
             except ValueError:
                 return False
-        if key in ("idle_episode_minutes", "max_episode_tokens", "proactive_interval_seconds"):
-            low, high = {"idle_episode_minutes": (1, 1440), "max_episode_tokens": (2000, 200000),
-                         "proactive_interval_seconds": (1, 600)}[key]
+        if key in ("idle_episode_minutes", "max_episode_tokens"):
+            low, high = {"idle_episode_minutes": (1, 1440), "max_episode_tokens": (2000, 200000)}[key]
             return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live"), "proactive": ("off", "attention", "all"),
+        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live"),
                    "approvals": ("spoken",), "talk": ("tap",)}[key]
         return isinstance(value, str) and value in allowed
     if section in ("voice", "speech"):

@@ -9,7 +9,6 @@ Rules kept here:
   the documented protocol) the Manager hears the *user's* ``input_transcript`` text since the last hand-off, as a
   ``speech`` utterance. Any text on the delegation event, and everything the voice model said, is ignored.
 - Each Manager sentence goes back as ``session.commentary.append`` on that delegation (the voice paraphrases it);
-  proactive lines (attention) go as commentary with no delegation. Nothing is replayed after a failed send.
 - ``manager.speech`` is *not* published in this mode: the client must not also synthesize it. The same sentence is
   published as a ``manager.caption`` so the stage still shows it.
 - Cancelling is the Manager's (``ManagerService.cancel``); interrupting the voice never undoes work already done.

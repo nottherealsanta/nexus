@@ -72,7 +72,7 @@ def tool_text(messages) -> str:
 @pytest.fixture
 async def h(tmp_path, monkeypatch):
     # Attention off: these cases are about what the model may do, not about what Nexus said unprompted.
-    harness = Harness(tmp_path, monkeypatch, proactive="off")
+    harness = Harness(tmp_path, monkeypatch)
     harness.store.set_preference("model.last", "mock/hello")
     harness.pending = Pending(harness)
     harness.use = lambda plan: monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (Script(plan), "m"))

@@ -166,6 +166,25 @@ def remember(rows: list[WorldRow]) -> dict[str, tuple[str, str]]:
     return {row.session_id: (row.state, row.handle) for row in rows}
 
 
+def pending_delta(previous: Mapping[str, tuple[str, str]], current: Mapping[str, tuple[str, str]]) -> list[str]:
+    """Lines for pending approvals/questions: resolved since the last turn, then still or now waiting."""
+    lines: list[str] = []
+    for item_id, (kind, handle) in sorted(previous.items(), key=lambda item: (item[1][1], item[0])):
+        if item_id in current:
+            continue
+        if kind == "question":
+            lines.append(f"Question in {handle} was answered in the session; no longer pending")
+        else:
+            lines.append(f"Approval in {handle} was decided in the session; no longer pending")
+    for item_id, (kind, handle) in sorted(current.items(), key=lambda item: (item[1][1], item[0])):
+        what = "Question" if kind == "question" else "Approval"
+        if item_id in previous:
+            lines.append(f"{what} in {handle} is still pending")
+        else:
+            lines.append(f"{what} in {handle} is now waiting")
+    return lines
+
+
 def view_line(view: Mapping[str, Any] | None, *, names: Mapping[str, str]) -> str:
     """One sentence about the user's screen, from ids resolved to names by the caller."""
     if view is None:

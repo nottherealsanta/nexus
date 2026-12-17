@@ -18,7 +18,7 @@ from its cursor and ``GET /api/manager`` restores the call state.
 
 Seams for the next steps (no voice code here): ``manager.speech`` carries one
 sentence at a time for a speech-synthesis client; ``wake()`` starts a turn with
-no authority for the attention queue.
+no authority.
 """
 from __future__ import annotations
 
@@ -41,7 +41,6 @@ from ..paths import home
 from ..store import Project, Session
 from . import context as ctx
 from . import menu as menu_mod
-from .attention import Attention
 from .consent import Consent
 from .context import WorldRow
 from .live.media import FRAME_SAMPLES, RATE
@@ -115,15 +114,14 @@ class ManagerService:
         self.holder_view = HolderView()
         self.limiter = RateLimiter(lambda: self.clock())
         self.consent = Consent(self.store, lambda: self.clock())
-        self.attention = Attention(self)
         self.last_activity = 0.0  # when the user last spoke, typed, or the client last reported audio
-        self.proactive_notes: list[str] = []  # what was said or shown unprompted, told to the Manager next turn
         self.stage = Stage(self._publish_card)
         self.call: Call | None = None
         self.turn: TurnState | None = None
         self.views: Any = None
         self.presented: dict[str, tuple[str, int]] = {}  # pending approval/question id -> (fingerprint, utterance index)
         self.baseline: dict[str, tuple[str, str]] | None = None
+        self.pending_baseline: dict[str, tuple[str, str]] | None = None
         self.baseline_episode: str | None = None
         self.told_view: tuple[str | None, str | None, str | None] | None = None
         self._queue: asyncio.Queue[Utterance] = asyncio.Queue()
@@ -182,10 +180,7 @@ class ManagerService:
             return
         if kind == "manager.speech" and self.live is not None:
             # GPT-Live speaks for itself: the sentence goes to the voice model, and the stage only shows it.
-            if not data.get("proactive"):
-                self.live.speak(str(data.get("text") or ""), self._live_delegation(data))
-            else:
-                self.live.speak(str(data.get("text") or ""), None)
+            self.live.speak(str(data.get("text") or ""), self._live_delegation(data))
             kind, data = "manager.caption", {"turn_id": data.get("turn_id"), "role": "manager",
                                              "text": data.get("text"), "final": True}
         self.bus.publish(kind, {"call_id": call.call_id, **data})
@@ -241,8 +236,6 @@ class ManagerService:
             self._queue = asyncio.Queue()
             self._worker = asyncio.ensure_future(self._work(call))
             self._publish_state(call)
-            self.proactive_notes.clear()
-            self.attention.start()  # opens with what is pending, if anything
             result = self._start_result(call)
         # A voice or worker from the previous holder must not keep the lock
         # while it closes (a GPT-Live peer close can take seconds).
@@ -282,7 +275,6 @@ class ManagerService:
         """
         call.active = False
         call.phase = "idle"
-        self.attention.stop()
         self.stage.card = None
         self.holder_view.reset()
         voice, self.live = self.live, None
@@ -430,8 +422,6 @@ class ManagerService:
         call.listening, call.speaking = bool(listening), bool(speaking)
         if listening or speaking:
             self.last_activity = self.clock()
-        else:
-            self.attention.on_quiet()  # the user went quiet: a held line may go
 
     def dismiss_card(self, stream_id: str, card_id: str) -> bool:
         self._holder(stream_id)
@@ -491,7 +481,7 @@ class ManagerService:
         return {"turn_id": turn_id, "status": "busy"}
 
     def wake(self, text: str) -> dict[str, Any] | None:
-        """Seam for the attention queue (M4): a turn with no user words, which may inform and ask but never act."""
+        """Seam for a turn with no user words: it may inform and ask, but never act."""
         call = self.call
         if call is None or not call.active:
             return None
@@ -509,13 +499,11 @@ class ManagerService:
             dropped += 1
         if turn is None:
             call.speaking = False
-            self.attention.on_barge_in()
             return {"cancelled": False, "muted": False, "dropped": dropped}
         turn.muted = True
         call.speaking = False
         if self.live is not None:
             await self.live.stop_speaking()
-        self.attention.on_barge_in()
         if turn.acted:
             return {"cancelled": False, "muted": True, "dropped": dropped,
                     "reason": "the turn already changed a session, so it keeps going"}
@@ -572,7 +560,6 @@ class ManagerService:
             if self.live is not None:
                 self.live.turn_done(turn.delegation_id, bool(turn.spoken), call.error["message"] if call.error and not turn.spoken else None)
             self._set_phase(call, "idle")
-            self.attention.on_quiet()
 
     def _fail(self, call: Call, turn: TurnState, error: dict[str, str]) -> None:
         self._set_error(call, error)
@@ -583,19 +570,19 @@ class ManagerService:
         episode, first, recap = await self._admit(turn.episode_id)
         turn.episode_id = episode.id
         rows = self.world()
+        pending = self._pending_refs()
         snapshot = delta = None
         if first or self.baseline is None or self.baseline_episode != episode.id:
             snapshot = ctx.snapshot_text(rows, now=self.clock())
         else:
-            delta = ctx.delta_text(self.baseline, rows)
+            delta = [*ctx.pending_delta(self.pending_baseline or {}, pending), *ctx.delta_text(self.baseline, rows)]
         self.baseline, self.baseline_episode = ctx.remember(rows), episode.id
+        self.pending_baseline = pending
         text = ctx.turn_input(
             utterance=turn.heard, source=turn.source, snapshot=snapshot, delta=delta, recap=recap,
             view=self._view_for_turn(call), dismissed=self.stage.take_dismissed(),
-            extra=[*self.proactive_notes,
-                   *([("This turn was started by a notification, not by the user speaking. You may inform and ask; "
-                      "you may not act.")] if not turn.authority else [])] or None)
-        self.proactive_notes.clear()
+            extra=[("This turn was started by a notification, not by the user speaking. You may inform and ask; "
+                    "you may not act.")] if not turn.authority else None)
         call.preview = None
         self._preview(call, text, "Input", force=True)
         subscription = self.bus.open()
@@ -696,7 +683,6 @@ class ManagerService:
             self._publish("manager.speech", {"turn_id": turn.turn_id, "seq": turn.seq, "text": sentence,
                                              "urgent": False})
             turn.seq += 1
-            self.attention.on_sentence_break()
 
         while (event := await subscription.get()) is not None:
             if event.get("session_id") != episode_id:
@@ -741,13 +727,21 @@ class ManagerService:
                 fed = False
                 self._preview(call, preview_text or "".join(p.get("text", "") for p in data.get("parts", []) if p.get("type") == "text"), preview_source, force=True)
 
-    def record_proactive(self, note: str, session_ids: list[str], line: str) -> None:
-        """Remember an unprompted line (and card) for the Manager's next turn, and in the audit."""
-        self.proactive_notes.append(note)
-        del self.proactive_notes[:-5]
-        targets = ", ".join(self.retriever.handle_for(s) for sid in session_ids[:3] if (s := self.store.session(sid)))
-        self.store.add_audit(tool="proactive", target=targets or None, heard=None, ok=True, result=redact(line),
-                             episode_id=self._episode_id())
+    def _pending_refs(self) -> dict[str, tuple[str, str]]:
+        """Pending approvals and questions now, as id -> (kind, handle), for the next turn's delta."""
+        runtime, refs = self.runtime, {}
+
+        def add(kind: str, item_id: str, session_id: str) -> None:
+            session = self.store.session(session_id)
+            if session is None or self.store.is_hidden(session_id) or session.kind == "manager":
+                return
+            refs[item_id] = (kind, self.retriever.handle_for(session))
+
+        for approval_id, (session_id, _, _) in runtime.approvals.items():
+            add("approval", approval_id, session_id)
+        for question_id, request in runtime.questions.items():
+            add("question", question_id, request.session_id)
+        return refs
 
     def _view_for_turn(self, call: Call) -> str | None:
         """One sentence about the holder's screen, only when it changed since it was last told."""
@@ -820,6 +814,7 @@ class ManagerService:
             snapshot=self._snapshot(ref), directory=project.path, continued_from=continued_from)
         self.store.set_preference(EPISODE_PREF, session.id)
         self.baseline = None
+        self.pending_baseline = None
         self.bus.publish("session.created", self.session_json(session), session_id=session.id)
         self.bus.publish("manager.session", {"session": self.session_json(session)})
         return session

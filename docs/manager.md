@@ -15,7 +15,7 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
 - **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
   state snapshot keep it short and current.
 - **Authority comes from the user's words only.** A spoken "yes" may answer an approval, but only with the
-  code-enforced presentation/fingerprint/allow checks below; a delegation or attention line never grants authority.
+  code-enforced presentation/fingerprint/allow checks below; a delegation never grants authority.
 - **One call, one holder, no screenshots.** Starting on another client moves the call, so two clients never talk to
   the Manager at once. The Manager gets ids and structured state, not screen images.
 - **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
@@ -23,9 +23,9 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
   preferences.
 
 What is built in Core: the typed Manager (M2), the pipeline-voice server side (M3: `manager.speech` per sentence,
-`POST /api/voice/speak` with text, barge-in, activity) and attention with the section 9 guards finished and the
-privacy notice (M4). Not built: hands-free, iOS call audio and the real-device/real-service checks (below). `ManagerService.wake()`
-remains as a seam but nothing in Core uses it: attention needs no model.
+`POST /api/voice/speak` with text, barge-in, activity), the section 9 authority guards and the privacy notice (M4).
+Not built: hands-free, iOS call audio and the real-device/real-service checks (below). `ManagerService.wake()`
+remains as a seam but nothing in Core uses it: the Manager pulls state on the user's request.
 
 ```
 nexus/manager/
@@ -39,7 +39,6 @@ nexus/manager/
   state.py      the unified session state
   topics.py     lazy one-sentence topic lines
   prompt.py     the system prompt
-  attention.py  unprompted lines: bus subscriber, ranked queue, deterministic templates
   consent.py    the once-per-provider privacy notice
   redact.py     secret masking for speech and for text sent to the model
 nexus/mock/scenarios/manager_demo.py   the scripted Manager model
@@ -78,7 +77,7 @@ ordinary Luna turn.
   its number ("2", "two", "option two", "second"; numbers do not count after an ask/tell opening). The question's session
   is named, or is the only one asking, and the words name no other session.
 - **Allow / deny:** a clear yes or no (not both; "everything"/"all" never counts). The approval's session is named, or it
-  is the only presented pending approval. Bare "Yes" after the attention line allows. No other session is named.
+  is the only presented pending approval. Bare "Yes" after overview or session_status reported it allows. No other session is named.
 - **Relay:** the words open with ask/tell/say to/let … know/check with/remind (after "can you", "please"), name exactly one
   session, and carry no yes/no when that session has a pending approval; no answer or decision matched. When a question
   or approval is pending on that session only "ask ..." relays (a question to it); "tell/remind/say to ..." may be an
@@ -220,35 +219,25 @@ rate-capped, recorded with the heard words, and labelled `via Manager` in the ta
 have the stricter guards above. The red-team evals (`tests/test_manager_redteam.py`) pin exactly this boundary.
 Not built: checking what a voice model's own words did (M5).
 
-## Attention (unprompted lines)
+## Pull: no unprompted speech or cards
 
-`attention.py` subscribes to the bus while a call runs and keeps a ranked queue; it calls no model.
+The Manager is pull-only. Core has no attention queue and no bus subscriber for pending work: nothing the Manager
+says or shows happens without a user turn. A session asking a question or permission, failing, escalating or
+finishing never makes the Manager speak or raise a card on its own, including when a call starts with items already
+waiting. `ManagerService.wake()` remains an unused seam; no Core path calls it.
 
-| Priority | Item | When it is said |
-| --- | --- | --- |
-| 1 | an approval or a question is waiting | about a second after it appears (coalescing); also between two sentences of the Manager's own reply |
-| 2 | a session failed (not an interruption); a child escalated | at the next pause |
-| 3 | a root session finished | only at `proactive = "all"`, after 8 s of no user activity, coalesced ("Three sessions finished.") |
-| 4 | started, working, progress | never |
+When the user asks what is up, what is new, what is waiting or whether any session is ready, the Manager checks with
+`overview` (or `session_status` for one session). `overview` lists every session waiting on the user with all pending approvals and questions, without the five-row
+clip that applies to running and finished sessions.
+Reporting a pending approval or question through `overview`, `session_status`, `read_session` or a card in a
+user-initiated turn marks it *presented* for the section 9 guards; the decision or answer still needs a later user
+utterance and everything else in the authority list.
 
-Rules, all enforced and tested: nothing while the client reports `listening` (the microphone is open); while the
-client is still playing speech only priority 1; while the Manager is replying only priority 1 and only right after
-a sentence (`on_sentence_break`), with `urgent: true`; at most one line per `proactive_interval_seconds`; a barge-in
-(`cancel`) holds everything for one interval; items answered before they are said are dropped; the Manager's own
-episodes never raise items; a focused card is never replaced.
-
-Lines are fixed templates ("The auth refactor wants to run a command. Allow it?", "Two things need you: ...", "The
-docs pass stopped with an error.") and are masked like all speech. A priority-1 line also puts an **unfocused**
-`approval` or `question` card on the stage (one card at a time, so the first of several). The line and the card
-count as *presented* for the approval guards, but a decision still needs a user utterance after them and everything
-else in the authority list. Coalesced lines name at most three items; items counted only as "more" are not marked
-presented and remain queued for a later line. A line is not a turn: it has no user words, so it cannot act, and attention never
-navigates. On joining a call the Manager opens with what is already pending (approvals, questions, blocked
-sessions) in one such line, and with nothing when nothing is.
-
-The Manager's context records it: each line is an audit row (`proactive`) and is added to the next turn's input
-("Unprompted, Nexus said aloud: ... and put an unfocused approval card for ... on the stage"), once. The model is
-woken only by the user's reply, which is an ordinary turn.
+Every user turn gets a fresh state block. It lists pending approvals and questions that are still waiting or newly
+waiting, and states explicitly when an item that was pending on the previous turn is gone ("Question in
+auth-refactor was answered in the session; no longer pending"). The system prompt tells the Manager not to
+volunteer pending items and to trust this per-turn state block over earlier conversation; it is part of the frozen
+prompt and tool catalog, never changed mid-episode.
 
 ## Privacy notice and redaction
 
@@ -267,8 +256,7 @@ Native NSH on macOS and iOS provides the same WAV microphone bridge to the Manag
 turn finishes (`tests/test_manager_voice.py`). A client fetches each sentence from `POST /api/voice/speak {stream_id,
 text}` and plays the streamed WAV in order. `POST /api/manager/cancel` mutes the rest of the turn's speech, drops
 queued utterances, stops the sentence being synthesised, interrupts the turn only if nothing has changed a session
-yet, and holds attention for an interval. `POST /api/manager/activity` is stored (`listening`, `speaking`) and read by
-attention. The thinking cue is client-only: Core's `phase` is enough.
+yet. `POST /api/manager/activity` is stored (`listening`, `speaking`). The thinking cue is client-only: Core's `phase` is enough.
 
 ### `origin = "manager"`
 
@@ -358,8 +346,8 @@ utterance; a wake never moves the screen. Opening Settings is not available (pla
 ## Config
 
 `[manager]` in `config.toml` ([config.md](config.md#manager-settings)): `enabled` (default false), `mode`,
-`model` (default `copilot/gpt-6-luna`), `idle_episode_minutes`, `max_episode_tokens`, `proactive`, `approvals`,
-`talk`. There is no `stage` key.
+`model` (default `copilot/gpt-6-luna`), `idle_episode_minutes`, `max_episode_tokens`, `approvals`, `talk`.
+There is no `stage` key.
 
 ## The CLI
 
@@ -394,8 +382,8 @@ over 20 days, 100 phrasings: exact, paraphrase, mangled speech-to-text, project-
 match"; `tests/manager_eval_data.py`). It prints top-1 and false confidence, with and without topic lines, and
 fails past a bound. The authority, stage and view, and honesty evals are `tests/test_manager_authority.py` and
 `tests/test_manager_stage.py`; the leak test is `tests/test_manager_store.py`. All run offline with the scripted
-model. `tests/test_manager_attention.py`, `test_manager_consent.py`, `test_manager_voice.py` and
-`test_manager_redteam.py` cover attention, the privacy notice, speech and the red-team evals (authority, injection,
+model. `tests/test_manager_pull.py`, `test_manager_consent.py`, `test_manager_voice.py` and
+`test_manager_redteam.py` cover pull behavior, the privacy notice, speech and the red-team evals (authority, injection,
 mishearing, the conversation seam, correction, interruption during a tool call). A real-model run and the
 spoken-quality sample are not done: `scripts/spikes/pipeline_latency.py` and `luna_tools.py` are written for you to
 run against real services (they use a scratch home, print what they will spend, and need `--yes`); they have not been
@@ -434,7 +422,7 @@ how many delegations are waiting for a Manager answer, and counters for audio an
   `speech` utterance; the delegation's own text and everything the voice said are ignored. A delegation with no user
   speech is not sent to the Manager; the voice is told to ask again.
 - **Replies.** Each Manager sentence goes to the voice as a `say` append on that delegation (the voice paraphrases
-  it); attention lines go with no delegation. `manager.speech` is **not** published in this mode (the client must not
+  it). `manager.speech` is **not** published in this mode (the client must not
   also synthesize); the same sentence is a `manager.caption`, so the stage looks the same. Appends are 500 UTF-8 bytes,
   redacted, never replayed after a failed send.
 - **Two wire routes.** `protocol.outbound(kind, ...)` maps `say`/`quiet`/`instruct` to the Codex route
