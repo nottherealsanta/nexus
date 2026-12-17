@@ -326,3 +326,14 @@ wait.
   nexus-rune), good on sessions and approvals; spoken-answer latency 16.9 s median, 27.6 s p90. These are
   Manager-side (Luna) issues, outside the T/A2 choice; noted for plan 87. Open bug: in text mode through Core the
   I4 base story was delegated (being investigated).
+- 2026-12-17: fixed (`fbe452f7`): with something pending, any short utterance counted as a pending reply; general
+  questions now stay local unless they name an option ("what about option two?").
+- 2026-12-17: clean full run merged (`b27cc93e`, `reports/manager-voice-eval-2026-12-17-final.md`; Phonon voices
+  only, no user recordings yet). **Neither candidate passes every gate**, so T stays the default pending the user.
+  T fails: 2 missed (`appr-no-stop`, `status-running`), false actions 4.7% (5 long-form "explain … in detail"
+  requests and 2 knowledge items delegated), suite 10 60% (Cohere turns mm/uh-huh/cough/laugh/door/keyboard into
+  words), I6 80%. A2 fails: 8 missed, suite 10 60%, one duplicated side answer, I2 60%, I2 continuity 40%, I6 80%.
+  Both pass: ≤ 2 sentences (100%), no stray digest, I1/I3/I4/I5/I7/I8, old audio stop (0 frames after the
+  decision), backchannel false-stop 0%, local first audio (T 316/586 ms, A2 297/610 ms median/p90), resume
+  ≤ 700 ms, 30-min soak (T 2.7 GB, A2 3.3 GB, no growth). Routing 95.3% vs 94.6%; through Core 22/22 vs 21/22.
+  Listening pack: `lfm-voice/evals/out/listening/` (20 pairs, `score_sheet.md`; key in `key.json`).
