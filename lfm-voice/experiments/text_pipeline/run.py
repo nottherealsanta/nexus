@@ -842,10 +842,11 @@ def run_variant(harness: Harness, name: str, fn, audio_by_id: dict[str, np.ndarr
         }
         rows.append(row)
         latency = result["first_audio_ms"]
+        latency_label = f"{latency:.0f}ms" if latency is not None else "no audio"
         print(
             f"[{name}] {index + 1:02d}/{len(TEST_SET)} {item['id']:<24} "
             f"want={item['expected']:<13} got={result['route']:<13} "
-            f"first={latency:.0f}ms{' OK' if row['correct'] else ' MISS'}",
+            f"first={latency_label}{' OK' if row['correct'] else ' MISS'}",
             flush=True,
         )
     peak_rss = tracker.stop()
