@@ -283,11 +283,14 @@ wait.
       47141 so Core starts the new one on the next Manager call, or ask the user to restart Core); clean up worktrees
       and `/tmp/voice-e2e`, `/tmp/trace_dups.py`, `/tmp/measure_*.py`, scratch homes.
 
-## Open questions for the user
+## Decisions (user, 2026-12-17)
 
-1. I4 (Nexus request mid-story): resume automatically after the Manager's answer, or ask "Shall I go on?" (planned:
-   ask)?
-2. I1 (stop): fully silent, or a short "Okay."?
-3. Approve a real-model judge for resume continuity and answer quality, and the real-Luna subset in suite 15?
-4. Download 3–5 more Phonon catalogue voices (small files) for input variety?
-5. Long-form cap: about 45 s of speech for an explicit "tell me a long story"?
+1. I4 (Nexus request mid-story): **ask** "Shall I go on with the story?" after the Manager's answer.
+2. I1 (stop): **fully silent**.
+3. Real-model judge for resume continuity and answer quality, and the real-Luna subset in suite 15: **approved**.
+4. Download 3–5 more Phonon catalogue voices for input variety: **approved**.
+5. Long-form cap: **about 45 s** of speech for an explicit long-form request.
+
+## Progress
+
+- 2026-12-17: step 1 started (branch `lfm-text-pipeline`), step 2 started (branch `lfm-voice-evals`).
