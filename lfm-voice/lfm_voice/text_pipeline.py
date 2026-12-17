@@ -10,6 +10,7 @@ from mlx_vlm.generate.common import generation_stream
 
 from .demo_tools import DemoTools, TOOL_SCHEMAS as DEMO_SCHEMAS, matches_request, parse_calls
 from .manager_tools import (
+    CONCIERGE_TEXT_CHAT_SYSTEM,
     CONCIERGE_TEXT_SYSTEM,
     TOOL_SCHEMAS as MANAGER_SCHEMAS,
     is_pending_reply,
@@ -31,6 +32,10 @@ Use set_light to turn a named demo room light on or off, get_light_state to chec
 When you reply without a tool, answer in 1-2 short spoken sentences in plain text, with no emoji, markdown, bullets or spoken lists. Do not claim an action succeeded unless the app reports a result.
 
 List of tools:"""
+
+DEMO_TEXT_CHAT_SYSTEM = """Reply with plain text only, in one or two short spoken sentences. No emoji, no markdown, no bullets or spoken lists.
+
+You're a friendly, helpful voice assistant. Answer general questions, explain topics, tell stories and converse naturally. Do not recite the Nexus status digest unless asked about status or sessions. Never claim an action succeeded unless the app reports a result. Answer the question directly: do not announce a status check, search or tool call."""
 
 
 def text_chunks(text: str):
@@ -140,6 +145,17 @@ class TextSanitizer:
             if matched is None:
                 out.append("<")
                 self.buf = self.buf[1:]
+                continue
+            if matched == "</think":
+                if len(self.buf) == len("</think"):
+                    if final:
+                        self.buf = ""
+                        break
+                    break
+                if self.buf[len("</think")] == ">":
+                    self.buf = self.buf[len("</think") + 1 :]
+                else:
+                    self.buf = self.buf[len("</think") :]
                 continue
             j = self.buf.find(">")
             if j == -1:
@@ -297,6 +313,63 @@ def safety_net(heard, digest, pending, audio, short_reply_samples):
     return None
 
 
+_PREAMBLE_TARGETS = (
+    "let me check", "let me look", "let me see", "let me find", "let me try", "let me verify",
+    "let me search", "let me pull", "let me ask", "let me get", "let me confirm", "let me grab",
+    "let me show", "let me tell", "let me read", "let me examine", "let me review",
+    "let's check", "let's look", "let's see", "let's find", "let's verify", "let's search",
+    "i'll check", "i'll look", "i'll see", "i'll find", "i'll verify", "i'll search",
+    "i will check", "i will look", "i will see", "i will find", "i will verify", "i will search",
+    "allow me to check", "allow me to look", "allow me to see", "allow me to find",
+    "allow me to verify", "allow me to search", "checking", "looking", "searching",
+    "one moment", "just a moment", "give me a moment",
+)
+
+
+def _preamble_core(text):
+    if not text:
+        return "maybe"
+    for target in _PREAMBLE_TARGETS:
+        if target.startswith(text):
+            return "maybe"
+        if text.startswith(target) and (len(text) == len(target) or not text[len(target)].isalnum()):
+            return "yes"
+    return "no"
+
+
+def preamble_state(text):
+    s = (text or "").strip().casefold().replace("\u2019", "'")
+    if not s:
+        return "maybe"
+    for ack in ("sure thing", "sure", "okay", "ok", "alright"):
+        if s == ack:
+            return "maybe"
+        if s.startswith(ack) and len(s) > len(ack) and s[len(ack)] in " ,.!-\t\n":
+            return _preamble_core(s[len(ack) :].lstrip(" ,.!-\t\n"))
+    return _preamble_core(s)
+
+
+def dedupe_sentences(text):
+    text = (text or "").strip()
+    if not text:
+        return ""
+    parts = [part.strip() for part in re.split(r"(?<=[.!?…])(?:\s+|(?=[A-Z]))", text) if part.strip()]
+    if not parts:
+        return text
+    seen, kept = set(), []
+    for part in parts:
+        key = " ".join(re.sub(r"[^a-z0-9 ]+", " ", part.casefold()).split())
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        kept.append(part)
+    return " ".join(kept)
+
+
+def _chunk_key(chunk):
+    return " ".join(re.sub(r"[^a-z0-9 ]+", " ", (chunk or "").casefold()).split())
+
+
 def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None, digest="", pending=0):
     manager = delegate is not None
     heard = engine.transcribe(audio)
@@ -327,12 +400,93 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
     speech = SpeechStream()
     raw = ""
     clean_parts = []
+    clean_seen = ""
+    held_clean = ""
+    preamble_triggered = False
+    spoken_keys = set()
+    engine.last_regenerated = False
 
     def speak_all(text):
         for chunk in text_chunks(text):
             if cancelled.is_set():
                 return
             speaker.say(chunk)
+
+    def say_local_chunk(chunk):
+        chunk = (chunk or "").strip()
+        if not chunk:
+            return
+        key = _chunk_key(chunk)
+        if not key or key in spoken_keys:
+            return
+        spoken_keys.add(key)
+        speaker.say(chunk)
+
+    def feed_local(cleaned):
+        nonlocal speak_local, held_clean, preamble_triggered
+        if not speak_local:
+            return
+        state = preamble_state(clean_seen)
+        if state == "yes":
+            speak_local = False
+            preamble_triggered = True
+            speech.clear()
+            held_clean = ""
+            return
+        if state == "maybe":
+            held_clean += cleaned
+            return
+        data = held_clean + cleaned
+        held_clean = ""
+        for chunk in speech.feed(data):
+            say_local_chunk(chunk)
+
+    def regenerate_chat():
+        engine.last_regenerated = True
+        chat_system = (CONCIERGE_TEXT_CHAT_SYSTEM + status) if manager else DEMO_TEXT_CHAT_SYSTEM
+        chat_messages = [{"role": "system", "content": chat_system}] + messages[1:]
+        chat_prompt = engine.processor.apply_chat_template(
+            chat_messages, tokenize=False, add_generation_prompt=True, enable_thinking=False,
+        )
+        regen_sanitizer = TextSanitizer()
+        regen_speech = SpeechStream()
+        regen_parts = []
+        regen_keys = set()
+
+        def say_regen(chunk):
+            chunk = (chunk or "").strip()
+            if not chunk:
+                return
+            key = _chunk_key(chunk)
+            if not key or key in regen_keys:
+                return
+            regen_keys.add(key)
+            speaker.say(chunk)
+
+        with mx.stream(generation_stream):
+            for result in stream_generate(
+                engine.model, engine.processor, chat_prompt, max_tokens=TEXT_MAX_TOKENS, temperature=0,
+            ):
+                if cancelled.is_set():
+                    return None
+                cleaned = regen_sanitizer.feed(result.text)
+                if regen_sanitizer.tool:
+                    continue
+                if cleaned:
+                    regen_parts.append(cleaned)
+                    for chunk in regen_speech.feed(cleaned):
+                        say_regen(chunk)
+        if cancelled.is_set():
+            return None
+        cleaned = regen_sanitizer.feed("", final=True)
+        if not regen_sanitizer.tool:
+            if cleaned:
+                regen_parts.append(cleaned)
+                for chunk in regen_speech.feed(cleaned):
+                    say_regen(chunk)
+            for chunk in regen_speech.finish():
+                say_regen(chunk)
+        return dedupe_sentences("".join(regen_parts).strip())
 
     with mx.stream(generation_stream):
         for result in stream_generate(
@@ -345,11 +499,12 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
             if sanitizer.tool:
                 speech.tool = True
                 speech.clear()
+                speak_local = False
+                held_clean = ""
             else:
                 clean_parts.append(cleaned)
-                if speak_local:
-                    for chunk in speech.feed(cleaned):
-                        speaker.say(chunk)
+                clean_seen += cleaned
+                feed_local(cleaned)
     if cancelled.is_set():
         return None
     cleaned = sanitizer.feed("", final=True)
@@ -357,11 +512,17 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
         speech.clear()
     else:
         clean_parts.append(cleaned)
+        clean_seen += cleaned
         if speak_local:
-            for chunk in speech.feed(cleaned):
-                speaker.say(chunk)
-            for chunk in speech.finish():
-                speaker.say(chunk)
+            feed_local(cleaned)
+            if speak_local and preamble_state(clean_seen) == "maybe":
+                speak_local = False
+                preamble_triggered = True
+                speech.clear()
+                held_clean = ""
+            if speak_local:
+                for chunk in speech.finish():
+                    say_local_chunk(chunk)
     clean_text = "".join(clean_parts).strip()
     raw_clean = re.sub(r"</?think[^>]*>", "", raw).strip()
     engine.last_raw = raw_clean
@@ -399,7 +560,19 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
         speak_all(text)
         return None if cancelled.is_set() else text
 
-    answer = clean_text or "I didn't catch that. Could you say it again?"
+    had_tool_markup = sanitizer.tool or "<tool_call>" in raw_clean
+    answer = dedupe_sentences(clean_text)
+    usable = not had_tool_markup and not preamble_triggered and bool(answer) and speaker.spoke
+    if not usable:
+        regenerated = regenerate_chat()
+        if cancelled.is_set():
+            return None
+        if regenerated:
+            return None if cancelled.is_set() else regenerated
+        answer = "I didn't catch that. Could you say it again?"
+        if not speaker.spoke:
+            speak_all(answer)
+        return None if cancelled.is_set() else answer
     if not speaker.spoke:
         speak_all(answer)
     return None if cancelled.is_set() else answer

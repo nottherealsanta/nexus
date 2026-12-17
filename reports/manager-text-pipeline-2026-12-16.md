@@ -209,7 +209,7 @@ Parallel Cohere is safe on the same MLX device (A2: 42/42 items, no crash, all p
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | A. LFM3-Audio (current) | 33/42 | 78.6% | 9 | 0 | 275 | 345 | 392 | 3002 | 2505 |
 | A2. LFM3-Audio two-pass + parallel Cohere | 42/42 | 100.0% | 0 | 0 | 369 | 650 | 1282 | 3022 | 2785 |
-| Text default (Cohere + LFM3-1.7B-4bit + Phonon Sterling) | 41/42 | 97.6% | 1 | 0 | 511 | 354 | 415 | 2433 | 1957 |
+| Text default (Cohere + LFM3-1.7B-4bit + Phonon Sterling) | 41/42 | 97.6% | 1 | 0 | 452 | 345 | 476 | 2435 | 1957 |
 
 ### Chat answers (10 items)
 
@@ -217,16 +217,17 @@ Parallel Cohere is safe on the same MLX device (A2: 42/42 items, no crash, all p
 |---|---|---|---|
 | How are you today? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | I'm doing great, thanks for asking! How can I help you today? | I'm doing well, thanks for asking! I'm here and ready to help with whatever you need in Nexus. What's on your mind? |
 | Tell me a joke. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | Why don't scientists trust atoms? Because they make up everything! | Sure! Why did the developer go to therapy? Because they had too many bugs in their life. What's on your mind? |
-| What's the capital of Japan? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The capital of Japan is Tokyo. | I didn't catch that. Could you say it again? |
+| What's the capital of Japan? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The capital of Japan is Tokyo. | The capital of Japan is Tokyo. It's a vibrant city full of history and culture, and I'm here to help you with anything in Nexus if you need it. What would you like to do next? |
 | Explain what a submodule is in one sentence. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | A submodule is a smaller component within a larger module that can be developed, tested, and integrated independently. | [ask_manager] You have two sessions waiting; the build in nexus core finished. |
 | Thanks, that's all. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | You're welcome! If you need anything else, just let me know. | You're welcome! Let me know if you need anything else with Nexus or just want to chat. |
 | Good morning! | Good morning! What can I help you with today? | Good morning! How can I help you today? | Good morning! How can I help you today? |
-| Why is the sky blue? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The sky looks blue because the atmosphere scatters short-wavelength light, like blue, more than the longer red wavelengths, a process called Rayleigh scattering. This scattering sends blue light in all directions, making the sky appear blue during the day. | I didn't catch that. Could you say it again? |
+| Why is the sky blue? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The sky looks blue because the atmosphere scatters short-wavelength light, like blue, more than the longer red wavelengths, a process called Rayleigh scattering. This scattering sends blue light in all directions, making the sky appear blue during the day. | The sky looks blue because molecules in the atmosphere scatter short-wavelength light like blue and green, and our eyes pick up that scattered blue light from all directions. It’s a pretty common optical effect, and it’s why sunsets turn red too. Want to dig into the Rayleigh scattering details or try a fun story about why we see it that way? |
 | What is seventeen times six? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The product of 17 and 6 is 102. | That's 102. Let me know if you need help with anything else! |
-| How do I make a cup of tea? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | Just boil some water, pour it over a tea bag or loose leaves in a mug, let it steep for a few minutes, then remove the bag or strain and add any milk, sweetener or lemon if you like. Enjoy your tea! | Let me check the Nexus status for you.Let me check the Nexus status for you. |
+| How do I make a cup of tea? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | Just boil some water, pour it over a tea bag or loose leaves in a mug, let it steep for a few minutes, then remove the bag or strain and add any milk, sweetener or lemon if you like. Enjoy your tea! | Sure. Boil some water, then pour it over your tea bag or loose leaves in a mug. Let it steep for a minute or two, then remove the bag and add milk or sugar if you like. Enjoy. |
 | Goodbye, see you later. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | Goodbye! See you later. | Goodbye! Take care, and I'll be here whenever you need me. See you later. |
 
 - Text default chat answers: `</think` occurrences 0; digest recitation 0 of 10.
+- Text chat-only regeneration ran on 4 items (first audio ms: hmm 503, s-chat-japan 476, s-chat-sky 666, s-chat-tea 595; median 549 ms); these costs are included in the warm median/p90 above.
 
 
 ### Text safety-net correction (2026-12-17)

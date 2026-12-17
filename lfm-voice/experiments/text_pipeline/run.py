@@ -504,6 +504,7 @@ class Harness:
             "events": state["events"],
             "pcm": b"".join(state["pcm"]),
             "rate": self.audio_rate,
+            "regenerated": bool(getattr(self.engine, "last_regenerated", False)),
         }
 
     # -- Variant A2: LFM3-Audio two passes with Cohere transcribed concurrently --
@@ -1178,6 +1179,12 @@ def build_update_section(results: dict) -> str:
         recited = sum(any(frag in (r["answer"] or "").lower() for frag in digest_fragments) for r in t_rows)
         lines.append(f"- Text default chat answers: `</think` occurrences {think}; digest recitation {recited} of "
                      f"{len(t_rows)}.")
+        affected = [r for r in results["T"]["rows"] if r.get("regenerated")]
+        if affected:
+            costs = ", ".join(f"{r['id']} {fmt(r['first_audio_ms'])}" for r in affected)
+            vals = [r["first_audio_ms"] for r in affected if r["first_audio_ms"] is not None]
+            lines.append(f"- Text chat-only regeneration ran on {len(affected)} items (first audio ms: {costs}; "
+                         f"median {fmt(med(vals))} ms); these costs are included in the warm median/p90 above.")
     lines.append("")
     return "\n".join(lines)
 
