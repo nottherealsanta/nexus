@@ -347,3 +347,9 @@ wait.
 - 2026-12-18: `evals.run --synth {phonon,libra}` wired (default Phonon; `--input user` still prefers user WAVs,
   missing Libra entry is a hard error, per-item input source and counts recorded) and smoke-run on `chat`
   (limit 5): text 5/5 pass, audio2 4/5 pass; sources user=3, libra=2 per mode. Full clean run started.
+- 2026-12-18: text-mode full clean run finished (`--input user --synth libra`, suites 1–14 + 30-min soak, suite 15
+  through scratch Core): input sources unique user=10, libra=301 (277 main + 24 core), noise=11, phonon=0.
+  Pass gates: ≤2 sentences 61/61, no digest recitation, no duplicated speech, I1–I4/I7/I8, I2 continuity 100%,
+  old-audio stop max 0 ms, local first audio 373.4/613.1 ms median/p90, resume ≤700 ms, soak 2.72 GB / -94 MB.
+  Fails: 4 missed requests (sess-auth, sess-docs, appr-no-stop, status-running), false actions 6.08% (9/148),
+  suite 10 73.3% (11/15), I5 60%, I6 80%, backchannel false-stop 20%.
