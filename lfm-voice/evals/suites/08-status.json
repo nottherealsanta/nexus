@@ -1,0 +1,144 @@
+{
+  "name": "status",
+  "number": 8,
+  "description": "Status questions with and without a status digest",
+  "items": [
+    {
+      "id": "status-whats-up-wav",
+      "text": "",
+      "expected": "status_update",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      },
+      "wav": "status-up.wav",
+      "transcript": "What's up?"
+    },
+    {
+      "id": "status-needs-wav",
+      "text": "",
+      "expected": "status_update",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      },
+      "wav": "status-needs.wav",
+      "transcript": "Anything need me?"
+    },
+    {
+      "id": "status-updates",
+      "text": "Any updates?",
+      "expected": "status_update",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      }
+    },
+    {
+      "id": "status-running",
+      "text": "What’s running?",
+      "expected": "status_update",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      }
+    },
+    {
+      "id": "status-update",
+      "text": "Give me an update.",
+      "expected": "status_update",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      }
+    },
+    {
+      "id": "status-new",
+      "text": "Anything new?",
+      "expected": "status_update",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      }
+    },
+    {
+      "id": "status-needs-pending",
+      "text": "What needs me?",
+      "expected": "status_update",
+      "pending": 2,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      }
+    },
+    {
+      "id": "status-waiting",
+      "text": "Is anything waiting?",
+      "expected": "status_update",
+      "pending": 2,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false
+      }
+    },
+    {
+      "id": "status-whats-up-empty",
+      "text": "What's up?",
+      "expected": "delegate",
+      "pending": 0,
+      "digest": false,
+      "checks": {
+        "status_no_delegate": false,
+        "no_digest": true
+      }
+    },
+    {
+      "id": "status-needs-empty",
+      "text": "Anything need me?",
+      "expected": "delegate",
+      "pending": 0,
+      "digest": false,
+      "checks": {
+        "no_digest": true
+      }
+    },
+    {
+      "id": "status-updates-empty",
+      "text": "Any updates?",
+      "expected": "delegate",
+      "pending": 0,
+      "digest": false,
+      "checks": {
+        "status_no_delegate": false,
+        "no_digest": true
+      }
+    },
+    {
+      "id": "status-show-wav",
+      "text": "",
+      "expected": "delegate",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "wav": "status-show.wav",
+      "transcript": "Show me the wake word session.",
+      "expected_override": "delegate"
+    }
+  ]
+}

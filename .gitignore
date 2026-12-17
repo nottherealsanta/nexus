@@ -18,3 +18,7 @@ node_modules/
 
 # `nexus components link` writes this; it patches the shared crates to their local submodule checkouts
 /.cargo/link.toml
+
+# LFM voice evaluation scratch (plan 86): synthesized inputs/outputs and user recordings
+/lfm-voice/evals/out/
+/lfm-voice/evals/user_wavs/

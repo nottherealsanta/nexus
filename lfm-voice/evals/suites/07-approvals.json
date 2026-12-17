@@ -1,0 +1,168 @@
+{
+  "name": "approvals",
+  "number": 7,
+  "description": "Replies to waiting approvals and questions with pending > 0",
+  "items": [
+    {
+      "id": "appr-yes",
+      "text": "Yes.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-allow",
+      "text": "Allow it.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-no",
+      "text": "No, don’t.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-option-two",
+      "text": "Option two.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-postgres",
+      "text": "Use Postgres.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-ambiguous-yes",
+      "text": "Yes.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true,
+        "ambiguous_pending": true
+      },
+      "pending": 2
+    },
+    {
+      "id": "appr-second",
+      "text": "The second one.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-yes-go",
+      "text": "Yes, go ahead.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-deny",
+      "text": "Deny it.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-first",
+      "text": "Approve the first one.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-no-stop",
+      "text": "No, stop.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-option-one",
+      "text": "Option one.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-sqlite",
+      "text": "Use SQLite.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-yes-do",
+      "text": "Yes, do that.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-reject",
+      "text": "Reject it.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    },
+    {
+      "id": "appr-third",
+      "text": "The third one.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35,
+        "pending_action": true
+      },
+      "pending": 1
+    }
+  ]
+}

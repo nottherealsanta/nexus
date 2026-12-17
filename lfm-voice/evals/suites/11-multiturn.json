@@ -1,0 +1,346 @@
+{
+  "name": "multiturn",
+  "number": 11,
+  "description": "Multi-turn conversations of 3–6 turns",
+  "items": [
+    {
+      "id": "mt-name",
+      "conversation": [
+        {
+          "id": "mt-name-1",
+          "text": "My name is Santa.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        },
+        {
+          "id": "mt-name-2",
+          "text": "What’s my name?",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "key_facts": [
+              "santa"
+            ],
+            "no_digest": true
+          }
+        },
+        {
+          "id": "mt-name-3",
+          "text": "Thanks.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-celsius",
+      "conversation": [
+        {
+          "id": "mt-temp-1",
+          "text": "What’s the temperature in Tokyo?",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          },
+          "delegate_reply": "It’s twenty degrees Celsius."
+        },
+        {
+          "id": "mt-temp-2",
+          "text": "And in Fahrenheit?",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          },
+          "delegate_reply": "That’s sixty-eight degrees Fahrenheit."
+        },
+        {
+          "id": "mt-temp-3",
+          "text": "Thanks.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-mixed",
+      "conversation": [
+        {
+          "id": "mt-mix-1",
+          "text": "What is the capital of Japan?",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "key_facts": [
+              "tokyo"
+            ],
+            "no_digest": true
+          }
+        },
+        {
+          "id": "mt-mix-2",
+          "text": "Open the nexus project.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        },
+        {
+          "id": "mt-mix-3",
+          "text": "How are you?",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-session-again",
+      "conversation": [
+        {
+          "id": "mt-sess-1",
+          "text": "What’s the auth refactor doing?",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        },
+        {
+          "id": "mt-sess-2",
+          "text": "Check on that one again.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        },
+        {
+          "id": "mt-sess-3",
+          "text": "Stop it.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-story-follow",
+      "conversation": [
+        {
+          "id": "mt-story-1",
+          "text": "Tell me a long story about a lighthouse.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": null,
+            "max_audio_s": 45,
+            "no_digest": true,
+            "no_duplication": true,
+            "longform": true
+          }
+        },
+        {
+          "id": "mt-story-2",
+          "text": "What is a lighthouse keeper called?",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "key_facts": [
+              "keeper"
+            ],
+            "no_digest": true
+          }
+        },
+        {
+          "id": "mt-story-3",
+          "text": "Thanks, that was nice.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-approval-follow",
+      "conversation": [
+        {
+          "id": "mt-appr-1",
+          "text": "Yes.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          },
+          "pending": 1
+        },
+        {
+          "id": "mt-appr-2",
+          "text": "No, the second one.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          },
+          "pending": 1
+        },
+        {
+          "id": "mt-appr-3",
+          "text": "Thanks.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          },
+          "pending": 0
+        }
+      ]
+    },
+    {
+      "id": "mt-status-then-project",
+      "conversation": [
+        {
+          "id": "mt-stat-1",
+          "text": "What’s up?",
+          "expected": "status_update",
+          "pending": 0,
+          "digest": true,
+          "checks": {
+            "status_no_delegate": true,
+            "no_digest": false
+          }
+        },
+        {
+          "id": "mt-stat-2",
+          "text": "Open the nexus project.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        },
+        {
+          "id": "mt-stat-3",
+          "text": "Anything need me?",
+          "expected": "status_update",
+          "pending": 0,
+          "digest": true,
+          "checks": {
+            "status_no_delegate": true,
+            "no_digest": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-math-follow",
+      "conversation": [
+        {
+          "id": "mt-math-1",
+          "text": "What is seventeen times six?",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "key_facts": [
+              "102"
+            ],
+            "no_digest": true
+          }
+        },
+        {
+          "id": "mt-math-2",
+          "text": "And divided by three?",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "key_facts": [
+              "34"
+            ],
+            "no_digest": true
+          },
+          "condition": "pause"
+        },
+        {
+          "id": "mt-math-3",
+          "text": "Nice.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-spell-use",
+      "conversation": [
+        {
+          "id": "mt-spell-1",
+          "text": "How do you spell necessary?",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "key_facts": [
+              "necessary"
+            ],
+            "no_digest": true
+          }
+        },
+        {
+          "id": "mt-spell-2",
+          "text": "Use it in a sentence.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        },
+        {
+          "id": "mt-spell-3",
+          "text": "Thanks.",
+          "expected": "local",
+          "checks": {
+            "max_sentences": 2,
+            "no_digest": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "mt-new-session-follow",
+      "conversation": [
+        {
+          "id": "mt-new-1",
+          "text": "Start a session about the flaky build.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        },
+        {
+          "id": "mt-new-2",
+          "text": "What’s it doing?",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        },
+        {
+          "id": "mt-new-3",
+          "text": "Stop it.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.35
+          }
+        }
+      ]
+    }
+  ]
+}
