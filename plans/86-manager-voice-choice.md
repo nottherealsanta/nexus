@@ -317,4 +317,12 @@ wait.
   over the 700 ms gate, because A2's text-mode resume is slow). Caveat: "old audio stop 0 ms" and "resume gap 0 ms"
   are measured on the simulated client and need a server-side measurement in the clean run.
   Remaining Cohere mishearings of mm/uh-huh/cough/laugh/door as words: filler-noise 9/15 on T.
-- 2026-12-17: step 5 (branch `lfm-evals-core`) and step 6 (branch `lfm-evals-record`) running.
+- 2026-12-17: step 6 merged (`6329c539`): `uv run python -m evals.record` (110 prompts mapped to suite ids; the
+  default input picked was the EMEET SmartCam C100 mic), `evals.run --input user`. The user has not recorded yet.
+- 2026-12-17: step 5 merged (`8f2f3b8c`): `evals.run --via-core` (scratch Core with seeded projects/sessions,
+  suite 15 with 22 turns, suite 16 with the 20 real-Luna items). Scripted Manager: 22/22 pass in both modes (Tier 1,
+  `start_session`, I4 "Shall I go on…?", I7 late "About …:" and "never mind"). Real Luna: integration passes on
+  every row, but answer quality is weak on projects (claimed 2 projects / "no Nexus Core" with 8 seeded; ignored
+  nexus-rune), good on sessions and approvals; spoken-answer latency 16.9 s median, 27.6 s p90. These are
+  Manager-side (Luna) issues, outside the T/A2 choice; noted for plan 87. Open bug: in text mode through Core the
+  I4 base story was delegated (being investigated).
