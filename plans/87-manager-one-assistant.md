@@ -38,8 +38,7 @@ One assistant to the user; short, relevant context for the model underneath.
   prompt, so the frozen prefix stays intact). The Manager adds to it only with a `remember` tool when the user says
   something worth keeping or asks it to; "forget X" removes. The user can open and edit the file. Each line keeps
   its date and source episode.
-- **Anything works**: web search is reliable (Core starts or checks SearXNG with the Manager, with a fallback
-  provider if it is down); the Manager answers everyday questions itself, uses tools for live data, and delegates
+- **Anything works**: web search is reliable (Core starts and checks SearXNG); the Manager answers everyday questions itself, uses tools for live data, and delegates
   Nexus work. Connectors (location, calendar, WhatsApp, the user's own apps) come later through one connector
   interface; this plan only leaves room for them.
 
