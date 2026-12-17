@@ -358,3 +358,9 @@ wait.
   recitation, I1/I2/I4/I7/I8, old-audio stop max 0 ms, local first audio 303.1/601.8 ms median/p90, resume
   ≤700 ms, soak 3.29 GB / 0 MB growth. Fails: 8 missed requests, suite 10 73.3% (11/15), I3 60%, I5 60%,
   I6 80%, I2 continuity 40%, backchannel false-stop 20%. Both modes complete all suites 1–15.
+- 2026-12-18: report `reports/manager-voice-eval-2026-12-18-libra.md` written (`final_report.py` updated for the
+  Libra run and side-by-side gate columns vs 2026-12-17 Phonon); both modes complete suites 1–15, suite 16
+  skipped. Neither candidate passes every gate on the user+Libra inputs: T fails missed requests (4), false
+  actions (6.08%), suite 10 (73.3%), I5 (60%), I6 (80%), backchannel false-stop (20%); A2 fails missed requests
+  (8), suite 10 (73.3%), I3 (60%), I5 (60%), I6 (80%), I2 continuity (40%), backchannel false-stop (20%).
+  Listening pack not regenerated (`listening.py` does not read these results).
