@@ -61,6 +61,8 @@ All of these are Concierge + Manager (the Concierge hands over; the Manager acts
 
 ## Text pipeline default (user decisions 2026-12-16; landed 2026-12-17)
 
+Follow-up (defects found live, interruptions with resume, the text-vs-LFM3-Audio decision): [86](86-manager-voice-choice.md).
+
 The Manager's local voice server runs a text pipeline by default (`LFM_MODEL=text`); the LFM3-Audio path stays
 available as `LFM_MODEL=audio`, and `omni` keeps working.
 

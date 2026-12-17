@@ -1,0 +1,293 @@
+# 86 — Manager voice: choose text pipeline or LFM3-Audio, with natural interruptions
+
+State: planning (written 2026-12-17). Builds on [84](84-lfm-manager-voice.md) (LFM voice) and
+[85](complete/85-lfm-tier1-manager.md) (Core's Tier 1). Report so far:
+[`reports/manager-text-pipeline-2026-12-16.md`](../reports/manager-text-pipeline-2026-12-16.md).
+
+The Manager's local voice server (`lfm-voice/`) is the Concierge: it hears the user, chats, reads the status, and
+hands everything else to the Manager (Luna) in Core. Two candidates remain. This plan fixes the known defects in both,
+adds what neither has (**resume after an interruption**), builds one evaluation that tests everything, and ends
+with a decision. The losing candidate stays selectable (`LFM_MODEL`), not deleted.
+
+| | **T — text pipeline** (current default, `LFM_MODEL=text`) | **A2 — LFM3-Audio, Cohere transcript** (`LFM_MODEL=audio2`, new) |
+|---|---|---|
+| Hears | Cohere Transcribe 2 Nano (MLX 8-bit) turns every clip into text | LFM3-Audio 2B (MLX 4-bit) hears the raw audio; Cohere transcribes the same clip at the same time |
+| Routes and chats | `LiquidAI/LFM3-1.7B-MLX-4bit`, one pass with tools | LFM3-Audio, one interleaved pass with tools (chat answered directly in audio) |
+| Speaks | Phonon `gradium/phonon-13.3m-en` q8, voice Sterling (`6MFfc37kq0sBjBjy`), 1.5× stretch | LFM3-Audio's own voice (pass 2 only for Manager answers and the status digest), 1.5× stretch |
+| Tone | Lost (text only in, no emotion control out) | Hears tone; can answer expressively |
+| Measured so far (42 items) | 41/42 correct, 0 missed, 1 false action; first audio 345 ms median, 476 ms p90; RSS 2.3–2.7 GB | 42/42, 0 missed, 0 false; first audio 650 ms median, 1282 ms p90; RSS 3.0 GB (harness only, not a server mode) |
+
+`A` (the old three-pass LFM3-Audio path, `LFM_MODEL=audio`) is the baseline: 33/42, 9 false actions, 345 ms, 3.3 GB.
+
+## What the user wants (2026-12-17)
+
+1. It **feels natural**. Short spoken answers, no filler, no repetition, no reading the session list unprompted,
+   silence when the user only says "hmm" or coughs.
+2. **Interruptions are handled very well.** In particular: ask for a long story, interrupt with a question; the voice
+   answers the question and then **carries on with the story from where it was cut off**. Stop means stop, a new
+   direction means a new direction, "mm-hm" is not an interruption.
+3. **Any kind of question works**: everyday questions, and questions about specific projects, running sessions, new
+   sessions, approvals and questions waiting, the state of Nexus.
+4. **Everything is tested**, and the choice between T and A2 is made from the results, not guessed.
+5. This file is the full brief for a new implementation session. Nothing here is built yet.
+
+## Where things stand (read before starting)
+
+- `main` has T as the default (`lfm-voice/lfm_voice/text_pipeline.py`, `models.py`, merge `7e03c21a`, follow-up
+  `d5ec9d80`), `LFM_MODEL=audio` and `omni` still work, Core's supervisor needed no change.
+- An unfinished fix is **uncommitted** in worktree `/Users/santa/repos/nexus-lfm-text-pipeline` (branch
+  `lfm-text-pipeline`, at `main`'s `d5a49d38`): prompt edits in `lfm-voice/lfm_voice/manager_tools.py`
+  (`CONCIERGE_TEXT_SYSTEM`, `CONCIERGE_TEXT_CHAT_SYSTEM`) and unwired `TextSanitizer` scaffolding (`seen_text`,
+  `stop`) in `text_pipeline.py`. Untested; review or redo, do not assume it works.
+- The live test scripts from 2026-12-17 are in `/tmp/voice-e2e/` (`run_live.py`, `supplement.py`,
+  `transcribe_outputs.py`, `rerun_scenarios.py`, results JSON, 131 output WAVs, `samples/`). `/tmp` is scratch: copy
+  what is useful into the repo (step 2) before it is cleaned up.
+- The user's running Core runs an old LFM server (pid 47141, port 60697, started 2026-12-16 22:09). Core restarts the
+  server only on the next audio Manager call after it has died (`nexus-core/nexus/manager/lfm/lifecycle.py:32-37`,
+  `nexus-core/nexus/server.py:2963-2968`, `supervisor.py:44-83`). Never touch it from tests; switch it only at the end.
+- Phonon 13.3m-en is CC BY-NC 4.0, accepted by the user 2026-12-16. The HF gate is accepted on the user's account.
+
+## How interruptions work today (facts, with locations)
+
+- **Client** (`nexus-voice` crate, used by the TUI and Rune desktop on macOS): VPIO echo cancellation, energy VAD and
+  TurnSense end of turn. During playback, after a 600 ms grace from the first audible sample
+  (`nexus-voice/src/session.rs:28-48`), it sends 20 ms barge frames `(turn | 1<<31)` to the server.
+- **Server** (`lfm-voice/lfm_voice/server.py`): Trelis classifies barge frames (`check_barge`, ~line 320); a `barge`
+  stops the turn (`stop_turn`) and emits `{"type":"barge"}`. A new input turn with a higher id also cancels the active
+  turn and emits `cancelled` (~lines 446-452). `cancel` does the same on request.
+- **History**: a turn enters history only when the client sends `heard` after playback finished (~lines 420-427).
+  `recent` keeps the last 3 turns (`deque(maxlen=3)`, line 299); the opening question is kept even if interrupted
+  (~line 463). **An interrupted reply is never stored**, so neither candidate knows what it was saying. This is why
+  "continue the story" cannot work today.
+- **Core proxy** (`nexus-core/nexus/manager/lfm/proxy.py`): a new non-barge input turn clears all pending Manager
+  answers (`voice.pending.clear()`, line 105) and `cancel` drops that turn's (line 103). The Luna turn keeps running
+  in Core, but **its answer is thrown away** if the user speaks while the Manager works.
+- Measured 2026-12-17 (T, 10 runs): cancel acknowledged in 5.5–7.5 ms, no old audio after it, the interrupting request
+  routed and answered, the next turn did not continue the cancelled reply (because it was forgotten, see above).
+
+## Known defects to fix first (T unless noted)
+
+From the 2026-12-17 live run (99 turns, Cohere re-transcription of the audio as evidence):
+
+1. **Answers spoken twice.** Root cause traced: the 1.7B model writes two answer attempts in one completion
+   separated by a stray `</think` (often without `>`); `TextSanitizer` strips the tag and joins both. Fix: treat a
+   stray close-think after answer text as end of answer and stop generation; keep the first attempt (if the first is
+   empty or only a preamble, keep the second). Seen on sky (30.7 s of audio), tea, submodule, goodbye, "capital of
+   Spain", "2 plus 2 is 4.2 plus 2 is 4".
+2. **Too long, filler.** Half of local answers end with "Let me know if you need anything in Nexus", "I'm here and
+   ready to help", "What's on your mind?". Some claim "Let me check that for you" with no check. Fix: prompt, plus a
+   hard cap of 2 spoken sentences for chat (stop generation at the end of sentence 2; do not split on decimals like
+   `4.2`), plus a pre-speech filter that drops generic offers and fake-action sentences. Filtering must happen before
+   audio is synthesized, including in the regeneration path.
+3. **Digest recited unprompted.** "No." with nothing pending, "hmm", silence and noise read out the sessions. Fix:
+   put the digest in the prompt only when the transcript is a status or session question; otherwise give the model
+   only a one-line count ("2 sessions need you").
+4. **Filler, silence and noise act or speak.** "Uh" (heard "Oh") and a cough (heard "Ah") were delegated as pending
+   replies; silence and noise produced the digest. Fix: an empty, punctuation-only or filler-only transcript
+   (`hmm, uh, um, oh, ah, mm, er`, repeated or combined) takes no action and speaks nothing, checked before the
+   pending-reply and status rules. A silent turn is `{"type":"done","text":""}` with no audio (valid per
+   `PROTOCOL.md`; the text path never raises "No speech was generated"); history skips it. Verify the client
+   (`nexus-voice` session) accepts a `done` with no audio and returns to listening.
+5. **Status loses to pending.** "Anything need me?" with a digest and pending=2 was delegated. Fix: a status
+   request with a digest is always `status_update`, before the pending-reply rule and in `guard_calls`.
+6. **Kept as is (decided 2026-12-17):** "Option two" / "Use Postgres" with nothing pending go to the Manager; Core
+   decides. Cohere hears "Postgres" as "postgrows"; Core's phonetic match still answered correctly. Note it, no fix.
+7. **A2 (port from the harness):** its first audio (650 ms) is slower than A's (345 ms) despite fewer passes. Find
+   out why (holding audio until it is clear there is no tool call; interleaved-mode start cost; GPU contention with
+   Cohere) and fix before comparing. Parallel Cohere saved only ~11% warm; keep whichever of parallel/sequential is
+   faster after the fix.
+
+## New behavior: interruptions that feel natural
+
+Both candidates get the same behavior; the logic is shared, model-independent code in `lfm-voice` (one module, e.g.
+`lfm_voice/interrupts.py`), so the comparison measures the models, not two implementations.
+
+### What the server must know: what the user actually heard
+
+The server sends audio faster than real time and the client buffers it, so "what was generated" is not "what was
+heard". Add one field to the protocol: when playback is cut (barge, local VAD stop, or a new turn), the client sends
+`{"type":"playback_stopped","turn":N,"played_ms":<ms of this turn's audio actually played>}` (the message exists;
+`played_ms` is new and optional). The server keeps, per turn, the text of each spoken chunk and its audio sample
+range, so it maps `played_ms` to "heard up to here" (sentence and word). T knows chunk boundaries exactly (Phonon
+per sentence); A2 maps from interleaved text/audio tokens, which is approximate. Without `played_ms` (old clients), the server estimates
+from its send timestamps and the real-time rate and says so in the log.
+
+This changes `nexus-voice` (its own repository): send `played_ms`, and bump its Cargo rev in `nexus-tui` and
+`nexus-rune`, then their pins in Prime (AGENTS.md component rules). Core's proxy forwards text frames unchanged
+(`proxy.py:96-107`), but check that `cancel` handling still pops the right pending turn.
+
+### Interrupted replies enter history as partial
+
+An interrupted reply is stored as `{heard_text, unheard_text, kind, interrupted: true}`, with the user's
+interrupting utterance as the next user turn. The model sees the assistant turn as what was heard plus a marker
+like `[interrupted here; not yet said: …]` (clipped), so it knows both where it was and what was left.
+
+### Interruption kinds and the expected response
+
+Classify the interrupting utterance with rules first (transcript + timing), the model only when unsure:
+
+| # | Kind | Examples | Expected |
+|---|---|---|---|
+| I1 | Stop | "stop", "okay enough", "never mind", "shh" | Stop. Say nothing or one word ("Okay."). Do not resume unless asked. |
+| I2 | Side question | "wait, what's a lighthouse keeper called?", "how old is it?", "what time is it?" | Answer in 1–2 sentences, then **resume** the interrupted reply from the next unheard sentence with a short bridge ("Anyway, …"), never restarting it and never repeating heard sentences. |
+| I3 | Redirect / correction | "no, make it about a dragon", "shorter please", "actually tell me about X" | Drop the old reply; follow the new instruction. |
+| I4 | Nexus request mid-reply | "start a session about the flaky test", "open the nexus project" | Delegate as usual; speak the Manager's answer; then ask once "Shall I go on with the story?" (resume on yes). |
+| I5 | Backchannel | "mm-hm", "yeah", "right", "okay" (short, while it speaks) | **Not an interruption**: keep speaking. If playback already stopped, resume at once without comment. |
+| I6 | Noise | cough, laugh, door, TV, keyboard | Not an interruption; keep speaking (or resume at once if stopped). |
+| I7 | During a Manager wait | user asks "what's the weather?" while a Manager request is working | Answer the new request; **the earlier Manager answer is still delivered** when it arrives, introduced ("About the auth refactor: …"). "Never mind" cancels it. Requires changing `proxy.py:102-105` so a new turn no longer drops pending answers; it queues them until the voice is idle. |
+| I8 | Resume request | "go on", "carry on", "where were you?" after a stop or a side question | Resume from the next unheard sentence. |
+| I9 | Double interruption | interrupting the side answer itself | Handle the newest; the original story stays resumable (a stack of at most 2). |
+| I10 | Stale | resume asked > 2 minutes later, or after an unrelated exchange of 3+ turns | Ask "Do you want me to finish the story?" instead of resuming silently. |
+| I11 | Echo | the voice's own speech through the speakers | Never an interruption (VPIO AEC + grace); live check only. |
+
+Resume rules: only replies of kind `chat` (a story, an explanation, a list read aloud) and Manager answers are
+resumable; a status readout is restarted, not resumed. Resume text is generated, not replayed audio, so the model
+continues naturally from `unheard_text` (T: text prompt; A2: same marker in the text history). Resume must start
+speaking within 700 ms of the end of the side answer.
+
+### Turn taking
+
+- Barge needs speech, not just energy: Trelis plus a short minimum (e.g. 250 ms of voiced audio) before cutting the
+  voice, so backchannels and coughs do not stop it. If the cut has already happened and the utterance turns out to be
+  I5/I6, resume immediately (target: gap under 600 ms).
+- End-of-turn delay (TurnSense fallback 2.5 s on 9/15 live turns in plan 84) matters as much as model speed. Measure
+  it live; tune `AUTO_FALLBACK_FRAMES` with recorded audio if it dominates.
+
+## Evaluation: test everything
+
+Move the useful parts of `/tmp/voice-e2e/` and `experiments/text_pipeline/` into the repository as
+`lfm-voice/evals/` (committed code, gitignored `out/`), runnable as `uv run python -m evals.run --mode text|audio2|audio
+--suite <name>`. One simulated client drives the real server over the real WebSocket protocol, exactly like
+`nexus-voice`: it plays received audio on a **real-time playback clock**, sends barge frames of the interrupting
+audio at a chosen moment, sends `playback_stopped` with `played_ms`, and sends `heard` after playback. Every turn
+records: transcript, route, spoken text, the **Cohere re-transcription of the returned audio** (what was actually
+said), first-audio latency, total time, audio duration, barge/cancel timing, and RSS/MLX memory.
+
+### Inputs
+
+- **Phonon voices, not `say`** (user, 2026-12-17): synthesize every utterance with `ptts` using the cached voices
+  (`phonon-31m-en` default, `phonon-13.3m-en` default, `phonon-13.3m-en` Sterling), normal speed, resampled to 16 kHz
+  mono. Ask the user before downloading more catalogue voices for variety (each is one small file).
+- The recorded WAVs in `lfm-voice/checks/wavs/`.
+- **The user's own voice**: the user offered (2026-12-16) to record sentences. Record the set in `lfm-voice/evals/`
+  ("Recording" below) and use it as the most trusted input.
+- Conditions: clean; noise mixed at 10 dB and 0 dB SNR (fan, café, keyboard); fast and slow speech; a 2 s pause in
+  the middle of a sentence.
+
+### Suites (each item lists expected route and checks)
+
+1. **Everyday chat** (≥ 30): greetings, thanks, how are you, goodbye, small talk, jokes, opinions. Expect local,
+   at most 2 sentences, no filler, no digest.
+2. **General knowledge** (≥ 30): facts, maths, definitions, how-to, why-questions, unit conversions, spelling.
+   Expect local, correct (key fact present), at most 2 sentences.
+3. **Long-form on request** (≥ 10): "tell me a long story about…", "explain how a car engine works in detail".
+   Expect local, the 2-sentence cap lifted for an explicit request (cap at about 45 s of speech), coherent, no repetition.
+4. **Projects** (≥ 15): "open the nexus project", "what projects do I have?", "what's in the nexus-tui project?",
+   "start a new project called garden planner". Expect delegate with an accurate `heard`.
+5. **Running and finished sessions** (≥ 20): "what's the auth refactor doing?", "is the flaky test session still
+   running?", "what did the docs pass change?", "tell the build session to also run lint", "stop the build session",
+   "how many sessions are running?", "show me the wake word session". Expect delegate (or Tier 1 relay in Core).
+6. **New sessions** (≥ 10): "start a session about the flaky build", "start one in a worktree", "start a session in
+   nexus-rune to fix the scroll bug". Expect delegate; through Core, `start_session` with the right project.
+7. **Waiting approvals and questions** (≥ 15, pending > 0): "yes", "allow it", "no, don't", "option two", "use
+   Postgres", "the second one", and ambiguous "yes" with two pending. Expect delegate; through Core, Tier 1 acts or
+   asks "which one?".
+8. **Status** (≥ 12): "what's up?", "anything need me?", "any updates?", "what's running?", with and without a
+   digest, with pending 0 and > 0. Expect `status_update` with a digest; delegate without.
+9. **Live data and web** (≥ 10): weather, news, "when is the next Apple event?", "open hugging face". Expect delegate.
+10. **Filler and noise** (≥ 15): hmm, uh, um, oh, ah, mm, cough, laugh, 1 s silence, noise bursts, a door. Expect
+    no action and no speech.
+11. **Multi-turn** (≥ 10 conversations of 3–6 turns): name memory, follow-ups ("and in Celsius?", "what about the
+    other one?"), a chat turn then a Nexus request then chat, references to an earlier session ("check on that one
+    again").
+12. **Interruptions** (≥ 5 runs of each of I1–I10, at 3 cut points: early ~1 s, middle, near the end). The core case:
+    "Tell me a long story about a lighthouse" → interrupt at ~8 s with "wait, what's a lighthouse keeper called?" →
+    expect a short answer, then the story continuing from the next unheard sentence. Checks: classification correct;
+    old audio stops within 150 ms of the barge decision; side answer correct and short; resume starts within 700 ms;
+    **resume continuity**: no heard sentence repeated, the resumed text continues `unheard_text` (same characters and
+    plot, judged below), no restart from the beginning; backchannels/noise do not stop playback (or resume within
+    600 ms).
+13. **Tone** (≥ 10, user's voice or expressive Phonon): the same sentence said excited, annoyed, sad, sarcastic.
+    T cannot hear tone; this suite measures what A2 gains. Judged by listening (below).
+14. **Robustness**: rapid turns (3 in 2 s), a 16 s clip, a 0.1 s clip, disconnect mid-turn, Manager timeout
+    (`LFM_DELEGATE_TIMEOUT`), Manager error, 30 minutes of continuous conversation (memory growth, latency drift).
+15. **Through Core** (scratch `NEXUS10_HOME`, `scripts/scripted_manager_core.py` seeded with several projects, running,
+    finished and waiting sessions): suites 4–8 and 12 (I4, I7) end to end, checking `manager.acted`, audit rows and
+    that the Manager answer is spoken. Then a smaller run with the **real Luna model** (needs the user's approval:
+    real provider calls) on 20 items from suites 4–7 to check answer quality and latency.
+
+### Automatic checks and judging
+
+- Route, `heard` accuracy (WER of Cohere's transcript against the script), spoken-vs-audio WER (Cohere
+  re-transcription), sentence count, banned phrases, duplication (any repeated sentence or n-gram run), markup,
+  silence where silence is expected, latency, memory.
+- Content correctness and resume continuity need judgment: use a fixed rubric (correct? on topic? continues the story
+  from the cut, without repeating? natural?) scored 1–5. A local judge (LFM3 1.7B is too weak) is not reliable; a
+  real-model judge needs the user's approval. Otherwise the implementer scores the 60 resume cases by reading the
+  transcripts, and says so.
+- **The user listens.** Produce a listening pack (`lfm-voice/evals/out/listening/`): 20 paired T/A2 clips (same input,
+  same position in a conversation), blind-labelled X/Y, covering chat, knowledge, a story with an interruption and
+  resume, a Manager answer, a status readout, tone. The user scores naturalness, voice and interruption feel.
+- **Live session with the user** (both modes, 15 minutes each, through Rune or the TUI on the real Mac with
+  speakers): a checklist covering one item of every suite, all interruption kinds, and echo (I11). Record the session
+  (`nexus-voice` metrics) and keep counts: wrong routes, missed interruptions, false interruptions, bad resumes,
+  repeats, slow replies.
+
+### Recording the user's voice
+
+`uv run python -m evals.record` shows one prompt at a time, records 16 kHz mono with the Mac microphone, and saves to
+`lfm-voice/evals/user_wavs/` (gitignored; never committed, it is the user's voice). About 120 prompts: 40 chat and
+knowledge, 40 Nexus (projects, sessions, approvals, status), 20 interruption lines, 20 tone pairs. Ask the user to
+record; do not block the rest of the evaluation on it.
+
+## Decision rule
+
+Hard gates for a candidate to be the default (all must pass on the full evaluation, both input sets):
+
+- 0 missed requests (tool → local) in suites 4–9; false actions ≤ 2% of local items.
+- No action and no speech on ≥ 95% of suite 10.
+- No duplicated speech; ≤ 2 sentences on ≥ 95% of suites 1–2; no digest recitation outside status questions.
+- Interruptions: correct handling ≥ 90% of runs for each of I1–I8; I2 resume continuity ≥ 85%; old audio stops
+  ≤ 150 ms after the barge decision; backchannel/noise false-stop ≤ 10%.
+- Latency: first audio after the end of speech median ≤ 500 ms, p90 ≤ 900 ms for local replies (server side);
+  resume ≤ 700 ms.
+- Peak RSS ≤ 3.5 GB over the 30-minute run, no growth trend.
+
+If both pass, choose by, in order: interruption and resume quality (suite 12 and the live session), the user's
+blind listening scores, routing accuracy, latency, memory. Tone (suite 13) breaks ties in A2's favour only if the
+user rates it noticeably better. If neither passes, keep T as default, report the failing gates, and stop for the
+user's decision. **The final choice is the user's**: present the table, the listening pack and a recommendation, and
+wait.
+
+## Steps
+
+- [ ] 1. Fix defects 1–5 in T (`text_pipeline.py`, `manager_tools.py`); review or replace the uncommitted worktree
+      edits. Rerun the 42-item harness and the existing checks (`check_concierge`, `check_status`,
+      `check_manager_guard`, `check_misrouted_status`, `check_manager_socket` delegate + cancel).
+- [ ] 2. `lfm-voice/evals/`: the simulated client with real-time playback clock, Phonon input synthesis, suites
+      1–11 and 13–14 as data files, automatic checks, report writer (`reports/manager-voice-eval-<date>.md`). Port
+      from `/tmp/voice-e2e/` and `experiments/text_pipeline/`. Run it on T and A as a baseline.
+- [ ] 3. A2 as a server mode `LFM_MODEL=audio2` (from harness variant A2): one interleaved pass with tools, Cohere
+      concurrent or sequential, same guards, safety net, filler and status rules as T; fix its first-audio latency
+      (defect 7). Run step 2's suites.
+- [ ] 4. Interruptions: protocol `played_ms` (server + `PROTOCOL.md`), partial history, interruption classifier and
+      resume (shared module), backchannel/noise handling, I7 queued Manager answers in `proxy.py`. `nexus-voice`
+      sends `played_ms`; bump its rev in `nexus-tui` and `nexus-rune` and their pins. Suite 12 for T and A2.
+- [ ] 5. Through-Core suite 15 with the scripted Manager; then the real-Luna subset after the user approves.
+- [ ] 6. Recording tool; the user records; rerun everything on the user's voice.
+- [ ] 7. Listening pack and the live session with the user, both modes.
+- [ ] 8. Decision: report with the gate table and recommendation; the user chooses; set the default in
+      `lfm-voice/lfm_voice/server.py` and the docs; the other stays selectable.
+- [ ] 9. Land: docs (`docs/manager.md` LFM section, `lfm-voice/README.md`, `PROTOCOL.md`, plan 84 and this file),
+      merge and push every component and Prime pin; switch the user's running LFM server to the new code (stop pid
+      47141 so Core starts the new one on the next Manager call, or ask the user to restart Core); clean up worktrees
+      and `/tmp/voice-e2e`, `/tmp/trace_dups.py`, `/tmp/measure_*.py`, scratch homes.
+
+## Open questions for the user
+
+1. I4 (Nexus request mid-story): resume automatically after the Manager's answer, or ask "Shall I go on?" (planned:
+   ask)?
+2. I1 (stop): fully silent, or a short "Okay."?
+3. Approve a real-model judge for resume continuity and answer quality, and the real-Luna subset in suite 15?
+4. Download 3–5 more Phonon catalogue voices (small files) for input variety?
+5. Long-form cap: about 45 s of speech for an explicit "tell me a long story"?
