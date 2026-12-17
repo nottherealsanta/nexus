@@ -34,12 +34,13 @@ def stream(messages, clips, cancelled, emit, *, mode, **kwargs):
     return "Hello!", True
 
 engine.stream_reply = stream
+engine.transcribe = lambda audio: "hello Luna"
 
 def delegate(heard):
     raise AssertionError(f"unexpected delegation: {heard}")
 
 assert engine.reply(object(), [], Event(), lambda event: None, delegate=delegate) == "Hello!"
-assert passes == ["text", "text", "interleaved"], passes
+assert passes == ["text", "interleaved"], passes
 assert matches_manager_request(call, "what's up?", "There is a pending approval.")
 assert matches_manager_request(call, "anything new?", "There is a pending approval.")
 assert matches_manager_request(call, "What's up with the wake word session?", "There is a pending approval.")
@@ -60,6 +61,7 @@ def status_stream(messages, clips, cancelled, emit, *, mode, **kwargs):
     assert mode == 'audio' and messages[1]['content'] in ('x' * 600, 'delegated')
     return '', True
 engine.stream_reply = status_stream
+engine.transcribe = lambda audio: "What's up?"
 assert engine.reply(object(), [], Event(), events.append, delegate=delegate, digest='x' * 700) == 'x' * 600
 assert events == [{'type': 'tool', 'name': 'status_update', 'text': 'Checking'}]
 assert ('Right now in Nexus:\n' + 'x' * 600) in status_prompts[0]

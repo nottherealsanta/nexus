@@ -13,7 +13,18 @@ def main():
     args = parser.parse_args()
     if args.command == "download":
         os.environ["HF_HUB_OFFLINE"] = "0"
-        from huggingface_hub import snapshot_download
+        from huggingface_hub import hf_hub_download, snapshot_download
+        from .models import (
+            PHONON_MODEL_PATTERNS,
+            PHONON_REPO_ID,
+            PHONON_VOICE_CATALOG_ID,
+            PHONON_VOICE_CATALOG_REVISION,
+            PHONON_VOICE_PATH,
+            TEXT_MODEL_ID,
+        )
+        snapshot_download(TEXT_MODEL_ID)
+        snapshot_download(PHONON_REPO_ID, allow_patterns=PHONON_MODEL_PATTERNS)
+        hf_hub_download(PHONON_VOICE_CATALOG_ID, PHONON_VOICE_PATH, revision=PHONON_VOICE_CATALOG_REVISION)
         snapshot_download("LiquidAI/LFM3-Audio-2B-MLX-4bit")
         snapshot_download("mlx-community/cohere-transcribe-2.0-nano-8bit", revision="a672c2ff33b580749bd81473b4526a1a0b021e9f")
         snapshot_download("brgroup/TurnSense", revision="341dd68c9df87d74d35b9cee63a1dcf0fff24966", allow_patterns="TurnSense1.1/*")

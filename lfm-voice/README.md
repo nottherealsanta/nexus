@@ -2,9 +2,20 @@
 
 Python 3.12 on Apple Silicon. Run `uv sync`, then `uv run python -m lfm_voice download` online to populate the model caches. The Trelis repository is gated: accept its conditions and log in with `hf auth login`. Alternatively set `LFM_TRELIS_DIR` to a directory containing `barge-in-detector.pt`. The server defaults to Hugging Face offline mode; no token is embedded.
 
-Run `uv run python -m lfm_voice serve --tools demo --port 7861` or use `--tools manager` for the Concierge, the Manager's voice. Manager mode retains the single `ask_manager` tool for actions, Nexus requests and live data; social chat stays local. `--barge trelis|off` controls interruption detection. `LFM_PORT`, `LFM_BARGE`, `LFM_TTS=native`, and `LFM_MODEL=audio` are supported. See [PROTOCOL.md](PROTOCOL.md). `LFM_TEST_WAVS` points the reference checks at the reference WAV directory. Run `uv run python checks/check_concierge.py --port 7861` against a manager-mode server to check the recorded routing examples without playing audio.
+Run `uv run python -m lfm_voice serve --tools demo --port 7861` or use `--tools manager` for the Concierge, the Manager's voice. The default manager pipeline is text: Cohere Transcribe 2 Nano hears the clip, `LiquidAI/LFM3-1.7B-MLX-4bit` routes and chats in one pass, and Phonon `hf://gradium/phonon-13.3m-en` (q8) speaks with the Sterling voice from `gradium/phonon-voices`. Manager mode retains the single `ask_manager` tool for actions, Nexus requests and live data; social chat stays local. `--barge trelis|off` controls interruption detection. `LFM_PORT`, `LFM_BARGE`, `LFM_TTS=native`, and `LFM_MODEL=text|audio|omni` (default `text`) are supported; `audio` keeps the previous LFM3-Audio path. See [PROTOCOL.md](PROTOCOL.md). `LFM_TEST_WAVS` points the reference checks at the reference WAV directory. Run `uv run python checks/check_concierge.py --port 7861` against a manager-mode server to check the recorded routing examples without playing audio.
 
-Assets: LiquidAI/LFM3-Audio-2B-MLX-4bit, mlx-community/cohere-transcribe-2.0-nano-8bit (revision a672c2ff33b580749bd81473b4526a1a0b021e9f; ASR via `mlx-audio` pinned to Git `1e3eb780dc1f35913170c174988257a244d13246`), brgroup/TurnSense (revision 341dd68c9df87d74d35b9cee63a1dcf0fff24966), Trelis/barge-in-detector, UsefulSensors/moonshine-tiny (revision 390624ed33d594443aa4aa221f5b9f283b545b5a). Model licences are in their respective repositories; vendored Trelis source and notices are in `trelis-notices/` (Apache-2.0). Weights are not vendored.
+Assets: LiquidAI/LFM3-1.7B-MLX-4bit (text default), LiquidAI/LFM3-Audio-2B-MLX-4bit (audio/omni), mlx-community/cohere-transcribe-2.0-nano-8bit (revision a672c2ff33b580749bd81473b4526a1a0b021e9f; ASR via `mlx-audio` pinned to Git `1e3eb780dc1f35913170c174988257a244d13246`), Phonon `hf://gradium/phonon-13.3m-en` (q8; CC BY-NC 4.0) and the Sterling voice file `voices/6MFfc37kq0sBjBjy.safetensors` from `gradium/phonon-voices` (revision 48cc4f312168a83651a71485b58640f09ad4bc36), brgroup/TurnSense (revision 341dd68c9df87d74d35b9cee63a1dcf0fff24966), Trelis/barge-in-detector, UsefulSensors/moonshine-tiny (revision 390624ed33d594443aa4aa221f5b9f283b545b5a). Model licences are in their respective repositories; vendored Trelis source and notices are in `trelis-notices/` (Apache-2.0). Weights are not vendored. `python -m lfm_voice download` fetches the configured Phonon model files and the single configured voice file, not the whole voice catalogue.
+
+## Trying the Manager voice live
+
+1. Run `uv run python -m lfm_voice download` once (or `nexus voice lfm init`).
+2. Restart Core (`nexus restart`) so the supervisor starts the current `lfm-voice` with the new default; confirm
+   `nexus voice lfm status` reports `"state": "ready"` (`rate` 24000, `trelis` true). Keep `manager.mode = "lfm"`
+   (the default) and `manager.enabled = true` / `manager.lfm_warm` as you prefer.
+3. Start a Manager voice call from TUI/Rune or `nexus manager`; the default text pipeline answers and delegates.
+4. To switch back to LFM3-Audio, restart Core with `LFM_MODEL=audio` in its environment (the supervisor passes its
+   environment to `uv run ... serve`); `LFM_MODEL=omni` selects the Omni model. `nexus voice lfm status` confirms the
+   loaded model id in the supervisor log/readiness (same `ready` handshake and 24 kHz rate).
 
 ## Known issues carried over
 

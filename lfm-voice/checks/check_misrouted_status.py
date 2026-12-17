@@ -21,6 +21,7 @@ def run(heard, digest="2 sessions need you", pending=0, seconds=1.0, router=STAT
         return ("Hi!", True) if mode == "interleaved" else ("", True)
 
     engine.stream_reply = stream
+    engine.transcribe = lambda audio, heard=heard: heard
     engine.reply(np.zeros(int(16000 * seconds), dtype=np.float32), [], Event(), lambda _: None,
                  delegate=lambda h: delegated.append(h) or "ok", digest=digest, pending=pending)
     return delegated, modes

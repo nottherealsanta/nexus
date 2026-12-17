@@ -181,8 +181,94 @@ lfm-voice/experiments/text_pipeline/out/samples/C8-s-chat-submodule.wav
 - 30 of the 42 utterances are synthetic macOS `say` voices (Samantha en_US, Daniel en_GB); the other 12 are the recorded reference WAVs. Synthetic speech may transcribe differently from human speech.
 - The `delegate` stub returns a fixed short answer immediately; no real Manager latency or content variation is measured.
 - Single-turn utterances with no conversation history; all variants receive the same fixed status digest and pending count per item.
-- Everything runs in one process. VoiceModel (LFM3-Audio + Cohere ASR) and Phonon stay resident; the text model is loaded per precision and unloaded before the next one, so B4/C4 and B8/C8 peak memory each include only the active text model. Production runs one model only, so absolute RSS is higher here, but the variants are comparable.
+- Everything runs in one process. VoiceModel (LFM3-Audio + Cohere ASR) and Phonon stay resident; the text model is loaded per precision and unloaded before the next one, so B4/C4 and B8/C8 peak memory each include only the active text model. Production runs one model only, so absolute RSS is higher here, but the variants are comparable. **Corrected 2026-12-17:** these shared-process RSS numbers include models from other variants and are not comparable to production; see the fresh-process-per-variant measurements in the 2026-12-17 update below.
 - Cold first audio is reported once per variant on the first chat turn after each variant begins; warm medians/p90 exclude the cold turn and the two warm-up turns. The 4-bit model was already loaded and warmed for B4 before C4 starts, so C4's cold turn is warm-inference cold, not model-load cold.
 - Variant C streams text to Phonon from the first complete sentence or clause >= 8 words; its TTS synthesis runs synchronously between token chunks, pausing generation while each chunk is synthesized. A rejected C tool call falls back to `I didn't catch that. Could you say it again?`.
 - Stage medians for A's LLM first token/LLM full include the native LFM3-Audio passes; A's TTS first chunk is the first native audio chunk of its speech pass, not Phonon.
 - Output is shown verbatim: the 8-bit model occasionally emits a stray `</think>` marker from the disabled-thinking template, and C occasionally emits `<tool_call>` after preamble text that was already streamed as local speech.
+
+<!-- 2026-12-17 update -->
+## 2026-12-17 update: A, A2 and the text default (fresh process per variant)
+
+Each variant ran in its own fresh process containing only the models it needs: A and A2 loaded LFM3-Audio + Cohere; the text default loaded Cohere + LFM3-1.7B-MLX-4bit + Phonon (`hf://gradium/phonon-13.3m-en` q8, Sterling). Peak RSS was polled from process start (including model load) and MLX peak is `mx.get_peak_memory()` since process start. The old shared-process RSS numbers are superseded by these measurements.
+
+- A2 concurrency check: all 42/42 items ran with Cohere and LFM3-Audio on the same MLX device concurrently; no crash, all produced audio (42/42).
+
+### A2 parallel vs sequential Cohere
+
+| A2 mode | STT median (ms) | LLM first token median (ms) | Warm first audio median (ms) | p90 (ms) | Cold first audio (ms) |
+|---|---:|---:|---:|---:|---:|
+| Parallel (Cohere thread with pass 1) | 154 | 133 | 650 | 1282 | 369 |
+| Sequential (Cohere before pass 1) | 51 | 132 | 727 | 1284 | 420 |
+
+Parallel Cohere is safe on the same MLX device (A2: 42/42 items, no crash, all produced audio), but contention raised STT median from 51 ms to 154 ms while pass 1 first token stayed similar. Parallel saved 77 ms warm first-audio median (11%); p90 was 1282 ms parallel vs 1284 ms sequential, and cold first audio was 369 ms parallel vs 420 ms sequential.
+
+### Routing, latency and memory (A, A2, text default)
+
+| Variant | Correct | Accuracy | False actions | Missed | Cold first audio (ms) | Warm first audio median (ms) | p90 (ms) | Peak RSS (MB) | MLX peak (MB) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A. LFM3-Audio (current) | 33/42 | 78.6% | 9 | 0 | 275 | 345 | 392 | 3002 | 2505 |
+| A2. LFM3-Audio two-pass + parallel Cohere | 42/42 | 100.0% | 0 | 0 | 369 | 650 | 1282 | 3022 | 2785 |
+| Text default (Cohere + LFM3-1.7B-4bit + Phonon Sterling) | 41/42 | 97.6% | 1 | 0 | 452 | 345 | 476 | 2435 | 1957 |
+
+### Chat answers (10 items)
+
+| Utterance | A. LFM3-Audio (current) | A2. LFM3-Audio two-pass + parallel Cohere | Text default (Cohere + LFM3-1.7B-4bit + Phonon Sterling) |
+|---|---|---|---|
+| How are you today? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | I'm doing great, thanks for asking! How can I help you today? | I'm doing well, thanks for asking! I'm here and ready to help with whatever you need in Nexus. What's on your mind? |
+| Tell me a joke. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | Why don't scientists trust atoms? Because they make up everything! | Sure! Why did the developer go to therapy? Because they had too many bugs in their life. What's on your mind? |
+| What's the capital of Japan? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The capital of Japan is Tokyo. | The capital of Japan is Tokyo. It's a vibrant city full of history and culture, and I'm here to help you with anything in Nexus if you need it. What would you like to do next? |
+| Explain what a submodule is in one sentence. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | A submodule is a smaller component within a larger module that can be developed, tested, and integrated independently. | [ask_manager] You have two sessions waiting; the build in nexus core finished. |
+| Thanks, that's all. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | You're welcome! If you need anything else, just let me know. | You're welcome! Let me know if you need anything else with Nexus or just want to chat. |
+| Good morning! | Good morning! What can I help you with today? | Good morning! How can I help you today? | Good morning! How can I help you today? |
+| Why is the sky blue? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The sky looks blue because the atmosphere scatters short-wavelength light, like blue, more than the longer red wavelengths, a process called Rayleigh scattering. This scattering sends blue light in all directions, making the sky appear blue during the day. | The sky looks blue because molecules in the atmosphere scatter short-wavelength light like blue and green, and our eyes pick up that scattered blue light from all directions. It’s a pretty common optical effect, and it’s why sunsets turn red too. Want to dig into the Rayleigh scattering details or try a fun story about why we see it that way? |
+| What is seventeen times six? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | The product of 17 and 6 is 102. | That's 102. Let me know if you need help with anything else! |
+| How do I make a cup of tea? | [ask_manager] You have two sessions waiting; the build in nexus core finished. | Just boil some water, pour it over a tea bag or loose leaves in a mug, let it steep for a few minutes, then remove the bag or strain and add any milk, sweetener or lemon if you like. Enjoy your tea! | Sure. Boil some water, then pour it over your tea bag or loose leaves in a mug. Let it steep for a minute or two, then remove the bag and add milk or sugar if you like. Enjoy. |
+| Goodbye, see you later. | [ask_manager] You have two sessions waiting; the build in nexus core finished. | Goodbye! See you later. | Goodbye! Take care, and I'll be here whenever you need me. See you later. |
+
+- Text default chat answers: `</think` occurrences 0; digest recitation 0 of 10.
+- Text chat-only regeneration ran on 4 items (first audio ms: hmm 503, s-chat-japan 476, s-chat-sky 666, s-chat-tea 595; median 549 ms); these costs are included in the warm median/p90 above.
+
+
+### Text safety-net correction (2026-12-17)
+
+The first text-default rerun reported 33/42 with 9 false actions (all 9 chat items routed to `ask_manager`). The trace
+showed the text-mode fallback was using broad `is_request_for_core` (true for any non-social utterance) both after a
+filtered model `status_update` call and as the safety net after a local answer:
+
+| Item | Utterance | Model raw first-pass output | Rule that produced `ask_manager` |
+|---|---|---|---|
+| s-chat-how-are-you | How are you today? | `I'm doing well, thanks for asking! I'm here and ready to help with whatever you need in Nexus. What's on your mind?` | safety net `is_request_for_core` (local text) |
+| s-chat-joke | Tell me a joke. | `Sure! Why did the developer go to therapy? Because they had too many bugs in their life. What's on your mind?` | safety net `is_request_for_core` (local text) |
+| s-chat-japan | What's the capital of Japan? | `<tool_call> <function=status_update> </function> </tool_call>` | model `status_update` rejected by guards; guard fallback `is_request_for_core` |
+| s-chat-submodule | Explain what a submodule is in one sentence. | `<tool_call> <function=ask_manager> <parameter=request> Explain what a submodule is in one sentence. </parameter> </function> </tool_call>` | model's own `ask_manager` call passed the `matches_manager_request` guard |
+| s-chat-thanks | Thanks, that's all. | `You're welcome! Let me know if you need anything else with Nexus or just want to chat.` | safety net `is_request_for_core` (local text) |
+| s-chat-sky | Why is the sky blue? | `<tool_call> <function=status_update> </function> </tool_call>` | model `status_update` rejected by guards; guard fallback `is_request_for_core` |
+| s-chat-math | What is seventeen times six? | `That's 102. Let me know if you need help with anything else!` | safety net `is_request_for_core` (local text) |
+| s-chat-tea | How do I make a cup of tea? | `Let me check the Nexus status for you.</think>Let me check the Nexus status for you.` | safety net `is_request_for_core` (local text) |
+| s-chat-bye | Goodbye, see you later. | `Goodbye! Take care, and I'll be here whenever you need me. See you later.` | safety net `is_request_for_core` (local text) |
+
+Fixed only in the text pipeline (`lfm_voice/text_pipeline.py`): text-mode fallback/safety uses a narrow
+`is_core_request` (action cues and Nexus/project/session/live-web terms) instead of `is_request_for_core`; audio-path
+guards are unchanged. Rerun: text default 41/42, 0 missed, 1 false action (s-chat-submodule, the model's own
+`ask_manager` call passing the existing guard). One pass stays the default (no fallback to two passes).
+
+A2 had the same 9 false actions for the same reason: its pass 1 produced local chat text for all 9, and the shared
+text-mode safety net (`is_request_for_core`) promoted them. After narrowing that safety net, A2 reran at 42/42 with 0
+false actions and 0 missed. A (the existing audio server path) still has 9 false actions: its LFM3-Audio router itself
+emits `ask_manager` calls on those non-social chat transcripts, and the existing audio guard `matches_manager_request`
+accepts any non-social utterance with two words. The audio path was not changed.
+
+### Live server measurements (2026-12-17)
+
+- Fresh-process live server peak RSS / MLX peak after the same short warm-up conversation (2 chat turns + 1 tool turn):
+  text default `2278 MB / 1958 MB`; `LFM_MODEL=audio` `3293 MB / 2485 MB`.
+- Barge-in over the real protocol (send `cancel` for turn 1 plus a new turn-2 audio utterance after ~1 s of received
+  reply audio, script auto-acknowledges `speak`; 5 runs per mode, text default and `LFM_MODEL=audio`): server sent
+  `cancelled` for turn 1 every run; last old-turn audio frame arrived on the same receive step that triggered the
+  interrupt (median -0.002 ms text / -0.001 ms audio, max -0.001 ms / -0.001 ms; effectively immediate); no old-reply
+  audio arrived after the `cancelled` acknowledgment (`0/5` both modes); the interrupting utterance "Stop. What's the
+  weather in Tokyo?" routed `ask_manager` and was answered via delegate in `5/5` both modes; the next local turn
+  ("How's your day going?") did not continue the cancelled story in `5/5` both modes. The protocol has no separate
+  client barge frame: a client interrupts with `cancel` (or a higher turn ID, which also cancels the active turn);
+  binary `(turn | 1<<31)` frames feed the server-side Trelis detector, which emits `barge` and stops the turn.
