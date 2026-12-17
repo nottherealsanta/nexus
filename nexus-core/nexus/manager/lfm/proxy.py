@@ -62,7 +62,7 @@ class LfmVoice:
         self._send(delegation_id, text)
 
     async def stop_speaking(self) -> None:
-        self.pending.clear()
+        """Barge-in keeps pending answers; the LFM server decides when to deliver them."""
 
     async def close(self, reason: str = "done") -> None:
         self.ending = True
@@ -94,15 +94,6 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
                 if message["type"] == "websocket.disconnect":
                     return
                 data = message.get("bytes") if message.get("bytes") is not None else message.get("text")
-                if isinstance(data, str):
-                    try:
-                        command = json.loads(data)
-                    except ValueError:
-                        command = None
-                    if isinstance(command, dict) and command.get("type") == "cancel":
-                        voice.pending.pop(str(command.get("turn")), None)
-                elif isinstance(data, bytes) and len(data) >= 4 and not (int.from_bytes(data[:4], "little") & (1 << 31)):
-                    voice.pending.clear()
                 if data is not None:
                     await upstream.send(data)
 
@@ -117,6 +108,8 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
                     event = None
                 if isinstance(event, dict) and event.get("type") == "delegate":
                     voice.delegate(event)
+                elif isinstance(event, dict) and event.get("type") == "forget_pending":
+                    voice.pending.clear()
                 else:
                     await websocket.send_text(data)
 
