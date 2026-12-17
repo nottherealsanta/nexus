@@ -140,6 +140,20 @@ def test_status_digest_vs_pending():
     assert pending and pending[0]["function"]["name"] == "ask_manager", pending
 
 
+def test_pending_does_not_swallow_general_chat():
+    audio = np.zeros(32000, dtype=np.float32)  # 2.0 s: within the short-reply window
+    for heard in ["Explain how rain happens.", "Tell me a quick joke.", "What is the capital of Spain?",
+                  "Describe how a car engine works."]:
+        assert safety_net(heard, DIGEST, 2, audio, 40000) is None, heard
+        assert guard_calls([], heard, DIGEST, 2, audio,
+                           manager=True, short_reply_samples=40000) == [], heard
+    for heard in ["Yes", "No", "Allow it", "Option two.", "The second one.", "Postgres please",
+                  "For the flaky test, use SQLite", "Tell auth refactor to use Postgres"]:
+        assert safety_net(heard, DIGEST, 2, audio, 40000) is not None, heard
+        call = guard_calls([], heard, DIGEST, 2, audio, manager=True, short_reply_samples=40000)
+        assert call and call[0]["function"]["name"] == "ask_manager", (heard, call)
+
+
 def test_digest_only_for_status_or_session_questions():
     assert digest_summary(DIGEST) == "2 sessions need you"
     chat = manager_status_context("What's the capital of Spain?", DIGEST)

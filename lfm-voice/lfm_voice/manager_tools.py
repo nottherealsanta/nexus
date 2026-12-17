@@ -142,9 +142,20 @@ def is_request_for_core(heard):
 _DECISION_WORDS = {"yes", "yeah", "yep", "sure", "allow", "approve", "no", "nope", "deny", "dont", "reject", "stop",
                    "option", "first", "second", "third", "one", "two", "three"}
 
+# A general-knowledge or chit-chat request is not an answer to a pending question, even when it is short.
+_GENERAL_REQUEST = re.compile(
+    r"^(?:(?:hey|ok|okay|please|so|well)\s+)*"
+    r"(?:explain|describe|define|translate|summarize|write|compose|calculate|solve|compare|"
+    r"tell\s+me\s+(?:a|an|the|some|about|how|why|what|more)\b|"
+    r"what|why|how|who|when|where|which)\b",
+    re.I,
+)
+
 
 def is_pending_reply(heard):
     """A short reply to a waiting question or approval: a decision or answer word, or any non-social, non-filler word."""
+    if _GENERAL_REQUEST.match((heard or "").strip()):
+        return False
     normalized = (heard or "").casefold().replace("\u2019", "'").replace("'", "")
     words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
     return any(word in _DECISION_WORDS for word in words) or is_request_for_core(heard)
