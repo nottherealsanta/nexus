@@ -57,7 +57,8 @@ from nexus.questions import PendingQuestion, normalize_request
 from nexus.server import build_app, make_runtime
 from nexus.store import Store, new_id
 
-MODEL = "mock/manager_demo"
+MODEL = os.environ.get("NEXUS_SCRIPTED_MODEL", "mock/manager_demo")
+EXTRA_SEED = os.environ.get("NEXUS_SCRIPTED_SEED") == "eval"
 
 
 def seed(rt, root: Path):
@@ -81,7 +82,7 @@ def seed(rt, root: Path):
                              (when, when, int(archived), made.id))
         return made
 
-    return {
+    world = {
         "auth": session("nexus", "Auth refactor", "refactor token refresh", "Token refresh is shared now.", 0.5),
         "flaky": session("nexus", "Flaky test", "the sync test is flaky", None, 0.4),
         "cue": session("nexus", "Dictation cue", "play a tone when dictation starts", None, 0.2),
@@ -93,6 +94,23 @@ def seed(rt, root: Path):
                             "The coupon now applies once.", 3),
         "old": session("storefront", "Old billing work", "billing report", "Done.", 24 * 20, archived=True),
     }
+    if EXTRA_SEED:
+        for name in ("nexus-tui", "nexus-rune", "nexus-voice", "interface", "nexus-core", "garden-planner"):
+            path = root / name
+            path.mkdir(parents=True, exist_ok=True)
+            projects[name] = rt.open_project(str(path), name)
+        world.update({
+            "docs": session("nexus", "Docs", "update the docs", "Updated the docs and the README.", 1.5),
+            "build": session("nexus", "Build", "run the build", "Build passes now.", 1.2),
+            "wake": session("nexus-rune", "Wake word", "wire the wake word", "Wired the wake word detector.", 2),
+            "login": session("nexus", "Login bug", "the login redirect loops", "Fixed the login redirect.", 4),
+            "garden": session("garden-planner", "Garden", "plan the raised beds",
+                              "Planned the raised beds.", 0.1),
+            "voice": session("nexus-voice", "Voice tests", "add voice tests", "Added voice tests.", 7),
+            "ui": session("interface", "Interface pass", "update the scenarios", "Updated the scenarios.", 8),
+            "scroll": session("nexus-tui", "Scroll bug", "fix the scroll bug", "Fixed the scroll bug.", 9),
+        })
+    return world
 
 
 def live(rt, sessions) -> None:
@@ -111,6 +129,14 @@ def live(rt, sessions) -> None:
                                              loop.create_future())
     rt.bus.publish("question.asked", {"id": question, "session_id": sessions["flaky"].id, "questions": questions},
                    session_id=sessions["flaky"].id)
+    if EXTRA_SEED:
+        approval2 = new_id("per")
+        request2 = {"id": approval2, "session_id": sessions["build"].id, "tool": "bash", "call_id": "c2",
+                    "args": {"command": "make test"}, "grant": "bash: make test"}
+        rt.approvals[approval2] = (sessions["build"].id, loop.create_future(), request2)
+        rt.bus.publish("permission.asked", request2, session_id=sessions["build"].id)
+        rt.turns[sessions["build"].id] = asyncio.ensure_future(asyncio.Event().wait())
+        rt.bus.publish("session.status", {"status": "busy"}, session_id=sessions["build"].id)
     rt.turns[sessions["cue"].id] = asyncio.ensure_future(asyncio.Event().wait())
     rt.bus.publish("session.status", {"status": "busy"}, session_id=sessions["cue"].id)
 

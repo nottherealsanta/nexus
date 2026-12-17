@@ -16,7 +16,7 @@ REPORTS = ROOT / "reports"
 
 SUITE_ORDER = ["chat", "knowledge", "longform", "projects", "sessions", "new-sessions",
                "approvals", "status", "live-data", "filler-noise", "multiturn", "interruptions",
-               "tone", "robustness"]
+               "tone", "robustness", "through-core"]
 REQUEST_SUITES = {"projects", "sessions", "new-sessions", "approvals", "status", "live-data"}
 LOCAL_SUITES = {"chat", "knowledge", "tone"}
 GATE_SUITE_NAMES = {

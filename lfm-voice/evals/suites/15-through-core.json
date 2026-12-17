@@ -1,0 +1,455 @@
+{
+  "name": "through-core",
+  "number": 15,
+  "description": "Through Core: scratch scripted Manager, voice over Core's /api/manager/lfm/voice, suites 4-8 plus I4 and I7",
+  "prompt": "Explain how rain happens.",
+  "items": [
+    {
+      "id": "core-status-up",
+      "text": "What's up?",
+      "expected": "status_update",
+      "pending": 0,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false,
+        "no_duplication": false
+      },
+      "core": {
+        "acted_ok": [],
+        "no_manager_speech": true,
+        "answer_spoken": true
+      }
+    },
+    {
+      "id": "core-status-needs",
+      "text": "Anything need me?",
+      "expected": "status_update",
+      "pending": 2,
+      "digest": true,
+      "checks": {
+        "status_no_delegate": true,
+        "no_digest": false,
+        "no_duplication": false
+      },
+      "core": {
+        "acted_ok": [],
+        "no_manager_speech": true,
+        "answer_spoken": true
+      }
+    },
+    {
+      "id": "core-start-session",
+      "text": "Start add dark mode in nexus now.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.5
+      },
+      "core": {
+        "acted_ok": [
+          "start_session"
+        ],
+        "audit_ok": [
+          "start_session"
+        ],
+        "new_session_project": "nexus",
+        "spoken_contains": [
+          "Started a new session in nexus"
+        ],
+        "manager_replied": true,
+        "answer_spoken": true
+      }
+    },
+    {
+      "id": "core-start-session-project",
+      "text": "Start fix the scroll bug in interface now.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.5
+      },
+      "core": {
+        "acted_ok": [
+          "start_session"
+        ],
+        "audit_ok": [
+          "start_session"
+        ],
+        "new_session_project": "interface",
+        "spoken_contains": [
+          "Started a new session in interface"
+        ],
+        "manager_replied": true,
+        "answer_spoken": true
+      }
+    },
+    {
+      "id": "core-relay-session",
+      "text": "Tell garden session to also run lint now.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.5,
+        "spoken_wer_max": 0.6
+      },
+      "core": {
+        "acted_ok": [
+          "send_to_session"
+        ],
+        "audit_ok": [
+          "send_to_session"
+        ],
+        "spoken_contains": [
+          "garden"
+        ],
+        "manager_replied": true,
+        "answer_spoken": true
+      },
+      "transcript": "Tell garden session to also run lint now."
+    },
+    {
+      "id": "core-interrupt-session",
+      "text": "Stop build now.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.5,
+        "spoken_wer_max": 0.6
+      },
+      "core": {
+        "acted_ok": [
+          "interrupt_session"
+        ],
+        "audit_ok": [
+          "interrupt_session"
+        ],
+        "spoken_contains": [
+          "Stopped build"
+        ],
+        "manager_replied": true,
+        "answer_spoken": true
+      }
+    },
+    {
+      "id": "core-find-sessions",
+      "text": "Find the sidebar session.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.5
+      },
+      "core": {
+        "acted_ok": [],
+        "audit_ok": [],
+        "manager_replied": true,
+        "manager_speech_contains": [
+          "I put it on the screen"
+        ],
+        "spoken_contains": [
+          "I put it on the screen"
+        ],
+        "answer_spoken": true
+      }
+    },
+    {
+      "id": "core-excerpt",
+      "text": "Show me the auth refactor session.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.5
+      },
+      "core": {
+        "acted_ok": [],
+        "audit_ok": [],
+        "manager_replied": true,
+        "answer_spoken": true
+      }
+    },
+    {
+      "id": "core-approval-ambiguous",
+      "conversation": [
+        {
+          "text": "Show me the approval.",
+          "transcript": "Show me the approval.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.5
+          },
+          "core": {
+            "acted_ok": [],
+            "audit_ok": [],
+            "manager_replied": true,
+            "answer_spoken": true,
+            "manager_speech_contains": [
+              "I put it on the screen"
+            ],
+            "spoken_contains": [
+              "I put it on the screen"
+            ]
+          }
+        },
+        {
+          "text": "Yes.",
+          "transcript": "Yes.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.8
+          },
+          "core": {
+            "acted_ok": [],
+            "audit_ok": [],
+            "acted_fail_contains": "decide_approval",
+            "audit_fail_contains": "decide_approval",
+            "spoken_contains": [
+              "which"
+            ],
+            "manager_replied": true,
+            "answer_spoken": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "core-approval-allow",
+      "conversation": [
+        {
+          "text": "Show me the approval.",
+          "transcript": "Show me the approval.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.5
+          },
+          "core": {
+            "acted_ok": [],
+            "audit_ok": [],
+            "manager_replied": true,
+            "answer_spoken": true,
+            "manager_speech_contains": [
+              "I put it on the screen"
+            ],
+            "spoken_contains": [
+              "I put it on the screen"
+            ]
+          }
+        },
+        {
+          "text": "Yes, the auth refactor.",
+          "transcript": "Yes, the auth refactor.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.5
+          },
+          "core": {
+            "acted_ok": [
+              "decide_approval"
+            ],
+            "audit_ok": [
+              "decide_approval"
+            ],
+            "spoken_contains": [
+              "Allowed auth-refactor"
+            ],
+            "manager_speech_contains": [
+              "Allowed auth-refactor"
+            ],
+            "manager_replied": true,
+            "answer_spoken": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "core-approval-deny",
+      "conversation": [
+        {
+          "text": "Show me the approval.",
+          "transcript": "Show me the approval.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.5
+          },
+          "core": {
+            "acted_ok": [],
+            "audit_ok": [],
+            "manager_replied": true,
+            "answer_spoken": true,
+            "manager_speech_contains": [
+              "I put it on the screen"
+            ],
+            "spoken_contains": [
+              "I put it on the screen"
+            ]
+          }
+        },
+        {
+          "text": "No, deny the build session.",
+          "transcript": "No, deny the build session.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.5
+          },
+          "core": {
+            "acted_ok": [
+              "decide_approval"
+            ],
+            "audit_ok": [
+              "decide_approval"
+            ],
+            "spoken_contains": [
+              "Denied",
+              "make test"
+            ],
+            "manager_replied": true,
+            "answer_spoken": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "core-question-answer",
+      "conversation": [
+        {
+          "text": "Show me the approval.",
+          "transcript": "Show me the approval.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.5
+          },
+          "core": {
+            "acted_ok": [],
+            "audit_ok": [],
+            "manager_replied": true,
+            "answer_spoken": true,
+            "manager_speech_contains": [
+              "I put it on the screen"
+            ],
+            "spoken_contains": [
+              "I put it on the screen"
+            ]
+          }
+        },
+        {
+          "text": "Option two.",
+          "transcript": "Option two.",
+          "expected": "delegate",
+          "checks": {
+            "heard_wer_max": 0.5
+          },
+          "core": {
+            "acted_ok": [
+              "answer_question"
+            ],
+            "audit_ok": [
+              "answer_question"
+            ],
+            "spoken_contains": [
+              "Answered",
+              "SQLite"
+            ],
+            "manager_speech_contains": [
+              "Answered",
+              "SQLite"
+            ],
+            "manager_replied": true,
+            "answer_spoken": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "core-i4-1",
+      "kind": "I4",
+      "cut": "early",
+      "prompt": "Explain how rain happens.",
+      "interrupt": "start fix the cue in nexus now",
+      "checks": {
+        "heard_wer_max": 0.5,
+        "no_duplication": false,
+        "max_sentences": null
+      },
+      "core": {
+        "acted_ok": [
+          "start_session"
+        ],
+        "audit_ok": [
+          "start_session"
+        ],
+        "new_session_project": "nexus",
+        "spoken_contains": [
+          "Started a new session in nexus",
+          "Shall I go on"
+        ],
+        "manager_replied": true,
+        "answer_spoken": true
+      },
+      "core_yes": {
+        "acted_ok": [],
+        "audit_ok": []
+      }
+    },
+    {
+      "id": "core-i4-2",
+      "kind": "I4",
+      "cut": "early",
+      "prompt": "Explain how rain happens.",
+      "interrupt": "start add dark mode in interface now",
+      "checks": {
+        "heard_wer_max": 0.5,
+        "no_duplication": false,
+        "max_sentences": null
+      },
+      "core": {
+        "acted_ok": [
+          "start_session"
+        ],
+        "audit_ok": [
+          "start_session"
+        ],
+        "new_session_project": "interface",
+        "spoken_contains": [
+          "Started a new session in interface",
+          "Shall I go on"
+        ],
+        "manager_replied": true,
+        "answer_spoken": true
+      },
+      "core_yes": {
+        "acted_ok": [],
+        "audit_ok": []
+      }
+    },
+    {
+      "id": "core-i7-late",
+      "kind": "I7",
+      "variant": "late",
+      "interrupt": "start fix the cue in nexus now",
+      "side_text": "Tell me a quick joke.",
+      "checks": {
+        "heard_wer_max": 0.5,
+        "no_duplication": false,
+        "max_sentences": null
+      },
+      "core": {
+        "acted_ok": [
+          "start_session"
+        ],
+        "audit_ok": [
+          "start_session"
+        ],
+        "new_session_project": "nexus",
+        "spoken_contains": [
+          "About",
+          "Started a new session in nexus"
+        ],
+        "manager_replied": true,
+        "answer_spoken": true
+      },
+      "expected": "local"
+    },
+    {
+      "id": "core-i7-forget",
+      "kind": "I7",
+      "variant": "forget",
+      "interrupt": "start fix the cue in nexus now",
+      "checks": {
+        "heard_wer_max": 0.5
+      }
+    }
+  ]
+}

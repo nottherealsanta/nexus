@@ -183,7 +183,8 @@ def check_turn(item: dict, rec: dict, *, transcript: str | None, retranscript: s
             failures.append(f"heard_wer={heard_wer:.2f}")
     spoken_wer = wer(spoken, retranscript) if spoken and retranscript else None
     if spoken and retranscript is not None and checks_spec.get("check_spoken_audio", True):
-        if spoken_wer is not None and spoken_wer > 0.35 and len(norm_words(spoken)) >= 2:
+        spoken_max = float(checks_spec.get("spoken_wer_max", 0.35))
+        if spoken_wer is not None and spoken_wer > spoken_max and len(norm_words(spoken)) >= 2:
             failures.append(f"spoken_audio_wer={spoken_wer:.2f}")
     sentences = sentence_count(text_for_checks)
     max_sent = checks_spec.get("max_sentences")
