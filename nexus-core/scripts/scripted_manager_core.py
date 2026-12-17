@@ -119,7 +119,23 @@ def live(rt, sessions) -> None:
     approval = new_id("per")
     request = {"id": approval, "session_id": sessions["auth"].id, "tool": "bash", "call_id": "c1",
                "args": {"command": "alembic upgrade head"}, "grant": "bash: alembic upgrade head"}
-    rt.approvals[approval] = (sessions["auth"].id, loop.create_future(), request)
+    waiters = getattr(rt, "_seed_approval_waiters", None)
+    if waiters is None:
+        waiters = rt._seed_approval_waiters = []
+
+    def seed_approval(aid, sid, req):
+        fut = loop.create_future()
+        rt.approvals[aid] = (sid, fut, req)
+        async def settle():
+            try:
+                await fut
+            except asyncio.CancelledError:
+                pass
+            finally:
+                rt.approvals.pop(aid, None)
+        waiters.append(loop.create_task(settle()))
+
+    seed_approval(approval, sessions["auth"].id, request)
     rt.bus.publish("permission.asked", request, session_id=sessions["auth"].id)
     question = new_id("qst")
     questions = normalize_request({"questions": [{"id": "db", "question": "Which database should the test use?",
@@ -133,7 +149,7 @@ def live(rt, sessions) -> None:
         approval2 = new_id("per")
         request2 = {"id": approval2, "session_id": sessions["build"].id, "tool": "bash", "call_id": "c2",
                     "args": {"command": "make test"}, "grant": "bash: make test"}
-        rt.approvals[approval2] = (sessions["build"].id, loop.create_future(), request2)
+        seed_approval(approval2, sessions["build"].id, request2)
         rt.bus.publish("permission.asked", request2, session_id=sessions["build"].id)
         rt.turns[sessions["build"].id] = asyncio.ensure_future(asyncio.Event().wait())
         rt.bus.publish("session.status", {"status": "busy"}, session_id=sessions["build"].id)

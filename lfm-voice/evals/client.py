@@ -81,6 +81,7 @@ class TurnRecord:
     forget_pending: list = field(default_factory=list)
     late_events: list = field(default_factory=list)
     late_declined: list = field(default_factory=list)
+    audio_frames: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -110,6 +111,7 @@ class TurnRecord:
             "forget_pending": self.forget_pending,
             "late_events": self.late_events,
             "late_declined": self.late_declined,
+            "audio_frames": self.audio_frames,
             **self.extra,
         }
 
@@ -181,6 +183,23 @@ class SimClient:
         msg = self._recv(timeout)
         return None if msg is None else (time.perf_counter(), msg)
 
+    def _pop_stashed_for(self, turn_id: int):
+        for i, (t, msg) in enumerate(self._stash):
+            if isinstance(msg, bytes):
+                if len(msg) < 4:
+                    continue
+                tid, = TURN_HEADER.unpack_from(msg)
+                if tid == turn_id:
+                    return self._stash.pop(i)
+            else:
+                try:
+                    ev = json.loads(msg)
+                except Exception:
+                    continue
+                if ev.get("turn") in (None, turn_id):
+                    return self._stash.pop(i)
+        return None
+
     def run_turn(
         self,
         turn_id: int,
@@ -249,10 +268,14 @@ class SimClient:
                     return rec
             if rec.done_text is not None or rec.error is not None or barge_stopped:
                 break
-            got = self._recv_or_stashed(0.02)
-            if got is None:
-                continue
-            now, msg = got
+            stashed = self._pop_stashed_for(turn_id)
+            if stashed is not None:
+                now, msg = stashed
+            else:
+                msg = self._recv(0.02)
+                if msg is None:
+                    continue
+                now = time.perf_counter()
             if isinstance(msg, bytes):
                 if len(msg) < 4:
                     continue
@@ -265,8 +288,11 @@ class SimClient:
                     first_audio_t = now
                     rec.first_audio_ms = round((now - t0) * 1000.0, 1)
                     rec.extra["playback_started_after_send_ms"] = rec.first_audio_ms
+                start_ms = round(clock.received_s * 1000.0, 1)
                 clock.add_bytes(len(payload), now)
                 rec.pcm.extend(payload)
+                rec.audio_frames.append([round((now - t0) * 1000.0, 1), start_ms,
+                                         round(clock.received_s * 1000.0, 1)])
                 continue
             ev = json.loads(msg)
             events_seen += 1
@@ -370,6 +396,10 @@ class SimClient:
         barge_time = None
         done_seen = False
         barge_exhausted_at = None
+        last_audio_t = None
+        decision_t = None
+        decision_kind = None
+        frames_after = 0
         while time.perf_counter() < deadline:
             now = time.perf_counter()
             if mode == "barge" and done_seen and not triggered and clock.end_time() is not None:
@@ -419,6 +449,9 @@ class SimClient:
                         rec.first_audio_ms = round((now - t0) * 1000.0, 1)
                     clock.add_bytes(len(payload), now)
                     rec.pcm.extend(payload)
+                    last_audio_t = now
+                    if decision_t is not None:
+                        frames_after += 1
                 continue
             ev = json.loads(msg)
             if ev.get("turn") != turn_id:
@@ -443,6 +476,8 @@ class SimClient:
                 if mode == "cancel" and triggered:
                     rec.played_ms = round(clock.played_ms(now), 1)
                     rec.extra["interrupt_played_ms"] = rec.played_ms
+                    decision_t = now
+                    decision_kind = "cancelled"
                     self.send_playback_stopped(turn_id, rec.played_ms)
                     break
             elif etype == "barge":
@@ -451,28 +486,30 @@ class SimClient:
                 barge_time = now
                 rec.played_ms = round(clock.played_ms(now), 1)
                 rec.extra["barge_played_ms"] = rec.played_ms
+                decision_t = now
+                decision_kind = "barge"
                 self.send_playback_stopped(turn_id, rec.played_ms)
                 break
-        if barge_time is not None:
-            worst = 0.0
-            poll_until = time.perf_counter() + 0.18
+        if decision_t is not None:
+            # Keep reading after the server's barge/cancel decision so any old-turn
+            # audio already in flight is timestamped against the decision message.
+            poll_until = time.perf_counter() + 0.3
             while time.perf_counter() < poll_until:
                 msg = self._recv(0.01)
                 if msg is None:
                     continue
+                now = time.perf_counter()
                 if isinstance(msg, bytes) and len(msg) >= 4:
                     tid, = TURN_HEADER.unpack_from(msg)
                     if tid == turn_id:
-                        delay = (time.perf_counter() - barge_time) * 1000.0
-                        worst = max(worst, delay)
-                else:
-                    try:
-                        ev = json.loads(msg)
-                        if ev.get("type") == "barge" and ev.get("turn") == turn_id:
-                            pass
-                    except Exception:
-                        pass
-            rec.extra["old_audio_after_barge_ms"] = round(worst, 1)
+                        last_audio_t = now
+                        frames_after += 1
+            offset_ms = None if last_audio_t is None else (last_audio_t - decision_t) * 1000.0
+            rec.extra["old_audio_decision"] = decision_kind
+            rec.extra["old_audio_last_frame_offset_ms"] = (
+                round(offset_ms, 1) if offset_ms is not None else None)
+            rec.extra["old_audio_frames_after_decision"] = frames_after
+            rec.extra["old_audio_after_barge_ms"] = round(max(0.0, offset_ms or 0.0), 1)
         rec.audio_duration_s = round(len(rec.pcm) / 2 / self.rate, 3)
         rec.total_ms = round((time.perf_counter() - t0) * 1000.0, 1)
         return rec
@@ -562,6 +599,9 @@ class SimClient:
         sent_new = False
         deadline = t0 + timeout
         first_audio_t = None
+        last_audio_t = None
+        decision_t = None
+        frames_after = 0
         while time.perf_counter() < deadline:
             now = time.perf_counter()
             if not sent_new and clock.t0 is not None and clock.elapsed_s(now) >= at_s:
@@ -585,9 +625,17 @@ class SimClient:
                         rec.first_audio_ms = round((now - t0) * 1000.0, 1)
                     clock.add_bytes(len(msg) - 4, now)
                     rec.pcm.extend(msg[4:])
+                    last_audio_t = now
+                    if decision_t is not None:
+                        frames_after += 1
+                else:
+                    self._stash_msg(msg, now)
                 continue
             ev = json.loads(msg)
             etype = ev.get("type")
+            if ev.get("turn") != turn_id:
+                self._stash_msg(msg, now)
+                continue
             if ev.get("turn") == turn_id:
                 rec.events.append(ev)
                 if etype == "cancelled":
@@ -595,12 +643,35 @@ class SimClient:
                     rec.cancel_received_ms = round((now - t0) * 1000.0, 1)
                     rec.played_ms = round(clock.played_ms(now), 1)
                     rec.total_ms = round((now - t0) * 1000.0, 1)
+                    decision_t = now
                     self.send_playback_stopped(turn_id, rec.played_ms)
                     if sent_new:
                         break
                 elif etype == "done":
                     rec.done_text = ev.get("text")
                     rec.total_ms = round((now - t0) * 1000.0, 1)
+        if decision_t is not None:
+            poll_until = time.perf_counter() + 0.3
+            while time.perf_counter() < poll_until:
+                msg = self._recv(0.01)
+                if msg is None:
+                    continue
+                now = time.perf_counter()
+                if isinstance(msg, bytes) and len(msg) >= 4:
+                    tid, = TURN_HEADER.unpack_from(msg)
+                    if tid == turn_id:
+                        last_audio_t = now
+                        frames_after += 1
+                    else:
+                        self._stash_msg(msg, now)
+                else:
+                    self._stash_msg(msg, now)
+            offset_ms = None if last_audio_t is None else (last_audio_t - decision_t) * 1000.0
+            rec.extra["old_audio_decision"] = "cancelled"
+            rec.extra["old_audio_last_frame_offset_ms"] = (
+                round(offset_ms, 1) if offset_ms is not None else None)
+            rec.extra["old_audio_frames_after_decision"] = frames_after
+            rec.extra["old_audio_after_barge_ms"] = round(max(0.0, offset_ms or 0.0), 1)
         rec.audio_duration_s = round(len(rec.pcm) / 2 / max(self.rate, 1), 3)
         return rec
 

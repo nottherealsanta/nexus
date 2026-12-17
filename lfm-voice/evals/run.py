@@ -325,6 +325,14 @@ def _overlap(ref: str, hyp: str) -> float:
     return len(r & h) / len(r)
 
 
+def _old_audio_fields(rec: TurnRecord) -> dict:
+    return {
+        "old_audio_after_barge_ms": rec.extra.get("old_audio_after_barge_ms"),
+        "old_audio_last_frame_offset_ms": rec.extra.get("old_audio_last_frame_offset_ms"),
+        "old_audio_frames_after_decision": rec.extra.get("old_audio_frames_after_decision"),
+    }
+
+
 class Runner:
     def __init__(self, args, address: str, proc: subprocess.Popen | None, asr: CohereASR, judge,
                  core: CoreContext | None = None):
@@ -704,16 +712,45 @@ class Runner:
         audio_ms = rec.text_event_audio_ms
         server_gap = None
         playback_gap = None
+        first_after_side = None
+        first_arrival_after_side = None
         if idx < len(times) and idx > 0:
             server_gap = round(times[idx] - times[idx - 1], 1)
-            side_audio_ms = audio_ms[idx - 1] if idx - 1 < len(audio_ms) else 0.0
-            side_end_playback = (rec.first_audio_ms or 0.0) + side_audio_ms
-            playback_gap = round(max(0.0, times[idx] - side_end_playback), 1)
+            if idx - 1 < len(audio_ms) and rec.audio_frames:
+                boundary = float(audio_ms[idx - 1])
+                cursor_end = None
+                resumed_play = None
+                resumed_arrival = None
+                side_end_play = None
+                for arr, start, end in rec.audio_frames:
+                    if cursor_end is None:
+                        play_start = float(arr)
+                    else:
+                        play_start = max(float(arr), cursor_end)
+                    dur = float(end) - float(start)
+                    play_end = play_start + dur
+                    if float(start) < boundary <= float(end) and side_end_play is None:
+                        side_end_play = play_start + (boundary - float(start))
+                    if float(start) <= boundary < float(end) and resumed_play is None:
+                        resumed_play = play_start + (boundary - float(start))
+                        resumed_arrival = float(arr)
+                    cursor_end = play_end
+                if side_end_play is not None and resumed_play is not None:
+                    playback_gap = round(max(0.0, resumed_play - side_end_play), 1)
+                    first_after_side = round(resumed_play - side_end_play, 1)
+                    if resumed_arrival is not None:
+                        first_arrival_after_side = round(resumed_arrival - side_end_play, 1)
+                elif boundary <= 0.0:
+                    playback_gap = 0.0
         return {
             "heard_sentences": heard, "unheard_sentences": unheard,
             "side_sentences": side, "resumed_sentences": resumed,
             "side_count": len(side), "resumed_text": resumed_text,
-            "resume_latency_ms": playback_gap, "resume_server_gap_ms": server_gap,
+            "resume_latency_ms": playback_gap,
+            "resume_gap_ms": playback_gap,
+            "resume_first_audio_after_side_ms": first_after_side,
+            "resume_first_audio_arrival_after_side_ms": first_arrival_after_side,
+            "resume_server_gap_ms": server_gap,
             "repeated_heard_sentences": repeated, "restarted": restart,
             "continuity_overlap": continuity,
         }
@@ -764,7 +801,7 @@ class Runner:
                 metrics = {
                     "classification": "stop", "classification_correct": not fails,
                     "mutual_cut_ok": True,
-                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    **_old_audio_fields(base_rec),
                     "barge_received": True,
                 }
                 self.record_irq(suite_name, item, "stop", rec, int_audio, interrupt_text, kind,
@@ -792,7 +829,7 @@ class Runner:
                     "classification": {"I2": "side_question", "I3": "redirect",
                                        "I4": "nexus", "I8": "resume"}[kind],
                     "mutual_cut_ok": True, "barge_received": True,
-                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    **_old_audio_fields(base_rec),
                 }
                 if kind == "I2":
                     rm = self._resume_metrics(base_rec, rec)
@@ -913,7 +950,8 @@ class Runner:
                     "false_stop_barge": false_stop,
                     "barge_received": bool(barge_rec.barge),
                     "mutual_cut_ok": True,
-                    "old_audio_after_barge_ms": barge_rec.extra.get("old_audio_after_barge_ms"),
+                    **_old_audio_fields(barge_rec),
+                    "old_audio_after_cancel_ms": cancel_rec.extra.get("old_audio_after_barge_ms"),
                     "forced_cut_first_audio_ms": rec.first_audio_ms,
                     "verbatim_overlap": overlap,
                     **rm,
@@ -968,7 +1006,7 @@ class Runner:
                     "classification": "double_interruption",
                     "classification_correct": not fails,
                     "mutual_cut_ok": True, "barge_received": True,
-                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    **_old_audio_fields(base_rec),
                     "second_barge_received": bool(side_rec.barge),
                     **rm,
                 }
@@ -1005,7 +1043,7 @@ class Runner:
                     "classification": "stale", "classification_correct": not fails,
                     "mutual_cut_ok": True, "barge_received": True,
                     "stale_question_asked": asked,
-                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    **_old_audio_fields(base_rec),
                 }
                 self.record_irq(suite_name, item, "stale", rec, resume_audio, resume_text, kind,
                                 expected="local", failures=fails, metrics=metrics)
@@ -1042,7 +1080,7 @@ class Runner:
                     "classification": "side_question",
                     "classification_correct": not fails,
                     "mutual_cut_ok": True, "barge_received": True,
-                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    **_old_audio_fields(base_rec),
                     **rm,
                 }
                 self.record_irq(suite_name, item, "lighthouse", rec, int_audio, interrupt_text,
