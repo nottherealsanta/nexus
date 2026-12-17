@@ -1,0 +1,61 @@
+# 87 — The Manager as one assistant: relevant context, memory, works for anything
+
+State: planning (written 2026-12-17). Starts after [86](86-manager-voice-choice.md) (Concierge and voice model
+chosen). Request (user, voice, 2026-12-17): "the user just starts the voice Manager and talks about anything — the
+weather, the Nexus projects, anything — the Manager searches the web and figures things out for this user. Later the
+user connects their location, WhatsApp, calendar, their own services and apps. We just talk to it, and things work."
+Also: "it should seem like there is just one session we are talking to", "a `memory.md` to keep things we remember
+across many sessions", and the reused-session complaint below.
+
+## What happened (investigated 2026-12-17, read-only on the real home)
+
+- The real home has **one** Manager episode, `ses_1a27fb91d8845bb45a5`, created 2026-12-16 22:09, still in use
+  2026-12-17 11:08 (10 messages: "What can you do?" twice, "coffee.", then "search the latest events from Apple").
+  The "same session from yesterday" was the **Manager's own episode being reused**; no worker session was steered.
+- Cause: `_admit()` reuses the most recently created `kind="manager"` session unless archived
+  (`nexus-core/nexus/manager/service.py:776-782, 822-834`); nothing rolls an episode over (`docs/manager.md:160`).
+  A recap builder exists (`service.py:836-860`, `context.py:241-317`: last exchanges, discussed handles, audited
+  actions, unresolved items) but **has no call site**; `_admit()` passes `recap=None`.
+- The Apple request called `web_search`, which failed: the local SearXNG was not running. The Manager said web search
+  was unavailable. "Things work" needs search to be available whenever the Manager is.
+- No persistent memory exists ("there are no lasting Manager preferences", `docs/manager.md:21-23`). The Manager
+  prompt is frozen per episode and no file may extend it (`prompt.py:1-5`, `service.py:794-820`). Plan 77 §45: memory
+  is user-pinned, scoped, revocable and visible, never retroactive prefix edits.
+- Tools today: Nexus tools plus `web_search` (SearXNG) and `weather` (Open-Meteo). No location, calendar or messaging
+  connectors; MCP is not exposed to the Manager (`plans/decisions.md:69`).
+
+## Goal
+
+One assistant to the user; short, relevant context for the model underneath.
+
+- **Episodes stay, invisibly.** A new episode starts when the topic has gone stale (proposed: a new call after
+  ≥ 30 min idle, or the first turn of a new day), seeded with the existing recap and the memory. The user never sees
+  "new chat"; the General list still shows episodes (one timeline rule: the recap and memory appear in the new
+  episode's timeline as the context they are).
+- **`memory.md`**: one Markdown file of facts about the user and their preferences (proposed
+  `~/.nexus/manager/memory.md`), read at episode creation into the first user-side context block (not the system
+  prompt, so the frozen prefix stays intact). The Manager adds to it only with a `remember` tool when the user says
+  something worth keeping or asks it to; "forget X" removes. The user can open and edit the file. Each line keeps
+  its date and source episode.
+- **Anything works**: web search is reliable (Core starts or checks SearXNG with the Manager, with a fallback
+  provider if it is down); the Manager answers everyday questions itself, uses tools for live data, and delegates
+  Nexus work. Connectors (location, calendar, WhatsApp, the user's own apps) come later through one connector
+  interface; this plan only leaves room for them.
+
+## Open questions for the user
+
+1. Episode rollover rule: idle gap (how long?), new day, topic change judged by the model, or a mix?
+2. Memory writes: automatic when the Manager judges something worth keeping (it says so: "I'll remember that"),
+   or only when the user asks?
+3. Memory scope: one global file, or global plus per-project notes?
+4. Web search fallback when SearXNG is down: start it from Core, use a hosted API (needs a key), or both?
+5. Connectors: which first (location, calendar, WhatsApp, other), and through MCP or built-in tools?
+
+## Steps (after the answers)
+
+- [ ] 1. Rollover + recap: wire `recap` into `_admit()` with the chosen rule; tests for reuse vs. rollover; docs.
+- [ ] 2. `memory.md`: file, `remember`/`forget` tools, loading at episode creation, visible in the timeline, docs.
+- [ ] 3. Search reliability: start/check SearXNG with the Manager, fallback, a clear spoken failure.
+- [ ] 4. Evaluation through Core (reuse 86's `lfm-voice/evals/` suite 15): multi-day conversations, memory recall,
+      everyday and web questions.
+- [ ] 5. Connector interface design (separate plan once the first connector is chosen).
