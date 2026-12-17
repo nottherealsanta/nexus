@@ -293,4 +293,12 @@ wait.
 
 ## Progress
 
-- 2026-12-17: step 1 started (branch `lfm-text-pipeline`), step 2 started (branch `lfm-voice-evals`).
+- 2026-12-17: step 1 merged (`4fbedb4e`): defects 1–5 fixed; 42-item harness 42/42, 0 missed, 0 false, first audio
+  351 ms median / 417 ms p90, RSS 2.4 GB. The empty `done` needs no `nexus-voice` change (`session.rs:347-383`).
+- 2026-12-17: step 2 merged (`f58fb28c`): `lfm-voice/evals/` (suites 1–11, 13, 14; 4 more Phonon voices in the
+  gitignored `evals/out/voices/`; synthetic noise; judge hook). Only smoke runs so far, from before the fixes.
+- 2026-12-17: step 3 (branch `lfm-audio2`) and step 4 split into 4a server (`lfm-interrupts`), 4b `nexus-voice`
+  client, 4c Core proxy (`lfm-proxy-queue`), all running. Fixed protocol for step 4:
+  P1 `playback_stopped.played_ms`; P2 late Manager answers queued in the LFM server, delivered when idle as
+  `late` + audio + `done` with an "About …:" intro, client replies `late_declined` when busy; P3 server→Core
+  `forget_pending` on stop/never mind; P4 the proxy keeps pending answers across new turns and `cancel`.
