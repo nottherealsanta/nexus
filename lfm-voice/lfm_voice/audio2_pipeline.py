@@ -21,28 +21,49 @@ from mlx_vlm.generate.common import generation_stream
 
 from .demo_tools import DemoTools, TOOL_SCHEMAS as DEMO_SCHEMAS, parse_calls
 from .manager_tools import (
+    CONCIERGE_TEXT_CHAT_SYSTEM,
     CONCIERGE_TEXT_SYSTEM,
     TOOL_SCHEMAS as MANAGER_SCHEMAS,
+    is_longform_request,
     is_silent_transcript,
     manager_status_context,
 )
 from .stretch import TimeStretcher
 from .text_pipeline import (
     CHAT_SENTENCE_CAP,
+    DEMO_TEXT_CHAT_SYSTEM,
     DEMO_TEXT_SYSTEM,
+    LONGFORM_MAX_AUDIO_S,
     SPEECH_RATE,
+    TEXT_MAX_TOKENS,
     TextSanitizer,
     _take_sentences,
     guard_calls,
     is_filler_sentence,
     preamble_state,
     safety_net,
+    split_sentences,
     words_in,
+)
+from .interrupts import (
+    BACKCHANNEL,
+    NEXUS,
+    NOISE,
+    REDIRECT,
+    RESUME,
+    RESUME_QUESTION,
+    SIDE_QUESTION,
+    STOP,
+    STOP_SENTENCE,
+    bridge_text,
+    filter_resumed_text,
+    history_content,
+    rule_kind,
 )
 
 AUDIO2_SYSTEM = "Respond with interleaved text and audio.\n\n" + CONCIERGE_TEXT_SYSTEM
 AUDIO2_DEMO_SYSTEM = "Respond with interleaved text and audio.\n\n" + DEMO_TEXT_SYSTEM
-AUDIO2_MAX_TOKENS = 256
+AUDIO2_MAX_TOKENS = 640
 TTS_SYSTEM = "Perform TTS in American English using a female voice."
 NO_SPEECH_FALLBACK = "I didn't catch that. Could you say it again?"
 
@@ -87,13 +108,110 @@ def speak_tts(engine, text, cancelled, emit):
         {"role": "system", "content": TTS_SYSTEM},
         {"role": "user", "content": text},
     ]
-    engine.stream_reply(messages, [], cancelled, emit, mode="audio", transcript=text)
+    samples_out = 0
+    seen_text = []
+
+    def forward(value):
+        nonlocal samples_out
+        if cancelled.is_set():
+            return
+        if isinstance(value, bytes):
+            samples_out += len(value) // 2
+            emit(value)
+        elif isinstance(value, dict):
+            if value.get("type") == "text":
+                if value.get("text") and value["text"] not in seen_text:
+                    seen_text.append(value["text"])
+                return
+            emit(value)
+        else:
+            emit(value)
+
+    engine.stream_reply(messages, [], cancelled, forward, mode="audio", transcript=text)
+    if not cancelled.is_set():
+        emit({"type": "text", "text": text})
+    log = getattr(engine, "current_chunk_log", None)
+    if log is not None and samples_out and not cancelled.is_set():
+        full = (text or " ".join(seen_text)).strip()
+        sentences = split_sentences(full) or ([full] if full else [])
+        if sentences:
+            total_words = sum(max(1, words_in(s)) for s in sentences)
+            cursor = 0
+            acc = 0
+            for sentence in sentences:
+                acc += max(1, words_in(sentence))
+                end = int(round(acc / total_words * samples_out))
+                end = min(samples_out, max(cursor + 1, end))
+                log.add(sentence, cursor, end)
+                cursor = end
+
+
+def generate_resume_audio2(engine, history, partial, heard, manager, status, side_answer, cancelled):
+    """Generate a resume continuation as text (audio2's model, text mode) and filter repeats."""
+    if not partial or not partial.get("unheard_text"):
+        return ""
+    partial_longform = bool(partial.get("longform"))
+    chat_system = (CONCIERGE_TEXT_CHAT_SYSTEM + status) if manager else DEMO_TEXT_CHAT_SYSTEM
+    msgs = [{"role": "system", "content": chat_system}]
+    for entry in history:
+        prev_audio, answer = entry[0], entry[1]
+        prev_heard = entry[2] if len(entry) > 2 else None
+        if prev_heard is None and prev_audio is not None and not isinstance(prev_audio, str):
+            try:
+                prev_heard = engine.transcribe(prev_audio)
+            except Exception:
+                prev_heard = None
+        if prev_heard:
+            msgs.append({"role": "user", "content": prev_heard})
+        if answer is not None:
+            msgs.append({"role": "assistant", "content": history_content(answer)})
+        if answer is partial:
+            break
+    msgs.append({"role": "user", "content": heard})
+    if side_answer:
+        msgs.append({"role": "assistant", "content": side_answer})
+    remaining = partial["unheard_text"][:300]
+    msgs.append({"role": "user", "content": (
+        "Ignore any unrelated later exchange. Continue the interrupted reply above right where it "
+        "stopped, starting with a short natural bridge such as 'Anyway,'. Do not repeat any "
+        "sentence already spoken and do not restart. "
+        f"The words still to say were: {remaining}")})
+
+    def sink(_value):
+        return None
+
+    text, _ = engine.stream_reply(
+        msgs, [], cancelled, sink, mode="text",
+        max_tokens=TEXT_MAX_TOKENS if partial_longform else 200,
+        transcript="",
+    )
+    gen = re.sub(r"</?think[^>]*>", "", (text or "")).strip()
+    heard_sents = partial.get("heard_sentences") or split_sentences(partial.get("heard_text", ""))
+    side_sents = split_sentences(side_answer or "")
+    gen = filter_resumed_text(gen, heard_sents, extra_seen=side_sents)
+    if gen:
+        cap = 6 if partial_longform else 3
+        gen = " ".join(split_sentences(gen)[:cap])
+    if not gen:
+        fallback = partial["unheard_text"].strip()
+        gen = " ".join(split_sentences(fallback)[:(4 if partial_longform else 2)]) or fallback
+    return bridge_text(gen)
 
 
 def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=None, digest="", pending=0,
-                 max_sentences=CHAT_SENTENCE_CAP):
-    """Audio 2 turn. max_sentences caps spoken chat sentences; None lifts the cap for long-form."""
+                 max_sentences=CHAT_SENTENCE_CAP, interrupt=None):
+    """Audio 2 turn. max_sentences caps spoken chat sentences; long-form requests lift the cap."""
+    interrupt = interrupt or {}
+    partial = interrupt.get("partial")
+    speaking = bool(interrupt.get("speaking"))
+    resume_pending = bool(interrupt.get("resume_pending"))
+    stale = bool(interrupt.get("stale"))
     manager = delegate is not None
+    engine.last_result = {
+        "kind": None, "kind_of_reply": "chat", "stack_action": "none",
+        "resume_pending": resume_pending, "forget_pending": False,
+        "skip_history": False, "longform": False,
+    }
     stt = {}
     stt_done = threading.Event()
 
@@ -120,13 +238,13 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
     for entry in history:
         prev_audio, answer = entry[0], entry[1]
         prev_heard = entry[2] if len(entry) > 2 else None
-        if prev_audio is not None:
+        if isinstance(prev_audio, np.ndarray):
             messages.append({"role": "user", "content": [{"type": "audio"}]})
             clips.append(prev_audio)
         elif prev_heard:
             messages.append({"role": "user", "content": prev_heard})
         if answer is not None:
-            messages.append({"role": "assistant", "content": answer})
+            messages.append({"role": "assistant", "content": history_content(answer)})
     messages.append({"role": "user", "content": [{"type": "audio"}]})
     clips.append(audio)
     schemas = MANAGER_SCHEMAS if manager else DEMO_SCHEMAS
@@ -136,6 +254,22 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
     )
 
     frames = []
+    out_samples = 0
+    log_cursor = 0
+    max_samples = None
+    interrupt_kind = None
+
+    def note_log_chunk(text, frame_end):
+        nonlocal log_cursor
+        log = getattr(engine, "current_chunk_log", None)
+        if log is None or not text:
+            return
+        total_frames = max(len(frames), 1)
+        end = int(round(max(0, min(frame_end, total_frames)) / total_frames * out_samples)) if out_samples else 0
+        end = max(log_cursor + 1, min(out_samples, end) if out_samples else log_cursor + 1)
+        log.add(text, log_cursor, end)
+        log_cursor = end
+
     chunks = []  # accepted streaming chunks {"sentence": str|None, "end": int, "text_sent": bool}
     sentences = []  # all completed sentences {"sentence", "accepted", "words", "text_sent"}
     emit_cursor = 0
@@ -164,10 +298,20 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
     raw = ""
 
     def emit_samples(samples, final=False):
-        nonlocal sent_any
+        nonlocal sent_any, out_samples, stop_generation
+        if cancelled.is_set():
+            return
         stretched = stretcher.process(samples, final=final)
+        if max_samples is not None:
+            if out_samples >= max_samples:
+                stop_generation = True
+                return
+            if out_samples + len(stretched) > max_samples:
+                stretched = stretched[: max_samples - out_samples]
+                stop_generation = True
         if len(stretched):
             pcm = (np.clip(stretched, -1, 1) * 32767).astype("<i2", copy=False)
+            out_samples += len(stretched)
             emit(pcm.tobytes())
             sent_any = True
 
@@ -200,6 +344,7 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
             if (not chunk["text_sent"] and chunk["sentence"] is not None
                     and chunk["end"] <= emit_cursor):
                 chunk["text_sent"] = True
+                note_log_chunk(chunk["sentence"], chunk["end"])
                 emit({"type": "text", "text": chunk["sentence"]})
 
     def add_sentence(sentence, accepted, text_sent):
@@ -420,10 +565,13 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
         decoded = np.asarray(engine.codec.decode(mx.stack(frames, axis=-1)))
         spf = engine.samples_per_frame
         cumulative = 0
+        record_ends = []
         for record in records:
             start = int(round(cumulative / total_words * total_frames))
             cumulative += record["words"]
             end = int(round(cumulative / total_words * total_frames))
+            if record["accepted"]:
+                record_ends.append((record, end))
             if not record["accepted"]:
                 continue
             lo = max(start, emit_cursor)
@@ -433,16 +581,76 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
         for chunk in chunks:
             if not chunk["text_sent"] and chunk["sentence"] is not None:
                 chunk["text_sent"] = True
+                note_log_chunk(chunk["sentence"], chunk["end"])
                 emit({"type": "text", "text": chunk["sentence"]})
-        for record in records:
-            if record["accepted"] and not record["text_sent"]:
+        for record, frame_end in record_ends:
+            if not record["text_sent"]:
                 record["text_sent"] = True
+                note_log_chunk(record["sentence"], frame_end)
                 emit({"type": "text", "text": record["sentence"]})
         if sent_any:
             emit_samples(np.empty(0, dtype=np.float32), final=True)
 
     if not PARALLEL_COHERE:
         apply_stt()
+
+    if partial is not None:
+        if speaking:
+            interrupt_kind = rule_kind(heard or "", speaking=True, resume_pending=resume_pending)
+        else:
+            rk = rule_kind(heard or "", speaking=False, resume_pending=resume_pending)
+            interrupt_kind = rk if rk in (RESUME, STOP) else None
+    else:
+        rk = rule_kind(heard or "", speaking=False, resume_pending=resume_pending)
+        interrupt_kind = STOP if rk == STOP else None
+
+    if interrupt_kind == STOP:
+        engine.last_result.update(kind=STOP, kind_of_reply="chat", stack_action="keep",
+                                  forget_pending=True, resume_pending=False)
+        return ""
+    if interrupt_kind in (BACKCHANNEL, NOISE) and partial is not None and partial.get("unheard_text"):
+        text = partial["unheard_text"]
+        engine.last_result.update(kind=interrupt_kind, kind_of_reply="resume", stack_action="pop",
+                                  skip_history=True, resume_pending=False)
+        speak_tts(engine, text, cancelled, emit)
+        return None if cancelled.is_set() else text
+    if is_silent_transcript(heard):
+        if partial is not None and partial.get("unheard_text"):
+            text = partial["unheard_text"]
+            engine.last_result.update(kind=NOISE, kind_of_reply="resume", stack_action="pop",
+                                      skip_history=True, resume_pending=False)
+            speak_tts(engine, text, cancelled, emit)
+            return None if cancelled.is_set() else text
+        engine.last_raw = ""
+        return ""
+    if interrupt_kind == RESUME and partial is not None:
+        if stale and not partial.get("stale_asked"):
+            partial["stale_asked"] = True
+            engine.last_result.update(kind=RESUME, kind_of_reply="chat", stack_action="keep",
+                                      resume_pending=True)
+            speak_tts(engine, STOP_SENTENCE, cancelled, emit)
+            return None if cancelled.is_set() else STOP_SENTENCE
+        text = generate_resume_audio2(engine, history, partial, heard, manager, status, None, cancelled)
+        engine.last_result.update(kind=RESUME, kind_of_reply="resume", stack_action="pop",
+                                  resume_pending=False)
+        speak_tts(engine, text, cancelled, emit)
+        return None if cancelled.is_set() else text
+    if interrupt_kind == REDIRECT:
+        engine.last_result.update(kind=REDIRECT, stack_action="clear", resume_pending=False)
+
+    longform = is_longform_request(heard)
+    if longform:
+        max_sentences = None
+        max_samples = int(LONGFORM_MAX_AUDIO_S * engine.output_rate)
+    engine.last_result["longform"] = longform
+    if partial is not None and interrupt_kind == SIDE_QUESTION:
+        side_note = ("\n\nThe user interrupted you with a side question. Answer their question in at "
+                     "most two short sentences only; do not continue or repeat the interrupted reply.")
+        system = system + side_note
+        messages[0]["content"] = system
+        prompt = tokenizer.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False, tools=schemas,
+        )
 
     if not stop_generation and not cancelled.is_set():
         with mx.stream(generation_stream):
@@ -517,18 +725,33 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
             if manager and not calls:
                 calls = safety_net(heard, digest, pending, audio, engine.short_reply_samples) or []
 
+    ask_after = partial is not None and interrupt_kind in (SIDE_QUESTION, NEXUS, None)
+
+    def nexus_followup(kind_of_reply):
+        engine.last_result.update(kind=NEXUS, kind_of_reply=kind_of_reply, stack_action="keep",
+                                  resume_pending=True)
+        speak_tts(engine, RESUME_QUESTION, cancelled, emit)
+
     if calls:
         first = calls[0].get("function", {}).get("name")
         if manager and first == "status_update":
             emit({"type": "tool", "name": "status_update", "text": "Checking"})
             answer = digest[:600]
             speak_tts(engine, answer, cancelled, emit)
+            engine.last_result.update(kind_of_reply="status")
+            if ask_after:
+                nexus_followup("status")
+                answer = answer + " " + RESUME_QUESTION
             return None if cancelled.is_set() else answer
         if manager:
             text = delegate(heard)
             if cancelled.is_set():
                 return None
             speak_tts(engine, text, cancelled, emit)
+            engine.last_result.update(kind_of_reply="manager")
+            if ask_after:
+                nexus_followup("manager")
+                text = text + " " + RESUME_QUESTION
             return None if cancelled.is_set() else text
         demo = demo if demo is not None else DemoTools()
         results = []
@@ -547,4 +770,13 @@ def reply_audio2(engine, audio, history, cancelled, emit, demo=None, delegate=No
         if not answer:
             answer = NO_SPEECH_FALLBACK
         speak_tts(engine, answer, cancelled, emit)
+    if partial is not None and interrupt_kind == SIDE_QUESTION:
+        engine.last_result.update(kind=SIDE_QUESTION, kind_of_reply="chat", stack_action="pop",
+                                  resume_pending=False)
+        cont = generate_resume_audio2(engine, history, partial, heard, manager, status, answer, cancelled)
+        if cont and not cancelled.is_set():
+            speak_tts(engine, cont, cancelled, emit)
+            answer = answer + " " + cont
+    else:
+        engine.last_result.update(kind_of_reply="chat")
     return None if cancelled.is_set() else answer

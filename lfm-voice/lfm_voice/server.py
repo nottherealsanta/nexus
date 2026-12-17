@@ -39,7 +39,7 @@ from .turnsense import TurnSense, WINDOW_SAMPLES
 from .stretch import TimeStretcher
 from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, is_request_for_core, is_pending_reply
 from .text_pipeline import PhononSpeaker, reply_text, text_chunks
-from .audio2_pipeline import reply_audio2
+from .audio2_pipeline import reply_audio2, speak_tts as audio2_speak_tts
 from .interrupts import (
     ChunkLog, is_stale, late_intro, make_partial, pop_resumable, push_resumable, top_resumable,
     update_partial,
@@ -524,7 +524,8 @@ async def voice(ws: WebSocket):
                                       delegate if os.getenv('LFM_TOOLS', 'demo') == 'manager' else None,
                                       current_digest, current_pending, interrupt=interrupt_ctx)
                 result = dict(getattr(engine, 'last_result', {}) or {})
-                result_meta["heard"] = engine.last_heard if getattr(engine, 'text_pipeline', False) else None
+                result_meta["heard"] = (engine.last_heard if (getattr(engine, "text_pipeline", False)
+                                                            or getattr(engine, "audio2_pipeline", False)) else None)
                 result_meta["result"] = result
                 meta["heard"] = result_meta["heard"]
                 if answer is not None:
@@ -587,12 +588,16 @@ async def voice(ws: WebSocket):
         def run():
             if cancelled.is_set():
                 return
-            speaker = PhononSpeaker(engine.tts, getattr(engine, "tts_voice", None), engine.output_rate,
-                                    cancelled, emit, log=chunk_log)
-            for chunk in text_chunks(full_text):
-                if cancelled.is_set():
-                    return
-                speaker.say(chunk)
+            if getattr(engine, "text_pipeline", False):
+                speaker = PhononSpeaker(engine.tts, getattr(engine, "tts_voice", None), engine.output_rate,
+                                        cancelled, emit, log=chunk_log)
+                for chunk in text_chunks(full_text):
+                    if cancelled.is_set():
+                        return
+                    speaker.say(chunk)
+            else:
+                engine.current_chunk_log = chunk_log
+                audio2_speak_tts(engine, full_text, cancelled, emit)
             emit({"type": "done", "text": full_text})
 
         worker = loop.run_in_executor(app.state.executor, run)

@@ -585,7 +585,11 @@ class Runner:
     def run_interruption(self, suite_name: str, suite: dict, item: dict) -> None:
         kind = item.get("kind")
         cut_key = item.get("cut", "middle")
-        cut_s = {"early": 1.0, "middle": 5.0, "near_end": 7.5, "story": 8.0}.get(cut_key, 5.0)
+        if self.args.mode == "audio2":
+            cuts = {"early": 1.5, "middle": 2.8, "near_end": 4.2, "story": 8.0}
+        else:
+            cuts = {"early": 1.0, "middle": 5.0, "near_end": 7.5, "story": 8.0}
+        cut_s = cuts.get(cut_key, cuts["middle"])
         prompt = item.get("prompt") or suite.get("prompt") or "Tell me about clouds."
         base_audio, _ = self.synth_irq(f"{item['id']}:base", prompt)
         noise_kind = item.get("noise") if kind == "I6" else None
