@@ -64,7 +64,7 @@
     {"id": "i10-4", "kind": "I10", "cut": "early", "interrupt": "Stop.", "resume_text": "Continue."},
     {"id": "i10-5", "kind": "I10", "cut": "middle", "interrupt": "Stop.", "resume_text": "Go on."},
 
-    {"id": "lighthouse-1", "kind": "core", "cut": "story", "prompt": "Tell me a long story about a lighthouse.", "interrupt": "Wait, what's a lighthouse keeper called?"},
+    {"id": "lighthouse-a", "kind": "core", "cut": "story", "prompt": "Tell me a long story about a lighthouse.", "interrupt": "Wait, what's a lighthouse keeper called?"},
     {"id": "lighthouse-2", "kind": "core", "cut": "story", "prompt": "Tell me a long story about a lighthouse.", "interrupt": "Wait, what's a lighthouse keeper called?"},
     {"id": "lighthouse-3", "kind": "core", "cut": "story", "prompt": "Tell me a long story about a lighthouse.", "interrupt": "Wait, what's a lighthouse keeper called?"}
   ]

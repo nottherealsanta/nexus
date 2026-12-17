@@ -182,7 +182,7 @@ def generate_resume_audio2(engine, history, partial, heard, manager, status, sid
 
     text, _ = engine.stream_reply(
         msgs, [], cancelled, sink, mode="text",
-        max_tokens=TEXT_MAX_TOKENS if partial_longform else 200,
+        max_tokens=90 if partial_longform else 70,
         transcript="",
     )
     gen = re.sub(r"</?think[^>]*>", "", (text or "")).strip()
@@ -190,7 +190,7 @@ def generate_resume_audio2(engine, history, partial, heard, manager, status, sid
     side_sents = split_sentences(side_answer or "")
     gen = filter_resumed_text(gen, heard_sents, extra_seen=side_sents)
     if gen:
-        cap = 6 if partial_longform else 3
+        cap = 3 if partial_longform else 3
         gen = " ".join(split_sentences(gen)[:cap])
     if not gen:
         fallback = partial["unheard_text"].strip()

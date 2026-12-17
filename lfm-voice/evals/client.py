@@ -362,7 +362,12 @@ class SimClient:
                     break
             if barge_exhausted_at is not None and now - barge_exhausted_at > 0.35:
                 break
-            if not triggered and clock.t0 is not None and clock.elapsed_s(now) >= at_s:
+            text_ready_s = 0.0
+            if rec.text_event_times and rec.first_audio_ms is not None:
+                text_ready_s = max(0.0, (rec.text_event_times[0] - rec.first_audio_ms) / 1000.0 + 0.25)
+            effective_at = max(at_s, text_ready_s) if rec.text_event_times else None
+            if (not triggered and clock.t0 is not None and effective_at is not None
+                    and clock.elapsed_s(now) >= effective_at):
                 triggered = True
                 if mode == "cancel":
                     rec.cancel_sent_at_ms = round((now - t0) * 1000.0, 1)

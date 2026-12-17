@@ -26,7 +26,7 @@ from lfm_voice.interrupts import (  # noqa: E402
     pop_resumable,
     update_partial,
 )
-from lfm_voice.manager_tools import is_longform_request  # noqa: E402
+from lfm_voice.manager_tools import is_longform_request, is_silent_transcript  # noqa: E402
 
 
 def test_chunk_log_played_ms():
@@ -104,6 +104,14 @@ def test_classifier():
     assert rule_kind("yeah", speaking=False, resume_pending=False) != BACKCHANNEL
     assert classify_interruption("start a session about it", has_tool_call=True) == NEXUS
     assert classify_interruption("what is it?", has_tool_call=False) == SIDE_QUESTION
+
+
+def test_backchannel_and_silence_phrases():
+    for text in ["Mm.", "Uh-huh.", "uh huh", "mhm", "mm-hmm", "mm hmm", "MM HM."]:
+        assert is_silent_transcript(text), text
+        assert rule_kind(text, speaking=True) == BACKCHANNEL, text
+    assert is_silent_transcript("Huh?") is False
+    assert rule_kind("Mm.", speaking=False) == NOISE
 
 
 def test_resume_filters_and_bridge():

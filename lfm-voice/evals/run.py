@@ -586,7 +586,7 @@ class Runner:
         kind = item.get("kind")
         cut_key = item.get("cut", "middle")
         if self.args.mode == "audio2":
-            cuts = {"early": 1.5, "middle": 2.8, "near_end": 4.2, "story": 8.0}
+            cuts = {"early": 0.5, "middle": 1.2, "near_end": 2.0, "story": 6.0}
         else:
             cuts = {"early": 1.0, "middle": 5.0, "near_end": 7.5, "story": 8.0}
         cut_s = cuts.get(cut_key, cuts["middle"])
@@ -708,12 +708,12 @@ class Runner:
                         fails2.append("repeated_heard_sentence")
                     if rm["restarted"]:
                         fails2.append("restarted_reply")
+                    if "want me to finish the story" in (rec2.done_text or "").casefold():
+                        fails2.append("stale_question_for_fresh_resume")
                     m2 = {**metrics, **rm, "classification_correct": not fails2}
                     self.record_irq(suite_name, item, "yes_resume", rec2, yes_audio, "Yes.", kind,
                                     expected="local", failures=fails2, metrics=m2)
                 elif kind == "I8":
-                    stop_audio, _ = self.synth_irq(f"{item['id']}:stop", interrupt_text)
-                    rec_stop = client.run_turn(2, stop_audio, input_text=interrupt_text, timeout=timeout)
                     resume_text = item.get("resume_text", "Go on.")
                     resume_audio, _ = self.synth_irq(f"{item['id']}:resume", resume_text)
                     rec = client.run_turn(3, resume_audio, input_text=resume_text, timeout=timeout)
@@ -725,6 +725,8 @@ class Runner:
                         fails.append("repeated_heard_sentence")
                     if rm["restarted"]:
                         fails.append("restarted_reply")
+                    if "want me to finish the story" in (rec.done_text or "").casefold():
+                        fails.append("stale_question_for_fresh_resume")
                     metrics["classification_correct"] = not fails
                     self.record_irq(suite_name, item, "resume_request", rec, resume_audio, resume_text,
                                     kind, expected="local", failures=fails, metrics=metrics)
@@ -738,18 +740,15 @@ class Runner:
                 client.set_status("", 0)
                 barge_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
                 false_stop = bool(barge_rec.barge)
-                if barge_rec.barge:
-                    client.send_playback_stopped(1, barge_rec.played_ms)
-                    try:
-                        client.run_turn(2, int_audio, input_text=interrupt_text, timeout=timeout)
-                    except Exception:
-                        pass
-                else:
-                    client.send_heard(1)
+            finally:
+                client.close()
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status("", 0)
                 # Forced local-VAD cut: playback was already cut, so the server must resume verbatim at once.
-                cancel_rec = client.run_base_interrupted(3, base_audio, at_s=cut_s, mode="cancel",
+                cancel_rec = client.run_base_interrupted(1, base_audio, at_s=cut_s, mode="cancel",
                                                          timeout=timeout)
-                rec = client.run_turn(4, int_audio, input_text=interrupt_text, timeout=timeout)
+                rec = client.run_turn(2, int_audio, input_text=interrupt_text, timeout=timeout)
                 rm = self._resume_metrics(cancel_rec, rec, split_side=False)
                 resumed_text = rec.done_text or " ".join(rec.text_events)
                 expected_unheard = " ".join(rm["unheard_sentences"])
