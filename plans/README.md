@@ -22,7 +22,8 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | # | File | State | Next step |
 | --- | --- | --- | --- |
 | 87 | [The Manager as one assistant: relevant context, memory, works for anything](87-manager-one-assistant.md) | Planning, decisions taken; starts after 86 | Step 1 (Manager episodes in the idle archive, recap) |
-| 86 | [Manager voice: text pipeline or LFM3-Audio, natural interruptions](86-manager-voice-choice.md) | In progress; decisions taken | Steps 1 (text-mode defects) and 2 (evals harness) running |
+| 86 | [Manager voice: text pipeline or LFM3-Audio, natural interruptions](86-manager-voice-choice.md) | In progress; steps 1–6 merged; clean Phonon run: neither candidate passes every gate | Rerun with the user's 10 recordings + Libra-TTS inputs (running), then listening pack, live session, user's T/A2 decision |
+| 84 | [LFM3 Audio as the Manager's local voice; General rail entry](84-lfm-manager-voice.md) | Steps 1–5 merged; step 6 (live acceptance) open | Closes with 86's live session (86 step 7) |
 | 83 | [`nexus-wake`: offline wake word on Core ML](83-wake-word.md) | Phase 6 (wake word in the TUI and Rune) live-tested; gates 1–5 passed | User checks listener handover and no wake during speech; parity screenshots, lint, manifest and CPU checks |
 | 82 | [Attach a terminal to a session](82-terminal-session-attach.md) | Planning, open questions | User answers Q1–Q5 |
 | 81 | [Where real sessions stop or lose time](81-session-outcomes.md) | Research and planning | Add three synthetic cases to 75; prioritize stream diagnosis and 74's wait/cursor work |

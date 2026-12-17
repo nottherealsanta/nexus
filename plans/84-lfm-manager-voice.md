@@ -1,6 +1,7 @@
 # 84 — LFM3 Audio as the Manager's local voice; General (diamond) rail entry
 
-State: in progress (started 2026-12-16).
+State: in progress (started 2026-12-16). Steps 1–5 merged; step 6 (live acceptance) is open and is done together
+with [86](86-manager-voice-choice.md) step 7 (live session with the user), after the T/A2 evaluation.
 
 The Manager gets a third voice mode, `lfm`, which is the new default: **LiquidAI LFM3 Audio 2B (MLX 4-bit)** hears the
 user, chats locally, and hands everything else to the Manager model (`[manager] model`, default `copilot/gpt-6-luna`)
@@ -58,6 +59,8 @@ All of these are Concierge + Manager (the Concierge hands over; the Manager acts
       Manager composer (typed input), `open_url` / `start_recording` events. Settings render from the manifest.
       Audio paths not yet run live.
 - [ ] 6. Live acceptance (§9 of the brief): end to end, chat, interruption counts, AEC check, end of turn, resources.
+      Folded into [86](86-manager-voice-choice.md) step 7. 2026-12-18: the user recorded 10 chat prompts
+      (`lfm-voice/evals/user_wavs/`); the evaluation reruns with those plus Libra-TTS for every other input.
 
 ## Text pipeline default (user decisions 2026-12-16; landed 2026-12-17)
 
