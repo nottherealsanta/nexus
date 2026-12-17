@@ -115,15 +115,18 @@ class TurnRecord:
 
 
 class SimClient:
-    def __init__(self, address: str, *, ready_timeout: float = 30.0):
+    def __init__(self, address: str, *, path: str = "/voice", origin: str | None = None,
+                 ready_timeout: float = 30.0):
         self.address = address
-        self.ws = connect(f"ws://{address}/voice", origin=f"http://{address}", max_size=None)
+        self.ws = connect(f"ws://{address}{path}", origin=origin or f"http://{address}", max_size=None,
+                          close_timeout=1.0)
         ready = json.loads(self.ws.recv(timeout=ready_timeout))
         if ready.get("type") != "ready":
             raise RuntimeError(f"expected ready, got {ready!r}")
         self.ready = ready
         self.rate = int(ready["rate"])
         self.trelis = bool(ready.get("trelis"))
+        self._stash: list[tuple[float, object]] = []
 
     # -- outgoing messages -------------------------------------------------
     def send_json(self, obj: dict) -> None:
@@ -168,6 +171,15 @@ class SimClient:
             return self.ws.recv(timeout=timeout)
         except TimeoutError:
             return None
+
+    def _stash_msg(self, msg, now: float | None = None) -> None:
+        self._stash.append((time.perf_counter() if now is None else now, msg))
+
+    def _recv_or_stashed(self, timeout: float):
+        if self._stash:
+            return self._stash.pop(0)
+        msg = self._recv(timeout)
+        return None if msg is None else (time.perf_counter(), msg)
 
     def run_turn(
         self,
@@ -237,15 +249,16 @@ class SimClient:
                     return rec
             if rec.done_text is not None or rec.error is not None or barge_stopped:
                 break
-            msg = self._recv(0.02)
-            if msg is None:
+            got = self._recv_or_stashed(0.02)
+            if got is None:
                 continue
-            now = time.perf_counter()
+            now, msg = got
             if isinstance(msg, bytes):
                 if len(msg) < 4:
                     continue
                 tid, = TURN_HEADER.unpack_from(msg)
                 if tid != turn_id:
+                    self._stash_msg(msg, now)
                     continue
                 payload = msg[4:]
                 if first_audio_t is None:
@@ -262,6 +275,8 @@ class SimClient:
                 if ev.get("type") == "cancelled":
                     rec.cancelled.append(ev)
                     rec.cancel_received_ms = round((now - t0) * 1000.0, 1)
+                else:
+                    self._stash_msg(msg, now)
                 continue
             etype = ev.get("type")
             if etype == "delegate":
@@ -471,9 +486,10 @@ class SimClient:
         got_late = False
         t_late = None
         while time.perf_counter() < deadline:
-            msg = self._recv(0.05)
-            if msg is None:
+            got = self._recv_or_stashed(0.05)
+            if got is None:
                 continue
+            _, msg = got
             now = time.perf_counter()
             if isinstance(msg, bytes):
                 if len(msg) < 4 or not got_late:

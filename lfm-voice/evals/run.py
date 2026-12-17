@@ -33,6 +33,7 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 from . import checks as checks_mod
 from . import report, synth
 from .client import SimClient, TurnRecord
+from .core import CoreContext
 
 HERE = Path(__file__).resolve().parent
 LFM = HERE.parent
@@ -47,7 +48,7 @@ DEFAULT_DIGEST = (
 )
 SUITE_NAMES = ["chat", "knowledge", "longform", "projects", "sessions", "new-sessions",
                "approvals", "status", "live-data", "filler-noise", "multiturn", "interruptions",
-               "tone", "robustness"]
+               "tone", "robustness", "through-core", "luna-subset"]
 SUITE_FILES = {
     "chat": "01-chat.json", "knowledge": "02-knowledge.json", "longform": "03-longform.json",
     "projects": "04-projects.json", "sessions": "05-sessions.json",
@@ -56,6 +57,8 @@ SUITE_FILES = {
     "filler-noise": "10-filler-noise.json", "multiturn": "11-multiturn.json",
     "interruptions": "12-interruptions.json",
     "tone": "13-tone.json", "robustness": "14-robustness.json",
+    "through-core": "15-through-core.json",
+    "luna-subset": "16-luna-subset.json",
 }
 COHERE_MODEL_ID = "mlx-community/cohere-transcribe-2.0-nano-8bit"
 COHERE_REVISION = "a672c2ff33b580749bd81473b4526a1a0b021e9f"
@@ -110,14 +113,22 @@ def decode_turn_audio(rec: dict, rate: int) -> np.ndarray | None:
     return x
 
 
-def connect_ready(address: str, timeout: float = 240.0, proc: subprocess.Popen | None = None) -> SimClient:
+def retranscript_of(rec: TurnRecord, asr) -> str | None:
+    d = rec.to_dict()
+    d["pcm"] = bytes(rec.pcm)
+    out = decode_turn_audio(d, d.get("rate", 24000))
+    return asr.transcribe(out) if out is not None else None
+
+
+def connect_ready(address: str, timeout: float = 240.0, proc: subprocess.Popen | None = None,
+                  path: str = "/voice", origin: str | None = None) -> SimClient:
     deadline = time.time() + timeout
     last = None
     while time.time() < deadline:
         if proc is not None and proc.poll() is not None:
             raise RuntimeError(f"server exited with code {proc.returncode}")
         try:
-            return SimClient(address, ready_timeout=30.0)
+            return SimClient(address, path=path, origin=origin, ready_timeout=30.0)
         except Exception as exc:
             last = exc
             time.sleep(0.5)
@@ -315,10 +326,13 @@ def _overlap(ref: str, hyp: str) -> float:
 
 
 class Runner:
-    def __init__(self, args, address: str, proc: subprocess.Popen | None, asr: CohereASR, judge):
+    def __init__(self, args, address: str, proc: subprocess.Popen | None, asr: CohereASR, judge,
+                 core: CoreContext | None = None):
         self.args = args
         self.address = address
         self.proc = proc
+        self.core = core
+        self.via_core = core is not None
         self.asr = asr
         self.judge = judge
         self.ps = None
@@ -328,6 +342,78 @@ class Runner:
         self.user_voice_items: set[str] = set()
         self.notes: list[str] = []
         self.peak_rss = None
+
+    def connect(self) -> SimClient:
+        if self.via_core:
+            assert self.core is not None
+            return connect_ready(self.core.address, path=self.core.voice_path(), origin=self.core.url)
+        return connect_ready(self.address, proc=self.proc)
+
+    def core_mark(self):
+        return self.core.mark() if self.via_core and self.core is not None else None
+
+    def core_attach(self, row: dict, exp: dict | None, mark: dict | None) -> None:
+        if not self.via_core or self.core is None or mark is None:
+            return
+        exp = exp or {}
+        time.sleep(0.05)
+        ev = self.core.evidence(mark)
+        if exp.get("manager_replied") or exp.get("manager_speech_contains"):
+            deadline = time.perf_counter() + 1.5
+            while time.perf_counter() < deadline and not ev["acts"] and not ev["speech"]:
+                time.sleep(0.05)
+                ev = self.core.evidence(mark)
+        acts = ev["acts"]
+        speech = ev["speech"]
+        audit = ev["audit"]
+        new_sessions = ev["new_sessions"]
+        row["core"] = {
+            "acts": acts,
+            "speech": speech,
+            "audit": [{k: r.get(k) for k in ("id", "tool", "target", "ok", "heard", "result")} for r in audit],
+            "new_sessions": [{"id": s.get("id"), "title": s.get("title"),
+                              "project_name": s.get("project_name")} for s in new_sessions],
+            "event_types": ev["event_types"],
+        }
+        fails: list[str] = []
+        acts_ok = [a.get("tool") for a in acts if a.get("ok")]
+        acts_fail = [a.get("tool") for a in acts if not a.get("ok")]
+        audit_ok = [r.get("tool") for r in audit if r.get("ok")]
+        audit_fail = [r.get("tool") for r in audit if not r.get("ok")]
+        if "acted_ok" in exp and sorted(acts_ok) != sorted(exp["acted_ok"]):
+            fails.append(f"core_acted_ok={acts_ok}_expected={exp['acted_ok']}")
+        if "acted_fail_contains" in exp and exp["acted_fail_contains"] not in acts_fail:
+            fails.append(f"core_acted_fail_missing={exp['acted_fail_contains']}")
+        if "audit_ok" in exp and sorted(audit_ok) != sorted(exp["audit_ok"]):
+            fails.append(f"core_audit_ok={audit_ok}_expected={exp['audit_ok']}")
+        if "audit_fail_contains" in exp and exp["audit_fail_contains"] not in audit_fail:
+            fails.append(f"core_audit_fail_missing={exp['audit_fail_contains']}")
+        text = (row.get("spoken_text") or "").strip()
+        if exp.get("manager_replied") and not speech and not any(a.get("ok") for a in acts) and not text:
+            fails.append("core_no_manager_reply")
+        if exp.get("no_manager_speech") and (speech or acts):
+            fails.append("core_unexpected_manager_reply")
+        text = row.get("spoken_text") or ""
+        for piece in exp.get("spoken_contains") or []:
+            if piece.casefold() not in text.casefold():
+                fails.append(f"core_spoken_missing={piece!r}")
+        joined = " ".join(speech + [text])
+        for piece in exp.get("manager_speech_contains") or []:
+            if piece.casefold() not in joined.casefold():
+                fails.append(f"core_speech_missing={piece!r}")
+        for piece in exp.get("forbidden_spoken") or []:
+            if piece.casefold() in text.casefold():
+                fails.append(f"core_spoken_forbidden={piece!r}")
+        if "new_session_project" in exp:
+            projects = [s.get("project_name") for s in new_sessions]
+            if exp["new_session_project"] not in projects:
+                fails.append(f"core_new_session_project={projects}_expected={exp['new_session_project']}")
+        if exp.get("answer_spoken"):
+            if not row.get("audio_duration_s") or not (row.get("retranscript") or "").strip():
+                fails.append("core_answer_not_spoken")
+        if fails:
+            row["checks"]["failures"].extend(fails)
+            row["checks"]["pass"] = False
 
     def rss(self):
         val = server_rss_mb(self.proc, self.ps)
@@ -357,7 +443,8 @@ class Runner:
 
     def record_row(self, suite_name: str, item: dict, turn: dict | None, turn_index: int, rec: TurnRecord | dict,
                    input_audio: np.ndarray | None, meta: dict, *, extra: dict | None = None,
-                   transcript_override: str | None = None, retranscript_override: str | None = None) -> dict:
+                   transcript_override: str | None = None, retranscript_override: str | None = None,
+                   core_mark: dict | None = None) -> dict:
         item_view = dict(item)
         if turn is not None:
             item_view.update({k: v for k, v in turn.items() if k in ("text", "transcript", "wav", "kind")})
@@ -373,6 +460,13 @@ class Runner:
         row = make_row(suite_name, item, turn, turn_index, d, transcript=transcript,
                        retranscript=retranscript, rss=self.rss(), meta=meta, judge=self.judge,
                        extra=extra)
+        if core_mark is not None:
+            exp: dict = {}
+            if item.get("core"):
+                exp.update(item["core"])
+            if turn is not None and turn.get("core"):
+                exp.update(turn["core"])
+            self.core_attach(row, exp, core_mark)
         self.rows.append(row)
         c = row["checks"]
         print(
@@ -471,35 +565,41 @@ class Runner:
         item = dict(item)
         audio, path, meta = synth_audio(item)
         self.note_meta(meta)
-        client = connect_ready(self.address, proc=self.proc)
+        client = self.connect()
         try:
             digest, pending = item_status(item)
-            client.set_status(digest, pending)
+            if not self.via_core:
+                client.set_status(digest, pending)
+            mark = self.core_mark()
             rec = client.run_turn(1, audio, input_text=item.get("transcript") or item.get("text") or "",
                                   delegate_reply=item.get("delegate_reply") or "Here is the result from Nexus.",
                                   timeout=self.args.timeout)
-            self.record_row(suite_name, item, None, 1, rec, audio, meta)
+            self.record_row(suite_name, item, None, 1, rec, audio, meta, core_mark=mark)
         finally:
             client.close()
 
     def run_conversation(self, suite_name: str, item: dict) -> None:
         turns = item.get("conversation") or item.get("turns") or []
-        client = connect_ready(self.address, proc=self.proc)
+        client = self.connect()
         try:
             for idx, turn in enumerate(turns, 1):
                 t = dict(turn)
                 t.setdefault("id", item.get("id"))
                 digest, pending = item_status(t)
-                client.set_status(digest, pending)
+                if not self.via_core:
+                    client.set_status(digest, pending)
                 audio, path, meta = synth_audio(t)
                 self.note_meta(meta)
+                mark = self.core_mark()
                 rec = client.run_turn(
                     idx, audio,
                     input_text=t.get("transcript") or t.get("text") or "",
                     delegate_reply=t.get("delegate_reply") or item.get("delegate_reply") or "Here is the result from Nexus.",
                     timeout=self.args.timeout,
                 )
-                self.record_row(suite_name, item, turn, idx, rec, audio, meta)
+                self.record_row(suite_name, item, turn, idx, rec, audio, meta, core_mark=mark)
+                if self.via_core and idx < len(turns):
+                    time.sleep(2.5)
         finally:
             client.close()
 
@@ -523,7 +623,8 @@ class Runner:
     def record_irq(self, suite_name: str, item: dict, label: str, rec, input_audio, input_text: str,
                    kind: str, *, expected: str = "local", failures: list | None = None,
                    metrics: dict | None = None, item_checks: dict | None = None,
-                   transcript_override: str | None = None) -> dict:
+                   transcript_override: str | None = None,
+                   core_mark: dict | None = None, core_expected: dict | None = None) -> dict:
         d = rec.to_dict() if isinstance(rec, TurnRecord) else dict(rec)
         if isinstance(rec, TurnRecord):
             d["pcm"] = bytes(rec.pcm)
@@ -560,6 +661,9 @@ class Runner:
             "text_events": d.get("text_events") or [], "checks": chk,
             "input_meta": {}, "provenance": {k: v for k, v in d.items() if k != "pcm"},
         }
+        if core_mark is not None:
+            exp = core_expected if core_expected is not None else (item.get("core") or {})
+            self.core_attach(row, exp, core_mark)
         if metrics:
             row.update(metrics)
             row["interruption_metrics"] = metrics
@@ -671,14 +775,16 @@ class Runner:
             return
 
         if kind in ("I2", "I3", "I4", "I8"):
-            client = connect_ready(self.address, proc=self.proc)
+            client = self.connect()
             try:
-                client.set_status(DEFAULT_DIGEST if kind == "I4" else "", 0)
+                if not self.via_core:
+                    client.set_status(DEFAULT_DIGEST if kind == "I4" else "", 0)
                 base_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
                 if not base_rec.barge:
                     no_barge_row()
                     return
                 delegate_reply = "Started a session about the flaky test." if kind == "I4" else "Here is the result from Nexus."
+                mark = self.core_mark()
                 rec = client.run_turn(2, int_audio, input_text=interrupt_text,
                                       delegate_reply=delegate_reply, timeout=timeout)
                 fails = []
@@ -723,14 +829,18 @@ class Runner:
                                     kind, expected="local", failures=fails, metrics=metrics)
                 elif kind == "I4":
                     full = (rec.done_text or "")
-                    if not rec.delegate:
+                    if not self.via_core and not rec.delegate:
                         fails.append("nexus_not_delegated")
                     if "shall i go on" not in full.casefold():
                         fails.append("resume_question_missing")
                     metrics["classification_correct"] = not ({"nexus_not_delegated"} & set(fails))
                     self.record_irq(suite_name, item, "nexus", rec, int_audio, interrupt_text,
-                                    kind, expected="delegate", failures=fails, metrics=metrics)
+                                    kind, expected="delegate",
+                                    failures=fails, metrics=metrics,
+                                    core_mark=mark if self.via_core else None,
+                                    core_expected=item.get("core") if self.via_core else None)
                     yes_audio, _ = self.synth_irq(f"{item['id']}:yes", "Yes.")
+                    mark2 = self.core_mark()
                     rec2 = client.run_turn(3, yes_audio, input_text="Yes.", timeout=timeout)
                     rm = self._resume_metrics(base_rec, rec2, split_side=False)
                     fails2 = []
@@ -744,7 +854,9 @@ class Runner:
                         fails2.append("stale_question_for_fresh_resume")
                     m2 = {**metrics, **rm, "classification_correct": not fails2}
                     self.record_irq(suite_name, item, "yes_resume", rec2, yes_audio, "Yes.", kind,
-                                    expected="local", failures=fails2, metrics=m2)
+                                    expected="local", failures=fails2, metrics=m2,
+                                    core_mark=mark2 if self.via_core else None,
+                                    core_expected=item.get("core_yes") if self.via_core else None)
                 elif kind == "I8":
                     resume_text = item.get("resume_text", "Go on.")
                     resume_audio, _ = self.synth_irq(f"{item['id']}:resume", resume_text)
@@ -814,6 +926,9 @@ class Runner:
             return
 
         if kind == "I7":
+            if self.via_core:
+                self.run_interruption_late_core(suite_name, item, kind, int_audio, interrupt_text, timeout)
+                return
             self.run_interruption_late(suite_name, item, kind, base_audio, prompt, int_audio, interrupt_text, timeout)
             return
 
@@ -937,6 +1052,120 @@ class Runner:
             finally:
                 client.close()
             return
+
+    def run_interruption_late_core(self, suite_name, item, kind, int_audio, interrupt_text, timeout):
+        variant = item.get("variant", "late")
+        side_text = item.get("side_text", "Tell me a quick joke.")
+        client = self.connect()
+        try:
+            mark = self.core_mark()
+            client.send_turn(1, int_audio)
+            saw_ask = False
+            deadline = time.perf_counter() + 20.0
+            while time.perf_counter() < deadline:
+                msg = client._recv(0.02)
+                if msg is None:
+                    continue
+                if isinstance(msg, bytes):
+                    continue
+                ev = json.loads(msg)
+                if ev.get("turn") != 1:
+                    continue
+                if ev.get("type") == "tool" and ev.get("name") == "ask_manager":
+                    saw_ask = True
+                    break
+                if ev.get("type") == "done":
+                    break
+            fails: list[str] = []
+            if not saw_ask:
+                fails.append("manager_request_not_delegated")
+            if variant == "late":
+                side_audio, _ = self.synth_irq(f"{item['id']}:side", side_text)
+                rec2 = client.run_turn(2, side_audio, input_text=side_text, timeout=timeout)
+                rec = client.run_late_turn(1, timeout=30.0, input_text=interrupt_text)
+                full = rec.done_text or ""
+                low = full.casefold()
+                if not rec.late_events:
+                    fails.append("late_message_missing")
+                intro_re = re.search(r"about ([^:]+):", low)
+                if not intro_re:
+                    fails.append("late_intro_missing")
+                elif len(intro_re.group(1).split()) > 8:
+                    fails.append("late_intro_too_long")
+                if rec.pcm is None or not rec.pcm:
+                    fails.append("late_audio_missing")
+                if not retranscript_of(rec, self.asr):
+                    fails.append("late_answer_not_transcribed")
+                if not (rec2.done_text or "").strip():
+                    fails.append("newer_answer_missing")
+                metrics = {
+                    "classification": "late_manager_answer", "late_delivered": True,
+                    "late_intro": intro_re.group(0) if intro_re else None,
+                    "classification_correct": not fails, "mutual_cut_ok": True,
+                }
+                self.record_irq(suite_name, item, "late", rec, None, interrupt_text, kind,
+                                expected="local", failures=fails, metrics=metrics,
+                                item_checks={"no_filler": True, "no_duplication": False,
+                                             "max_sentences": None, "check_spoken_audio": True,
+                                             "no_digest": False},
+                                transcript_override=interrupt_text,
+                                core_mark=mark, core_expected=item.get("core"))
+            else:
+                never_text = "Never mind."
+                never_audio, _ = self.synth_irq(f"{item['id']}:never", never_text)
+                rec2 = client.run_turn(2, never_audio, input_text=never_text, timeout=timeout)
+                if (rec2.done_text or "").strip():
+                    fails.append("stop_not_silent")
+                if rec2.pcm or rec2.audio_duration_s > 0:
+                    fails.append("stop_had_audio")
+                core_finished = False
+                wait_until = time.perf_counter() + 5.0
+                while time.perf_counter() < wait_until:
+                    ev = self.core.evidence(mark)
+                    if ev["acts"] or ev["speech"]:
+                        core_finished = True
+                        break
+                    time.sleep(0.1)
+                late_seen = False
+                for _, msg in list(client._stash):
+                    if isinstance(msg, bytes):
+                        if len(msg) >= 4 and struct.unpack_from("<I", msg)[0] == 1:
+                            late_seen = True
+                    else:
+                        try:
+                            ev = json.loads(msg)
+                            if ev.get("type") == "late" and ev.get("turn") == 1:
+                                late_seen = True
+                        except Exception:
+                            pass
+                poll_until = time.perf_counter() + 1.5
+                while time.perf_counter() < poll_until:
+                    msg = client._recv(0.1)
+                    if msg is None:
+                        continue
+                    if isinstance(msg, bytes):
+                        if len(msg) >= 4 and struct.unpack_from("<I", msg)[0] == 1:
+                            late_seen = True
+                    else:
+                        try:
+                            ev = json.loads(msg)
+                            if ev.get("type") == "late" and ev.get("turn") == 1:
+                                late_seen = True
+                        except Exception:
+                            pass
+                if late_seen:
+                    fails.append("late_delivered_after_forget")
+                metrics = {
+                    "classification": "stop_manager_pending",
+                    "late_delivered": late_seen, "core_finished": core_finished,
+                    "classification_correct": not fails, "mutual_cut_ok": True,
+                }
+                self.record_irq(suite_name, item, "forget", rec2, never_audio, never_text, kind,
+                                expected="none", failures=fails, metrics=metrics,
+                                item_checks={"silence": True, "no_action": True},
+                                core_mark=mark, core_expected={})
+        finally:
+            client.close()
 
     def run_interruption_late(self, suite_name, item, kind, base_audio, prompt, int_audio, interrupt_text, timeout):
         variant = item.get("variant", "late")
@@ -1185,6 +1414,12 @@ def main(argv=None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="limit items per suite (smoke runs)")
     ap.add_argument("--address", default=None, help="existing server address host:port; otherwise start our own")
     ap.add_argument("--port", type=int, default=0, help="port for the server we start (default: free port)")
+    ap.add_argument("--via-core", action="store_true",
+                    help="drive the voice through a scratch Nexus Core and its Manager (plan 86 suite 15)")
+    ap.add_argument("--core-model", default="mock/manager_demo",
+                    help="Manager model in the scratch Core (default scripted mock/manager_demo)")
+    ap.add_argument("--core-seed", choices=["eval", "default"], default="eval",
+                    help="scripted_manager_core seed: eval adds extra projects/sessions/pending items")
     ap.add_argument("--barge", choices=["off", "trelis"], default="off")
     ap.add_argument("--delegate-timeout", type=float, default=5.0, help="LFM_DELEGATE_TIMEOUT for our server")
     ap.add_argument("--timeout", type=float, default=180.0, help="per-turn receive timeout seconds")
@@ -1217,9 +1452,18 @@ def main(argv=None) -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     proc = None
     log_path = None
+    core = None
     if args.address:
         address = args.address
         server_desc = f"external at {address}"
+    elif args.via_core:
+        core = CoreContext(args.mode, model=args.core_model,
+                           seed="" if args.core_seed == "default" else "eval",
+                           barge=args.barge, delegate_timeout=args.delegate_timeout)
+        core.start()
+        address = core.address
+        server_desc = (f"scratch Core {core.url} (home {core.home}, model {args.core_model}, "
+                       f"seed {args.core_seed}, pid {core.proc.pid}, log {core.log_path}) -> LFM_MODEL={args.mode}")
     else:
         port = args.port or free_port()
         address = f"127.0.0.1:{port}"
@@ -1227,7 +1471,7 @@ def main(argv=None) -> int:
         server_desc = f"own server on {address} (LFM_MODEL={args.mode}, LFM_TOOLS=manager, LFM_BARGE={args.barge}, pid {proc.pid}, log {log_path})"
 
     asr = CohereASR()
-    runner = Runner(args, address, proc if not args.address else None, asr, judge)
+    runner = Runner(args, address, proc if not args.address else None, asr, judge, core=core)
     if args.address:
         # cannot sample an external process
         pass
@@ -1235,7 +1479,7 @@ def main(argv=None) -> int:
     started = time.time()
     try:
         # Wait for readiness before starting the clock on the first item.
-        probe = connect_ready(address, proc=proc if not args.address else None)
+        probe = runner.connect()
         probe.close()
         for s in chosen:
             suite = load_suite(s)
@@ -1244,7 +1488,7 @@ def main(argv=None) -> int:
                 items = items[: args.limit]
             print(f"== suite {s} ({len(items)} items) ==", flush=True)
             for item in items:
-                if s == "interruptions":
+                if s == "interruptions" or str(item.get("kind", "")).startswith("I"):
                     runner.run_interruption(f"{suite['number']:02d}-{s}", suite, item)
                 elif item.get("conversation") is not None:
                     runner.run_conversation(f"{suite['number']:02d}-{s}", item)
@@ -1259,6 +1503,8 @@ def main(argv=None) -> int:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        if core is not None:
+            core.close()
         if log_path is not None and not args.address:
             pass
 
@@ -1290,9 +1536,17 @@ def main(argv=None) -> int:
         )
     if args.mode == "audio":
         notes.append("Audio mode uses LFM_MODEL=audio (LFM3-Audio 2B MLX); tone suite may gain from it.")
+    if args.via_core and core is not None:
+        notes.append(
+            f"Through Core: scratch NEXUS10_HOME {core.home} under /tmp (deleted at exit), scratch Core log "
+            f"{core.log_path}, Manager model {args.core_model}, Core seeded with NEXUS_SCRIPTED_SEED="
+            f"{args.core_seed}; voice driven over Core's /api/manager/lfm/voice WebSocket."
+        )
     results = {
         "meta": {
             "mode": args.mode,
+            "via_core": args.via_core,
+            "core_model": args.core_model if args.via_core else None,
             "label": args.label,
             "date": args.date,
             "timestamp": datetime.now().isoformat(timespec="seconds"),
@@ -1316,9 +1570,12 @@ def main(argv=None) -> int:
         },
         "rows": runner.rows,
     }
-    out_json = OUT / f"results-{args.date}-{args.mode}.json"
+    mode_key = args.mode
+    if args.via_core:
+        mode_key += "-core-" + args.core_model.replace("/", "_")
+    out_json = OUT / f"results-{args.date}-{mode_key}.json"
     out_json.write_text(json.dumps(results, indent=2))
-    report_path = report.write_report(args.date, args.mode, results)
+    report_path = report.write_report(args.date, mode_key, results)
     print(f"USER VOICE used for {len(runner.user_voice_items)} items"
           + (f" ({', '.join(sorted(runner.user_voice_items))})" if runner.user_voice_items else ""))
     print(f"WROTE {out_json}")
