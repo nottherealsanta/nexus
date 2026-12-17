@@ -4,7 +4,9 @@ Connect to `ws://127.0.0.1:<port>/voice` with Origin `http://127.0.0.1:<port>` (
 
 JSON server messages have `type` and `turn`: `text` carries incremental `text`; `tool` carries `name` and `text`; `done` carries final `text`; `error` carries `text`; `barge` carries `reason`; `cancelled` acknowledges cancel. Send `heard` with `turn` only after playback, so the turn enters history; `cancel` interrupts generation, and `playback_stopped` disarms the detector.
 
-Core may send `{"type":"status","text":"<digest>"}` on connection or whenever Nexus state changes; it has no turn ID. The server keeps only the latest string, truncates it to 600 characters, and snapshots it for subsequent turns. An empty string clears it. Manager-mode router and chat prompts receive it as `Right now in Nexus:`; demo mode ignores it. An in-flight turn keeps its original snapshot.
+Core may send `{"type":"status","text":"<digest>"}` on connection or whenever Nexus state changes; it has no turn ID. The server keeps only the latest string, truncates it to 600 characters, and snapshots it for subsequent turns. An empty string clears it. Manager-mode router and chat prompts receive the full digest as `Right now in Nexus:` only for a status or session question; otherwise the prompt gets only a one-line count (for example `2 sessions need you`). Demo mode ignores it. An in-flight turn keeps its original snapshot.
+
+A silent, punctuation-only or filler-only transcript (`hmm`, `uh`, `um`, `oh`, `ah`, `mm`, `er`, repeated or combined) takes no action and speaks nothing: the server sends `done` with `text: ""` and no audio. The client plays no audio and sends no `heard`, so the turn does not enter history.
 
 A local status reply emits `tool` with `name: "status_update"` and `text: "Checking"`, then speaks the digest verbatim; it sends no `delegate` or `action` message to Core.
 

@@ -13,8 +13,11 @@ from .manager_tools import (
     CONCIERGE_TEXT_CHAT_SYSTEM,
     CONCIERGE_TEXT_SYSTEM,
     TOOL_SCHEMAS as MANAGER_SCHEMAS,
+    is_session_question,
     is_pending_reply,
+    is_silent_transcript,
     is_status_request,
+    manager_status_context,
     matches_manager_request,
     matches_status_update,
 )
@@ -24,6 +27,7 @@ SHORT_REPLY_SAMPLES = 16000 * 5 // 2
 SPEECH_RATE = 1.5
 TEXT_MAX_TOKENS = 256
 TTS_MAX_CHUNK_CHARS = 400
+CHAT_SENTENCE_CAP = 2
 
 DEMO_TEXT_SYSTEM = """Respond with function calls when the user requests a demo action.
 
@@ -52,6 +56,46 @@ def text_chunks(text: str):
 
 def words_in(text: str) -> int:
     return len(re.findall(r"[\w'][\w'-]*", text))
+
+
+_ABBREVIATIONS = {
+    "dr", "mr", "mrs", "ms", "prof", "sr", "jr", "st", "vs", "etc", "e.g", "i.e",
+    "no", "fig", "approx", "dept", "inc", "ltd", "co", "jan", "feb", "mar", "apr",
+    "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec", "u.s", "u.k",
+}
+
+
+def _is_abbreviation_before(buf: str, dot_index: int) -> bool:
+    match = re.search(r"([A-Za-z]+)\.?$", buf[:dot_index])
+    if not match:
+        return False
+    word = match.group(1)
+    return word.lower() in _ABBREVIATIONS or len(word) == 1
+
+
+def _take_sentences(buf: str, final: bool = False):
+    """Split complete sentences off a streaming buffer, respecting decimals and abbreviations."""
+    sentences = []
+    start = 0
+    for match in re.finditer(r"[.!?…]+(?=\s|$)", buf):
+        end = match.end()
+        if end == len(buf) and not final:
+            break
+        if "." in match.group() and _is_abbreviation_before(buf, match.start()):
+            continue
+        piece = buf[start:end].strip()
+        if piece:
+            sentences.append(piece)
+        start = end
+    rest = buf[start:].lstrip()
+    return sentences, rest
+
+
+def split_sentences(text: str):
+    sentences, rest = _take_sentences(text or "", final=True)
+    if rest.strip():
+        sentences.append(rest.strip())
+    return sentences
 
 
 class SpeechChunker:
@@ -100,7 +144,7 @@ class SpeechChunker:
 
 
 class TextSanitizer:
-    """Strip think tags and tool-call markup from streamed output."""
+    """Strip think tags and tool-call markup; treat a stray close-think as end of answer."""
 
     TAGS = ("<think", "</think", "<tool_call")
 
@@ -108,12 +152,35 @@ class TextSanitizer:
         self.buf = ""
         self.in_think = False
         self.tool = False
+        self.stop = False
+        self.seen_text = False
+        self.answer = ""
+        self.attempt_reset = False
+
+    def _stray_close_think(self):
+        """Return True if generation should stop, or reset for a second attempt."""
+        text = self.answer.strip()
+        if not text or is_filler_sentence(text) or preamble_state(text) in ("yes", "maybe"):
+            self.answer = ""
+            self.attempt_reset = True
+            return False
+        self.stop = True
+        self.buf = ""
+        return True
 
     def feed(self, delta: str, final: bool = False) -> str:
         self.buf += delta
         out = []
+
+        def emit(text):
+            if text:
+                out.append(text)
+                self.answer += text
+                if text.strip():
+                    self.seen_text = True
+
         while self.buf:
-            if self.tool:
+            if self.tool or self.stop:
                 self.buf = ""
                 break
             if self.in_think:
@@ -126,43 +193,46 @@ class TextSanitizer:
                             break
                     self.buf = self.buf[-keep:] if keep else ""
                     break
-                self.buf = self.buf[idx:]
+                self.buf = self.buf[idx + len("</think"):]
+                if self.buf.startswith(">"):
+                    self.buf = self.buf[1:]
                 self.in_think = False
                 continue
             i = self.buf.find("<")
             if i == -1:
-                out.append(self.buf)
+                emit(self.buf)
                 self.buf = ""
                 break
             if i > 0:
-                out.append(self.buf[:i])
+                emit(self.buf[:i])
                 self.buf = self.buf[i:]
-            if any(tag.startswith(self.buf) for tag in self.TAGS):
+            if any(len(self.buf) < len(tag) and tag.startswith(self.buf) for tag in self.TAGS):
                 if final:
                     self.buf = ""
                 break
             matched = next((tag for tag in self.TAGS if self.buf.startswith(tag)), None)
             if matched is None:
-                out.append("<")
+                emit("<")
                 self.buf = self.buf[1:]
                 continue
             if matched == "</think":
                 if len(self.buf) == len("</think"):
-                    if final:
-                        self.buf = ""
+                    if not final:
                         break
-                    break
-                if self.buf[len("</think")] == ">":
-                    self.buf = self.buf[len("</think") + 1 :]
+                    self.buf = ""
+                elif self.buf[len("</think")] == ">":
+                    self.buf = self.buf[len("</think") + 1:]
                 else:
-                    self.buf = self.buf[len("</think") :]
+                    self.buf = self.buf[len("</think"):]
+                if self._stray_close_think():
+                    break
                 continue
             j = self.buf.find(">")
             if j == -1:
                 if final:
                     self.buf = ""
                 break
-            self.buf = self.buf[j + 1 :]
+            self.buf = self.buf[j + 1:]
             if matched == "<tool_call":
                 self.tool = True
                 self.buf = ""
@@ -247,6 +317,10 @@ class PhononSpeaker:
 
 
 def guard_calls(raw_calls, heard, digest, pending, audio, *, manager, short_reply_samples):
+    if manager and is_silent_transcript(heard):
+        return []
+    if manager and digest and is_status_request(heard):
+        return [{"function": {"name": "status_update", "arguments": {}}}]
     calls = list(raw_calls)
     if calls:
         if manager:
@@ -302,6 +376,8 @@ def is_core_request(heard):
 def safety_net(heard, digest, pending, audio, short_reply_samples):
     if not isinstance(heard, str):
         return None
+    if is_silent_transcript(heard):
+        return None
     if is_status_request(heard):
         if digest:
             return [{"function": {"name": "status_update", "arguments": {}}}]
@@ -349,6 +425,84 @@ def preamble_state(text):
     return _preamble_core(s)
 
 
+_OFFER_PATTERNS = (
+    re.compile(r"\blet me know if\b", re.I),
+    re.compile(r"\blet me know (?:if|when|whether|what)\b", re.I),
+    re.compile(r"\bi'?m here (?:and )?(?:ready )?to help\b", re.I),
+    re.compile(r"\bfeel free to (?:ask|let me know|reach out)\b", re.I),
+    re.compile(r"\bwhat'?s on your mind\b", re.I),
+    re.compile(r"\bis there anything else (?:i can help|you need|you'?d like|i can do)\b", re.I),
+    re.compile(r"\bhow can i (?:help|assist)\b", re.I),
+    re.compile(r"\bwhat can i (?:do|help)[^.?]*for you\b", re.I),
+    re.compile(r"\banything else you(?:'d| would) like\b", re.I),
+    re.compile(r"\bif you (?:need|have) (?:anything|any other questions|more questions)\b", re.I),
+)
+_ACK_ONLY = {"sure", "sure thing", "of course", "certainly", "happy to help", "glad to help"}
+
+
+def is_filler_sentence(sentence):
+    """A generic offer or fake-action/preamble sentence that must not be spoken."""
+    s = (sentence or "").strip()
+    if not s or not re.search(r"[A-Za-z0-9]", s):
+        return True
+    if preamble_state(s) == "yes":
+        return True
+    if s.casefold().strip(" .!,;:") in _ACK_ONLY:
+        return True
+    return any(pattern.search(s) for pattern in _OFFER_PATTERNS)
+
+
+def filter_spoken_text(text):
+    return " ".join(sentence for sentence in split_sentences(text) if not is_filler_sentence(sentence))
+
+
+class ChatSpeech:
+    """Sentence-level local speech: drop filler/fake actions and cap spoken sentences."""
+
+    def __init__(self, speaker, max_sentences=CHAT_SENTENCE_CAP):
+        self.speaker = speaker
+        self.max_sentences = max_sentences
+        self.buf = ""
+        self.sentences = []
+        self.seen_keys = set()
+        self.cap_reached = False
+
+    def clear(self):
+        self.buf = ""
+        self.sentences = []
+        self.seen_keys = set()
+        self.cap_reached = False
+
+    def _say(self, sentence):
+        if self.cap_reached:
+            return
+        if is_filler_sentence(sentence):
+            return
+        key = _chunk_key(sentence)
+        if not key or key in self.seen_keys:
+            return
+        self.seen_keys.add(key)
+        self.sentences.append(sentence)
+        self.speaker.say(sentence)
+        if self.max_sentences is not None and len(self.sentences) >= self.max_sentences:
+            self.cap_reached = True
+
+    def feed(self, text):
+        self.buf += text
+        sentences, self.buf = _take_sentences(self.buf, final=False)
+        for sentence in sentences:
+            self._say(sentence)
+
+    def finish(self):
+        sentences, self.buf = _take_sentences(self.buf, final=True)
+        for sentence in sentences:
+            self._say(sentence)
+        self.buf = ""
+
+    def text(self):
+        return " ".join(self.sentences)
+
+
 def dedupe_sentences(text):
     text = (text or "").strip()
     if not text:
@@ -370,13 +524,19 @@ def _chunk_key(chunk):
     return " ".join(re.sub(r"[^a-z0-9 ]+", " ", (chunk or "").casefold()).split())
 
 
-def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None, digest="", pending=0):
+def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None, digest="", pending=0,
+               max_sentences=CHAT_SENTENCE_CAP):
+    """Text pipeline turn. max_sentences caps spoken chat sentences; pass None or a larger cap for long-form."""
     manager = delegate is not None
     heard = engine.transcribe(audio)
     engine.last_heard = heard
     if cancelled.is_set():
         return None
-    status = f"\n\nRight now in Nexus:\n{digest[:600]}" if manager and digest else ""
+    engine.last_regenerated = False
+    if is_silent_transcript(heard):
+        engine.last_raw = ""
+        return ""
+    status = manager_status_context(heard, digest) if manager else ""
     system = (CONCIERGE_TEXT_SYSTEM + status) if manager else DEMO_TEXT_SYSTEM
     messages = [{"role": "system", "content": system}]
     for entry in history:
@@ -397,49 +557,14 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
     speak_local = safety is None
     speaker = PhononSpeaker(engine.tts, getattr(engine, "tts_voice", None), engine.output_rate, cancelled, emit)
     sanitizer = TextSanitizer()
-    speech = SpeechStream()
+    chat_speech = ChatSpeech(speaker, max_sentences)
     raw = ""
-    clean_parts = []
-    clean_seen = ""
-    held_clean = ""
-    preamble_triggered = False
-    spoken_keys = set()
-    engine.last_regenerated = False
 
     def speak_all(text):
         for chunk in text_chunks(text):
             if cancelled.is_set():
                 return
             speaker.say(chunk)
-
-    def say_local_chunk(chunk):
-        chunk = (chunk or "").strip()
-        if not chunk:
-            return
-        key = _chunk_key(chunk)
-        if not key or key in spoken_keys:
-            return
-        spoken_keys.add(key)
-        speaker.say(chunk)
-
-    def feed_local(cleaned):
-        nonlocal speak_local, held_clean, preamble_triggered
-        if not speak_local:
-            return
-        state = preamble_state(clean_seen)
-        if state == "yes":
-            speak_local = False
-            preamble_triggered = True
-            speech.clear()
-            held_clean = ""
-            return
-        if state == "maybe":
-            held_clean += cleaned
-            return
-        data = held_clean + cleaned
-        held_clean = ""
-        for chunk in speech.feed(data):
-            say_local_chunk(chunk)
 
     def regenerate_chat():
         engine.last_regenerated = True
@@ -449,20 +574,7 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
             chat_messages, tokenize=False, add_generation_prompt=True, enable_thinking=False,
         )
         regen_sanitizer = TextSanitizer()
-        regen_speech = SpeechStream()
-        regen_parts = []
-        regen_keys = set()
-
-        def say_regen(chunk):
-            chunk = (chunk or "").strip()
-            if not chunk:
-                return
-            key = _chunk_key(chunk)
-            if not key or key in regen_keys:
-                return
-            regen_keys.add(key)
-            speaker.say(chunk)
-
+        regen_speech = ChatSpeech(speaker, max_sentences)
         with mx.stream(generation_stream):
             for result in stream_generate(
                 engine.model, engine.processor, chat_prompt, max_tokens=TEXT_MAX_TOKENS, temperature=0,
@@ -470,23 +582,25 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
                 if cancelled.is_set():
                     return None
                 cleaned = regen_sanitizer.feed(result.text)
+                if regen_sanitizer.attempt_reset:
+                    regen_sanitizer.attempt_reset = False
+                    regen_speech.clear()
+                    continue
                 if regen_sanitizer.tool:
                     continue
-                if cleaned:
-                    regen_parts.append(cleaned)
-                    for chunk in regen_speech.feed(cleaned):
-                        say_regen(chunk)
+                regen_speech.feed(cleaned)
+                if regen_speech.cap_reached or regen_sanitizer.stop:
+                    break
         if cancelled.is_set():
             return None
         cleaned = regen_sanitizer.feed("", final=True)
-        if not regen_sanitizer.tool:
-            if cleaned:
-                regen_parts.append(cleaned)
-                for chunk in regen_speech.feed(cleaned):
-                    say_regen(chunk)
-            for chunk in regen_speech.finish():
-                say_regen(chunk)
-        return dedupe_sentences("".join(regen_parts).strip())
+        if regen_sanitizer.attempt_reset:
+            regen_sanitizer.attempt_reset = False
+            regen_speech.clear()
+        elif not regen_sanitizer.tool:
+            regen_speech.feed(cleaned)
+            regen_speech.finish()
+        return regen_speech.text()
 
     with mx.stream(generation_stream):
         for result in stream_generate(
@@ -496,34 +610,31 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
                 return None
             raw += result.text
             cleaned = sanitizer.feed(result.text)
+            if sanitizer.attempt_reset:
+                sanitizer.attempt_reset = False
+                chat_speech.clear()
+                speak_local = True
+                continue
             if sanitizer.tool:
-                speech.tool = True
-                speech.clear()
+                chat_speech.clear()
                 speak_local = False
-                held_clean = ""
-            else:
-                clean_parts.append(cleaned)
-                clean_seen += cleaned
-                feed_local(cleaned)
+            elif speak_local:
+                chat_speech.feed(cleaned)
+            if chat_speech.cap_reached or sanitizer.stop:
+                break
     if cancelled.is_set():
         return None
     cleaned = sanitizer.feed("", final=True)
-    if sanitizer.tool:
-        speech.clear()
-    else:
-        clean_parts.append(cleaned)
-        clean_seen += cleaned
-        if speak_local:
-            feed_local(cleaned)
-            if speak_local and preamble_state(clean_seen) == "maybe":
-                speak_local = False
-                preamble_triggered = True
-                speech.clear()
-                held_clean = ""
-            if speak_local:
-                for chunk in speech.finish():
-                    say_local_chunk(chunk)
-    clean_text = "".join(clean_parts).strip()
+    if sanitizer.attempt_reset:
+        sanitizer.attempt_reset = False
+        chat_speech.clear()
+        speak_local = True
+    elif sanitizer.tool:
+        chat_speech.clear()
+        speak_local = False
+    elif speak_local:
+        chat_speech.feed(cleaned)
+        chat_speech.finish()
     raw_clean = re.sub(r"</?think[^>]*>", "", raw).strip()
     engine.last_raw = raw_clean
     calls = parse_calls(raw_clean) if "<tool_call>" in raw_clean else []
@@ -561,8 +672,8 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
         return None if cancelled.is_set() else text
 
     had_tool_markup = sanitizer.tool or "<tool_call>" in raw_clean
-    answer = dedupe_sentences(clean_text)
-    usable = not had_tool_markup and not preamble_triggered and bool(answer) and speaker.spoke
+    answer = chat_speech.text()
+    usable = not had_tool_markup and bool(answer) and speaker.spoke
     if not usable:
         regenerated = regenerate_chat()
         if cancelled.is_set():

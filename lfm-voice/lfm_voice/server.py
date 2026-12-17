@@ -377,7 +377,7 @@ async def voice(ws: WebSocket):
                     audio_turn = current_id
                     await ws.send_bytes(header + item)
                     continue
-                if item["type"] == "done" and item["text"] is not None:
+                if item["type"] == "done" and item["text"] is not None and item["text"].strip():
                     # Generation can finish well before the user hears the whole reply.
                     awaiting_playback = (current_id, audio, item["text"], result_meta.get("heard"))
                 await ws.send_json({**item, "turn": current_id})
