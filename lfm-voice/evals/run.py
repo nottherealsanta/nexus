@@ -218,6 +218,7 @@ def user_wav_audio(item_id, item: dict | None = None):
         "kind": "speech",
         "synthetic": False,
         "source": f"user_wavs/{path.name}",
+        "input_source": "user",
         "user_voice": True,
         "item_id": item_id,
     }
@@ -333,6 +334,25 @@ def _old_audio_fields(rec: TurnRecord) -> dict:
     }
 
 
+def input_source_of(meta: dict | None) -> str | None:
+    if not meta:
+        return None
+    if meta.get("input_source"):
+        return meta["input_source"]
+    source = str(meta.get("source") or "")
+    if meta.get("user_voice") or source.startswith("user_wavs/"):
+        return "user"
+    if source.startswith("libra/") or meta.get("libra_key"):
+        return "libra"
+    if source.startswith("phonon") or meta.get("voice"):
+        return "phonon"
+    if source.startswith("checks/"):
+        return "recorded"
+    if meta.get("synthetic") or source.startswith("synthetic"):
+        return "noise"
+    return None
+
+
 class Runner:
     def __init__(self, args, address: str, proc: subprocess.Popen | None, asr: CohereASR, judge,
                  core: CoreContext | None = None):
@@ -348,6 +368,8 @@ class Runner:
         self.voices_used: set[str] = set()
         self.wavs_used: set[str] = set()
         self.user_voice_items: set[str] = set()
+        self.input_source_inputs: dict[str, set[str]] = {}
+        self.irq_metas: dict[str, dict] = {}
         self.notes: list[str] = []
         self.peak_rss = None
 
@@ -437,6 +459,13 @@ class Runner:
             self.wavs_used.add(meta.get("source") or str(meta.get("wav")))
         if meta.get("user_voice"):
             self.user_voice_items.add(meta.get("item_id") or meta.get("source") or "")
+        source = input_source_of(meta)
+        if source:
+            if source == "libra":
+                key = meta.get("libra_key") or meta.get("source") or meta.get("item_id") or ""
+            else:
+                key = meta.get("item_id") or meta.get("source") or ""
+            self.input_source_inputs.setdefault(source, set()).add(str(key))
 
     def run_simple_turn(self, client: SimClient, turn_id: int, item: dict, *, input_text: str | None = None,
                         delegate_reply: str | None = None, **kwargs) -> tuple[TurnRecord, np.ndarray, dict]:
@@ -622,9 +651,11 @@ class Runner:
             user = user_wav_audio(key[:-4], payload)
             if user is not None:
                 audio, _path, meta = user
+                self.irq_metas[key] = meta
                 self.note_meta(meta)
                 return np.asarray(audio, dtype=np.float32), meta
         audio, path, meta = synth.synth_item(payload)
+        self.irq_metas[key] = meta
         self.note_meta(meta)
         return np.asarray(audio, dtype=np.float32), meta
 
@@ -654,6 +685,10 @@ class Runner:
         spoken = (d.get("done_text") or "").strip()
         if not spoken and d.get("text_events"):
             spoken = (d["text_events"][-1] or "").strip()
+        suffix = {"barge": ":base", "yes_resume": ":yes", "resume_request": ":resume",
+                  "forget": ":never", "late": ":int", "delegate": ":int",
+                  "noise": ":noise"}.get(label, ":int")
+        meta = self.irq_metas.get(f"{item['id']}{suffix}", {})
         row = {
             "suite": suite_name, "item_id": item["id"], "label": label, "kind": kind,
             "turn_index": 1, "input_text": input_text, "expected": expected,
@@ -667,7 +702,7 @@ class Runner:
             "mlx_memory_mb": None, "delegate_heard": d.get("delegate") or None,
             "tools": d.get("tools") or [], "error": d.get("error"),
             "text_events": d.get("text_events") or [], "checks": chk,
-            "input_meta": {}, "provenance": {k: v for k, v in d.items() if k != "pcm"},
+            "input_meta": meta, "provenance": {k: v for k, v in d.items() if k != "pcm"},
         }
         if core_mark is not None:
             exp = core_expected if core_expected is not None else (item.get("core") or {})
@@ -1437,6 +1472,15 @@ class Runner:
         print(f"[{suite_name}/{item.get('id')}] soak turns={turns} rss_growth={growth}", flush=True)
 
 
+def row_source_counts(rows: list[dict]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for row in rows:
+        source = input_source_of(row.get("input_meta"))
+        if source:
+            counts[source] = counts.get(source, 0) + 1
+    return dict(sorted(counts.items()))
+
+
 def load_suite(name: str) -> dict:
     path = SUITES_DIR / SUITE_FILES[name]
     return json.loads(path.read_text())
@@ -1446,7 +1490,9 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Manager voice evaluation runner (plan 86)")
     ap.add_argument("--mode", required=True, choices=["text", "audio2", "audio"])
     ap.add_argument("--input", choices=["phonon", "user"], default="phonon",
-                    help="input speech source: Phonon synthesis (default) or user_wavs/<id>.wav where present, else Phonon")
+                    help="input speech source: Phonon synthesis (default) or user_wavs/<id>.wav where present")
+    ap.add_argument("--synth", choices=["phonon", "libra"], default="phonon",
+                    help="speech synthesis fallback: phonon (default) or pre-generated Libra-TTS cache (evals/out/libra/)")
     ap.add_argument("--suite", action="append", default=None,
                     help="suite name or 'all'; repeatable (default all)")
     ap.add_argument("--limit", type=int, default=0, help="limit items per suite (smoke runs)")
@@ -1469,6 +1515,7 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     global INPUT_MODE
     INPUT_MODE = args.input
+    synth.SYNTH_MODE = args.synth
 
     from .judge import get_judge
     judge = get_judge(args.judge)
@@ -1547,12 +1594,22 @@ def main(argv=None) -> int:
             pass
 
     command = "uv run python -m evals.run " + " ".join(shlex.quote(a) for a in (argv if argv is not None else sys.argv[1:]))
-    notes = [
-        "Input speech synthesized with Phonon ptts using cached voices: phonon-31m-en default, "
-        "phonon-13.3m-en default, phonon-13.3m-en Sterling (6MFfc37kq0sBjBjy), plus the approved "
-        "downloaded catalogue voices Zoey, Juniper, Harper and Hadley when present in evals/out/voices/; "
-        "normal speed, resampled to 16 kHz mono, cached in evals/out/inputs (gitignored).",
-        "Recorded WAVs from lfm-voice/checks/wavs/ are used directly where the suite data names them.",
+    notes = []
+    if args.synth == "libra":
+        notes.extend(synth.libra_notes())
+        notes.append(
+            "Non-speech inputs (silence, cough, laugh, door, keyboard, noise bursts) and 10 dB/0 dB SNR "
+            "mixing remain synthetic and are applied on top of the Libra speech where the suite asks for them."
+        )
+    else:
+        notes.extend([
+            "Input speech synthesized with Phonon ptts using cached voices: phonon-31m-en default, "
+            "phonon-13.3m-en default, phonon-13.3m-en Sterling (6MFfc37kq0sBjBjy), plus the approved "
+            "downloaded catalogue voices Zoey, Juniper, Harper and Hadley when present in evals/out/voices/; "
+            "normal speed, resampled to 16 kHz mono, cached in evals/out/inputs (gitignored).",
+            "Recorded WAVs from lfm-voice/checks/wavs/ are used directly where the suite data names them.",
+        ])
+    notes += [
         "Every received turn is played on a client real-time playback clock; `heard` is sent after playback, "
         "and playback_stopped includes played_ms (current server ignores played_ms).",
         "Cohere re-transcription of returned audio uses " + COHERE_MODEL_ID + " rev " + COHERE_REVISION[:8] + " offline.",
@@ -1560,9 +1617,10 @@ def main(argv=None) -> int:
         "server process tree is recorded per turn.",
     ]
     if args.input == "user":
+        fallback = "Libra-TTS synthesis" if args.synth == "libra" else "Phonon synthesis"
         notes.append(
             f"Input mode user: {len(runner.user_voice_items)} items used recordings from "
-            "evals/user_wavs/ where present; other items fell back to Phonon synthesis."
+            f"evals/user_wavs/ where present; other speech inputs used {fallback}."
         )
     if asr.error:
         notes.append(f"Cohere ASR issue during run: {asr.error}")
@@ -1598,8 +1656,11 @@ def main(argv=None) -> int:
             "voices_used": sorted(runner.voices_used),
             "recorded_wavs_used": sorted(runner.wavs_used),
             "input": args.input,
+            "synth": args.synth,
             "user_voice_count": len(runner.user_voice_items),
             "user_voice_items": sorted(runner.user_voice_items),
+            "input_source_counts": {k: len(v) for k, v in sorted(runner.input_source_inputs.items())},
+            "input_source_row_counts": row_source_counts(runner.rows),
             "cohere_model": COHERE_MODEL_ID,
             "cohere_revision": COHERE_REVISION,
             "asr_error": asr.error,
@@ -1616,6 +1677,10 @@ def main(argv=None) -> int:
     report_path = report.write_report(args.date, mode_key, results)
     print(f"USER VOICE used for {len(runner.user_voice_items)} items"
           + (f" ({', '.join(sorted(runner.user_voice_items))})" if runner.user_voice_items else ""))
+    print("INPUT SOURCES (unique inputs): "
+          + ", ".join(f"{k}={len(v)}" for k, v in sorted(runner.input_source_inputs.items())))
+    print("INPUT SOURCES (rows): "
+          + ", ".join(f"{k}={v}" for k, v in row_source_counts(runner.rows).items()))
     print(f"WROTE {out_json}")
     print(f"REPORT {report_path}")
     return 0
