@@ -310,3 +310,11 @@ wait.
   42 items: 42/42, 0 missed, 0 false; chat first audio ~295 ms median; RSS 3.0–3.2 GB. Evals (6 suites + 10 filler,
   indicative, models running concurrently): audio2 113/135, text 116/135; first audio median 268 vs 395 ms. A2's
   own audio is stochastic (`audio_temperature=1.0`; greedy sounded worse). 4a continues and wires A2 in.
+- 2026-12-17: step 4a merged (`28d6f0c6`): `lfm_voice/interrupts.py` (chunk log, `played_ms` mapping, rule
+  classifier I1–I10, partial history, resume stack), late-answer queue, `forget_pending`, ≥ 250 ms voiced barge
+  gate, long-form (45 s cap), suite 12 (53 items) and a `--judge claude-cli` judge. Suite 12, indicative: T correct
+  on 52/53 (I9 continuity weakest, judge 2.5/5); A2 weaker (I2 continuity 2.8/5; lighthouse resume 0.8–1.6 s,
+  over the 700 ms gate, because A2's text-mode resume is slow). Caveat: "old audio stop 0 ms" and "resume gap 0 ms"
+  are measured on the simulated client and need a server-side measurement in the clean run.
+  Remaining Cohere mishearings of mm/uh-huh/cough/laugh/door as words: filler-noise 9/15 on T.
+- 2026-12-17: step 5 (branch `lfm-evals-core`) and step 6 (branch `lfm-evals-record`) running.
