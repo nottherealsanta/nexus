@@ -353,3 +353,8 @@ wait.
   old-audio stop max 0 ms, local first audio 373.4/613.1 ms median/p90, resume ≤700 ms, soak 2.72 GB / -94 MB.
   Fails: 4 missed requests (sess-auth, sess-docs, appr-no-stop, status-running), false actions 6.08% (9/148),
   suite 10 73.3% (11/15), I5 60%, I6 80%, backchannel false-stop 20%.
+- 2026-12-18: audio2-mode full clean run finished (same flags): input sources unique user=10, libra=301, noise=11,
+  phonon=0. Pass gates: false actions 0.68% (1/148), no duplicated speech, ≤2 sentences 61/61, no digest
+  recitation, I1/I2/I4/I7/I8, old-audio stop max 0 ms, local first audio 303.1/601.8 ms median/p90, resume
+  ≤700 ms, soak 3.29 GB / 0 MB growth. Fails: 8 missed requests, suite 10 73.3% (11/15), I3 60%, I5 60%,
+  I6 80%, I2 continuity 40%, backchannel false-stop 20%. Both modes complete all suites 1–15.
