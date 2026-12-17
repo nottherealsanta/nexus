@@ -1,16 +1,19 @@
 # Manager voice text-pipeline experiment
 
-Compares three Manager-voice pipelines on the same audio: A current LFM3-Audio,
-B Cohere transcript -> LFM3-1.7B router -> LFM3-1.7B chat, C Cohere transcript ->
-one LFM3-1.7B call with chat + routing + tools. See
-`reports/manager-text-pipeline-2026-12-16.md` for results.
+Compares Manager-voice pipelines on the same audio: A current LFM3-Audio, A2
+LFM3-Audio two passes with Cohere transcribing concurrently, the text default T
+(Cohere transcript -> LFM3-1.7B-4bit one-pass chat/routing -> Phonon Sterling),
+and the earlier B/C text two-pass/one-pass variants (kept in code for
+reference). See `reports/manager-text-pipeline-2026-12-16.md` for results.
 
-Run from `lfm-voice` (defaults to both 4-bit and 8-bit text models; pass
-`--text-models 4bit` or `--text-models 8bit` to run one precision):
+Run from `lfm-voice` (the default runs A, A2, A2s and T, each in its own fresh
+process so memory measurements contain only that variant's models; pass
+`--variants A,A2,T` to choose, or `--single T` for one in-process run):
 
 ```sh
-uv run --with 'ptts>=0.4.1,<1' python experiments/text_pipeline/run.py
+uv run python experiments/text_pipeline/run.py
 ```
 
-The test set is in `testset.py`; synthesized WAVs and listening samples go to
-`out/` (gitignored). The run also rewrites the report.
+The test set is in `testset.py`; synthesized WAVs, results and listening
+samples go to `out/` (gitignored). The run also updates the dated section of
+the report.

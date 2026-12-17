@@ -15,17 +15,29 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 
 import mlx.core as mx
 import numpy as np
+import ptts
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
-from huggingface_hub import snapshot_download
+from huggingface_hub import hf_hub_download, snapshot_download
 from mlx_audio.stt import load as load_stt
 from mlx_vlm import load
 from mlx_vlm.generate.common import generation_stream
 from .demo_tools import DemoTools, TOOL_SCHEMAS, matches_request, parse_calls
+from .models import (
+    PHONON_MODEL_ID,
+    PHONON_QUANT,
+    PHONON_LANG,
+    PHONON_VOICE_CATALOG_ID,
+    PHONON_VOICE_CATALOG_REVISION,
+    PHONON_VOICE_NAME,
+    PHONON_VOICE_PATH,
+    TEXT_MODEL_ID,
+)
 from .turnsense import TurnSense, WINDOW_SAMPLES
 from .stretch import TimeStretcher
 from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, is_request_for_core, is_pending_reply
+from .text_pipeline import reply_text
 
 HERE = Path(__file__).resolve().parent
 PORT = int(os.getenv('LFM_PORT', '7861'))
@@ -61,33 +73,51 @@ log = logging.getLogger("uvicorn.error")
 
 class VoiceModel:
     def __init__(self):
-        variant = os.getenv('LFM_MODEL', 'audio')
-        if variant not in MODEL_IDS:
-            raise ValueError('LFM_MODEL must be audio or omni')
-        self.model_id = MODEL_IDS[variant]
-        self.model, self.processor = load(self.model_id)
-        self.asr = load_stt(str(snapshot_download(COHERE_MODEL_ID, revision=COHERE_REVISION)))
+        variant = os.getenv('LFM_MODEL', 'text')
+        if variant not in MODEL_IDS and variant != 'text':
+            raise ValueError('LFM_MODEL must be text, audio or omni')
         tts = os.getenv('LFM_TTS', 'native')
         if tts != 'native':
             raise ValueError('LFM_TTS must be native')
-        self.codec = self.model.codec()
-        self.samples_per_frame = self.codec.config.stft_frame_stack * self.codec.config.stft_hop_length
-        self.output_rate = self.codec.config.sampling_rate
+        self.text_pipeline = variant == 'text'
+        self.short_reply_samples = SHORT_REPLY_SAMPLES
+        self.last_heard = None
+        self.asr = load_stt(str(snapshot_download(COHERE_MODEL_ID, revision=COHERE_REVISION)))
+        if self.text_pipeline:
+            self.model_id = TEXT_MODEL_ID
+            self.model, self.processor = load(self.model_id)
+            voice_path = hf_hub_download(
+                PHONON_VOICE_CATALOG_ID, PHONON_VOICE_PATH, revision=PHONON_VOICE_CATALOG_REVISION,
+            )
+            self.tts = ptts.TTS(PHONON_MODEL_ID, lang=PHONON_LANG, quant=PHONON_QUANT)
+            self.tts.add_voice(PHONON_VOICE_NAME, voice_path)
+            self.tts_voice = PHONON_VOICE_NAME
+            self.output_rate = int(self.tts.sample_rate)
+            self.codec = None
+            self.samples_per_frame = 0
+        else:
+            self.model_id = MODEL_IDS[variant]
+            self.model, self.processor = load(self.model_id)
+            self.codec = self.model.codec()
+            self.samples_per_frame = self.codec.config.stft_frame_stack * self.codec.config.stft_hop_length
+            self.output_rate = self.codec.config.sampling_rate
 
     def transcribe(self, audio):
         return self.asr.generate(np.asarray(audio, dtype=np.float32), language="en").text.strip()
 
     def reply(self, audio, history, cancelled, emit, demo=None, delegate=None, digest="", pending=0):
+        if getattr(self, 'text_pipeline', False):
+            return reply_text(self, audio, history, cancelled, emit, demo, delegate, digest, pending)
         manager = delegate is not None
         status = f"\n\nRight now in Nexus:\n{digest[:600]}" if manager and digest else ""
         messages = [{"role": "system", "content": (CONCIERGE_ROUTER_SYSTEM + status) if manager else ROUTER_SYSTEM}]
         user = {"role": "user", "content": [{"type": "audio"}]}
-        for _, answer in history:
+        for _, answer, *_ in history:
             messages.append(user)
             if answer is not None:
                 messages.append({"role": "assistant", "content": answer})
         messages.append(user)
-        clips = [clip for clip, _ in history] + [audio]
+        clips = [entry[0] for entry in history] + [audio]
         text, _ = self.stream_reply(messages, clips, cancelled, emit, mode="text", tools=MANAGER_SCHEMAS if manager else TOOL_SCHEMAS, max_tokens=160)
         if cancelled.is_set():
             return None
@@ -321,6 +351,7 @@ async def voice(ws: WebSocket):
             future.cancel()
             return ""
         header = TURN_HEADER.pack(current_id)
+        result_meta = {}
 
         def run():
             if cancelled.is_set():
@@ -332,6 +363,7 @@ async def voice(ws: WebSocket):
                 answer = engine.reply(audio, previous, cancelled, emit, demo,
                                       delegate if os.getenv('LFM_TOOLS', 'demo') == 'manager' else None,
                                       current_digest, current_pending)
+                result_meta["heard"] = engine.last_heard if getattr(engine, 'text_pipeline', False) else None
                 emit({"type": "done", "text": answer})
             except Exception:
                 log.exception("Live voice generation failed")
@@ -347,7 +379,7 @@ async def voice(ws: WebSocket):
                     continue
                 if item["type"] == "done" and item["text"] is not None:
                     # Generation can finish well before the user hears the whole reply.
-                    awaiting_playback = (current_id, audio, item["text"])
+                    awaiting_playback = (current_id, audio, item["text"], result_meta.get("heard"))
                 await ws.send_json({**item, "turn": current_id})
                 if item["type"] in ("done", "error"):
                     return
@@ -386,11 +418,11 @@ async def voice(ws: WebSocket):
                 elif command.get('type') == 'playback_stopped' and detector is not None:
                     detector.playback_stopped()
                 elif command.get("type") == "heard" and awaiting_playback is not None:
-                    _, audio, answer = awaiting_playback
+                    _, audio, answer, heard = awaiting_playback
                     if turn_id == opening_turn_id:
-                        opening = (audio, answer)
+                        opening = (audio, answer, heard)
                     else:
-                        recent.append((audio, answer))
+                        recent.append((audio, answer, heard))
                     awaiting_playback = None
                     audio_turn = None
                     if detector is not None:
@@ -430,7 +462,7 @@ async def voice(ws: WebSocket):
             previous = list(recent)
             if opening is None:
                 # Retain the opening question even if its reply is interrupted.
-                opening_turn_id, opening = turn_id, (audio, None)
+                opening_turn_id, opening = turn_id, (audio, None, None)
             else:
                 previous.insert(0, opening)
             turn = asyncio.create_task(speak(audio, turn_id, previous, digest, pending))

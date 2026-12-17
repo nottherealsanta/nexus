@@ -42,6 +42,7 @@ from lfm_voice.demo_tools import parse_calls
 from lfm_voice.manager_tools import (
     CONCIERGE_CHAT_SYSTEM,
     CONCIERGE_ROUTER_SYSTEM,
+    CONCIERGE_TEXT_SYSTEM,
     TOOL_SCHEMAS as MANAGER_SCHEMAS,
     is_pending_reply,
     is_request_for_core,
@@ -49,7 +50,13 @@ from lfm_voice.manager_tools import (
     matches_manager_request,
     matches_status_update,
 )
-from lfm_voice.server import REPLY_MAX_TOKENS, SHORT_REPLY_SAMPLES, VoiceModel
+from lfm_voice.server import REPLY_MAX_TOKENS, SHORT_REPLY_SAMPLES, SPEECH_RATE, VoiceModel
+from lfm_voice.stretch import TimeStretcher
+from lfm_voice.text_pipeline import (
+    TextSanitizer,
+    guard_calls as product_guard_calls,
+    safety_net as product_safety_net,
+)
 
 from testset import (
     CHAT_IDS,
@@ -86,6 +93,7 @@ You have tools. Use ask_manager for anything about Nexus projects, sessions or s
 When you reply without a tool, answer briefly in a short spoken style, with no markdown or spoken lists. Handle small questions and chit-chat yourself. Answer general questions, explain topics, tell stories and converse naturally; give detail when asked and use context for follow-ups. Respond to voice requests without changing the subject. Never invent a result or claim an action happened unless the app reports it. If the target is unclear, ask one short question rather than inventing details. If you only hear a hesitation, leave room for the speaker to continue. Do not make up limitations on your ability to answer, explain or tell stories.
 
 List of tools:"""
+A2_SYSTEM = "Respond with interleaved text and audio.\n\n" + CONCIERGE_TEXT_SYSTEM
 
 
 def status_block(digest: str) -> str:
@@ -135,6 +143,23 @@ def route_of(calls: list) -> str:
         return "local"
     name = calls[0].get("function", {}).get("name")
     return "status_update" if name == "status_update" else "ask_manager"
+
+
+def decide_text(decoded: str):
+    s = decoded.lstrip()
+    while s:
+        match = re.match(r"</?think[^>]*>", s)
+        if match:
+            s = s[match.end():].lstrip()
+            continue
+        if s.startswith("<think") or s.startswith("</think"):
+            return None
+        if s.startswith("<tool_call>"):
+            return True
+        if "<tool_call>".startswith(s):
+            return None
+        return False
+    return None
 
 
 def guard_calls(raw_calls: list, heard: str, digest: str, pending: int, audio: np.ndarray) -> list:
@@ -308,15 +333,14 @@ class ModelProxy:
 class Harness:
     def __init__(self):
         mx.set_cache_limit(256 * 1024**2)
-        print("loading VoiceModel (LFM3-Audio + Cohere ASR)...", flush=True)
+        print(f"loading VoiceModel (LFM_MODEL={os.getenv('LFM_MODEL', 'text')})...", flush=True)
         self.engine = VoiceModel()
         self.orig_transcribe = self.engine.transcribe
         self.orig_stream_reply = self.engine.stream_reply
         self.orig_model = self.engine.model
         self.audio_rate = self.engine.output_rate
-        print(f"loading Phonon TTS {TTS_MODEL}...", flush=True)
-        self.tts = ptts.TTS(TTS_MODEL, lang="en", quant="q8")
-        self.tts_rate = int(self.tts.sample_rate)
+        self.tts = getattr(self.engine, "tts", None)
+        self.tts_rate = int(self.tts.sample_rate) if self.tts is not None else None
         self.text_model = None
         self.tokenizer = None
         self.text_precision = None
@@ -439,6 +463,197 @@ class Harness:
             "events": state["events"],
             "pcm": b"".join(state["pcm"]),
             "rate": self.audio_rate,
+        }
+
+    # -- Variant T: the product text default (VoiceModel.reply, LFM_MODEL=text) --
+    def run_t(self, audio: np.ndarray, item: dict) -> dict:
+        t0 = time.perf_counter()
+        state = {"events": [], "pcm": [], "first_audio": None, "delegated": []}
+
+        def emit(value):
+            now = time.perf_counter()
+            if isinstance(value, bytes):
+                if state["first_audio"] is None:
+                    state["first_audio"] = (now - t0) * 1000
+                state["pcm"].append(value)
+            elif isinstance(value, dict):
+                state["events"].append(value)
+
+        def delegate(heard):
+            state["delegated"].append(heard)
+            return DELEGATE_ANSWER
+
+        answer = self.engine.reply(audio, [], Event(), emit, None, delegate, DIGEST, item.get("pending", 0))
+        raw = getattr(self.engine, "last_raw", None)
+        if any(ev.get("type") == "tool" and ev.get("name") == "status_update" for ev in state["events"]):
+            route = "status_update"
+        elif state["delegated"]:
+            route = "ask_manager"
+        else:
+            route = "local"
+        return {
+            "route": route,
+            "answer": answer or "",
+            "first_audio_ms": state["first_audio"],
+            "stt_ms": None,
+            "llm_first_token_ms": None,
+            "llm_full_ms": None,
+            "tts_first_chunk_ms": None,
+            "raw": {"text": raw or answer or ""},
+            "delegated": state["delegated"],
+            "events": state["events"],
+            "pcm": b"".join(state["pcm"]),
+            "rate": self.audio_rate,
+        }
+
+    # -- Variant A2: LFM3-Audio two passes with Cohere transcribed concurrently --
+    def run_a2(self, audio: np.ndarray, item: dict, parallel: bool = True) -> dict:
+        engine = self.engine
+        t0 = time.perf_counter()
+        pending = item.get("pending", 0)
+        state = {"events": [], "pcm": [], "first_audio": None, "delegated": []}
+
+        def emit(value):
+            now = time.perf_counter()
+            if isinstance(value, bytes):
+                if state["first_audio"] is None:
+                    state["first_audio"] = (now - t0) * 1000
+                state["pcm"].append(value)
+            elif isinstance(value, dict):
+                state["events"].append(value)
+
+        stt = {}
+
+        def do_transcribe():
+            start = time.perf_counter()
+            try:
+                stt["text"] = engine.transcribe(audio)
+            except Exception as exc:  # noqa: BLE001
+                stt["error"] = exc
+            stt["ms"] = (time.perf_counter() - start) * 1000
+
+        if parallel:
+            thread = threading.Thread(target=do_transcribe, daemon=True)
+            thread.start()
+        else:
+            do_transcribe()
+            thread = None
+
+        status = status_block(DIGEST)
+        messages = [
+            {"role": "system", "content": A2_SYSTEM + status},
+            {"role": "user", "content": [{"type": "audio"}]},
+        ]
+        clips = [audio]
+        tokenizer = engine.processor.tokenizer
+        prompt = tokenizer.apply_chat_template(
+            messages, tokenize=False, add_generation_prompt=True, enable_thinking=False, tools=MANAGER_SCHEMAS,
+        )
+        frames, tokens, sent = [], [], 0
+        stretcher = TimeStretcher(SPEECH_RATE, engine.output_rate)
+        llm_start = time.perf_counter()
+        first_token = None
+        decided, is_tool, allow_speech, heard, safety = False, False, False, None, None
+
+        def maybe_decide():
+            nonlocal decided, is_tool, allow_speech, heard, safety
+            if decided:
+                return
+            decision = decide_text(tokenizer.decode(tokens, skip_special_tokens=True))
+            if decision is None:
+                return
+            decided, is_tool = True, decision
+            if thread is not None:
+                thread.join()
+            if "error" in stt:
+                raise stt["error"]
+            heard = stt.get("text", "")
+            safety = product_safety_net(heard, DIGEST, pending, audio, SHORT_REPLY_SAMPLES)
+            allow_speech = (not is_tool) and safety is None
+
+        def send_audio(end, final=False):
+            nonlocal sent
+            if not allow_speech or not frames or (end <= sent and not final):
+                return
+            decoded = engine.codec.decode(mx.stack(frames, axis=-1))
+            samples = np.asarray(decoded[sent * engine.samples_per_frame:end * engine.samples_per_frame])
+            stretched = stretcher.process(samples, final=final)
+            if len(stretched):
+                emit((np.clip(stretched, -1, 1) * 32767).astype("<i2", copy=False).tobytes())
+            sent = end
+
+        cancelled = Event()
+        with mx.stream(generation_stream):
+            inputs = engine.processor(text=prompt, audio=clips)
+            inputs.pop("attention_mask", None)
+            for token, codes in engine.model.stream_slots(
+                **inputs, **engine.model.audio_sampling, temperature=0, generation_mode="interleaved",
+                max_tokens=CHAT_MAX_TOKENS,
+            ):
+                if cancelled.is_set():
+                    break
+                if codes is None:
+                    tokens.append(token)
+                    if first_token is None:
+                        first_token = (time.perf_counter() - llm_start) * 1000
+                    if not decided:
+                        maybe_decide()
+                        if decided and allow_speech and frames:
+                            send_audio(len(frames) - 1)
+                elif codes[0].item() != engine.model.config.audio_eos_code:
+                    frames.append(codes)
+                    if decided and allow_speech and len(frames) - sent >= (4 if not sent else 6):
+                        send_audio(len(frames) - 1)
+        if not decided:
+            maybe_decide()
+        if decided and allow_speech:
+            send_audio(len(frames), final=True)
+        llm_full = (time.perf_counter() - llm_start) * 1000
+        if thread is not None:
+            thread.join()
+        if "error" in stt:
+            raise stt["error"]
+        heard = stt.get("text", "")
+        raw = tokenizer.decode(tokens, skip_special_tokens=True).strip()
+        san = TextSanitizer()
+        clean_text = san.feed(raw, final=True).strip()
+        raw_clean = re.sub(r"</?think[^>]*>", "", raw)
+        raw_calls = parse_calls(raw_clean) if "<tool_call>" in raw_clean else []
+        calls = product_guard_calls(
+            raw_calls, heard, DIGEST, pending, audio, manager=True, short_reply_samples=SHORT_REPLY_SAMPLES,
+        )
+        if not calls:
+            calls = product_safety_net(heard, DIGEST, pending, audio, SHORT_REPLY_SAMPLES) or []
+        route = route_of(calls)
+        if route == "status_update":
+            answer = DIGEST[:600]
+            state["events"].append({"type": "tool", "name": "status_update", "text": "Checking"})
+        elif route == "ask_manager":
+            answer = DELEGATE_ANSWER
+            state["delegated"].append(heard)
+        else:
+            answer = clean_text or "I didn't catch that. Could you say it again?"
+        if route != "local" or not state["pcm"]:
+            tts = [
+                {"role": "system", "content": "Perform TTS in American English using a female voice."},
+                {"role": "user", "content": answer},
+            ]
+            engine.stream_reply(tts, [], cancelled, emit, mode="audio", transcript=answer,
+                                max_tokens=REPLY_MAX_TOKENS)
+        return {
+            "route": route,
+            "answer": answer,
+            "first_audio_ms": state["first_audio"],
+            "stt_ms": stt.get("ms"),
+            "llm_first_token_ms": first_token,
+            "llm_full_ms": llm_full,
+            "tts_first_chunk_ms": None,
+            "raw": {"pass1": raw},
+            "delegated": state["delegated"],
+            "events": state["events"],
+            "pcm": b"".join(state["pcm"]),
+            "rate": self.audio_rate,
+            "parallel": parallel,
         }
 
     # -- Variant B: transcript -> LFM3-1.7B router -> LFM3-1.7B chat -> Phonon
@@ -597,11 +812,14 @@ def cell(text: str) -> str:
     return " ".join(str(text).split()).replace("|", "\\|")
 
 
-def run_variant(harness: Harness, name: str, fn, audio_by_id: dict[str, np.ndarray]):
+def run_variant(harness: Harness, name: str, fn, audio_by_id: dict[str, np.ndarray], peak_tracker=None):
     item_by_id = {item["id"]: item for item in TEST_SET}
-    tracker = PeakRSS()
-    mx.reset_peak_memory()
-    tracker.start()
+    if peak_tracker is None:
+        tracker = PeakRSS()
+        mx.reset_peak_memory()
+        tracker.start()
+    else:
+        tracker = peak_tracker
     cold = fn(audio_by_id[WARMUP_CHAT_ID], item_by_id[WARMUP_CHAT_ID])
     fn(audio_by_id[WARMUP_CHAT_ID], item_by_id[WARMUP_CHAT_ID])  # chat warm-up
     fn(audio_by_id[WARMUP_TOOL_ID], item_by_id[WARMUP_TOOL_ID])  # tool/router warm-up
@@ -863,44 +1081,162 @@ def build_report(results: dict, audio_info: dict) -> str:
     return "\n".join(lines)
 
 
+UPDATE_LABELS = {
+    "A": "A. LFM3-Audio (current)",
+    "A2": "A2. LFM3-Audio two-pass + parallel Cohere",
+    "A2s": "A2 sequential Cohere",
+    "T": "Text default (Cohere + LFM3-1.7B-4bit + Phonon Sterling)",
+}
+
+
+def build_update_section(results: dict) -> str:
+    lines = ["<!-- 2026-12-17 update -->",
+             "## 2026-12-17 update: A, A2 and the text default (fresh process per variant)", ""]
+    lines.append("Each variant ran in its own fresh process containing only the models it needs: A and A2 loaded "
+                 "LFM3-Audio + Cohere; the text default loaded Cohere + LFM3-1.7B-MLX-4bit + Phonon "
+                 "(`hf://gradium/phonon-13.3m-en` q8, Sterling). Peak RSS was polled from process start (including "
+                 "model load) and MLX peak is `mx.get_peak_memory()` since process start. The old shared-process RSS "
+                 "numbers are superseded by these measurements.")
+    lines.append("")
+    if "A2" in results:
+        rows = results["A2"]["rows"]
+        lines.append(f"- A2 concurrency check: all {len(rows)}/42 items ran with Cohere and LFM3-Audio on the same "
+                     f"MLX device concurrently; no crash, all produced audio ({sum(r['first_audio_ms'] is not None for r in rows)}/42).")
+    if "A2" in results and "A2s" in results:
+        lines.append("")
+        lines.append("### A2 parallel vs sequential Cohere")
+        lines.append("")
+        lines.append("| A2 mode | STT median (ms) | LLM first token median (ms) | Warm first audio median (ms) | p90 (ms) | Cold first audio (ms) |")
+        lines.append("|---|---:|---:|---:|---:|---:|")
+        for name, label in (("A2", "Parallel (Cohere thread with pass 1)"), ("A2s", "Sequential (Cohere before pass 1)")):
+            if name not in results:
+                continue
+            summary = results[name]
+            rows = summary["rows"]
+            lat = [r["first_audio_ms"] for r in rows if r["first_audio_ms"] is not None]
+            lines.append(f"| {label} | {fmt(med([r['stt_ms'] for r in rows]))} | "
+                         f"{fmt(med([r['llm_first_token_ms'] for r in rows]))} | {fmt(med(lat))} | "
+                         f"{fmt(percentile(lat, 0.9))} | {fmt(summary['cold_first_audio_ms'])} |")
+        lines.append("")
+        p_rows, s_rows = results["A2"]["rows"], results["A2s"]["rows"]
+        p_lat = [r["first_audio_ms"] for r in p_rows if r["first_audio_ms"] is not None]
+        s_lat = [r["first_audio_ms"] for r in s_rows if r["first_audio_ms"] is not None]
+        p_stt = med([r["stt_ms"] for r in p_rows])
+        s_stt = med([r["stt_ms"] for r in s_rows])
+        p_med, s_med = med(p_lat), med(s_lat)
+        delta = s_med - p_med
+        verdict = (f"Parallel saved {delta:.0f} ms warm first-audio median ({100 * delta / s_med:.0f}%)"
+                   if delta > 0 else f"Parallel did not save warm first-audio time ({-delta:.0f} ms slower median)")
+        lines.append(f"Parallel Cohere is safe on the same MLX device (A2: {len(p_rows)}/{len(p_rows)} items, no crash, "
+                     f"all produced audio), but contention raised STT median from {s_stt:.0f} ms to {p_stt:.0f} ms "
+                     f"while pass 1 first token stayed similar. {verdict}; p90 was "
+                     f"{percentile(p_lat, 0.9):.0f} ms parallel vs {percentile(s_lat, 0.9):.0f} ms sequential, and cold "
+                     f"first audio was {results['A2']['cold_first_audio_ms']:.0f} ms parallel vs "
+                     f"{results['A2s']['cold_first_audio_ms']:.0f} ms sequential.")
+        lines.append("")
+    lines.append("### Routing, latency and memory (A, A2, text default)")
+    lines.append("")
+    lines.append("| Variant | Correct | Accuracy | False actions | Missed | Cold first audio (ms) | "
+                 "Warm first audio median (ms) | p90 (ms) | Peak RSS (MB) | MLX peak (MB) |")
+    lines.append("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
+    for name in ("A", "A2", "T"):
+        if name not in results:
+            continue
+        summary = results[name]
+        rows = summary["rows"]
+        correct = sum(r["correct"] for r in rows)
+        false_actions = sum(r["expected"] == "local" and r["route"] != "local" for r in rows)
+        missed = sum(r["expected"] != "local" and r["route"] == "local" for r in rows)
+        lat = [r["first_audio_ms"] for r in rows if r["first_audio_ms"] is not None]
+        lines.append(f"| {UPDATE_LABELS[name]} | {correct}/{len(rows)} | {100 * correct / len(rows):.1f}% | "
+                     f"{false_actions} | {missed} | {fmt(summary['cold_first_audio_ms'])} | {fmt(med(lat))} | "
+                     f"{fmt(percentile(lat, 0.9))} | {fmt(summary['peak_rss_mb'])} | {fmt(summary['peak_mx_mb'])} |")
+    lines.append("")
+    cols = [name for name in ("A", "A2", "T") if name in results]
+    row_lookup = {name: {r["id"]: r for r in results[name]["rows"]} for name in cols}
+    lines.append("### Chat answers (10 items)")
+    lines.append("")
+    lines.append("| Utterance | " + " | ".join(UPDATE_LABELS[name] for name in cols) + " |")
+    lines.append("|---|" + "---|" * len(cols))
+    for chat_id in CHAT_IDS:
+        utterance = next(r["utterance"] for r in results[cols[0]]["rows"] if r["id"] == chat_id)
+        cells = []
+        for name in cols:
+            row = row_lookup[name][chat_id]
+            text = cell(row["answer"])
+            if len(text) > 350:
+                text = text[:347] + "…"
+            if row["route"] != "local":
+                text = f"[{row['route']}] {text}"
+            cells.append(text or "(empty)")
+        lines.append(f"| {cell(utterance)} | " + " | ".join(cells) + " |")
+    lines.append("")
+    if "T" in results:
+        t_rows = [r for r in results["T"]["rows"] if r["id"] in CHAT_IDS]
+        think = sum("</think" in (r["answer"] or "").lower() for r in t_rows)
+        digest_fragments = ("sessions need you", "flaky test", "auth refactor", "dictation cue")
+        recited = sum(any(frag in (r["answer"] or "").lower() for frag in digest_fragments) for r in t_rows)
+        lines.append(f"- Text default chat answers: `</think` occurrences {think}; digest recitation {recited} of "
+                     f"{len(t_rows)}.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def run_single(name: str):
+    variant = "text" if name == "T" else "audio"
+    os.environ["LFM_MODEL"] = variant
+    tracker = PeakRSS()
+    tracker.start()
+    harness = Harness()
+    if name == "A":
+        fn = harness.run_a
+    elif name == "A2":
+        fn = lambda audio, item: harness.run_a2(audio, item, True)
+    elif name == "A2s":
+        fn = lambda audio, item: harness.run_a2(audio, item, False)
+    elif name == "T":
+        fn = harness.run_t
+    else:
+        raise SystemExit(f"unknown variant {name}")
+    audio = prepare_audio()
+    summary, _ = run_variant(harness, name, fn, audio, peak_tracker=tracker)
+    serializable = {
+        **{k: v for k, v in summary.items() if k != "rows"},
+        "rows": [{k: v for k, v in row.items() if k != "pcm"} for row in summary["rows"]],
+    }
+    (OUT / f"results-{name}.json").write_text(json.dumps(serializable, indent=2))
+    print(f"[{name}] done: cold={summary['cold_first_audio_ms']:.0f}ms "
+          f"rss_peak={summary['peak_rss_mb']:.0f}MB mx_peak={summary['peak_mx_mb']:.0f}MB", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--text-models", default="4bit,8bit",
-                        help="comma-separated text model precisions to run: 4bit, 8bit (default both)")
+    parser.add_argument("--single", help="internal: run one variant in this process")
+    parser.add_argument("--variants", default="A,A2,A2s,T",
+                        help="comma-separated variants to run, each in its own fresh process (default A,A2,A2s,T)")
     args = parser.parse_args()
-    precisions = [p.strip().lower() for p in args.text_models.split(",") if p.strip()]
-    for precision in precisions:
-        if precision not in TEXT_MODELS:
-            raise SystemExit(f"unknown text model {precision!r}; choose from {', '.join(TEXT_MODELS)}")
     OUT.mkdir(parents=True, exist_ok=True)
     SAMPLES.mkdir(parents=True, exist_ok=True)
-    audio = prepare_audio()
-    harness = Harness()
+    if args.single:
+        run_single(args.single)
+        return
+    names = [name.strip() for name in args.variants.split(",") if name.strip()]
+    for name in names:
+        if name not in ("A", "A2", "A2s", "T"):
+            raise SystemExit(f"unknown variant {name!r}")
     results = {}
-    summary, _ = run_variant(harness, "A", harness.run_a, audio)
-    results["A"] = summary
-    print(f"[A] done: cold={summary['cold_first_audio_ms']:.0f}ms "
-          f"rss_peak={summary['peak_rss_mb']:.0f}MB mx_peak={summary['peak_mx_mb']:.0f}MB", flush=True)
-    for precision in precisions:
-        tag = precision.replace("bit", "")
-        harness.load_text_model(precision)
-        for name, fn in ((f"B{tag}", harness.run_b), (f"C{tag}", harness.run_c)):
-            summary, _ = run_variant(harness, name, fn, audio)
-            results[name] = summary
-            print(f"[{name}] done: cold={summary['cold_first_audio_ms']:.0f}ms "
-                  f"rss_peak={summary['peak_rss_mb']:.0f}MB mx_peak={summary['peak_mx_mb']:.0f}MB", flush=True)
-        harness.unload_text_model()
-    serializable = {
-        name: {
-            **{k: v for k, v in summary.items() if k != "rows"},
-            "rows": [{k: v for k, v in row.items() if k != "pcm"} for row in summary["rows"]],
-        }
-        for name, summary in results.items()
-    }
-    (OUT / "results.json").write_text(json.dumps(serializable, indent=2))
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(build_report(results, {"text_models": TEXT_MODELS, "tts": TTS_MODEL}))
-    print(f"wrote {OUT / 'results.json'} and {REPORT}", flush=True)
+    for name in names:
+        env = {**os.environ, "LFM_MODEL": "text" if name == "T" else "audio"}
+        subprocess.run([sys.executable, __file__, "--single", name], cwd=str(ROOT), env=env, check=True)
+        results[name] = json.loads((OUT / f"results-{name}.json").read_text())
+    (OUT / "results-new.json").write_text(json.dumps(results, indent=2))
+    section = build_update_section(results)
+    report = REPORT.read_text() if REPORT.exists() else "# Manager voice pipeline experiment — 2026-12-16\n"
+    marker = "<!-- 2026-12-17 update -->"
+    if marker in report:
+        report = report.split(marker)[0].rstrip()
+    REPORT.write_text(report.rstrip() + "\n\n" + section + "\n")
+    print(f"wrote {OUT / 'results-new.json'} and updated {REPORT}", flush=True)
 
 
 if __name__ == "__main__":

@@ -59,6 +59,31 @@ All of these are Concierge + Manager (the Concierge hands over; the Manager acts
       Audio paths not yet run live.
 - [ ] 6. Live acceptance (§9 of the brief): end to end, chat, interruption counts, AEC check, end of turn, resources.
 
+## Text pipeline default (user decisions 2026-12-16; landed 2026-12-17)
+
+The Manager's local voice server runs a text pipeline by default (`LFM_MODEL=text`); the LFM3-Audio path stays
+available as `LFM_MODEL=audio`, and `omni` keeps working.
+
+- **Models and voice:** Cohere Transcribe 2 Nano (already loaded) transcribes each clip; `LiquidAI/LFM3-1.7B-MLX-4bit`
+  (via mlx-vlm) routes and chats; Phonon `hf://gradium/phonon-13.3m-en` (q8) speaks with the Sterling voice
+  (`6MFfc37kq0sBjBjy`) from the `gradium/phonon-voices` catalogue. The model id and voice constants live in one place,
+  `lfm-voice/lfm_voice/models.py`. Phonon 13.3m-en is CC BY-NC 4.0 (non-commercial), accepted by the user 2026-12-16.
+  This applies only to `lfm-voice`; Core's `[speech] tts_model` is unchanged.
+- **Routing:** one pass (experiment variant C) with a deterministic safety net. If the model answers locally but the
+  transcript satisfies `is_request_for_core`, `is_status_request` (with a digest) or `is_pending_reply` (pending > 0),
+  it takes the route the existing guards would (ask_manager / status_update). All existing guards stay on model tool
+  calls. If the 42-item harness shows any missed request (tool -> local), the default switches to two passes (B).
+- **Speech:** no preamble before a tool call: the first sentence is buffered until the output is clearly not a tool
+  call, then streamed to Phonon; `<think>`/`</think>` and tool-call markup are stripped from anything spoken. Chat
+  answers are 1-2 short spoken sentences, no emoji/markdown/lists, and the status digest is not recited unless asked
+  about status/sessions. Delegate answers, status digests and demo tool results are spoken through Phonon too. The
+  wire protocol is unchanged; barge-in/cancellation stops LLM generation and Phonon.
+- **History and downloads:** text mode keeps conversation history as text (transcripts + answers), bounded like
+  before. `python -m lfm_voice download` fetches the configured Phonon model files and the single configured voice
+  file (`hf_hub_download`, not the whole voice catalogue). The experiment harness also carries variant A2
+  (LFM3-Audio two passes with Cohere transcribing concurrently on the same MLX device) for comparison; A2 is not a
+  server mode.
+
 ## ASR runtime (2026-12-16)
 
 Cohere Transcribe 2 Nano replaces the second LFM3 "Perform ASR in English." pass for tool-turn and short-pending
