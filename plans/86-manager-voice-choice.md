@@ -337,3 +337,13 @@ wait.
   decision), backchannel false-stop 0%, local first audio (T 316/586 ms, A2 297/610 ms median/p90), resume
   ≤ 700 ms, 30-min soak (T 2.7 GB, A2 3.3 GB, no growth). Routing 95.3% vs 94.6%; through Core 22/22 vs 21/22.
   Listening pack: `lfm-voice/evals/out/listening/` (20 pairs, `score_sheet.md`; key in `key.json`).
+- 2026-12-18: Libra-TTS inputs + user-voice rerun started (branch `lfm-libra-inputs`); user recorded 10 chat
+  prompts (`chat-hi`, `chat-morning`, `chat-hello-how`, `chat-thanks`, `chat-bye`, `chat-bye2`, `chat-feel`,
+  `chat-joke`, `chat-laugh`, `chat-nice`).
+- 2026-12-18: Libra-TTS (MLX) speech cache generated with `libra_synth.py` via `~/repos/nexus-wake/training`:
+  329 unique 16 kHz mono inputs, 21.3 MB (664.5 s), voices aliya=47 bob=32 jon=47 maya=46 nina=47 omar=31
+  sam=39 sofia=40; neutral style except suite 13 tones (excited→excited, sad→sad, annoyed→serious,
+  sarcastic→wry). Cohere ASR spot check of 5 WAVs: WER 0.000 on all 5 (durations 2.32–3.28 s).
+- 2026-12-18: `evals.run --synth {phonon,libra}` wired (default Phonon; `--input user` still prefers user WAVs,
+  missing Libra entry is a hard error, per-item input source and counts recorded) and smoke-run on `chat`
+  (limit 5): text 5/5 pass, audio2 4/5 pass; sources user=3, libra=2 per mode. Full clean run started.

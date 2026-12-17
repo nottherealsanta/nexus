@@ -11,13 +11,15 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = HERE / "out"
 REPORTS = ROOT / "reports"
-DATE = "2026-12-17"
+DATE = "2026-12-18"
 FILES = {
     "text": (OUT / f"final-results-{DATE}-text-main.json",
              OUT / f"final-results-{DATE}-text-core.json"),
     "audio2": (OUT / f"final-results-{DATE}-audio2-main.json",
                OUT / f"final-results-{DATE}-audio2-core.json"),
 }
+PREV_DATE = "2026-12-17"
+PREV_REPORT = REPORTS / f"manager-voice-eval-{PREV_DATE}-final.md"
 SUITES = [
     ("01-chat", "1 chat"), ("02-knowledge", "2 knowledge"), ("03-longform", "3 long-form"),
     ("04-projects", "4 projects"), ("05-sessions", "5 sessions"),
@@ -47,6 +49,23 @@ def suite_key(row):
         if s == sid or s.startswith(sid.split("-")[0] + "-"):
             return sid
     return s
+
+
+def load_prev_gates():
+    """Gate value/status pairs from the 2026-12-17 Phonon final report."""
+    if not PREV_REPORT.exists():
+        return {}
+    out = {}
+    for line in PREV_REPORT.read_text().splitlines():
+        if not line.startswith("| ") or line.startswith("|---") or "Hard gate" in line:
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) != 6:
+            continue
+        gate, rule, t_val, t_st, a_val, a_st = cells
+        out[gate] = {"t": f"{t_val} ({t_st})", "a2": f"{a_val} ({a_st})",
+                     "t_pass": t_st == "PASS", "a2_pass": a_st == "PASS"}
+    return out
 
 
 def checked(rows):
@@ -322,16 +341,19 @@ def analyze(mode):
 def render(data):
     lines = [f"# Manager voice final evaluation — {DATE} (T vs A2)", ""]
     lines += [
-        "Clean run of plan 86's evaluation. Input speech is Phonon synthesis only: the user's own",
-        "recordings do not exist yet, so `--input user` reported `user_voice_count = 0` for every run",
-        "and all inputs fell back to Phonon voices (normal speed, 16 kHz mono, resampled).",
-        "Noise conditions (clean, 10 dB, 0 dB SNR) are the suites' synthetic noise items where the",
-        "suites define them (suites 1, 2, 4, 5, 9, 10). The real-Luna suite 16 was skipped (already run);",
-        "suite 15 ran through a scratch Core with the scripted Manager.",
+        "Clean run of plan 86's evaluation with `--input user --synth libra`. Every non-noise speech",
+        "input is either one of the user's own recordings in `lfm-voice/evals/user_wavs/` (10 chat items)",
+        "or pre-generated Libra-TTS (MLX, 16 kHz mono) speech from `lfm-voice/evals/out/libra/`; no Phonon",
+        "synthesis was used. Suite 13 tones map to the closest Libra styles (excited→excited, sad→sad,",
+        "annoyed→serious, sarcastic→wry); other items use neutral style and normal pace. Synthetic noise",
+        "(cough, laugh, door, keyboard, noise bursts, silence) and 10 dB/0 dB SNR mixes remain synthetic and",
+        "are applied on top of the Libra speech. The real-Luna suite 16 was skipped (already run); suite 15",
+        "ran through a scratch Core with the scripted Manager.",
         "",
         "T = `--mode text`; A2 = `--mode audio2`. Suites 1–14 ran with `--barge trelis --judge claude-cli",
         "--include-soak`; suite 12 interruption items were scored by `claude-cli`. Both modes ran alone",
-        "on the GPU (latency and memory numbers are from this run).",
+        "on the GPU (latency and memory numbers are from this run). The right-hand gate columns repeat the",
+        f"{PREV_DATE} Phonon-input clean run for side-by-side comparison.",
         "",
         "## Per-suite results",
         "",
@@ -351,18 +373,46 @@ def render(data):
                 f"{s['first_median'] if s['first_median'] is not None else 'n/a'}/"
                 f"{s['first_p90'] if s['first_p90'] is not None else 'n/a'} (n={s['first_n']}) | "
                 f"{s['peak_rss'] if s['peak_rss'] is not None else 'n/a'} |")
+    lines += ["", "## Input sources", ""]
+    lines += [
+        "| Run | Mode | Unique inputs (user / libra / phonon / noise / recorded) | Rows (user / libra / phonon / noise / recorded) |",
+        "|---|---|---|---|",
+    ]
+    for mode in ("text", "audio2"):
+        for run_name, label in (("main", "suites 1–14"), ("core", "suite 15 through Core")):
+            meta = data[mode][run_name].get("meta", {})
+            uc = meta.get("input_source_counts", {})
+            rc = meta.get("input_source_row_counts", {})
+            u_txt = " / ".join(f"{k}={uc.get(k, 0)}" for k in ("user", "libra", "phonon", "noise", "recorded"))
+            r_txt = " / ".join(f"{k}={rc.get(k, 0)}" for k in ("user", "libra", "phonon", "noise", "recorded"))
+            lines.append(f"| {label} | {mode} | {u_txt} | {r_txt} |")
+    for mode in ("text", "audio2"):
+        u_total = {}
+        r_total = {}
+        for run_name in ("main", "core"):
+            meta = data[mode][run_name].get("meta", {})
+            for k, v in meta.get("input_source_counts", {}).items():
+                u_total[k] = u_total.get(k, 0) + v
+            for k, v in meta.get("input_source_row_counts", {}).items():
+                r_total[k] = r_total.get(k, 0) + v
+        u_txt = " / ".join(f"{k}={u_total.get(k, 0)}" for k in ("user", "libra", "phonon", "noise", "recorded"))
+        r_txt = " / ".join(f"{k}={r_total.get(k, 0)}" for k in ("user", "libra", "phonon", "noise", "recorded"))
+        lines.append(f"| Both runs combined | {mode} | {u_txt} | {r_txt} |")
     lines += ["", "## Decision-rule gate table", ""]
     gates_text = data["text"]["gates"]
     gates_a2 = data["audio2"]["gates"]
+    prev = load_prev_gates()
     lines += [
-        "| Hard gate | Rule | T (text) | T status | A2 (audio2) | A2 status |",
-        "|---|---|---|---|---|---|",
+        f"| Hard gate | Rule | T (text) | T status | A2 (audio2) | A2 status | {PREV_DATE} Phonon T | {PREV_DATE} Phonon A2 |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for gt, ga in zip(gates_text, gates_a2):
         assert gt["gate"] == ga["gate"]
+        pg = prev.get(gt["gate"], {})
         lines.append(
             f"| {gt['gate']} | {gt['rule']} | {gt['value']} | {'PASS' if gt['pass'] else 'FAIL'} | "
-            f"{ga['value']} | {'PASS' if ga['pass'] else 'FAIL'} |")
+            f"{ga['value']} | {'PASS' if ga['pass'] else 'FAIL'} | "
+            f"{pg.get('t', 'n/a')} | {pg.get('a2', 'n/a')} |")
     lines += [
         "",
         "Gate notes:",
@@ -457,15 +507,16 @@ def render(data):
         "  turns timed out. The text suite 12 was rerun with the fixed client; the rerun rows replace the",
         "  affected text suite 12 rows in this report.",
         "- No `lfm_voice/*` code was changed. A2's weak I2 resume is recorded as measured behavior, not a fix.",
-        "- Tone suite inputs are synthesized with the same Phonon voices as other suites (ptts has no",
-        "  emotion control), so tone labels describe the intended input, not expressive synthesis.",
+        "- Tone suite inputs use Libra styles mapped from each item's tone (excited→excited, sad→sad,",
+        "  annoyed→serious, sarcastic→wry); the remaining 319 speech inputs use neutral style at normal pace.",
+        "- Voice rotation across all 8 Libra voices by item id is recorded per cache entry in",
+        "  `lfm-voice/evals/out/libra/index.json` (gitignored).",
         "",
         "## Listening pack",
         "",
-        "- Folder: `lfm-voice/evals/out/listening/` (gitignored), 20 pairs; each pair has `input.wav`,",
-        "  `X.wav`, `Y.wav` (plus `context.wav` for the three story-interruption pairs).",
-        "- Score sheet: `lfm-voice/evals/out/listening/score_sheet.md`.",
-        "- Key: `lfm-voice/evals/out/listening/key.json` (not reproduced here).",
+        "- Not regenerated: `evals/listening.py` drives its own run and does not read the evaluation",
+        "  results, and its input keys are not part of this run's input accounting. The 2026-12-17",
+        "  listening pack remains at `lfm-voice/evals/out/listening/` if present.",
         "",
     ]
     return "\n".join(lines) + "\n"
@@ -474,7 +525,7 @@ def render(data):
 def main():
     data = {mode: analyze(mode) for mode in ("text", "audio2")}
     lines = render(data)
-    out = REPORTS / f"manager-voice-eval-{DATE}-final.md"
+    out = REPORTS / f"manager-voice-eval-{DATE}-libra.md"
     out.write_text(lines)
     for mode in data:
         print("==", mode)
