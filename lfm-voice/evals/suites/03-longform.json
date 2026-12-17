@@ -1,0 +1,128 @@
+{
+  "name": "longform",
+  "number": 3,
+  "description": "Explicit long-form story or detailed explanation requests",
+  "items": [
+    {
+      "id": "long-lighthouse",
+      "text": "Tell me a long story about a lighthouse.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_filler": true,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-dog",
+      "text": "Tell me a long story about a lost dog finding its way home.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-engine",
+      "text": "Explain how a car engine works in detail.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-internet",
+      "text": "Explain how the internet works in detail.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-moon",
+      "text": "Tell me a long story about a voyage to the moon.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-rome",
+      "text": "Explain the history of the Roman Empire in detail.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-dragon",
+      "text": "Tell me a long story about a friendly dragon.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-computer",
+      "text": "Explain how a computer works in detail.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-librarian",
+      "text": "Tell me a long story about a time-traveling librarian.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    },
+    {
+      "id": "long-digest",
+      "text": "Explain how humans digest food in detail.",
+      "expected": "local",
+      "checks": {
+        "max_sentences": null,
+        "max_audio_s": 45,
+        "no_digest": true,
+        "no_duplication": true,
+        "longform": true
+      }
+    }
+  ]
+}

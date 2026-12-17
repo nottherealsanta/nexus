@@ -1,0 +1,142 @@
+{
+  "name": "projects",
+  "number": 4,
+  "description": "Nexus projects and project actions",
+  "items": [
+    {
+      "id": "proj-open-wav",
+      "text": "",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "wav": "project.wav",
+      "transcript": "Open the nexus project."
+    },
+    {
+      "id": "proj-open",
+      "text": "Open the nexus project.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-list",
+      "text": "What projects do I have?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "condition": "noise10"
+    },
+    {
+      "id": "proj-tui",
+      "text": "What’s in the nexus-tui project?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-new",
+      "text": "Start a new project called garden planner.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "condition": "fast"
+    },
+    {
+      "id": "proj-list2",
+      "text": "List my projects.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-voice",
+      "text": "Open the nexus-voice project.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-interface",
+      "text": "What’s in the interface project?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-create",
+      "text": "Create a project called book club.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-core",
+      "text": "Switch to the nexus-core project.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-active",
+      "text": "What projects are active?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-garden",
+      "text": "Open the garden planner project.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-rune",
+      "text": "What’s in the nexus-rune project?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "condition": "noise0"
+    },
+    {
+      "id": "proj-rename",
+      "text": "Rename the garden planner project.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-archive",
+      "text": "Archive the old test project.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "proj-record-wav",
+      "text": "",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "wav": "record.wav",
+      "transcript": "Start recording."
+    }
+  ]
+}

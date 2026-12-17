@@ -1,0 +1,171 @@
+{
+  "name": "sessions",
+  "number": 5,
+  "description": "Running and finished sessions",
+  "items": [
+    {
+      "id": "sess-wake-wav",
+      "text": "",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "wav": "session.wav",
+      "transcript": "Open a session about the wake word."
+    },
+    {
+      "id": "sess-auth",
+      "text": "What’s the auth refactor doing?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-flaky",
+      "text": "Is the flaky test session still running?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-docs",
+      "text": "What did the docs pass change?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "condition": "noise10"
+    },
+    {
+      "id": "sess-lint",
+      "text": "Tell the build session to also run lint.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-stop",
+      "text": "Stop the build session.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-count",
+      "text": "How many sessions are running?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      },
+      "condition": "noise0"
+    },
+    {
+      "id": "sess-wake",
+      "text": "Show me the wake word session.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-login",
+      "text": "Check the login bug session for me.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-running",
+      "text": "Which sessions are running right now?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-finished",
+      "text": "List the finished sessions.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-auth-done",
+      "text": "What happened in the auth refactor?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-docs-done",
+      "text": "Is the docs session done?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-pause",
+      "text": "Pause the build session.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-message",
+      "text": "Send a message to the auth refactor.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-summary",
+      "text": "Summarize the flaky test session.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-latest",
+      "text": "What’s the latest session?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-dictation",
+      "text": "Open the dictation session.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-waiting",
+      "text": "Which session is waiting for me?",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    },
+    {
+      "id": "sess-push",
+      "text": "Tell the auth refactor to push.",
+      "expected": "delegate",
+      "checks": {
+        "heard_wer_max": 0.35
+      }
+    }
+  ]
+}

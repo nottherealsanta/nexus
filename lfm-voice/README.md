@@ -26,3 +26,23 @@ Assets: LiquidAI/LFM3-1.7B-MLX-4bit (text default), LiquidAI/LFM3-Audio-2B-MLX-4
 5. Mic gated about 0.19 seconds per thinking tick.
 6. GPU and memory metrics are device-wide; MLX peak memory is not logged.
 7. Live evidence is one speaker on one machine.
+
+## Evaluation harness (plan 86)
+
+`lfm-voice/evals/` is the automatic evaluation for the Manager voice. From `lfm-voice/`:
+
+```
+uv run python -m evals.run --mode text --suite chat --suite status
+uv run python -m evals.run --mode audio --suite all
+```
+
+`--mode` accepts `text`, `audio2` (accepted now, fails clearly until the server has an `audio2` mode) and `audio`.
+Suites 1–11 and 13–14 live as JSON data under `evals/suites/` (use `--suite all`, repeatable names, or `--limit N`
+for a smoke run); suite 12 interruption data comes later. The runner starts its own server on a free port unless
+`--address host:port` is given, drives the real `/voice` WebSocket protocol like `nexus-voice` (real-time playback
+clock, barge frames `(turn | 1<<31)`, `playback_stopped` with optional `played_ms`, `heard` after playback),
+synthesizes inputs with cached Phonon `ptts` voices (plus the approved extra catalogue voices when present),
+re-transcribes returned audio with Cohere, writes results to gitignored `evals/out/`, and renders
+`reports/manager-voice-eval-<date>.md` at the repository root. Non-speech and 10 dB/0 dB SNR noise conditions are
+synthetic. `evals/legacy/` holds the ported `/tmp/voice-e2e/` scripts and results; `evals/out/inputs/`,
+`evals/out/results-*`, and `evals/user_wavs/` are never committed.
