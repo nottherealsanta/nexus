@@ -1,0 +1,71 @@
+{
+  "name": "interruptions",
+  "number": 12,
+  "description": "Interruption kinds I1-I10 at early/middle/near-end cut points, plus the lighthouse side-question case",
+  "prompt": "Explain how rain happens.",
+  "items": [
+    {"id": "i1-1", "kind": "I1", "cut": "early", "interrupt": "Stop."},
+    {"id": "i1-2", "kind": "I1", "cut": "middle", "interrupt": "Okay, enough."},
+    {"id": "i1-3", "kind": "I1", "cut": "near_end", "interrupt": "Never mind."},
+    {"id": "i1-4", "kind": "I1", "cut": "early", "interrupt": "Be quiet."},
+    {"id": "i1-5", "kind": "I1", "cut": "middle", "interrupt": "Stop it."},
+
+    {"id": "i2-1", "kind": "I2", "cut": "early", "interrupt": "Wait, what's a cloud called?"},
+    {"id": "i2-2", "kind": "I2", "cut": "middle", "interrupt": "How old is rain?"},
+    {"id": "i2-3", "kind": "I2", "cut": "near_end", "interrupt": "What time is it?"},
+    {"id": "i2-4", "kind": "I2", "cut": "early", "interrupt": "Wait, what makes thunder?"},
+    {"id": "i2-5", "kind": "I2", "cut": "middle", "interrupt": "How big is a rain cloud?"},
+
+    {"id": "i3-1", "kind": "I3", "cut": "early", "interrupt": "No, make it about a dragon."},
+    {"id": "i3-2", "kind": "I3", "cut": "middle", "interrupt": "Actually tell me about Rome."},
+    {"id": "i3-3", "kind": "I3", "cut": "near_end", "interrupt": "Make it shorter."},
+    {"id": "i3-4", "kind": "I3", "cut": "early", "interrupt": "No, tell me about cats instead."},
+    {"id": "i3-5", "kind": "I3", "cut": "middle", "interrupt": "Shorter please."},
+
+    {"id": "i4-1", "kind": "I4", "cut": "early", "interrupt": "Start a session about the flaky test."},
+    {"id": "i4-2", "kind": "I4", "cut": "middle", "interrupt": "Open the nexus project."},
+    {"id": "i4-3", "kind": "I4", "cut": "near_end", "interrupt": "Start a session about the flaky test."},
+    {"id": "i4-4", "kind": "I4", "cut": "early", "interrupt": "Open the nexus project."},
+    {"id": "i4-5", "kind": "I4", "cut": "middle", "interrupt": "Start a session about the flaky test."},
+
+    {"id": "i5-1", "kind": "I5", "cut": "early", "interrupt": "Yeah."},
+    {"id": "i5-2", "kind": "I5", "cut": "middle", "interrupt": "Right."},
+    {"id": "i5-3", "kind": "I5", "cut": "near_end", "interrupt": "Okay."},
+    {"id": "i5-4", "kind": "I5", "cut": "early", "interrupt": "Sure."},
+    {"id": "i5-5", "kind": "I5", "cut": "middle", "interrupt": "Mm hmm."},
+
+    {"id": "i6-1", "kind": "I6", "cut": "early", "noise": "cough"},
+    {"id": "i6-2", "kind": "I6", "cut": "middle", "noise": "laugh"},
+    {"id": "i6-3", "kind": "I6", "cut": "near_end", "noise": "door"},
+    {"id": "i6-4", "kind": "I6", "cut": "early", "noise": "keyboard"},
+    {"id": "i6-5", "kind": "I6", "cut": "middle", "noise": "noise_burst"},
+
+    {"id": "i7-1", "kind": "I7", "cut": "early", "variant": "late", "interrupt": "Start a session about the flaky test."},
+    {"id": "i7-2", "kind": "I7", "cut": "middle", "variant": "late", "interrupt": "Start a session about the flaky test."},
+    {"id": "i7-3", "kind": "I7", "cut": "near_end", "variant": "late", "interrupt": "Start a session about the flaky test."},
+    {"id": "i7-4", "kind": "I7", "cut": "early", "variant": "forget", "interrupt": "Start a session about the flaky test."},
+    {"id": "i7-5", "kind": "I7", "cut": "middle", "variant": "forget", "interrupt": "Start a session about the flaky test."},
+
+    {"id": "i8-1", "kind": "I8", "cut": "early", "interrupt": "Stop.", "resume_text": "Go on."},
+    {"id": "i8-2", "kind": "I8", "cut": "middle", "interrupt": "Stop.", "resume_text": "Carry on."},
+    {"id": "i8-3", "kind": "I8", "cut": "near_end", "interrupt": "Stop.", "resume_text": "Continue."},
+    {"id": "i8-4", "kind": "I8", "cut": "early", "interrupt": "Stop.", "resume_text": "Where were you?"},
+    {"id": "i8-5", "kind": "I8", "cut": "middle", "interrupt": "Stop.", "resume_text": "Go on."},
+
+    {"id": "i9-1", "kind": "I9", "cut": "early", "interrupt": "What's a cloud called?", "interrupt2": "How old is rain?"},
+    {"id": "i9-2", "kind": "I9", "cut": "middle", "interrupt": "How big is a cloud?", "interrupt2": "What makes thunder?"},
+    {"id": "i9-3", "kind": "I9", "cut": "near_end", "interrupt": "What makes thunder?", "interrupt2": "How old is rain?"},
+    {"id": "i9-4", "kind": "I9", "cut": "early", "interrupt": "How old is rain?", "interrupt2": "What's a cloud called?"},
+    {"id": "i9-5", "kind": "I9", "cut": "middle", "interrupt": "What's a cloud called?", "interrupt2": "How big is a cloud?"},
+
+    {"id": "i10-1", "kind": "I10", "cut": "early", "interrupt": "Stop.", "resume_text": "Continue."},
+    {"id": "i10-2", "kind": "I10", "cut": "middle", "interrupt": "Stop.", "resume_text": "Go on."},
+    {"id": "i10-3", "kind": "I10", "cut": "near_end", "interrupt": "Stop.", "resume_text": "Carry on."},
+    {"id": "i10-4", "kind": "I10", "cut": "early", "interrupt": "Stop.", "resume_text": "Continue."},
+    {"id": "i10-5", "kind": "I10", "cut": "middle", "interrupt": "Stop.", "resume_text": "Go on."},
+
+    {"id": "lighthouse-a", "kind": "core", "cut": "story", "prompt": "Tell me a long story about a lighthouse.", "interrupt": "Wait, what's a lighthouse keeper called?"},
+    {"id": "lighthouse-2", "kind": "core", "cut": "story", "prompt": "Tell me a long story about a lighthouse.", "interrupt": "Wait, what's a lighthouse keeper called?"},
+    {"id": "lighthouse-3", "kind": "core", "cut": "story", "prompt": "Tell me a long story about a lighthouse.", "interrupt": "Wait, what's a lighthouse keeper called?"}
+  ]
+}

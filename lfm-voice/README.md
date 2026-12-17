@@ -37,8 +37,10 @@ uv run python -m evals.run --mode audio --suite all
 ```
 
 `--mode` accepts `text`, `audio2` and `audio`.
-Suites 1–11 and 13–14 live as JSON data under `evals/suites/` (use `--suite all`, repeatable names, or `--limit N`
-for a smoke run); suite 12 interruption data comes later. The runner starts its own server on a free port unless
+Suites 1–14 live as JSON data under `evals/suites/` (use `--suite all`, repeatable names, or `--limit N`
+for a smoke run). Suite 12 (`interruptions`: I1–I10 at early/middle/near-end cuts, plus the lighthouse side-question
+case) is driven with a real Trelis barge (`--barge trelis`); `--judge claude-cli` scores resume continuity with the
+existing Claude Code sign-in (no new secrets). The runner starts its own server on a free port unless
 `--address host:port` is given, drives the real `/voice` WebSocket protocol like `nexus-voice` (real-time playback
 clock, barge frames `(turn | 1<<31)`, `playback_stopped` with optional `played_ms`, `heard` after playback),
 synthesizes inputs with cached Phonon `ptts` voices (plus the approved extra catalogue voices when present),

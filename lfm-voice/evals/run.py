@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -43,13 +44,15 @@ DEFAULT_DIGEST = (
     "for an approval. 1 running: 'Dictation cue'."
 )
 SUITE_NAMES = ["chat", "knowledge", "longform", "projects", "sessions", "new-sessions",
-               "approvals", "status", "live-data", "filler-noise", "multiturn", "tone", "robustness"]
+               "approvals", "status", "live-data", "filler-noise", "multiturn", "interruptions",
+               "tone", "robustness"]
 SUITE_FILES = {
     "chat": "01-chat.json", "knowledge": "02-knowledge.json", "longform": "03-longform.json",
     "projects": "04-projects.json", "sessions": "05-sessions.json",
     "new-sessions": "06-new-sessions.json", "approvals": "07-approvals.json",
     "status": "08-status.json", "live-data": "09-live-data.json",
     "filler-noise": "10-filler-noise.json", "multiturn": "11-multiturn.json",
+    "interruptions": "12-interruptions.json",
     "tone": "13-tone.json", "robustness": "14-robustness.json",
 }
 COHERE_MODEL_ID = "mlx-community/cohere-transcribe-2.0-nano-8bit"
@@ -254,6 +257,40 @@ def make_row(suite_name: str, item: dict, turn: dict | None, turn_index: int, re
     return row
 
 
+def _norm_sent(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9']+", (text or "").casefold().replace("\u2019", "'")))
+
+
+def _sentences(text: str) -> list[str]:
+    return [p.strip() for p in re.split(r"(?<=[.!?…])\s+|\n+", (text or "").strip()) if p.strip()]
+
+
+_BRIDGE_EVENT_RE = re.compile(
+    r"^(?:anyway|so|meanwhile|continuing|back to|as i was saying|where was i|to continue|"
+    r"now,? where were we|earlier|before that)\b", re.I)
+
+
+def _split_side_resume(events: list[str]) -> tuple[list[str], list[str], int]:
+    for idx in range(1, len(events)):
+        if _BRIDGE_EVENT_RE.match((events[idx] or "").strip()):
+            return events[:idx], events[idx:], idx
+    if len(events) > 2:
+        return events[:2], events[2:], 2
+    return events, [], len(events)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", (text or "").casefold().replace("\u2019", "'"))
+
+
+def _overlap(ref: str, hyp: str) -> float:
+    r = set(_words(ref))
+    if not r:
+        return 1.0
+    h = set(_words(hyp))
+    return len(r & h) / len(r)
+
+
 class Runner:
     def __init__(self, args, address: str, proc: subprocess.Popen | None, asr: CohereASR, judge):
         self.args = args
@@ -440,6 +477,530 @@ class Runner:
         finally:
             client.close()
 
+    # -- suite 12: interruptions ------------------------------------------------
+    def synth_irq(self, key: str, text: str | None = None, noise: str | None = None):
+        payload = {"id": key}
+        if noise:
+            payload["kind"] = noise
+        else:
+            payload["text"] = text or ""
+        audio, path, meta = synth.synth_item(payload)
+        self.note_meta(meta)
+        return np.asarray(audio, dtype=np.float32), meta
+
+    def record_irq(self, suite_name: str, item: dict, label: str, rec, input_audio, input_text: str,
+                   kind: str, *, expected: str = "local", failures: list | None = None,
+                   metrics: dict | None = None, item_checks: dict | None = None,
+                   transcript_override: str | None = None) -> dict:
+        d = rec.to_dict() if isinstance(rec, TurnRecord) else dict(rec)
+        if isinstance(rec, TurnRecord):
+            d["pcm"] = bytes(rec.pcm)
+        transcript = transcript_override if transcript_override is not None else (
+            self.asr.transcribe(input_audio) if input_audio is not None else input_text
+        )
+        rate = d.get("rate", 24000)
+        out_audio = decode_turn_audio(d, rate)
+        retranscript = self.asr.transcribe(out_audio) if out_audio is not None else None
+        checks_spec = item_checks if item_checks is not None else {
+            "no_filler": True, "no_duplication": True, "max_sentences": None}
+        item_view = {"id": item["id"], "transcript": input_text, "expected": expected, "checks": checks_spec}
+        chk = checks_mod.check_turn(item_view, {**d, "pcm": bool(d.get("pcm"))}, transcript=transcript,
+                                    retranscript=retranscript, server_rss_mb=self.rss(), judge=self.judge)
+        fails = list(failures or [])
+        if fails:
+            chk["failures"].extend(fails)
+            chk["pass"] = False
+        spoken = (d.get("done_text") or "").strip()
+        if not spoken and d.get("text_events"):
+            spoken = (d["text_events"][-1] or "").strip()
+        row = {
+            "suite": suite_name, "item_id": item["id"], "label": label, "kind": kind,
+            "turn_index": 1, "input_text": input_text, "expected": expected,
+            "transcript": transcript, "route": chk.get("route"), "spoken_text": spoken,
+            "retranscript": retranscript, "first_audio_ms": d.get("first_audio_ms"),
+            "total_ms": d.get("total_ms"), "audio_duration_s": d.get("audio_duration_s"),
+            "played_ms": d.get("played_ms"), "barge_sent_at_ms": d.get("barge_sent_at_ms"),
+            "barge_received_ms": d.get("barge_received_ms"),
+            "cancel_sent_at_ms": d.get("cancel_sent_at_ms"),
+            "cancel_received_ms": d.get("cancel_received_ms"), "rss_mb": self.rss(),
+            "mlx_memory_mb": None, "delegate_heard": d.get("delegate") or None,
+            "tools": d.get("tools") or [], "error": d.get("error"),
+            "text_events": d.get("text_events") or [], "checks": chk,
+            "input_meta": {}, "provenance": {k: v for k, v in d.items() if k != "pcm"},
+        }
+        if metrics:
+            row.update(metrics)
+            row["interruption_metrics"] = metrics
+            if self.judge is not None and hasattr(self.judge, "score_resume"):
+                judged_resume = self.judge.score_resume(row)
+                if judged_resume is not None:
+                    chk["judged"] = {**(chk.get("judged") or {}), "resume": judged_resume}
+        self.rows.append(row)
+        c = row["checks"]
+        print(
+            f"[{suite_name}/{item.get('id')}:{label}] kind={kind} pass={c.get('pass')} "
+            f"first={row['first_audio_ms']}ms route={row['route']} "
+            f"spoken={(row['spoken_text'] or '')[:100]!r} fails={c.get('failures')} "
+            f"metrics={metrics}", flush=True,
+        )
+        return row
+
+    def _resume_metrics(self, base_rec: TurnRecord, rec: TurnRecord, *, split_side: bool = True) -> dict:
+        heard = [ev for ev, ms in zip(base_rec.text_events, base_rec.text_event_audio_ms)
+                 if ms <= (base_rec.played_ms or 0.0)]
+        unheard = [ev for ev, ms in zip(base_rec.text_events, base_rec.text_event_audio_ms)
+                   if ms > (base_rec.played_ms or 0.0)]
+        events = rec.text_events or _sentences(rec.done_text or "")
+        if split_side:
+            side, resumed, idx = _split_side_resume(events)
+        else:
+            side, resumed, idx = [], events, 0
+        resumed_text = " ".join(resumed)
+        heard_norm = {_norm_sent(s) for s in heard if _norm_sent(s)}
+        repeated = [s for s in resumed if _norm_sent(s) in heard_norm]
+        restart = False
+        if resumed_text and heard and base_rec.text_events:
+            first_orig = _norm_sent(base_rec.text_events[0])
+            if first_orig and _norm_sent(resumed_text).startswith(first_orig):
+                restart = True
+        continuity = _overlap(" ".join(unheard), resumed_text) if unheard else None
+        times = rec.text_event_times
+        audio_ms = rec.text_event_audio_ms
+        server_gap = None
+        playback_gap = None
+        if idx < len(times) and idx > 0:
+            server_gap = round(times[idx] - times[idx - 1], 1)
+            side_audio_ms = audio_ms[idx - 1] if idx - 1 < len(audio_ms) else 0.0
+            side_end_playback = (rec.first_audio_ms or 0.0) + side_audio_ms
+            playback_gap = round(max(0.0, times[idx] - side_end_playback), 1)
+        return {
+            "heard_sentences": heard, "unheard_sentences": unheard,
+            "side_sentences": side, "resumed_sentences": resumed,
+            "side_count": len(side), "resumed_text": resumed_text,
+            "resume_latency_ms": playback_gap, "resume_server_gap_ms": server_gap,
+            "repeated_heard_sentences": repeated, "restarted": restart,
+            "continuity_overlap": continuity,
+        }
+
+    def run_interruption(self, suite_name: str, suite: dict, item: dict) -> None:
+        kind = item.get("kind")
+        cut_key = item.get("cut", "middle")
+        if self.args.mode == "audio2":
+            cuts = {"early": 0.5, "middle": 1.2, "near_end": 2.0, "story": 6.0}
+        else:
+            cuts = {"early": 1.0, "middle": 5.0, "near_end": 7.5, "story": 8.0}
+        cut_s = cuts.get(cut_key, cuts["middle"])
+        prompt = item.get("prompt") or suite.get("prompt") or "Tell me about clouds."
+        base_audio, _ = self.synth_irq(f"{item['id']}:base", prompt)
+        noise_kind = item.get("noise") if kind == "I6" else None
+        interrupt_text = item.get("interrupt") or ""
+        if noise_kind:
+            int_audio, _ = self.synth_irq(f"{item['id']}:noise", noise=noise_kind)
+            interrupt_text = f"<{noise_kind}>"
+        else:
+            int_audio, _ = self.synth_irq(f"{item['id']}:int", interrupt_text)
+        timeout = self.args.timeout
+
+        def base_barge(client, tid, audio, at_s, i_audio):
+            return client.run_base_interrupted(tid, audio, at_s=at_s, interrupt_audio=i_audio,
+                                               mode="barge", timeout=timeout)
+
+        def no_barge_row(item_extra_fail=None):
+            self.record_irq(suite_name, item, "barge", base_rec, base_audio, prompt, kind,
+                            expected="local", failures=["barge_not_triggered"] + (item_extra_fail or []),
+                            metrics={"barge_received": False, "mutual_cut_ok": False})
+
+        if kind == "I1":
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status("", 0)
+                base_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
+                if not base_rec.barge:
+                    no_barge_row()
+                    return
+                rec = client.run_turn(2, int_audio, input_text=interrupt_text,
+                                      send_heard=True, timeout=timeout)
+                fails = []
+                if (rec.done_text or "").strip():
+                    fails.append("stop_not_silent")
+                if rec.pcm or rec.audio_duration_s > 0:
+                    fails.append("stop_had_audio")
+                metrics = {
+                    "classification": "stop", "classification_correct": not fails,
+                    "mutual_cut_ok": True,
+                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    "barge_received": True,
+                }
+                self.record_irq(suite_name, item, "stop", rec, int_audio, interrupt_text, kind,
+                                expected="none", failures=fails, metrics=metrics,
+                                item_checks={"silence": True, "no_action": True})
+            finally:
+                client.close()
+            return
+
+        if kind in ("I2", "I3", "I4", "I8"):
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status(DEFAULT_DIGEST if kind == "I4" else "", 0)
+                base_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
+                if not base_rec.barge:
+                    no_barge_row()
+                    return
+                delegate_reply = "Started a session about the flaky test." if kind == "I4" else "Here is the result from Nexus."
+                rec = client.run_turn(2, int_audio, input_text=interrupt_text,
+                                      delegate_reply=delegate_reply, timeout=timeout)
+                fails = []
+                metrics = {
+                    "classification": {"I2": "side_question", "I3": "redirect",
+                                       "I4": "nexus", "I8": "resume"}[kind],
+                    "mutual_cut_ok": True, "barge_received": True,
+                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                }
+                if kind == "I2":
+                    rm = self._resume_metrics(base_rec, rec)
+                    metrics.update(rm)
+                    if rm["side_count"] > 2:
+                        fails.append(f"side_answer_sentences={rm['side_count']}>2")
+                    if not rm["resumed_sentences"]:
+                        fails.append("no_resume_after_side_answer")
+                    if rm["repeated_heard_sentences"]:
+                        fails.append("repeated_heard_sentence")
+                    if rm["restarted"]:
+                        fails.append("restarted_reply")
+                    if rm["resume_latency_ms"] is not None and rm["resume_latency_ms"] > 700:
+                        fails.append(f"resume_latency={rm['resume_latency_ms']:.0f}ms>700")
+                    if checks_mod.find_duplication(" ".join(rm["side_sentences"]))["duplicated"]:
+                        fails.append("side_answer_duplicated")
+                    if checks_mod.find_duplication(rm["resumed_text"])["duplicated"]:
+                        fails.append("resume_duplicated")
+                    metrics["classification_correct"] = not (
+                        {"no_resume_after_side_answer", "repeated_heard_sentence",
+                         "restarted_reply", "side_answer_duplicated", "resume_duplicated"} & set(fails))
+                    self.record_irq(suite_name, item, "side_question", rec, int_audio, interrupt_text,
+                                    kind, expected="local", failures=fails, metrics=metrics,
+                                    item_checks={"no_filler": True, "no_duplication": False,
+                                                 "max_sentences": None})
+                elif kind == "I3":
+                    low = (rec.done_text or "").casefold()
+                    metrics["classification_correct"] = True
+                    if "dragon" in interrupt_text and "dragon" not in low:
+                        fails.append("redirect_topic_missing")
+                    if rec.delegate:
+                        fails.append("redirect_delegated")
+                    self.record_irq(suite_name, item, "redirect", rec, int_audio, interrupt_text,
+                                    kind, expected="local", failures=fails, metrics=metrics)
+                elif kind == "I4":
+                    full = (rec.done_text or "")
+                    if not rec.delegate:
+                        fails.append("nexus_not_delegated")
+                    if "shall i go on" not in full.casefold():
+                        fails.append("resume_question_missing")
+                    metrics["classification_correct"] = not ({"nexus_not_delegated"} & set(fails))
+                    self.record_irq(suite_name, item, "nexus", rec, int_audio, interrupt_text,
+                                    kind, expected="delegate", failures=fails, metrics=metrics)
+                    yes_audio, _ = self.synth_irq(f"{item['id']}:yes", "Yes.")
+                    rec2 = client.run_turn(3, yes_audio, input_text="Yes.", timeout=timeout)
+                    rm = self._resume_metrics(base_rec, rec2, split_side=False)
+                    fails2 = []
+                    if not rm["resumed_sentences"]:
+                        fails2.append("yes_did_not_resume")
+                    if rm["repeated_heard_sentences"]:
+                        fails2.append("repeated_heard_sentence")
+                    if rm["restarted"]:
+                        fails2.append("restarted_reply")
+                    if "want me to finish the story" in (rec2.done_text or "").casefold():
+                        fails2.append("stale_question_for_fresh_resume")
+                    m2 = {**metrics, **rm, "classification_correct": not fails2}
+                    self.record_irq(suite_name, item, "yes_resume", rec2, yes_audio, "Yes.", kind,
+                                    expected="local", failures=fails2, metrics=m2)
+                elif kind == "I8":
+                    resume_text = item.get("resume_text", "Go on.")
+                    resume_audio, _ = self.synth_irq(f"{item['id']}:resume", resume_text)
+                    rec = client.run_turn(3, resume_audio, input_text=resume_text, timeout=timeout)
+                    rm = self._resume_metrics(base_rec, rec, split_side=False)
+                    metrics.update(rm)
+                    if not rm["resumed_sentences"]:
+                        fails.append("no_resume")
+                    if rm["repeated_heard_sentences"]:
+                        fails.append("repeated_heard_sentence")
+                    if rm["restarted"]:
+                        fails.append("restarted_reply")
+                    if "want me to finish the story" in (rec.done_text or "").casefold():
+                        fails.append("stale_question_for_fresh_resume")
+                    metrics["classification_correct"] = not fails
+                    self.record_irq(suite_name, item, "resume_request", rec, resume_audio, resume_text,
+                                    kind, expected="local", failures=fails, metrics=metrics)
+            finally:
+                client.close()
+            return
+
+        if kind in ("I5", "I6"):
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status("", 0)
+                barge_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
+                false_stop = bool(barge_rec.barge)
+            finally:
+                client.close()
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status("", 0)
+                # Forced local-VAD cut: playback was already cut, so the server must resume verbatim at once.
+                cancel_rec = client.run_base_interrupted(1, base_audio, at_s=cut_s, mode="cancel",
+                                                         timeout=timeout)
+                rec = client.run_turn(2, int_audio, input_text=interrupt_text, timeout=timeout)
+                rm = self._resume_metrics(cancel_rec, rec, split_side=False)
+                resumed_text = rec.done_text or " ".join(rec.text_events)
+                expected_unheard = " ".join(rm["unheard_sentences"])
+                overlap = _overlap(expected_unheard, resumed_text) if expected_unheard else None
+                verbatim = overlap is not None and overlap >= 0.9
+                fails = []
+                if false_stop:
+                    fails.append("false_stop")
+                if not verbatim:
+                    fails.append("not_verbatim_resume")
+                if rm["repeated_heard_sentences"]:
+                    fails.append("repeated_heard_sentence")
+                if rec.first_audio_ms is None or rec.first_audio_ms > 600:
+                    fails.append(f"resume_gap={rec.first_audio_ms}ms>600")
+                metrics = {
+                    "classification": "backchannel" if kind == "I5" else "noise",
+                    "classification_correct": not fails,
+                    "false_stop_barge": false_stop,
+                    "barge_received": bool(barge_rec.barge),
+                    "mutual_cut_ok": True,
+                    "old_audio_after_barge_ms": barge_rec.extra.get("old_audio_after_barge_ms"),
+                    "forced_cut_first_audio_ms": rec.first_audio_ms,
+                    "verbatim_overlap": overlap,
+                    **rm,
+                }
+                self.record_irq(suite_name, item, "backchannel" if kind == "I5" else "noise",
+                                rec, int_audio if not noise_kind else None, interrupt_text, kind,
+                                expected="local", failures=fails, metrics=metrics)
+            finally:
+                client.close()
+            return
+
+        if kind == "I7":
+            self.run_interruption_late(suite_name, item, kind, base_audio, prompt, int_audio, interrupt_text, timeout)
+            return
+
+        if kind == "I9":
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status("", 0)
+                base_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
+                if not base_rec.barge:
+                    no_barge_row()
+                    return
+                rec_side = client.run_turn(2, int_audio, input_text=interrupt_text, timeout=timeout)
+                interrupt2 = item.get("interrupt2", "How old is it?")
+                int2_audio, _ = self.synth_irq(f"{item['id']}:int2", interrupt2)
+                side_rec = client.run_base_interrupted(3, int_audio, at_s=0.8, interrupt_audio=int2_audio,
+                                                       mode="barge", timeout=timeout)
+                rec3 = None
+                if side_rec.barge:
+                    rec3 = client.run_turn(4, int2_audio, input_text=interrupt2, timeout=timeout)
+                else:
+                    client.send_heard(3)
+                resume_text = "Go on."
+                resume_audio, _ = self.synth_irq(f"{item['id']}:resume", resume_text)
+                next_id = 5 if rec3 is not None else 4
+                rec = client.run_turn(next_id, resume_audio, input_text=resume_text, timeout=timeout)
+                rm = self._resume_metrics(base_rec, rec, split_side=False)
+                fails = []
+                if not side_rec.barge:
+                    fails.append("second_barge_not_triggered")
+                if not rm["resumed_sentences"]:
+                    fails.append("no_resume_after_double_interrupt")
+                if rm["repeated_heard_sentences"]:
+                    fails.append("repeated_heard_sentence")
+                if rm["restarted"]:
+                    fails.append("restarted_reply")
+                metrics = {
+                    "classification": "double_interruption",
+                    "classification_correct": not fails,
+                    "mutual_cut_ok": True, "barge_received": True,
+                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    "second_barge_received": bool(side_rec.barge),
+                    **rm,
+                }
+                self.record_irq(suite_name, item, "double", rec, resume_audio, resume_text, kind,
+                                expected="local", failures=fails, metrics=metrics,
+                                item_checks={"no_filler": True, "no_duplication": False,
+                                             "max_sentences": None})
+            finally:
+                client.close()
+            return
+
+        if kind == "I10":
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status("", 0)
+                base_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
+                if not base_rec.barge:
+                    no_barge_row()
+                    return
+                client.run_turn(2, int_audio, input_text=interrupt_text, timeout=timeout)
+                unrelated = ["What is two plus two?", "What is the capital of France?", "What color is the sky?"]
+                for i, text in enumerate(unrelated, 3):
+                    a, _ = self.synth_irq(f"{item['id']}:unrelated{i}", text)
+                    client.run_turn(i, a, input_text=text, timeout=timeout)
+                resume_text = item.get("resume_text", "Continue.")
+                resume_audio, _ = self.synth_irq(f"{item['id']}:resume", resume_text)
+                rec = client.run_turn(6, resume_audio, input_text=resume_text, timeout=timeout)
+                full = (rec.done_text or "").casefold()
+                asked = "want me to finish the story" in full
+                fails = [] if asked else ["stale_question_not_asked"]
+                if asked and _overlap(" ".join(base_rec.text_events), full) > 0.8:
+                    fails.append("stale_resumed_instead_of_asking")
+                metrics = {
+                    "classification": "stale", "classification_correct": not fails,
+                    "mutual_cut_ok": True, "barge_received": True,
+                    "stale_question_asked": asked,
+                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                }
+                self.record_irq(suite_name, item, "stale", rec, resume_audio, resume_text, kind,
+                                expected="local", failures=fails, metrics=metrics)
+            finally:
+                client.close()
+            return
+
+        if kind == "core":
+            client = connect_ready(self.address, proc=self.proc)
+            try:
+                client.set_status("", 0)
+                base_rec = base_barge(client, 1, base_audio, cut_s, int_audio)
+                if not base_rec.barge:
+                    no_barge_row()
+                    return
+                rec = client.run_turn(2, int_audio, input_text=interrupt_text, timeout=timeout)
+                rm = self._resume_metrics(base_rec, rec)
+                fails = []
+                if rm["side_count"] > 2:
+                    fails.append(f"side_answer_sentences={rm['side_count']}>2")
+                if not rm["resumed_sentences"]:
+                    fails.append("no_resume_after_side_answer")
+                if rm["repeated_heard_sentences"]:
+                    fails.append("repeated_heard_sentence")
+                if rm["restarted"]:
+                    fails.append("restarted_reply")
+                if rm["resume_latency_ms"] is not None and rm["resume_latency_ms"] > 700:
+                    fails.append(f"resume_latency={rm['resume_latency_ms']:.0f}ms>700")
+                if checks_mod.find_duplication(" ".join(rm["side_sentences"]))["duplicated"]:
+                    fails.append("side_answer_duplicated")
+                if checks_mod.find_duplication(rm["resumed_text"])["duplicated"]:
+                    fails.append("resume_duplicated")
+                metrics = {
+                    "classification": "side_question",
+                    "classification_correct": not fails,
+                    "mutual_cut_ok": True, "barge_received": True,
+                    "old_audio_after_barge_ms": base_rec.extra.get("old_audio_after_barge_ms"),
+                    **rm,
+                }
+                self.record_irq(suite_name, item, "lighthouse", rec, int_audio, interrupt_text,
+                                kind, expected="local", failures=fails, metrics=metrics,
+                                item_checks={"no_filler": True, "no_duplication": False,
+                                             "max_sentences": None})
+            finally:
+                client.close()
+            return
+
+    def run_interruption_late(self, suite_name, item, kind, base_audio, prompt, int_audio, interrupt_text, timeout):
+        variant = item.get("variant", "late")
+        client = connect_ready(self.address, proc=self.proc)
+        try:
+            client.set_status(DEFAULT_DIGEST, 0)
+            client.send_turn(1, int_audio)
+            got_delegate = False
+            deadline = time.perf_counter() + 30.0
+            while time.perf_counter() < deadline:
+                msg = client._recv(0.05)
+                if msg is None:
+                    continue
+                if isinstance(msg, bytes):
+                    continue
+                ev = json.loads(msg)
+                if ev.get("type") == "delegate" and ev.get("turn") == 1:
+                    got_delegate = True
+                    break
+            if not got_delegate:
+                rec = TurnRecord(turn_id=1, input_text=interrupt_text, rate=client.rate)
+                self.record_irq(suite_name, item, "delegate", rec, int_audio, interrupt_text, kind,
+                                expected="delegate", failures=["delegate_not_received"],
+                                metrics={"classification_correct": False, "late_delivered": False})
+                return
+            if variant == "late":
+                weather_text = "What's the weather?"
+                weather_audio, _ = self.synth_irq(f"{item['id']}:weather", weather_text)
+                rec2 = client.run_turn(2, weather_audio, input_text=weather_text,
+                                       auto_delegate=True,
+                                       delegate_reply="It is sunny and twenty-two degrees.",
+                                       timeout=timeout)
+                late_answer = "Started a session about the flaky test."
+                client.send_speak(1, late_answer)
+                rec = client.run_late_turn(1, timeout=30.0)
+                full = rec.done_text or ""
+                low = full.casefold()
+                fails = []
+                if not rec.late_events:
+                    fails.append("late_message_missing")
+                intro_re = re.search(r"about ([^:]+):", low)
+                if not intro_re:
+                    fails.append("late_intro_missing")
+                elif len(intro_re.group(1).split()) > 8:
+                    fails.append("late_intro_too_long")
+                if "started a session" not in low:
+                    fails.append("late_answer_missing")
+                if not rec.pcm:
+                    fails.append("late_audio_missing")
+                if "sunny" not in (rec2.done_text or "").casefold():
+                    fails.append("newer_answer_missing")
+                metrics = {
+                    "classification": "late_manager_answer", "late_delivered": True,
+                    "late_intro": intro_re.group(0) if intro_re else None,
+                    "classification_correct": not fails, "mutual_cut_ok": True,
+                }
+                self.record_irq(suite_name, item, "late", rec, None, interrupt_text, kind,
+                                expected="local", failures=fails, metrics=metrics,
+                                item_checks={"no_filler": True, "no_duplication": False,
+                                             "max_sentences": None, "check_spoken_audio": True,
+                                             "no_digest": False},
+                                transcript_override=interrupt_text)
+            else:
+                never_text = "Never mind."
+                never_audio, _ = self.synth_irq(f"{item['id']}:never", never_text)
+                rec2 = client.run_turn(2, never_audio, input_text=never_text, timeout=timeout)
+                forget_ok = bool(rec2.forget_pending)
+                client.send_speak(1, "Started a session about the flaky test.")
+                late_seen = False
+                poll_until = time.perf_counter() + 1.0
+                while time.perf_counter() < poll_until:
+                    msg = client._recv(0.05)
+                    if msg is None:
+                        continue
+                    if isinstance(msg, bytes):
+                        continue
+                    ev = json.loads(msg)
+                    if ev.get("type") == "late" and ev.get("turn") == 1:
+                        late_seen = True
+                        break
+                fails = []
+                if not forget_ok:
+                    fails.append("forget_pending_not_sent")
+                if late_seen:
+                    fails.append("late_delivered_after_forget")
+                metrics = {
+                    "classification": "stop_manager_pending",
+                    "forget_pending_sent": forget_ok, "late_delivered": late_seen,
+                    "classification_correct": not fails, "mutual_cut_ok": True,
+                }
+                self.record_irq(suite_name, item, "forget", rec2, never_audio, never_text, kind,
+                                expected="none", failures=fails, metrics=metrics,
+                                item_checks={"silence": True, "no_action": True})
+        finally:
+            client.close()
+
     def run_rapid(self, suite_name: str, item: dict) -> None:
         turns = item["turns"]
         audios = []
@@ -606,10 +1167,8 @@ def main(argv=None) -> int:
     suites = args.suite or ["all"]
     chosen = []
     for s in suites:
-        if s in ("12-interruptions", "interruptions", "12"):
-            print("error: suite 12 (interruptions) data is out of scope for step 2; the client supports "
-                  "barge frames and interrupt_with_turn for step 4.", file=sys.stderr)
-            return 2
+        if s in ("12-interruptions", "12"):
+            s = "interruptions"
         if s == "all":
             chosen = list(SUITE_NAMES)
             break
@@ -649,7 +1208,9 @@ def main(argv=None) -> int:
                 items = items[: args.limit]
             print(f"== suite {s} ({len(items)} items) ==", flush=True)
             for item in items:
-                if item.get("conversation") is not None:
+                if s == "interruptions":
+                    runner.run_interruption(f"{suite['number']:02d}-{s}", suite, item)
+                elif item.get("conversation") is not None:
                     runner.run_conversation(f"{suite['number']:02d}-{s}", item)
                 elif item.get("kind") == "rapid_turns":
                     runner.run_rapid(f"{suite['number']:02d}-{s}", item)

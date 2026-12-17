@@ -59,6 +59,8 @@ class TurnRecord:
     events: list = field(default_factory=list)
     tools: list = field(default_factory=list)
     text_events: list = field(default_factory=list)
+    text_event_times: list = field(default_factory=list)
+    text_event_audio_ms: list = field(default_factory=list)
     delegate: list = field(default_factory=list)
     cancelled: list = field(default_factory=list)
     barge: list = field(default_factory=list)
@@ -76,6 +78,9 @@ class TurnRecord:
     barge_received_ms: float | None = None
     cancel_sent_at_ms: float | None = None
     cancel_received_ms: float | None = None
+    forget_pending: list = field(default_factory=list)
+    late_events: list = field(default_factory=list)
+    late_declined: list = field(default_factory=list)
     extra: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -83,6 +88,8 @@ class TurnRecord:
             "turn_id": self.turn_id,
             "input_text": self.input_text,
             "text_events": self.text_events,
+            "text_event_times": self.text_event_times,
+            "text_event_audio_ms": self.text_event_audio_ms,
             "tools": self.tools,
             "delegate": self.delegate,
             "cancelled": self.cancelled,
@@ -100,6 +107,9 @@ class TurnRecord:
             "barge_received_ms": self.barge_received_ms,
             "cancel_sent_at_ms": self.cancel_sent_at_ms,
             "cancel_received_ms": self.cancel_received_ms,
+            "forget_pending": self.forget_pending,
+            "late_events": self.late_events,
+            "late_declined": self.late_declined,
             **self.extra,
         }
 
@@ -263,6 +273,14 @@ class SimClient:
                 rec.tools.append({"name": ev.get("name"), "text": ev.get("text")})
             elif etype == "text":
                 rec.text_events.append(ev.get("text", ""))
+                rec.text_event_times.append(round((now - t0) * 1000.0, 1))
+                rec.text_event_audio_ms.append(round(clock.received_s * 1000.0, 1))
+            elif etype == "forget_pending":
+                rec.forget_pending.append(ev)
+            elif etype == "late":
+                rec.late_events.append(ev)
+            elif etype == "late_declined":
+                rec.late_declined.append(ev)
             elif etype == "done":
                 rec.done_text = ev.get("text")
                 rec.done_ms = round((now - t0) * 1000.0, 1)
@@ -299,6 +317,210 @@ class SimClient:
             self.send_heard(turn_id)
         if rec.rate:
             rec.audio_duration_s = round(len(rec.pcm) / 2 / rec.rate, 3)
+        return rec
+
+    def run_base_interrupted(
+        self,
+        turn_id: int,
+        audio: np.ndarray,
+        *,
+        at_s: float,
+        interrupt_audio: np.ndarray | None = None,
+        mode: str = "barge",
+        timeout: float = 90.0,
+        input_text: str = "",
+    ) -> TurnRecord:
+        """Start a reply and cut it at `at_s` seconds: barge frames or cancel.
+
+        mode="barge": stream 320-sample barge frames of interrupt_audio starting at at_s;
+        stop at the server `barge` message and send playback_stopped with played_ms. If
+        the server finishes without a barge, returns the complete record (no false stop).
+        mode="cancel": send cancel at at_s, wait for `cancelled`, send playback_stopped
+        with played_ms, and return. The caller then sends the interrupting turn.
+        """
+        rec = TurnRecord(turn_id=turn_id, input_text=input_text, rate=self.rate)
+        clock = PlaybackClock(self.rate)
+        t0 = self.send_turn(turn_id, audio)
+        first_audio_t = None
+        deadline = t0 + timeout
+        pcm16 = None
+        if mode == "barge":
+            pcm16 = (
+                (np.clip(np.asarray(interrupt_audio, dtype=np.float32), -1, 1) * 32767.0)
+                .astype("<i2")
+                .tobytes()
+            )
+        triggered = False
+        barge_next_idx = 0
+        barge_time = None
+        done_seen = False
+        barge_exhausted_at = None
+        while time.perf_counter() < deadline:
+            now = time.perf_counter()
+            if mode == "barge" and done_seen and not triggered and clock.end_time() is not None:
+                if now >= clock.end_time() + 0.1:
+                    break
+            if barge_exhausted_at is not None and now - barge_exhausted_at > 0.35:
+                break
+            text_ready_s = 0.0
+            if rec.text_event_times and rec.first_audio_ms is not None:
+                text_ready_s = max(0.0, (rec.text_event_times[0] - rec.first_audio_ms) / 1000.0 + 0.25)
+            effective_at = max(at_s, text_ready_s) if rec.text_event_times else None
+            if (not triggered and clock.t0 is not None and effective_at is not None
+                    and clock.elapsed_s(now) >= effective_at):
+                triggered = True
+                if mode == "cancel":
+                    rec.cancel_sent_at_ms = round((now - t0) * 1000.0, 1)
+                    self.send_cancel(turn_id)
+                else:
+                    rec.extra["barge_started_at_ms"] = round((now - t0) * 1000.0, 1)
+            if triggered and mode == "barge" and clock.t0 is not None:
+                start = clock.t0 + at_s
+                idx = int((max(0.0, now - start)) / 0.020)
+                while barge_next_idx <= idx:
+                    off = barge_next_idx * BARGE_FRAME_SAMPLES * 2
+                    if off >= len(pcm16):
+                        if barge_exhausted_at is None:
+                            barge_exhausted_at = now
+                        break
+                    frame = pcm16[off:off + BARGE_FRAME_SAMPLES * 2]
+                    if len(frame) < BARGE_FRAME_SAMPLES * 2:
+                        frame = frame + b"\x00" * (BARGE_FRAME_SAMPLES * 2 - len(frame))
+                    self.send_barge_frame(turn_id, frame)
+                    rec.barge_sent_at_ms.append(round((time.perf_counter() - t0) * 1000.0, 1))
+                    barge_next_idx += 1
+            msg = self._recv(0.02)
+            if msg is None:
+                continue
+            now = time.perf_counter()
+            if isinstance(msg, bytes):
+                if len(msg) < 4:
+                    continue
+                tid, = TURN_HEADER.unpack_from(msg)
+                if tid == turn_id:
+                    payload = msg[4:]
+                    if first_audio_t is None:
+                        first_audio_t = now
+                        rec.first_audio_ms = round((now - t0) * 1000.0, 1)
+                    clock.add_bytes(len(payload), now)
+                    rec.pcm.extend(payload)
+                continue
+            ev = json.loads(msg)
+            if ev.get("turn") != turn_id:
+                continue
+            rec.events.append(ev)
+            etype = ev.get("type")
+            if etype == "tool":
+                rec.tools.append({"name": ev.get("name"), "text": ev.get("text")})
+            elif etype == "text":
+                rec.text_events.append(ev.get("text", ""))
+                rec.text_event_times.append(round((now - t0) * 1000.0, 1))
+                rec.text_event_audio_ms.append(round(clock.received_s * 1000.0, 1))
+            elif etype == "forget_pending":
+                rec.forget_pending.append(ev)
+            elif etype == "done":
+                rec.done_text = ev.get("text")
+                rec.done_ms = round((now - t0) * 1000.0, 1)
+                done_seen = True
+            elif etype == "cancelled":
+                rec.cancelled.append(ev)
+                rec.cancel_received_ms = round((now - t0) * 1000.0, 1)
+                if mode == "cancel" and triggered:
+                    rec.played_ms = round(clock.played_ms(now), 1)
+                    rec.extra["interrupt_played_ms"] = rec.played_ms
+                    self.send_playback_stopped(turn_id, rec.played_ms)
+                    break
+            elif etype == "barge":
+                rec.barge.append(ev)
+                rec.barge_received_ms = round((now - t0) * 1000.0, 1)
+                barge_time = now
+                rec.played_ms = round(clock.played_ms(now), 1)
+                rec.extra["barge_played_ms"] = rec.played_ms
+                self.send_playback_stopped(turn_id, rec.played_ms)
+                break
+        if barge_time is not None:
+            worst = 0.0
+            poll_until = time.perf_counter() + 0.18
+            while time.perf_counter() < poll_until:
+                msg = self._recv(0.01)
+                if msg is None:
+                    continue
+                if isinstance(msg, bytes) and len(msg) >= 4:
+                    tid, = TURN_HEADER.unpack_from(msg)
+                    if tid == turn_id:
+                        delay = (time.perf_counter() - barge_time) * 1000.0
+                        worst = max(worst, delay)
+                else:
+                    try:
+                        ev = json.loads(msg)
+                        if ev.get("type") == "barge" and ev.get("turn") == turn_id:
+                            pass
+                    except Exception:
+                        pass
+            rec.extra["old_audio_after_barge_ms"] = round(worst, 1)
+        rec.audio_duration_s = round(len(rec.pcm) / 2 / self.rate, 3)
+        rec.total_ms = round((time.perf_counter() - t0) * 1000.0, 1)
+        return rec
+
+    def run_late_turn(self, turn_id: int, *, timeout: float = 60.0, decline: bool = False,
+                      input_text: str = "") -> TurnRecord:
+        """Wait for a late Manager answer for turn_id; accept (play, then heard) or decline."""
+        rec = TurnRecord(turn_id=turn_id, input_text=input_text, rate=self.rate)
+        clock = PlaybackClock(self.rate)
+        deadline = time.perf_counter() + timeout
+        got_late = False
+        t_late = None
+        while time.perf_counter() < deadline:
+            msg = self._recv(0.05)
+            if msg is None:
+                continue
+            now = time.perf_counter()
+            if isinstance(msg, bytes):
+                if len(msg) < 4 or not got_late:
+                    continue
+                tid, = TURN_HEADER.unpack_from(msg)
+                if tid != turn_id:
+                    continue
+                payload = msg[4:]
+                if rec.first_audio_ms is None:
+                    rec.first_audio_ms = round((now - t_late) * 1000.0, 1)
+                clock.add_bytes(len(payload), now)
+                rec.pcm.extend(payload)
+                continue
+            ev = json.loads(msg)
+            etype = ev.get("type")
+            if etype == "late" and ev.get("turn") == turn_id and not got_late:
+                got_late = True
+                t_late = now
+                rec.late_events.append(ev)
+                if decline:
+                    self.send_json({"type": "late_declined", "turn": turn_id})
+                    rec.extra["late_declined_by_client"] = True
+                    rec.total_ms = round((now - t_late) * 1000.0, 1)
+                    return rec
+                continue
+            if not got_late or ev.get("turn") != turn_id:
+                continue
+            rec.events.append(ev)
+            if etype == "text":
+                rec.text_events.append(ev.get("text", ""))
+                rec.text_event_times.append(round((now - t_late) * 1000.0, 1))
+                rec.text_event_audio_ms.append(round(clock.received_s * 1000.0, 1))
+            elif etype == "done":
+                rec.done_text = ev.get("text")
+                rec.done_ms = round((now - t_late) * 1000.0, 1)
+                break
+            elif etype == "error":
+                rec.error = ev.get("text")
+                break
+        rec.audio_duration_s = round(len(rec.pcm) / 2 / self.rate, 3)
+        if rec.pcm and clock.t0 is not None:
+            wait_s = max(0.0, clock.end_time() - time.perf_counter())
+            if wait_s > 0:
+                time.sleep(wait_s)
+            rec.played_ms = round(clock.received_s * 1000.0, 1)
+            self.send_heard(turn_id)
+        rec.total_ms = round((rec.done_ms or 0.0), 1)
         return rec
 
     def interrupt_with_turn(

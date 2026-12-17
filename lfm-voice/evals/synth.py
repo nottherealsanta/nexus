@@ -252,7 +252,7 @@ def available_checks_wavs() -> list[str]:
 
 def synth_item(item: dict, voice_hint: str | None = None) -> tuple[np.ndarray, Path, dict]:
     """Return (float32 16 kHz audio, cached wav path, meta) for a suite item/turn."""
-    kind = item.get("kind", "speech")
+    kind = (item.get("kind") or "speech").replace("-", "_")
     meta: dict = {"voice": None, "condition": item.get("condition", "clean"), "kind": kind, "synthetic": False}
     if item.get("wav"):
         name = item["wav"]
