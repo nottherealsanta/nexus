@@ -3241,6 +3241,33 @@ class Store:
         outputs = self._result_outputs(rows[0]["session_id"], missing) if rows else {}
         return [self._tool_row(row, outputs=outputs) for row in rows]
 
+    def recent_tools(self, session_id: str, limit: int) -> list[dict[str, Any]]:
+        """A session's latest tool calls across retained turns, newest first."""
+        rows = self.db.execute(
+            "select * from turn_tool where session_id = ?"
+            " order by coalesce(started, 0) desc, rowid desc limit ?", (session_id, limit)).fetchall()
+        missing = [row["call_id"] for row in rows if row["output"] is None and row["state"] == "inserted"]
+        outputs = self._result_outputs(session_id, missing)
+        return [self._tool_row(row, outputs=outputs) for row in rows]
+
+    def running_tool(self, session_id: str) -> dict[str, Any] | None:
+        """The newest tool call of a session still marked started, if any."""
+        row = self.db.execute(
+            "select * from turn_tool where session_id = ? and state = 'started'"
+            " order by coalesce(started, 0) desc, rowid desc limit 1", (session_id,)).fetchone()
+        return self._tool_row(row) if row else None
+
+    def last_activity(self, session_id: str) -> float | None:
+        """The latest recorded activity time for a session, if it has any."""
+        row = self.db.execute(
+            "select max(t) from ("
+            " select max(coalesce(finished, started)) t from turn_tool where session_id = ?1"
+            " union all select max(coalesce(finished, started)) t from turn_request where session_id = ?1"
+            " union all select max(created) t from message where session_id = ?1"
+            " union all select max(finished) t from turn where session_id = ?1"
+            " union all select max(started) t from turn where session_id = ?1)", (session_id,)).fetchone()
+        return row[0] if row else None
+
     def turn_used_code(self, turn_id: str) -> bool:
         """Whether a turn recorded a `code` call that was not merely saved, without reading its output."""
         return self.db.execute(

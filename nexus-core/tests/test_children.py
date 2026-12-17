@@ -7,7 +7,7 @@ from conftest import remembering
 from waiting import until
 
 from nexus import runtime as runtime_module
-from nexus.llmhub.types import Done, PartDone, Text, ToolCall
+from nexus.llmhub.types import Done, PartDone, Text, ToolCall, ToolResult
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
 
@@ -39,6 +39,10 @@ class Scripted:
 
 def _call(call_id, **args):
     return ToolCall(call_id, "session", json.dumps(args))
+
+
+def _tool_call(call_id, name, **args):
+    return ToolCall(call_id, name, json.dumps(args))
 
 
 @pytest.fixture
@@ -535,6 +539,101 @@ async def test_list_session_lists_children_with_status(env):
     gate.set()
     await _idle(rt)
     assert f"- {child['id']} (agent helper) idle" in rt._list_children(parent["id"])
+
+
+async def test_inspect_session_is_only_offered_to_new_snapshots(env):
+    rt, client, providers, workspace = env
+    parent = await _start_parent(client, workspace)
+    assert "inspect_session" in parent["tools"]
+    definition = rt.store.snapshot(parent["id"])["tool_definitions"]["inspect_session"]
+    assert definition["parameters"]["required"] == ["session"]
+    assert definition["parameters"]["properties"]["last"]["minimum"] == 1
+    assert definition["parameters"]["properties"]["last"]["maximum"] == 20
+    assert definition["parameters"]["properties"]["last"]["default"] == 5
+    snapshot = rt.store.snapshot(parent["id"])
+    snapshot["messaging"].pop("inspect")
+    snapshot["tool_definitions"].pop("inspect_session")
+    snapshot["tools"].remove("inspect_session")
+    rt.store.set_snapshot(parent["id"], snapshot)
+    assert "list_session" in (await client.get(f"/api/session/{parent['id']}")).json()["tools"]
+    assert "inspect_session" not in (await client.get(f"/api/session/{parent['id']}")).json()["tools"]
+    providers["parent"].replies = [[Text("fine")]]
+    await _prompt_and_wait(rt, client, parent["id"])
+    names = [t.name for t in providers["parent"].requests[0].tools]
+    assert "list_session" in names and "inspect_session" not in names
+
+
+async def test_inspect_session_shows_a_working_child_then_its_idle_report(env):
+    rt, client, providers, workspace = env
+    flag = workspace / "release"
+    answer = "line one\nline two\nline three\nline four\nline five\nline six"
+    providers["child"] = Scripted([
+        [_tool_call("b1", "bash", command="echo first")],
+        [_tool_call("r1", "read", path="missing.txt")],
+        [_tool_call("b2", "bash", command=f"while [ ! -e '{flag}' ]; do sleep 0.05; done")],
+        [Text(answer)],
+    ])
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")], [Text("started")]]
+    parent = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    await until(lambda: (tool := rt.store.running_tool(child["id"])) is not None
+                and "while [ ! -e" in tool["arguments"], "the child's second bash call to be running")
+    rt.store.db.execute("update turn_request set input_tokens = 50000 where session_id = ?", (child["id"],))
+    rt.cached_window_for = lambda model: 200000
+
+    working = rt._inspect_child(parent["id"], {"session": child["id"], "last": 5})
+    lines = working.splitlines()
+    assert lines[0] == f"{child['id']} (agent helper) working: Worker"
+    assert lines[1].startswith("turn: running ") and ", step 3 | context 25% full | last activity " in lines[1]
+    assert lines[1].endswith(" ago")
+    assert lines[2].startswith("running now: bash `while [ ! -e ") and " for " in lines[2]
+    assert lines[3] == "last 3 tool calls (newest first):"
+    assert lines[4].startswith("- bash `while [ ! -e ")
+    assert lines[4].endswith(" (running)")
+    assert lines[6].startswith("- bash `echo first` ")
+    assert lines[5].startswith("- read missing.txt ") and lines[5].endswith(" error")
+    assert "last answer:" not in working
+
+    flag.write_text("go")
+    await _idle(rt)
+    idle = rt._inspect_child(parent["id"], {"session": child["id"], "last": 5})
+    idle_lines = idle.splitlines()
+    assert idle_lines[0] == f"{child['id']} (agent helper) idle: Worker"
+    assert idle_lines[1].startswith("turn: completed, finished ") and idle_lines[1].endswith(" ago")
+    assert "running now:" not in idle
+    assert idle_lines[2] == "last 3 tool calls (newest first):"
+    assert idle_lines[3].startswith("- bash `while [ ! -e ")
+    assert idle_lines[5].startswith("- bash `echo first`")
+    assert "last answer: line one\nline two\nline three\nline four\nline five…" in idle
+    assert "line six" not in idle
+    assert len(rt._clip_answer("x" * 1000)) == 600
+
+
+async def test_inspect_session_clamps_last_and_rejects_other_sessions(env):
+    rt, client, providers, workspace = env
+    parent = await _start_parent(client, workspace)
+    stranger = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=True, title="Worker")], [Text("done")]]
+    providers["child"].replies = [[_tool_call("b1", "bash", command="echo hi")], [Text("answer")]]
+    await _prompt_and_wait(rt, client, parent["id"])
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    turn_id = rt.store.turns_for_session(child["id"])[-1]["id"]
+    for i in range(25):
+        call = ToolCall(f"extra{i}", "bash", json.dumps({"command": f"echo {i}"}))
+        rt.store.mark_tool_started(turn_id, child["id"], call)
+        rt.store.mark_tool_finished(turn_id, child["id"], call, ToolResult(call.id, "ok"))
+    most = rt._inspect_child(parent["id"], {"session": child["id"], "last": 100})
+    assert "last 20 tool calls (newest first):" in most
+    assert sum(line.startswith("- ") for line in most.splitlines()) == 20
+    one = rt._inspect_child(parent["id"], {"session": child["id"], "last": 0})
+    assert "last 1 tool call (newest first):" in one
+    assert sum(line.startswith("- ") for line in one.splitlines()) == 1
+    grandchild = (await client.post("/api/session", json={"parent": child["id"], "agent": "helper"})).json()
+    for bad in (stranger["id"], grandchild["id"], "ses_missing"):
+        with pytest.raises(runtime_module.ToolError, match="inspect only sessions you launched"):
+            rt._inspect_child(parent["id"], {"session": bad})
 
 
 async def test_message_session_steers_a_working_child(env):
