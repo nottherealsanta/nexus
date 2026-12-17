@@ -39,6 +39,7 @@ from .turnsense import TurnSense, WINDOW_SAMPLES
 from .stretch import TimeStretcher
 from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, is_request_for_core, is_pending_reply
 from .text_pipeline import PhononSpeaker, reply_text, text_chunks
+from .audio2_pipeline import reply_audio2
 from .interrupts import (
     ChunkLog, is_stale, late_intro, make_partial, pop_resumable, push_resumable, top_resumable,
     update_partial,
@@ -57,6 +58,7 @@ BARGE_PACKET_BYTES = TURN_HEADER.size + INPUT_RATE // 50 * 2
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 MODEL_IDS = {
     'audio': 'LiquidAI/LFM3-Audio-2B-MLX-4bit',
+    'audio2': 'LiquidAI/LFM3-Audio-2B-MLX-4bit',
     'omni': 'LiquidAI/LFM3-Omni-2B-MLX-4bit',
 }
 COHERE_MODEL_ID = "mlx-community/cohere-transcribe-2.0-nano-8bit"
@@ -80,7 +82,8 @@ class VoiceModel:
     def __init__(self):
         variant = os.getenv('LFM_MODEL', 'text')
         if variant not in MODEL_IDS and variant != 'text':
-            raise ValueError('LFM_MODEL must be text, audio or omni')
+            raise ValueError('LFM_MODEL must be text, audio2, audio or omni')
+        self.audio2_pipeline = variant == 'audio2'
         tts = os.getenv('LFM_TTS', 'native')
         if tts != 'native':
             raise ValueError('LFM_TTS must be native')
@@ -115,6 +118,9 @@ class VoiceModel:
         if getattr(self, 'text_pipeline', False):
             return reply_text(self, audio, history, cancelled, emit, demo, delegate, digest, pending,
                               interrupt=interrupt)
+        if getattr(self, 'audio2_pipeline', False):
+            return reply_audio2(self, audio, history, cancelled, emit, demo, delegate, digest, pending,
+                                interrupt=interrupt)
         manager = delegate is not None
         status = f"\n\nRight now in Nexus:\n{digest[:600]}" if manager and digest else ""
         messages = [{"role": "system", "content": (CONCIERGE_ROUTER_SYSTEM + status) if manager else ROUTER_SYSTEM}]

@@ -293,4 +293,20 @@ wait.
 
 ## Progress
 
-- 2026-12-17: step 1 started (branch `lfm-text-pipeline`), step 2 started (branch `lfm-voice-evals`).
+- 2026-12-17: step 1 merged (`4fbedb4e`): defects 1–5 fixed; 42-item harness 42/42, 0 missed, 0 false, first audio
+  351 ms median / 417 ms p90, RSS 2.4 GB. The empty `done` needs no `nexus-voice` change (`session.rs:347-383`).
+- 2026-12-17: step 2 merged (`f58fb28c`): `lfm-voice/evals/` (suites 1–11, 13, 14; 4 more Phonon voices in the
+  gitignored `evals/out/voices/`; synthetic noise; judge hook). Only smoke runs so far, from before the fixes.
+- 2026-12-17: step 3 (branch `lfm-audio2`) and step 4 split into 4a server (`lfm-interrupts`), 4b `nexus-voice`
+  client, 4c Core proxy (`lfm-proxy-queue`), all running. Fixed protocol for step 4:
+  P1 `playback_stopped.played_ms`; P2 late Manager answers queued in the LFM server, delivered when idle as
+  `late` + audio + `done` with an "About …:" intro, client replies `late_declined` when busy; P3 server→Core
+  `forget_pending` on stop/never mind; P4 the proxy keeps pending answers across new turns and `cancel`.
+- 2026-12-17: 4c merged (`9c84c15b`, proxy P3/P4). 4b pushed (`nexus-voice` `678a617`, `nexus-tui` `e6e5b9a`,
+  `nexus-rune` `d048824`; pins `2b0a6c86`), not yet tested live.
+- 2026-12-17: step 3 merged (`d58f610a`): `LFM_MODEL=audio2` (`audio2_pipeline.py`). Defect 7: the harness ran
+  both passes for every Manager turn and joined Cohere inside generation; now Cohere runs first (sequential beat
+  parallel: STT 22 vs 120 ms warm), guards short-circuit Manager/status turns, prefix streaming for chat.
+  42 items: 42/42, 0 missed, 0 false; chat first audio ~295 ms median; RSS 3.0–3.2 GB. Evals (6 suites + 10 filler,
+  indicative, models running concurrently): audio2 113/135, text 116/135; first audio median 268 vs 395 ms. A2's
+  own audio is stochastic (`audio_temperature=1.0`; greedy sounded worse). 4a continues and wires A2 in.
