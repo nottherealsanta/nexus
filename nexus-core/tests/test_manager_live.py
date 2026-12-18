@@ -118,13 +118,17 @@ def test_outbound_names_the_two_routes_and_keeps_channels_straight():
     assert outbound("instruct", "stop", delegation_id=None, style="api")[0]["type"] == "session.instructions.append"
 
 
-async def test_offer_needs_live_mode_consent_and_the_holder(tmp_path, monkeypatch):
-    harness = Harness(tmp_path, monkeypatch)  # pipeline mode
+async def test_live_start_needs_the_codex_consent_and_the_holder(tmp_path, monkeypatch):
+    harness = Harness(tmp_path, monkeypatch, mode="live")
     try:
+        harness.manager.consent.set("codex/gpt-live", True)
         harness.open_stream()
         await harness.start()
-        assert (await offer(harness)).status_code == 409
-        assert (await offer(harness)).json()["code"] == "live_mode_off"
+        harness.manager.consent.set("codex/gpt-live", False)
+        response = await offer(harness)
+        assert response.status_code == 409 and response.json()["code"] == "consent_required"
+        with pytest.raises(Exception):  # noqa: B017 - not the holder
+            harness.manager.live_voice("not-the-holder")
     finally:
         await harness.close()
 

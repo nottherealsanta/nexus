@@ -62,76 +62,37 @@ async def test_digest_when_quiet(h):
     assert build_digest(h.manager) == "Nothing is running and nothing needs you."
 
 
-async def fake_lfm(received):
-    async def voice(request):
-        ws = web.WebSocketResponse()
-        await ws.prepare(request)
-        await ws.send_json({"type": "ready", "rate": 24000, "trelis": True})
-        async for message in ws:
-            if message.type == web.WSMsgType.TEXT:
-                received.append(json.loads(message.data))
-        return ws
-
-    app = web.Application()
-    app.router.add_get("/voice", voice)
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, "127.0.0.1", 0)
-    await site.start()
-    return runner, site._server.sockets[0].getsockname()[1]
-
-
-async def test_proxy_sends_status_on_connect_and_on_change_debounced(h, monkeypatch):
-    import socket
-
-    import uvicorn
-    import websockets
+async def test_digest_watcher_sends_initial_and_debounced_changes(h, monkeypatch):
+    from nexus.manager.digest import DigestWatcher
 
     monkeypatch.setattr(digest_module, "INTERVAL", 0.4)
     project(h.store, h.tmp, "nexus")
     received: list[dict] = []
-    runner, port = await fake_lfm(received)
-    supervisor = h.app.state.lfm
-    supervisor.port, supervisor.state = port, "ready"
 
-    async def start():
-        pass
+    async def send(text: str, pending: int) -> None:
+        received.append({"type": "status", "text": text, "pending": pending})
 
-    monkeypatch.setattr(supervisor, "start", start)
-    h.open_stream()
-    await h.start()
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    sock.listen()
-    server = uvicorn.Server(uvicorn.Config(h.app, lifespan="off", log_level="error"))
-    task = asyncio.create_task(server.serve(sockets=[sock]))
-    await until(lambda: server.started)
-    from manager_support import TOKEN
-
-    url = f"ws://127.0.0.1:{sock.getsockname()[1]}/api/manager/lfm/voice?token={TOKEN}&stream_id={h.stream.stream_id}"
+    watcher = DigestWatcher(h.manager, send, pending=True)
+    watcher.start()
     try:
-        async with websockets.connect(url) as ws:
-            await ws.recv()
-            await until(lambda: received, what="the status on connect")
-            assert received == [{"type": "status", "text": "Nothing is running and nothing needs you.", "pending": 0}]
-            # a change that does not alter the text sends nothing
-            h.rt.bus.publish("session.status", {"status": "idle"}, session_id=None)
-            await asyncio.sleep(0.6)
-            assert len(received) == 1
-            # three quick changes: one send for the burst, with the final text
-            proj = h.store.projects()[0]
-            for title in ("one", "two"):
-                Pending(h).question(seed(h.store, proj, title=title, user="u", answer="a", now=time.time()))
-            await until(lambda: len(received) == 2, what="the change")
-            assert "need you" in received[1]["text"]
-            Pending(h).question(seed(h.store, proj, title="three", user="u", answer="a", now=time.time()))
-            await until(lambda: len(received) == 3, what="the next change")
-            assert received[2]["text"].startswith("3 sessions need you")
-            assert len({m["text"] for m in received}) == 3
+        await until(lambda: received, what="the status on start")
+        assert received == [{"type": "status", "text": "Nothing is running and nothing needs you.", "pending": 0}]
+        # a change that does not alter the text sends nothing
+        h.rt.bus.publish("session.status", {"status": "idle"}, session_id=None)
+        await asyncio.sleep(0.6)
+        assert len(received) == 1
+        # three quick changes: one send for the burst, with the final text
+        proj = h.store.projects()[0]
+        for title in ("one", "two"):
+            Pending(h).question(seed(h.store, proj, title=title, user="u", answer="a", now=time.time()))
+        await until(lambda: len(received) == 2, what="the change")
+        assert "need you" in received[1]["text"]
+        Pending(h).question(seed(h.store, proj, title="three", user="u", answer="a", now=time.time()))
+        await until(lambda: len(received) == 3, what="the next change")
+        assert received[2]["text"].startswith("3 sessions need you")
+        assert len({m["text"] for m in received}) == 3
     finally:
-        server.should_exit = True
-        await task
-        await runner.cleanup()
+        await watcher.stop()
 
 
 async def test_gpt_live_instructions_include_the_digest_and_updates_are_quiet_context(tmp_path, monkeypatch):

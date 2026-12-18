@@ -43,7 +43,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-40m-en"},
-    "manager": {"enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
+    "manager": {"enabled": False, "mode": "duplex", "duplex_host": "hamming", "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }
 
@@ -111,8 +111,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache; selects the Cohere MLX engine or the Parakeet Photon engine"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
-    "manager.mode": {"type": "string", "enum": ["lfm", "live", "pipeline"], "description": "which voice front end runs: local LFM, GPT-Live, or pipeline"},
-    "manager.lfm_warm": {"type": "boolean", "description": "keep the LFM server and models running while Core runs"},
+    "manager.mode": {"type": "string", "enum": ["duplex", "live"], "description": "which voice front end runs: the SSH duplex engine or GPT-Live"},
+    "manager.duplex_host": {"type": "string", "description": "SSH host alias for the fixed full-duplex engine command"},
     "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},
     "manager.effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "reasoning effort used for Manager turns"},
@@ -206,8 +206,10 @@ def _valid(section: str, key: str, value: Any) -> bool:
             return value in ("allow", "ask")
         return True
     if section == "manager":
-        if key in ("enabled", "lfm_warm", "live_warm"):
+        if key in ("enabled", "live_warm"):
             return isinstance(value, bool)
+        if key == "duplex_host":
+            return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._@-]{0,254}", value))
         if key == "model":
             from .llmhub.hub import split_ref
             if not isinstance(value, str) or "/" not in value or value != value.strip() or len(value) > 200:
@@ -220,7 +222,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
             low, high = {"idle_episode_minutes": (1, 1440), "max_episode_tokens": (2000, 200000),
                          "proactive_interval_seconds": (1, 600)}[key]
             return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live"),
+        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live", "duplex"),
                    "proactive": ("off", "attention", "all"), "approvals": ("spoken",), "talk": ("tap",)}[key]
         return isinstance(value, str) and value in allowed
     if section in ("voice", "speech"):
@@ -314,7 +316,7 @@ class ConfigFile:
             if not isinstance(table, dict):
                 errors.append(f"{section}: expected a table")
                 continue
-            legacy = {"use_my_chrome", "always_allow_chrome"} if section == "browser" else set()  # migrated below, not an error
+            legacy = {"use_my_chrome", "always_allow_chrome"} if section == "browser" else ({"lfm_warm"} if section == "manager" else set())
             for unknown in table.keys() - keys.keys() - legacy - ({"servers"} if section == "mcp" else set()):
                 errors.append(f"{section}.{unknown}: unknown setting")
             for key in keys:
@@ -367,6 +369,8 @@ class ConfigFile:
             errors.extend(parse_hooks(plain_hooks)[1])
         else:
             errors.append("hooks: expected a table")
+        if values["manager"]["mode"] in ("lfm", "pipeline"):
+            values["manager"]["mode"] = "duplex"
         return {"revision": hashlib.sha256(raw).hexdigest(), "values": values,
                 "defaults": copy.deepcopy(DEFAULTS), "schema": copy.deepcopy(SCHEMA), "errors": errors}
 
@@ -442,6 +446,8 @@ class ConfigFile:
                 raise ValueError("mcp.servers: expected named server objects")
             mcp_value = _restore(mcp_value, doc.get("mcp", {}).get("servers", {}))
         for path, value in set_values.items():
+            if path == "manager.mode" and value not in ("duplex", "live"):
+                raise ValueError("invalid setting: manager.mode")
             if path == "workers.claude_backend" and value != "sdk":
                 raise ValueError("PTY · Claude Code external workers are no longer available")
             parts = path.split(".")

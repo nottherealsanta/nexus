@@ -1321,8 +1321,7 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--port", type=int)
     serve.add_argument("--host", help="address to bind (default 0.0.0.0, or $NEXUS_HOST); serves without a token off loopback: trusted networks only; use 127.0.0.1 for local-only access")
     voice = sub.add_parser("voice", help="speech to text and text to speech")
-    voice.add_argument("action", choices=["init", "status", "lfm"], help="init installs the voice runtime; status shows the models; lfm manages Manager voice")
-    voice.add_argument("lfm_action", nargs="?", choices=["init", "status"], help="LFM: init downloads models; status queries Core")
+    voice.add_argument("action", choices=["init", "status"], help="init installs the voice runtime; status shows the models")
     fire = sub.add_parser("firecrawl", help="the optional local Firecrawl behind the firecrawl tool")
     fire.add_argument("action", choices=["init", "status"], help="init builds and installs firecrawl-local with cargo; status shows whether it is installed")
     browser_cmd = sub.add_parser("browser", help="Nexus Browser, the browser the agent tools drive")
@@ -1449,13 +1448,6 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "models":
             asyncio.run(_models(args))
         elif args.command == "voice":
-            if args.action == "lfm":
-                if args.lfm_action is None:
-                    raise ValueError("nexus voice lfm requires init or status")
-                from .manager.lfm import cli as lfm_cli
-                return lfm_cli.init() if args.lfm_action == "init" else asyncio.run(lfm_cli.status())
-            if args.lfm_action is not None:
-                raise ValueError("unexpected voice argument")
             from .voice import install
             from .voice import status as voice_status
             if args.action == "init":
