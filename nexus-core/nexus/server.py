@@ -2927,8 +2927,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if lfm.status()["state"] != "ready":
             return JSONResponse({"error": "LFM voice is not ready"}, status_code=503)
         try:
+            query = request.url.query
+            url = lfm.url + "/turn-check" + (f"?{query}" if query else "")
             async with httpx.AsyncClient() as client:
-                response = await client.post(lfm.url + "/turn-check", content=await request.body(),
+                response = await client.post(url, content=await request.body(),
                                              headers={"origin": lfm.url, "content-type": "application/octet-stream"})
             return Response(response.content, status_code=response.status_code,
                             headers={"content-type": response.headers.get("content-type", "application/json")})

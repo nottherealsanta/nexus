@@ -30,7 +30,10 @@ async def test_lfm_proxy_and_turn_check(tmp_path, monkeypatch):
                     await ws.send_json({"type": "done", "turn": 7, "text": received[-1]["text"]})
         return ws
 
+    checked = []
+
     async def check(request):
+        checked.append(dict(request.query))
         assert await request.read() == b"samples"
         assert request.headers["Origin"].startswith("http://127.0.0.1:")
         return web.json_response({"busy": True} if busy else {"finished": True}, status=503 if busy else 200)
@@ -69,8 +72,10 @@ async def test_lfm_proxy_and_turn_check(tmp_path, monkeypatch):
     await until(lambda: starts)
     status = await h.client.get('/api/manager/lfm')
     assert status.json()['state'] == 'ready'
-    response = await h.client.post('/api/manager/lfm/turn-check', params={'stream_id': sid}, content=b'samples')
+    response = await h.client.post('/api/manager/lfm/turn-check',
+                                    params={'stream_id': sid, 'trailing_ms': 1200}, content=b'samples')
     assert response.status_code == 200 and response.json() == {"finished": True}
+    assert checked[-1]["trailing_ms"] == "1200" and "stream_id" in checked[-1]
     busy = True
     response = await h.client.post('/api/manager/lfm/turn-check', params={'stream_id': sid}, content=b'samples')
     assert response.status_code == 503 and response.json() == {"busy": True}

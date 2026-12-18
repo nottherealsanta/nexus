@@ -92,7 +92,7 @@ class ComboTurn:
         self.turn = TurnSense()
         self.smart = SmartTurn(variant="fp32")
 
-    def classify(self, audio):
+    def classify(self, audio, trailing_ms=None):
         label, score = self.turn.classify(audio)
         turn_ok = label == "complete" and score >= self.turn_threshold
         if self.rule == "and":
@@ -100,7 +100,7 @@ class ComboTurn:
             finished = turn_ok and smart_score >= self.smart_threshold
         elif turn_ok:
             finished = True
-        elif trailing_silence_s(audio) >= self.late_s:
+        elif (trailing_ms / 1000.0 if trailing_ms is not None else trailing_silence_s(audio)) >= self.late_s:
             _, smart_score = self.smart.classify(audio)
             finished = smart_score >= self.smart_threshold
         else:

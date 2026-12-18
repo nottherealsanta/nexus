@@ -1,7 +1,8 @@
 """Streaming end-of-turn evaluation against suite 17 (Manager voice turn check).
 
 Replays the Rust client's TurnDetector logic (nexus-voice/src/turn.rs): 20 ms RMS
-frames, check after 19 silent frames (380 ms), fallback at 125 frames (2.5 s).
+frames, check after 19 silent frames (380 ms), a second check at 60 silent
+frames (1200 ms), fallback at 125 frames (2.5 s).
 Fixtures are assembled from the Libra cache and replayed in simulated real time;
 the selected classifier is called in-process (the same classify() + threshold
 the /turn-check endpoint uses, without importing the heavy audio server).
@@ -37,6 +38,7 @@ import synth as S  # noqa: E402
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 320
 CHECK_AFTER = 19
+LATE_CHECK_AFTER = 60
 FALLBACK = 125
 MAX_CAPTURE = 750
 MAX_PAUSE = 60
@@ -100,7 +102,8 @@ class TurnDetector:
 
     def check_result(self, check_id: int, finished: bool) -> list:
         out = []
-        if check_id == ((self.capture_id * 1024 + self.pause) & 0xFFFFFFFFFFFFFFFF) and finished and self.loud_run == 0:
+        base = (self.capture_id * 1024 + self.pause) & 0xFFFFFFFFFFFFFFFF
+        if (check_id >> 1) == base and finished and self.loud_run == 0:
             self.finish(out)
         return out
 
@@ -167,11 +170,12 @@ class TurnDetector:
                 self.finish(out)
             else:
                 self.reset_capture()
-        elif self.trailing == CHECK_AFTER or self.trailing in self.extra_checks:
+        elif self.trailing == CHECK_AFTER or self.trailing == LATE_CHECK_AFTER or self.trailing in self.extra_checks:
             if self.voiced >= 7:
                 samples = self.audio()
                 samples = samples[max(len(samples) - 128000, 0):]
-                check_id = (self.capture_id * 1024 + self.pause) & 0xFFFFFFFFFFFFFFFF
+                base = (self.capture_id * 1024 + self.pause) & 0xFFFFFFFFFFFFFFFF
+                check_id = (base * 2 + (0 if self.trailing == CHECK_AFTER else 1)) & 0xFFFFFFFFFFFFFFFF
                 out.append(("Check", (check_id, samples)))
             else:
                 self.reset_capture()

@@ -26,4 +26,4 @@ In manager mode, a validated request emits `delegate` with `turn` and ASR `heard
 
 Client `status` carries `text`, a short status digest (at most 600 characters) of what is going on in Nexus: the server keeps the latest one and puts it in the prompt so the voice can answer "What's up?" without a delegation. Core sends it on connect and again, at most every 2 seconds, when the text changed.
 
-`POST /turn-check` takes `application/octet-stream` mono 16 kHz float32, 0.1–8 seconds, with the same Origin requirement. It returns `{ "finished": true|false }`; a busy detector returns 503.
+`POST /turn-check` takes `application/octet-stream` mono 16 kHz float32, 0.1–8 seconds, with the same Origin requirement. Optional query `trailing_ms` gives the trailing silence the client has observed, in milliseconds; `combo` uses it for the late branch (380 ms and 1200 ms checks), while `turnsense` and `smartturn` ignore it. It returns `{ "finished": true|false }`; a busy detector returns 503.

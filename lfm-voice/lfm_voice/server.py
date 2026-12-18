@@ -279,7 +279,7 @@ class BargeGate:
 @asynccontextmanager
 async def lifespan(app):
     mx.set_cache_limit(MLX_CACHE_LIMIT_MIB * 1024 ** 2)
-    turn = os.getenv("LFM_TURN", "turnsense")
+    turn = os.getenv("LFM_TURN", "combo")
     if turn == "turnsense":
         detector_cls, turn_name, turn_threshold = TurnSense, "TurnSense", 0.60
     elif turn == "smartturn":
@@ -298,9 +298,21 @@ async def lifespan(app):
         raise ValueError(f"unknown LFM_TURN {turn!r}; expected turnsense, smartturn or combo")
     with ThreadPoolExecutor(max_workers=1) as executor, ThreadPoolExecutor(max_workers=1) as detector_executor:
         loop = asyncio.get_running_loop()
+
+        async def load_detector():
+            nonlocal turn_name, turn_threshold
+            try:
+                return await loop.run_in_executor(detector_executor, detector_cls)
+            except Exception:
+                if turn != "combo":
+                    raise
+                log.warning("Combo turn model unavailable; falling back to TurnSense", exc_info=True)
+                turn_name, turn_threshold = "TurnSense (fallback)", 0.60
+                return await loop.run_in_executor(detector_executor, TurnSense)
+
         app.state.voice, app.state.detector = await asyncio.gather(
             loop.run_in_executor(executor, VoiceModel),
-            loop.run_in_executor(detector_executor, detector_cls),
+            load_detector(),
         )
         app.state.executor = executor
         app.state.detector_executor = detector_executor
@@ -339,9 +351,19 @@ async def turn_check(request: Request):
         raise HTTPException(422, "Invalid audio")
     if app.state.detector_lock.locked():
         raise HTTPException(503, "Detector is busy")
+    trailing_ms = request.query_params.get("trailing_ms")
+    try:
+        trailing_ms = max(0, int(trailing_ms)) if trailing_ms is not None else None
+    except ValueError:
+        raise HTTPException(422, "trailing_ms must be a non-negative integer")
+    detector = app.state.detector
+    if isinstance(detector, ComboTurn):
+        classify = lambda audio: detector.classify(audio, trailing_ms=trailing_ms)
+    else:
+        classify = detector.classify
     async with app.state.detector_lock:
         label, score = await asyncio.get_running_loop().run_in_executor(
-            app.state.detector_executor, app.state.detector.classify, np.clip(audio, -1, 1),
+            app.state.detector_executor, classify, np.clip(audio, -1, 1),
         )
     return {"finished": label == "complete" and score >= app.state.turn_threshold}
 
