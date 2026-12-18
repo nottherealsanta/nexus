@@ -20,7 +20,7 @@ optional extra: `nexus voice init` installs the packages the platform needs
 Defaults, changeable in `config.toml`: `[voice] stt_model` is
 `mlx-community/cohere-transcribe-2.0-nano-8bit` on macOS arm64 and
 `moondream/parakeet-redux` on other supported platforms (Linux x86-64/aarch64);
-`[speech] tts_model = "gradium/phonon-31m-en"`.
+`[speech] tts_model = "gradium/phonon-40m-en"`.
 
 The default STT model on Apple silicon is Cohere Transcribe 2 Nano (MLX 8-bit,
 568 MB including its configs, tokenizers and weights), loaded through

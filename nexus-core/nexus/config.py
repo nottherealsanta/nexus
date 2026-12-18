@@ -42,7 +42,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
-    "speech": {"tts_model": "gradium/phonon-31m-en"},
+    "speech": {"tts_model": "gradium/phonon-40m-en"},
     "manager": {"enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }

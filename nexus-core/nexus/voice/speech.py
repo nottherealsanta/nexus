@@ -75,7 +75,7 @@ def wav_header(rate: int) -> bytes:
 
 
 class SpeechService:
-    def __init__(self, model_repo: str = "gradium/phonon-31m-en") -> None:
+    def __init__(self, model_repo: str = "gradium/phonon-40m-en") -> None:
         self.model_repo = model_repo
         self.worker: asyncio.subprocess.Process | None = None
         self.model_in_worker = ""

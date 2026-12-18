@@ -70,10 +70,10 @@ The Manager's local voice server runs a text pipeline by default (`LFM_MODEL=tex
 available as `LFM_MODEL=audio`, and `omni` keeps working.
 
 - **Models and voice:** Cohere Transcribe 2 Nano (already loaded) transcribes each clip; `LiquidAI/LFM3-1.7B-MLX-4bit`
-  (via mlx-vlm) routes and chats; Phonon `hf://gradium/phonon-13.3m-en` (q8) speaks with the Sterling voice
+  (via mlx-vlm) routes and chats; Phonon `hf://gradium/phonon-40m-en` (q8) speaks with the Sterling voice
   (`6MFfc37kq0sBjBjy`) from the `gradium/phonon-voices` catalogue. The model id and voice constants live in one place,
-  `lfm-voice/lfm_voice/models.py`. Phonon 13.3m-en is CC BY-NC 4.0 (non-commercial), accepted by the user 2026-12-16.
-  This applies only to `lfm-voice`; Core's `[speech] tts_model` is unchanged.
+  `lfm-voice/lfm_voice/models.py`. Phonon is CC BY-NC 4.0 (non-commercial), accepted by the user 2026-12-16.
+  Both `lfm-voice` and Core's `[speech] tts_model` use Phonon 40m-en (user decision 2026-12-18).
 - **Routing:** one pass (experiment variant C) with a deterministic safety net. If the model answers locally but the
   transcript satisfies `is_request_for_core`, `is_status_request` (with a digest) or `is_pending_reply` (pending > 0),
   it takes the route the existing guards would (ask_manager / status_update). All existing guards stay on model tool
