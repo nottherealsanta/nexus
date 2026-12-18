@@ -1,6 +1,6 @@
 # 86 — Manager voice: choose text pipeline or LFM3-Audio, with natural interruptions
 
-State: in progress; **T chosen (user, 2026-12-18)**; step 10 (pipecat turn/backchannel models) and step 9 (land) open. Written 2026-12-17. Builds on [84](84-lfm-manager-voice.md) (LFM voice) and
+State: **landed 2026-12-18** (`2de9b4d0`): T + `combo` end of turn + Trelis. Open: live check with the user (step 7 / plan 84 step 6) after a Core restart, and the not-started 10d. Written 2026-12-17. Builds on [84](84-lfm-manager-voice.md) (LFM voice) and
 [85](complete/85-lfm-tier1-manager.md) (Core's Tier 1). Report so far:
 [`reports/manager-text-pipeline-2026-12-16.md`](../reports/manager-text-pipeline-2026-12-16.md).
 
@@ -281,10 +281,19 @@ wait.
 - [x] 8. Decision: report with the gate table and recommendation; the user chooses; set the default in
       `lfm-voice/lfm_voice/server.py` and the docs; the other stays selectable. **T chosen (user, 2026-12-18)**;
       `LFM_MODEL=text` was already the default; `audio2`, `audio` and `omni` stay selectable.
-- [ ] 9. Land: docs (`docs/manager.md` LFM section, `lfm-voice/README.md`, `PROTOCOL.md`, plan 84 and this file),
+- [x] 9. Land: docs (`docs/manager.md` LFM section, `lfm-voice/README.md`, `PROTOCOL.md`, plan 84 and this file),
       merge and push every component and Prime pin; switch the user's running LFM server to the new code (stop pid
       47141 so Core starts the new one on the next Manager call, or ask the user to restart Core); clean up worktrees
       and `/tmp/voice-e2e`, `/tmp/trace_dups.py`, `/tmp/measure_*.py`, scratch homes.
+      Done 2026-12-18 (user: "remove everything not needed and fully implement"): `2de9b4d0` removes the
+      evaluated losers (pipecat backchannel detector, OpenHRI/Pikaia adapters, standalone Smart Turn and int8,
+      the `and` combo rule; LiveKit never merged, branch `lfm-livekit-turn` kept at `45f9c44a`) and documents the
+      final setup; `LFM_MODEL=audio2|audio|omni` and `LFM_TURN=turnsense` stay selectable. Fresh server log:
+      "Combo (TurnSense + Smart Turn fp32, late 1200 ms, Smart fp32 >= 0.9) and trelis barge loaded"; turn_eval
+      combo 2.6% / 8% / 0.543 s; offline checks pass; `nexus check` only the 3 known failures; TUI and Rune
+      rebuilt (`scripts/nexus build --no-update`); all submodules at `origin/main`. Removed all worktrees except
+      `nexus-inspect-session` (another session's), HF caches of the removed models, and the `/tmp` scratch.
+      **The user's Core (pid 99363) and LFM server (pid 99588) still run 2026-12-17 code; the user restarts Core.**
 - [ ] 10. Close T's failing gates (user, 2026-12-18: try pipecat models): `pipecat-ai/backchannel-detector`
       (streaming ONNX, continuer/assessment/negative/floor_take/non_speech while the bot talks) against Trelis
       for backchannel false-stop (20%), I5, I6 and filler/noise; `pipecat-ai/smart-turn-v3` (Whisper-tiny ONNX
@@ -332,7 +341,7 @@ wait.
         Pikaia spliced premature 26.3% even @0.9 (combo-pikaia 13.2%), OpenHRI 26.3% (combo-openhri 21.1–23.7%), vs
         combo 2.6%. Also rejected on size/licence: Vogent-Turn-80M (159 MB, gated, no-default clause), Namo (309 MB),
         TEN (7B), Ekstedt VAP (stereo channels).
-      - [ ] 10e. LiveKit turn detector (`livekit/turn-detector`, text-based, ~165 MB int8 ONNX; best public
+      - [x] 10e. LiveKit turn detector (`livekit/turn-detector`, text-based, ~165 MB int8 ONNX; best public
         eot-bench result: 7.5% false cut-offs at 600 ms vs Smart Turn v3.2's 22.9%). Its LiveKit Model License
         allows use only inside LiveKit Agents; **the user accepted that risk and chose standalone use (2026-12-18)**.
         Building `LFM_TURN=livekit` / `livekit-combo` (Cohere transcribes each check; chat history as context) and
