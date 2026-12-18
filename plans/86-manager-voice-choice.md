@@ -1,6 +1,6 @@
 # 86 — Manager voice: choose text pipeline or LFM3-Audio, with natural interruptions
 
-State: planning (written 2026-12-17). Builds on [84](84-lfm-manager-voice.md) (LFM voice) and
+State: in progress; **T chosen (user, 2026-12-18)**; step 10 (pipecat turn/backchannel models) and step 9 (land) open. Written 2026-12-17. Builds on [84](84-lfm-manager-voice.md) (LFM voice) and
 [85](complete/85-lfm-tier1-manager.md) (Core's Tier 1). Report so far:
 [`reports/manager-text-pipeline-2026-12-16.md`](../reports/manager-text-pipeline-2026-12-16.md).
 
@@ -261,27 +261,35 @@ wait.
 
 ## Steps
 
-- [ ] 1. Fix defects 1–5 in T (`text_pipeline.py`, `manager_tools.py`); review or replace the uncommitted worktree
+- [x] 1. Fix defects 1–5 in T (`text_pipeline.py`, `manager_tools.py`); review or replace the uncommitted worktree
       edits. Rerun the 42-item harness and the existing checks (`check_concierge`, `check_status`,
       `check_manager_guard`, `check_misrouted_status`, `check_manager_socket` delegate + cancel).
-- [ ] 2. `lfm-voice/evals/`: the simulated client with real-time playback clock, Phonon input synthesis, suites
+- [x] 2. `lfm-voice/evals/`: the simulated client with real-time playback clock, Phonon input synthesis, suites
       1–11 and 13–14 as data files, automatic checks, report writer (`reports/manager-voice-eval-<date>.md`). Port
       from `/tmp/voice-e2e/` and `experiments/text_pipeline/`. Run it on T and A as a baseline.
-- [ ] 3. A2 as a server mode `LFM_MODEL=audio2` (from harness variant A2): one interleaved pass with tools, Cohere
+- [x] 3. A2 as a server mode `LFM_MODEL=audio2` (from harness variant A2): one interleaved pass with tools, Cohere
       concurrent or sequential, same guards, safety net, filler and status rules as T; fix its first-audio latency
       (defect 7). Run step 2's suites.
-- [ ] 4. Interruptions: protocol `played_ms` (server + `PROTOCOL.md`), partial history, interruption classifier and
+- [x] 4. Interruptions: protocol `played_ms` (server + `PROTOCOL.md`), partial history, interruption classifier and
       resume (shared module), backchannel/noise handling, I7 queued Manager answers in `proxy.py`. `nexus-voice`
       sends `played_ms`; bump its rev in `nexus-tui` and `nexus-rune` and their pins. Suite 12 for T and A2.
-- [ ] 5. Through-Core suite 15 with the scripted Manager; then the real-Luna subset after the user approves.
-- [ ] 6. Recording tool; the user records; rerun everything on the user's voice.
-- [ ] 7. Listening pack and the live session with the user, both modes.
-- [ ] 8. Decision: report with the gate table and recommendation; the user chooses; set the default in
-      `lfm-voice/lfm_voice/server.py` and the docs; the other stays selectable.
+- [x] 5. Through-Core suite 15 with the scripted Manager; then the real-Luna subset after the user approves.
+- [x] 6. Recording tool; the user records; rerun everything on the user's voice. (The user recorded 10 chat prompts;
+      every other input is Libra-TTS: `reports/manager-voice-eval-2026-12-18-libra.md`.)
+- [ ] 7. Listening pack and the live session with the user, both modes. Not needed for the decision (the user chose
+      from the reports); the live session on T remains as plan 84 step 6's live acceptance.
+- [x] 8. Decision: report with the gate table and recommendation; the user chooses; set the default in
+      `lfm-voice/lfm_voice/server.py` and the docs; the other stays selectable. **T chosen (user, 2026-12-18)**;
+      `LFM_MODEL=text` was already the default; `audio2`, `audio` and `omni` stay selectable.
 - [ ] 9. Land: docs (`docs/manager.md` LFM section, `lfm-voice/README.md`, `PROTOCOL.md`, plan 84 and this file),
       merge and push every component and Prime pin; switch the user's running LFM server to the new code (stop pid
       47141 so Core starts the new one on the next Manager call, or ask the user to restart Core); clean up worktrees
       and `/tmp/voice-e2e`, `/tmp/trace_dups.py`, `/tmp/measure_*.py`, scratch homes.
+- [ ] 10. Close T's failing gates (user, 2026-12-18: try pipecat models): `pipecat-ai/backchannel-detector`
+      (streaming ONNX, continuer/assessment/negative/floor_take/non_speech while the bot talks) against Trelis
+      for backchannel false-stop (20%), I5, I6 and filler/noise; `pipecat-ai/smart-turn-v3` (Whisper-tiny ONNX
+      end-of-turn) against TurnSense and its 2.5 s fallback. Evaluate on T first (evals side), then port the
+      winner to `nexus-voice`/server. Routing misses (4 missed, 6.08% false actions) are separate. Scoping in progress.
 
 ## Decisions (user, 2026-12-17)
 
@@ -290,7 +298,8 @@ wait.
 3. Real-model judge for resume continuity and answer quality, and the real-Luna subset in suite 15: **approved**.
 4. Download 3–5 more Phonon catalogue voices for input variety: **approved**.
 5. Long-form cap: **about 45 s** of speech for an explicit long-form request.
-
+6. (2026-12-18) **T (text pipeline) is the Manager's voice**, chosen from the Phonon and user+Libra reports
+   without the listening pack. A2 stays selectable as `LFM_MODEL=audio2`.
 ## Progress
 
 - 2026-12-17: step 1 merged (`4fbedb4e`): defects 1–5 fixed; 42-item harness 42/42, 0 missed, 0 false, first audio
