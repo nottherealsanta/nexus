@@ -231,7 +231,18 @@ async def test_search_service_problems_are_actionable(search_at, ctx, tmp_path):
         s.routes["/search"] = (200, {}, b"<html>nope</html>")
         with pytest.raises(ToolError, match="not SearXNG JSON"):
             await search({"query": "q"}, ctx)
-    with pytest.raises(ToolError, match="not reachable.*Do not start it yourself.*web_fetch.*nexus search start"):
+    with pytest.raises(ToolError, match="search could not be started.*Do not start it yourself.*web_fetch.*nexus search start"):
+        await search({"query": "q"}, ctx)
+
+
+async def test_search_reports_why_startup_failed(search_at, ctx, tmp_path, monkeypatch):
+    from nexus import searchservice
+
+    search_at("http://127.0.0.1:9/search")
+    monkeypatch.setattr(searchservice, "status", lambda: {
+        "state": "stopped", "url": "http://127.0.0.1:9/search", "runtime": "docker",
+        "detail": "Docker is installed but its daemon is not running"})
+    with pytest.raises(ToolError, match="search could not be started: Docker is installed but its daemon is not running"):
         await search({"query": "q"}, ctx)
 
 

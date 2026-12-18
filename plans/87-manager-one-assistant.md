@@ -63,7 +63,7 @@ One assistant to the user; short, relevant context for the model underneath.
 - [ ] 2. `memory.md` (`~/.nexus/manager/memory.md`, user facts only): loaded at episode creation into the first
       user-side context block, `remember`/`forget` tools (declared up front), automatic saves with a short spoken
       note, user-editable file, docs.
-- [ ] 3. SearXNG started and health-checked by Core at startup (how it runs today: a container listening on
+- [x] 3. SearXNG started and health-checked by Core at startup (how it runs today: a container listening on
       `127.0.0.1:18765`); clear spoken failure if it still fails.
 - [ ] 4. (Orchestrator decision 2026-12-18, open to the user: **global `[mcp.servers]` only**, no project-scoped
       servers; read-only tools run freely; potentially mutating tools follow the Manager's user-word authority rule,

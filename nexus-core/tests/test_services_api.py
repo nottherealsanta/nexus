@@ -1,4 +1,8 @@
 """The services API: `GET /api/services` and the nonblocking search start, with the legacy routes intact."""
+import asyncio
+import threading
+import time
+
 import httpx
 import pytest
 from conftest import remembering
@@ -82,6 +86,28 @@ async def test_a_start_that_cannot_run_is_422(env, monkeypatch):
     assert response.status_code == 422
     assert response.json() == {"error": "neither Apple container nor Docker is installed", "code": "search_start_failed"}
     await rt.shutdown()
+
+
+async def test_lifespan_schedules_search_start_in_the_background(env, monkeypatch):
+    rt, client = env
+    app = client._transport.app
+    started, release = threading.Event(), threading.Event()
+
+    def blocking_startup():
+        started.set()
+        release.wait(5)
+
+    monkeypatch.setattr(searchservice, "startup", blocking_startup)
+    ctx = app.router.lifespan_context(app)
+    try:
+        await ctx.__aenter__()
+        assert await asyncio.to_thread(started.wait, 2), "search startup task was not scheduled"
+        # Core is already serving while startup is still blocked, so startup did not wait for the search check.
+        before = time.monotonic()
+        await ctx.__aexit__(None, None, None)
+        assert time.monotonic() - before < 1.0, "shutdown waited for the background search startup"
+    finally:
+        release.set()
 
 
 async def test_legacy_status_and_blocking_start_keep_their_shape(env, monkeypatch):

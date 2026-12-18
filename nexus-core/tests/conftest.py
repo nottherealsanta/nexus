@@ -33,6 +33,14 @@ def _no_background_requests(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_search_container_start(monkeypatch):
+    """Lifespan tests never start a real SearXNG container; startup-specific tests replace this themselves."""
+    from nexus import searchservice
+
+    monkeypatch.setattr(searchservice, "startup", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_catalog_download(monkeypatch):
     """Catalog lookups can use a test's cache, but the offline suite never reaches models.dev."""
     from nexus.llmhub import catalog

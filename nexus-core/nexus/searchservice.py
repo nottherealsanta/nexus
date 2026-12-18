@@ -1,8 +1,9 @@
-"""The local SearXNG behind `web_search`: its status, and starting it on request.
+"""The local SearXNG behind `web_search`: its status, and starting it.
 
-Core never starts it by itself (the tool's error says how). The user starts it from Settings or onboarding:
-`start_async()` returns at once with state `starting` and the daemon launches it in the background, while the
-legacy `start()` waits until it answers. Apple `container` is preferred, then Docker.
+When Core runs, `startup()` starts the local service in the background (unless `[web] search_url` is not local) and
+health-checks that it answers. The user can also start it from Settings or onboarding: `start_async()` returns at
+once with state `starting` and the daemon launches it in the background, while the legacy `start()` waits until it
+answers. Apple `container` is preferred, then Docker.
 
 The configuration is packaged with Nexus (`nexus/search/settings.yml`) and copied into `<home>/search/`, so an
 installed wheel needs no checkout. The secret is generated once into a 0600 file beside it and reused. The image
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -220,6 +222,24 @@ def _set_step(step: str) -> None:
         _step = step
 
 
+def startup() -> None:
+    """Start the local service in the background when Core runs; return at once.
+
+    A non-local `[web] search_url` is the user's own server, so nothing is launched. The health check and its
+    failure logging happen on a daemon thread, never on Core's startup path.
+    """
+    if not _local(_url()):
+        return
+    threading.Thread(target=_startup, name="nexus-search-startup", daemon=True).start()
+
+
+def _startup() -> None:
+    try:
+        start_async()
+    except RuntimeError as exc:
+        logging.getLogger(__name__).warning("web search could not be started: %s", exc)
+
+
 def start_async() -> dict[str, Any]:
     """Begin starting the service and return at once with state `starting` (or the current state).
 
@@ -249,7 +269,9 @@ def _background() -> None:
                 raise RuntimeError(latest["detail"])
             _run_start(latest)
         except Exception as exc:  # noqa: BLE001 - never leave clients stuck on `starting`
-            _clear_start(str(exc)[:300])
+            message = str(exc)[:300]
+            _clear_start(message)
+            logging.getLogger(__name__).warning("web search could not be started: %s", message)
         else:
             _clear_start()
 

@@ -1,4 +1,5 @@
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
@@ -6,6 +7,8 @@ from threading import Event
 import pytest
 
 from nexus import searchservice
+
+_real_startup = searchservice.startup  # conftest stubs `startup` in every test so no container is launched
 
 
 @pytest.fixture
@@ -182,6 +185,39 @@ def test_docker_without_a_daemon_is_unavailable(home_dir, monkeypatch):
     assert status["state"] == "unavailable" and "daemon is not running" in status["detail"]
     with pytest.raises(RuntimeError, match="daemon is not running"):
         searchservice.start_async()
+
+
+def test_startup_does_not_launch_when_already_running(home_dir, monkeypatch, ready):
+    monkeypatch.setattr(searchservice, "_answers", lambda url: True)
+    launched = []
+    monkeypatch.setattr(searchservice, "_launch", lambda runtime: launched.append(runtime))
+    _real_startup()
+    _wait_for(lambda: not any(t.name == "nexus-search-startup" and t.is_alive() for t in threading.enumerate()))
+    assert launched == []
+    assert searchservice.status()["state"] == "running"
+
+
+def test_startup_skips_a_non_local_search_url(home_dir, monkeypatch):
+    monkeypatch.setattr(searchservice, "_url", lambda: "https://search.example.com/search")
+    calls = []
+    monkeypatch.setattr(searchservice, "start_async", lambda: calls.append(True))
+    _real_startup()
+    assert calls == []
+
+
+def test_startup_failure_is_logged_and_reported_by_status(home_dir, monkeypatch, ready, caplog):
+    monkeypatch.setattr(searchservice, "_answers", lambda url: False)
+    monkeypatch.setattr(searchservice, "_exists", lambda runtime: False)
+
+    def fail(current):
+        raise RuntimeError("the container runtime refused to start")
+
+    monkeypatch.setattr(searchservice, "_run_start", fail)
+    with caplog.at_level("WARNING"):
+        _real_startup()
+        _wait_for(lambda: "refused to start" in (searchservice.status()["detail"] or ""))
+    assert searchservice.status()["detail"] == "the container runtime refused to start"
+    assert "web search could not be started: the container runtime refused to start" in caplog.text
 
 
 def test_runtime_prefers_apple_container(monkeypatch):
