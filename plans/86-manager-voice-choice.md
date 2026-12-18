@@ -314,7 +314,14 @@ wait.
         (0.83 s). Selectable as `LFM_TURN=combo` (knobs `LFM_COMBO_*`); default stays `turnsense`. **Live use
         needs a `nexus-voice` change:** `turn.rs` checks once per pause at 380 ms (`CHECK_AFTER`) with at most
         `MAX_PAUSE` buffered silence, so the late branch never fires; it needs a second check at 1200 ms that
-        reports the trailing silence. Awaiting the user's call on adopting it.
+        reports the trailing silence. **Adopted (user, 2026-12-18):** `nexus-voice` second check at 1200 ms with
+        `trailing_ms`, Core forwards it, `LFM_TURN` default → `combo`, pins bumped (in progress). Measured RAM:
+        Smart Turn fp32 adds ~40–60 MB to a process that already has torch + transformers (server ~2.7 GB).
+      - [ ] 10c. Other end-of-turn models (HF search 2026-12-18): evaluating OpenHRI Smart Turn Streaming
+        (BSD-2, streaming heads at 0.2/0.5/1.2 s, AMI recall 0.80 vs 0.70 for v3.2) and Pikaia Smart Turn
+        v3.2-Interview (BSD-2, drop-in, eot-bench AUC 0.839 vs 0.800), alone and in the combo rule, branch
+        `lfm-turn-candidates`. Rejected: LiveKit turn detector (licence limits it to LiveKit Agents; 165 MB),
+        Vogent-Turn-80M (159 MB, gated, no-default clause), Namo (309 MB), TEN (7B), Ekstedt VAP (stereo channels).
       - Not addressed by either: suite 10's standalone cough/laugh/door/keyboard (Cohere turns them into words).
 
 ## Decisions (user, 2026-12-17)
