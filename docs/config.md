@@ -277,7 +277,7 @@ remote debugging switch, which Nexus cannot read, on.
 `mlx-community/cohere-transcribe-2.0-nano-8bit` on macOS arm64 (Cohere MLX) and
 `moondream/parakeet-redux` on other supported platforms (Parakeet Photon; an explicit
 Parakeet setting also keeps working on a Mac). `tts_model` defaults to
-`gradium/phonon-31m-en`. Both are `owner/name` Hugging Face repos, edited in both clients
+`gradium/phonon-40m-en`. Both are `owner/name` Hugging Face repos, edited in both clients
 from Settings → Voice and speech. Downloads still need an explicit consent call
 ([voice.md](voice.md)).
 

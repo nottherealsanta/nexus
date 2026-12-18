@@ -33,7 +33,7 @@ COHERE_STT = {
 }
 STT_ENGINES = {MODEL_ID: STT, COHERE_MODEL_ID: COHERE_STT}
 TTS = {
-    "repos": [("gradium/phonon-31m-en", "main", ["config.json", "model.q8.gguf", "tokenizer.json",
+    "repos": [("gradium/phonon-40m-en", "main", ["config.json", "model.q8.gguf", "tokenizer.json",
                                                "default-voice.safetensors"])],
     "modules": ["ptts", "numpy"],
     "extra": "voice",

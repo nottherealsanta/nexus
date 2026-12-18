@@ -218,12 +218,12 @@ async def test_delete_removes_the_configured_model_and_refuses_unknown_targets(s
     from nexus.voice import hf_cache
 
     _, client, _, _ = setup
-    folder = hf_cache.repo_dir("gradium/phonon-31m-en") / "blobs"
+    folder = hf_cache.repo_dir("gradium/phonon-40m-en") / "blobs"
     folder.mkdir(parents=True)
     (folder / "x").write_bytes(b"123")
     response = await client.delete("/api/voice/tts")
     assert response.status_code == 200 and response.json()["freed"] == 3
-    assert not hf_cache.repo_dir("gradium/phonon-31m-en").exists()
+    assert not hf_cache.repo_dir("gradium/phonon-40m-en").exists()
     assert (await client.delete("/api/voice/other")).status_code == 404
 
 
@@ -240,4 +240,4 @@ async def test_tts_download_runs_in_the_background(setup, monkeypatch) -> None:
         if seen:
             break
         await asyncio.sleep(0.01)
-    assert seen == [("gradium/phonon-31m-en", "main")]
+    assert seen == [("gradium/phonon-40m-en", "main")]

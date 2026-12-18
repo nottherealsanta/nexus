@@ -1,6 +1,6 @@
 """Model, TTS and voice constants for the LFM voice server."""
 TEXT_MODEL_ID = "LiquidAI/LFM3-1.7B-MLX-4bit"
-PHONON_MODEL_ID = "hf://gradium/phonon-13.3m-en"
+PHONON_MODEL_ID = "hf://gradium/phonon-40m-en"
 PHONON_REPO_ID = PHONON_MODEL_ID.removeprefix("hf://")
 PHONON_QUANT = "q8"
 PHONON_LANG = "en"
@@ -16,5 +16,6 @@ PHONON_MODEL_PATTERNS = [
     "chat_template.jinja",
     "generation_config.json",
     "processor_config.json",
+    "default-voice.safetensors",
     "README.md",
 ]

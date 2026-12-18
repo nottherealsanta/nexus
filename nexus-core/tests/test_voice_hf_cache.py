@@ -51,7 +51,7 @@ def test_incomplete_is_not_ready(monkeypatch, tmp_path):
 def test_status_states(monkeypatch, tmp_path):
     monkeypatch.setenv("HF_HUB_CACHE", str(tmp_path))
     assert status.status()["tts"]["state"] == "absent"
-    make(tmp_path, "gradium/phonon-31m-en", status.TTS["repos"][0][2])
+    make(tmp_path, "gradium/phonon-40m-en", status.TTS["repos"][0][2])
     monkeypatch.setattr(status, "_missing", lambda m: ["ptts"])
     tts = status.status()["tts"]
     assert tts["state"] == "runtime_missing" and "nexus voice init" in tts["error"]
