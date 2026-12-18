@@ -18,7 +18,11 @@ Three groups:
 
 The model never sees a session id: sessions are *handles* (``retrieval.HandleRegistry``), or
 a ``row`` number on the card the user is looking at. There is deliberately no tool for
-files, shell, MCP, settings, models, permissions, deletion or merging.
+files, shell, settings, models, permissions, deletion or merging. When global
+``[mcp.servers]`` were configured at episode creation, the frozen catalog also declares
+``mcp_tool_search`` and ``mcp_call`` for those servers only (never project-scoped ones):
+read-only calls run freely, mutating calls need the user's own words, and each call is
+audited.
 """
 from __future__ import annotations
 
@@ -297,9 +301,10 @@ class ManagerTools:
             "weather": self.weather, "open_website": self.open_website, "start_recording": self.start_recording,
             "open_project": self.open_project, "open_session": self.open_session,
             "remember": self.remember, "forget": self.forget,
+            "mcp_tool_search": self.mcp_tool_search, "mcp_call": self.mcp_call,
         }
 
-    def build(self) -> list[Tool]:
+    def build(self, *, mcp: bool = False) -> list[Tool]:
         tools = []
         for definition in definitions():
             if definition["name"] == "web_search":
@@ -312,7 +317,105 @@ class ManagerTools:
                 return await handler(args)
 
             tools.append(Tool(ToolSpec(definition["name"], definition["description"], definition["parameters"]), run))
+        if mcp:
+            from .. import mcp as mcp_files
+            from ..runtime import Runtime
+
+            for name in mcp_files.MCP_TOOLS:
+                definition = Runtime._mcp_definition(name, "")
+                handler = self._handlers[name]
+
+                async def run(args: dict[str, Any], context: ToolContext,
+                              handler: Callable[..., Awaitable[str]] = handler) -> str:
+                    return await handler(args)
+
+                tools.append(Tool(ToolSpec(name, definition["description"], definition["parameters"]), run))
         return tools
+
+    def _episode_id(self) -> str | None:
+        turn = self.turn
+        if turn.episode_id:
+            return turn.episode_id
+        episode = self.svc.current_episode()
+        return episode.id if episode is not None else None
+
+    def _mcp_read_only(self, target: str) -> bool:
+        """Whether the frozen classification says this MCP tool changes no state (unknown is mutating)."""
+        mcp = self.svc.runtime.mcp
+        approval = getattr(mcp, "approval", None)
+        if callable(approval):
+            try:
+                return bool(approval(target)[1])
+            except Exception:  # noqa: BLE001 - fall back to the frozen connection descriptors
+                pass
+        from ..mcp import bridge
+
+        server, _, tool = target.partition("/")
+        connection = (getattr(mcp, "connections", None) or {}).get(server)
+        for known in getattr(connection, "tools", ()) or ():
+            if getattr(known, "name", None) == tool:
+                return bridge.read_only(known)
+        return False
+
+    async def mcp_tool_search(self, args: dict[str, Any]) -> str:
+        svc = self.svc
+        episode_id = self._episode_id()
+        server = args.get("server") if isinstance(args.get("server"), str) else None
+        query = args.get("query") if isinstance(args.get("query"), str) else None
+        label = server or query
+        try:
+            if episode_id is None:
+                raise ToolError("there is no Manager episode for this call")
+            result = await svc.runtime._mcp_search(episode_id, args)
+        except ToolError as exc:
+            self._audit("mcp_tool_search", label, False, str(exc))
+            raise
+        except Exception as exc:  # noqa: BLE001 - returned to the model as a tool error and audited
+            message = str(exc) or type(exc).__name__
+            self._audit("mcp_tool_search", label, False, message)
+            raise ToolError(message) from exc
+        self._audit("mcp_tool_search", label, True, result)
+        return result
+
+    async def mcp_call(self, args: dict[str, Any]) -> str:
+        turn, svc = self.turn, self.svc
+        target = args.get("tool")
+        label = target if isinstance(target, str) else None
+        if not isinstance(target, str) or "/" not in target:
+            message = "tool must be server/tool, as mcp_tool_search shows it"
+            self._audit("mcp_call", label, False, message)
+            raise ToolError(message)
+        episode_id = self._episode_id()
+        session = svc.store.session(episode_id) if episode_id else None
+        if session is None:
+            message = "there is no Manager episode for this call"
+            self._audit("mcp_call", label, False, message)
+            raise ToolError(message)
+        server = target.partition("/")[0]
+        if server not in svc.runtime._mcp_allowed(session):
+            message = f"server {server!r} is not available in this session"
+            self._audit("mcp_call", label, False, message)
+            raise ToolError(message)
+        read_only = self._mcp_read_only(target)
+        if not read_only:
+            try:
+                self._need_authority("MCP call")
+            except ToolError as exc:
+                self._audit("mcp_call", label, False, str(exc))
+                raise
+        try:
+            result = await svc.runtime._mcp_call(episode_id, args)
+        except ToolError as exc:
+            self._audit("mcp_call", label, False, str(exc))
+            raise
+        except Exception as exc:  # noqa: BLE001 - returned to the model as a tool error and audited
+            message = str(exc) or type(exc).__name__
+            self._audit("mcp_call", label, False, message)
+            raise ToolError(message) from exc
+        if not read_only:
+            turn.acted = True
+        self._audit("mcp_call", label, True, result)
+        return result
 
     async def weather(self, args: dict[str, Any]) -> str:
         location = args.get("location")

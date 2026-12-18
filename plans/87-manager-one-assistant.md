@@ -65,7 +65,7 @@ One assistant to the user; short, relevant context for the model underneath.
       note, user-editable file, docs.
 - [x] 3. SearXNG started and health-checked by Core at startup (how it runs today: a container listening on
       `127.0.0.1:18765`); clear spoken failure if it still fails.
-- [ ] 4. (Orchestrator decision 2026-12-18, open to the user: **global `[mcp.servers]` only**, no project-scoped
+- [x] 4. (Orchestrator decision 2026-12-18, open to the user: **global `[mcp.servers]` only**, no project-scoped
       servers; read-only tools run freely; potentially mutating tools follow the Manager's user-word authority rule,
       i.e. only when the user asked for that action in the current turn.) MCP tools for the Manager: which configured servers, declared at episode creation, authority rules for
       side-effecting tools; decisions/ledger rows.

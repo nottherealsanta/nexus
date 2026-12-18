@@ -393,6 +393,8 @@ class ManagerService:
     async def debug_session(self) -> dict[str, Any]:
         """Ensure the persistent current backend session; never start audio or a model request."""
         async with self._lock:
+            if self.current_episode() is None:
+                await self._connect_global_mcp()
             session = self.current_episode() or self._new_episode(self.settings()["model"])
             return self.session_json(session)
 
@@ -795,15 +797,58 @@ class ManagerService:
         project, _ = self.store.project_for_path(str(path), "Manager", hidden=True)
         return project
 
+    def _mcp_snapshot(self) -> dict[str, Any]:
+        """The global MCP servers frozen into a new Manager episode (never project-scoped servers)."""
+        mcp = self.runtime.mcp
+        names = list(mcp.names())
+        if not names:
+            return {"servers": [], "unavailable": {}, "off": [], "scopes": {}, "listing": ""}
+        full, limit = ConfigFile().mcp_modes()
+        connections = getattr(mcp, "connections", {}) or {}
+        listing_fn = getattr(mcp, "listing", None)
+        if callable(listing_fn):
+            listing = listing_fn(names, full=full, max_listed=limit)
+        else:
+            from ..mcp import bridge
+            from ..mcp.manager import McpManager
+
+            connected = {n: connections[n] for n in names
+                         if n in connections and getattr(connections[n], "state", None) == "connected"}
+            listing = (McpManager.listing_connections(connected, full=full, max_listed=limit) if connected
+                       else bridge.fence("\n".join(names), server="mcp", kind="tool-list"))
+        unavailable = {n: getattr(connections.get(n), "error", None) or "not connected"
+                        for n in names if n not in connections or getattr(connections[n], "state", None) != "connected"}
+        return {"servers": names, "unavailable": unavailable, "off": [],
+                "scopes": {n: "global" for n in names}, "listing": listing}
+
+    async def _connect_global_mcp(self) -> None:
+        """Bring the enabled global MCP servers online before freezing a new episode, as ordinary sessions do."""
+        mcp = self.runtime.mcp
+        names = mcp.names()
+        if not names:
+            return
+        try:
+            await mcp.connect_all(names)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - a failing server must not block the episode
+            log.warning("manager MCP connect failed: %s", exc)
+
     def _snapshot(self, ref: str) -> dict[str, Any]:
         from .tools import definitions
 
         defs = definitions()
+        mcp = self._mcp_snapshot()
+        if mcp["servers"]:
+            from .. import mcp as mcp_files
+            from ..runtime import Runtime
+
+            defs = [*defs, *(Runtime._mcp_definition(name, mcp["listing"]) for name in mcp_files.MCP_TOOLS)]
         return {"version": 1, "origin": "manager", "created": time.time(), "kind": "manager",
                 "agent": {"name": "manager", "model": ref, "effort": self.settings()["effort"], "steps": MAX_STEPS, "source": "builtin",
                           "path": None, "fingerprint": "builtin"},
                 "tools": [d["name"] for d in defs], "tool_definitions": {d["name"]: d for d in defs},
-                "system_prompt": self._prompt(), "directory": str(home() / "manager")}
+                "mcp": mcp, "system_prompt": self._prompt(), "directory": str(home() / "manager")}
 
     @staticmethod
     def _prompt() -> str:
@@ -833,6 +878,7 @@ class ManagerService:
         if episode is None or episode.archived:
             recap = (await self.recap(episode)).text() if episode is not None else None
             continued_from = episode.id if episode is not None else None
+            await self._connect_global_mcp()
             return self._new_episode(ref, continued_from=continued_from), True, recap
         if episode.model != ref or episode.effort != settings["effort"]:
             self.store.update_session(episode.id, model=ref, effort=settings["effort"])
@@ -946,7 +992,8 @@ class ManagerService:
         runtime = self.runtime
         snapshot = self.store.snapshot(session.id) or {}
         frozen = snapshot.get("tool_definitions") or {}
-        built = {tool.spec.name: tool for tool in self.tools.build()}
+        built = {tool.spec.name: tool
+                 for tool in self.tools.build(mcp=bool((snapshot.get("mcp") or {}).get("servers")))}
         if frozen:
             from ..llmhub.types import ToolSpec
             from ..tools.base import Tool

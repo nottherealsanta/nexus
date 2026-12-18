@@ -1,8 +1,9 @@
 """The Manager's system prompt (docs/manager.md sections 1, 7, 9 and 10).
 
 It lives in code on purpose: no user, project, agent or skill file can extend or
-replace it, and no MCP server, hook or extension reaches the Manager's tools.
-The tool catalog is in ``tools.py``.
+replace it, and no hook or extension reaches the Manager's tools. Global
+``[mcp.servers]`` configured when an episode starts supply only ``mcp_tool_search``
+and ``mcp_call`` in that episode's frozen catalog. The tool catalog is in ``tools.py``.
 
 The prompt is the polite half of the safety story. The enforced half is in
 ``tools.py``: an act tool refuses unless this turn began with the user's own
