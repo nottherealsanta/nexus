@@ -430,8 +430,9 @@ async def test_real_loopback_fake_service_round_trip(tmp_path, monkeypatch):
         await ws.send(json.dumps({"ready": True}))
         data = await ws.recv()
         received.append(bytes(data))
-        await ws.send(audio)
+        # Audio after a clear must be delivered; audio still queued before it may be dropped.
         await ws.send(json.dumps({"clear": True}))
+        await ws.send(audio)
         await proceed.wait()
 
     async with serve(handler, "127.0.0.1", 0) as server:
