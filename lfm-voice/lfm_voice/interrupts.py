@@ -181,7 +181,7 @@ _STOP_RE = re.compile(
     r"(?:stop(?:\s+(?:it|that|now|please|talking|the story))*|"
     r"enough|that'?s enough|that is enough|okay enough|okay that'?s enough|"
     r"never\s*mind|nevermind|shh+|shush+|be quiet|quiet|shut up|silence|"
-    r"hold on|hold up|wait a minute|wait a second)"
+    r"wait(?:\s+(?:a\s+)?(?:moment|minute|min|second|sec|bit))?|hold on|hold up)"
     r"(?:\s+(?:please|now|thanks|thank you|okay|ok|enough))*$"
 )
 

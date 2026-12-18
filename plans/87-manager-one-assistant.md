@@ -89,6 +89,13 @@ One assistant to the user; short, relevant context for the model underneath.
         finish (cap ~3 s after the reply ends or turn completes), then runs the same retire/teardown path as `stop()`
         and publishes `manager.state active: false`. Added 2026-12-18 after the Rune LFM "bye" test showed local
         social replies never delegated to Core; clients still keep their pipeline-mode check.
+      - Routing (2026-12-18): LFM text-pipeline routing now delegates by default and answers locally only pure
+        social/small talk, short standalone acknowledgements, stop/wait/never-mind control phrases and status
+        requests with a digest; pending replies still delegate. Any other question, request or follow-up delegates
+        immediately before local generation. Slow delegations speak one short rotated acknowledgement once per
+        turn; local prompts no longer see session/project facts; near-duplicate consecutive sentences are dropped
+        from local replies. A new turn while a delegation is pending delegates as well, and Core keeps the
+        earlier pending answer for late delivery. Tests in `lfm-voice/tests/test_routing.py`.
 - [ ] 7. **Dynamic information (design only for now; discuss with the user after steps 1–6 land).** The Manager
       can show things on screen in a transparent overlay while it talks: an image it searched for ("show me an
       image of X"), a Mermaid diagram ("how does this work?"), or other content. Open questions: the tool that puts
