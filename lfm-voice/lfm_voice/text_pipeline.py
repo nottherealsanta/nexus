@@ -1,7 +1,11 @@
 """Text pipeline: Cohere transcript -> LFM3-1.7B router/chat -> Phonon TTS."""
 from __future__ import annotations
 
+import itertools
 import re
+import threading
+import time
+from difflib import SequenceMatcher
 
 import mlx.core as mx
 import numpy as np
@@ -13,12 +17,12 @@ from .manager_tools import (
     CONCIERGE_TEXT_CHAT_SYSTEM,
     CONCIERGE_TEXT_SYSTEM,
     TOOL_SCHEMAS as MANAGER_SCHEMAS,
+    is_local_conversation,
     is_longform_request,
     is_session_question,
     is_pending_reply,
     is_silent_transcript,
     is_status_request,
-    manager_status_context,
     matches_manager_request,
     matches_status_update,
 )
@@ -378,30 +382,11 @@ def guard_calls(raw_calls, heard, digest, pending, audio, *, manager, short_repl
     return calls
 
 
-_ACTION_CUE = re.compile(
-    r"^(?:(?:please|can you|could you|would you|let's|i want to|hey nexus)\s+)*"
-    r"(?:open|start|stop|run|check|show|look up|search|find|record|close|launch|create|delete|"
-    r"turn on|turn off|play|pause|resume|switch|navigate|go to|pull up|set|send|schedule|remind|"
-    r"download|install|sync|ask the manager|tell the manager)\b"
-)
-_CORE_TERMS = (
-    "nexus", "project", "projects", "session", "sessions", "workspace", "workspaces",
-    "recording", "wake word", "dictation", "approval", "approvals", "permission", "permissions",
-    "repository", "repositories", "repo", "repos", "pull request", "branch", "branches",
-    "weather", "forecast", "news", "look up", "search", "next event", "hugging face",
-    "website", "web site", "browse", "internet", "online", "stock", "stocks", "price", "prices",
-    "score", "scores", "schedule",
-)
-
-
 def is_core_request(heard):
-    """Narrow text-mode safety net: real Nexus actions, sessions/status and live/web requests."""
-    if not isinstance(heard, str):
+    """Delegate by default: every non-social turn goes to the Manager."""
+    if not isinstance(heard, str) or is_silent_transcript(heard):
         return False
-    text = heard.casefold().replace("\u2019", "'").strip()
-    if _ACTION_CUE.match(text):
-        return True
-    return any(re.search(rf"\b{re.escape(term)}\b", text) for term in _CORE_TERMS)
+    return not is_local_conversation(heard)
 
 
 def safety_net(heard, digest, pending, audio, short_reply_samples):
@@ -418,6 +403,49 @@ def safety_net(heard, digest, pending, audio, short_reply_samples):
     if is_core_request(heard):
         return [{"function": {"name": "ask_manager", "arguments": {"request": heard}}}]
     return None
+
+
+DELEGATE_ACK_DELAY_S = 0.4
+DELEGATE_ACKS = ("One moment.", "Let me check.", "Checking now.", "Give me a second.")
+_ack_lock = threading.Lock()
+_ack_counter = itertools.count()
+
+
+def next_delegate_ack():
+    with _ack_lock:
+        index = next(_ack_counter)
+    return DELEGATE_ACKS[index % len(DELEGATE_ACKS)]
+
+
+def delegate_with_ack(heard, delegate, speak_all, cancelled, *, ack_delay=None):
+    """Start the Manager request immediately; speak one short ack only if it is not quick."""
+    delay = DELEGATE_ACK_DELAY_S if ack_delay is None else ack_delay
+    result = {}
+
+    def run():
+        try:
+            result["text"] = delegate(heard)
+        except Exception as exc:  # re-raised on the turn thread
+            result["error"] = exc
+
+    worker = threading.Thread(target=run, daemon=True, name="lfm-delegate")
+    worker.start()
+    deadline = time.monotonic() + delay
+    while worker.is_alive() and time.monotonic() < deadline:
+        if cancelled.is_set():
+            return None, ""
+        worker.join(timeout=0.02)
+    ack = ""
+    if worker.is_alive() and not cancelled.is_set():
+        ack = next_delegate_ack()
+        speak_all(ack)
+    while worker.is_alive() and not cancelled.is_set():
+        worker.join(timeout=0.02)
+    if cancelled.is_set():
+        return None, ack
+    if "error" in result:
+        raise result["error"]
+    return result.get("text", ""), ack
 
 
 _PREAMBLE_TARGETS = (
@@ -498,12 +526,14 @@ class ChatSpeech:
         self.buf = ""
         self.sentences = []
         self.seen_keys = set()
+        self.last_sentence = None
         self.cap_reached = False
 
     def clear(self):
         self.buf = ""
         self.sentences = []
         self.seen_keys = set()
+        self.last_sentence = None
         self.cap_reached = False
 
     def _say(self, sentence):
@@ -514,10 +544,13 @@ class ChatSpeech:
         key = _chunk_key(sentence)
         if not key or key in self.seen_keys:
             return
+        if self.last_sentence is not None and is_near_duplicate_sentence(sentence, self.last_sentence):
+            return
         if self.max_samples is not None and getattr(self.speaker, "output_samples", 0) >= self.max_samples:
             self.cap_reached = True
             return
         self.seen_keys.add(key)
+        self.last_sentence = sentence
         self.sentences.append(sentence)
         self.speaker.say(sentence)
         if self.max_sentences is not None and len(self.sentences) >= self.max_sentences:
@@ -550,8 +583,10 @@ def dedupe_sentences(text):
         return text
     seen, kept = set(), []
     for part in parts:
-        key = " ".join(re.sub(r"[^a-z0-9 ]+", " ", part.casefold()).split())
+        key = _chunk_key(part)
         if not key or key in seen:
+            continue
+        if kept and is_near_duplicate_sentence(part, kept[-1]):
             continue
         seen.add(key)
         kept.append(part)
@@ -560,6 +595,23 @@ def dedupe_sentences(text):
 
 def _chunk_key(chunk):
     return " ".join(re.sub(r"[^a-z0-9 ]+", " ", (chunk or "").casefold()).split())
+
+
+def is_near_duplicate_sentence(first, second):
+    """True for the same or almost the same sentence repeated back to back."""
+    a, b = _chunk_key(first), _chunk_key(second)
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    wa, wb = a.split(), b.split()
+    if len(wa) < 2 or len(wb) < 2:
+        return False
+    if SequenceMatcher(None, wa, wb).ratio() >= 0.85:
+        return True
+    if SequenceMatcher(None, a, b).ratio() >= 0.85:
+        return True
+    return (a in b or b in a) and abs(len(wa) - len(wb)) <= 4
 
 
 def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None, digest="", pending=0,
@@ -625,7 +677,8 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
         engine.last_raw = ""
         return ""
 
-    status = manager_status_context(heard, digest) if manager else ""
+    # Local chat only handles pure social turns; it never receives Nexus session/project facts.
+    status = ""
     if speaker is None:
         speaker = PhononSpeaker(engine.tts, getattr(engine, "tts_voice", None), engine.output_rate,
                                 cancelled, emit, log=getattr(engine, "current_chunk_log", None))
@@ -683,6 +736,8 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
                 if not filtered:
                     continue
                 text = bridge_text(filtered) if not kept else filtered
+                if kept and is_near_duplicate_sentence(text, kept[-1]):
+                    continue
                 kept.append(text)
                 if speak:
                     speak_all(text)
@@ -734,6 +789,41 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
     eff_cap = None if longform else max_sentences
     eff_audio = LONGFORM_MAX_AUDIO_S if longform else None
     engine.last_result["longform"] = longform
+
+    def nexus_followup(kind_of_reply):
+        engine.last_result.update(kind=NEXUS, kind_of_reply=kind_of_reply, stack_action="keep",
+                                  resume_pending=True)
+        speak_all(RESUME_QUESTION)
+
+    ask_after = partial is not None and kind in (SIDE_QUESTION, NEXUS, None)
+
+    def manager_delegate_turn():
+        text, ack = delegate_with_ack(heard, delegate, speak_all, cancelled)
+        if cancelled.is_set() or text is None:
+            return None
+        speak_all(text)
+        if ask_after:
+            nexus_followup("manager")
+            text = text + " " + RESUME_QUESTION
+        combined = f"{ack} {text}".strip() if ack else text
+        return None if cancelled.is_set() else combined
+
+    if manager:
+        if is_status_request(heard):
+            if digest:
+                emit({"type": "tool", "name": "status_update", "text": "Checking"})
+                answer = digest[:600]
+                speak_all(answer)
+                if ask_after:
+                    nexus_followup("status")
+                    answer = answer + " " + RESUME_QUESTION
+                return None if cancelled.is_set() else answer
+            return manager_delegate_turn()
+        if pending > 0 and len(audio) <= engine.short_reply_samples and is_pending_reply(heard):
+            return manager_delegate_turn()
+        if not is_local_conversation(heard):
+            return manager_delegate_turn()
+
     side_note = ("\n\nThe user interrupted you with a side question. Answer their question in at most "
                  "two short sentences only; do not continue or repeat the interrupted reply."
                  if partial is not None and kind == SIDE_QUESTION else "")
@@ -830,16 +920,8 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
         if manager and not calls:
             calls = safety_net(heard, digest, pending, audio, engine.short_reply_samples) or []
 
-    def nexus_followup(kind_of_reply):
-        engine.last_result.update(kind=NEXUS, kind_of_reply=kind_of_reply, stack_action="keep",
-                                  resume_pending=True)
-        speak_all(RESUME_QUESTION)
-
     if calls:
         first = calls[0].get("function", {}).get("name")
-        ask_after = partial is not None and kind in (SIDE_QUESTION, NEXUS, None)
-        if ask_after:
-            kind = NEXUS
         if manager and first == "status_update":
             emit({"type": "tool", "name": "status_update", "text": "Checking"})
             answer = digest[:600]
@@ -849,14 +931,7 @@ def reply_text(engine, audio, history, cancelled, emit, demo=None, delegate=None
                 answer = answer + " " + RESUME_QUESTION
             return None if cancelled.is_set() else answer
         if manager:
-            text = delegate(heard)
-            if cancelled.is_set():
-                return None
-            speak_all(text)
-            if ask_after:
-                nexus_followup("manager")
-                text = text + " " + RESUME_QUESTION
-            return None if cancelled.is_set() else text
+            return manager_delegate_turn()
         demo = demo if demo is not None else DemoTools()
         results = []
         for call in calls:

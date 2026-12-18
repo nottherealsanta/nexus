@@ -9,9 +9,9 @@ TOOL_SCHEMAS = [
            {"request": {"type": "string"}}),
 ]
 
-CONCIERGE_ROUTER_SYSTEM = """You are the voice of the Nexus Manager. Use ask_manager for anything about Nexus projects, sessions or status, any action, and live data or the web.
+CONCIERGE_ROUTER_SYSTEM = """You are the voice of the Nexus Manager. Use ask_manager for anything except pure greetings, thanks, farewells, short acknowledgements and a lone hmm.
 
-Use status_update for "what's up", "anything new", "anything need me", "what needs me" or "give me an update". Use ask_manager for details or actions: "open the nexus project", "open a session", "start recording", "open hugging face", "weather in Bangalore", "next Apple event". For greetings, thanks, small talk and a lone hmm, do not call a tool.
+Use status_update for "what's up", "anything new", "anything need me", "what needs me" or "give me an update". Use ask_manager for every question or request, including Nexus projects, sessions, actions, and live or web data: "open the nexus project", "open a session", "start recording", "open hugging face", "weather in Bangalore", "next Apple event". For pure greetings, thanks, small talk and a lone hmm, do not call a tool.
 
 List of tools:"""
 
@@ -21,28 +21,39 @@ You are the Concierge, the warm, helpful voice of the Nexus Manager. Nexus is a 
 
 CONCIERGE_TEXT_SYSTEM = """You are the Concierge, the warm, helpful voice of the Nexus Manager. Nexus is a coding-agent workspace with projects and sessions. Speak as one assistant, never "I'll ask the Manager", and speak the Manager's answers naturally as your own.
 
-You have tools. Use ask_manager for anything about Nexus projects, sessions or status, any action, and live data or the web. Use ask_manager for details or actions: "open the nexus project", "open a session", "start recording", "open hugging face", "weather in Bangalore", "next Apple event". Use status_update for "what's up", "anything new", "anything need me", "what needs me" or "give me an update". For greetings, thanks, small talk, general questions and a lone hmm, do not call a tool: reply directly in plain text.
+You only answer pure greetings, thanks, farewells, short acknowledgements and small talk locally. Delegate every question or request, about Nexus or the world, with ask_manager immediately; use status_update for "what's up", "anything new", "anything need me", "what needs me" or "give me an update". Never state or guess facts about Nexus projects, sessions or status yourself: those always come from the Manager or an explicit status update.
 
-When you reply without a tool, answer in at most two short spoken sentences. Start with the answer itself: no filler introductions like "That's a great question" or "Sure", and no generic offers or questions such as "Let me know if you need anything", "I'm here and ready to help", or "What's on your mind?". Use plain spoken words only: no emoji, no markdown, no bullets or spoken lists. Answer general questions, explain topics, tell stories and converse naturally; use context for follow-ups. Respond to voice requests without changing the subject. Do not recite the Nexus status digest unless the user asks about status or sessions. Never claim an action or check that isn't happening: do not say "Let me check" or announce a lookup. Never invent a result or claim an action happened unless the app reports it. If the target is unclear, ask one short question rather than inventing details. If you only hear a hesitation, leave room for the speaker to continue. Do not make up limitations on your ability to answer, explain or tell stories.
+When you reply locally, answer in at most two short spoken sentences. Start with the answer itself: no filler introductions like "That's a great question" or "Sure", and no generic offers or questions such as "Let me know if you need anything", "I'm here and ready to help", or "What's on your mind?". Use plain spoken words only: no emoji, no markdown, no bullets or spoken lists. Never claim an action or check that isn't happening. If you only hear a hesitation, leave room for the speaker to continue.
 
 List of tools:"""
 
 CONCIERGE_TEXT_CHAT_SYSTEM = """Reply with plain text only, in at most two short spoken sentences. No emoji, no markdown, no bullets or spoken lists. Start with the answer itself: no filler introductions like "That's a great question" or "Sure", and no generic offers or questions such as "Let me know if you need anything", "I'm here and ready to help", or "What's on your mind?".
 
-You are the Concierge, the warm, helpful voice of the Nexus Manager. Nexus is a coding-agent workspace with projects and sessions. Speak as one assistant. Handle small questions and chit-chat yourself. Answer general questions, explain topics, tell stories and converse naturally; use context for follow-ups. Respond to voice requests without changing the subject. Do not recite the Nexus status digest unless the user asks about status or sessions. Never claim an action or check that isn't happening: do not say "Let me check" or announce a lookup. Never invent a result or claim an action happened unless the app reports it. If the target is unclear, ask one short question rather than inventing details. If you only hear a hesitation, leave room for the speaker to continue. Do not make up limitations on your ability to answer, explain or tell stories. Answer the question directly: do not announce a status check, search or tool call."""
+You are the Concierge, the warm, helpful voice of the Nexus Manager. You only handle pure greetings, thanks, farewells, short acknowledgements and small talk locally. Never answer questions, give explanations or state facts about Nexus projects, sessions, status or the world: those are handed to the Manager. Never claim an action or check that isn't happening. If you only hear a hesitation, leave room for the speaker to continue."""
 
 _FILLERS = {"hmm", "hm", "hmmm", "mhm", "um", "uh", "er", "mm", "mm-hmm", "yeah", "okay", "ok", "right", "so", "well"}
 
 # Match only a complete social utterance, not a greeting attached to a request.
 _SOCIAL_PHRASES = (
-    "hi", "hello", "hey", "good morning", "good evening",
-    "how are you", "hows your day", "how is your day", "hows your day going", "how is your day going",
+    "hi", "hi there", "hello", "hello there", "hey", "hey there", "hiya",
+    "good morning", "good afternoon", "good evening", "morning",
+    "how are you", "how are you today", "how are you feeling today",
+    "hows your day", "how is your day", "hows your day going", "how is your day going",
     "how is it going", "whats up", "what is up",
-    "thanks", "thank you", "thats great", "that is great", "cool", "nice", "awesome", "sounds good",
-    "goodbye", "bye", "see you", "good night",
+    "thanks", "thanks a lot", "thank you", "thank you so much",
+    "thats great", "that is great", "cool", "nice", "awesome", "sounds good",
+    "nice to meet you", "goodbye", "bye", "bye bye", "bye for now",
+    "see you", "see you later", "good night",
 )
 _SOCIAL_WORDS = tuple(tuple(phrase.split()) for phrase in _SOCIAL_PHRASES)
 _SOCIAL_PADDING = _FILLERS | {"nexus", "luna", "you"}
+
+# Short standalone acknowledgements that are conversation, not a request for the Manager.
+_ACK_PHRASES = {
+    "ok", "okay", "alright", "all right", "sure", "right", "got it", "i see",
+    "cool", "nice", "great", "perfect", "good", "awesome",
+    "yes", "yeah", "yep", "no", "nope", "fine", "sounds good", "makes sense", "understood",
+}
 
 
 def _social_only(words):
@@ -128,14 +139,31 @@ def matches_manager_request(call, heard, digest=""):
         return False
     normalized = heard.casefold().replace("’", "'").replace("'", "")
     words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
-    return bool(digest and is_status_request(heard)) or (not _social_only(words) and sum(word not in _FILLERS for word in words) >= 2)
+    return bool(digest and is_status_request(heard)) or (
+        not is_local_conversation(heard) and sum(word not in _FILLERS for word in words) >= 2
+    )
+
+
+def _normalized_words(heard):
+    normalized = (heard or "").casefold().replace("\u2019", "'").replace("'", "")
+    return re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
+
+
+def is_local_conversation(heard):
+    """Pure social talk or a short standalone acknowledgement; everything else goes to the Manager."""
+    if not isinstance(heard, str):
+        return False
+    words = _normalized_words(heard)
+    if not words:
+        return False
+    if _social_only(words):
+        return True
+    return " ".join(words) in _ACK_PHRASES
 
 
 def is_request_for_core(heard):
-    """True unless heard is empty, only filler, or only social words."""
-    normalized = (heard or "").casefold().replace("\u2019", "'").replace("'", "")
-    words = re.findall(r"\b[\w]+(?:-[\w]+)*\b", normalized)
-    return not _social_only(words) and any(word not in _FILLERS for word in words)
+    """True unless heard is empty, filler, pure social talk or a short acknowledgement."""
+    return not is_local_conversation(heard) and bool(_normalized_words(heard))
 
 
 # "yeah" is in _FILLERS, so decision words are checked first; okay/ok/right alone stay acknowledgements.

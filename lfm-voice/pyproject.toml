@@ -27,3 +27,8 @@ build-backend = "hatchling.build"
 
 [tool.uv.sources]
 mlx-audio = { git = "https://github.com/Blaizzy/mlx-audio", rev = "1e3eb780dc1f35913170c174988257a244d13246" }
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]

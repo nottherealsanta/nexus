@@ -140,10 +140,18 @@ def test_status_digest_vs_pending():
     assert pending and pending[0]["function"]["name"] == "ask_manager", pending
 
 
-def test_pending_does_not_swallow_general_chat():
+def test_delegate_by_default_and_pending_replies():
     audio = np.zeros(32000, dtype=np.float32)  # 2.0 s: within the short-reply window
     for heard in ["Explain how rain happens.", "Tell me a quick joke.", "What is the capital of Spain?",
-                  "Describe how a car engine works."]:
+                  "Describe how a car engine works.",
+                  "Can you, can you see like what is that tail remote thing?",
+                  "Can you tell me about the other one?",
+                  "Can you message it? What I just said?",
+                  "No, I asked you to message it.",
+                  "the blue waveform is not working."]:
+        net = safety_net(heard, DIGEST, 2, audio, 40000)
+        assert net and net[0]["function"]["name"] == "ask_manager", heard
+    for heard in ["Hello! Hi there!", "thanks", "bye", "How are you?"]:
         assert safety_net(heard, DIGEST, 2, audio, 40000) is None, heard
         assert guard_calls([], heard, DIGEST, 2, audio,
                            manager=True, short_reply_samples=40000) == [], heard
