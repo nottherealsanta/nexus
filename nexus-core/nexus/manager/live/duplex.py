@@ -60,7 +60,7 @@ NO_CATCH_TEXT = "I did not catch that request. Ask the user to repeat it."
 TOO_MANY_TEXT = "Too many requests are waiting. Ask the user to try again in a moment."
 VAD_NOISE_FACTOR = 3.0
 VAD_MIN_RMS = 120.0
-VAD_NOISE_CAP = 1200.0
+VAD_NOISE_CAP = 500.0
 VAD_NOISE_UPDATE = 0.05
 VAD_HANGOVER_MS = 400.0
 VAD_MIN_SPAN_MS = 200.0
@@ -696,17 +696,6 @@ class DuplexVoice:
         task.add_done_callback(self._delegate_tasks.discard)
         return task
 
-    def _merge_speech_spans(self, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
-        merged: list[tuple[int, int]] = []
-        gap_samples = int(SPEECH_GAP_S * SAMPLE_RATE)
-        for start, end in sorted(spans):
-            s, e = start * FRAME_SAMPLES, end * FRAME_SAMPLES
-            if merged and s - merged[-1][1] < gap_samples:
-                merged[-1] = (merged[-1][0], max(merged[-1][1], e))
-            else:
-                merged.append((s, e))
-        return merged
-
     def _frame_slice(self, start_sample: int, end_sample: int) -> bytes:
         if not self._frames or end_sample <= start_sample:
             return b""
@@ -733,17 +722,27 @@ class DuplexVoice:
             out.extend(data[local_start * 2:local_end * 2])
         return bytes(out)
 
-    def _delegate_wav(self, spans: list[tuple[int, int]]) -> bytes:
-        merged = self._merge_speech_spans(spans)
+    def _delegate_wav(self, spans: list[tuple[int, int]], *, lower_frame: int = 0) -> bytes:
+        lower_sample = max(0, lower_frame) * FRAME_SAMPLES
+        normalized: list[tuple[int, int]] = []
+        for start, end in spans:
+            s = max(start * FRAME_SAMPLES, lower_sample)
+            e = end * FRAME_SAMPLES
+            if e > s:
+                normalized.append((s, e))
+        merged = self._merge_speech_spans_seconds(normalized)
         if not merged:
             return b""
+        # The current request is only the final merged utterance cluster; earlier clusters
+        # separated by a >= 1.5 s gap are stale and must not be transcribed again.
+        start, end = merged[-1]
         padding = int(round(SPEECH_PADDING_S * SAMPLE_RATE))
-        pcm = bytearray()
-        for start, end in merged:
-            pcm.extend(self._frame_slice(max(0, start - padding), end + padding))
-        max_bytes = int(MAX_DELEGATE_AUDIO_S * SAMPLE_RATE) * 2
-        if len(pcm) > max_bytes:
-            pcm = pcm[-max_bytes:]
+        start = max(lower_sample, start - padding)
+        end = end + padding
+        max_samples = int(MAX_DELEGATE_AUDIO_S * SAMPLE_RATE)
+        if end - start > max_samples:
+            start = max(lower_sample, end - max_samples)
+        pcm = self._frame_slice(start, end)
         if len(pcm) % 2:
             pcm = pcm[:-1]
         if not pcm:
@@ -753,8 +752,18 @@ class DuplexVoice:
             output.setnchannels(1)
             output.setsampwidth(2)
             output.setframerate(SAMPLE_RATE)
-            output.writeframes(bytes(pcm))
+            output.writeframes(pcm)
         return buffer.getvalue()
+
+    def _merge_speech_spans_seconds(self, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        merged: list[tuple[int, int]] = []
+        gap_samples = int(SPEECH_GAP_S * SAMPLE_RATE)
+        for start, end in sorted(spans):
+            if merged and start - merged[-1][1] < gap_samples:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+            else:
+                merged.append((start, end))
+        return merged
 
     def _vad_spans(self, start_frame: int, end_frame: int) -> list[tuple[int, int]]:
         end_frame = min(end_frame, self._next_frame)
@@ -780,12 +789,13 @@ class DuplexVoice:
             return
         previous = self._last_delegate_frame
         self._last_delegate_frame = max(previous, frame)
+        lower = max(0, previous)
         if self._spans:
             spans = [(start, end) for start, end in self._spans
                      if start < end and end > previous and end <= frame]
         else:
-            spans = self._vad_spans(max(0, previous), frame)
-        wav = self._delegate_wav(spans)
+            spans = self._vad_spans(lower, frame)
+        wav = self._delegate_wav(spans, lower_frame=lower)
         if not spans or not wav:
             self.stats["delegate.empty"] += 1
             self._spawn_task(self._send_result(delegation_id, "failed", NO_CATCH_TEXT))

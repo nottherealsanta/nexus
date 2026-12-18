@@ -572,20 +572,22 @@ async def test_delegate_media_orders_merges_pads_span_windows_and_results(h, mon
     frames = [array("h", [i] * 1280).tobytes() for i in range(45)]
     for frame in frames:
         await voice._send_frame(frame)
-    # Out-of-order spans: (3,5)+(6,7) merge (80 ms gap), (30,32) stays separate (1.84 s gap).
+    # Out-of-order spans: (3,5)+(6,7) merge, (30,32) is a new cluster after a 1.84 s gap,
+    # so only the final cluster (30,32) is transcribed for this delegate.
     for span in ({"start": 30, "end": 32}, {"start": 6, "end": 7}, {"start": 3, "end": 5}):
         service.feed_text({"speech": span})
     service.feed_text({"delegate": {"id": "order-1", "frame": 32, "text": "first forged"}})
     await until(lambda: len(service.results) == 1, what="the first result")
     joined = b"".join(frames)
-    expected_first = joined[0:(7 * 1280 + 4800) * 2] + joined[(30 * 1280 - 4800) * 2:(32 * 1280 + 4800) * 2]
+    expected_first = joined[(30 * 1280 - 4800) * 2:(32 * 1280 + 4800) * 2]
     _, pcm_first = _wav_pcm(captured[0])
     assert pcm_first == expected_first
-    # A second delegate only gathers spans ending after the previous delegate's frame.
+    # A second delegate only gathers spans after the previous delegate's frame; its 300 ms
+    # padding is clamped so it never reaches back to frame 32.
     service.feed_text({"speech": {"start": 35, "end": 37}})
     service.feed_text({"delegate": {"id": "order-2", "frame": 37, "text": "second forged"}})
     await until(lambda: len(service.results) == 2, what="the second result")
-    expected_second = joined[(35 * 1280 - 4800) * 2:(37 * 1280 + 4800) * 2]
+    expected_second = joined[(32 * 1280) * 2:(37 * 1280 + 4800) * 2]
     _, pcm_second = _wav_pcm(captured[1])
     assert pcm_second == expected_second
     assert [r["id"] for r in service.results] == ["order-1", "order-2"]
@@ -781,3 +783,118 @@ async def test_delegate_with_no_vad_speech_fails_closed(h):
     await until(lambda: service.results, what="the fail-closed result")
     assert service.results == [{"id": "vad-empty", "status": "failed", "text": NO_CATCH_TEXT}]
     assert not transcribe_calls and h.manager.call.turns == 0
+
+
+async def test_delegate_window_last_cluster_drops_greeting_before_3s_gap(h, monkeypatch):
+    service = FakeServiceSocket()
+    captured: list[bytes] = []
+
+    async def transcribe(wav: bytes) -> str:
+        captured.append(wav)
+        return "the request"
+
+    h.manager.duplex_transcribe = transcribe
+    monkeypatch.setattr(runtime_module, "provider_for",
+                        lambda ref: (Script(lambda said, step, m: ["ok"]), "scripted"))
+    service, _ = await start_duplex(h)
+    voice = h.manager.live
+    frames = ([_tone_frame(3000, 440)] * 5 + [bytes(INPUT_FRAME_BYTES)] * 38
+              + [_tone_frame(5000, 880)] * 5)
+    for frame in frames:
+        await voice._send_frame(frame)
+    service.feed_text({"delegate": {"id": "cluster-1", "frame": len(frames), "text": "forged"}})
+    await until(lambda: service.results, what="the request-only result")
+    assert len(captured) == 1
+    joined = b"".join(frames)
+    start_sample = (5 + 38) * 1280 - 4800  # request start minus 300 ms padding
+    end_sample = len(frames) * 1280  # trailing padding clamps to the ring end
+    _, pcm = _wav_pcm(captured[0])
+    assert pcm == joined[start_sample * 2:end_sample * 2]
+    assert len(pcm) == (end_sample - start_sample) * 2 == 11200 * 2
+    assert pcm != joined  # greeting audio was dropped with its stale cluster
+    assert service.results[0]["text"] == "ok"
+
+
+async def test_delegate_window_keeps_two_sentences_one_second_apart(h, monkeypatch):
+    service = FakeServiceSocket()
+    captured: list[bytes] = []
+
+    async def transcribe(wav: bytes) -> str:
+        captured.append(wav)
+        return "both sentences"
+
+    h.manager.duplex_transcribe = transcribe
+    monkeypatch.setattr(runtime_module, "provider_for",
+                        lambda ref: (Script(lambda said, step, m: ["ok"]), "scripted"))
+    service, _ = await start_duplex(h)
+    voice = h.manager.live
+    # 12 silent frames = 960 ms between the sentences, under the 1.5 s merge gap.
+    frames = ([_tone_frame(3000, 440)] * 5 + [bytes(INPUT_FRAME_BYTES)] * 12
+              + [_tone_frame(5000, 880)] * 5 + [bytes(INPUT_FRAME_BYTES)] * 3)
+    for frame in frames:
+        await voice._send_frame(frame)
+    service.feed_text({"delegate": {"id": "cluster-2", "frame": len(frames), "text": "forged"}})
+    await until(lambda: service.results, what="the merged-sentences result")
+    _, pcm = _wav_pcm(captured[0])
+    assert pcm == b"".join(frames)  # both clusters included in one merged final cluster
+    assert len(captured) == 1 and service.results[0]["status"] == "done"
+
+
+async def test_delegate_window_drops_sentence_before_2s_gap(h, monkeypatch):
+    service = FakeServiceSocket()
+    captured: list[bytes] = []
+
+    async def transcribe(wav: bytes) -> str:
+        captured.append(wav)
+        return "second sentence"
+
+    h.manager.duplex_transcribe = transcribe
+    monkeypatch.setattr(runtime_module, "provider_for",
+                        lambda ref: (Script(lambda said, step, m: ["ok"]), "scripted"))
+    service, _ = await start_duplex(h)
+    voice = h.manager.live
+    frames = ([_tone_frame(3000, 440)] * 5 + [bytes(INPUT_FRAME_BYTES)] * 25
+              + [_tone_frame(5000, 880)] * 5)
+    for frame in frames:
+        await voice._send_frame(frame)
+    service.feed_text({"delegate": {"id": "cluster-3", "frame": len(frames), "text": "forged"}})
+    await until(lambda: service.results, what="the second-sentence result")
+    joined = b"".join(frames)
+    start_sample = 30 * 1280 - 4800
+    end_sample = len(frames) * 1280
+    _, pcm = _wav_pcm(captured[0])
+    assert pcm == joined[start_sample * 2:end_sample * 2]
+    assert len(pcm) < len(joined)
+    assert len(captured) == 1
+
+
+async def test_delegate_window_never_reaches_before_previous_delegate_frame(h, monkeypatch):
+    service = FakeServiceSocket()
+    captured: list[bytes] = []
+    transcripts = iter(["first", "second"])
+
+    async def transcribe(wav: bytes) -> str:
+        captured.append(wav)
+        return next(transcripts)
+
+    h.manager.duplex_transcribe = transcribe
+    scripted = Script(lambda said, step, m: [f"heard {said}"])
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (scripted, "scripted"))
+    service, _ = await start_duplex(h)
+    voice = h.manager.live
+    frames = ([_tone_frame(3000, 440)] * 5 + [bytes(INPUT_FRAME_BYTES)] * 5
+              + [_tone_frame(5000, 880)] * 5 + [bytes(INPUT_FRAME_BYTES)] * 10)
+    for frame in frames:
+        await voice._send_frame(frame)
+    service.feed_text({"delegate": {"id": "prev-1", "frame": 10, "text": "forged"}})
+    await until(lambda: len(service.results) == 1, what="the first delegate")
+    service.feed_text({"delegate": {"id": "prev-2", "frame": len(frames), "text": "forged"}})
+    await until(lambda: len(service.results) == 2, what="the second delegate")
+    joined = b"".join(frames)
+    lower_sample = 10 * 1280
+    start_sample = lower_sample  # 300 ms padding would start earlier; clamped to previous frame
+    end_sample = 20 * 1280 + 4800
+    _, pcm = _wav_pcm(captured[1])
+    assert pcm == joined[start_sample * 2:end_sample * 2]
+    assert pcm != joined[:lower_sample * 2] and not pcm.startswith(joined[:lower_sample * 2])
+    assert [r["text"] for r in service.results] == ["heard first", "heard second"]
