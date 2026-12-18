@@ -42,7 +42,9 @@ READY_TIMEOUT_S = 45.0  # connect plus readiness stays under a 60 s client reque
 WRITE_TIMEOUT_S = 5.0
 STOP_TIMEOUT_S = 3.0
 MAX_MESSAGE_BYTES = 1_048_576
-MAX_OUT_QUEUE = MAX_QUEUED_FRAMES
+# The voice service sends a whole synthesized clause at once (up to ~7 s seen), so the client
+# queue must hold one clause without dropping its start: 375 packets is 30 s at 80 ms.
+MAX_OUT_QUEUE = 375
 MAX_INPUT_BYTES = INPUT_RATE * 2 * 2  # two seconds of resampled microphone audio
 CHAR_MS = INPUT_FRAME_MS / 1000.0
 SAMPLE_RATE = INPUT_RATE
