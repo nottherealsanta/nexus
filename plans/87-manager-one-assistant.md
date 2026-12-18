@@ -71,7 +71,8 @@ One assistant to the user; short, relevant context for the model underneath.
       side-effecting tools; decisions/ledger rows.
 - [ ] 5. Evaluation through Core (reuse 86's `lfm-voice/evals/` suite 15): conversations across an archive, memory
       recall, everyday, web and MCP questions.
-- [ ] 6. Manager UI (user, voice, 2026-12-18), TUI and Rune together (parity rule):
+- [x] 6. Manager UI (user, voice, 2026-12-18), TUI and Rune together (parity rule). Landed 2026-12-18 (TUI 7007852,
+      Rune ab99d6a); per user feedback the waveform is just the dots, no pill:
       - The wake-word toggle and the Manager control become **one control** (one toggle/button, not two).
       - Decided (user, 2026-12-18): **click starts/ends a call** (no dropdown opens); **right-click** (TUI: right-click
         or its menu key) opens a small menu with "Wake word" on/off, "Open Manager panel" (the former dropdown) and
