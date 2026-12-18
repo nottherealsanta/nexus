@@ -1,29 +1,25 @@
-"""Full-duplex voice over the static SSH subprocess (plan 88 step 4: generic duplex endpoint).
+"""Full-duplex voice over an outbound WebSocket to an independent duplex service.
 
-Core owns the call: the client sends PCM16 mono 24 kHz on the audio WebSocket and receives PCM16 mono 24 kHz
-back. The voice model runs on another host as a line-oriented process:
-
-    ssh -T <host> 'cd repos/nexus-full-duplex && PYTHONPATH=.upstream/mac exec .venv/bin/python -u engine.py'
-
-Its stdin is raw PCM16 mono 16 kHz in 80 ms frames (1280 samples, 2560 bytes); stdout is one JSON object per line:
-``{"ready": true}`` once at startup, ``{"clear": true}`` when a reply is yielded, and ``{"audio": "<base64>"}`` with
-24 kHz PCM16. There is no retry and no fallback: EOF or a write failure ends the voice and leaves the Manager call
-(and its typed path) open with the error shown.
+Core owns the call: the client sends PCM16 mono 24 kHz on `/api/manager/live/audio` and receives PCM16 mono 24 kHz
+back. This adapter opens an outbound WebSocket to ``manager.duplex_url`` (default
+``ws://127.0.0.1:8765/voice``). The service sends one text ``{"ready": true}``, then text ``{"clear": true}`` on a
+yield or raw PCM16 mono 24 kHz binary audio. Core sends raw PCM16 mono 16 kHz binary in fixed 80 ms chunks
+(1280 samples, 2560 bytes). There are no credentials in the URL, status or logs, and no retry or fallback: a failed
+start, timeout, EOF or write error ends the voice and leaves the Manager call (and its typed path) open.
 """
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import json
 import logging
 import re
 import sys
-import time
 from array import array
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable
 from typing import Any
+from urllib.parse import urlsplit
 
 from ..redact import redact
 from .media import MAX_QUEUED_FRAMES, RATE
@@ -31,55 +27,57 @@ from .protocol import LiveError
 
 log = logging.getLogger(__name__)
 
-DUPLEX_HOST_DEFAULT = "hamming"
-DUPLEX_HOST_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._@-]{0,254}")
-# Exact static command from nexus-full-duplex/talk.py: fixed, never taken from user input.
-DUPLEX_COMMAND = (
-    "cd repos/nexus-full-duplex && PYTHONPATH=.upstream/mac exec .venv/bin/python -u engine.py"
-)
+DUPLEX_URL_DEFAULT = "ws://127.0.0.1:8765/voice"
 INPUT_RATE = 16000
 INPUT_FRAME_SAMPLES = 1280  # 80 ms at 16 kHz
 INPUT_FRAME_MS = 80
 INPUT_FRAME_BYTES = INPUT_FRAME_SAMPLES * 2
 OUTPUT_RATE = RATE  # 24 kHz
 
-READY_TIMEOUT_S = 45.0  # plus SSH ConnectTimeout=8 stays under a 60 s client request timeout
+READY_TIMEOUT_S = 45.0  # connect plus readiness stays under a 60 s client request timeout
 WRITE_TIMEOUT_S = 5.0
 STOP_TIMEOUT_S = 3.0
-EOF_GRACE_S = 2.0
-MAX_EVENT_BYTES = 1_048_576
+MAX_MESSAGE_BYTES = 1_048_576
 MAX_OUT_QUEUE = MAX_QUEUED_FRAMES
 MAX_INPUT_BYTES = INPUT_RATE * 2 * 2  # two seconds of resampled microphone audio
 CHAR_MS = INPUT_FRAME_MS / 1000.0
 
 _CLEAR = object()
+_HOST_RE = re.compile(r"^[A-Za-z0-9._-]+$|^[0-9A-Fa-f:.]+$")
 
 
-def valid_host(host: Any) -> bool:
-    """An SSH alias or ``user@host`` that cannot be mistaken for an option or another argument."""
-    return isinstance(host, str) and bool(DUPLEX_HOST_RE.fullmatch(host))
+def valid_duplex_url(value: Any) -> bool:
+    """A ws/wss URL with a host and port, no userinfo credentials and no fragment."""
+    if not isinstance(value, str) or not value or len(value) > 2048 or any(c.isspace() for c in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in ("ws", "wss") or not parts.hostname:
+        return False
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc:
+        return False
+    if parts.fragment or not _HOST_RE.fullmatch(parts.hostname):
+        return False
+    if port is not None and not 1 <= port <= 65535:
+        return False
+    return True
 
 
-def _resample_host(host: str) -> str:
-    if not valid_host(host):
-        raise LiveError("duplex_config", f"Invalid duplex SSH host {host!r}")
-    return host
+def _require_url(url: str) -> str:
+    if not valid_duplex_url(url):
+        raise LiveError("duplex_config", "The duplex service URL must be a ws:// or wss:// URL without credentials")
+    return url
 
 
-async def spawn_duplex(host: str) -> Any:
-    """Spawn the one fixed SSH command. No shell is involved in the local command line."""
-    _resample_host(host)
-    return await asyncio.create_subprocess_exec(
-        "ssh", "-T",
-        "-o", "BatchMode=yes",
-        "-o", "ConnectTimeout=8",
-        "-o", "StrictHostKeyChecking=yes",
-        host, DUPLEX_COMMAND,
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.PIPE,
-        limit=MAX_EVENT_BYTES + 1,
-    )
+async def connect_duplex(url: str) -> Any:
+    """Open the single outbound WebSocket connection. No shell, subprocess or retry."""
+    _require_url(url)
+    from websockets.asyncio.client import connect
+
+    return await connect(url)
 
 
 class StreamResampler:
@@ -154,23 +152,23 @@ class _Connection:
 
 
 class DuplexVoice:
-    """A Core-owned full-duplex call: mic/playback PCM both ways, process over SSH."""
+    """A Core-owned full-duplex call: mic/playback PCM both ways, service over an outbound WebSocket."""
 
     speaks_for_manager = False
 
-    def __init__(self, svc: Any, call: Any, *, host: str = DUPLEX_HOST_DEFAULT,
-                 spawn: Callable[[str], Awaitable[Any]] | None = None) -> None:
+    def __init__(self, svc: Any, call: Any, *, url: str = DUPLEX_URL_DEFAULT,
+                 connect: Callable[[str], Awaitable[Any]] | None = None) -> None:
         self.svc, self.call = svc, call
-        self.host = host
-        self._spawn = spawn or spawn_duplex
-        self.proc: Any = None
+        self.url = url
+        self._connect = connect or connect_duplex
+        self.ws: Any = None
         self._ending = False
         self._lost_code: str | None = None
+        self._closing_event = asyncio.Event()
         self._cleanup_task: asyncio.Task[None] | None = None
         self._cleanup_ran = False
         self._reader_task: asyncio.Task[None] | None = None
         self._input_task: asyncio.Task[None] | None = None
-        self._stderr_task: asyncio.Task[None] | None = None
         self._resampler = StreamResampler(RATE, INPUT_RATE)
         self._pcm = bytearray()
         self._frame_ready = asyncio.Event()
@@ -184,31 +182,33 @@ class DuplexVoice:
     # -- lifecycle ------------------------------------------------------------
 
     async def open(self) -> None:
-        _resample_host(self.host)
+        _require_url(self.url)
         self.stats["open"] += 1
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + READY_TIMEOUT_S
         try:
-            self.proc = await self._spawn(self.host)
+            ws = await asyncio.wait_for(self._connect(self.url), max(0.001, deadline - loop.time()))
+        except TimeoutError:
+            await self._cleanup(notify=False)
+            raise LiveError("duplex_timeout", "Timed out connecting to the duplex voice") from None
         except LiveError:
             await self._cleanup(notify=False)
             raise
-        except Exception as exc:  # noqa: BLE001 - startup details stay bounded
+        except Exception as exc:  # noqa: BLE001 - connection details stay bounded
             await self._cleanup(notify=False)
-            raise LiveError("duplex_start", f"Could not start the duplex voice: {type(exc).__name__}") from None
+            raise LiveError("duplex_start", f"Could not connect to the duplex voice: {type(exc).__name__}") from None
+        self.ws = ws
         if self._ending:
-            proc, self.proc = self.proc, None
-            await self._terminate_proc(proc)
+            self.ws = None
+            await self._close_ws(ws)
             raise LiveError("duplex_cancelled", "The Manager call ended while the duplex voice was starting")
-        if self.proc is None:
-            await self._cleanup(notify=False)
-            raise LiveError("duplex_start", "The duplex voice process did not start")
-        self._stderr_task = asyncio.create_task(self._drain_stderr(), name="nexus-duplex-stderr")
         try:
-            line = await asyncio.wait_for(self._read_line(), READY_TIMEOUT_S)
+            message = await self._wait_ready(ws, max(0.001, deadline - loop.time()))
             if self._ending:
                 raise LiveError("duplex_cancelled", "The Manager call ended while the duplex voice was starting")
-            if not line:
-                raise LiveError("duplex_closed", "The duplex voice exited before it was ready")
-            event = self._parse_event(line)
+            if not isinstance(message, str):
+                raise LiveError("duplex_protocol", "The duplex voice did not send a readiness event")
+            event = self._parse_text(message)
             if event.get("ready") is not True:
                 raise LiveError("duplex_protocol", "The duplex voice did not send a readiness event")
         except TimeoutError:
@@ -219,13 +219,32 @@ class DuplexVoice:
             raise
         except Exception as exc:  # noqa: BLE001
             await self._cleanup(notify=False)
-            raise LiveError("duplex_protocol", f"Could not read the duplex voice readiness: {type(exc).__name__}") from None
+            if self._ending:
+                raise LiveError("duplex_cancelled", "The Manager call ended while the duplex voice was starting") from None
+            raise LiveError("duplex_closed", "The duplex voice ended before it was ready") from None
         except BaseException:
             await self._cleanup(notify=False)
             raise
         self.stats["ready"] += 1
         self._reader_task = asyncio.create_task(self._read_loop(), name="nexus-duplex-read")
         self._input_task = asyncio.create_task(self._input_loop(), name="nexus-duplex-input")
+
+    async def _wait_ready(self, ws: Any, timeout: float) -> Any:
+        """Wait for the service's readiness text, waking at once if the call closes meanwhile."""
+        recv = asyncio.create_task(ws.recv())
+        closed = asyncio.create_task(self._closing_event.wait())
+        try:
+            done, _ = await asyncio.wait({recv, closed}, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+            if not done:
+                raise TimeoutError
+            if self._ending or (closed in done and recv not in done):
+                raise LiveError("duplex_cancelled", "The Manager call ended while the duplex voice was starting")
+            return recv.result()
+        finally:
+            for task in (recv, closed):
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(recv, closed, return_exceptions=True)
 
     async def close(self, reason: str = "done") -> None:
         if self._ending:
@@ -235,11 +254,12 @@ class DuplexVoice:
             return
         self._ending = True
         self.stats[f"close.{reason}"] += 1
+        self._closing_event.set()
         self._wake_loops()
         await self._cleanup(notify=False)
 
     def stop_input(self) -> None:
-        """Stop forwarding microphone audio to the voice model; keep the engine fed with paced silence."""
+        """Stop forwarding microphone audio to the voice model; keep the service fed with paced silence."""
         self._accept_input = False
         self._wake_loops()
 
@@ -256,16 +276,26 @@ class DuplexVoice:
         self._ending = True
         self._lost_code = code
         self.stats[f"lost.{code}"] += 1
+        self._closing_event.set()
         if self.call.active:
             self.svc._set_error(self.call, {"code": code, "message": redact(message), "fix": fix})
         self._wake_loops()
         self._cleanup_task = asyncio.ensure_future(self._cleanup(notify=True))
 
+    async def _close_ws(self, ws: Any) -> None:
+        if ws is None:
+            return
+        with contextlib.suppress(Exception):
+            outcome = ws.close()
+            if hasattr(outcome, "__await__"):
+                await asyncio.wait_for(outcome, STOP_TIMEOUT_S)
+
     async def _cleanup(self, *, notify: bool) -> None:
         if self._cleanup_ran:
             return
         self._cleanup_ran = True
-        tasks = [task for task in (self._reader_task, self._input_task, self._stderr_task)
+        self._closing_event.set()
+        tasks = [task for task in (self._reader_task, self._input_task)
                  if task is not None and task is not asyncio.current_task()]
         for task in tasks:
             task.cancel()
@@ -281,131 +311,83 @@ class DuplexVoice:
                 await asyncio.gather(sender, return_exceptions=True)
             with contextlib.suppress(Exception):
                 await connection.websocket.close(code=1000)
-        proc, self.proc = self.proc, None
-        if proc is not None:
-            await self._terminate_proc(proc, grace=EOF_GRACE_S if self._lost_code == "duplex_eof" else 0.0)
+        ws, self.ws = self.ws, None
+        if ws is not None:
+            await self._close_ws(ws)
         if notify:
             self.svc.live_ended(self)
 
-    async def _terminate_proc(self, proc: Any, *, grace: float = 0.0) -> None:
-        if proc is None:
-            return
-        stdin = getattr(proc, "stdin", None)
-        if stdin is not None:
-            with contextlib.suppress(Exception):
-                stdin.close()
-            wait_closed = getattr(stdin, "wait_closed", None)
-            if wait_closed is not None:
-                with contextlib.suppress(Exception):
-                    outcome = wait_closed()
-                    if hasattr(outcome, "__await__"):
-                        await asyncio.wait_for(outcome, STOP_TIMEOUT_S)
-        if grace > 0 and getattr(proc, "returncode", None) is None:
-            with contextlib.suppress(TimeoutError, asyncio.TimeoutError, Exception):
-                await asyncio.wait_for(proc.wait(), grace)
-        if getattr(proc, "returncode", None) is None:
-            with contextlib.suppress(Exception):
-                proc.terminate()
-            try:
-                await asyncio.wait_for(proc.wait(), STOP_TIMEOUT_S)
-            except (TimeoutError, Exception):  # noqa: BLE001
-                with contextlib.suppress(Exception):
-                    proc.kill()
-                with contextlib.suppress(Exception):
-                    await asyncio.wait_for(proc.wait(), STOP_TIMEOUT_S)
-
-    # -- process I/O ----------------------------------------------------------
-
-    async def _read_line(self) -> bytes:
-        proc = self.proc
-        if proc is None:
-            return b""
-        line = await proc.stdout.readline()
-        if not isinstance(line, (bytes, bytearray)):
-            line = bytes(line or b"")
-        if len(line) > MAX_EVENT_BYTES:
-            raise LiveError("duplex_protocol", "The duplex voice sent an oversize event")
-        return bytes(line)
+    # -- service WebSocket I/O ------------------------------------------------
 
     @staticmethod
-    def _parse_event(line: bytes) -> dict[str, Any]:
+    def _parse_text(message: str) -> dict[str, Any]:
         try:
-            event = json.loads(line.decode("utf-8"))
-        except (UnicodeDecodeError, ValueError):
+            event = json.loads(message)
+        except ValueError:
             raise LiveError("duplex_protocol", "The duplex voice sent a malformed event") from None
         if not isinstance(event, dict):
             raise LiveError("duplex_protocol", "The duplex voice sent a malformed event")
         return event
 
-    async def _drain_stderr(self) -> None:
-        """Drain the engine's diagnostic stream without retaining or logging its text (it can echo model output)."""
-        proc = self.proc
-        stderr = getattr(proc, "stderr", None) if proc is not None else None
-        if stderr is None:
-            return
-        try:
-            while True:
-                line = await stderr.readline()
-                if not line:
-                    return
-                self.stats["diag.lines"] += 1
-                self.stats["diag.bytes"] += len(line) if isinstance(line, (bytes, bytearray)) else len(str(line))
-        except asyncio.CancelledError:
-            raise
-        except Exception:  # noqa: BLE001 - stderr is diagnostic only
-            return
+    @staticmethod
+    def _closed_error(exc: BaseException) -> bool:
+        return isinstance(exc, EOFError) or type(exc).__name__.startswith("ConnectionClosed")
 
     async def _read_loop(self) -> None:
         try:
             while not self._ending:
-                line = await self._read_line()
-                if not line:
+                ws = self.ws
+                if ws is None:
+                    return
+                message = await ws.recv()
+                if message is None:
                     if not self._ending:
                         self._lost("The duplex voice ended the call.", "duplex_eof")
                     return
-                event = self._parse_event(line)
-                if event.get("clear"):
-                    self.stats["event.clear"] += 1
-                    self._clear_outbound()
-                if "audio" in event:
-                    audio = event.get("audio")
-                    if audio is None or audio == "":
-                        continue
-                    if not isinstance(audio, str):
+                if isinstance(message, (bytes, bytearray)):
+                    if len(message) % 2:
                         raise LiveError("duplex_protocol", "The duplex voice sent malformed audio")
-                    try:
-                        pcm = base64.b64decode(audio, validate=True)
-                    except Exception:  # noqa: BLE001
-                        raise LiveError("duplex_protocol", "The duplex voice sent malformed audio") from None
-                    if len(pcm) % 2:
-                        raise LiveError("duplex_protocol", "The duplex voice sent malformed audio")
-                    if pcm:
+                    if message:
                         self.stats["audio.to_client"] += 1
-                        self._deliver_audio(pcm)
+                        self._deliver_audio(bytes(message))
+                elif isinstance(message, str):
+                    event = self._parse_text(message)
+                    if event.get("clear"):
+                        self.stats["event.clear"] += 1
+                        self._clear_outbound()
+                else:
+                    raise LiveError("duplex_protocol", "The duplex voice sent a malformed event")
         except asyncio.CancelledError:
             raise
         except LiveError as exc:
             if not self._ending:
                 self._lost(exc.message, exc.code)
         except Exception as exc:  # noqa: BLE001
-            if not self._ending:
+            if self._ending:
+                return
+            if self._closed_error(exc):
+                self._lost("The duplex voice ended the call.", "duplex_eof")
+            else:
                 log.warning("duplex voice reader failed: %s", type(exc).__name__)
                 self._lost("The duplex voice connection failed.", "duplex_failed")
 
-    async def _write_frame(self, frame: bytes) -> None:
-        proc = self.proc
-        if proc is None or self._ending:
+    async def _send_frame(self, frame: bytes) -> None:
+        ws = self.ws
+        if ws is None or self._ending:
             return
         try:
-            proc.stdin.write(frame)
-            await asyncio.wait_for(proc.stdin.drain(), WRITE_TIMEOUT_S)
+            await asyncio.wait_for(ws.send(frame), WRITE_TIMEOUT_S)
             self.stats["frames.to_voice"] += 1
         except asyncio.CancelledError:
             raise
         except TimeoutError:
             self._lost("The duplex voice stopped accepting audio.", "duplex_write_timeout")
-        except Exception:  # noqa: BLE001 - broken pipe or closed stdin
-            self._lost("The duplex voice ended the call.", "duplex_eof")
+        except Exception as exc:  # noqa: BLE001
+            if not self._ending:
+                if self._closed_error(exc):
+                    self._lost("The duplex voice ended the call.", "duplex_eof")
+                else:
+                    self._lost("The duplex voice connection failed.", "duplex_failed")
 
     async def _input_loop(self) -> None:
         loop = asyncio.get_running_loop()
@@ -421,7 +403,7 @@ class DuplexVoice:
                         return
                     if not (self._muted or not self._accept_input):
                         continue
-                    await self._write_frame(bytes(INPUT_FRAME_BYTES))
+                    await self._send_frame(bytes(INPUT_FRAME_BYTES))
                     next_at += interval
                     if next_at < loop.time():
                         next_at = loop.time()
@@ -448,7 +430,7 @@ class DuplexVoice:
                     return
                 if self._muted or not self._accept_input:
                     continue
-                await self._write_frame(frame)
+                await self._send_frame(frame)
                 next_at = max(next_at + interval, loop.time())
         except asyncio.CancelledError:
             raise
@@ -467,7 +449,7 @@ class DuplexVoice:
                 await asyncio.gather(previous.sender, return_exceptions=True)
             with contextlib.suppress(Exception):
                 await previous.websocket.close(code=4409)
-        if self._ending or self.proc is None:
+        if self._ending or self.ws is None:
             self._client = None
             with contextlib.suppress(Exception):
                 await websocket.close(code=4404)
@@ -571,5 +553,5 @@ class DuplexVoice:
         pass
 
     def info(self) -> dict[str, Any]:
-        return {"style": self.style, "host": self.host, "client_attached": self._client is not None,
+        return {"style": self.style, "client_attached": self._client is not None,
                 "counts": dict(self.stats)}

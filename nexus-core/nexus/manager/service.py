@@ -44,7 +44,7 @@ from . import memory as memory_mod
 from . import menu as menu_mod
 from .consent import Consent
 from .context import WorldRow
-from .live.duplex import DuplexVoice
+from .live.duplex import DUPLEX_URL_DEFAULT, DuplexVoice
 from .live.media import FRAME_SAMPLES, RATE
 from .live.protocol import LiveError
 from .live.voice import LiveVoice
@@ -171,7 +171,7 @@ class ManagerService:
         self._farewell_tasks: set[asyncio.Task[None]] = set()
         self.live_factory: Callable[[], Any] | None = None  # tests inject a fake transport
         self.peer_factory: Callable[[], Any] | None = None  # ... and a fake WebRTC peer
-        self.duplex_spawn: Callable[[str], Any] | None = None  # tests inject a fake SSH subprocess
+        self.duplex_connect: Callable[[str], Any] | None = None  # tests inject a fake duplex service socket
         self.live_warm_pool: Any = None
 
     # -- wiring ---------------------------------------------------------------
@@ -359,7 +359,7 @@ class ManagerService:
             await self._teardown(retired)
 
     async def live_start(self, stream_id: str) -> dict[str, Any]:
-        """Open the configured voice front: the SSH duplex engine (default) or GPT-Live over its own WebRTC peer.
+        """Open the configured voice front: the WebSocket duplex service (default) or GPT-Live over WebRTC.
 
         Either way the client sends and receives PCM16 mono 24 kHz on `/api/manager/live/audio` afterwards.
         """
@@ -384,7 +384,8 @@ class ManagerService:
                 prepared = self.live_warm_pool.take() if self.live_warm_pool is not None and settings["live_warm"] else None
                 voice: LiveVoice | DuplexVoice = LiveVoice(self, call, self.live_factory, self.peer_factory, prepared=prepared)
             else:
-                voice = DuplexVoice(self, call, host=settings.get("duplex_host", "hamming"), spawn=self.duplex_spawn)
+                voice = DuplexVoice(self, call, url=settings.get("duplex_url", DUPLEX_URL_DEFAULT),
+                                    connect=self.duplex_connect)
             # Visible to stop, status and _retire while it opens: opening its own
             # WebRTC peer and signing the signaling call can take seconds, and
             # the Manager lock must not be held for any of it.

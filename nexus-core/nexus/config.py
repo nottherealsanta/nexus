@@ -14,6 +14,7 @@ import re
 import secrets
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import tomlkit
 from tomlkit.exceptions import ParseError
@@ -43,7 +44,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-40m-en"},
-    "manager": {"enabled": False, "mode": "duplex", "duplex_host": "hamming", "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
+    "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice", "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }
 
@@ -111,8 +112,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache; selects the Cohere MLX engine or the Parakeet Photon engine"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
-    "manager.mode": {"type": "string", "enum": ["duplex", "live"], "description": "which voice front end runs: the SSH duplex engine or GPT-Live"},
-    "manager.duplex_host": {"type": "string", "description": "SSH host alias for the fixed full-duplex engine command"},
+    "manager.mode": {"type": "string", "enum": ["duplex", "live"], "description": "which voice front end runs: the WebSocket duplex service or GPT-Live"},
+    "manager.duplex_url": {"type": "string", "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"},
     "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},
     "manager.effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "reasoning effort used for Manager turns"},
@@ -126,7 +127,26 @@ SCHEMA: dict[str, dict[str, Any]] = {
 }
 
 
+def _valid_duplex_url(value: Any) -> bool:
+    if not isinstance(value, str) or not value or len(value) > 2048 or any(c.isspace() for c in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in ("ws", "wss") or not parts.hostname:
+        return False
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc or parts.fragment:
+        return False
+    if not re.fullmatch(r"[A-Za-z0-9._-]+|[0-9A-Fa-f:.]+", parts.hostname):
+        return False
+    return port is None or 1 <= port <= 65535
+
+
 def _valid(section: str, key: str, value: Any) -> bool:
+    if section == "manager" and key == "duplex_url":
+        return _valid_duplex_url(value)
     if section == "links":
         return isinstance(value, str) and value in ("nexus", "system")
     if section in ("workers", "zmx"):
@@ -208,8 +228,6 @@ def _valid(section: str, key: str, value: Any) -> bool:
     if section == "manager":
         if key in ("enabled", "live_warm"):
             return isinstance(value, bool)
-        if key == "duplex_host":
-            return isinstance(value, str) and bool(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._@-]{0,254}", value))
         if key == "model":
             from .llmhub.hub import split_ref
             if not isinstance(value, str) or "/" not in value or value != value.strip() or len(value) > 200:
