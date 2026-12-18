@@ -129,14 +129,17 @@ a call may ask for less, never more than 20). The web tools read these on each
 call. Neither client has a Settings row for these two values yet; the Tools
 section's search row starts the service but does not edit `[web]`.
 
-Core manages the local SearXNG behind `search_url`: Settings › Tools shows its state and a Start row in both clients,
+Core manages the local SearXNG behind `search_url`: whenever Core runs it starts the local service in the background
+and health-checks it, without blocking startup. Settings › Tools shows its state and a Start row in both clients,
 and the first-run tour's Web search step starts it in the background (TUI today; the NSH step is not wired yet).
 `nexus search status` and `nexus search start` do the same from a shell. Core uses Apple `container` when installed,
 else Docker, with a pinned image published on loopback only. The packaged `nexus/search/settings.yml` is copied once
 to `$NEXUS10_HOME/search/searxng/settings.yml` (later edits are kept); a generated `SEARXNG_SECRET` lives in a 0600
-`.env` beside it, where `SEARXNG_IMAGE` overrides the image. A non-loopback `search_url`, a loopback URL without a port,
-a missing packaged settings file or no container runtime is reported as unavailable instead of started. Core never
-starts it on its own. The `nexus-search/` folder remains the manual Docker Compose or Apple `container` setup.
+`.env` beside it, where `SEARXNG_IMAGE` overrides the image. A non-loopback `search_url` (the user's own server),
+a loopback URL without a port, a missing packaged settings file or no container runtime is reported as unavailable
+instead of started; a non-local URL is never launched by Core. A failed startup is logged and reported in the service
+status and in `web_search`'s failure message. The `nexus-search/` folder remains the manual Docker Compose or Apple
+`container` setup.
 
 `nexus mcp add|list|remove|login|logout|restart` manages servers through the running daemon ([mcp.md](mcp.md#managing-servers)).
 `nexus config import-mcp <path>` imports `servers`, `mcpServers`, `mcp` and

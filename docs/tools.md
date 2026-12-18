@@ -712,17 +712,20 @@ retry once with `full=false` if the page is busy. Missing skill resources list u
 (`nexus/search/settings.yml`) and can start the service as a container on Core's host: Apple `container` when it is
 installed, else Docker. It uses a pinned image, publishes the port on loopback only, and copies the packaged
 `settings.yml` once to `$NEXUS10_HOME/search/searxng/settings.yml` (later edits are kept), so an installed wheel needs no
-checkout. A generated secret lives in a 0600 `.env` beside it, and `SEARXNG_IMAGE` there overrides the image. Settings ›
+checkout. A generated secret lives in a 0600 `.env` beside it, and `SEARXNG_IMAGE` there overrides the image. Core starts
+the local service in the background whenever it runs (unless it already answers) and health-checks it, without blocking
+startup; a non-local `[web] search_url` is the user's own server and is never launched. Settings ›
 Tools shows the state and a Start row in both clients; `nexus search status` and `nexus search start` do the same from a
 shell, and the first-run tour's Web search step starts it in the background (TUI today; the NSH step is not wired yet).
-Core never starts it unasked. A non-loopback URL, a loopback URL without a port, a missing packaged settings file or no
-container runtime is reported as unavailable instead of started. The `nexus-search/` folder remains a manual Docker
-Compose or Apple `container` setup, and any http(s) SearXNG `/search` endpoint can be set instead.
+A non-loopback URL, a loopback URL without a port, a missing packaged settings file or no container runtime is reported
+as unavailable instead of started. The `nexus-search/` folder remains a manual Docker Compose or Apple `container` setup,
+and any http(s) SearXNG `/search` endpoint can be set instead.
 
-When the service is down, the error tells the model that it will keep failing until the user starts it, not to start it
-or retry, and to use `web_fetch` on a known URL or tell the user. The user's options (Settings › Tools › Start web search,
-`nexus search start`, or `[web] search_url`) follow in parentheses. Before 2026-11-12 it led with the start command, an
-invitation for an agent to run Docker itself. Only JSON is read (`json` must be an enabled format in SearXNG's
+When the service is down, the error first says search could not be started and why (the recorded startup failure, or
+that the configured server is unreachable), then tells the model not to start it or retry and to use `web_fetch` on a
+known URL or tell the user. The user's options (Settings › Tools › Start web search, `nexus search start`, or
+`[web] search_url`) follow in parentheses. Before 2026-11-12 it led with the start command, an invitation for an agent
+to run Docker itself. Only JSON is read (`json` must be an enabled format in SearXNG's
 `settings.yml`, which the packaged one does).
 `query` is at most 1000 characters, `limit` 1 to 10, `page` 1 or 2, the response
 at most 512,000 bytes, the call 15 s.

@@ -3336,6 +3336,17 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         wake_watcher = asyncio.create_task(wake.run())
         lfm_watcher = asyncio.create_task(lfm_lifecycle.run())
         live_warm_watcher = asyncio.create_task(runtime.manager.live_warm_pool.run())
+
+        async def start_search() -> None:
+            from . import searchservice
+            try:
+                await asyncio.to_thread(searchservice.startup)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logging.getLogger(__name__).exception("web search startup failed")
+
+        search_starter = asyncio.create_task(start_search())
         await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         try:
             yield
@@ -3352,6 +3363,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             wake_watcher.cancel()
             lfm_watcher.cancel()
             live_warm_watcher.cancel()
+            search_starter.cancel()
+            with suppress(asyncio.CancelledError):
+                await search_starter
             with suppress(asyncio.CancelledError):
                 await usage_watcher
             with suppress(asyncio.CancelledError):

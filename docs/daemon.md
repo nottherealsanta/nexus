@@ -15,12 +15,15 @@ no controller identity survives restart, including on already-exited resources.
 Background bash jobs are pipe processes, separate from terminals: they keep their
 ordinary tool-output path and never create a terminal resource.
 
-Core also owns the start and status of the local SearXNG behind `web_search` (`nexus/searchservice.py`): on request it
-starts a container with Apple `container` when installed, else Docker, using a pinned image, packaged settings in
-`$NEXUS10_HOME/search/` and a loopback-only port. It never starts one on its own; Settings › Tools, `nexus search start`
-and the first-run tour ask it to. Status is polled, so its runtime probe (`container system status` or `docker info`)
-and container check are reused for 5 s and shared by concurrent pollers. Whether it answers is checked every time,
-and a start clears the probes.
+Core also owns the start and status of the local SearXNG behind `web_search` (`nexus/searchservice.py`): whenever Core
+runs, it starts the local service in the background (if it is not already answering) and health-checks it, without
+holding up Core startup; the task is cancelled on shutdown. A non-local `[web] search_url` is the user's own server, so
+nothing is launched. It starts a container with Apple `container` when installed, else Docker, using a pinned image,
+packaged settings in `$NEXUS10_HOME/search/` and a loopback-only port. Settings › Tools, `nexus search start` and the
+first-run tour can also ask it to start. Status is polled, so its runtime probe (`container system status` or
+`docker info`) and container check are reused for 5 s and shared by concurrent pollers. Whether it answers is checked
+every time, and a start clears the probes. A failed start is logged and reported in the service status; `web_search`
+then says search could not be started and why.
 
 With `pwa.enabled` on, Core supervises the Rune phone host (`nexus/pwa_host.py`): it builds a stale
 `nexus-rune/dist-pwa` in the background, serves it through `nexus-nsh/scripts/serve.mjs` on loopback, configures

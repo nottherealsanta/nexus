@@ -2,13 +2,14 @@
 
 Adapted from old Nexus nexus/tools/builtin/websearch.py and nexus/net/local_search.py.
 The endpoint is `[web] search_url` (default `http://127.0.0.1:18765/search`). Core
-never starts a container: when the service is down the error says how to start
-it. Results are untrusted data, fenced like `web_fetch` content, and result links
-are never fetched here. Only JSON is read (SearXNG's `json` format must be
+starts the local service when it runs; when it still cannot be reached the error
+says search could not be started and why. Results are untrusted data, fenced like
+`web_fetch` content, and result links are never fetched here. Only JSON is read (SearXNG's `json` format must be
 enabled, as the packaged settings do).
 """
 from __future__ import annotations
 
+import asyncio
 import html
 import re
 from typing import Any
@@ -123,12 +124,23 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     except httpx.TimeoutException as exc:
         raise ToolError("web_search: the search service timed out") from exc
     except httpx.ConnectError as exc:
-        # Core never starts the service unasked (porting ledger), so neither should the model: the text
-        # names the user's options and steers the model to web_fetch instead of retrying.
-        raise ToolError(f"web_search: the search service at {url} is not reachable, so web_search will keep failing "
-                        "until the user starts it. Do not start it yourself or retry; use web_fetch on a URL you know, "
-                        "or tell the user. (The user can start it in Settings › Tools, with `nexus search start`, "
-                        "or set [web] search_url.)") from exc
+        from .. import searchservice
+        try:
+            found = await asyncio.to_thread(searchservice.status)
+        except Exception:
+            found = {}
+        detail = found.get("detail")
+        if urlsplit(url).hostname not in ("127.0.0.1", "localhost", "::1"):
+            why = f"the configured search server at {url} is not reachable"
+        elif found.get("state") == "starting":
+            why = f"the search service is still starting ({detail or 'starting'})"
+        elif detail:
+            why = detail
+        else:
+            why = "the local search service is not answering"
+        raise ToolError(f"web_search: search could not be started: {why}. Do not start it yourself or retry; "
+                        "use web_fetch on a URL you know, or tell the user. (The user can retry in Settings › Tools, "
+                        "with `nexus search start`, or set [web] search_url.)") from exc
     except httpx.HTTPStatusError as exc:
         raise ToolError(f"web_search: HTTP {exc.response.status_code}") from exc
     except httpx.NetworkError as exc:
