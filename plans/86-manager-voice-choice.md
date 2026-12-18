@@ -322,6 +322,12 @@ wait.
         v3.2-Interview (BSD-2, drop-in, eot-bench AUC 0.839 vs 0.800), alone and in the combo rule, branch
         `lfm-turn-candidates`. Rejected: LiveKit turn detector (licence limits it to LiveKit Agents; 165 MB),
         Vogent-Turn-80M (159 MB, gated, no-default clause), Namo (309 MB), TEN (7B), Ekstedt VAP (stereo channels).
+      - [ ] 10d. Other backchannel / noise models (HF search 2026-12-18; none has a public head-to-head win over
+        the pipecat detector): next to evaluate after 10a reports, on its suite-12 harness: MaAI `vap_bc_en`
+        (MIT, ~23 MB CPC checkpoint, English backchannel) and EfficientAT `mn04_as` (~1M params, AudioSet tags) as
+        a non-speech rejector, which may also help suite 10's standalone cough/laugh/door/keyboard. Not usable now:
+        turn-1-mini (no weights or licence published), Srota-Turn (799 MB), LiveKit adaptive interruption (cloud
+        authentication), MaAI English VAP (CC-BY-NC-ND), VoxTurn (0.8B), DualTurn (0.5B).
       - Not addressed by either: suite 10's standalone cough/laugh/door/keyboard (Cohere turns them into words).
 
 ## Decisions (user, 2026-12-17)
