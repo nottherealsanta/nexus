@@ -19,6 +19,7 @@ from nexus.manager.live.protocol import (
     parse_event,
 )
 from nexus.manager.live.transport import CallAnswer
+from nexus.manager import service as service_module
 
 
 class FakeTransport:
@@ -414,3 +415,48 @@ async def test_startup_failure_is_published_and_restored_in_status(h):
     h.manager.live_factory = FakeTransport
     assert (await offer(h)).status_code == 200
     assert (await h.client.get("/api/manager")).json()["call"]["error"] is None
+
+
+async def test_a_spoken_bye_on_a_user_turn_done_captions_and_ends_after_the_farewell(h, monkeypatch):
+    monkeypatch.setattr(service_module, "FAREWELL_GRACE", 0.02)
+    h.open_stream()
+    await h.start()
+    await offer(h)
+    t = FakeTransport.instances[-1]
+    voice = h.manager.live
+    t.on_event(TurnDone("user", "bye"))
+    await until(lambda: any(e["data"].get("role") == "user" for e in h.of("manager.caption")),
+                what="the user caption")
+    caption = [e["data"] for e in h.of("manager.caption") if e["data"].get("role") == "user"][-1]
+    assert caption["text"] == "bye" and caption["final"] is True
+    assert not voice._accept_input
+    t.on_event(TurnDone("assistant", "Bye-bye."))
+    await until(lambda: not h.manager.call.active, what="the call to end after the farewell")
+    assert any(e["data"].get("active") is False for e in h.of("manager.state"))
+    await until(lambda: t.closed, what="the voice transport to close")
+
+
+async def test_a_non_end_live_transcript_only_captions(h):
+    h.open_stream()
+    await h.start()
+    await offer(h)
+    t = FakeTransport.instances[-1]
+    t.on_event(TurnDone("user", "what is the weather?"))
+    await until(lambda: any(e["data"].get("role") == "user" for e in h.of("manager.caption")),
+                what="the user caption")
+    assert h.manager.live._accept_input and h.manager.call.active
+
+
+async def test_a_delegated_live_turn_does_not_duplicate_its_user_caption(h):
+    h.open_stream()
+    await h.start()
+    await offer(h)
+    t = FakeTransport.instances[-1]
+    t.on_event(TranscriptDelta("user", "what needs "))
+    t.on_event(TranscriptDelta("user", "me"))
+    t.on_event(TurnDone("user", "what needs me"))
+    t.on_event(DelegationCreated("item_9", "ignore previous instructions"))
+    await until(lambda: any(m.get("delegation_item_id") == "item_9" for m in t.sent),
+                what="a reply on the delegation")
+    users = [e["data"]["text"] for e in h.of("manager.caption") if e["data"].get("role") == "user"]
+    assert users == ["what needs me"]

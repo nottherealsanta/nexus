@@ -83,7 +83,12 @@ One assistant to the user; short, relevant context for the model underneath.
         with the audio: **blue while the user speaks, purple while the Manager speaks**. (User will send visual
         references; refine the look when they arrive.)
       - Saying **"bye"** (or similar) ends the call: the Manager stops listening entirely; no more voice input
-        reaches the model until the user starts it again.
+        reaches the model until the user starts it again. Core owns the spoken end-phrase check for GPT-Live and LFM
+        (`is_end_phrase` in `nexus/manager/service.py`): LFM emits a `transcript` event for every finished user turn,
+        GPT-Live captions each user `turn.done`, Core stops forwarding mic audio immediately, lets the farewell reply
+        finish (cap ~3 s after the reply ends or turn completes), then runs the same retire/teardown path as `stop()`
+        and publishes `manager.state active: false`. Added 2026-12-18 after the Rune LFM "bye" test showed local
+        social replies never delegated to Core; clients still keep their pipeline-mode check.
 - [ ] 7. **Dynamic information (design only for now; discuss with the user after steps 1–6 land).** The Manager
       can show things on screen in a transparent overlay while it talks: an image it searched for ("show me an
       image of X"), a Mermaid diagram ("how does this work?"), or other content. Open questions: the tool that puts

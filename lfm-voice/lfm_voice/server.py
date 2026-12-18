@@ -598,6 +598,9 @@ async def voice(ws: WebSocket):
                 if item["type"] == "done" and item["text"] is not None:
                     meta["answer"] = item["text"]
                 if item["type"] == "done":
+                    heard_text = result_meta.get("heard")
+                    if isinstance(heard_text, str) and heard_text.strip():
+                        await ws.send_json({"type": "transcript", "turn": current_id, "text": heard_text})
                     await apply_result(result_meta.get("result") or {}, current_id, interrupt_ctx)
                     if item["text"] is not None and item["text"].strip():
                         # Generation can finish well before the user hears the whole reply.

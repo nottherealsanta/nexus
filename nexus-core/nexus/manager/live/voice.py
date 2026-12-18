@@ -86,6 +86,8 @@ class LiveVoice:
         self.stats: Counter[str] = Counter()  # what the call has done so far, for GET /api/manager
         self.peer_state = "new"
         self._watcher: DigestWatcher | None = None
+        self._accept_input = True
+        self._farewell_done = asyncio.Event()
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -168,6 +170,8 @@ class LiveVoice:
                     break
                 data = message.get("bytes")
                 if data:
+                    if not self._accept_input:
+                        continue
                     self.stats["audio.from_client"] += 1
                     peer.push(data)
                 elif message.get("text") == "mute":
@@ -183,7 +187,16 @@ class LiveVoice:
             if self._client is websocket:
                 self._client = None
 
+    def stop_input(self) -> None:
+        """A spoken farewell ended the call: stop forwarding microphone audio to the voice model."""
+        self._accept_input = False
+
+    async def wait_farewell(self) -> None:
+        """Wait for the farewell reply's assistant turn to finish."""
+        await self._farewell_done.wait()
+
     async def close(self, reason: str = "done") -> None:
+        self._farewell_done.set()
         if self._ending:
             return
         self._ending = True
@@ -210,6 +223,7 @@ class LiveVoice:
                    "sideband_lost": "The connection to GPT-Live was lost."}.get(reason, "The voice call ended.")
         self._fail(error or message, "live_closed", "Start the call again.")
         self._ending = True
+        self._farewell_done.set()
         asyncio.ensure_future(self._drop())
 
     async def _stop_watcher(self) -> None:
@@ -272,8 +286,10 @@ class LiveVoice:
                 if text:
                     self._heard.append(text)
                     del self._heard[:-MAX_TURNS_KEPT]
+                    self.svc.voice_transcript(self.call, text)
             elif event.role == "assistant":
                 self.call.speaking = False
+                self._farewell_done.set()
         elif isinstance(event, DelegationCreated):
             self._delegated(event)
         elif isinstance(event, ErrorEvent):

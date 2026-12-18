@@ -435,3 +435,23 @@ async def test_typed_start_in_live_mode_needs_no_live_consent(tmp_path, monkeypa
         assert refused.status_code == 409 and refused.json()["code"] == "consent_required"
     finally:
         await h.close()
+
+
+@pytest.mark.parametrize("text", [
+    "bye", "Bye.", "bye bye", "Bye-bye!", "okay bye", "Okay, bye bye.",
+    "alright goodbye", "thanks, bye", "Thanks! Good night.", "see you", "That's all.",
+    "That is all for now.", "end the call", "hang up", "okay, thanks, that's all for now",
+])
+def test_spoken_end_phrases_match(text):
+    from nexus.manager.service import is_end_phrase
+    assert is_end_phrase(text)
+
+
+@pytest.mark.parametrize("text", [
+    "", "   ", "okay", "thanks", "what's up?", "say bye to the team in the email",
+    "can you tell the team goodbye for me", "that's all right, keep going",
+    "good night and check the weather", "bye for now, tell me the weather",
+])
+def test_spoken_end_phrases_reject_longer_or_non_farewell_text(text):
+    from nexus.manager.service import is_end_phrase
+    assert not is_end_phrase(text)
