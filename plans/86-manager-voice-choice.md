@@ -319,7 +319,8 @@ wait.
         `nexus-voice` `1a93f4d`, `nexus-tui` `c4c8e48`, `nexus-rune` `00a0052`, Prime `dc4bf63b`; nexus-voice
         14 tests pass, both clients build, Core proxy test passes, turn_eval matches (combo 2.6% / 8% / 0.54 s);
         `nexus check` 3 failures, none from this change (launcher TUI cargo tests ×2, background-bash notice).
-        Not yet run live; the user's Core still runs the old LFM server. Measured RAM:
+        Not yet run live; the user's Core still runs the old LFM server. Server RSS (`LFM_MODEL=text`, after turn
+        checks): combo 2.48 GiB vs turnsense 2.44 GiB (+~35 MB); `/turn-check` 34–47 ms. Measured RAM:
         Smart Turn fp32 adds ~40–60 MB to a process that already has torch + transformers (server ~2.7 GB).
       - [ ] 10c. Other end-of-turn models (HF search 2026-12-18): evaluating OpenHRI Smart Turn Streaming
         (BSD-2, streaming heads at 0.2/0.5/1.2 s, AMI recall 0.80 vs 0.70 for v3.2) and Pikaia Smart Turn
