@@ -337,6 +337,11 @@ wait.
         allows use only inside LiveKit Agents; **the user accepted that risk and chose standalone use (2026-12-18)**.
         Building `LFM_TURN=livekit` / `livekit-combo` (Cohere transcribes each check; chat history as context) and
         adding it to the end-of-turn eval, branch `lfm-livekit-turn`; default stays `combo` until the results.
+        First result (`45f9c44a`, rev `v0.4.1-intl` `87e35fcb`, English threshold 0.011): spliced premature 47.4%
+        at the published threshold, 2.6% only at 0.2 where fallback returns to 27.5%; no variant beats combo.
+        Cause found: Cohere ends cut-off transcripts with a hyphen ("Can you open the-"), which the model scores
+        as complete (0.057 vs 0.00007 without it). Cost: ~+290 MB server RSS, ~45–55 ms Cohere ASR per check.
+        Rerun with trailing dashes stripped and the 10 user WAVs included (the first run had 40 complete items).
       - [ ] 10d. Other backchannel / noise models (HF search 2026-12-18; none has a public head-to-head win over
         the pipecat detector): next to evaluate after 10a reports, on its suite-12 harness: MaAI `vap_bc_en`
         (MIT, ~23 MB CPC checkpoint, English backchannel) and EfficientAT `mn04_as` (~1M params, AudioSet tags) as
