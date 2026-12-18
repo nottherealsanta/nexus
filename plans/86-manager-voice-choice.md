@@ -308,6 +308,13 @@ wait.
         (int8 worse); complete-turn fallback TurnSense 30%, Smart Turn fp32 6% @0.5–0.7, 16% @0.9. Smart Turn alone
         is not adopted. Testing combined rules (TurnSense, or Smart Turn after ≥ 800/1200 ms silence) to cut
         TurnSense's 2.5 s fallbacks without more premature cut-offs.
+        Combined rules (`d77c8685`, merged to `main`): best is `combo-or-late-1200:0.9` (finished = TurnSense ≥ 0.60,
+        or ≥ 1200 ms trailing silence and Smart Turn fp32 ≥ 0.9): spliced premature 2.6% (same as TurnSense),
+        standalone 22.5% (TurnSense 15%), complete fallback 8% (TurnSense 30%), mean complete latency 0.54 s
+        (0.83 s). Selectable as `LFM_TURN=combo` (knobs `LFM_COMBO_*`); default stays `turnsense`. **Live use
+        needs a `nexus-voice` change:** `turn.rs` checks once per pause at 380 ms (`CHECK_AFTER`) with at most
+        `MAX_PAUSE` buffered silence, so the late branch never fires; it needs a second check at 1200 ms that
+        reports the trailing silence. Awaiting the user's call on adopting it.
       - Not addressed by either: suite 10's standalone cough/laugh/door/keyboard (Cohere turns them into words).
 
 ## Decisions (user, 2026-12-17)
