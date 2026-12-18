@@ -289,7 +289,16 @@ wait.
       (streaming ONNX, continuer/assessment/negative/floor_take/non_speech while the bot talks) against Trelis
       for backchannel false-stop (20%), I5, I6 and filler/noise; `pipecat-ai/smart-turn-v3` (Whisper-tiny ONNX
       end-of-turn) against TurnSense and its 2.5 s fallback. Evaluate on T first (evals side), then port the
-      winner to `nexus-voice`/server. Routing misses (4 missed, 6.08% false actions) are separate. Scoping in progress.
+      winner to `nexus-voice`/server. Routing misses (4 missed, 6.08% false actions) are separate.
+      Both classifiers run in the Python server today (TurnSense behind `/turn-check`, Trelis behind barge
+      frames); the Rust client only frames audio, so both trials are server + evals only, no protocol change.
+      - [ ] 10a. `--barge bcdet` (`lfm_voice/bcdet.py`, branch `lfm-bcdet`): 40 ms chunks from two barge frames,
+        `bot_state` from the server's output timeline, p(floor) ≥ 0.7 through the 250 ms voiced gate (and a
+        gate-off variant); suite 12 on T vs `trelis` and `off`.
+      - [ ] 10b. `LFM_TURN=smartturn` (`lfm_voice/smartturn.py`, branch `lfm-smartturn`) behind the unchanged
+        `/turn-check`; new streaming end-of-turn eval (`evals/turn_eval.py`, suite 17: incomplete-with-pause and
+        complete items, Libra + user WAVs) replaying `turn.rs` logic: premature cut-off, latency, 2.5 s fallbacks.
+      - Not addressed by either: suite 10's standalone cough/laugh/door/keyboard (Cohere turns them into words).
 
 ## Decisions (user, 2026-12-17)
 
