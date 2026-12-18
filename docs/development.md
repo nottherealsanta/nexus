@@ -280,6 +280,8 @@ The image capability query is skipped for `TERM=dumb`, `linux`, `vt100` and
 `ansi`, avoiding a one-second wait for terminals that cannot answer it. Other
 terminal types retain automatic image protocol and font-size detection.
 
+Rune scales its whole interface like browser page zoom: Cmd+= (or Cmd++) zooms in, Cmd+- out and Cmd+0 back to 100%, in the browser-like steps 50%, 67%, 75%, 80%, 90%, 100%, 110%, 125%, 150%, 175% and 200%. The level persists in Rune's client preferences (`rune-prefs.json` on native, browser local storage on web); the TUI has no equivalent because the terminal owns its font size.
+
 In the TUI timeline, drag over visible text to select it; releasing the mouse
 copies the selected screen cells via OSC 52. Selection is limited to the
 visible timeline, includes its displayed formatting and line breaks, and does
