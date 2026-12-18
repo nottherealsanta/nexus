@@ -298,6 +298,11 @@ wait.
       - [ ] 10b. `LFM_TURN=smartturn` (`lfm_voice/smartturn.py`, branch `lfm-smartturn`) behind the unchanged
         `/turn-check`; new streaming end-of-turn eval (`evals/turn_eval.py`, suite 17: incomplete-with-pause and
         complete items, Libra + user WAVs) replaying `turn.rs` logic: premature cut-off, latency, 2.5 s fallbacks.
+        2026-12-18 first result (`a90cdea4`, not merged; Smart Turn v3.2 rev `f766f81d`, BSD-2-Clause): TurnSense
+        premature 15.0%, latency 0.38/2.50 s med/p90, fallback 28.9%; Smart Turn int8 premature 57.5%, latency
+        0.38/0.38 s, fallback 4.4%. Fixture bias found: the pre-pause fragments were synthesized on their own, so
+        they end with sentence-final prosody. Rerun with fragments cut from full-sentence synthesis (word
+        timestamps) in progress before deciding.
       - Not addressed by either: suite 10's standalone cough/laugh/door/keyboard (Cohere turns them into words).
 
 ## Decisions (user, 2026-12-17)
