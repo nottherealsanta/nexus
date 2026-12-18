@@ -360,6 +360,32 @@ wait.
         turn-1-mini (no weights or licence published), Srota-Turn (799 MB), LiveKit adaptive interruption (cloud
         authentication), MaAI English VAP (CC-BY-NC-ND), VoxTurn (0.8B), DualTurn (0.5B).
       - Not addressed by either: suite 10's standalone cough/laugh/door/keyboard (Cohere turns them into words).
+- [ ] 11. Test every candidate not yet tested (user, 2026-12-18: implementation is finished; this is evaluation
+      only, on the existing harnesses: suite 12 for interruptions, suites 10 and 12 for noise, suite 17 /
+      `evals/turn_eval.py` for end of turn). A candidate replaces the default only if it beats it on that suite;
+      the user decides. Removed code is in git (`2de9b4d0`'s parent) if an adapter is needed again.
+      Interruptions and backchannels (default: Trelis, 2/10 false stops, I1/I8 5/5, p90 590 ms):
+      - [ ] MaAI `maai-kyoto/vap_bc_en` (MIT, ~23 MB CPC, 5/10/20 Hz): backchannel model; check it works on one
+        echo-cancelled mic channel while the assistant talks.
+      - [ ] Trelis + pipecat backchannel detector together: stop only when Trelis fires and bcdet does not call
+        it a backchannel (they fail in opposite ways; bcdet code is in git).
+      - [ ] Srota-Turn (`Suraj527/srota-turn`, Apache-2.0, 200M, 799 MB; TurnBench v2 interruption AUC 0.831):
+        only if the RAM budget can grow.
+      - [ ] turn-1-mini (`P99Lab/turn-1-mini`, ~6M params, interruption recall 0.986): blocked until weights
+        and a licence are published.
+      Noise rejection (suite 10: 11/15; I6: 4/5):
+      - [ ] EfficientAT `mn04_as` (~1M params, AudioSet tags) as a non-speech filter before ASR and during
+        playback.
+      - [ ] YAMNet (521 AudioSet classes, ~0.96 s window) as a baseline for the same filter.
+      End of turn (default: combo, 2.6% spliced premature, 8% fallback, 0.54 s mean):
+      - [ ] LiveKit turn detector rerun with trailing hyphens/dashes stripped from Cohere transcripts and the 10
+        user WAVs (first run `45f9c44a` on branch `lfm-livekit-turn`; licence risk accepted by the user).
+      - [ ] Smart Turn v3.2 Core ML (`aufklarer/Smart-Turn-v3.2-CoreML`): same accuracy, check if it is faster
+        than the ONNX fp32 inside combo.
+      - [ ] Vogent-Turn-80M (audio + transcript, ~159 MB, gated, no-default clause): only if the user accepts
+        its terms.
+      - [ ] Human mid-sentence pauses: record ~20 real ones (the `evals.record` tool) and rerun suite 17 for
+        TurnSense, combo and any finalist, since the incomplete items are synthetic today.
 
 ## Decisions (user, 2026-12-17)
 
