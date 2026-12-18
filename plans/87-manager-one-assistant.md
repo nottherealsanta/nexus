@@ -65,7 +65,27 @@ One assistant to the user; short, relevant context for the model underneath.
       note, user-editable file, docs.
 - [ ] 3. SearXNG started and health-checked by Core at startup (how it runs today: a container listening on
       `127.0.0.1:18765`); clear spoken failure if it still fails.
-- [ ] 4. MCP tools for the Manager: which configured servers, declared at episode creation, authority rules for
+- [ ] 4. (Orchestrator decision 2026-12-18, open to the user: **global `[mcp.servers]` only**, no project-scoped
+      servers; read-only tools run freely; potentially mutating tools follow the Manager's user-word authority rule,
+      i.e. only when the user asked for that action in the current turn.) MCP tools for the Manager: which configured servers, declared at episode creation, authority rules for
       side-effecting tools; decisions/ledger rows.
 - [ ] 5. Evaluation through Core (reuse 86's `lfm-voice/evals/` suite 15): conversations across an archive, memory
       recall, everyday, web and MCP questions.
+- [ ] 6. Manager UI (user, voice, 2026-12-18), TUI and Rune together (parity rule):
+      - The wake-word toggle and the Manager control become **one control** (one toggle/button, not two).
+      - Decided (user, 2026-12-18): **click starts/ends a call** (no dropdown opens); **right-click** (TUI: right-click
+        or its menu key) opens a small menu with "Wake word" on/off, "Open Manager panel" (the former dropdown) and
+        "View all sessions". While wake listening is on, the idle control shows a faint dot wave.
+      - The **Recorder** button (`recorder.open`; composer dictation stays where it is) moves to the **project rail,
+        above Provider usage**.
+      - Starting the Manager opens **no modal or screen**. It shows a voice **waveform made of dots** that animates
+        with the audio: **blue while the user speaks, purple while the Manager speaks**. (User will send visual
+        references; refine the look when they arrive.)
+      - Saying **"bye"** (or similar) ends the call: the Manager stops listening entirely; no more voice input
+        reaches the model until the user starts it again.
+- [ ] 7. **Dynamic information (design only for now; discuss with the user after steps 1–6 land).** The Manager
+      can show things on screen in a transparent overlay while it talks: an image it searched for ("show me an
+      image of X"), a Mermaid diagram ("how does this work?"), or other content. Open questions: the tool that puts
+      content on screen (declared up front, frozen prefix), which content types (image, Mermaid, Markdown, links),
+      how the overlay is dismissed, how it appears in the timeline (one timeline rule: what is shown is also in the
+      model's context), and mobile scope. Do not implement before the user decides.
