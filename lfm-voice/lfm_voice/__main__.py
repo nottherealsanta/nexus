@@ -9,6 +9,7 @@ def main():
     serve.add_argument("--port", type=int, default=int(os.getenv("LFM_PORT", "7861")))
     serve.add_argument("--tools", choices=("demo", "manager"), default="demo")
     serve.add_argument("--barge", choices=("trelis", "off"), default=os.getenv("LFM_BARGE", "trelis"))
+    serve.add_argument("--turn", choices=("turnsense", "smartturn"), default=os.getenv("LFM_TURN", "turnsense"))
     sub.add_parser("download")
     args = parser.parse_args()
     if args.command == "download":
@@ -28,12 +29,18 @@ def main():
         snapshot_download("LiquidAI/LFM3-Audio-2B-MLX-4bit")
         snapshot_download("mlx-community/cohere-transcribe-2.0-nano-8bit", revision="a672c2ff33b580749bd81473b4526a1a0b021e9f")
         snapshot_download("brgroup/TurnSense", revision="341dd68c9df87d74d35b9cee63a1dcf0fff24966", allow_patterns="TurnSense1.1/*")
+        snapshot_download(
+            "pipecat-ai/smart-turn-v3",
+            revision="f766f81d3cfdf7737ac64aad813d91bbfd56bf93",
+            allow_patterns=("smart-turn-v3.2-cpu.onnx", "smart-turn-v3.2-gpu.onnx"),
+        )
         snapshot_download("Trelis/barge-in-detector")
         snapshot_download("UsefulSensors/moonshine-tiny", revision="390624ed33d594443aa4aa221f5b9f283b545b5a")
         return
     os.environ["LFM_PORT"] = str(args.port)
     os.environ["LFM_TOOLS"] = args.tools
     os.environ["LFM_BARGE"] = args.barge
+    os.environ["LFM_TURN"] = args.turn
     from .server import app, MAX_BYTES
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=args.port, ws_max_size=MAX_BYTES, access_log=False)

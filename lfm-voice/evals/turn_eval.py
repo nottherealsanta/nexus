@@ -1,0 +1,424 @@
+"""Streaming end-of-turn evaluation against suite 17 (Manager voice turn check).
+
+Replays the Rust client's TurnDetector logic (nexus-voice/src/turn.rs): 20 ms RMS
+frames, check after 19 silent frames (380 ms), fallback at 125 frames (2.5 s).
+Fixtures are assembled from the Libra cache and replayed in simulated real time;
+the selected classifier is called in-process (the same classify() + threshold
+the /turn-check endpoint uses, without importing the heavy audio server).
+
+Run from lfm-voice/:
+    uv run python evals/turn_eval.py --models turnsense,smartturn-int8,smartturn-fp32
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from collections import deque
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+LFM = HERE.parent
+for entry in (LFM, HERE):
+    if str(entry) not in sys.path:
+        sys.path.insert(0, str(entry))
+
+os.environ.setdefault("HF_HUB_OFFLINE", "1")
+os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
+
+import synth as S  # noqa: E402
+
+SAMPLE_RATE = 16000
+FRAME_SAMPLES = 320
+CHECK_AFTER = 19
+FALLBACK = 125
+MAX_CAPTURE = 750
+MAX_PAUSE = 60
+WINDOW_SAMPLES = 8 * SAMPLE_RATE
+PREPEND_SILENCE_S = 0.8
+APPEND_SILENCE_S = 3.0
+SUITE_PATH = HERE / "suites" / "17-end-of-turn.json"
+USER_WAVS = HERE / "user_wavs"
+CHECK_TURN_NAMES = [
+    "test-question", "test-followup", "test-unrelated", "test-first-recall",
+    "test-hmm", "test-umm", "test-incomplete", "test-filler-prefix",
+]
+
+
+class TurnDetector:
+    """Python port of nexus-voice/src/turn.rs TurnDetector (playing/trelis/guard off)."""
+
+    def __init__(self):
+        self.noise: deque[float] = deque(maxlen=60)
+        self.floor: float | None = None
+        self.noise_tick = 0
+        self.calibrated = False
+        self.recent: deque[np.ndarray] = deque()
+        self.capture: list[np.ndarray] | None = None
+        self.voiced = 0
+        self.trailing = 0
+        self.buffered = 0
+        self.loud_run = 0
+        self.pause = 0
+        self.capture_id = 0
+
+    def reset_capture(self):
+        self.capture = None
+        self.recent.clear()
+        self.voiced = 0
+        self.capture_id += 1
+
+    def begin(self):
+        self.capture = list(self.recent)
+        self.trailing = 0
+        self.buffered = 0
+        self.pause = 0
+        self.loud_run = 0
+        self.capture_id += 1
+
+    def audio(self) -> np.ndarray:
+        capture = self.capture
+        end = len(capture) - max(self.buffered - 8, 0)
+        if end <= 0:
+            return np.zeros(0, dtype=np.float32)
+        return np.concatenate(capture[:end]).astype(np.float32)
+
+    def finish(self, out: list):
+        if self.capture is not None and self.voiced >= 7:
+            out.append(("Send", self.audio()))
+            self.reset_capture()
+
+    def check_result(self, check_id: int, finished: bool) -> list:
+        out = []
+        if check_id == ((self.capture_id * 1024 + self.pause) & 0xFFFFFFFFFFFFFFFF) and finished and self.loud_run == 0:
+            self.finish(out)
+        return out
+
+    def frame(self, frame: np.ndarray, playing=False, audible=False, active_turn=False, trelis=False, guarded=False) -> list:
+        out = []
+        if guarded and self.capture is None:
+            self.voiced = 0
+            return out
+        rms = float(np.sqrt(np.mean(frame.astype(np.float64) ** 2)))
+        if not playing:
+            self.noise.append(rms)
+            if len(self.noise) < 15:
+                return out
+            self.noise_tick += 1
+            if self.floor is None or self.noise_tick >= 5:
+                ordered = sorted(self.noise)
+                estimate = ordered[len(ordered) // 5]
+                if self.capture is not None:
+                    self.floor = min(self.floor if self.floor is not None else estimate, estimate)
+                else:
+                    self.floor = estimate
+                self.noise_tick = 0
+            if not self.calibrated:
+                self.calibrated = True
+        floor = self.floor or 0.0
+        threshold = max(0.020 if playing else 0.012, floor * 1.7, floor + 0.004)
+        loud = rms > threshold
+        if self.capture is None:
+            self.recent.append(frame)
+            max_recent = 30 if trelis and playing else 10
+            if len(self.recent) > max_recent:
+                self.recent.popleft()
+            if trelis:
+                if playing:
+                    return out
+            self.voiced = self.voiced + 1 if loud else 0
+            if self.voiced >= (5 if playing else 3):
+                if active_turn:
+                    out.append(("Interrupt", None))
+                self.begin()
+                out.append(("CaptureStarted", None))
+            return out
+        if len(self.capture) >= MAX_CAPTURE:
+            if self.voiced >= 7:
+                self.finish(out)
+            else:
+                self.reset_capture()
+            return out
+        self.loud_run = self.loud_run + 1 if loud else 0
+        speaking = loud and (self.trailing == 0 or self.loud_run >= 3)
+        if speaking:
+            self.capture.append(frame)
+            self.voiced += self.loud_run if self.trailing > 0 else 1
+            self.buffered = 0
+            if self.trailing > 0:
+                self.pause += 1
+        elif loud or self.buffered < MAX_PAUSE:
+            self.capture.append(frame)
+            self.buffered += 1
+        self.trailing = 0 if speaking else self.trailing + 1
+        if self.trailing >= FALLBACK and self.loud_run == 0:
+            if self.voiced >= 7:
+                out.append(("Fallback", None))
+                self.finish(out)
+            else:
+                self.reset_capture()
+        elif self.trailing == CHECK_AFTER:
+            if self.voiced >= 7:
+                samples = self.audio()
+                samples = samples[max(len(samples) - 128000, 0):]
+                check_id = (self.capture_id * 1024 + self.pause) & 0xFFFFFFFFFFFFFFFF
+                out.append(("Check", (check_id, samples)))
+            else:
+                self.reset_capture()
+        return out
+
+
+def trim_silence(x: np.ndarray, threshold=0.006, pad_frames=1) -> np.ndarray:
+    n = len(x) // FRAME_SAMPLES
+    if n == 0:
+        return x
+    frames = x[:n * FRAME_SAMPLES].reshape(n, FRAME_SAMPLES)
+    energy = np.sqrt(np.mean(frames.astype(np.float64) ** 2, axis=1))
+    loud = np.flatnonzero(energy > threshold)
+    if not len(loud):
+        return x
+    start = max(int(loud[0]) - pad_frames, 0) * FRAME_SAMPLES
+    end = min(int(loud[-1]) + 1 + pad_frames, n) * FRAME_SAMPLES
+    return x[start:end]
+
+
+def libra_audio(item_id: str, text: str) -> np.ndarray:
+    spec = S.libra_spec({"id": item_id, "text": text})
+    path = S.LIBRA_CACHE / f"{spec['key']}.wav"
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Libra cache entry missing for {item_id} {text!r} (key {spec['key']}): "
+            f"run `uv run --project ~/repos/nexus-wake/training python lfm-voice/evals/libra_synth.py`"
+        )
+    return np.asarray(S.read_wav16(path), dtype=np.float32)
+
+
+def silence(seconds: float) -> np.ndarray:
+    return np.zeros(int(round(seconds * SAMPLE_RATE)), dtype=np.float32)
+
+
+def build_fixtures() -> list[dict]:
+    suite = json.loads(SUITE_PATH.read_text())
+    fixtures = []
+    for item in suite["items"]:
+        if item["kind"] == "incomplete":
+            pre = trim_silence(libra_audio(item["id"], item["pre"]))
+            cont = trim_silence(libra_audio(item["id"], item["continuation"]))
+            prefix = silence(PREPEND_SILENCE_S)
+            pause = silence(float(item["pause_s"]))
+            audio = np.concatenate([prefix, pre, pause, cont, silence(APPEND_SILENCE_S)])
+            cont_start_s = (len(prefix) + len(pre) + len(pause)) / SAMPLE_RATE
+            cont_end_s = cont_start_s + len(cont) / SAMPLE_RATE
+            fixtures.append({
+                "id": item["id"], "kind": "incomplete", "audio": audio,
+                "continuation_start_s": cont_start_s, "continuation_end_s": cont_end_s,
+                "speech_start_s": (len(prefix)) / SAMPLE_RATE,
+                "pause_s": float(item["pause_s"]),
+            })
+        elif item["kind"] == "complete":
+            clip = trim_silence(libra_audio(item["id"], item["text"]))
+            prefix = silence(PREPEND_SILENCE_S)
+            audio = np.concatenate([prefix, clip, silence(APPEND_SILENCE_S)])
+            speech_start_s = len(prefix) / SAMPLE_RATE
+            fixtures.append({
+                "id": item["id"], "kind": "complete", "audio": audio,
+                "speech_start_s": speech_start_s,
+                "speech_end_s": (len(prefix) + len(clip)) / SAMPLE_RATE,
+                "category": item.get("category"),
+            })
+    manifest_path = USER_WAVS / "manifest.json"
+    manifest = json.loads(manifest_path.read_text()).get("recordings", {}) if manifest_path.exists() else {}
+    for path in sorted(USER_WAVS.glob("*.wav")):
+        iid = f"user-{path.stem}"
+        clip = trim_silence(np.asarray(S.read_wav16(path), dtype=np.float32))
+        prefix = silence(PREPEND_SILENCE_S)
+        audio = np.concatenate([prefix, clip, silence(APPEND_SILENCE_S)])
+        fixtures.append({
+            "id": iid, "kind": "complete", "audio": audio,
+            "speech_start_s": len(prefix) / SAMPLE_RATE,
+            "speech_end_s": (len(prefix) + len(clip)) / SAMPLE_RATE,
+            "category": "user-recording", "text": manifest.get(path.stem, {}).get("text"),
+        })
+    check_dir = Path(os.getenv("LFM_TEST_WAVS", "/Users/santosh.rajan/repos/duplex-eval/lfm3-voice"))
+    if check_dir.exists():
+        for name in CHECK_TURN_NAMES:
+            path = check_dir / f"{name}.wav"
+            if not path.exists():
+                continue
+            clip = trim_silence(np.asarray(S.read_wav16(path), dtype=np.float32))
+            prefix = silence(PREPEND_SILENCE_S)
+            audio = np.concatenate([prefix, clip, silence(APPEND_SILENCE_S)])
+            fixtures.append({
+                "id": f"check-{name}", "kind": "complete", "audio": audio,
+                "speech_start_s": len(prefix) / SAMPLE_RATE,
+                "speech_end_s": (len(prefix) + len(clip)) / SAMPLE_RATE,
+                "category": "check-turn-detector",
+            })
+    return fixtures
+
+
+def last_loud_frame(audio: np.ndarray, start_s: float, end_s: float) -> float:
+    start = int(round(start_s * SAMPLE_RATE)) // FRAME_SAMPLES
+    end = min(int(round(end_s * SAMPLE_RATE)) // FRAME_SAMPLES, len(audio) // FRAME_SAMPLES)
+    last = end - 1
+    for i in range(end - 1, start - 1, -1):
+        frame = audio[i * FRAME_SAMPLES:(i + 1) * FRAME_SAMPLES]
+        if float(np.sqrt(np.mean(frame.astype(np.float64) ** 2))) > 0.012:
+            last = i
+            break
+    return (last + 1) * FRAME_SAMPLES / SAMPLE_RATE
+
+
+def replay(detector, classify, threshold: float, audio: np.ndarray):
+    td = TurnDetector()
+    n_frames = len(audio) // FRAME_SAMPLES
+    inference_ms: list[float] = []
+    checks = []
+    finish_frame = None
+    finish_reason = None
+    for idx in range(n_frames):
+        frame = audio[idx * FRAME_SAMPLES:(idx + 1) * FRAME_SAMPLES]
+        fallback_seen = False
+        for kind, payload in td.frame(frame):
+            if kind == "Fallback":
+                fallback_seen = True
+            elif kind == "Check":
+                check_id, samples = payload
+                started = time.perf_counter()
+                label, score = detector.classify(samples)
+                inference_ms.append((time.perf_counter() - started) * 1000.0)
+                finished = label == "complete" and score >= threshold
+                checks.append({"time_s": (idx + 1) * FRAME_SAMPLES / SAMPLE_RATE,
+                               "finished": bool(finished), "score": round(float(score), 4), "label": label})
+                for sub_kind, sub_payload in td.check_result(check_id, finished):
+                    if sub_kind == "Send":
+                        finish_frame = idx
+                        finish_reason = "positive"
+                        break
+            elif kind == "Send":
+                if finish_frame is None:
+                    finish_frame = idx
+                    finish_reason = "fallback" if fallback_seen else "max_capture"
+        if finish_frame is not None:
+            break
+    finish_time = None if finish_frame is None else (finish_frame + 1) * FRAME_SAMPLES / SAMPLE_RATE
+    return {"finish_time_s": finish_time, "reason": finish_reason,
+            "checks": checks, "inference_ms": inference_ms}
+
+
+def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
+    if name == "turnsense":
+        from lfm_voice.turnsense import TurnSense
+        detector = TurnSense()
+        threshold = 0.60
+    elif name.startswith("smartturn-"):
+        from lfm_voice.smartturn import SmartTurn
+        variant = name.split("-", 1)[1]
+        os.environ["LFM_SMARTTURN_VARIANT"] = variant
+        detector = SmartTurn(variant=variant)
+        threshold = detector.threshold
+    else:
+        raise ValueError(f"unknown model {name!r}")
+    if threshold_override is not None:
+        threshold = threshold_override
+    results = []
+    for fixture in fixtures:
+        run = replay(detector, detector.classify, threshold, fixture["audio"])
+        row = {"id": fixture["id"], "kind": fixture["kind"], **run}
+        if fixture["kind"] == "incomplete":
+            ft = run["finish_time_s"]
+            row["premature"] = ft is not None and ft < fixture["continuation_start_s"]
+            row["finished_before_cont_end"] = ft is not None and ft < fixture["continuation_end_s"]
+            row["continuation_start_s"] = fixture["continuation_start_s"]
+        else:
+            end_speech = last_loud_frame(fixture["audio"], fixture["speech_start_s"], fixture["speech_end_s"])
+            ft = run["finish_time_s"]
+            row["latency_s"] = None if ft is None else ft - end_speech
+            row["timeout"] = ft is None
+            row["category"] = fixture.get("category")
+        results.append(row)
+    incomplete = [r for r in results if r["kind"] == "incomplete"]
+    complete = [r for r in results if r["kind"] == "complete"]
+    premature = [r for r in incomplete if r["premature"]]
+    fallbacks = [r for r in results if r["reason"] == "fallback"]
+    timeouts = [r for r in complete if r["timeout"]]
+    latencies = [r["latency_s"] for r in complete if r["latency_s"] is not None]
+    times = [t for r in results for t in r["inference_ms"]]
+    summary = {
+        "model": name,
+        "threshold": threshold,
+        "items": len(results),
+        "incomplete": len(incomplete),
+        "complete": len(complete),
+        "premature_count": len(premature),
+        "premature_rate": len(premature) / len(incomplete) if incomplete else 0.0,
+        "premature_ids": [r["id"] for r in premature],
+        "latency_median_s": float(np.median(latencies)) if latencies else None,
+        "latency_p90_s": float(np.percentile(latencies, 90)) if latencies else None,
+        "latency_max_s": float(np.max(latencies)) if latencies else None,
+        "fallback_count": len(fallbacks),
+        "fallback_rate": len(fallbacks) / len(results) if results else 0.0,
+        "fallback_ids": [r["id"] for r in fallbacks],
+        "timeout_ids": [r["id"] for r in timeouts],
+        "inference_checks": len(times),
+        "inference_median_ms": float(np.median(times)) if times else None,
+        "inference_p90_ms": float(np.percentile(times, 90)) if times else None,
+    }
+    return {"summary": summary, "items": results}
+
+
+def fmt(value, digits=2, suffix=""):
+    return "n/a" if value is None else f"{value:.{digits}f}{suffix}"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--models", default="turnsense,smartturn-int8,smartturn-fp32",
+                    help="comma-separated: turnsense, smartturn-int8, smartturn-fp32")
+    ap.add_argument("--threshold", type=float, default=None, help="override classifier threshold")
+    ap.add_argument("--json", type=Path, default=None)
+    args = ap.parse_args(argv)
+    fixtures = build_fixtures()
+    print(f"fixtures: {len(fixtures)} items "
+          f"({sum(f['kind'] == 'incomplete' for f in fixtures)} incomplete, "
+          f"{sum(f['kind'] == 'complete' for f in fixtures)} complete)", flush=True)
+    outputs = []
+    for name in [m.strip() for m in args.models.split(",") if m.strip()]:
+        started = time.perf_counter()
+        result = evaluate(name, fixtures, args.threshold)
+        outputs.append(result)
+        s = result["summary"]
+        print(f"\n{name}: threshold={s['threshold']:.2f} premature={s['premature_count']}/{s['incomplete']} "
+              f"({100 * s['premature_rate']:.1f}%) latency_median={fmt(s['latency_median_s'], 3, 's')} "
+              f"latency_p90={fmt(s['latency_p90_s'], 3, 's')} fallback={s['fallback_count']}/{s['items']} "
+              f"({100 * s['fallback_rate']:.1f}%) inference_median={fmt(s['inference_median_ms'], 1, 'ms')} "
+              f"p90={fmt(s['inference_p90_ms'], 1, 'ms')} ({time.perf_counter() - started:.1f}s)", flush=True)
+        if s["premature_ids"]:
+            print("  premature:", ", ".join(s["premature_ids"]), flush=True)
+        if s["fallback_ids"]:
+            print("  fallback:", ", ".join(s["fallback_ids"]), flush=True)
+        if s["timeout_ids"]:
+            print("  timeout:", ", ".join(s["timeout_ids"]), flush=True)
+        late = [r for r in result["items"] if r["kind"] == "complete" and r["latency_s"] is not None and r["latency_s"] > 0.8]
+        if late:
+            print("  latency > 0.8s: " + ", ".join(f"{r['id']}={r['latency_s']:.2f}s" for r in late), flush=True)
+    print("\nmodel                 premature     latency med / p90    fallback        inference med / p90")
+    for result in outputs:
+        s = result["summary"]
+        print(f"{s['model']:20} {100 * s['premature_rate']:5.1f}% ({s['premature_count']:2}/{s['incomplete']})  "
+              f"{fmt(s['latency_median_s'], 3)} / {fmt(s['latency_p90_s'], 3)} s     "
+              f"{100 * s['fallback_rate']:5.1f}% ({s['fallback_count']:2}/{s['items']})  "
+              f"{fmt(s['inference_median_ms'], 1)} / {fmt(s['inference_p90_ms'], 1)} ms")
+    if args.json:
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(outputs, indent=2) + "\n")
+        print(f"wrote {args.json}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -36,6 +36,7 @@ from .models import (
     TEXT_MODEL_ID,
 )
 from .turnsense import TurnSense, WINDOW_SAMPLES
+from .smartturn import SmartTurn
 from .stretch import TimeStretcher
 from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, is_request_for_core, is_pending_reply
 from .text_pipeline import PhononSpeaker, reply_text, text_chunks
@@ -278,15 +279,25 @@ class BargeGate:
 @asynccontextmanager
 async def lifespan(app):
     mx.set_cache_limit(MLX_CACHE_LIMIT_MIB * 1024 ** 2)
+    turn = os.getenv("LFM_TURN", "turnsense")
+    if turn == "turnsense":
+        detector_cls, turn_name, turn_threshold = TurnSense, "TurnSense", 0.60
+    elif turn == "smartturn":
+        detector_cls = SmartTurn
+        turn_name = f"SmartTurn ({os.getenv('LFM_SMARTTURN_VARIANT', 'int8')})"
+        turn_threshold = float(os.getenv("LFM_SMARTTURN_THRESHOLD", "0.5"))
+    else:
+        raise ValueError(f"unknown LFM_TURN {turn!r}; expected turnsense or smartturn")
     with ThreadPoolExecutor(max_workers=1) as executor, ThreadPoolExecutor(max_workers=1) as detector_executor:
         loop = asyncio.get_running_loop()
         app.state.voice, app.state.detector = await asyncio.gather(
             loop.run_in_executor(executor, VoiceModel),
-            loop.run_in_executor(detector_executor, TurnSense),
+            loop.run_in_executor(detector_executor, detector_cls),
         )
         app.state.executor = executor
         app.state.detector_executor = detector_executor
         app.state.detector_lock = asyncio.Lock()
+        app.state.turn_threshold = turn_threshold
         app.state.barge_factory = None
         app.state.barge_vad_factory = None
         if os.getenv('LFM_BARGE') == 'trelis':
@@ -295,7 +306,7 @@ async def lifespan(app):
 
             app.state.barge_factory = await loop.run_in_executor(detector_executor, load_trelis)
             app.state.barge_vad_factory = load_vad_fn
-        log.info("%s and TurnSense loaded (MLX cache limit: %d MiB)", app.state.voice.model_id, MLX_CACHE_LIMIT_MIB)
+        log.info("%s and %s loaded (MLX cache limit: %d MiB)", app.state.voice.model_id, turn_name, MLX_CACHE_LIMIT_MIB)
         yield
 
 
@@ -324,7 +335,7 @@ async def turn_check(request: Request):
         label, score = await asyncio.get_running_loop().run_in_executor(
             app.state.detector_executor, app.state.detector.classify, np.clip(audio, -1, 1),
         )
-    return {"finished": label == "complete" and score >= 0.60}
+    return {"finished": label == "complete" and score >= app.state.turn_threshold}
 
 
 @app.websocket("/voice")

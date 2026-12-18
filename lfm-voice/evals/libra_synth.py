@@ -55,6 +55,13 @@ def collect_jobs() -> list[dict]:
             kind = str(item.get("kind") or "speech")
             if kind.replace("-", "_") in NOISE_KINDS:
                 continue
+            if number == 17:
+                if kind == "incomplete":
+                    add(iid, item.get("pre") or "")
+                    add(iid, item.get("continuation") or "")
+                else:
+                    add(iid, item.get("text") or "")
+                continue
             if number == 12 or kind.startswith("I"):
                 prompt = item.get("prompt") or suite_prompt or "Tell me about clouds."
                 add(f"{iid}:base", prompt)
