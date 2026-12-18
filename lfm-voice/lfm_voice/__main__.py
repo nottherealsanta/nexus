@@ -8,7 +8,8 @@ def main():
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int, default=int(os.getenv("LFM_PORT", "7861")))
     serve.add_argument("--tools", choices=("demo", "manager"), default="demo")
-    serve.add_argument("--barge", choices=("trelis", "off"), default=os.getenv("LFM_BARGE", "trelis"))
+    serve.add_argument("--barge", choices=("trelis", "bcdet", "off"), default=os.getenv("LFM_BARGE", "trelis"))
+    serve.add_argument("--barge-gate", choices=("on", "off"), default=os.getenv("LFM_BARGE_GATE", "on"))
     serve.add_argument("--turn", choices=("turnsense", "smartturn", "combo"), default=os.getenv("LFM_TURN", "combo"))
     sub.add_parser("download")
     args = parser.parse_args()
@@ -35,11 +36,15 @@ def main():
             allow_patterns=("smart-turn-v3.2-cpu.onnx", "smart-turn-v3.2-gpu.onnx"),
         )
         snapshot_download("Trelis/barge-in-detector")
+        from .bcdet import MODEL_ID as BCDET_ID, MODEL_REVISION as BCDET_REVISION, ONNX_FILE
+        hf_hub_download(BCDET_ID, ONNX_FILE, revision=BCDET_REVISION)
+        hf_hub_download(BCDET_ID, "model.json", revision=BCDET_REVISION)
         snapshot_download("UsefulSensors/moonshine-tiny", revision="390624ed33d594443aa4aa221f5b9f283b545b5a")
         return
     os.environ["LFM_PORT"] = str(args.port)
     os.environ["LFM_TOOLS"] = args.tools
     os.environ["LFM_BARGE"] = args.barge
+    os.environ["LFM_BARGE_GATE"] = args.barge_gate
     os.environ["LFM_TURN"] = args.turn
     from .server import app, MAX_BYTES
     import uvicorn
