@@ -8,7 +8,7 @@ the selected classifier is called in-process (the same classify() + threshold
 the /turn-check endpoint uses, without importing the heavy audio server).
 
 Run from lfm-voice/:
-    uv run python evals/turn_eval.py --models turnsense,smartturn-int8,smartturn-fp32
+    uv run python evals/turn_eval.py --models turnsense,combo --incomplete-set both
 """
 from __future__ import annotations
 
@@ -423,18 +423,13 @@ def replay(detector, classify, threshold: float, audio: np.ndarray, combo=None):
                     label, score = combo["turn"].classify(samples)
                     turn_ok = label == "complete" and score >= 0.60
                     smart_score = None
-                    if combo["mode"] == "and":
-                        if turn_ok:
-                            _, smart_score = combo["smart"].classify(samples)
-                        finished = turn_ok and smart_score is not None and smart_score >= combo["smart_threshold"]
+                    if turn_ok:
+                        finished = True
+                    elif trailing_s + 1e-9 >= combo["late_s"]:
+                        _, smart_score = combo["smart"].classify(samples)
+                        finished = smart_score >= combo["smart_threshold"]
                     else:
-                        if turn_ok:
-                            finished = True
-                        elif trailing_s + 1e-9 >= combo["late_s"]:
-                            _, smart_score = combo["smart"].classify(samples)
-                            finished = smart_score >= combo["smart_threshold"]
-                        else:
-                            finished = False
+                        finished = False
                     detail = {"trailing_s": round(trailing_s, 3),
                               "turn_score": round(float(score), 4), "turn_label": label,
                               "smart_score": None if smart_score is None else round(float(smart_score), 4)}
@@ -463,34 +458,23 @@ def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
         from lfm_voice.turnsense import TurnSense
         detector = TurnSense()
         threshold = 0.60
-    elif name.startswith("smartturn-"):
-        from lfm_voice.smartturn import SmartTurn
-        variant = name.split("-", 1)[1]
-        os.environ["LFM_SMARTTURN_VARIANT"] = variant
-        detector = SmartTurn(variant=variant)
-        threshold = detector.threshold
-    elif name.startswith("combo-"):
+    elif name == "combo" or name.startswith(("combo:", "combo-or-late")):
         from lfm_voice.turnsense import TurnSense
         from lfm_voice.smartturn import SmartTurn
         base, _, tpart = name.partition(":")
-        if base == "combo-and":
-            mode, late_s, extra_checks = "and", None, ()
-            smart_threshold = 0.5
-        elif base.startswith("combo-or-late"):
-            mode = "or_late"
-            late_s = 1.2 if "1200" in base else 0.8
-            extra_checks = (int(round(late_s / 0.02)),)
-            smart_threshold = float(tpart) if tpart else 0.9
-        else:
+        if base not in ("combo", "combo-or-late-1200", "combo-or-late-800"):
             raise ValueError(f"unknown combo model {name!r}")
-        if threshold_override is not None and mode == "or_late":
+        late_s = 0.8 if "800" in base else 1.2
+        extra_checks = (int(round(late_s / 0.02)),)
+        smart_threshold = float(tpart) if tpart else 0.9
+        if threshold_override is not None:
             smart_threshold = threshold_override
         detector = None
         threshold = smart_threshold
         combo = {
-            "mode": mode, "late_s": late_s, "extra_checks": extra_checks,
+            "late_s": late_s, "extra_checks": extra_checks,
             "smart_threshold": smart_threshold,
-            "turn": TurnSense(), "smart": SmartTurn(variant="fp32"),
+            "turn": TurnSense(), "smart": SmartTurn(),
         }
     else:
         raise ValueError(f"unknown model {name!r}")
@@ -567,8 +551,8 @@ def fmt(value, digits=2, suffix=""):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--models", default="turnsense,smartturn-int8,smartturn-fp32",
-                    help="comma-separated: turnsense, smartturn-int8, smartturn-fp32")
+    ap.add_argument("--models", default="turnsense,combo",
+                    help="comma-separated: turnsense, combo[:smart-threshold]")
     ap.add_argument("--threshold", type=float, default=None, help="override classifier threshold")
     ap.add_argument("--incomplete-set", choices=("standalone", "spliced", "both"), default="both")
     ap.add_argument("--json", type=Path, default=None)

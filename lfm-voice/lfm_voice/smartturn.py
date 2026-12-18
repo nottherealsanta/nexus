@@ -9,10 +9,7 @@ SAMPLE_RATE = 16000
 WINDOW_SAMPLES = 8 * SAMPLE_RATE
 MODEL_REPO = "pipecat-ai/smart-turn-v3"
 MODEL_REVISION = "f766f81d3cfdf7737ac64aad813d91bbfd56bf93"
-MODEL_FILES = {
-    "int8": "smart-turn-v3.2-cpu.onnx",
-    "fp32": "smart-turn-v3.2-gpu.onnx",
-}
+MODEL_FILE = "smart-turn-v3.2-gpu.onnx"
 
 
 def build_session(path):
@@ -26,15 +23,11 @@ def build_session(path):
 class SmartTurn:
     """pipecat-ai/smart-turn-v3 (v3.2) inference, following the reference predict_endpoint."""
 
-    def __init__(self, variant=None):
+    def __init__(self):
         from transformers import WhisperFeatureExtractor
 
-        self.variant = (variant or os.getenv("LFM_SMARTTURN_VARIANT", "int8")).lower()
-        if self.variant not in MODEL_FILES:
-            raise ValueError(f"unknown Smart Turn variant {self.variant!r}; expected int8 or fp32")
-        self.threshold = float(os.getenv("LFM_SMARTTURN_THRESHOLD", "0.5"))
         path = hf_hub_download(
-            MODEL_REPO, MODEL_FILES[self.variant],
+            MODEL_REPO, MODEL_FILE,
             revision=MODEL_REVISION, local_files_only=True,
         )
         self.session = build_session(path)
@@ -61,7 +54,7 @@ class SmartTurn:
         input_features = np.expand_dims(input_features, axis=0)
         outputs = self.session.run(None, {"input_features": input_features})
         probability = float(outputs[0][0].item())
-        label = "complete" if probability > self.threshold else "incomplete"
+        label = "complete" if probability > 0.5 else "incomplete"
         return label, probability
 
 
@@ -78,27 +71,21 @@ def trailing_silence_s(audio) -> float:
 
 
 class ComboTurn:
-    """Combine TurnSense with Smart Turn fp32; defaults to the evaluated best rule."""
+    """Combine TurnSense with Smart Turn fp32 using the evaluated late-silence rule."""
 
     def __init__(self):
         from .turnsense import TurnSense
 
-        self.rule = os.getenv("LFM_COMBO_RULE", "or-late")
-        if self.rule not in {"or-late", "and"}:
-            raise ValueError(f"unknown LFM_COMBO_RULE {self.rule!r}; expected or-late or and")
         self.late_s = float(os.getenv("LFM_COMBO_LATE_MS", "1200")) / 1000.0
         self.smart_threshold = float(os.getenv("LFM_COMBO_SMART_THRESHOLD", "0.9"))
         self.turn_threshold = float(os.getenv("LFM_COMBO_TURN_THRESHOLD", "0.60"))
         self.turn = TurnSense()
-        self.smart = SmartTurn(variant="fp32")
+        self.smart = SmartTurn()
 
     def classify(self, audio, trailing_ms=None):
         label, score = self.turn.classify(audio)
         turn_ok = label == "complete" and score >= self.turn_threshold
-        if self.rule == "and":
-            _, smart_score = self.smart.classify(audio)
-            finished = turn_ok and smart_score >= self.smart_threshold
-        elif turn_ok:
+        if turn_ok:
             finished = True
         elif (trailing_ms / 1000.0 if trailing_ms is not None else trailing_silence_s(audio)) >= self.late_s:
             _, smart_score = self.smart.classify(audio)

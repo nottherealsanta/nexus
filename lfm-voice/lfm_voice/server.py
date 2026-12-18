@@ -36,7 +36,7 @@ from .models import (
     TEXT_MODEL_ID,
 )
 from .turnsense import TurnSense, WINDOW_SAMPLES
-from .smartturn import ComboTurn, SmartTurn
+from .smartturn import ComboTurn
 from .stretch import TimeStretcher
 from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, is_request_for_core, is_pending_reply
 from .text_pipeline import PhononSpeaker, reply_text, text_chunks
@@ -282,20 +282,15 @@ async def lifespan(app):
     turn = os.getenv("LFM_TURN", "combo")
     if turn == "turnsense":
         detector_cls, turn_name, turn_threshold = TurnSense, "TurnSense", 0.60
-    elif turn == "smartturn":
-        detector_cls = SmartTurn
-        turn_name = f"SmartTurn ({os.getenv('LFM_SMARTTURN_VARIANT', 'int8')})"
-        turn_threshold = float(os.getenv("LFM_SMARTTURN_THRESHOLD", "0.5"))
     elif turn == "combo":
         detector_cls = ComboTurn
         turn_name = (
-            f"Combo ({os.getenv('LFM_COMBO_RULE', 'or-late')}, "
-            f"{os.getenv('LFM_COMBO_LATE_MS', '1200')} ms, "
+            f"Combo (TurnSense + Smart Turn fp32, late {os.getenv('LFM_COMBO_LATE_MS', '1200')} ms, "
             f"Smart fp32 >= {os.getenv('LFM_COMBO_SMART_THRESHOLD', '0.9')})"
         )
         turn_threshold = 0.5
     else:
-        raise ValueError(f"unknown LFM_TURN {turn!r}; expected turnsense, smartturn or combo")
+        raise ValueError(f"unknown LFM_TURN {turn!r}; expected turnsense or combo")
     with ThreadPoolExecutor(max_workers=1) as executor, ThreadPoolExecutor(max_workers=1) as detector_executor:
         loop = asyncio.get_running_loop()
 
@@ -321,19 +316,16 @@ async def lifespan(app):
         app.state.barge_factory = None
         app.state.barge_vad_factory = None
         app.state.barge_kind = os.getenv('LFM_BARGE', 'trelis')
-        gate_on = os.getenv('LFM_BARGE_GATE', 'on').lower() not in ('off', '0', 'false', 'no')
-        if app.state.barge_kind in ('trelis', 'bcdet'):
+        if app.state.barge_kind == 'trelis':
             from .barge_detector import load_vad_fn
 
-            if app.state.barge_kind == 'trelis':
-                from .trelis import load_trelis
-                app.state.barge_factory = await loop.run_in_executor(detector_executor, load_trelis)
-            else:
-                from .bcdet import load_bcdet
-                app.state.barge_factory = await loop.run_in_executor(detector_executor, load_bcdet)
-            if gate_on:
-                app.state.barge_vad_factory = load_vad_fn
-        log.info("%s and %s loaded (MLX cache limit: %d MiB)", app.state.voice.model_id, turn_name, MLX_CACHE_LIMIT_MIB)
+            from .trelis import load_trelis
+            app.state.barge_factory = await loop.run_in_executor(detector_executor, load_trelis)
+            app.state.barge_vad_factory = load_vad_fn
+        elif app.state.barge_kind != 'off':
+            raise ValueError(f"unknown LFM_BARGE {app.state.barge_kind!r}; expected trelis or off")
+        log.info("%s, %s and %s barge loaded (MLX cache limit: %d MiB)",
+                 app.state.voice.model_id, turn_name, app.state.barge_kind, MLX_CACHE_LIMIT_MIB)
         yield
 
 
@@ -387,10 +379,7 @@ async def voice(ws: WebSocket):
     factory = app.state.barge_factory
     detector = await loop.run_in_executor(app.state.detector_executor, factory) if factory else None
     if detector is not None:
-        # Barge needs speech + classifier approval: no early-VAD reflex cut and a strict enough
-        # threshold that short backchannels (right/okay/mm-hm) do not cut the voice.
-        default_threshold = "0.7" if getattr(app.state, "barge_kind", "trelis") == "bcdet" else "0.68"
-        detector.threshold = float(os.getenv("LFM_BARGE_THRESHOLD", default_threshold))
+        detector.threshold = 0.68
         if hasattr(detector, "reflex_window_ms"):
             detector.reflex_window_ms = float(os.getenv("LFM_BARGE_REFLEX_MS", "0"))
         if hasattr(detector, "set_output_rate"):
