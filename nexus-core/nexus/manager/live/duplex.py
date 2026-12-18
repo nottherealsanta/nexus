@@ -286,6 +286,7 @@ class DuplexVoice:
         self._muted = False
         self._accept_input = True
         self._farewell_done = asyncio.Event()
+        self._farewell_pending = False
         self._client: _Connection | None = None
         self.stats: Counter[str] = Counter()
         self.style = "duplex"
@@ -372,7 +373,8 @@ class DuplexVoice:
     def stop_input(self) -> None:
         """Stop forwarding microphone audio to the voice model; keep the service fed with paced silence."""
         self._accept_input = False
-        self._wake_loops()
+        self._farewell_pending = True
+        self._frame_ready.set()
 
     async def wait_farewell(self) -> None:
         await self._farewell_done.wait()
@@ -791,6 +793,14 @@ class DuplexVoice:
             return
         previous = self._last_delegate_frame
         self._last_delegate_frame = max(previous, frame)
+        raw_text = payload.get("text")
+        text = raw_text.strip() if isinstance(raw_text, str) else ""
+        if text:
+            self._pending_delegations.add(delegation_id)
+            self.stats["delegate.accepted"] += 1
+            self.stats["delegate.text_source.service"] += 1
+            self._spawn_task(self._run_delegate(delegation_id, b"", text=text))
+            return
         lower = max(0, previous)
         if self._spans:
             spans = [(start, end) for start, end in self._spans
@@ -804,6 +814,7 @@ class DuplexVoice:
             return
         self._pending_delegations.add(delegation_id)
         self.stats["delegate.accepted"] += 1
+        self.stats["delegate.text_source.stt"] += 1
         self._spawn_task(self._run_delegate(delegation_id, wav))
 
     async def _transcribe_audio(self, wav: bytes) -> Any:
@@ -815,16 +826,19 @@ class DuplexVoice:
             result = await result
         return result
 
-    async def _run_delegate(self, delegation_id: str, wav: bytes) -> None:
+    async def _run_delegate(self, delegation_id: str, wav: bytes, *, text: str = "") -> None:
         succeeded = False
         try:
             if not self._call_current():
                 self._pending_delegations.discard(delegation_id)
                 return
-            raw = await self._transcribe_audio(wav)
-            if hasattr(raw, "text"):
-                raw = raw.text
-            transcript = raw.strip() if isinstance(raw, str) else ""
+            if text:
+                transcript = text
+            else:
+                raw = await self._transcribe_audio(wav)
+                if hasattr(raw, "text"):
+                    raw = raw.text
+                transcript = raw.strip() if isinstance(raw, str) else ""
             if self._ending or not self._call_current():
                 self._pending_delegations.discard(delegation_id)
                 return
@@ -882,6 +896,8 @@ class DuplexVoice:
             text = redact(str(error))
         text = redact(text)[:MAX_RESULT_CHARS]
         self.stats[f"result.{status}"] += 1
+        if self._farewell_pending:
+            self._farewell_done.set()
         if not self._ending:
             self._spawn_task(self._send_result(delegation_id, status, text))
 
