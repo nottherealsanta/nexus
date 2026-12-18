@@ -21,7 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 88 | [A full-duplex voice front with its own tools, and the Manager behind it](88-duplex-voice-front.md) | Planning | Step 1 (quick fixes) |
+| 88 | [A full-duplex voice front with its own tools, and the Manager behind it](88-duplex-voice-front.md) | AmphionLive audio integration; two backends chosen | Bind local STT transcripts to delegated voice turns, then verify spoken Manager work and barge-in |
 | 87 | [The Manager as one assistant: relevant context, memory, works for anything](87-manager-one-assistant.md) | Planning, decisions taken; starts after 86 | Step 1 (Manager episodes in the idle archive, recap) |
 | 86 | [Manager voice: text pipeline or LFM3-Audio, natural interruptions](86-manager-voice-choice.md) | Landed 2026-12-18: T + combo end of turn (TurnSense + Smart Turn) + Trelis | User restarts Core and checks it live (step 7, with 84 step 6); 10d (MaAI + noise classifier) not started |
 | 84 | [LFM3 Audio as the Manager's local voice; General rail entry](84-lfm-manager-voice.md) | Steps 1–5 merged; step 6 (live acceptance) open | Live check with 86 step 7 after the user restarts Core |

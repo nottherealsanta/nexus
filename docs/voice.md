@@ -1,6 +1,6 @@
 # Voice
 
-For the Manager's local LFM voice, `nexus voice lfm init` installs its separate runtime and downloads its models online. `nexus voice lfm status` queries the running Core's supervisor; see [the Manager](manager.md).
+Manager conversation is separate from dictation, recording and general synthesis. Choose self-hosted AmphionLive or GPT-Live in [Manager settings](manager.md#choose-a-voice-backend).
 
 Rune's standalone recorder (2026-12-05): desktop native capture through `rune-media`, a continuous 16 kHz
 resampler, a durable Rune-owned `nexus-recorder-spool`, sequential lease/chunk/heartbeat/stop transport, pending-create
