@@ -42,7 +42,10 @@ from .interrupts import (
 from .stretch import TimeStretcher
 
 SHORT_REPLY_SAMPLES = 16000 * 5 // 2
-SPEECH_RATE = 1.5
+SPEECH_RATE = 1.25
+# Replies were too quiet (user, 2026-12-18): each spoken sentence is peak-normalised to this level, with the gain capped.
+SPEECH_PEAK = 0.89
+SPEECH_MAX_GAIN = 4.0
 TEXT_MAX_TOKENS = 640
 TTS_MAX_CHUNK_CHARS = 400
 CHAT_SENTENCE_CAP = 2
@@ -328,6 +331,9 @@ class PhononSpeaker:
         if self.cancelled.is_set():
             return
         stretched = TimeStretcher(SPEECH_RATE, self.rate).process(np.clip(audio, -1, 1), final=True)
+        peak = float(np.max(np.abs(stretched))) if len(stretched) else 0.0
+        if peak > 1e-4:
+            stretched = stretched * min(SPEECH_MAX_GAIN, SPEECH_PEAK / peak)
         if self.cancelled.is_set():
             return
         if len(stretched):
