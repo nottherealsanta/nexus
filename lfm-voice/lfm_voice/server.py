@@ -289,12 +289,19 @@ async def lifespan(app):
         app.state.detector_lock = asyncio.Lock()
         app.state.barge_factory = None
         app.state.barge_vad_factory = None
-        if os.getenv('LFM_BARGE') == 'trelis':
+        app.state.barge_kind = os.getenv('LFM_BARGE', 'trelis')
+        gate_on = os.getenv('LFM_BARGE_GATE', 'on').lower() not in ('off', '0', 'false', 'no')
+        if app.state.barge_kind in ('trelis', 'bcdet'):
             from .barge_detector import load_vad_fn
-            from .trelis import load_trelis
 
-            app.state.barge_factory = await loop.run_in_executor(detector_executor, load_trelis)
-            app.state.barge_vad_factory = load_vad_fn
+            if app.state.barge_kind == 'trelis':
+                from .trelis import load_trelis
+                app.state.barge_factory = await loop.run_in_executor(detector_executor, load_trelis)
+            else:
+                from .bcdet import load_bcdet
+                app.state.barge_factory = await loop.run_in_executor(detector_executor, load_bcdet)
+            if gate_on:
+                app.state.barge_vad_factory = load_vad_fn
         log.info("%s and TurnSense loaded (MLX cache limit: %d MiB)", app.state.voice.model_id, MLX_CACHE_LIMIT_MIB)
         yield
 
@@ -339,10 +346,14 @@ async def voice(ws: WebSocket):
     factory = app.state.barge_factory
     detector = await loop.run_in_executor(app.state.detector_executor, factory) if factory else None
     if detector is not None:
-        # Barge needs speech + Trelis approval: no early-VAD reflex cut and a strict enough
-        # classifier threshold that short backchannels (right/okay/mm-hm) do not cut the voice.
-        detector.threshold = float(os.getenv("LFM_BARGE_THRESHOLD", "0.68"))
-        detector.reflex_window_ms = float(os.getenv("LFM_BARGE_REFLEX_MS", "0"))
+        # Barge needs speech + classifier approval: no early-VAD reflex cut and a strict enough
+        # threshold that short backchannels (right/okay/mm-hm) do not cut the voice.
+        default_threshold = "0.7" if getattr(app.state, "barge_kind", "trelis") == "bcdet" else "0.68"
+        detector.threshold = float(os.getenv("LFM_BARGE_THRESHOLD", default_threshold))
+        if hasattr(detector, "reflex_window_ms"):
+            detector.reflex_window_ms = float(os.getenv("LFM_BARGE_REFLEX_MS", "0"))
+        if hasattr(detector, "set_output_rate"):
+            detector.set_output_rate(engine.output_rate)
     barge_gate = None
     if detector is not None and getattr(app.state, "barge_vad_factory", None) is not None:
         try:
@@ -357,6 +368,7 @@ async def voice(ws: WebSocket):
     turn = None
     turn_id = 0
     barge_turn = None
+    barge_first_at = None
     audio_turn = None
     awaiting_playback = None
     manager_answer = None
@@ -406,7 +418,7 @@ async def voice(ws: WebSocket):
             recent.append((audio, partial, heard))
 
     async def stop_turn():
-        nonlocal turn, awaiting_playback, audio_turn, current_meta, pending_barge_event
+        nonlocal turn, awaiting_playback, audio_turn, current_meta, pending_barge_event, barge_first_at
         meta = current_meta
         playing = meta is not None and (
             awaiting_playback is not None or audio_turn is not None
@@ -420,6 +432,7 @@ async def voice(ws: WebSocket):
         if barge_gate is not None:
             barge_gate.reset()
         pending_barge_event[0] = None
+        barge_first_at = None
         audio_turn = None
         awaiting_playback = None
         current_meta = None
@@ -545,6 +558,10 @@ async def voice(ws: WebSocket):
                 if isinstance(item, bytes):
                     if meta["first_audio_at"] is None:
                         meta["first_audio_at"] = time.monotonic()
+                        if detector is not None and hasattr(detector, "bot_start"):
+                            detector.bot_start(meta["first_audio_at"])
+                    if detector is not None and hasattr(detector, "bot_audio"):
+                        detector.bot_audio(item)
                     audio_turn = current_id
                     await ws.send_bytes(header + item)
                     continue
@@ -612,6 +629,10 @@ async def voice(ws: WebSocket):
                 if isinstance(item, bytes):
                     if meta["first_audio_at"] is None:
                         meta["first_audio_at"] = time.monotonic()
+                        if detector is not None and hasattr(detector, "bot_start"):
+                            detector.bot_start(meta["first_audio_at"])
+                    if detector is not None and hasattr(detector, "bot_audio"):
+                        detector.bot_audio(item)
                     await ws.send_bytes(header + item)
                     continue
                 await ws.send_json({**item, "turn": n})
@@ -782,10 +803,16 @@ async def voice(ws: WebSocket):
                 if (detector is None or audio_turn != turn_id or current_id != (turn_id | BARGE_TAG)
                         or len(raw) != BARGE_PACKET_BYTES):
                     continue
+                if barge_turn != turn_id:
+                    barge_first_at = time.monotonic()
                 event = await loop.run_in_executor(app.state.detector_executor, check_barge,
                                                    raw[TURN_HEADER.size:], barge_turn != turn_id)
                 barge_turn = turn_id
                 if event is not None:
+                    latency_ms = ((time.monotonic() - barge_first_at) * 1000.0
+                                  if barge_first_at is not None else 0.0)
+                    log.info("barge decision turn=%s latency_ms=%.1f reason=%s",
+                             turn_id, latency_ms, event.reason)
                     await stop_turn()
                     await ws.send_json({'type': 'barge', 'turn': turn_id, 'reason': event.reason})
                 continue

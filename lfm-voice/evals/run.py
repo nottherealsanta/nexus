@@ -1504,7 +1504,7 @@ def main(argv=None) -> int:
                     help="Manager model in the scratch Core (default scripted mock/manager_demo)")
     ap.add_argument("--core-seed", choices=["eval", "default"], default="eval",
                     help="scripted_manager_core seed: eval adds extra projects/sessions/pending items")
-    ap.add_argument("--barge", choices=["off", "trelis"], default="off")
+    ap.add_argument("--barge", choices=["off", "trelis", "bcdet"], default="off")
     ap.add_argument("--delegate-timeout", type=float, default=5.0, help="LFM_DELEGATE_TIMEOUT for our server")
     ap.add_argument("--timeout", type=float, default=180.0, help="per-turn receive timeout seconds")
     ap.add_argument("--judge", default="none", help="pluggable judge hook (only 'none' implemented)")
