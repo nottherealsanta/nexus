@@ -193,8 +193,10 @@ prompt says they are data. A turn started with no user words says so in its `<us
 
 ## Tools
 
-Defined in code (`tools.definitions()`); no agent file, skill, MCP server, hook or extension can add to them or to
-the prompt. Parameters never include a session id: sessions are *handles* (`auth-refactor`), persisted in
+Defined in code (`tools.definitions()`); no agent file, skill, hook or extension can add to them or to the prompt,
+except that the enabled global `[mcp.servers]` configured when an episode is created add `mcp_tool_search` and
+`mcp_call` to that episode's frozen catalog (project-scoped MCP servers are never included). Parameters never
+include a session id: sessions are *handles* (`auth-refactor`), persisted in
 `manager_handle` and stable for the session's life, or a `row` number on the card now on the stage. A raw id is
 refused.
 
@@ -203,14 +205,22 @@ refused.
 | read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
 | act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session`, `remember`, `forget` |
 | see and show | `navigate`, `show`, `clear_stage` |
+| MCP (only with global `[mcp.servers]`) | `mcp_tool_search`, `mcp_call` |
 
 The Manager's `open_project` and `open_session` reuse the navigation handshake; `open_website` emits a live `open_url` event after validating the public URL, and `start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their frozen tool catalog; the new tools are declared when a Manager session is created.
 
 `project_brief` reads only `AGENTS.md` at a registered project's root, rejects links outside that root, and returns up to 8,000 characters as untrusted data with clipping announced. It needs no user-words authority. The Manager is prompted to read it before starting a session or sending a new task, once per project per Manager session; existing sessions retain their frozen prompt and tool catalog.
 
 Web search uses the configured local SearXNG service and returns fenced untrusted results. Weather uses keyless
-Open-Meteo geocoding and a bounded three-day forecast. Neither read tool needs user-words authority. There is no
-general file, shell, MCP, settings, models, permissions, deletion, worktree deletion or merging tool.
+Open-Meteo geocoding and a bounded three-day forecast. Neither read tool needs user-words authority.
+
+MCP tools come from the enabled global `[mcp.servers]` configuration only, frozen into the new episode's catalog
+as `mcp_tool_search` and `mcp_call` plus the server listing. No project-scoped server is ever declared, and if no
+global server is configured neither tool is declared. Existing episodes keep their frozen catalog and listing.
+Read-only MCP tools (an explicit `readOnlyHint: true`, per `mcp/bridge.py`; unknown counts as mutating) run on any
+turn. Potentially mutating MCP tools follow the user-word authority rule: they are refused on notification-started
+turns and need `TurnState.authority`. Every MCP tool search and call is audited like other Manager actions. There
+is no general file, shell, settings, models, permissions, deletion, worktree deletion or merging tool.
 Existing episodes retain their frozen prompt and tool definitions; the new tools become available on the next
 episode rather than changing a live request prefix.
 
