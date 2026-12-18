@@ -4,7 +4,7 @@ from nexus.config import ConfigFile
 
 
 async def test_wake_enables_manager_and_starts_call(tmp_path, monkeypatch):
-    h = Harness(tmp_path, monkeypatch, mode="pipeline")
+    h = Harness(tmp_path, monkeypatch, mode="duplex")
     config = ConfigFile()
     current = config.read()
     config.patch(current["revision"], {"manager.enabled": False}, [])
@@ -14,7 +14,7 @@ async def test_wake_enables_manager_and_starts_call(tmp_path, monkeypatch):
         response = await h.client.post("/api/manager/wake", json=body)
         assert response.status_code == 200, response.text
         assert response.json()["enabled_now"] is True
-        assert response.json()["mode"] == "pipeline"
+        assert response.json()["mode"] == "duplex"
         assert response.json()["call_id"] == h.manager.call.call_id
         assert ConfigFile().read()["values"]["manager"]["enabled"] is True
         again = await h.client.post("/api/manager/wake", json=body)

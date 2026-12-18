@@ -24,7 +24,7 @@ async def h(tmp_path, monkeypatch):
 def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
     assert DEFAULTS["manager"] == {
-        "enabled": False, "mode": "lfm", "lfm_warm": False, "live_warm": False,
+        "enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice", "live_warm": False,
         "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
         "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"}
     assert "stage" not in DEFAULTS["manager"]
@@ -34,8 +34,12 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
 @pytest.mark.parametrize("key,value,ok", [
     ("enabled", True, True), ("enabled", "yes", False), ("model", "copilot/gpt-6-luna", True),
     ("model", "gpt-6", False), ("model", "nowhere/x", False), ("model", " copilot/x", False),
-    ("mode", "pipeline", True), ("mode", "live", True), ("mode", "lfm", True), ("mode", "voice", False),
-    ("lfm_warm", True, True), ("lfm_warm", "yes", False), ("live_warm", True, True), ("live_warm", 1, False),
+    ("mode", "duplex", True), ("mode", "live", True), ("mode", "lfm", False), ("mode", "pipeline", False),
+    ("mode", "voice", False), ("duplex_url", "ws://127.0.0.1:8765/voice", True),
+    ("duplex_url", "wss://duplex.example.test/voice", True), ("duplex_url", "ws://user:pass@host/voice", False),
+    ("duplex_url", "http://127.0.0.1:8765/voice", False), ("duplex_url", "ssh://host/voice", False),
+    ("duplex_url", "ws://bad host/voice", False),
+    ("lfm_warm", True, False), ("live_warm", True, True), ("live_warm", 1, False),
     ("effort", "medium", True), ("effort", "invalid", False),
     ("idle_episode_minutes", 5, True),
     ("idle_episode_minutes", 0, False), ("idle_episode_minutes", True, False), ("max_episode_tokens", 1999, False),

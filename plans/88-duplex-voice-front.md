@@ -50,15 +50,21 @@ flowchart LR
   Nexus work: messaging or steering a session, starting work, approvals, anything needing several reads. The handoff
   is asynchronous: the voice says it is on it and keeps talking; the Manager's answer is spoken when it arrives
   (reuse the late-answer path). The voice never claims a result before the Manager reports it.
-- **One backend interface, two backends:** GPT-Live now (`manager.mode = "live"`, `nexus-core/nexus/manager/live/`:
-  `protocol.py`, `transport.py`, `voice.py`, `prompt.py`), and a generic full-duplex endpoint later (a local or
-  remote speech-to-speech model behind the same interface). LFM stays as the offline fallback mode.
+- **Two voice backends.** The user chose standalone [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex)
+  (configured by a WebSocket URL, `manager.mode = "duplex"`) and GPT-Live (`manager.mode = "live"`).
+  Retire LFM and the experimental Manager speech pipeline, not Nexus dictation or general TTS. Preserve explicit
+  GPT-Live selections; move legacy local selections to duplex. Never fall back to sending audio to GPT-Live.
+
+## Standalone benchmark and integration boundary
+
+The standalone 9B MLX model with Phonon 31M CPU ran on an Apple Silicon M4. In a two-turn smoke run, local clip-end-to-audio latency was 1.623 s then 1.602 s; GPT-Live was 1.628 s then 1.725 s. Existing Nexus Cohere STT confirmed both recorded answers. The user then tried a real standalone microphone conversation and reported that it sounded good. These do not yet verify Nexus client audio, barge-in or voice-triggered Manager actions.
+
+AmphionLive does not emit a finished user transcript or correlate its `delegate` call with an authoritative user turn. Do not promote model-generated tool text into a Manager utterance. The audio integration can use the existing engine unchanged; spoken Manager actions require a final local STT clip and call-scoped turn binding first.
 
 ## Steps
 
 - [ ] 1. Quick fixes, independent of the new front:
-      (a) the "Shall I go on with the story?" bug: ask only right after a long-form reply was actually cut;
-      (b) greetings and hold-on/wait handled locally in LFM;
+      (a–b) LFM-specific fixes superseded by retiring LFM;
       (c) weather: `forecast_days` up to 16, home location from `memory.md`, better place disambiguation;
       (d) Manager effort `low` for voice turns;
       (e) Rune `open_project` navigation confirm;
@@ -68,8 +74,10 @@ flowchart LR
 - [ ] 3. GPT-Live backend gets those tools plus `ask_manager` (async), as function tools if the GPT-Live API
       supports them, otherwise through its delegation channel. Rewrite `live/prompt.py` ("You have no tools of your
       own" goes).
-- [ ] 4. Backend interface for a generic duplex endpoint (config: URL, auth, audio format, tool protocol), with a
-      mock backend for tests.
+- [ ] 4. Duplex backend: reuse the holder-only PCM audio socket. Connect to an independently hosted WebSocket
+      service at a configurable URL; Core never starts it and does not fall back to GPT-Live. The remote service
+      round trip passed with a synthetic clip and a reply verified by Nexus STT. Add transcripts and asynchronous
+      handoff only with verified user audio bound to the same turn.
 - [ ] 5. Timeline and context: every voice turn, voice tool call and Manager handoff appears in the Manager
       episode's timeline in order (one timeline rule).
 - [ ] 6. Evaluation: a scripted conversation set (greeting, weather now/next week, web question, session status,
@@ -78,4 +86,4 @@ flowchart LR
 ## Decisions needed from the user
 
 - Settings navigation by voice (reverses plan Q4)?
-- Default mode: GPT-Live (cloud audio) with LFM as fallback?
+- Decided 2026-12-18: use AmphionLive and GPT-Live; retire the earlier Manager voice models.

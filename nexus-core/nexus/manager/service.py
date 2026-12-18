@@ -44,6 +44,7 @@ from . import memory as memory_mod
 from . import menu as menu_mod
 from .consent import Consent
 from .context import WorldRow
+from .live.duplex import DUPLEX_URL_DEFAULT, DuplexVoice
 from .live.media import FRAME_SAMPLES, RATE
 from .live.protocol import LiveError
 from .live.voice import LiveVoice
@@ -165,11 +166,12 @@ class ManagerService:
         self._tools: Any = None
         self._lock = asyncio.Lock()
         self._topic_hook_ready = False
-        self.live: LiveVoice | None = None
+        self.live: LiveVoice | DuplexVoice | None = None
         self._live_starting = False  # a voice is being opened; `live` may already be set
         self._farewell_tasks: set[asyncio.Task[None]] = set()
         self.live_factory: Callable[[], Any] | None = None  # tests inject a fake transport
         self.peer_factory: Callable[[], Any] | None = None  # ... and a fake WebRTC peer
+        self.duplex_connect: Callable[[str], Any] | None = None  # tests inject a fake duplex service socket
         self.live_warm_pool: Any = None
 
     # -- wiring ---------------------------------------------------------------
@@ -215,7 +217,7 @@ class ManagerService:
         call = self.call
         if call is None or not call.active:
             return
-        if kind == "manager.speech" and self.live is not None:
+        if kind == "manager.speech" and self.live is not None and not isinstance(self.live, DuplexVoice):
             # GPT-Live speaks for itself: the sentence goes to the voice model, and the stage only shows it.
             self.live.speak(str(data.get("text") or ""), self._live_delegation(data))
             kind, data = "manager.caption", {"turn_id": data.get("turn_id"), "role": "manager",
@@ -357,22 +359,33 @@ class ManagerService:
             await self._teardown(retired)
 
     async def live_start(self, stream_id: str) -> dict[str, Any]:
-        """GPT-Live: Core opens the call (its own WebRTC peer to OpenAI). The client then sends and gets PCM over the audio socket."""
+        """Open the configured voice front: the WebSocket duplex service (default) or GPT-Live over WebRTC.
+
+        Either way the client sends and receives PCM16 mono 24 kHz on `/api/manager/live/audio` afterwards.
+        """
         from ..runtime import Conflict
 
         async with self._lock:
             call = self._holder(stream_id)
-            if self.settings()["mode"] != "live":
-                raise Conflict("the Manager is not in live mode ([manager] mode = \"live\")", code="live_mode_off")
-            status = self.consent.status(LIVE_CONSENT_REF)
-            if status["required"]:
-                raise Conflict("GPT-Live sends your voice and the Manager's words to OpenAI; acknowledge the privacy "
-                               "notice first (POST /api/manager/consent with provider \"codex\")", code="consent_required",
-                               payload={"consent": status})
+            settings = self.settings()
+            mode = settings["mode"]
+            if mode not in ("duplex", "live"):
+                raise Conflict("the Manager has no voice mode configured ([manager] mode = \"duplex\" or \"live\")",
+                               code="live_mode_off")
+            if mode == "live":
+                status = self.consent.status(LIVE_CONSENT_REF)
+                if status["required"]:
+                    raise Conflict("GPT-Live sends your voice and the Manager's words to OpenAI; acknowledge the privacy "
+                                   "notice first (POST /api/manager/consent with provider \"codex\")", code="consent_required",
+                                   payload={"consent": status})
             if self.live is not None or self._live_starting:
-                raise Conflict("a GPT-Live call is already open for this Manager call", code="live_busy")
-            prepared = self.live_warm_pool.take() if self.live_warm_pool is not None and self.settings()["live_warm"] else None
-            voice = LiveVoice(self, call, self.live_factory, self.peer_factory, prepared=prepared)
+                raise Conflict("a voice call is already open for this Manager call", code="live_busy")
+            if mode == "live":
+                prepared = self.live_warm_pool.take() if self.live_warm_pool is not None and settings["live_warm"] else None
+                voice: LiveVoice | DuplexVoice = LiveVoice(self, call, self.live_factory, self.peer_factory, prepared=prepared)
+            else:
+                voice = DuplexVoice(self, call, url=settings.get("duplex_url", DUPLEX_URL_DEFAULT),
+                                    connect=self.duplex_connect)
             # Visible to stop, status and _retire while it opens: opening its own
             # WebRTC peer and signing the signaling call can take seconds, and
             # the Manager lock must not be held for any of it.
@@ -382,13 +395,16 @@ class ManagerService:
             await voice.open()
         except LiveError as exc:
             async with self._lock:
+                ended = self.call is not call or not call.active or self.live is not voice
                 if self.live is voice:
                     self.live = None
                     self._live_starting = False
-                    if self.call is call and call.active:
+                    if not ended:
                         self._set_error(call, {"code": exc.code, "message": exc.message,
                                                "fix": "The call is still open for typing; start it again to retry the voice."})
             await voice.close("startup_failed")
+            if ended:
+                raise Conflict("the Manager call ended while the voice was starting", code="live_cancelled") from None
             raise Conflict(exc.message, code=exc.code) from None
         except BaseException:
             async with self._lock:
@@ -441,11 +457,11 @@ class ManagerService:
             session = self.current_episode() or self._new_episode(self.settings()["model"])
             return self.session_json(session)
 
-    def live_voice(self, stream_id: str) -> LiveVoice:
-        """The open GPT-Live voice for the holder's stream, for the audio socket."""
+    def live_voice(self, stream_id: str) -> LiveVoice | DuplexVoice:
+        """The open voice (duplex or GPT-Live) for the holder's stream, for the audio socket."""
         self._holder(stream_id)
         if self.live is None:
-            raise Forbidden("no GPT-Live call is open")
+            raise Forbidden("no voice call is open")
         return self.live
 
     def _publish_user_caption(self, call: Call, text: str) -> str:

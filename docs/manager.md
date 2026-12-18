@@ -1,14 +1,12 @@
 # The Manager
 
-The Concierge gives the Manager a voice: LFM or Codex voice handles conversation and hands deeper work to the Manager ("Concierge + Manager"). The Manager is an agent above all sessions: one per daemon, across every project. It finds, reads, starts,
+The Concierge gives the Manager a voice: self-hosted AmphionLive or GPT-Live handles conversation. The Manager is an agent above all sessions: one per daemon, across every project. It finds, reads, starts,
 steers and answers sessions, and it shows things to the user (cards) and can move the user's screen. It is not a
 coding agent: its only project-file read is the bounded `project_brief` tool, and it runs no commands. This page describes the code as it is.
 
 ## Rationale
 
-- **The Manager does not change with the voice.** LFM, pipeline, GPT-Live and typed input all feed the same model,
-  prompt, tools and context; a voice only turns sound into text and text into sound. Typed input is one more voice,
-  for quiet rooms and testing without a microphone.
+- **The Manager does not change with the voice.** Its model, prompt, tools and context are independent of the voice backend. GPT-Live delegates using the user’s transcript. AmphionLive currently handles conversation only; type in the same Manager to ask it to work with Nexus sessions.
 - **It is a visible session** under General (**View all sessions** in the header Manager menu), so it gets the loop, retries, provider auth, wire log, usage ledger and crash recovery. Its episode timeline is visible like any other session; the raw log stays in the inspector.
 - **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
   state snapshot keep it short and current.
@@ -55,48 +53,21 @@ an audio call.
 
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn.
 
-## LFM voice and warm lifecycle
+## Choose a voice backend
 
-`manager.mode = "lfm"` is Core's default. The separately installed Python server runs on loopback, in manager tool mode, with offline Hugging Face access; set `NEXUS_LFM_VOICE_DIR` to override its project location. `nexus voice lfm init` installs its runtime and downloads models; `nexus voice lfm status` queries Core. Core starts the supervisor on an audio call, reports loading via `GET /api/manager/lfm`, and proxies the holder's WebSocket and turn checks (forwarding the client's `trailing_ms` query). The default end-of-turn rule is `combo`: TurnSense ≥ 0.60, or after 1200 ms trailing silence Smart Turn v3.2 fp32 ≥ 0.9; the client checks at 380 ms and 1200 ms and sends `trailing_ms`. Interruptions use Trelis behind a 250 ms Silero VAD gate. The LFM server's `delegate` transcript goes to the Manager as a speech utterance, and Core returns the Manager's complete response as `speak`; the client never receives `delegate`. Every finished user turn also sends a `transcript` message (delegated or local); Core intercepts it, publishes the final user `manager.caption`, and handles spoken end phrases itself (`is_end_phrase` in `nexus/manager/service.py`). The audio client is the TUI and Rune desktop on macOS (`nexus-voice` crate over Core's `/api/manager/lfm/voice`); web, iOS and the phone layout say "LFM voice needs macOS". LFM speech output plays at natural speed (`SPEECH_RATE = 1.0` in `lfm-voice/lfm_voice/server.py` and `text_pipeline.py`; 1.5x and then 1.25x were too fast, user 2026-12-18). The text pipeline peak-normalises each spoken sentence to 0.89 (gain capped at 4x), because unscaled replies were too quiet. On the client, `nexus-voice` plays replies through Apple VoiceProcessingIO (which attenuates output) with +9 dB make-up gain and a 0.98 peak limiter (`NEXUS_VOICE_REPLY_GAIN_DB` overrides), and sets VPIO other-audio ducking to minimum; earcons keep their previous level. While a reply is audible, barge frames are gated by an adaptive echo threshold (`max(0.06, 3×` the call's echo floor`)`, `NEXUS_VOICE_BARGE_RMS` overrides the 0.06) that must hold for two consecutive 20 ms frames, so the Manager's own residual echo no longer interrupts it; `NEXUS_LIVE_HEADPHONES=1` bypasses the gate.
+In **Settings → Manager → Mode** (TUI and Rune), choose `duplex` for self-hosted [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex), or `live` for GPT-Live. Nexus Full Duplex is the local-first default. Explicit `live` selections stay in place; legacy `lfm` and `pipeline` selections now resolve to `duplex`. Dictation and general speech synthesis remain separate.
 
-The server defaults to the text pipeline (`LFM_MODEL=text`): Cohere Transcribe 2 Nano transcribes the clip, `LiquidAI/LFM3-1.7B-MLX-4bit` routes and chats in one pass (with a deterministic safety net for Nexus requests, status requests and pending replies), and Phonon `hf://gradium/phonon-40m-en` (q8) speaks with the Sterling voice from `gradium/phonon-voices`. Delegate answers, status digests and demo tool results are spoken through Phonon too; conversation history is kept as text (transcripts and answers), bounded like before. The text pipeline was chosen over LFM3-Audio on 2026-12-18 from the plan 86 evaluation; `LFM_MODEL=audio2` (LFM3-Audio hears and speaks, Cohere transcript for guards) stays selectable, and `LFM_MODEL=audio` keeps the previous three-pass LFM3-Audio path (`omni` is still available); model and voice constants live in `lfm-voice/lfm_voice/models.py`.
-Text-pipeline routing delegates by default: the concierge answers locally only pure social/small talk (greetings, thanks, how are you, farewells), short standalone acknowledgements, control phrases (stop, hold on, wait, never mind) and a status request answered from the digest; pending bare replies still go to Core as before. Any other question or request, about Nexus or the world, and any follow-up delegates immediately before local generation. If the Manager takes longer than a short delay, the server speaks one brief rotated acknowledgement ("One moment.", "Let me check.", "Checking now.", "Give me a second.") once per turn; local prompts never receive session/project facts, and near-duplicate consecutive sentences are suppressed in local replies. A new turn while a delegation is pending is delegated too; Core keeps the earlier pending answer for late delivery. The wire protocol and output sample rate are unchanged, and interruption works as before (`cancel` or a new turn stops LLM generation and Phonon). The evaluated alternatives (Smart Turn alone, Pikaia, OpenHRI, LiveKit and the pipecat backchannel detector) are recorded in `reports/`. `python -m lfm_voice download` fetches the configured Phonon model files and the single configured voice file, not the whole voice catalogue.
+```toml
+[manager]
+mode = "duplex"
+duplex_url = "ws://127.0.0.1:8765/voice"
+```
+
+Start Nexus Full Duplex independently, on the same machine as Core or on another machine. Set **Nexus Full Duplex URL** to the service's WebSocket endpoint as seen by Core. Use `ws://` for loopback or a trusted private network, and `wss://` with access control if the endpoint is reachable outside it. Core never installs, launches or manages the service. Both modes use the same holder-only client audio socket. If the URL is unavailable, Manager shows the error and does not switch to GPT-Live. The Manager reasoning model and its consent are unchanged.
 
 `POST /api/manager/wake` persists `manager.enabled = true` if needed and starts an audio call for the supplied stream; it does not bypass the Manager's provider-consent checks. The separate `/api/wake` endpoint still records wake detection under the listener lease.
 
-`manager.live_warm` uses the conservative fallback: while enabled in live mode Core prepares a local WebRTC peer and SDP offer, and the next GPT-Live audio start adopts it. It prepares a fresh peer after the call ends. It does not preconnect or authenticate to the provider: a remote call without a holder could emit transcripts and delegations before there is an authoritative user turn or episode. Disabling the setting closes the unused peer. This has only fake-transport tests, not a real-service check.
-
-### Tier 1: Core runs a clear action itself
-
-The LFM server routes only chat, status and a plain `delegate` (`{"type":"delegate","turn":..,"heard":"<ASR transcript>"}`);
-A Manager answer for a delegation the LFM server is no longer serving is still sent to the server as `speak`; the server queues it and speaks it later as a late answer when the voice is idle. Core keeps pending answers across new turns and `cancel` barge-ins and drops them only on disconnect or when the server sends `forget_pending` (the user said stop or never mind while a request was pending). Core sends it the `status` digest and nothing else: `{"type":"status","text":<digest>,"pending":<int>}`, where `pending` is the number of pending questions plus approvals that have been shown to the user (the ones the matcher could act on). It is sent on connect and whenever the digest text or the count changes, so the server can send short bare replies ("Yes", "No", "Allow it", "Option one") to Core while something is pending. For each `delegate` on the LFM path (typed input, GPT-Live and the
-pipeline voice are unchanged) Core decides deterministically from `heard`, with no model pick
-(`nexus/manager/menu.py`, `match`). Candidate actions come from live state (`build_menu`: one per pending question
-option, allow/deny per pending approval, relay for up to five root sessions); a candidate carries a private binding
-(session, request, option, decision). Core acts locally only when exactly one action matches; none or several is an
-ordinary Luna turn.
-
-- **Answer:** the words match an option label (fuzzy and phonetic, so "posters" is Postgres and "SQ light" is SQLite) or
-  its number ("2", "two", "option two", "second"; numbers do not count after an ask/tell opening). The question's session
-  is named, or is the only one asking, and the words name no other session.
-- **Allow / deny:** a clear yes or no (not both; "everything"/"all" never counts). The approval's session is named, or it
-  is the only presented pending approval. Bare "Yes" after overview or session_status reported it allows. No other session is named.
-- **Relay:** the words open with ask/tell/say to/let … know/check with/remind (after "can you", "please"), name exactly one
-  session, and carry no yes/no when that session has a pending approval; no answer or decision matched. When a question
-  or approval is pending on that session only "ask ..." relays (a question to it); "tell/remind/say to ..." may be an
-  answer, so it is Luna's.
-  "Summarize what the docs pass changed" has no opening, so it is Luna's.
-
-A session is named when its handle or title words are heard fuzzily; a session whose whole name was heard outranks one
-named by a single word ("a migration" does not name terraform-migration when "auth refactor" is also heard).
-The worker then admits the episode and builds the turn input exactly as for Luna, but calls the existing tool
-(`answer_question`, `decide_approval`, `send_to_session` with the heard words verbatim), so every authority, shown-first
-and rate-cap check, the audit row and `manager.acted` apply unchanged. On success it appends the turn input as a user
-message and a short result sentence ("Answered auth-refactor: SQLite.") as an assistant message through the normal
-`message.added` path and speaks the sentence as `speak`; the one Manager timeline and Luna's next turn show it. If the
-tool refuses or errors, nothing is appended and Luna takes the turn.
-
-`manager.lfm_warm` starts the local LFM server at Core startup and keeps it resident. When off, Core stops it after two minutes without an active Manager call; `NEXUS_LFM_IDLE_SECONDS` overrides the idle delay for tests. Core stops the server on shutdown. Changes to the setting are observed while Core is running.
+`manager.live_warm` applies to GPT-Live only. While enabled, Core prepares a local WebRTC peer and SDP offer for the next call, without preconnecting or authenticating to the provider. Disabling the setting closes the unused peer.
 
 ## The call
 
@@ -113,7 +84,7 @@ Routes and event fields are in [api.md](api.md#the-manager).
 
 `POST /api/manager/stop` and `POST /api/manager/live/stop` accept the call's `call_id` alongside `stream_id`. If it
 does not match the current call (a delayed stop from an old call), Core ignores the request and returns
-`200 {ok: true, ignored: true}`: the current call, its turn and its live/LFM voice are untouched. Without `call_id`
+`200 {ok: true, ignored: true}`: the current call, its turn and its voice are untouched. Without `call_id`
 the stop applies to the current call as before (`204`), so older clients keep working.
 
 A turn: `say` queues the utterance and returns `202 {turn_id}`. The worker runs one turn at a time:
@@ -138,7 +109,7 @@ When Manager is off in Settings, its header control is hidden. Turn it on in Set
 
 The new header control is for the TUI and Rune desktop only; NSH is frozen and unchanged. Left-click starts a voice call without opening the panel, or ends an active call. Wake detection also starts the call without opening the panel. Right-click (the TUI also has a menu key), or the `manager.header` command, opens a menu with **Wake word** on/off, **Open Manager panel** and **View all sessions**. The Recorder button moved from the header to the left rail, directly above Provider usage.
 
-During a call, the control widens into a dot-grid wave (just the dots, no pill or background) animated with live audio levels: blue (`blue`) while the user speaks, violet while the Manager speaks, and dim breathing between turns. At rest, wake listening shows a faint static dot wave; with wake off, the control is a dim Manager mark. In Rune pipeline mode, the Manager uses its own microphone after `GET /api/voice` says STT is ready; Enter, Space or `manager.talk` stops recording, transcribes through `POST /api/voice/transcribe` and sends `source: "speech"`. Empty transcripts are not sent and Esc drops a recording. Spoken end phrases such as “bye” end the call in every voice mode, including GPT-Live and LFM: Core publishes the final user `manager.caption` for each finished transcript, stops forwarding microphone audio to the voice model at once, lets the farewell reply finish (up to about 3 s after the reply ends or the turn completes), then retires the call with `manager.state active: false` through the same path as `stop()`. Wake word works again after the call ends.
+During a call, the control widens into a dot-grid wave (just the dots, no pill or background) animated with live audio levels: blue (`blue`) while the user speaks, violet while the Manager speaks, and dim breathing between turns. At rest, wake listening shows a faint static dot wave; with wake off, the control is a dim Manager mark. In GPT-Live, spoken end phrases such as “bye” end the call: Core publishes the final user `manager.caption` for each finished transcript, stops forwarding microphone audio to the voice model at once, lets the farewell reply finish (up to about 3 s after the reply ends or the turn completes), then retires the call with `manager.state active: false` through the same path as `stop()`. Wake word works again after the call ends.
 
 The Manager panel shows the current caption, card, typed input and **Open Manager session**. It is an opaque panel over a 40% scrim; Esc and an outside click close the panel while audio and model work continue. Typing and opening the Manager session do not require an audio call. The Manager session view holds typed and spoken turns; the panel does not show the model context or tools. The panel keeps the **Connect** / **Disconnect** and **Mute** / **Unmute** voice buttons. The phone retains its typed Manager tab (waveform tab icon; the title row carries the same dot wave and colours, plus Connect / Disconnect and Mute / Unmute; no debug view); the new header control is not part of the phone UI.
 
@@ -269,9 +240,7 @@ it is given (the offline `mock` provider is exempt). `redact.py` masks secret-sh
 values, private keys, `password = ...` and quoted JSON-style credential keys) in session text before the model sees it, in every `manager.speech`
 sentence, and in `POST /api/voice/speak` text. It is a pattern pass, not a guarantee, and the notice says so.
 
-Native NSH on macOS and iOS provides the same WAV microphone bridge to the Manager pipeline as dictation. The macOS bridge builds, but permission, actual capture and speaker playback have not been verified on a device. GPT-Live native audio remains separate and unavailable.
-
-## Speech (pipeline voice, server side)
+## Speech events and general synthesis
 
 `manager.speech` events leave as the model writes: a sentence is published the moment its end is seen, not when the
 turn finishes (`tests/test_manager_voice.py`). A client fetches each sentence from `POST /api/voice/speak {stream_id,
@@ -325,7 +294,7 @@ they are unchanged.
 
 ## What's up: the status digest
 
-The voice front end (the Concierge) answers "What's up?" at once from a status digest, with no handoff to the Manager.
+GPT-Live can answer “What’s up?” from a status digest without handing off to the Manager.
 `nexus/manager/digest.py` builds it from the same sources as the `overview` tool (`svc.world()`, `context.columns`,
 `ManagerTools._pending`): plain spoken text of at most 600 characters, in this order: sessions that need the user
 (each with its title and why: an approval, a question, blocked, failed), then running count, then sessions finished in
@@ -334,12 +303,9 @@ question. 3 running. 1 finished: 'LFM server'." Over the cap, the waiting clause
 ("and 5 more") and a later sentence that does not fit is dropped whole. Core has no unread-notification source (unread
 is client-side), so none is spoken.
 
-- **LFM**: the proxy sends `{"type":"status","text":digest}` upstream when the connection opens, then after
-  `session.status`, `session.created|updated|deleted`, `permission.asked|replied` and `question.asked|replied` bus
-  events. `DigestWatcher` debounces to one send per 2 s and only sends changed text.
-- **GPT-Live**: the digest is appended to the instructions at call open (`prompt.with_status`). Mid-call changes use
-  the same watcher and go as quiet context (`session.context.append`, commentary channel) because the Codex route has
-  no instructions update; the voice uses them for later questions and does not read them out.
+The digest is appended to the GPT-Live instructions at call open (`prompt.with_status`). Mid-call changes use
+`DigestWatcher` and go as quiet context (`session.context.append`, commentary channel) because the Codex route has
+no instructions update; the voice uses them for later questions and does not read them out.
 - Only a digest, titles included (redacted), leaves Core; nothing is acted on from it. Tests: `tests/test_manager_digest.py`.
 
 ## Cards and the stage
@@ -412,7 +378,7 @@ run.
 
 ## GPT-Live voice (M5; experimental, not verified against the real service)
 
-`[manager] mode = "live"` swaps the pipeline for GPT-Live over the ChatGPT (Codex) sign-in, model `gpt-live-1-codex`,
+`[manager] mode = "live"` selects GPT-Live over the ChatGPT (Codex) sign-in, model `gpt-live-1-codex`,
 with **client delegation**: OpenAI runs only the voice, the Manager stays the one brain. **Core owns the whole call**,
 so every client (TUI, NSH on every target, iOS) only captures the microphone and plays speech. Code:
 `nexus/manager/live/`: `protocol.py` (wire shapes) and `transport.py` (signaling POST and sideband socket), ported from
@@ -439,7 +405,7 @@ While the voice is open, `GET /api/manager` includes `call.live: {style, peer, c
 (the field is `null` otherwise): the wire route, the WebRTC peer state, whether the client's audio socket is attached,
 how many delegations are waiting for a Manager answer, and counters for audio and events from each side.
 
-- **Transcripts and authority.** Every user `turn.done` publishes a final user `manager.caption` (a delegated turn reuses that caption rather than duplicating it), and Core ends the call on a spoken end phrase exactly as in LFM mode. `session.delegation.created` carries no request. The Manager hears the *user's* `input_transcript` since the last hand-off as a
+- **Transcripts and authority.** Every user `turn.done` publishes a final user `manager.caption` (a delegated turn reuses that caption rather than duplicating it), and Core ends the call on a spoken end phrase. `session.delegation.created` carries no request. The Manager hears the *user's* `input_transcript` since the last hand-off as a
   `speech` utterance; the delegation's own text and everything the voice said are ignored. A delegation with no user
   speech is not sent to the Manager; the voice is told to ask again.
 - **Replies.** Each Manager sentence goes to the voice as a `say` append on that delegation (the voice paraphrases
@@ -467,7 +433,7 @@ in-process (that test skips where aiortc/PyAV lacks Opus); never with a real cal
 The native client has tested PCM framing (`native/src/live_pcm.rs`) and a bounded WebSocket transport
 (`native/src/live_socket.rs`). Neither is wired to the microphone, Manager or playback; they do not enable iOS GPT-Live yet.
 
-Live calls never use the Dictation setup path, including after a voice connection failure. The call keeps its Live error and accepts typed input; end it and start again to retry audio. `nexus voice init` installs the pipeline STT/TTS runtime and downloads its models; it does not set up Live calls.
+Neither voice backend uses the Dictation setup path, including after a voice connection failure. The call keeps its voice error and accepts typed input; end it and start again to retry audio. `nexus voice init` sets up the separate STT/TTS runtime.
 
 The Manager panel leaves the app visible behind a 40% scrim. The Rune header draws a grid of dots and the TUI a braille-dot wave (the TUI's ASCII mode falls back to one state glyph); neither uses an image protocol or cached sprite path.
 
