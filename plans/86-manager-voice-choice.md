@@ -303,6 +303,11 @@ wait.
         0.38/0.38 s, fallback 4.4%. Fixture bias found: the pre-pause fragments were synthesized on their own, so
         they end with sentence-final prosody. Rerun with fragments cut from full-sentence synthesis (word
         timestamps) in progress before deciding.
+        Spliced rerun (`7c3416e0`, fragments cut from full-sentence synthesis with `openai/whisper-base.en` word
+        timestamps, 38 items): spliced premature TurnSense 2.6%, Smart Turn fp32 23.7% @0.5, 15.8% @0.7, 10.5% @0.9
+        (int8 worse); complete-turn fallback TurnSense 30%, Smart Turn fp32 6% @0.5–0.7, 16% @0.9. Smart Turn alone
+        is not adopted. Testing combined rules (TurnSense, or Smart Turn after ≥ 800/1200 ms silence) to cut
+        TurnSense's 2.5 s fallbacks without more premature cut-offs.
       - Not addressed by either: suite 10's standalone cough/laugh/door/keyboard (Cohere turns them into words).
 
 ## Decisions (user, 2026-12-17)
