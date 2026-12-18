@@ -527,6 +527,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     # The scheduler is loop-owned and needs the voice manager, so build both before the recorder host.
     # Constructing these does no I/O; `lifespan` attaches the scheduler and starts the worker/sweeper.
     voice = voice_manager or VoiceManager(lambda: config.read()["values"]["voice"]["stt_model"])
+
+    async def duplex_transcribe(wav: bytes) -> str:
+        result = await voice.transcribe(wav)
+        return result.text
+
+    runtime.manager.duplex_transcribe = duplex_transcribe
     scheduler = RecorderScheduler(voice)
     # One recorder worker owns every synchronous (and possibly fsyncing) recorder operation.
     recorder = RecorderHost(runtime.bus, client_views, scheduler=scheduler)

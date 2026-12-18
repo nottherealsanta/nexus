@@ -11,13 +11,17 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
+import io
 import json
 import logging
+import math
 import re
 import sys
+import wave
 from array import array
 from collections import Counter, deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -41,9 +45,41 @@ MAX_MESSAGE_BYTES = 1_048_576
 MAX_OUT_QUEUE = MAX_QUEUED_FRAMES
 MAX_INPUT_BYTES = INPUT_RATE * 2 * 2  # two seconds of resampled microphone audio
 CHAR_MS = INPUT_FRAME_MS / 1000.0
+SAMPLE_RATE = INPUT_RATE
+FRAME_SAMPLES = INPUT_FRAME_SAMPLES
+FRAME_RING_SECONDS = 60.0
+FRAME_RING_FRAMES = int(FRAME_RING_SECONDS / (INPUT_FRAME_MS / 1000.0))
+MAX_SPEECH_SPANS = 256
+SPEECH_GAP_S = 1.5
+SPEECH_PADDING_S = 0.3
+MAX_DELEGATE_AUDIO_S = 30.0
+MAX_PENDING_DELEGATIONS = 4
+MAX_SEEN_DELEGATIONS = 256
+MAX_RESULT_CHARS = 2000
+NO_CATCH_TEXT = "I did not catch that request. Ask the user to repeat it."
+TOO_MANY_TEXT = "Too many requests are waiting. Ask the user to try again in a moment."
+VAD_NOISE_FACTOR = 3.0
+VAD_MIN_RMS = 120.0
+VAD_NOISE_CAP = 1200.0
+VAD_NOISE_UPDATE = 0.05
+VAD_HANGOVER_MS = 400.0
+VAD_MIN_SPAN_MS = 200.0
 
 _CLEAR = object()
 _HOST_RE = re.compile(r"^[A-Za-z0-9._-]+$|^[0-9A-Fa-f:.]+$")
+_local_voice: Any = None
+
+
+async def _local_transcribe(wav: bytes) -> str:
+    """Production fallback: the same in-process local VoiceManager API used by `/api/voice/transcribe`."""
+    global _local_voice
+    if _local_voice is None:
+        from ...config import ConfigFile
+        from ...voice.manager import VoiceManager
+
+        _local_voice = VoiceManager(lambda: ConfigFile().read()["values"]["voice"]["stt_model"])
+    result = await _local_voice.transcribe(wav)
+    return result.text if hasattr(result, "text") else str(result)
 
 
 def valid_duplex_url(value: Any) -> bool:
@@ -141,6 +177,67 @@ class StreamResampler:
         return out.tobytes()
 
 
+def frame_rms(frame: bytes) -> float:
+    """RMS amplitude of one PCM16 frame (0..32768)."""
+    count = len(frame) // 2
+    if count <= 0:
+        return 0.0
+    samples = array("h")
+    samples.frombytes(frame[: count * 2])
+    if sys.byteorder != "little":
+        samples.byteswap()
+    total = 0
+    for sample in samples:
+        total += sample * sample
+    return math.sqrt(total / count)
+
+
+def detect_speech_spans(
+    frames: Sequence[bytes],
+    *,
+    start_frame: int = 0,
+    frame_ms: float = INPUT_FRAME_MS,
+    noise_factor: float = VAD_NOISE_FACTOR,
+    min_rms: float = VAD_MIN_RMS,
+    hangover_ms: float = VAD_HANGOVER_MS,
+    min_span_ms: float = VAD_MIN_SPAN_MS,
+) -> list[tuple[int, int]]:
+    """Energy VAD over fixed-size PCM16 frames: adaptive noise floor, hangover and minimum span.
+
+    Returns inclusive-start/exclusive-end frame spans offset by ``start_frame``.
+    """
+    if not frames or frame_ms <= 0:
+        return []
+    energies = [frame_rms(frame) for frame in frames]
+    noise = min(energies[0], VAD_NOISE_CAP)
+    active: list[int] = []
+    for index, energy in enumerate(energies):
+        threshold = max(min_rms, noise * noise_factor)
+        if energy > threshold:
+            active.append(index)
+        else:
+            noise += (min(energy, VAD_NOISE_CAP * 1.5) - noise) * VAD_NOISE_UPDATE
+            if noise < 0.0:
+                noise = 0.0
+    if not active:
+        return []
+    hangover_frames = max(0, int(round(hangover_ms / frame_ms)))
+    groups: list[list[int]] = []
+    for index in active:
+        if groups and index - groups[-1][-1] <= hangover_frames + 1:
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    spans: list[tuple[int, int]] = []
+    for group in groups:
+        first, last = group[0], group[-1]
+        if (last - first + 1) * frame_ms < min_span_ms:
+            continue
+        end = min(len(frames), last + 1 + hangover_frames)
+        spans.append((start_frame + first, start_frame + end))
+    return spans
+
+
 class _Connection:
     """One attached client socket and its bounded, ordered outbound queue."""
 
@@ -157,10 +254,12 @@ class DuplexVoice:
     speaks_for_manager = False
 
     def __init__(self, svc: Any, call: Any, *, url: str = DUPLEX_URL_DEFAULT,
-                 connect: Callable[[str], Awaitable[Any]] | None = None) -> None:
+                 connect: Callable[[str], Awaitable[Any]] | None = None,
+                 transcribe: Callable[[bytes], Any] | None = None) -> None:
         self.svc, self.call = svc, call
         self.url = url
         self._connect = connect or connect_duplex
+        self._transcribe = transcribe or _local_transcribe
         self.ws: Any = None
         self._ending = False
         self._lost_code: str | None = None
@@ -169,6 +268,16 @@ class DuplexVoice:
         self._cleanup_ran = False
         self._reader_task: asyncio.Task[None] | None = None
         self._input_task: asyncio.Task[None] | None = None
+        self._send_lock = asyncio.Lock()
+        self._frames: deque[tuple[int, bytes]] = deque(maxlen=FRAME_RING_FRAMES)
+        self._next_frame = 0
+        self._spans: deque[tuple[int, int]] = deque(maxlen=MAX_SPEECH_SPANS)
+        self._last_delegate_frame = -1
+        self._seen_delegations: deque[str] = deque(maxlen=MAX_SEEN_DELEGATIONS)
+        self._seen_delegation_set: set[str] = set()
+        self._pending_delegations: set[str] = set()
+        self._answers: dict[str, list[str]] = {}
+        self._delegate_tasks: set[asyncio.Task[None]] = set()
         self._resampler = StreamResampler(RATE, INPUT_RATE)
         self._pcm = bytearray()
         self._frame_ready = asyncio.Event()
@@ -295,12 +404,15 @@ class DuplexVoice:
             return
         self._cleanup_ran = True
         self._closing_event.set()
-        tasks = [task for task in (self._reader_task, self._input_task)
+        tasks = [task for task in (self._reader_task, self._input_task, *self._delegate_tasks)
                  if task is not None and task is not asyncio.current_task()]
         for task in tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        self._delegate_tasks.clear()
+        self._pending_delegations.clear()
+        self._answers.clear()
         connection, self._client = self._client, None
         if connection is not None:
             connection.out.clear()
@@ -355,6 +467,10 @@ class DuplexVoice:
                     if event.get("clear"):
                         self.stats["event.clear"] += 1
                         self._clear_outbound()
+                    if "speech" in event:
+                        self._record_speech(event.get("speech"))
+                    if "delegate" in event:
+                        self._handle_delegate(event.get("delegate"))
                 else:
                     raise LiveError("duplex_protocol", "The duplex voice sent a malformed event")
         except asyncio.CancelledError:
@@ -376,8 +492,14 @@ class DuplexVoice:
         if ws is None or self._ending:
             return
         try:
-            await asyncio.wait_for(ws.send(frame), WRITE_TIMEOUT_S)
-            self.stats["frames.to_voice"] += 1
+            async with self._send_lock:
+                if self.ws is None or self._ending:
+                    return
+                await asyncio.wait_for(ws.send(frame), WRITE_TIMEOUT_S)
+                index = self._next_frame
+                self._next_frame += 1
+                self._frames.append((index, bytes(frame)))
+                self.stats["frames.to_voice"] += 1
         except asyncio.CancelledError:
             raise
         except TimeoutError:
@@ -535,22 +657,245 @@ class DuplexVoice:
         connection.out.append(_CLEAR)
         connection.event.set()
 
+    # -- delegated speech -> Manager ------------------------------------------
+
+    @staticmethod
+    def _is_index(value: Any) -> bool:
+        return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+    def _record_speech(self, payload: Any) -> None:
+        if not isinstance(payload, dict):
+            return
+        start, end = payload.get("start"), payload.get("end")
+        if not self._is_index(start) or not self._is_index(end) or end <= start:
+            return
+        self._spans.append((start, end))
+        self.stats["speech.spans"] += 1
+
+    def _call_current(self) -> bool:
+        if self._ending or getattr(self.call, "active", True) is False:
+            return False
+        if getattr(self.svc, "call", self.call) is not self.call:
+            return False
+        return getattr(self.svc, "live", self) is self
+
+    def _remember_delegation(self, delegation_id: str) -> bool:
+        """True if this id is new (duplicates are ignored)."""
+        if delegation_id in self._seen_delegation_set:
+            return False
+        self._seen_delegation_set.add(delegation_id)
+        self._seen_delegations.append(delegation_id)
+        while len(self._seen_delegations) > MAX_SEEN_DELEGATIONS:
+            old = self._seen_delegations.popleft()
+            self._seen_delegation_set.discard(old)
+        return True
+
+    def _spawn_task(self, coro: Awaitable[Any]) -> asyncio.Task[Any]:
+        task = asyncio.ensure_future(coro)
+        self._delegate_tasks.add(task)
+        task.add_done_callback(self._delegate_tasks.discard)
+        return task
+
+    def _merge_speech_spans(self, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+        merged: list[tuple[int, int]] = []
+        gap_samples = int(SPEECH_GAP_S * SAMPLE_RATE)
+        for start, end in sorted(spans):
+            s, e = start * FRAME_SAMPLES, end * FRAME_SAMPLES
+            if merged and s - merged[-1][1] < gap_samples:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], e))
+            else:
+                merged.append((s, e))
+        return merged
+
+    def _frame_slice(self, start_sample: int, end_sample: int) -> bytes:
+        if not self._frames or end_sample <= start_sample:
+            return b""
+        first = self._frames[0][0]
+        last = self._frames[-1][0]
+        available_start = first * FRAME_SAMPLES
+        available_end = (last + 1) * FRAME_SAMPLES
+        start_sample = max(start_sample, available_start)
+        end_sample = min(end_sample, available_end)
+        if end_sample <= start_sample:
+            return b""
+        frames = list(self._frames)
+        out = bytearray()
+        first_frame = start_sample // FRAME_SAMPLES
+        last_frame = (end_sample - 1) // FRAME_SAMPLES
+        for index in range(first_frame, last_frame + 1):
+            offset = index - first
+            if offset < 0 or offset >= len(frames):
+                continue
+            data = frames[offset][1]
+            frame_start = index * FRAME_SAMPLES
+            local_start = max(0, start_sample - frame_start)
+            local_end = min(FRAME_SAMPLES, end_sample - frame_start)
+            out.extend(data[local_start * 2:local_end * 2])
+        return bytes(out)
+
+    def _delegate_wav(self, spans: list[tuple[int, int]]) -> bytes:
+        merged = self._merge_speech_spans(spans)
+        if not merged:
+            return b""
+        padding = int(round(SPEECH_PADDING_S * SAMPLE_RATE))
+        pcm = bytearray()
+        for start, end in merged:
+            pcm.extend(self._frame_slice(max(0, start - padding), end + padding))
+        max_bytes = int(MAX_DELEGATE_AUDIO_S * SAMPLE_RATE) * 2
+        if len(pcm) > max_bytes:
+            pcm = pcm[-max_bytes:]
+        if len(pcm) % 2:
+            pcm = pcm[:-1]
+        if not pcm:
+            return b""
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as output:
+            output.setnchannels(1)
+            output.setsampwidth(2)
+            output.setframerate(SAMPLE_RATE)
+            output.writeframes(bytes(pcm))
+        return buffer.getvalue()
+
+    def _vad_spans(self, start_frame: int, end_frame: int) -> list[tuple[int, int]]:
+        end_frame = min(end_frame, self._next_frame)
+        if end_frame <= start_frame:
+            return []
+        window = [(index, data) for index, data in self._frames if start_frame <= index < end_frame]
+        if not window:
+            return []
+        return detect_speech_spans([data for _, data in window], start_frame=window[0][0])
+
+    def _handle_delegate(self, payload: Any) -> None:
+        if not self._call_current() or not isinstance(payload, dict):
+            return
+        delegation_id, frame = payload.get("id"), payload.get("frame")
+        if not isinstance(delegation_id, str) or not delegation_id or len(delegation_id) > 200:
+            return
+        if not self._is_index(frame):
+            return
+        if not self._remember_delegation(delegation_id):
+            return
+        if len(self._pending_delegations) >= MAX_PENDING_DELEGATIONS:
+            self._spawn_task(self._send_result(delegation_id, "failed", TOO_MANY_TEXT))
+            return
+        previous = self._last_delegate_frame
+        self._last_delegate_frame = max(previous, frame)
+        if self._spans:
+            spans = [(start, end) for start, end in self._spans
+                     if start < end and end > previous and end <= frame]
+        else:
+            spans = self._vad_spans(max(0, previous), frame)
+        wav = self._delegate_wav(spans)
+        if not spans or not wav:
+            self.stats["delegate.empty"] += 1
+            self._spawn_task(self._send_result(delegation_id, "failed", NO_CATCH_TEXT))
+            return
+        self._pending_delegations.add(delegation_id)
+        self.stats["delegate.accepted"] += 1
+        self._spawn_task(self._run_delegate(delegation_id, wav))
+
+    async def _transcribe_audio(self, wav: bytes) -> Any:
+        function = self._transcribe
+        if inspect.iscoroutinefunction(function) or inspect.iscoroutinefunction(getattr(function, "__call__", None)):
+            return await function(wav)
+        result = await asyncio.to_thread(function, wav)
+        if inspect.isawaitable(result):
+            result = await result
+        return result
+
+    async def _run_delegate(self, delegation_id: str, wav: bytes) -> None:
+        succeeded = False
+        try:
+            if not self._call_current():
+                self._pending_delegations.discard(delegation_id)
+                return
+            raw = await self._transcribe_audio(wav)
+            if hasattr(raw, "text"):
+                raw = raw.text
+            transcript = raw.strip() if isinstance(raw, str) else ""
+            if self._ending or not self._call_current():
+                self._pending_delegations.discard(delegation_id)
+                return
+            if not transcript:
+                self.stats["delegate.no_transcript"] += 1
+                self._pending_delegations.discard(delegation_id)
+                await self._send_result(delegation_id, "failed", NO_CATCH_TEXT)
+                succeeded = True
+                return
+            self.svc.live_utterance(self.call, transcript, delegation_id=delegation_id)
+            succeeded = True
+            self.stats["delegate.transcribed"] += 1
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - STT failure fails closed
+            log.warning("duplex delegate transcription failed: %s", type(exc).__name__)
+        if not succeeded:
+            self._pending_delegations.discard(delegation_id)
+            self._answers.pop(delegation_id, None)
+            if not self._ending:
+                await self._send_result(delegation_id, "failed", NO_CATCH_TEXT)
+
     # -- Manager protocol hooks ----------------------------------------------
 
     async def stop_speaking(self) -> None:
-        """Barge-in: tell the client to flush queued playback and drop Core's buffered audio."""
+        """Barge-in: tell the client to flush queued playback and drop Core's buffered audio.
+
+        A delegated Manager answer stays pending and is delivered late.
+        """
         if not self._ending:
             self.stats["stop_speaking"] += 1
             self._clear_outbound()
 
     def speak(self, text: str, delegation_id: str | None) -> None:
-        """Duplex audio is model-to-model; the initial feature adds no Manager speech bridge."""
+        """Accumulate one redacted Manager sentence for a delegated answer."""
+        if self._ending or delegation_id is None or not isinstance(text, str):
+            return
+        if delegation_id not in self._pending_delegations:
+            return
+        cleaned = redact(text).strip()
+        if cleaned:
+            self._answers.setdefault(delegation_id, []).append(cleaned)
 
     def note(self, text: str, delegation_id: str | None = None) -> None:
         pass
 
     def turn_done(self, delegation_id: str | None, spoke: bool, error: str | None) -> None:
-        pass
+        if delegation_id is None or delegation_id not in self._pending_delegations:
+            return
+        self._pending_delegations.discard(delegation_id)
+        parts = self._answers.pop(delegation_id, [])
+        status = "failed" if error else "done"
+        text = " ".join(parts).strip()
+        if error and not text:
+            text = redact(str(error))
+        text = redact(text)[:MAX_RESULT_CHARS]
+        self.stats[f"result.{status}"] += 1
+        if not self._ending:
+            self._spawn_task(self._send_result(delegation_id, status, text))
+
+    async def _send_result(self, delegation_id: str, status: str, text: str) -> None:
+        if self._ending or self.ws is None:
+            return
+        value = redact(str(text or ""))[:MAX_RESULT_CHARS]
+        message = json.dumps({"result": {"id": delegation_id, "status": status, "text": value}},
+                             separators=(",", ":"))
+        try:
+            async with self._send_lock:
+                ws = self.ws
+                if self._ending or ws is None:
+                    return
+                await asyncio.wait_for(ws.send(message), WRITE_TIMEOUT_S)
+                self.stats["results.sent"] += 1
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError:
+            self._lost("The duplex voice stopped accepting results.", "duplex_write_timeout")
+        except Exception as exc:  # noqa: BLE001
+            if not self._ending:
+                if self._closed_error(exc):
+                    self._lost("The duplex voice ended the call.", "duplex_eof")
+                else:
+                    self._lost("The duplex voice connection failed.", "duplex_failed")
 
     def info(self) -> dict[str, Any]:
         return {"style": self.style, "client_attached": self._client is not None,

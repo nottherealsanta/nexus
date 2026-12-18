@@ -172,6 +172,7 @@ class ManagerService:
         self.live_factory: Callable[[], Any] | None = None  # tests inject a fake transport
         self.peer_factory: Callable[[], Any] | None = None  # ... and a fake WebRTC peer
         self.duplex_connect: Callable[[str], Any] | None = None  # tests inject a fake duplex service socket
+        self.duplex_transcribe: Callable[[bytes], Any] | None = None  # Core's in-process local STT, injectable
         self.live_warm_pool: Any = None
 
     # -- wiring ---------------------------------------------------------------
@@ -217,9 +218,15 @@ class ManagerService:
         call = self.call
         if call is None or not call.active:
             return
-        if kind == "manager.speech" and self.live is not None and not isinstance(self.live, DuplexVoice):
-            # GPT-Live speaks for itself: the sentence goes to the voice model, and the stage only shows it.
-            self.live.speak(str(data.get("text") or ""), self._live_delegation(data))
+        if kind == "manager.speech" and self.live is not None:
+            delegation_id = self._live_delegation(data)
+            if isinstance(self.live, DuplexVoice):
+                if delegation_id is None:
+                    self.bus.publish(kind, {"call_id": call.call_id, **data})
+                    return
+            # GPT-Live and delegated duplex turns speak for themselves: the sentence goes to the voice
+            # front, and the stage only shows it as a caption.
+            self.live.speak(str(data.get("text") or ""), delegation_id)
             kind, data = "manager.caption", {"turn_id": data.get("turn_id"), "role": "manager",
                                              "text": data.get("text"), "final": True}
         self.bus.publish(kind, {"call_id": call.call_id, **data})
@@ -385,7 +392,7 @@ class ManagerService:
                 voice: LiveVoice | DuplexVoice = LiveVoice(self, call, self.live_factory, self.peer_factory, prepared=prepared)
             else:
                 voice = DuplexVoice(self, call, url=settings.get("duplex_url", DUPLEX_URL_DEFAULT),
-                                    connect=self.duplex_connect)
+                                    connect=self.duplex_connect, transcribe=self.duplex_transcribe)
             # Visible to stop, status and _retire while it opens: opening its own
             # WebRTC peer and signing the signaling call can take seconds, and
             # the Manager lock must not be held for any of it.
