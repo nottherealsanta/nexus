@@ -315,7 +315,11 @@ wait.
         needs a `nexus-voice` change:** `turn.rs` checks once per pause at 380 ms (`CHECK_AFTER`) with at most
         `MAX_PAUSE` buffered silence, so the late branch never fires; it needs a second check at 1200 ms that
         reports the trailing silence. **Adopted (user, 2026-12-18):** `nexus-voice` second check at 1200 ms with
-        `trailing_ms`, Core forwards it, `LFM_TURN` default → `combo`, pins bumped (in progress). Measured RAM:
+        `trailing_ms`, Core forwards it, `LFM_TURN` default → `combo`, pins bumped. Landed 2026-12-18:
+        `nexus-voice` `1a93f4d`, `nexus-tui` `c4c8e48`, `nexus-rune` `00a0052`, Prime `dc4bf63b`; nexus-voice
+        14 tests pass, both clients build, Core proxy test passes, turn_eval matches (combo 2.6% / 8% / 0.54 s);
+        `nexus check` 3 failures, none from this change (launcher TUI cargo tests ×2, background-bash notice).
+        Not yet run live; the user's Core still runs the old LFM server. Measured RAM:
         Smart Turn fp32 adds ~40–60 MB to a process that already has torch + transformers (server ~2.7 GB).
       - [ ] 10c. Other end-of-turn models (HF search 2026-12-18): evaluating OpenHRI Smart Turn Streaming
         (BSD-2, streaming heads at 0.2/0.5/1.2 s, AMI recall 0.80 vs 0.70 for v3.2) and Pikaia Smart Turn
