@@ -292,10 +292,14 @@ wait.
       winner to `nexus-voice`/server. Routing misses (4 missed, 6.08% false actions) are separate.
       Both classifiers run in the Python server today (TurnSense behind `/turn-check`, Trelis behind barge
       frames); the Rust client only frames audio, so both trials are server + evals only, no protocol change.
-      - [ ] 10a. `--barge bcdet` (`lfm_voice/bcdet.py`, branch `lfm-bcdet`): 40 ms chunks from two barge frames,
+      - [x] 10a. `--barge bcdet` (`lfm_voice/bcdet.py`, branch `lfm-bcdet`): 40 ms chunks from two barge frames,
         `bot_state` from the server's output timeline, p(floor) ≥ 0.7 through the 250 ms voiced gate (and a
-        gate-off variant); suite 12 on T vs `trelis` and `off`.
-      - [ ] 10b. `LFM_TURN=smartturn` (`lfm_voice/smartturn.py`, branch `lfm-smartturn`) behind the unchanged
+        gate-off variant); suite 12 on T vs `trelis` and `off`. Result (`81aa8103`, merged `d0000a14`, selectable,
+        default stays `trelis`; rev `4896f477`, BSD-2-Clause; `reports/manager-voice-bcdet-2026-12-18.md`):
+        backchannel/noise false-stop 1/10 vs Trelis 2/10, I5 4/5 vs 3/5, but misses real stops (I1 4/5, I8 4/5 vs
+        5/5) and barge p90 813–833 ms vs 590 ms. "Sure." scores p(floor) 0.86, so no threshold separates it.
+        **Not adopted.**
+      - [x] 10b. `LFM_TURN=smartturn` (`lfm_voice/smartturn.py`, branch `lfm-smartturn`) behind the unchanged
         `/turn-check`; new streaming end-of-turn eval (`evals/turn_eval.py`, suite 17: incomplete-with-pause and
         complete items, Libra + user WAVs) replaying `turn.rs` logic: premature cut-off, latency, 2.5 s fallbacks.
         2026-12-18 first result (`a90cdea4`, not merged; Smart Turn v3.2 rev `f766f81d`, BSD-2-Clause): TurnSense
@@ -322,11 +326,17 @@ wait.
         Not yet run live; the user's Core still runs the old LFM server. Server RSS (`LFM_MODEL=text`, after turn
         checks): combo 2.48 GiB vs turnsense 2.44 GiB (+~35 MB); `/turn-check` 34–47 ms. Measured RAM:
         Smart Turn fp32 adds ~40–60 MB to a process that already has torch + transformers (server ~2.7 GB).
-      - [ ] 10c. Other end-of-turn models (HF search 2026-12-18): evaluating OpenHRI Smart Turn Streaming
-        (BSD-2, streaming heads at 0.2/0.5/1.2 s, AMI recall 0.80 vs 0.70 for v3.2) and Pikaia Smart Turn
-        v3.2-Interview (BSD-2, drop-in, eot-bench AUC 0.839 vs 0.800), alone and in the combo rule, branch
-        `lfm-turn-candidates`. Rejected: LiveKit turn detector (licence limits it to LiveKit Agents; 165 MB),
-        Vogent-Turn-80M (159 MB, gated, no-default clause), Namo (309 MB), TEN (7B), Ekstedt VAP (stereo channels).
+      - [x] 10c. Other end-of-turn models (HF search 2026-12-18): OpenHRI Smart Turn Streaming (rev `c2bffe45`,
+        BSD-2) and Pikaia Smart Turn v3.2-Interview (rev `3ae0f803`, BSD-2), alone and in the combo rule (`44f86c72`,
+        merged `fd820890`, eval only; `reports/manager-voice-turn-candidates-2026-12-18.md`). **Nothing beats combo:**
+        Pikaia spliced premature 26.3% even @0.9 (combo-pikaia 13.2%), OpenHRI 26.3% (combo-openhri 21.1–23.7%), vs
+        combo 2.6%. Also rejected on size/licence: Vogent-Turn-80M (159 MB, gated, no-default clause), Namo (309 MB),
+        TEN (7B), Ekstedt VAP (stereo channels).
+      - [ ] 10e. LiveKit turn detector (`livekit/turn-detector`, text-based, ~165 MB int8 ONNX; best public
+        eot-bench result: 7.5% false cut-offs at 600 ms vs Smart Turn v3.2's 22.9%). Its LiveKit Model License
+        allows use only inside LiveKit Agents; **the user accepted that risk and chose standalone use (2026-12-18)**.
+        Building `LFM_TURN=livekit` / `livekit-combo` (Cohere transcribes each check; chat history as context) and
+        adding it to the end-of-turn eval, branch `lfm-livekit-turn`; default stays `combo` until the results.
       - [ ] 10d. Other backchannel / noise models (HF search 2026-12-18; none has a public head-to-head win over
         the pipecat detector): next to evaluate after 10a reports, on its suite-12 harness: MaAI `vap_bc_en`
         (MIT, ~23 MB CPC checkpoint, English backchannel) and EfficientAT `mn04_as` (~1M params, AudioSet tags) as
@@ -344,6 +354,8 @@ wait.
 5. Long-form cap: **about 45 s** of speech for an explicit long-form request.
 6. (2026-12-18) **T (text pipeline) is the Manager's voice**, chosen from the Phonon and user+Libra reports
    without the listening pack. A2 stays selectable as `LFM_MODEL=audio2`.
+7. (2026-12-18) **End of turn: `combo` is the default** (TurnSense, or Smart Turn v3.2 fp32 ≥ 0.9 after 1200 ms).
+8. (2026-12-18) **LiveKit turn detector used standalone**, accepting its LiveKit Model License risk (personal use).
 ## Progress
 
 - 2026-12-17: step 1 merged (`4fbedb4e`): defects 1–5 fixed; 42-item harness 42/42, 0 missed, 0 false, first audio
