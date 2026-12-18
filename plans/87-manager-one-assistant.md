@@ -57,10 +57,10 @@ One assistant to the user; short, relevant context for the model underneath.
 
 ## Steps
 
-- [ ] 1. Rollover: include Manager episodes in the 1-hour idle archive sweep; `_admit()` starts a new episode after
+- [x] 1. Rollover: include Manager episodes in the 1-hour idle archive sweep; `_admit()` starts a new episode after
       an archive and passes the recap (`service.py:836-860`, `context.py:241-317`); recap visible in the new
       timeline; tests for reuse within the hour vs. rollover after archive; docs.
-- [ ] 2. `memory.md` (`~/.nexus/manager/memory.md`, user facts only): loaded at episode creation into the first
+- [x] 2. `memory.md` (`~/.nexus/manager/memory.md`, user facts only): loaded at episode creation into the first
       user-side context block, `remember`/`forget` tools (declared up front), automatic saves with a short spoken
       note, user-editable file, docs.
 - [ ] 3. SearXNG started and health-checked by Core at startup (how it runs today: a container listening on

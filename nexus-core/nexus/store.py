@@ -1442,7 +1442,7 @@ class Store:
         clause = f" and id not in ({', '.join('?' * len(skip))})" if skip else ""
         rows = self.db.execute(
             "with recursive candidates(id) as ("
-            f" select id from session where parent_id is null and archived = 0 and kind = 'user' and updated < ?{clause}"
+            f" select id from session where parent_id is null and archived = 0 and kind in ('user', 'manager') and updated < ?{clause}"
             " order by updated limit ?),"
             " tree(root, id, updated) as ("
             " select c.id, c.id, s.updated from candidates c join session s on s.id = c.id"

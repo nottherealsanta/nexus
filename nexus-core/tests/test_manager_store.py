@@ -41,7 +41,7 @@ async def test_a_manager_episode_is_in_snapshot_but_not_user_only_store_queries(
     assert {s.id for s in store.sessions(kind=None)} >= {episode.id}
     assert [p.name for p in store.projects()] == ["nexus"]
     assert "Manager" in {p.name for p in store.projects(hidden=True)}
-    assert store.stale_root_sessions(before=time.time() + 10 * 86400) == [s.id for s in store.sessions()]
+    assert set(store.stale_root_sessions(before=time.time() + 10 * 86400)) == {s.id for s in store.sessions()} | {episode.id}
     snapshot = store.state_snapshot()
     assert episode.id in {s["id"] for s in snapshot["sessions"]}
     assert next(s for s in snapshot["sessions"] if s["id"] == episode.id)["project_id"] is None
@@ -97,11 +97,11 @@ async def test_stream_carries_a_manager_episodes_events_and_log_keeps_them(h):
     await asyncio.gather(task, task2, return_exceptions=True)
 
 
-async def test_the_idle_archive_sweep_never_touches_a_manager_episode(h):
+async def test_the_idle_archive_sweep_archives_an_idle_manager_episode(h):
     episode = await run_a_manager_turn(h)
     archived = h.rt.archive_stale_sessions(older_than=1, now=time.time() + 30 * 86400)
-    assert episode.id not in archived
-    assert not h.store.session(episode.id).archived
+    assert episode.id in archived
+    assert h.store.session(episode.id).archived
 
 
 async def test_a_manager_session_json_is_minimal_and_never_a_user_session(h):
