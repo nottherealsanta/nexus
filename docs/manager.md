@@ -19,8 +19,9 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
 - **One call, one holder, no screenshots.** Starting on another client moves the call, so two clients never talk to
   the Manager at once. The Manager gets ids and structured state, not screen images.
 - **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
-  "go back" always works. A new session starts in a worktree only when the user asks; there are no lasting Manager
-  preferences.
+  "go back" always works. A new session starts in a worktree only when the user asks.
+- **Memory is about the user.** Lasting user facts live in one user-editable Markdown file,
+  `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`), read into the first turn of each episode.
 
 What is built in Core: the typed Manager (M2), the pipeline-voice server side (M3: `manager.speech` per sentence,
 `POST /api/voice/speak` with text, barge-in, activity), the section 9 authority guards and the privacy notice (M4).
@@ -51,7 +52,10 @@ Each Manager session has `Session.kind == "manager"`. General is the sessions-si
 Manager dropdown's **View all sessions** button opens (below **Open Manager session**), not a project, a directory or a rail
 entry (the rail holds projects only; picking one leaves General). The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
-endpoints include them. The idle archive sweep still excludes them. `POST /api/session/{id}/prompt` sends typed text to the selected unarchived Manager session, even without an audio call.
+endpoints include them. Manager episodes are archived by the ordinary idle sweep one hour after the last message
+(the configurable `[sessions] auto_archive_idle_seconds`); the next Manager turn after the archive starts a new
+episode. `POST /api/session/{id}/prompt` sends typed text to the selected unarchived Manager session, even without
+an audio call.
 
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn.
 
@@ -157,7 +161,26 @@ with episodes, recap, state snapshots/deltas and the recent log. The full raw wi
 
 ## Episodes, recap, snapshot and delta (plan section 6)
 
-Handoffs continue the most recently created Manager session. If it is archived, or none exists, the next handoff creates a new session. Calls, elapsed time and token counts do not create sessions; normal context compaction handles long conversations. The legacy idle and token settings no longer cause rollover.
+Handoffs continue the most recently created unarchived Manager episode. Manager episodes are archived by the
+ordinary idle sweep after the configured one-hour idle threshold (or manually); the next turn after an archive
+starts a new episode linked by `continued_from`, whose first user message carries the recap of the archived episode
+and the memory file. Calls, elapsed time and token counts do not otherwise create episodes; normal context
+compaction handles long conversations. The legacy idle and token settings no longer cause rollover.
+
+The recap is built from the archived episode's last exchanges, discussed handles, audited actions and unresolved
+presented items, plus an optional same-model narrative. It appears in `<manager_recap>` in the new episode's first
+user message, so the timeline shows it like any other context.
+
+## Memory
+
+`$NEXUS10_HOME/manager/memory.md` is one user-editable Markdown file of facts about the user (preferences and
+personal details, not projects or sessions). Each line the Manager saves is a bullet with its date and source
+episode id, e.g. `- Prefers metric units (2026-12-18, ses_...)`; hand-written lines without metadata are kept and
+read as they are. At episode creation the Manager reads the file into `<manager_memory>`, the first user-side
+context block of the new episode's first turn (before `<manager_recap>`), never the frozen system prompt. The
+`remember` and `forget` tools are declared in the frozen episode catalog, require the user's words, and are audited;
+`forget` removes matching lines and returns what it removed. The prompt tells the Manager to save worth-keeping user
+facts on its own and say so briefly; prompt changes apply to new episodes only.
 
 The first turn of an episode gets a state snapshot (projects, needs the user, running, finished in 24 h, five rows
 each, "and N more" when clipped). Later turns get only what changed since the previous turn
@@ -178,7 +201,7 @@ refused.
 | Group | Tools |
 | --- | --- |
 | read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
-| act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session` |
+| act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session`, `remember`, `forget` |
 | see and show | `navigate`, `show`, `clear_stage` |
 
 The Manager's `open_project` and `open_session` reuse the navigation handshake; `open_website` emits a live `open_url` event after validating the public URL, and `start_recording` emits a live `start_recording` event. The client ends any active voice call before starting its recorder. These actions require the user's words and are rate-limited and audited. Existing sessions retain their frozen tool catalog; the new tools are declared when a Manager session is created.

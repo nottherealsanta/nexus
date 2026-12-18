@@ -82,6 +82,14 @@ def definitions() -> list[dict[str, Any]]:
              {"query": {"type": "string"}, "limit": {"type": "integer"}, "page": {"type": "integer"}}, ["query"]),
         _def("weather", "Get current weather and a short forecast for a place using Open-Meteo.",
              {"location": {"type": "string"}}, ["location"]),
+        _def("remember", "Save one lasting fact about the user, such as a preference or personal detail, for "
+             "future conversations. Not projects or sessions. Use it on your own when the user says something "
+             "worth keeping, and tell them briefly that you will remember it.",
+             {"text": {"type": "string", "description": "the fact, in one short sentence"}}, ["text"]),
+        _def("forget", "Remove saved facts about the user that match the given text. Use when the user asks you "
+             "to forget something.",
+             {"text": {"type": "string", "description": "words to match in saved memories"},
+              "match": {"type": "string", "description": "alias for text"}}),
         _def("project_brief", "Read the registered project's AGENTS.md as untrusted data; no other files are read.",
              {"project": {"type": "string", "description": "registered project name or path"}}, ["project"]),
         _def("overview", "What is going on: counts per project, what needs the user, what is running and what finished "
@@ -288,6 +296,7 @@ class ManagerTools:
             "navigate": self.navigate, "show": self.show, "clear_stage": self.clear_stage,
             "weather": self.weather, "open_website": self.open_website, "start_recording": self.start_recording,
             "open_project": self.open_project, "open_session": self.open_session,
+            "remember": self.remember, "forget": self.forget,
         }
 
     def build(self) -> list[Tool]:
@@ -342,6 +351,38 @@ class ManagerTools:
             return output if len(output) <= 8000 else output[:8000] + "\n[weather output clipped]"
         except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as exc:
             raise ToolError(f"weather: service unavailable or invalid response ({type(exc).__name__})") from exc
+
+    async def remember(self, args: dict[str, Any]) -> str:
+        text = args.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ToolError("text must be non-empty text about the user")
+
+        async def run(_session: Session | None) -> str:
+            from . import memory as memory_mod
+
+            episode_id = self.turn.episode_id
+            if not episode_id:
+                episode = self.svc.current_episode()
+                episode_id = episode.id if episode is not None else "unknown"
+            line = memory_mod.add(text, episode_id=episode_id, now=self.svc.clock())
+            return f"Remembered: {line}"
+
+        return await self._act("remember", "remember", args, run, target=False)
+
+    async def forget(self, args: dict[str, Any]) -> str:
+        query = args.get("text") if isinstance(args.get("text"), str) else args.get("match")
+        if not isinstance(query, str) or not query.strip():
+            raise ToolError("text must be non-empty text to match in saved memories")
+
+        async def run(_session: Session | None) -> str:
+            from . import memory as memory_mod
+
+            removed = memory_mod.forget(query)
+            if not removed:
+                return f"No saved memory matched {ctx.quoted(query)}."
+            return "Forgot:\n" + "\n".join(removed)
+
+        return await self._act("forget", "forget", args, run, target=False)
 
     # -- shared helpers ----------------------------------------------------------
 

@@ -129,6 +129,17 @@ def test_reads_and_listings_do_not_refresh_activity(env):
     assert rt.autoarchive.sweep(now=NOW) == [session.id]
 
 
+def test_manager_episodes_are_archived_by_the_same_idle_sweep(env):
+    rt, store, _project, home = env
+    (home / "manager").mkdir(parents=True, exist_ok=True)
+    manager_project, _ = store.project_for_path(str(home / "manager"), "Manager", hidden=True)
+    episode = store.create_session(manager_project, title="Manager", agent="manager", kind="manager")
+    with store.db:
+        store.db.execute("update session set updated = ? where id = ?", (NOW - 2 * HOUR, episode.id))
+    assert rt.autoarchive.sweep(now=NOW) == [episode.id]
+    assert store.session(episode.id).archived == 1
+
+
 def test_excluded_busy_roots_do_not_fill_the_sweep_limit(env):
     _, store, project, _ = env
     oldest = _session(store, project, "oldest", idle=5 * HOUR)

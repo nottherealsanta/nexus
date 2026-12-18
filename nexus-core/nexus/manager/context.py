@@ -39,7 +39,7 @@ EXCHANGE_CHARS = 500
 NEEDS_YOU = ("needs_approval", "needs_answer", "blocked", "failed")
 RUNNING = ("working",)
 
-_TAG = re.compile(r"</?(?:session_data|user_said|nexus_state|user_view|manager_recap)\b[^>]*>", re.IGNORECASE)
+_TAG = re.compile(r"</?(?:session_data|user_said|nexus_state|user_view|manager_recap|manager_memory)\b[^>]*>", re.IGNORECASE)
 
 
 def neutralize(text: str) -> str:
@@ -202,9 +202,12 @@ def view_line(view: Mapping[str, Any] | None, *, names: Mapping[str, str]) -> st
 
 
 def turn_input(*, utterance: str, source: str, snapshot: str | None, delta: list[str] | None,
-               view: str | None, recap: str | None, dismissed: str | None = None, extra: list[str] | None = None) -> str:
+               view: str | None, recap: str | None, memory: str | None = None, dismissed: str | None = None,
+               extra: list[str] | None = None) -> str:
     """The one user message of a turn: context blocks first, the user's words last."""
     blocks: list[str] = []
+    if memory:
+        blocks.append(f"<manager_memory>\n{neutralize(memory)}\n</manager_memory>")
     if recap:
         blocks.append(f"<manager_recap>\n{recap}\n</manager_recap>")
     if snapshot:

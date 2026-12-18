@@ -8,6 +8,9 @@ job or lost context. Idleness is the newest `session.updated` in the tree, which
 message inserts and configuration changes set; reads, listings and status polls
 never advance it.
 
+Manager episodes are ordinary root sessions and roll over the same way; the next
+Manager turn after an archive starts a new episode.
+
 A tree stays unarchived while any session in it is running a turn, waiting for
 an approval or question, holding pending input or running a background job.
 Those are work in progress, not idleness.

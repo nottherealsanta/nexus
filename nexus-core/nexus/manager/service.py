@@ -40,6 +40,7 @@ from ..loop import Agent
 from ..paths import home
 from ..store import Project, Session
 from . import context as ctx
+from . import memory as memory_mod
 from . import menu as menu_mod
 from .consent import Consent
 from .context import WorldRow
@@ -569,6 +570,8 @@ class ManagerService:
     async def _execute(self, call: Call, turn: TurnState) -> None:
         episode, first, recap = await self._admit(turn.episode_id)
         turn.episode_id = episode.id
+        first_turn = first or not any(m.message.role == "user" for m in self.store.messages(episode.id))
+        memory = memory_mod.read_memory() if first_turn else None
         rows = self.world()
         pending = self._pending_refs()
         snapshot = delta = None
@@ -580,6 +583,7 @@ class ManagerService:
         self.pending_baseline = pending
         text = ctx.turn_input(
             utterance=turn.heard, source=turn.source, snapshot=snapshot, delta=delta, recap=recap,
+            memory=memory,
             view=self._view_for_turn(call), dismissed=self.stage.take_dismissed(),
             extra=[("This turn was started by a notification, not by the user speaking. You may inform and ask; "
                     "you may not act.")] if not turn.authority else None)
@@ -827,7 +831,9 @@ class ManagerService:
         if target_id is not None and (episode is None or episode.kind != "manager" or episode.archived):
             raise ValueError("the selected Manager session is unavailable")
         if episode is None or episode.archived:
-            return self._new_episode(ref), True, None
+            recap = (await self.recap(episode)).text() if episode is not None else None
+            continued_from = episode.id if episode is not None else None
+            return self._new_episode(ref, continued_from=continued_from), True, recap
         if episode.model != ref or episode.effort != settings["effort"]:
             self.store.update_session(episode.id, model=ref, effort=settings["effort"])
             episode = self.store.session(episode.id) or episode
