@@ -46,7 +46,7 @@ from .interrupts import (
 from .stretch import TimeStretcher
 
 SHORT_REPLY_SAMPLES = 16000 * 5 // 2
-SPEECH_RATE = 1.25
+SPEECH_RATE = 1.0
 # Replies were too quiet (user, 2026-12-18): each spoken sentence is peak-normalised to this level, with the gain capped.
 SPEECH_PEAK = 0.89
 SPEECH_MAX_GAIN = 4.0
