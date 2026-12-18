@@ -59,7 +59,7 @@ flowchart LR
 
 The standalone 9B MLX model with Phonon 31M CPU ran on an Apple Silicon M4. In a two-turn smoke run, local clip-end-to-audio latency was 1.623 s then 1.602 s; GPT-Live was 1.628 s then 1.725 s. Existing Nexus Cohere STT confirmed both recorded answers. The user then tried a real standalone microphone conversation and reported that it sounded good. These do not yet verify Nexus client audio, barge-in or voice-triggered Manager actions.
 
-AmphionLive does not emit a finished user transcript or correlate its `delegate` call with an authoritative user turn. Do not promote model-generated tool text into a Manager utterance. The audio integration can use the existing engine unchanged; spoken Manager actions require a final local STT clip and call-scoped turn binding first.
+AmphionLive does not emit a finished user transcript, a user-speech flag, or a turn id on its `delegate` call. Nexus Full Duplex therefore sends the frame of each delegate, Core finds the user's last utterance in the audio it sent, transcribes it locally and gives only that transcript to the Manager (see docs/manager.md, Voice handoff). Model delegate text is never used. A scripted 8-turn call on 2026-12-18 delegated 5 turns (project, session, weather, search, relay) and answered 3 itself; it exposed stale speech in a delegate window, now fixed. The voice prompt may claim facts the tools did not say ("the project is open"): watch for it.
 
 ## Steps
 

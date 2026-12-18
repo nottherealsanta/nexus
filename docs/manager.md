@@ -6,7 +6,7 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
 
 ## Rationale
 
-- **The Manager does not change with the voice.** Its model, prompt, tools and context are independent of the voice backend. GPT-Live delegates using the user’s transcript. AmphionLive currently handles conversation only; type in the same Manager to ask it to work with Nexus sessions.
+- **The Manager does not change with the voice.** Its model, prompt, tools and context are independent of the voice backend. GPT-Live delegates using the user’s transcript. With Nexus Full Duplex, spoken requests reach the Manager only through a handoff (see [Voice handoff](#voice-handoff-duplex)).
 - **It is a visible session** under General (**View all sessions** in the header Manager menu), so it gets the loop, retries, provider auth, wire log, usage ledger and crash recovery. Its episode timeline is visible like any other session; the raw log stays in the inspector.
 - **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
   state snapshot keep it short and current.
@@ -52,6 +52,14 @@ episode. `POST /api/session/{id}/prompt` sends typed text to the selected unarch
 an audio call.
 
 The Manager uses `manager.model` (default `copilot/gpt-6-luna`) and `manager.effort` (default `medium`) for its turns. Changes apply at the next turn.
+
+## Voice handoff (duplex)
+
+The voice model answers small talk and general knowledge itself and calls `delegate` for anything that needs Nexus, the computer or the internet. The model's `delegate` text is untrusted and never becomes a request. Core keeps the last 60 s of microphone audio it sent (80 ms frames, numbered from the start of the call) and finds the user's speech with an energy detector (the service's own speech spans are used if it ever sends them). On `delegate` it takes only the final utterance cluster before the delegate's frame (gaps under 1.5 s merge, 300 ms padding, 30 s cap, never earlier than the previous delegate), transcribes that audio with Core's local speech-to-text, captions it as the user's words and hands it to the Manager as a speech utterance. An empty or failed transcript fails closed: the voice is told to ask again and the Manager is not called. The Manager's sentences are redacted, collected per delegation, and sent back as one `result` (at most 2000 characters, as data); the voice speaks the answer in its own words when it arrives. Up to four delegations can be pending; barge-in does not cancel them.
+
+Service to Core text frames: `{"ready":true}`, `{"clear":true}`, optional `{"speech":{"start":S,"end":E}}`, `{"delegate":{"id","frame","text"}}`. Core to service: `{"result":{"id","status":"working|done|failed","text"}}`. Audio is binary PCM16 (16 kHz up, 24 kHz down).
+
+The Manager is a general assistant, not only a session manager: it uses web search (and `web_fetch` when snippets are not enough), weather and memory as well as session and project tools. Where the line falls between what the voice answers and what the Manager does is still being tuned from real calls.
 
 ## Choose a voice backend
 
