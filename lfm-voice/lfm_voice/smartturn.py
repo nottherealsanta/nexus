@@ -63,3 +63,46 @@ class SmartTurn:
         probability = float(outputs[0][0].item())
         label = "complete" if probability > self.threshold else "incomplete"
         return label, probability
+
+
+def trailing_silence_s(audio) -> float:
+    audio = np.asarray(audio, dtype=np.float32)
+    frames = len(audio) // 320
+    silent = 0
+    for i in range(frames - 1, -1, -1):
+        frame = audio[i * 320:(i + 1) * 320]
+        if float(np.sqrt(np.mean(frame.astype(np.float64) ** 2))) > 0.012:
+            break
+        silent += 1
+    return silent * 0.02
+
+
+class ComboTurn:
+    """Combine TurnSense with Smart Turn fp32; defaults to the evaluated best rule."""
+
+    def __init__(self):
+        from .turnsense import TurnSense
+
+        self.rule = os.getenv("LFM_COMBO_RULE", "or-late")
+        if self.rule not in {"or-late", "and"}:
+            raise ValueError(f"unknown LFM_COMBO_RULE {self.rule!r}; expected or-late or and")
+        self.late_s = float(os.getenv("LFM_COMBO_LATE_MS", "1200")) / 1000.0
+        self.smart_threshold = float(os.getenv("LFM_COMBO_SMART_THRESHOLD", "0.9"))
+        self.turn_threshold = float(os.getenv("LFM_COMBO_TURN_THRESHOLD", "0.60"))
+        self.turn = TurnSense()
+        self.smart = SmartTurn(variant="fp32")
+
+    def classify(self, audio):
+        label, score = self.turn.classify(audio)
+        turn_ok = label == "complete" and score >= self.turn_threshold
+        if self.rule == "and":
+            _, smart_score = self.smart.classify(audio)
+            finished = turn_ok and smart_score >= self.smart_threshold
+        elif turn_ok:
+            finished = True
+        elif trailing_silence_s(audio) >= self.late_s:
+            _, smart_score = self.smart.classify(audio)
+            finished = smart_score >= self.smart_threshold
+        else:
+            finished = False
+        return ("complete", 1.0) if finished else ("incomplete", 0.0)

@@ -57,7 +57,8 @@ CHECK_TURN_NAMES = [
 class TurnDetector:
     """Python port of nexus-voice/src/turn.rs TurnDetector (playing/trelis/guard off)."""
 
-    def __init__(self):
+    def __init__(self, extra_checks=()):
+        self.extra_checks = set(extra_checks)
         self.noise: deque[float] = deque(maxlen=60)
         self.floor: float | None = None
         self.noise_tick = 0
@@ -166,7 +167,7 @@ class TurnDetector:
                 self.finish(out)
             else:
                 self.reset_capture()
-        elif self.trailing == CHECK_AFTER:
+        elif self.trailing == CHECK_AFTER or self.trailing in self.extra_checks:
             if self.voiced >= 7:
                 samples = self.audio()
                 samples = samples[max(len(samples) - 128000, 0):]
@@ -393,8 +394,8 @@ def last_loud_frame(audio: np.ndarray, start_s: float, end_s: float) -> float:
     return (last + 1) * FRAME_SAMPLES / SAMPLE_RATE
 
 
-def replay(detector, classify, threshold: float, audio: np.ndarray):
-    td = TurnDetector()
+def replay(detector, classify, threshold: float, audio: np.ndarray, combo=None):
+    td = TurnDetector(extra_checks=combo["extra_checks"] if combo else ())
     n_frames = len(audio) // FRAME_SAMPLES
     inference_ms: list[float] = []
     checks = []
@@ -409,11 +410,33 @@ def replay(detector, classify, threshold: float, audio: np.ndarray):
             elif kind == "Check":
                 check_id, samples = payload
                 started = time.perf_counter()
-                label, score = detector.classify(samples)
+                if combo is None:
+                    label, score = detector.classify(samples)
+                    finished = label == "complete" and score >= threshold
+                    detail = {"score": round(float(score), 4), "label": label}
+                else:
+                    trailing_s = td.trailing * FRAME_SAMPLES / SAMPLE_RATE
+                    label, score = combo["turn"].classify(samples)
+                    turn_ok = label == "complete" and score >= 0.60
+                    smart_score = None
+                    if combo["mode"] == "and":
+                        if turn_ok:
+                            _, smart_score = combo["smart"].classify(samples)
+                        finished = turn_ok and smart_score is not None and smart_score >= combo["smart_threshold"]
+                    else:
+                        if turn_ok:
+                            finished = True
+                        elif trailing_s + 1e-9 >= combo["late_s"]:
+                            _, smart_score = combo["smart"].classify(samples)
+                            finished = smart_score >= combo["smart_threshold"]
+                        else:
+                            finished = False
+                    detail = {"trailing_s": round(trailing_s, 3),
+                              "turn_score": round(float(score), 4), "turn_label": label,
+                              "smart_score": None if smart_score is None else round(float(smart_score), 4)}
                 inference_ms.append((time.perf_counter() - started) * 1000.0)
-                finished = label == "complete" and score >= threshold
                 checks.append({"time_s": (idx + 1) * FRAME_SAMPLES / SAMPLE_RATE,
-                               "finished": bool(finished), "score": round(float(score), 4), "label": label})
+                               "finished": bool(finished), **detail})
                 for sub_kind, sub_payload in td.check_result(check_id, finished):
                     if sub_kind == "Send":
                         finish_frame = idx
@@ -431,6 +454,7 @@ def replay(detector, classify, threshold: float, audio: np.ndarray):
 
 
 def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
+    combo = None
     if name == "turnsense":
         from lfm_voice.turnsense import TurnSense
         detector = TurnSense()
@@ -441,13 +465,36 @@ def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
         os.environ["LFM_SMARTTURN_VARIANT"] = variant
         detector = SmartTurn(variant=variant)
         threshold = detector.threshold
+    elif name.startswith("combo-"):
+        from lfm_voice.turnsense import TurnSense
+        from lfm_voice.smartturn import SmartTurn
+        base, _, tpart = name.partition(":")
+        if base == "combo-and":
+            mode, late_s, extra_checks = "and", None, ()
+            smart_threshold = 0.5
+        elif base.startswith("combo-or-late"):
+            mode = "or_late"
+            late_s = 1.2 if "1200" in base else 0.8
+            extra_checks = (int(round(late_s / 0.02)),)
+            smart_threshold = float(tpart) if tpart else 0.9
+        else:
+            raise ValueError(f"unknown combo model {name!r}")
+        if threshold_override is not None and mode == "or_late":
+            smart_threshold = threshold_override
+        detector = None
+        threshold = smart_threshold
+        combo = {
+            "mode": mode, "late_s": late_s, "extra_checks": extra_checks,
+            "smart_threshold": smart_threshold,
+            "turn": TurnSense(), "smart": SmartTurn(variant="fp32"),
+        }
     else:
         raise ValueError(f"unknown model {name!r}")
-    if threshold_override is not None:
+    if threshold_override is not None and combo is None:
         threshold = threshold_override
     results = []
     for fixture in fixtures:
-        run = replay(detector, detector.classify, threshold, fixture["audio"])
+        run = replay(detector, detector.classify if detector else None, threshold, fixture["audio"], combo=combo)
         row = {"id": fixture["id"], "kind": fixture["kind"],
                "incomplete_set": fixture.get("incomplete_set"), **run}
         if fixture["kind"] == "incomplete":
@@ -478,6 +525,7 @@ def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
             "premature_ids": [r["id"] for r in cut],
         }
     fallbacks = [r for r in results if r["reason"] == "fallback"]
+    complete_fallbacks = [r for r in complete if r["reason"] == "fallback"]
     timeouts = [r for r in complete if r["timeout"]]
     latencies = [r["latency_s"] for r in complete if r["latency_s"] is not None]
     times = [t for r in results for t in r["inference_ms"]]
@@ -493,10 +541,14 @@ def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
         "sets": sets,
         "latency_median_s": float(np.median(latencies)) if latencies else None,
         "latency_p90_s": float(np.percentile(latencies, 90)) if latencies else None,
+        "latency_mean_s": float(np.mean(latencies)) if latencies else None,
         "latency_max_s": float(np.max(latencies)) if latencies else None,
         "fallback_count": len(fallbacks),
         "fallback_rate": len(fallbacks) / len(results) if results else 0.0,
         "fallback_ids": [r["id"] for r in fallbacks],
+        "complete_fallback_count": len(complete_fallbacks),
+        "complete_fallback_rate": len(complete_fallbacks) / len(complete) if complete else 0.0,
+        "complete_fallback_ids": [r["id"] for r in complete_fallbacks],
         "timeout_ids": [r["id"] for r in timeouts],
         "inference_checks": len(times),
         "inference_median_ms": float(np.median(times)) if times else None,
@@ -547,20 +599,23 @@ def main(argv=None) -> int:
         )
         print(f"\n{name}: threshold={s['threshold']:.2f} {set_text} "
               f"latency_median={fmt(s['latency_median_s'], 3, 's')} "
-              f"latency_p90={fmt(s['latency_p90_s'], 3, 's')} fallback={s['fallback_count']}/{s['items']} "
-              f"({100 * s['fallback_rate']:.1f}%) inference_median={fmt(s['inference_median_ms'], 1, 'ms')} "
+              f"latency_p90={fmt(s['latency_p90_s'], 3, 's')} "
+              f"latency_mean={fmt(s['latency_mean_s'], 3, 's')} "
+              f"complete_fallback={s['complete_fallback_count']}/{s['complete']} "
+              f"({100 * s['complete_fallback_rate']:.1f}%) "
+              f"inference_median={fmt(s['inference_median_ms'], 1, 'ms')} "
               f"p90={fmt(s['inference_p90_ms'], 1, 'ms')} ({time.perf_counter() - started:.1f}s)", flush=True)
         for set_name, v in s["sets"].items():
             if v["premature_ids"]:
                 print(f"  {set_name} premature:", ", ".join(v["premature_ids"]), flush=True)
-        if s["fallback_ids"]:
-            print("  fallback:", ", ".join(s["fallback_ids"]), flush=True)
+        if s["complete_fallback_ids"]:
+            print("  complete fallback:", ", ".join(s["complete_fallback_ids"]), flush=True)
         if s["timeout_ids"]:
             print("  timeout:", ", ".join(s["timeout_ids"]), flush=True)
         late = [r for r in result["items"] if r["kind"] == "complete" and r["latency_s"] is not None and r["latency_s"] > 0.8]
         if late:
             print("  latency > 0.8s: " + ", ".join(f"{r['id']}={r['latency_s']:.2f}s" for r in late), flush=True)
-    print("\nmodel                 standalone premature   spliced premature   latency med / p90    fallback        inference med / p90")
+    print("\nmodel                 standalone premature   spliced premature   latency med / p90 / mean    complete fallback  inference med / p90")
     for result in outputs:
         s = result["summary"]
         def pcell(set_name):
@@ -570,8 +625,8 @@ def main(argv=None) -> int:
             return f"{100 * v['premature_rate']:5.1f}% ({v['premature_count']:2}/{v['count']})"
 
         print(f"{s['model']:20} {pcell('standalone'):21} {pcell('spliced'):18} "
-              f"{fmt(s['latency_median_s'], 3)} / {fmt(s['latency_p90_s'], 3)} s     "
-              f"{100 * s['fallback_rate']:5.1f}% ({s['fallback_count']:2}/{s['items']})  "
+              f"{fmt(s['latency_median_s'], 3)} / {fmt(s['latency_p90_s'], 3)} / {fmt(s['latency_mean_s'], 3)} s     "
+              f"{100 * s['complete_fallback_rate']:5.1f}% ({s['complete_fallback_count']:2}/{s['complete']})  "
               f"{fmt(s['inference_median_ms'], 1)} / {fmt(s['inference_p90_ms'], 1)} ms")
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)

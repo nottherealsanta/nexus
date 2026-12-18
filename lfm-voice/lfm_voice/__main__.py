@@ -9,7 +9,7 @@ def main():
     serve.add_argument("--port", type=int, default=int(os.getenv("LFM_PORT", "7861")))
     serve.add_argument("--tools", choices=("demo", "manager"), default="demo")
     serve.add_argument("--barge", choices=("trelis", "off"), default=os.getenv("LFM_BARGE", "trelis"))
-    serve.add_argument("--turn", choices=("turnsense", "smartturn"), default=os.getenv("LFM_TURN", "turnsense"))
+    serve.add_argument("--turn", choices=("turnsense", "smartturn", "combo"), default=os.getenv("LFM_TURN", "turnsense"))
     sub.add_parser("download")
     args = parser.parse_args()
     if args.command == "download":

@@ -36,7 +36,7 @@ from .models import (
     TEXT_MODEL_ID,
 )
 from .turnsense import TurnSense, WINDOW_SAMPLES
-from .smartturn import SmartTurn
+from .smartturn import ComboTurn, SmartTurn
 from .stretch import TimeStretcher
 from .manager_tools import CONCIERGE_ROUTER_SYSTEM, CONCIERGE_CHAT_SYSTEM, TOOL_SCHEMAS as MANAGER_SCHEMAS, matches_manager_request, matches_status_update, is_status_request, is_request_for_core, is_pending_reply
 from .text_pipeline import PhononSpeaker, reply_text, text_chunks
@@ -286,8 +286,16 @@ async def lifespan(app):
         detector_cls = SmartTurn
         turn_name = f"SmartTurn ({os.getenv('LFM_SMARTTURN_VARIANT', 'int8')})"
         turn_threshold = float(os.getenv("LFM_SMARTTURN_THRESHOLD", "0.5"))
+    elif turn == "combo":
+        detector_cls = ComboTurn
+        turn_name = (
+            f"Combo ({os.getenv('LFM_COMBO_RULE', 'or-late')}, "
+            f"{os.getenv('LFM_COMBO_LATE_MS', '1200')} ms, "
+            f"Smart fp32 >= {os.getenv('LFM_COMBO_SMART_THRESHOLD', '0.9')})"
+        )
+        turn_threshold = 0.5
     else:
-        raise ValueError(f"unknown LFM_TURN {turn!r}; expected turnsense or smartturn")
+        raise ValueError(f"unknown LFM_TURN {turn!r}; expected turnsense, smartturn or combo")
     with ThreadPoolExecutor(max_workers=1) as executor, ThreadPoolExecutor(max_workers=1) as detector_executor:
         loop = asyncio.get_running_loop()
         app.state.voice, app.state.detector = await asyncio.gather(

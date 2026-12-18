@@ -99,13 +99,40 @@ fp32 0.70 `eot-com-10`, `user-chat-hi`, `user-chat-thanks`; int8 0.90 `eot-com-1
 `eot-com-19`, `eot-com-28`, `eot-com-31`, `eot-com-34`, `user-chat-hi`, `user-chat-nice`,
 `user-chat-thanks`.
 
+## Combined rules (in-process, Smart Turn fp32)
+
+For combo models `turn_eval.py` re-checks at the extra trailing-silence milestones (800 ms or 1200 ms,
+using the same `Check` id/audio-window path as the 380 ms check) and measures trailing silence from the
+last voiced frame. `combo-and` uses only the existing 380 ms check.
+
+| Model | Standalone premature | Spliced premature | Complete latency median / p90 / mean | Complete fallback | Inference median / p90 |
+|---|---:|---:|---:|---:|---:|
+| TurnSense 1.1 int8 (0.60) | 15.0% (6/40) | 2.6% (1/38) | 0.380 / 2.500 / 0.829 s | 30.0% (15/50) | 21.8 / 52.1 ms |
+| Smart Turn fp32 (0.50) | 57.5% (23/40) | 23.7% (9/38) | 0.380 / 0.380 / 0.286 s | 6.0% (3/50) | 8.9 / 9.0 ms |
+| `combo-or-late:0.7` (800 ms) | 42.5% (17/40) | 15.8% (6/38) | 0.380 / 0.800 / 0.387 s | 4.0% (2/50) | 25.6 / 53.9 ms |
+| `combo-or-late:0.9` (800 ms) | 35.0% (14/40) | 10.5% (4/38) | 0.380 / 0.800 / 0.455 s | 8.0% (4/50) | 25.5 / 54.5 ms |
+| `combo-or-late-1200:0.7` | 27.5% (11/40) | 5.3% (2/38) | 0.380 / 1.200 / 0.491 s | 4.0% (2/50) | 25.3 / 54.2 ms |
+| `combo-or-late-1200:0.9` | 22.5% (9/40) | 2.6% (1/38) | 0.380 / 1.200 / 0.543 s | 8.0% (4/50) | 25.7 / 55.3 ms |
+| `combo-and` (Smart ≥ 0.5) | 10.0% (4/40) | 0.0% (0/38) | 0.380 / 2.500 / 0.872 s | 32.0% (16/50) | 28.0 / 56.3 ms |
+
+The best qualifying rule is `combo-or-late-1200` with Smart fp32 threshold 0.9 (it matches TurnSense's
+spliced premature 2.6%, cuts complete fallbacks from 30% to 8%, and cuts mean complete latency from
+0.829 s to 0.543 s). Its spliced premature item is `eot-inc-37`; complete fallbacks are `eot-com-10`,
+`eot-com-19`, `eot-com-28`, `user-chat-hi`. The 0.7 variant has spliced premature 5.3% (>5%) and is
+excluded by the criterion. `combo-and` eliminates spliced premature cut-offs but falls back more than
+TurnSense (32%), so it does not beat TurnSense on fallback.
+
 ## Recommendation
 
-Do not adopt Smart Turn v3.2 as the default. Restoring mid-sentence prosody with splicing materially
-reduces Smart Turn's premature cut-offs (int8 57.5% → 36.8%; fp32 57.5% → 23.7% at threshold 0.5), and
-fp32 is stronger than int8. But even on the spliced set it still cuts off far more unfinished speech
-than TurnSense (fp32 23.7% vs 2.6% at default thresholds), and raising the threshold to 0.90 only
-brings fp32 spliced to 10.5% while leaving 40% of standalone fragments and 16% of complete items
-falling back. Keep `turnsense` as the default and keep Smart Turn selectable via
-`LFM_TURN=smartturn` / `--turn smartturn`. If Smart Turn is revisited, prefer fp32 at a higher threshold
-and collect human-recorded mid-sentence pauses as the next evidence set.
+Do not adopt Smart Turn alone as the default. TurnSense stays the default for accuracy; Smart Turn
+alone still cuts off 23.7% of spliced incomplete fixtures. `combo-or-late-1200` (Smart fp32 ≥ 0.9
+after 1200 ms of trailing silence, otherwise TurnSense ≥ 0.60) beats TurnSense on fallback and mean
+latency while matching its 2.6% spliced premature cut-off; it is added as `LFM_TURN=combo` /
+`--turn combo` with `LFM_COMBO_RULE` (default `or-late`), `LFM_COMBO_LATE_MS` (default `1200`),
+`LFM_COMBO_SMART_THRESHOLD` (default `0.9`), and `LFM_COMBO_TURN_THRESHOLD` (default `0.60`).
+
+Implementation caveat: the current Rust client issues `/turn-check` once at 380 ms and its request
+audio ends with about 160 ms of trailing silence, so the server-side combo's late branch cannot fire
+until the client re-checks at 1200 ms (or sends the trailing-silence duration/audio with a longer
+tail). The evaluation models the extra 1200 ms check; live adoption of combo requires that client
+follow-up.
