@@ -20,6 +20,11 @@ def test_estimate_prices_an_inline_image_flat():
     assert budget({"input": [{"image_url": image}]}, None)["used"] < 2_000
 
 
+def test_estimate_prices_encrypted_reasoning_flat():
+    item = {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "A" * 400_000}
+    assert budget({"input": [item]}, None)["used"] < 1_000
+
+
 def test_estimate_ignores_reasoning_effort():
     for body in (
         {"messages": [], "reasoning_effort": "low"},

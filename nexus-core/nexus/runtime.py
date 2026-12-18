@@ -2716,9 +2716,12 @@ class Runtime:
         return Message(message.role, tuple(parts))
 
     def measured_input(self, session_id: str, model: str) -> int | None:
-        """Input tokens of the newest request, when it ran on `model`."""
+        """Input tokens of the newest request that reported usage, when it ran on `model`.
+
+        A failed request (a 429, a dropped stream) reports none and must not hide the last measured one."""
         row = self.store.db.execute(
-            "select model, input_tokens from turn_request where session_id = ? order by started desc, rowid desc limit 1",
+            "select model, input_tokens from turn_request where session_id = ? and input_tokens is not null"
+            " order by started desc, rowid desc limit 1",
             (session_id,),
         ).fetchone()
         return row["input_tokens"] if row and row["model"] == model else None

@@ -1091,6 +1091,8 @@ async def test_context_budget_uses_latest_matching_model(setup, monkeypatch):
     request = rt.store.start_request(turn["id"], sid, 1, model="scripted/m")
     rt.store.record_usage(request["id"], None, Usage(input_tokens=123))
     assert {key: (await client.get(endpoint)).json()[key] for key in ("used", "window", "exact")} == {"used": 123, "window": 1000, "exact": True}
+    rt.store.start_request(rt.store.start_turn(sid)["id"], sid, 1, model="scripted/m")  # a 429 reports no usage
+    assert {key: (await client.get(endpoint)).json()[key] for key in ("used", "exact")} == {"used": 123, "exact": True}
     await client.patch(f"/api/session/{sid}", json={"model": "scripted/other"})
     result = (await client.get(endpoint)).json()
     assert result["exact"] is False and result["window"] is None

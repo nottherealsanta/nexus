@@ -11,16 +11,18 @@ from typing import Any
 from .jsonenc import dumps
 
 IMAGE_TOKENS = 1_000  # a flat cost per inline image; its base64 characters are not tokens
+ENCRYPTED_TOKENS = 200  # a flat cost per replayed reasoning item; its encrypted blob is ~5 KB for ~50 tokens
 
 
 def _without_images(value: Any, *, native_images: bool = False) -> Any:
-    """`value` with each `data:` URL replaced by a short stand-in, so the estimate prices an image, not its bytes."""
+    """`value` with each `data:` URL and encrypted reasoning blob replaced by a short stand-in, so the estimate prices them, not their bytes."""
     if isinstance(value, str):
         return "x" * (IMAGE_TOKENS * 4) if value.startswith("data:") else value
     if isinstance(value, dict):
         if native_images and value.get("type") == "image" and isinstance(value.get("source"), dict) and value["source"].get("type") == "base64":
             return "x" * (IMAGE_TOKENS * 4)
-        return {k: _without_images(v, native_images=native_images) for k, v in value.items()}
+        return {k: "x" * (ENCRYPTED_TOKENS * 4) if k == "encrypted_content" and isinstance(v, str)
+                else _without_images(v, native_images=native_images) for k, v in value.items()}
     if isinstance(value, list | tuple):
         return [_without_images(v, native_images=native_images) for v in value]
     return value
