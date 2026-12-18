@@ -1,6 +1,6 @@
 # Voice protocol
 
-Connect to `ws://127.0.0.1:<port>/voice` with Origin `http://127.0.0.1:<port>` (localhost is also accepted). The server sends `ready` with output sample `rate` and boolean `trelis`. Input turns are binary little-endian u32 increasing turn ID followed by 0.1–16 seconds of mono 16 kHz float32. Output audio is binary u32 turn ID followed by mono PCM16 at `rate`.
+Connect to `ws://127.0.0.1:<port>/voice` with Origin `http://127.0.0.1:<port>` (localhost is also accepted). The server sends `ready` with output sample `rate` and boolean `trelis`. Input turns are binary little-endian u32 increasing turn ID followed by 0.1–48 seconds of mono 16 kHz float32 (the client caps a turn at 45 s). Output audio is binary u32 turn ID followed by mono PCM16 at `rate`.
 
 JSON server messages have `type` and `turn`: `text` carries incremental `text`; `tool` carries `name` and `text`; `transcript` carries the finished user turn's ASR `text` before `done`; `done` carries final `text`; `error` carries `text`; `barge` carries `reason`; `cancelled` acknowledges cancel. Send `heard` with `turn` only after playback, so the turn enters history; `cancel` interrupts generation, and `playback_stopped` disarms the detector.
 

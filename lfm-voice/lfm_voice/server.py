@@ -49,7 +49,7 @@ from .interrupts import (
 HERE = Path(__file__).resolve().parent
 PORT = int(os.getenv('LFM_PORT', '7861'))
 INPUT_RATE = 16000
-MAX_SECONDS = 16
+MAX_SECONDS = 48  # above nexus-voice's 45 s MAX_CAPTURE; a 16 s limit dropped long turns (2026-12-18)
 SPEECH_RATE = 1.0
 SHORT_REPLY_SAMPLES = int(INPUT_RATE * 2.5)
 TURN_HEADER = struct.Struct("<I")
@@ -860,7 +860,7 @@ async def voice(ws: WebSocket):
                 await ws.send_json({"type": "cancelled", "turn": previous_turn_id})
             turn_id = current_id
             if len(raw) % 4 or not TURN_HEADER.size + 6400 <= len(raw) <= MAX_BYTES:
-                await ws.send_json({"type": "error", "turn": turn_id, "text": "Speech clips must be 0.1–16 seconds."})
+                await ws.send_json({"type": "error", "turn": turn_id, "text": f"Speech clips must be 0.1–{MAX_SECONDS} seconds."})
                 continue
             audio = np.frombuffer(raw, dtype="<f4", offset=TURN_HEADER.size)
             if not np.isfinite(audio).all():
