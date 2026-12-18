@@ -66,6 +66,38 @@ AUDIO_FORMAT = {"path": "/api/manager/live/audio", "encoding": "pcm_s16le", "rat
                 "frame_samples": FRAME_SAMPLES}
 MAX_STEPS = 10  # tool rounds in one Manager turn; a voice turn that needs more should ask
 EPISODE_PREF = "manager.episode"
+FAREWELL_GRACE = 3.0  # let the voice finish its farewell reply after the turn completes
+FAREWELL_TIMEOUT = 15.0  # never wait longer for a reply that does not finish
+
+_END_PHRASES = frozenset({
+    "bye", "bye bye", "goodbye", "good bye", "good night", "goodnight", "see you",
+    "thats all", "thats all for now", "that is all", "that is all for now",
+    "end the call", "end call", "hang up",
+})
+_END_FILLERS = ("all right", "thank you")
+_END_FILLER_WORDS = frozenset({"okay", "ok", "alright", "thanks", "thank", "you", "yes", "yeah", "well"})
+
+
+def is_end_phrase(text: str) -> bool:
+    """True when a user transcript is only a spoken farewell, never a longer request containing one."""
+    if not isinstance(text, str):
+        return False
+    normalized = text.lower().replace("\u2019", "'").replace("'", "")
+    words = "".join(c if c.isalnum() else " " for c in normalized).split()
+    while words:
+        if " ".join(words) in _END_PHRASES:
+            return True
+        for prefix in _END_FILLERS:
+            head = prefix.split()
+            if words[:len(head)] == head:
+                words = words[len(head):]
+                break
+        else:
+            if words[0] in _END_FILLER_WORDS:
+                words = words[1:]
+            else:
+                return False
+    return False
 
 
 class Forbidden(Exception):
@@ -87,6 +119,9 @@ class Call:
     preview: dict[str, Any] | None = None
     preview_at: float = 0.0
     typed_only: bool = False
+    ending: bool = False  # a spoken end phrase arrived; the farewell is finishing
+    pending_transcript: tuple[str, str] | None = None  # (text, turn_id) already captioned for a live turn
+    delegated_caption: str | None = None  # LFM delegate caption awaiting its transcript event
 
 
 @dataclass
@@ -132,6 +167,7 @@ class ManagerService:
         self._topic_hook_ready = False
         self.live: LiveVoice | None = None
         self._live_starting = False  # a voice is being opened; `live` may already be set
+        self._farewell_tasks: set[asyncio.Task[None]] = set()
         self.live_factory: Callable[[], Any] | None = None  # tests inject a fake transport
         self.peer_factory: Callable[[], Any] | None = None  # ... and a fake WebRTC peer
         self.live_warm_pool: Any = None
@@ -405,15 +441,80 @@ class ManagerService:
             raise Forbidden("no GPT-Live call is open")
         return self.live
 
+    def _publish_user_caption(self, call: Call, text: str) -> str:
+        turn_id = f"mt_{secrets.token_hex(6)}"
+        self._publish("manager.caption", {"turn_id": turn_id, "role": "user", "text": text, "final": True})
+        return turn_id
+
+    def voice_transcript(self, call: Call, text: str) -> None:
+        """A finished user transcript from GPT-Live or LFM: caption it once and end the call on a farewell."""
+        if self.call is not call or not call.active:
+            return
+        text = text.strip() if isinstance(text, str) else ""
+        if not text:
+            return
+        self.last_activity = self.clock()
+        if call.delegated_caption == text:
+            call.delegated_caption = None
+            return
+        call.delegated_caption = None
+        turn_id = self._publish_user_caption(call, text)
+        call.pending_transcript = (text, turn_id)
+        if is_end_phrase(text):
+            self._begin_farewell_end(call)
+
     def live_utterance(self, call: Call, text: str, delegation_id: str) -> None:
         """The voice model delegated: the user's own transcript is an utterance with authority."""
         if self.call is not call or not call.active:
             return
+        text = text.strip() if isinstance(text, str) else ""
+        if not text:
+            return
         self.last_activity = self.clock()
-        turn_id = f"mt_{secrets.token_hex(6)}"
-        self._publish("manager.caption", {"turn_id": turn_id, "role": "user", "text": text, "final": True})
+        if call.pending_transcript is not None and call.pending_transcript[0] == text:
+            turn_id = call.pending_transcript[1]
+            call.pending_transcript = None
+        else:
+            call.pending_transcript = None
+            turn_id = self._publish_user_caption(call, text)
+            call.delegated_caption = text
+        if is_end_phrase(text):
+            self._begin_farewell_end(call)
+            return
         local = menu_mod.match(self, text) if getattr(self.live, "tier1", False) else None
         self._queue.put_nowait(Utterance(turn_id, text, "speech", delegation_id, local=local))
+
+    def _begin_farewell_end(self, call: Call) -> None:
+        """Stop taking voice input now; retire the call after the farewell reply finishes."""
+        if self.call is not call or not call.active or call.ending:
+            return
+        call.ending = True
+        voice = self.live
+        stop_input = getattr(voice, "stop_input", None)
+        if callable(stop_input):
+            stop_input()
+        task = asyncio.ensure_future(self._end_after_farewell(call, voice))
+        self._farewell_tasks.add(task)
+        task.add_done_callback(self._farewell_tasks.discard)
+
+    async def _end_after_farewell(self, call: Call, voice: Any) -> None:
+        try:
+            wait = getattr(voice, "wait_farewell", None)
+            if callable(wait):
+                try:
+                    await asyncio.wait_for(wait(), FAREWELL_TIMEOUT)
+                except (TimeoutError, asyncio.TimeoutError):
+                    pass
+            await asyncio.sleep(FAREWELL_GRACE)
+        except asyncio.CancelledError:
+            return
+        async with self._lock:
+            if self.call is call and call.active:
+                retired = self._retire(call, publish=True)
+            else:
+                retired = None
+        if retired is not None:
+            await self._teardown(retired)
 
     def live_ended(self, voice: LiveVoice) -> None:
         """The voice call ended by itself (lost, closed by the service): the Manager call goes on, with the error shown."""

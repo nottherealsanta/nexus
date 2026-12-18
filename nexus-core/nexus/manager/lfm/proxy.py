@@ -21,6 +21,8 @@ class LfmVoice:
         self.pending: dict[str, list[str]] = {}
         self.tasks: set[asyncio.Task[Any]] = set()
         self.ending = False
+        self.accepting_input = True
+        self.reply_done = asyncio.Event()
 
     def info(self) -> dict[str, Any]:
         return {"mode": "lfm", "connected": not self.ending}
@@ -46,6 +48,19 @@ class LfmVoice:
         self.pending[key] = []
         self.svc.live_utterance(self.call, heard, key)
 
+    def transcript(self, event: dict[str, Any]) -> None:
+        heard = event.get("text")
+        if isinstance(heard, str) and heard.strip():
+            self.svc.voice_transcript(self.call, heard)
+
+    def stop_input(self) -> None:
+        """A spoken farewell ended the call: stop forwarding microphone audio to the voice model."""
+        self.accepting_input = False
+
+    async def wait_farewell(self) -> None:
+        """Wait for the farewell reply's turn to finish."""
+        await self.reply_done.wait()
+
     def speak(self, text: str, delegation_id: str | None) -> None:
         if delegation_id in self.pending and text.strip():
             self.pending[delegation_id].append(redact(text))
@@ -66,6 +81,7 @@ class LfmVoice:
 
     async def close(self, reason: str = "done") -> None:
         self.ending = True
+        self.reply_done.set()
         self.pending.clear()
         for task in self.tasks:
             task.cancel()
@@ -93,6 +109,8 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":
                     return
+                if not voice.accepting_input:
+                    continue
                 data = message.get("bytes") if message.get("bytes") is not None else message.get("text")
                 if data is not None:
                     await upstream.send(data)
@@ -108,10 +126,14 @@ async def bridge(websocket: Any, supervisor: Any, svc: Any, call: Any) -> None:
                     event = None
                 if isinstance(event, dict) and event.get("type") == "delegate":
                     voice.delegate(event)
+                elif isinstance(event, dict) and event.get("type") == "transcript":
+                    voice.transcript(event)
                 elif isinstance(event, dict) and event.get("type") == "forget_pending":
                     voice.pending.clear()
                 else:
                     await websocket.send_text(data)
+                if isinstance(event, dict) and event.get("type") in ("done", "error"):
+                    voice.reply_done.set()
 
         tasks = [asyncio.create_task(from_client()), asyncio.create_task(from_server())]
         watcher.start()
