@@ -124,7 +124,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/manager/start | `{stream_id, client_id}` → start or move the Manager call (409 `manager_disabled`) |
 | POST | /api/manager/consent | `{accept, version}` → the provider privacy notice acknowledged or revoked (`GET /api/manager` carries it) |
 | POST | /api/voice/speak | `{session_id}` as before, or `{stream_id, text}`: one Manager sentence as a streamed WAV (holder only, redacted, 1200 characters at most) |
-| POST | /api/manager/stop | `{stream_id}` → end the call; never stops a session |
+| POST | /api/manager/stop | `{stream_id, call_id?}` → end the call; never stops a session |
 | POST | /api/manager/say | `{stream_id, text, source}` → 202 `{turn_id}`; the answer arrives as `manager.*` events |
 | POST | /api/manager/cancel | `{stream_id}` → barge-in: mute speech, cancel the turn if nothing had side effects |
 | POST | /api/manager/activity | `{stream_id, listening, speaking}` → 204 |
@@ -2959,7 +2959,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def manager_live_stop(request: Request) -> Response:
         body = await _body(request)
-        await runtime.manager.live_stop(_view_text(body.get("stream_id"), "stream_id", required=True) or "")
+        ignored = await runtime.manager.live_stop(
+            _view_text(body.get("stream_id"), "stream_id", required=True) or "",
+            call_id=_view_text(body.get("call_id"), "call_id"))
+        if ignored:
+            return JSONResponse({"ok": True, "ignored": True})
         return Response(status_code=204)
 
     async def start_manager_call(stream_id: str, client_id: str, *, audio: bool) -> dict[str, Any]:
@@ -3000,7 +3004,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def manager_stop(request: Request) -> Response:
         body = await _body(request)
-        await runtime.manager.stop(_view_text(body.get("stream_id"), "stream_id", required=True) or "")
+        ignored = await runtime.manager.stop(
+            _view_text(body.get("stream_id"), "stream_id", required=True) or "",
+            call_id=_view_text(body.get("call_id"), "call_id"))
+        if ignored:
+            return JSONResponse({"ok": True, "ignored": True})
         return Response(status_code=204)
 
     async def manager_say(request: Request) -> Response:

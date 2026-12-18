@@ -295,12 +295,15 @@ class ManagerService:
         return {"call_id": call.call_id, "holder": call.client_id, "mode": self.settings()["mode"],
                 "model": self.settings()["model"], "preview": call.preview}
 
-    async def stop(self, stream_id: str) -> None:
-        """End the call. Never stops a session."""
+    async def stop(self, stream_id: str, *, call_id: str | None = None) -> bool:
+        """End the call. Never stops a session. Returns True when a given call_id is stale and ignored."""
         async with self._lock:
             call = self._holder(stream_id)
+            if call_id is not None and call.call_id != call_id:
+                return True
             retired = self._retire(call, publish=True)
         await self._teardown(retired)
+        return False
 
     def _retire(self, call: Call, *, publish: bool) -> tuple[Any, tuple[Any, tuple[str, Any] | None]]:
         """Mark the call ended and take its live voice and worker for `_teardown`.
@@ -406,10 +409,13 @@ class ManagerService:
             raise Conflict("the Manager call ended while the voice was starting", code="live_cancelled")
         return {"call_id": call.call_id, "audio": AUDIO_FORMAT}
 
-    async def live_stop(self, stream_id: str) -> None:
-        """Stop voice without ending the Manager control call or its session."""
+    async def live_stop(self, stream_id: str, *, call_id: str | None = None) -> bool:
+        """Stop voice without ending the Manager control call or its session.
+        Returns True when a given call_id is stale and ignored."""
         async with self._lock:
             call = self._holder(stream_id)
+            if call_id is not None and call.call_id != call_id:
+                return True
             voice, self.live = self.live, None
             self._live_starting = False
             call.listening = call.speaking = False
@@ -425,6 +431,7 @@ class ManagerService:
             episode = self._episode_id()
             if episode is not None:
                 await self.runtime.interrupt(episode)
+        return False
 
     async def debug_session(self) -> dict[str, Any]:
         """Ensure the persistent current backend session; never start audio or a model request."""

@@ -251,6 +251,27 @@ async def test_stopping_the_call_closes_the_voice(h):
     assert FakePeer.instances[-1].closed
 
 
+async def test_a_stale_call_id_stop_does_not_end_the_call_or_close_the_live_voice(h):
+    h.open_stream()
+    started = await h.start()
+    await offer(h)
+    t = FakeTransport.instances[-1]
+    stale = {"stream_id": h.stream.stream_id, "call_id": "call_0000000000000000"}
+    for route in ("/api/manager/stop", "/api/manager/live/stop"):
+        response = await h.client.post(route, json=stale)
+        assert response.status_code == 200 and response.json() == {"ok": True, "ignored": True}
+        assert h.manager.call is not None and h.manager.call.active
+        assert h.manager.call.call_id == started["call_id"]
+        assert h.manager.live is not None and not t.closed
+    response = await h.client.post("/api/manager/live/stop",
+                                   json={"stream_id": h.stream.stream_id, "call_id": started["call_id"]})
+    assert response.status_code == 204
+    assert t.closed and h.manager.live is None and h.manager.call.active
+    response = await h.client.post("/api/manager/stop",
+                                   json={"stream_id": h.stream.stream_id, "call_id": started["call_id"]})
+    assert response.status_code == 204 and not h.manager.call.active
+
+
 async def test_the_audio_socket_is_holder_only_and_carries_pcm_both_ways(h):
     h.open_stream()
     await h.start()

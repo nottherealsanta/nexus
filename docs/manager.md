@@ -111,6 +111,11 @@ Every call-scoped event carries `call_id` (random, not secret) and never `stream
 global events, so a reconnecting client resumes them from its cursor and `GET /api/manager` restores the state.
 Routes and event fields are in [api.md](api.md#the-manager).
 
+`POST /api/manager/stop` and `POST /api/manager/live/stop` accept the call's `call_id` alongside `stream_id`. If it
+does not match the current call (a delayed stop from an old call), Core ignores the request and returns
+`200 {ok: true, ignored: true}`: the current call, its turn and its live/LFM voice are untouched. Without `call_id`
+the stop applies to the current call as before (`204`), so older clients keep working.
+
 A turn: `say` queues the utterance and returns `202 {turn_id}`. The worker runs one turn at a time:
 
 1. **Admit.** Pick the episode (below). Build the turn input: recap and a full snapshot if the episode is new,

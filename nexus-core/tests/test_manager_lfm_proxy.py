@@ -258,6 +258,28 @@ async def test_lfm_non_end_transcript_only_captions(lfm_call):
     assert h.manager.call.active and h.manager.live is not None
 
 
+async def test_lfm_stale_and_matching_call_id_stops(lfm_call):
+    h, task, upstream, client = lfm_call
+    call_id = h.manager.call.call_id
+    stale = {"stream_id": h.stream.stream_id, "call_id": "call_0000000000000000"}
+    for route in ("/api/manager/stop", "/api/manager/live/stop"):
+        response = await h.client.post(route, json=stale)
+        assert response.status_code == 200 and response.json() == {"ok": True, "ignored": True}
+        await asyncio.sleep(0.01)
+        assert h.manager.call.active and h.manager._holder(h.stream.stream_id).call_id == call_id
+        assert isinstance(h.manager.live, proxy.LfmVoice)
+        assert not client.closed and not upstream.closed
+    response = await h.client.post("/api/manager/live/stop",
+                                   json={"stream_id": h.stream.stream_id, "call_id": call_id})
+    assert response.status_code == 204
+    assert upstream.closed and h.manager.live is None and h.manager.call.active
+    await upstream.incoming.put(None)
+    await until(lambda: client.closed, what="the LFM voice socket to close")
+    response = await h.client.post("/api/manager/stop",
+                                   json={"stream_id": h.stream.stream_id, "call_id": call_id})
+    assert response.status_code == 204 and not h.manager.call.active
+
+
 async def test_lfm_delegated_turn_does_not_duplicate_its_user_caption(lfm_call):
     h, task, upstream, client = lfm_call
     await _delegate(upstream, turn=7, heard="What is the weather?")
