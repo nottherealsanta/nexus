@@ -12,8 +12,10 @@ Run from lfm-voice/:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 import time
 from collections import deque
@@ -43,6 +45,9 @@ PREPEND_SILENCE_S = 0.8
 APPEND_SILENCE_S = 3.0
 SUITE_PATH = HERE / "suites" / "17-end-of-turn.json"
 USER_WAVS = HERE / "user_wavs"
+SPLICED_DIR = HERE / "out" / "spliced"
+ASR_MODEL = "openai/whisper-base.en"
+ASR_REVISION = "911407f4214e0e1d82085af863093ec0b66f9cd6"
 CHECK_TURN_NAMES = [
     "test-question", "test-followup", "test-unrelated", "test-first-recall",
     "test-hmm", "test-umm", "test-incomplete", "test-filler-prefix",
@@ -201,24 +206,111 @@ def silence(seconds: float) -> np.ndarray:
     return np.zeros(int(round(seconds * SAMPLE_RATE)), dtype=np.float32)
 
 
-def build_fixtures() -> list[dict]:
+def word_tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9']+", text.lower())
+
+
+def load_asr():
+    from huggingface_hub import snapshot_download
+    from transformers import pipeline
+
+    model_dir = snapshot_download(ASR_MODEL, revision=ASR_REVISION, local_files_only=True)
+    return pipeline("automatic-speech-recognition", model=model_dir, device="cpu")
+
+
+def splice_incomplete(item: dict, asr_box) -> dict | None:
+    full_text = f"{item['pre']} {item['continuation']}"
+    full = libra_audio(item["id"], full_text)
+    pre_tokens = word_tokens(item["pre"])
+    expected = pre_tokens + word_tokens(item["continuation"])
+    key = hashlib.sha256(
+        f"{full_text}|{item['pause_s']}|{ASR_MODEL}|{ASR_REVISION}".encode()
+    ).hexdigest()[:12]
+    wav_path = SPLICED_DIR / f"{item['id']}-{key}.wav"
+    meta_path = SPLICED_DIR / f"{item['id']}-{key}.json"
+    if wav_path.exists() and meta_path.exists():
+        meta = json.loads(meta_path.read_text())
+        meta["audio"] = np.asarray(S.read_wav16(wav_path), dtype=np.float32)
+        return meta
+    if asr_box[0] is None:
+        asr_box[0] = load_asr()
+    result = asr_box[0]({"array": full.astype(np.float32), "sampling_rate": SAMPLE_RATE}, return_timestamps="word")
+    chunks = result.get("chunks") or []
+    asr_tokens: list[str] = []
+    token_chunks: list[int] = []
+    for chunk_index, chunk in enumerate(chunks):
+        for token in word_tokens(chunk.get("text", "")):
+            asr_tokens.append(token)
+            token_chunks.append(chunk_index)
+    if len(asr_tokens) != len(expected) or asr_tokens[:len(pre_tokens)] != pre_tokens:
+        return {"skipped": True, "id": item["id"], "asr_words": asr_tokens, "expected_words": expected}
+    last_chunk = chunks[token_chunks[len(pre_tokens) - 1]]
+    end = last_chunk.get("timestamp", (None, None))[1]
+    if end is None:
+        return {"skipped": True, "id": item["id"], "reason": "missing word end timestamp"}
+    cut_sample = int(round(float(end) * SAMPLE_RATE))
+    if cut_sample <= 0 or cut_sample >= len(full):
+        return {"skipped": True, "id": item["id"], "reason": f"cut {cut_sample} outside clip {len(full)}"}
+    pause_samples = int(round(float(item["pause_s"]) * SAMPLE_RATE))
+    spliced = np.concatenate([full[:cut_sample], np.zeros(pause_samples, dtype=np.float32), full[cut_sample:]])
+    SPLICED_DIR.mkdir(parents=True, exist_ok=True)
+    S.write_wav16(wav_path, np.clip(spliced, -1, 1).astype(np.float32))
+    standalone = trim_silence(libra_audio(item["id"], item["pre"]))
+    spliced_pre = trim_silence(full[:cut_sample])
+    meta = {
+        "id": item["id"], "pre": item["pre"], "continuation": item["continuation"],
+        "full_text": full_text, "pause_s": float(item["pause_s"]),
+        "asr_model": ASR_MODEL, "asr_revision": ASR_REVISION,
+        "cut_time_s": float(end), "cut_sample": cut_sample, "pause_samples": pause_samples,
+        "standalone_pre_s": len(standalone) / SAMPLE_RATE,
+        "spliced_pre_s": len(spliced_pre) / SAMPLE_RATE,
+        "wav": wav_path.name,
+    }
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    meta["audio"] = np.asarray(S.read_wav16(wav_path), dtype=np.float32)
+    return meta
+
+
+def build_fixtures(incomplete_set: str = "both") -> tuple[list[dict], dict | None]:
     suite = json.loads(SUITE_PATH.read_text())
     fixtures = []
+    spliced_items = []
+    asr_box = [None]
     for item in suite["items"]:
         if item["kind"] == "incomplete":
-            pre = trim_silence(libra_audio(item["id"], item["pre"]))
-            cont = trim_silence(libra_audio(item["id"], item["continuation"]))
-            prefix = silence(PREPEND_SILENCE_S)
-            pause = silence(float(item["pause_s"]))
-            audio = np.concatenate([prefix, pre, pause, cont, silence(APPEND_SILENCE_S)])
-            cont_start_s = (len(prefix) + len(pre) + len(pause)) / SAMPLE_RATE
-            cont_end_s = cont_start_s + len(cont) / SAMPLE_RATE
-            fixtures.append({
-                "id": item["id"], "kind": "incomplete", "audio": audio,
-                "continuation_start_s": cont_start_s, "continuation_end_s": cont_end_s,
-                "speech_start_s": (len(prefix)) / SAMPLE_RATE,
-                "pause_s": float(item["pause_s"]),
-            })
+            if incomplete_set in ("standalone", "both"):
+                pre = trim_silence(libra_audio(item["id"], item["pre"]))
+                cont = trim_silence(libra_audio(item["id"], item["continuation"]))
+                prefix = silence(PREPEND_SILENCE_S)
+                pause = silence(float(item["pause_s"]))
+                audio = np.concatenate([prefix, pre, pause, cont, silence(APPEND_SILENCE_S)])
+                cont_start_s = (len(prefix) + len(pre) + len(pause)) / SAMPLE_RATE
+                cont_end_s = cont_start_s + len(cont) / SAMPLE_RATE
+                fixtures.append({
+                    "id": item["id"], "kind": "incomplete", "incomplete_set": "standalone",
+                    "audio": audio,
+                    "continuation_start_s": cont_start_s, "continuation_end_s": cont_end_s,
+                    "speech_start_s": (len(prefix)) / SAMPLE_RATE,
+                    "pause_s": float(item["pause_s"]),
+                })
+            if incomplete_set in ("spliced", "both"):
+                meta = splice_incomplete(item, asr_box)
+                if meta and meta.get("skipped"):
+                    spliced_items.append(meta)
+                elif meta:
+                    spliced_items.append(meta)
+                    spliced = meta["audio"]
+                    prefix = silence(PREPEND_SILENCE_S)
+                    audio = np.concatenate([prefix, spliced, silence(APPEND_SILENCE_S)])
+                    cont_start_s = (len(prefix) + meta["cut_sample"] + meta["pause_samples"]) / SAMPLE_RATE
+                    cont_end_s = (len(prefix) + len(spliced)) / SAMPLE_RATE
+                    fixtures.append({
+                        "id": item["id"], "kind": "incomplete", "incomplete_set": "spliced",
+                        "audio": audio,
+                        "continuation_start_s": cont_start_s, "continuation_end_s": cont_end_s,
+                        "speech_start_s": (len(prefix)) / SAMPLE_RATE,
+                        "pause_s": float(item["pause_s"]),
+                    })
         elif item["kind"] == "complete":
             clip = trim_silence(libra_audio(item["id"], item["text"]))
             prefix = silence(PREPEND_SILENCE_S)
@@ -258,7 +350,35 @@ def build_fixtures() -> list[dict]:
                 "speech_end_s": (len(prefix) + len(clip)) / SAMPLE_RATE,
                 "category": "check-turn-detector",
             })
-    return fixtures
+    splice_info = None
+    if spliced_items:
+        ok = [meta for meta in spliced_items if not meta.get("skipped")]
+        skipped = [meta for meta in spliced_items if meta.get("skipped")]
+        stats = {}
+        if ok:
+            standalone = np.asarray([m["standalone_pre_s"] for m in ok])
+            spliced_pre = np.asarray([m["spliced_pre_s"] for m in ok])
+            stats = {
+                "count": len(ok),
+                "standalone_mean_s": float(np.mean(standalone)),
+                "standalone_median_s": float(np.median(standalone)),
+                "standalone_min_s": float(np.min(standalone)),
+                "standalone_max_s": float(np.max(standalone)),
+                "spliced_mean_s": float(np.mean(spliced_pre)),
+                "spliced_median_s": float(np.median(spliced_pre)),
+                "spliced_min_s": float(np.min(spliced_pre)),
+                "spliced_max_s": float(np.max(spliced_pre)),
+            }
+        splice_info = {
+            "stats": stats,
+            "skipped_count": len(skipped),
+            "skipped_ids": [m["id"] for m in skipped],
+            "examples": [
+                {k: m[k] for k in ("id", "pre", "cut_time_s", "spliced_pre_s", "standalone_pre_s")}
+                for m in ok[:3]
+            ],
+        }
+    return fixtures, splice_info
 
 
 def last_loud_frame(audio: np.ndarray, start_s: float, end_s: float) -> float:
@@ -328,7 +448,8 @@ def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
     results = []
     for fixture in fixtures:
         run = replay(detector, detector.classify, threshold, fixture["audio"])
-        row = {"id": fixture["id"], "kind": fixture["kind"], **run}
+        row = {"id": fixture["id"], "kind": fixture["kind"],
+               "incomplete_set": fixture.get("incomplete_set"), **run}
         if fixture["kind"] == "incomplete":
             ft = run["finish_time_s"]
             row["premature"] = ft is not None and ft < fixture["continuation_start_s"]
@@ -344,6 +465,18 @@ def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
     incomplete = [r for r in results if r["kind"] == "incomplete"]
     complete = [r for r in results if r["kind"] == "complete"]
     premature = [r for r in incomplete if r["premature"]]
+    sets = {}
+    for set_name in ("standalone", "spliced"):
+        rows = [r for r in incomplete if r["incomplete_set"] == set_name]
+        if not rows:
+            continue
+        cut = [r for r in rows if r["premature"]]
+        sets[set_name] = {
+            "count": len(rows),
+            "premature_count": len(cut),
+            "premature_rate": len(cut) / len(rows),
+            "premature_ids": [r["id"] for r in cut],
+        }
     fallbacks = [r for r in results if r["reason"] == "fallback"]
     timeouts = [r for r in complete if r["timeout"]]
     latencies = [r["latency_s"] for r in complete if r["latency_s"] is not None]
@@ -357,6 +490,7 @@ def evaluate(name: str, fixtures: list[dict], threshold_override=None) -> dict:
         "premature_count": len(premature),
         "premature_rate": len(premature) / len(incomplete) if incomplete else 0.0,
         "premature_ids": [r["id"] for r in premature],
+        "sets": sets,
         "latency_median_s": float(np.median(latencies)) if latencies else None,
         "latency_p90_s": float(np.percentile(latencies, 90)) if latencies else None,
         "latency_max_s": float(np.max(latencies)) if latencies else None,
@@ -380,25 +514,45 @@ def main(argv=None) -> int:
     ap.add_argument("--models", default="turnsense,smartturn-int8,smartturn-fp32",
                     help="comma-separated: turnsense, smartturn-int8, smartturn-fp32")
     ap.add_argument("--threshold", type=float, default=None, help="override classifier threshold")
+    ap.add_argument("--incomplete-set", choices=("standalone", "spliced", "both"), default="both")
     ap.add_argument("--json", type=Path, default=None)
     args = ap.parse_args(argv)
-    fixtures = build_fixtures()
+    fixtures, splice_info = build_fixtures(args.incomplete_set)
     print(f"fixtures: {len(fixtures)} items "
           f"({sum(f['kind'] == 'incomplete' for f in fixtures)} incomplete, "
           f"{sum(f['kind'] == 'complete' for f in fixtures)} complete)", flush=True)
+    if splice_info:
+        st = splice_info["stats"]
+        print(f"spliced: {st.get('count', 0)} items, skipped={splice_info['skipped_count']}"
+              + (f" ({', '.join(splice_info['skipped_ids'])})" if splice_info["skipped_ids"] else ""), flush=True)
+        if st:
+            print(f"  pre-segment durations: standalone mean={st['standalone_mean_s']:.3f}s "
+                  f"median={st['standalone_median_s']:.3f}s range={st['standalone_min_s']:.3f}-"
+                  f"{st['standalone_max_s']:.3f}s; spliced mean={st['spliced_mean_s']:.3f}s "
+                  f"median={st['spliced_median_s']:.3f}s range={st['spliced_min_s']:.3f}-"
+                  f"{st['spliced_max_s']:.3f}s", flush=True)
+        for example in splice_info["examples"]:
+            print(f"  cut example {example['id']}: {example['pre']!r} cut={example['cut_time_s']:.3f}s "
+                  f"spliced_pre={example['spliced_pre_s']:.3f}s "
+                  f"standalone_pre={example['standalone_pre_s']:.3f}s", flush=True)
     outputs = []
     for name in [m.strip() for m in args.models.split(",") if m.strip()]:
         started = time.perf_counter()
         result = evaluate(name, fixtures, args.threshold)
         outputs.append(result)
         s = result["summary"]
-        print(f"\n{name}: threshold={s['threshold']:.2f} premature={s['premature_count']}/{s['incomplete']} "
-              f"({100 * s['premature_rate']:.1f}%) latency_median={fmt(s['latency_median_s'], 3, 's')} "
+        set_text = " ".join(
+            f"{set_name}={v['premature_count']}/{v['count']} ({100 * v['premature_rate']:.1f}%)"
+            for set_name, v in s["sets"].items()
+        )
+        print(f"\n{name}: threshold={s['threshold']:.2f} {set_text} "
+              f"latency_median={fmt(s['latency_median_s'], 3, 's')} "
               f"latency_p90={fmt(s['latency_p90_s'], 3, 's')} fallback={s['fallback_count']}/{s['items']} "
               f"({100 * s['fallback_rate']:.1f}%) inference_median={fmt(s['inference_median_ms'], 1, 'ms')} "
               f"p90={fmt(s['inference_p90_ms'], 1, 'ms')} ({time.perf_counter() - started:.1f}s)", flush=True)
-        if s["premature_ids"]:
-            print("  premature:", ", ".join(s["premature_ids"]), flush=True)
+        for set_name, v in s["sets"].items():
+            if v["premature_ids"]:
+                print(f"  {set_name} premature:", ", ".join(v["premature_ids"]), flush=True)
         if s["fallback_ids"]:
             print("  fallback:", ", ".join(s["fallback_ids"]), flush=True)
         if s["timeout_ids"]:
@@ -406,10 +560,16 @@ def main(argv=None) -> int:
         late = [r for r in result["items"] if r["kind"] == "complete" and r["latency_s"] is not None and r["latency_s"] > 0.8]
         if late:
             print("  latency > 0.8s: " + ", ".join(f"{r['id']}={r['latency_s']:.2f}s" for r in late), flush=True)
-    print("\nmodel                 premature     latency med / p90    fallback        inference med / p90")
+    print("\nmodel                 standalone premature   spliced premature   latency med / p90    fallback        inference med / p90")
     for result in outputs:
         s = result["summary"]
-        print(f"{s['model']:20} {100 * s['premature_rate']:5.1f}% ({s['premature_count']:2}/{s['incomplete']})  "
+        def pcell(set_name):
+            v = s["sets"].get(set_name)
+            if not v:
+                return "n/a"
+            return f"{100 * v['premature_rate']:5.1f}% ({v['premature_count']:2}/{v['count']})"
+
+        print(f"{s['model']:20} {pcell('standalone'):21} {pcell('spliced'):18} "
               f"{fmt(s['latency_median_s'], 3)} / {fmt(s['latency_p90_s'], 3)} s     "
               f"{100 * s['fallback_rate']:5.1f}% ({s['fallback_count']:2}/{s['items']})  "
               f"{fmt(s['inference_median_ms'], 1)} / {fmt(s['inference_p90_ms'], 1)} ms")

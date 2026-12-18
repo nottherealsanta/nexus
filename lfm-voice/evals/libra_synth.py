@@ -57,8 +57,10 @@ def collect_jobs() -> list[dict]:
                 continue
             if number == 17:
                 if kind == "incomplete":
-                    add(iid, item.get("pre") or "")
-                    add(iid, item.get("continuation") or "")
+                    pre, cont = item.get("pre") or "", item.get("continuation") or ""
+                    add(iid, pre)
+                    add(iid, cont)
+                    add(iid, f"{pre} {cont}")
                 else:
                     add(iid, item.get("text") or "")
                 continue

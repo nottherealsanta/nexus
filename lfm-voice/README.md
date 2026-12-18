@@ -54,10 +54,14 @@ how many items used the user's voice); record them with `uv run python -m evals.
 ### End-of-turn evaluation
 
 `evals/suites/17-end-of-turn.json` holds 40 incomplete mid-sentence pauses with continuations and 40 complete
-utterances. `evals/libra_synth.py` synthesizes their Libra clips into `evals/out/libra/`. Replay suite 17 through
-the Python port of the Rust client turn detector and compare classifiers in-process (same `classify()` and
-thresholds as `/turn-check`):
+utterances. `evals/libra_synth.py` synthesizes their Libra clips into `evals/out/libra/`. `evals/turn_eval.py`
+replays suite 17 through the Python port of the Rust client turn detector and compares classifiers in-process
+(same `classify()` and thresholds as `/turn-check`). `--incomplete-set {standalone,spliced,both}` selects the
+incomplete fixtures (default `both`): `standalone` synthesizes the `pre` fragment on its own, while `spliced`
+synthesizes `pre + continuation` as one utterance and cuts it using word timestamps from
+`openai/whisper-base.en` (revision 911407f4214e0e1d82085af863093ec0b66f9cd6), caching the spliced WAVs under
+`evals/out/spliced/`.
 
 ```
-uv run python evals/turn_eval.py --models turnsense,smartturn-int8,smartturn-fp32
+uv run python evals/turn_eval.py --models turnsense,smartturn-int8,smartturn-fp32 --incomplete-set both
 ```
