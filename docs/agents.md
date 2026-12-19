@@ -390,6 +390,22 @@ deferred until the carry is applied: carried reports go to the new session
 once, not-carried reports are dropped, and an aborted handoff delivers deferred
 reports to the old session.
 
+**Child handoff.** A named child at depth 1 or 2 (never a fork) hands off
+automatically after a step's tool results are appended and before the next
+request (or at completed-turn end) when its newest measured request reaches
+`[context] child_handoff_tokens` input tokens (default 350000) or
+`[context] child_handoff_percent` of its model's window (default 60), whichever
+comes first; the turn ends cleanly with stop reason `handoff` and no report step. The continuation is a new child in the same parent's place
+(`parent_id` unchanged, `parent_call_id` null, `continued_from` the old child),
+and its first message is the handoff summary plus any carried sub agents; Core
+then starts a turn with `Continue the task from the handoff above.` The old
+child's session JSON has `state: "handed_off"` and it produces no report: the
+parent route moves to the continuation, a waited launch follows the chain to
+the head, and `message_session`, `inspect_session`, `list_session` and the
+parent's child lookup resolve an old ID through `continued_to` to the newest
+session. The continuation's own sub agents are offered and carried like a
+root's, and nothing new enters the parent's context.
+
 The `session` tool's description (which lists the child agents) and `agent` enum are part of the snapshot: they
 come from the child-capable agents loaded when that parent session was created.
 A new parent picks up added agents, description changes and mode changes; an

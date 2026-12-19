@@ -7,7 +7,7 @@ from conftest import remembering
 from waiting import until
 
 from nexus import runtime as runtime_module
-from nexus.llmhub.types import Done, Message, PartDone, ProviderError, Text, TextDelta, ToolCall, ToolResult
+from nexus.llmhub.types import Done, Message, PartDone, ProviderError, Text, TextDelta, ToolCall, ToolResult, Usage
 from nexus.server import build_app, make_runtime
 from nexus.bus import Bus
 from nexus.store import Store
@@ -50,6 +50,29 @@ class DeltaScripted(Scripted):
             if isinstance(part, Text):
                 yield TextDelta(part.text)
             yield PartDone(part)
+        yield Done("tool_calls" if any(isinstance(p, ToolCall) for p in parts) else "end_turn")
+
+
+
+class UsageScripted(Scripted):
+    """Scripted replies with per-request input token usage, for automatic handoff tests."""
+
+    def __init__(self, replies, usages=None, gate=None):
+        super().__init__(replies, gate)
+        self.usages = list(usages or [])
+
+    async def stream(self, req):
+        self.requests.append(req)
+        if self.gate is not None:
+            await self.gate.wait()
+        parts = self.replies.pop(0)
+        for part in parts:
+            if isinstance(part, Text):
+                yield TextDelta(part.text)
+            yield PartDone(part)
+        tokens = self.usages.pop(0) if self.usages else None
+        if tokens is not None:
+            yield Usage(input_tokens=tokens, output_tokens=5)
         yield Done("tool_calls" if any(isinstance(p, ToolCall) for p in parts) else "end_turn")
 
 
@@ -1352,3 +1375,282 @@ async def test_repeated_handoffs_carry_or_drop_owned_children(env):
     notices = [t for role, t in await _texts(client, c["id"])
                if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
     assert len(notices) == 2 and notices[0].endswith("first") and notices[1].endswith("after")
+
+
+async def test_child_auto_handoff_by_tokens_continues_and_reports_once(env, monkeypatch):
+    rt, client, providers, workspace = env
+    monkeypatch.setattr(runtime_module.Runtime, "background_requests", True)
+    providers["parent"] = Scripted([[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                                    [Text("started")], [Text("noted")]])
+    providers["child"] = UsageScripted(
+        [[Text("first answer")], [Text("## Goal\nContinue the work")], [Text("continued answer")]],
+        usages=[350000, 5, 5])
+    parent = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await _idle(rt)
+
+    children = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    old = next(c for c in children if c["continued_from"] is None)
+    cont = next(c for c in children if c["continued_from"] == old["id"])
+    assert old["state"] == "handed_off" and old["continued_to"] == cont["id"]
+    assert cont["parent_id"] == parent["id"] and cont["parent_call_id"] is None
+    assert cont["continued_from"] == old["id"] and cont["state"] is None
+    assert old["parent_call_id"] == "c1"
+    cont_messages = rt.store.messages(cont["id"])
+    assert cont_messages[0].delivery == "handoff"
+    text = "".join(p.text for p in cont_messages[0].message.parts if isinstance(p, Text))
+    assert text.startswith(f"[Handoff from session {old['id']}]") and "Continue the work" in text
+    assert "Carry sub agents: none" not in text
+    second = "".join(p.text for p in cont_messages[1].message.parts if isinstance(p, Text))
+    assert cont_messages[1].message.role == "user" and second == "Continue the task from the handoff above."
+    assert any(isinstance(p, Text) and p.text == "continued answer"
+               for m in cont_messages if m.message.role == "assistant" for p in m.message.parts)
+    old_texts = ["".join(p.text for p in m.message.parts if isinstance(p, Text)) for m in rt.store.messages(old["id"])]
+    assert not any("Continue the task from the handoff" in t or "first answer" in t and t.startswith("Sub agent")
+                   for t in old_texts)
+    [child] = rt._owned_children(parent["id"])
+    assert child.id == cont["id"]
+    assert rt._owned_child(parent["id"], old["id"]).id == cont["id"]
+    parent_messages = (await client.get(f"/api/session/{parent['id']}/message")).json()
+    notices = [p["text"] for m in parent_messages if m["role"] == "user" for p in m["parts"]
+               if p.get("text", "").startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1 and "continued answer" in notices[0]
+    assert not any("first answer" in p.get("text", "") for m in parent_messages for p in m["parts"])
+    assert not any("Continue the task from the handoff" in p.get("text", "") or "## Goal" in p.get("text", "")
+                   for m in parent_messages for p in m["parts"])
+
+
+async def test_child_auto_handoff_by_percent_and_ignores_forks(env, monkeypatch):
+    rt, client, providers, workspace = env
+    monkeypatch.setattr(runtime_module.Runtime, "background_requests", True)
+
+    async def window(model):
+        return 1000
+
+    rt.window_for = window
+    providers["parent"] = Scripted([[_call("c1", agent="helper", prompt="work", wait=False)],
+                                    [Text("started")], [Text("noted")]])
+    providers["child"] = UsageScripted(
+        [[Text("old answer")], [Text("## Goal\nP")], [Text("after handoff")]],
+        usages=[600, 5, 5])
+    parent = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await _idle(rt)
+    children = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    assert len(children) == 2 and any(c["continued_from"] for c in children)
+    old = next(c for c in children if c["continued_from"] is None)
+    cont = next(c for c in children if c["continued_from"] == old["id"])
+    assert old["state"] == "handed_off" and rt._owned_child(parent["id"], old["id"]).id == cont["id"]
+
+    # Under the percent threshold (and far below the token limit): no handoff.
+    providers["parent"] = Scripted([[_call("c2", agent="helper", prompt="small", wait=False)],
+                                    [Text("started")], [Text("noted")]])
+    providers["child"] = UsageScripted([[Text("small answer")]], usages=[500])
+    before = len(rt.store.sessions())
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "more"})
+    await _idle(rt)
+    assert len(rt.store.sessions()) == before + 1
+    small = rt.store.children(parent["id"])[-1]
+    assert rt.session_json(small)["continued_to"] is None
+    assert rt.session_json(small)["state"] is None
+
+    # A fork never hands off even with huge usage and automatic handoffs enabled.
+    providers["parent"] = UsageScripted([[Text("fork answer")]], usages=[500000])
+    fork = await rt._fork(rt.session(parent["id"]), "explore", title="Fork", call_id="f1")
+    rt.prompt(fork.id, "explore")
+    await _idle(rt)
+    assert rt.session_json(rt.session(fork.id))["continued_to"] is None
+    assert rt.session_json(rt.session(fork.id))["state"] is None
+    assert len(rt.store.sessions()) == before + 2
+    with pytest.raises(ValueError, match="fork"):
+        await rt.handoff(fork.id)
+
+
+async def test_waited_child_handoff_returns_the_continuation_report_once(env, monkeypatch):
+    rt, client, providers, workspace = env
+    monkeypatch.setattr(runtime_module.Runtime, "background_requests", True)
+    providers["parent"] = Scripted([[_call("c1", agent="helper", prompt="work", wait=True, title="Worker")],
+                                    [Text("parent done")]])
+    providers["child"] = UsageScripted(
+        [[Text("old answer")], [Text("## Goal\nKeep going")], [Text("continued answer")]],
+        usages=[350000, 5, 5])
+    parent = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await _idle(rt)
+
+    children = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    old = next(c for c in children if c["continued_from"] is None)
+    cont = next(c for c in children if c["continued_from"] == old["id"])
+    assert old["state"] == "handed_off"
+    messages = (await client.get(f"/api/session/{parent['id']}/message")).json()
+    reports = [p["output"] for m in messages if m["role"] == "tool" for p in m["parts"]
+               if p.get("type") == "tool_result" and f"Sub agent {cont['id']}" in p.get("output", "")]
+    assert len(reports) == 1
+    assert reports[0].startswith(f"Sub agent {cont['id']} (agent helper) finished.\n\ncontinued answer")
+    assert not any("old answer" in p.get("output", "") for m in messages for p in m["parts"])
+    assert not any(p.get("text", "").startswith("[Notification: sub agent finished]")
+                   for m in messages if m["role"] == "user" for p in m["parts"])
+
+
+async def test_message_session_with_the_old_child_id_reaches_the_continuation(env, monkeypatch):
+    rt, client, providers, workspace = env
+    monkeypatch.setattr(runtime_module.Runtime, "background_requests", True)
+    providers["parent"] = Scripted([[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                                    [Text("started")], [Text("noted")]])
+    child_provider = UsageScripted(
+        [[Text("old answer")], [Text("## Goal\nKeep going")], [Text("after handoff")], [Text("followed")]],
+        usages=[350000, 5, 5, 5])
+    providers["child"] = child_provider
+    parent = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await _idle(rt)
+    children = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    old = next(c for c in children if c["continued_from"] is None)
+    cont = next(c for c in children if c["continued_from"] == old["id"])
+    providers["parent"].replies.append([Text("followed up")])
+
+    result = rt._message_child(parent["id"], {"session": old["id"], "message": "follow up"})
+    assert f"Sub agent {cont['id']}" in result and "was idle; started a new turn" in result
+    assert old["id"] not in rt._list_children(parent["id"]) and cont["id"] in rt._list_children(parent["id"])
+    inspected = rt._inspect_child(parent["id"], {"session": old["id"]})
+    assert inspected.startswith(cont["id"])
+    await _idle(rt)
+    texts = await _texts(client, cont["id"])
+    assert ("user", "follow up") in texts and ("assistant", "followed") in texts
+    notices = [t for role, t in await _texts(client, parent["id"])
+               if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 2 and "followed" in notices[-1]
+
+
+async def test_depth_two_child_hands_off_and_depth_one_parent_gets_one_report(env, monkeypatch):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    monkeypatch.setattr(runtime_module.Runtime, "background_requests", True)
+    providers["parent"].replies = [[_call("c1", agent="build", prompt="mid task", wait=True, title="Mid")],
+                                   [Text("root done")]]
+    providers["mid"].replies = [[_call("g1", agent="quick", prompt="deep task", wait=True, title="Deep")],
+                                [Text("mid done")]]
+    providers["deep"] = UsageScripted(
+        [[Text("deep answer")], [Text("## Goal\nDeep")], [Text("deep continued")]],
+        usages=[350000, 5, 5])
+    root = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await _idle(rt)
+
+    [build] = rt.store.children(root["id"])
+    children = rt.store.children(build.id)
+    old = next(c for c in children if c.continued_from is None)
+    cont = next(c for c in children if c.continued_from == old.id)
+    assert old.parent_id == build.id and cont.parent_id == build.id and cont.parent_call_id is None
+    assert rt.session_json(old)["state"] == "handed_off"
+    build_reports = [p.output for m in rt.store.messages(build.id) for p in m.message.parts
+                     if isinstance(p, ToolResult) and p.output.startswith("Sub agent ")]
+    assert len(build_reports) == 1 and cont.id in build_reports[0] and "deep continued" in build_reports[0]
+    root_reports = [p.output for m in rt.store.messages(root["id"]) for p in m.message.parts
+                    if isinstance(p, ToolResult) and p.output.startswith("Sub agent ")]
+    assert len(root_reports) == 1 and "mid done" in root_reports[0]
+    assert "deep continued" not in root_reports[0]
+
+
+async def test_restart_delivers_the_continuation_pending_route_once(tmp_path, monkeypatch):
+    from nexus.bus import Bus
+    from nexus.runtime import Runtime
+
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    workspace = tmp_path / "proj"
+    workspace.mkdir()
+    provider = Scripted([[Text("ack")], [Text("ack again")]])
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (provider, ref.partition("/")[2]))
+    monkeypatch.setattr(runtime_module, "connected", lambda: ["codex"])
+    db = tmp_path / "nexus.db"
+    store = Store(db)
+    project, _ = store.project_for_path(str(workspace))
+    root = store.create_session(project, title="root", agent="orchestrate", model="scripted/parent")
+    old = store.create_session(project, title="worker", agent="helper", model="scripted/child", parent=root,
+                               parent_call_id="c1", launched_by="agent")
+    store.append_message(old.id, Message("assistant", (Text("old answer"),)))
+    cont = store.create_session(project, title="worker", agent="helper", model="scripted/child", parent=root,
+                                continued_from=old.id, launched_by="agent")
+    store.append_handoff(cont.id, Message("user", (Text(f"[Handoff from session {old.id}]\n\n## Goal\nX"),)))
+    store.append_message(cont.id, Message("assistant", (Text("continued answer"),)))
+    store.set_report_pending(cont.id, root.id)
+    store.close()
+
+    rt = Runtime(remembering(Store(db), "scripted/parent"), Bus())
+    rt.recover()
+    await _idle(rt)
+    assert rt.store.session(cont.id).report_pending == 0 and rt.store.pending_reports() == []
+    notices = [p.text for m in rt.store.messages(root.id) for p in m.message.parts
+               if isinstance(p, Text) and p.text.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1 and "continued answer" in notices[0]
+    assert rt.store.continuation_of(old.id) == cont.id
+    rt.store.close()
+
+    rt = Runtime(remembering(Store(db), "scripted/parent"), Bus())
+    rt.recover()
+    assert not rt.notify
+    notices = [p.text for m in rt.store.messages(root.id) for p in m.message.parts
+               if isinstance(p, Text) and p.text.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1
+    rt.store.close()
+
+@pytest.mark.parametrize("wait", [False, True])
+async def test_child_handoff_mid_turn_after_a_step_crosses_350k(env, monkeypatch, wait):
+    rt, client, providers, workspace = env
+    monkeypatch.setattr(runtime_module.Runtime, "background_requests", True)
+    if wait:
+        parent_replies = [[_call("c1", agent="helper", prompt="work", wait=True, title="Worker")],
+                          [Text("parent done")]]
+    else:
+        parent_replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                          [Text("started")], [Text("noted")]]
+    providers["parent"] = Scripted(parent_replies)
+    child_provider = UsageScripted(
+        [
+            [_tool_call("s1", "bash", command="true")],
+            [_tool_call("s2", "bash", command="true")],
+            [_tool_call("s3a", "bash", command="true"), _tool_call("s3b", "bash", command="true")],
+            [Text("## Goal\nContinue the work")],
+            [Text("continued answer")],
+        ],
+        usages=[10, 10, 350000, 5, 5],
+    )
+    providers["child"] = child_provider
+    parent = await _start_parent(client, workspace)
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await _idle(rt)
+
+    children = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    old = next(c for c in children if c["continued_from"] is None)
+    cont = next(c for c in children if c["continued_from"] == old["id"])
+    assert old["state"] == "handed_off" and old["continued_to"] == cont["id"]
+    assert cont["parent_id"] == parent["id"] and cont["parent_call_id"] is None
+    old_turn = rt.store.turns_for_session(old["id"])[-1]
+    assert old_turn["ended"]["stop"] == "handoff"
+    assert len(child_provider.requests) == 5  # three steps, summary, continuation; no fourth old-child request
+    old_messages = rt.store.messages(old["id"])
+    assert [m.message.role for m in old_messages] == ["user", "assistant", "tool", "assistant", "tool", "assistant", "tool"]
+    step3_results = old_messages[-1].message.parts
+    assert len(step3_results) == 2 and all(isinstance(p, ToolResult) for p in step3_results)
+    assert not any("continued answer" in "".join(p.text for p in m.message.parts if isinstance(p, Text))
+                   for m in old_messages if m.message.role == "assistant")
+    cont_messages = rt.store.messages(cont["id"])
+    assert cont_messages[0].delivery == "handoff"
+    assert cont_messages[1].message.role == "user"
+    assert "".join(p.text for p in cont_messages[1].message.parts if isinstance(p, Text)) == (
+        "Continue the task from the handoff above.")
+    assert any(isinstance(p, Text) and p.text == "continued answer"
+               for m in cont_messages if m.message.role == "assistant" for p in m.message.parts)
+    parent_messages = (await client.get(f"/api/session/{parent['id']}/message")).json()
+    if wait:
+        reports = [p["output"] for m in parent_messages if m["role"] == "tool" for p in m["parts"]
+                   if p.get("type") == "tool_result" and f"Sub agent {cont['id']}" in p.get("output", "")]
+        assert len(reports) == 1 and "continued answer" in reports[0]
+        assert not any(p.get("text", "").startswith("[Notification: sub agent finished]")
+                       for m in parent_messages if m["role"] == "user" for p in m["parts"])
+    else:
+        notices = [p["text"] for m in parent_messages if m["role"] == "user" for p in m["parts"]
+                   if p.get("text", "").startswith("[Notification: sub agent finished]")]
+        assert len(notices) == 1 and cont["id"] in notices[0] and "continued answer" in notices[0]
+    assert not any("## Goal" in p.get("text", "") or "Continue the task from the handoff" in p.get("text", "")
+                   for m in parent_messages for p in m["parts"])

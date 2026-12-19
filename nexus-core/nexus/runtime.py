@@ -746,6 +746,7 @@ class Runtime:
         worker = display_worker(snapshot.get("worker")) if snapshot_info and "snapshot" in locals() else None
         if worker:
             tools, skills, servers = [], [], []
+        continued_to = batch["continued"].get(s.id) if batch else self.store.continuation_of(s.id)
         return {
             "id": s.id, "project_id": s.project_id, "directory": s.directory, "title": s.title, "agent": s.agent,
             "kind": s.kind,
@@ -765,8 +766,9 @@ class Runtime:
                                   "source": pending["source"]} if pending else None),
             "permission": s.permission, "status": "busy" if self._session_busy(s, batch) else "idle",
             "handing_off": s.id in self.handoffs,
-            "archived": bool(s.archived), "revision": s.revision, "continued_from": s.continued_from,
-            "continued_to": batch["continued"].get(s.id) if batch else self.store.continuation_of(s.id),
+            "archived": bool(s.archived), "revision": s.revision,
+            "state": "handed_off" if continued_to is not None else None,
+            "continued_from": s.continued_from, "continued_to": continued_to,
             "created": s.created, "updated": s.updated,
             "last_user_message_at": s.last_user_message_at,
             # A child's spend, for its card in the parent; no ledger query for root sessions.
@@ -3099,17 +3101,25 @@ class Runtime:
         return [entry for entry in keep if entry in valid]
 
     async def handoff(self, session_id: str, *, reason: str = "user") -> dict[str, Any]:
-        """Write the summary, then start a new root session of the same agent that begins with it."""
+        """Write the summary, then start a new session of the same agent that begins with it.
+
+        A root continues as a new root; a named child up to depth 2 continues in the same parent's
+        place. Forks never hand off.
+        """
         session = self.session(session_id)
         if self._worker_ref(session):
             raise Conflict("External workers cannot hand off CLI-owned context; start a new child instead")
-        if session.parent_id is not None:
-            raise ValueError("only a root session can be handed off")
+        if session.fork:
+            raise ValueError("a fork cannot be handed off")
+        if session.parent_id is not None and self._depth(session) > 2:
+            raise ValueError("only a root session or a named child up to depth 2 can be handed off")
         if session_id in self.handoffs:
             raise Busy(f"session {session_id} is already being handed off")
         self._check_turn_start(session)
         if not self.store.messages(session_id):
             raise ValueError("this session has no context to hand off")
+        is_child = session.parent_id is not None
+        parent = self.session(session.parent_id) if is_child else None
         self.handoffs.add(session_id)
         self.bus.publish("session.handoff_started", {"session_id": session_id, "reason": reason}, session_id=session_id)
         try:
@@ -3131,19 +3141,37 @@ class Runtime:
                 project, title=session.title, model=session.model or None, permission=session.permission,
                 effort=session.effort, agent=session.agent,
                 disabled_tools=self._handoff_disabled(project, session),
-                directory=session.directory, continued_from=session_id)
+                directory=session.directory, continued_from=session_id,
+                parent=parent, launched_by=session.launched_by if is_child else "user")
+            if is_child and session.carried_to is not None:
+                with self.store.db:
+                    self.store.db.execute(
+                        "update session set carried_to = ? where id = ?", (session.carried_to, created.id))
             block, interrupts = await self._apply_handoff_carry(session_id, created.id, listed, parsed, bool(candidates))
             text = f"[Handoff from session {session_id}]\n\n{summary_text}"
             if block:
                 text += f"\n\n{block}"
             stored = self.store.append_handoff(created.id, Message("user", (Text(text),)))
             self._publish_message(created.id, stored)
+            if is_child:
+                async with self.report_lock:
+                    old = self.store.session(session_id)
+                    route = self.notify.pop(session_id, None)
+                    if old is not None:
+                        if old.report_pending or old.report_to is not None:
+                            route = route or old.report_to
+                            self.store.set_report_pending(session_id, None)
+                    if route:
+                        self._route_report(created.id, route)
             data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"]}
             self.bus.publish("session.handoff", data, session_id=session_id)
             for child_id in interrupts:
                 await self.interrupt(child_id, reason="not carried across handoff")
             try:
-                self.continue_session(created.id)  # the new session starts working from the summary at once
+                if is_child:
+                    self.prompt(created.id, "Continue the task from the handoff above.")
+                else:
+                    self.continue_session(created.id)  # the new session starts working from the summary at once
             except (Busy, Conflict, ValueError) as exc:
                 self.bus.publish("session.handoff_failed", {"session_id": created.id, "reason": reason,
                                                             "error": f"the new session did not start: {exc}"},
@@ -3258,22 +3286,42 @@ class Runtime:
             lines.append("Ignored (not a candidate): " + ", ".join(ignored))
         return "\n".join(lines), interrupts
 
-    async def _auto_handoff(self, session_id: str) -> None:
+    async def _auto_handoff(self, session_id: str) -> bool:
         try:
-            percent = ConfigFile().read()["values"]["context"]["handoff_percent"]
+            settings = ConfigFile().read()["values"]["context"]
             session = self.store.session(session_id)
-            if not percent or session is None or session.parent_id is not None or session.archived \
-                    or session.kind != "user":
-                return
+            if session is None or session.archived or session.kind != "user" or session.fork \
+                    or session_id in self.handoffs:
+                return False
+            is_child = session.parent_id is not None
+            if is_child and self._depth(session) > 2:
+                return False
             model = self.session_json(session)["model"]
-            used, window = self.measured_input(session_id, model), await self.window_for(model)
-            if used is None or not window or used * 100 < percent * window:
-                return
+            used = self.measured_input(session_id, model)
+            if used is None:
+                return False
+            if is_child:
+                tokens = settings["child_handoff_tokens"]
+                percent = settings["child_handoff_percent"]
+                if not (tokens and used >= tokens):
+                    if not percent:
+                        return False
+                    window = await self.window_for(model)
+                    if not window or used * 100 < percent * window:
+                        return False
+            else:
+                percent = settings["handoff_percent"]
+                if not percent:
+                    return False
+                window = await self.window_for(model)
+                if not window or used * 100 < percent * window:
+                    return False
             await self.handoff(session_id, reason="auto")
+            return True
         except (Busy, Conflict, NotFound):
-            pass  # a turn started or the session went away: the next completed turn checks again
+            return False  # a turn started or the session went away: the next completed turn checks again
         except (ProviderError, AuthError, CredentialError, oneshot.OneshotError, ValueError):
-            pass  # `handoff` announced session.handoff_failed
+            return False  # `handoff` announced session.handoff_failed
 
     # -- turns ---------------------------------------------------------------
 
@@ -3623,6 +3671,23 @@ class Runtime:
             tools.insert(names.index("code"), Tool(
                 ToolSpec("code", code_definition["description"], code_definition["parameters"]),
                 run_code))
+        should_stop_for_handoff = None
+        if session.parent_id is not None and not session.fork and session.kind == "user" \
+                and self._depth(session) <= 2 and self.background_requests \
+                and not (ref or "mock/").startswith("mock/"):
+            async def should_stop_for_handoff(tokens: int | None) -> bool:
+                if tokens is None:
+                    return False
+                settings = ConfigFile().read()["values"]["context"]
+                token_limit = settings["child_handoff_tokens"]
+                percent = settings["child_handoff_percent"]
+                if token_limit and tokens >= token_limit:
+                    return True
+                if not percent:
+                    return False
+                current_ref = self._model_ref(session.id) or ref
+                window = await self.window_for(current_ref)
+                return bool(window and tokens * 100 >= percent * window)
         agent = Agent(
             provider, model=model, workspace=workspace,
             tools=tuple(tools),
@@ -3654,6 +3719,7 @@ class Runtime:
                 self._cache_dispatch(session.id, provider, request, model_ref),
             hooks=self._hook_runner(session, workspace),
             render=lambda message: self.render_media(message, model),
+            should_stop_for_handoff=should_stop_for_handoff,
         )
         live.append(agent)
         return agent
@@ -3943,13 +4009,22 @@ class Runtime:
                 return (f"Started sub agent {child.id} ({self._child_label(child)}). Its answer will arrive as a message when it "
                         "finishes and starts a new turn for you; continue with other work, or end your turn if there is none "
                         "(do not sleep or poll).")
-            task = self.turns[child.id]
-            try:
-                await asyncio.shield(task)
-            except asyncio.CancelledError:
-                await self.interrupt(child.id)
-                raise
-            return self._child_report(child.id)
+            current = child
+            seen: set[str] = set()
+            while True:
+                task = self.turns.get(current.id)
+                if task is not None:
+                    try:
+                        await asyncio.shield(task)
+                    except asyncio.CancelledError:
+                        await self.interrupt((self._continuation_head(current.id) or current).id)
+                        raise
+                seen.add(current.id)
+                newer = self._continuation_head(current.id)
+                if newer is None or newer.id == current.id or newer.id in seen:
+                    break
+                current = newer
+            return self._child_report(current.id)
         finally:
             if share_kernel:
                 if previous_kernel is None:
@@ -4023,6 +4098,7 @@ class Runtime:
         child = self._owned_child(parent_id, child_id)
         if child is None:
             raise ToolError(f"{child_id} is not a sub agent of this session; message only children you launched")
+        child_id = child.id
         # The answer comes back as a notification, as for `wait: false`.
         if child_id in self.turns:
             self._route_report(child_id, parent_id)
@@ -4116,6 +4192,7 @@ class Runtime:
         child = self._owned_child(parent_id, child_id)
         if child is None:
             raise ToolError(f"{child_id} is not a child of this session; inspect only sessions you launched")
+        child_id = child.id
         now = time.time()
         working = child_id in self.turns
         title = " ".join((child.title or "").split()) or "(untitled)"
@@ -4213,7 +4290,10 @@ class Runtime:
 
     def _child_for_call(self, parent_id: str, call_id: str) -> Session | None:
         """The sub agent that the parent's `session` call `call_id` launched, if any."""
-        return next((c for c in self.store.children(parent_id) if c.parent_call_id == call_id), None)
+        child = next((c for c in self.store.children(parent_id) if c.parent_call_id == call_id), None)
+        if child is None:
+            return None
+        return self._continuation_head(child.id) or child
 
     def _resume_hint(self, parent_id: str | None, child_id: str) -> str:
         """Tell a parent that a stopped child can be continued, when it has `message_session`."""
@@ -4300,10 +4380,25 @@ class Runtime:
         self.notify[child_id] = parent_id
         self.store.set_report_pending(child_id, parent_id)
 
+    def _continuation_head(self, session_id: str) -> Session | None:
+        """The newest session in `session_id`'s handoff chain, if it exists."""
+        session = self.store.session(session_id)
+        if session is None:
+            return None
+        seen = {session.id}
+        while True:
+            newer_id = self.store.continuation_of(session.id)
+            if not newer_id or newer_id in seen:
+                return session
+            seen.add(newer_id)
+            newer = self.store.session(newer_id)
+            if newer is None:
+                return session
+            session = newer
+
     def _owned_children(self, parent_id: str) -> list[Session]:
-        """Direct children plus children of continued_from ancestors that were carried along."""
-        children = list(self.store.children(parent_id))
-        seen = {child.id for child in children}
+        """Direct children plus carried children of continued_from ancestors, as chain heads."""
+        candidates = list(self.store.children(parent_id))
         chain = {parent_id}
         ancestors: list[Session] = []
         current = self.store.session(parent_id)
@@ -4317,10 +4412,19 @@ class Runtime:
             previous = ancestor.continued_from
         for ancestor in ancestors:
             for child in self.store.children(ancestor.id):
-                if child.id in seen or not child.carried_to or child.carried_to not in chain:
+                if not child.carried_to or child.carried_to not in chain:
                     continue
-                children.append(child)
-                seen.add(child.id)
+                candidates.append(child)
+        children: list[Session] = []
+        seen: set[str] = set()
+        for child in candidates:
+            head = self._continuation_head(child.id)
+            if head is None or head.id in seen:
+                continue
+            if head.parent_id != parent_id and not (head.carried_to and head.carried_to in chain):
+                continue
+            seen.add(head.id)
+            children.append(head)
         children.sort(key=lambda child: (child.created, child.id))
         return children
 
@@ -4328,9 +4432,12 @@ class Runtime:
         child = self.store.session(child_id)
         if child is None:
             return None
-        if child.parent_id == parent_id:
-            return child
-        return next((item for item in self._owned_children(parent_id) if item.id == child_id), None)
+        head = self._continuation_head(child.id)
+        if head is None:
+            return None
+        if head.parent_id == parent_id:
+            return head
+        return next((item for item in self._owned_children(parent_id) if item.id == head.id), None)
 
     def _send_report(self, child_id: str, parent_id: str) -> None:
         notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
@@ -4427,7 +4534,12 @@ class Runtime:
                 f"(nexus session unarchive {root.id} or POST /api/session/{root.id}/unarchive)"
             )
         if session.id in self.turns:
-            raise Busy(f"session {session.id} is already running a turn")
+            try:
+                current = asyncio.current_task()
+            except RuntimeError:
+                current = None
+            if self.turns[session.id] is not current:
+                raise Busy(f"session {session.id} is already running a turn")
         if not self.resolve_model(session, self.snapshot_for(session)["agent"])[0]:
             raise ValueError("no model selected; choose one first")
 
@@ -4986,6 +5098,15 @@ class Runtime:
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
             await self.browser.turn_ended(session_id)
+            handed_off = False
+            before = self.store.session(session_id)
+            if completed and self.background_requests and before is not None \
+                    and before.parent_id is not None and not before.fork \
+                    and not (self._model_ref(session_id) or "mock/").startswith("mock/"):
+                try:
+                    handed_off = await self._auto_handoff(session_id)
+                except Exception:
+                    logging.getLogger(__name__).exception("automatic handoff of child %s failed", session_id)
             self.turns.pop(session_id, None)
             self.cache_blocked[session_id] = False
             await self._cache_waiting(session_id)
@@ -5017,7 +5138,8 @@ class Runtime:
             self.close_questions({session_id}, "the turn ended without an answer")
             leftover = self.inboxes.pop(session_id, [])
             watcher = self.notify.get(session_id)  # a message sent as the turn ended starts another turn
-            await self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
+            if not handed_off:
+                await self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
             queued = self.inputs.queued(session_id)
             if queued and self.store.session(session_id) is not None:
                 if leftover:
@@ -5047,7 +5169,7 @@ class Runtime:
                     if request is not None and request.get("entered") is None:
                         # The worktree request's state changes from `requested` to `not_entered` with the first turn.
                         self.bus.publish("session.updated", self.session_json(session), session_id=session_id)
-                if completed and self.background_requests and self.store.session(session_id) is not None \
+                if completed and self.background_requests and session is not None and session.parent_id is None \
                         and not (self._model_ref(session_id) or "mock/").startswith("mock/"):
                     self.background.add(task := asyncio.ensure_future(self._auto_handoff(session_id)))
                     task.add_done_callback(self.background.discard)

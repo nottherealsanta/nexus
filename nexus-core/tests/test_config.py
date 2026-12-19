@@ -408,3 +408,19 @@ def test_onboarded_flag_defaults_off_and_validates(tmp_path):
             config.patch(config.read()["revision"], {"ui.onboarded": bad}, [])
     result = config.patch(config.read()["revision"], {}, ["ui.onboarded"])
     assert result["values"]["ui"]["onboarded"] is False
+
+
+def test_child_handoff_defaults_and_validation(tmp_path):
+    config = ConfigFile(tmp_path / "config.toml")
+    values = config.read()["values"]["context"]
+    assert values["handoff_percent"] == 80
+    assert values["child_handoff_tokens"] == 350000
+    assert values["child_handoff_percent"] == 60
+    result = config.patch(config.read()["revision"],
+                          {"context.child_handoff_tokens": 100, "context.child_handoff_percent": 50}, [])
+    assert result["values"]["context"]["child_handoff_tokens"] == 100
+    assert result["values"]["context"]["child_handoff_percent"] == 50
+    for key, bad in (("context.child_handoff_tokens", -1), ("context.child_handoff_tokens", True),
+                     ("context.child_handoff_percent", 101), ("context.child_handoff_percent", 1.5)):
+        with pytest.raises(ValueError):
+            config.patch(config.read()["revision"], {key: bad}, [])

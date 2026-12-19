@@ -160,6 +160,12 @@ appear in login events.
 `handoff_percent` (integer 0 to 100, default 80): after a completed turn leaves a root session at least this full,
 Core continues in a new session from a handoff summary (docs/api.md, "Handoff, titles and `/btw`"). 0 turns it off.
 
+`child_handoff_tokens` (integer, default 350000): after a step's tool results are appended (before the next request) or a completed turn leaves a named child
+(depth 1 or 2, never a fork) with at least this many input tokens in its newest measured request, Core ends the turn
+and continues it in a new child session from a handoff summary. `child_handoff_percent` (integer 0 to 100, default 60): the same for the share of the child's
+model context window. The child hands off when either limit is reached first; 0 turns that limit off. Roots keep using
+`handoff_percent`.
+
 `title_models` (list of `provider/model`, default `copilot/gpt-6-luna`, then `codex/gpt-6-luna`): tried in order to
 write a session title. If none answers (each gets 20 s) the first words of the first message stay as the title.
 

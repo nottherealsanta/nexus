@@ -635,6 +635,21 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   as the child's size report), running tool, recent tool calls newest first with
   arguments clipped to one line of at most 120 characters, and the child's clipped
   last answer. A non-child or grandchild id is a tool error.
+- **Child handoff.** A named child at depth 1 or 2 hands off after a step's tool results
+  are appended and before the next request (or at completed-turn end) at
+  `[context] child_handoff_tokens` input tokens (default 350000) or
+  `[context] child_handoff_percent` (default 60) of its model window, whichever
+  comes first; the old turn ends with stop `handoff` and no report step; roots stay at `handoff_percent` (80) and forks never hand off.
+  The continuation keeps the child's `parent_id`, sets `continued_from` to the
+  old child and `parent_call_id` null, and begins with the summary plus the
+  carry block before Core's `Continue the task from the handoff above.` turn.
+  The old child ends with session JSON `state: "handed_off"` and produces no
+  report; its parent route (memory `notify` and durable `report_to`) moves to
+  the continuation, so background and waited launches resolve to the newest
+  session in the `continued_to` chain exactly once. `message_session`,
+  `inspect_session`, `list_session` and the parent's child lookup accept an old
+  child ID and reach the chain head; the continuation's own children are
+  carried by the same W4.1 rule as a root's.
 - **`message_session`.** New root sessions with `session` or `fork` include
   `message_session {session, message}` in the starting snapshot unless disabled.
   Creating a child never adds a tool to the prefix. Older snapshots retain

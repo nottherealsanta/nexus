@@ -32,7 +32,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     # `[zmx]` is the pre-rename spelling. It stays readable and writable as an alias for older clients and files.
     "zmx": {"claude_backend": "sdk", "antigravity": False},
     "tools": {"disabled": [], "permission": {}, "shared_rust_builds": True},
-    "context": {"handoff_percent": 80, "title_models": ["copilot/gpt-6-luna", "codex/gpt-6-luna"]},
+    "context": {"handoff_percent": 80, "child_handoff_tokens": 350000, "child_handoff_percent": 60,
+                "title_models": ["copilot/gpt-6-luna", "codex/gpt-6-luna"]},
     "sessions": {"auto_archive_idle_seconds": 3600, "keep_cache_warm": True},
     "automations": {"enabled": True, "check_model": ""},
     "usage": {"refresh_minutes": 10},
@@ -80,6 +81,12 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "context.handoff_percent": {"type": "integer", "minimum": 0, "maximum": 100,
                                 "description": "after a turn that leaves a root session at least this full, continue in a new session "
                                 "from a handoff summary; 0 turns the automatic handoff off"},
+    "context.child_handoff_tokens": {"type": "integer", "minimum": 0,
+                                     "description": "after a turn that leaves a named child with at least this many input tokens, "
+                                     "continue it in a new child session from a handoff summary; 0 turns this limit off"},
+    "context.child_handoff_percent": {"type": "integer", "minimum": 0, "maximum": 100,
+                                      "description": "after a turn that leaves a named child at least this full, continue it in a "
+                                      "new child session from a handoff summary; 0 turns this limit off"},
     "context.title_models": {"type": "array", "items": {"type": "string"},
                              "description": "provider/model refs tried in order to write a session title; if none works the first words "
                              "of the first message stay as the title"},

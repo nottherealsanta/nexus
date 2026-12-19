@@ -407,6 +407,25 @@ async def test_auto_handoff_can_be_turned_off(env, monkeypatch):
     assert len(rt.store.sessions()) == 1
 
 
+async def test_root_auto_handoff_stays_at_80_percent(env, monkeypatch):
+    rt, client, provider, workspace = env
+    monkeypatch.setattr(Runtime, "background_requests", True)
+
+    async def window(model):
+        return 1000
+
+    rt.window_for = window
+    provider.input_tokens = 750  # above a child's 60%, below the root's 80%
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    await asyncio.sleep(0.2)
+    assert len(rt.store.sessions()) == 1
+    provider.input_tokens = 800
+    await _turn(rt, client, sid, "more")
+    await _until(lambda: len(rt.store.sessions()) == 2, "no root handoff at 80%")
+    assert rt.session_json(rt.session(sid))["state"] == "handed_off"
+
+
 async def _set_title_models(client, refs):
     revision = (await client.get("/api/config")).json()["revision"]
     response = await client.patch("/api/config", json={"expected_revision": revision, "set": {"context.title_models": refs}})

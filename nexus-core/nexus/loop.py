@@ -10,6 +10,7 @@ order.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import time
 import uuid
@@ -32,7 +33,9 @@ from .llmhub.types import (
     Request,
     Text,
     ToolCall,
+    Usage,
     ToolResult,
+    Usage,
     WireRequest,
     WireResponse,
 )
@@ -41,6 +44,7 @@ from .tools import DEFAULT_TOOLS, Tool, ToolContext, ToolError, ToolOutput
 
 MAX_STEPS = 500
 TOOL_BUDGET_STOP = "tool_budget"
+HANDOFF_STOP = "handoff"
 CONCURRENT_TOOLS = frozenset({"session", "fork"})  # child launches: siblings in one message start together
 
 STEP_BUDGET_NOTICE = (
@@ -240,6 +244,7 @@ class Agent:
         on_tool_attempt: Callable[[int], None] | None = None,
         publish_hook: Callable[[HookFired], None] | None = None,
         cache_dispatch: Callable[[Provider, Request, str], Awaitable[None]] | None = None,
+        should_stop_for_handoff: Callable[[int | None], bool | Awaitable[bool]] | None = None,
     ) -> None:
         self.hooks = hooks
         self.render: Callable[[Message], Message] | None = render  # fills tool images' bytes for the provider
@@ -276,6 +281,7 @@ class Agent:
         self.on_tool_attempt = on_tool_attempt
         self.publish_hook = publish_hook
         self.cache_dispatch = cache_dispatch
+        self.should_stop_for_handoff = should_stop_for_handoff
         self._tool_calls = 0
         self._tool_deadline: float | None = None
         self._budget_notified = False
@@ -341,6 +347,7 @@ class Agent:
                 yield self._add(Message("user", (Text(f"[hook {blocked.hook}] blocked this prompt: {blocked.message}"),)))
                 yield TurnEnd("blocked", 0)
                 return
+        last_input_tokens: int | None = None
         for step in range(1, self.max_steps + 1):
             final = step == self.max_steps and self.max_steps > 1
             if self.refresh is not None:
@@ -377,6 +384,8 @@ class Agent:
                             parts.append(event.part)
                         elif isinstance(event, Done):
                             stop = event.stop
+                        elif isinstance(event, Usage):
+                            last_input_tokens = event.input_tokens
                         yield event
                     break
                 except (ProviderError, AuthError, CredentialError) as error:
@@ -460,6 +469,18 @@ class Agent:
                     await asyncio.gather(*tasks, return_exceptions=True)
             results = [done[call.id] for call in calls]
             yield self._add(Message("tool", tuple(results)))
+            if self.should_stop_for_handoff is not None:
+                should_stop = self.should_stop_for_handoff(last_input_tokens)
+                if inspect.isawaitable(should_stop):
+                    should_stop = await should_stop
+                if should_stop:
+                    _, fired = await self._fire("TurnEnd", stop=HANDOFF_STOP, steps=step)
+                    for event in fired:
+                        yield event
+                    if self._hook_notes:
+                        yield self._add(Message("user", tuple(Text(n) for n in self._flush_notes())))
+                    yield TurnEnd(HANDOFF_STOP, step)
+                    return
         yield TurnEnd(TOOL_BUDGET_STOP if self.retain_tools_on_budget and self._budget_notified else "max_steps",
                       self.max_steps)
 
