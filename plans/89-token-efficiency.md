@@ -387,6 +387,12 @@ snapcompact bitmap history.
   size (≤ 400 lines vs more), to see what a lower default would save.
 - Step 2 (if worth it): open-ended default 500 lines with the existing continuation footer; optional
   `outline=true` (Python/Rust/TS/JS: top-level and class/impl members with line numbers) for large code files.
+- **Measured 2026-12-19 (week 12–19, read-only):** 2,794 reads, 200.7M weighted tokens. Open-ended reads 54%
+  (108.7M); results ≤ 300 rows 52%, 301–500 rows 28%, 501–1,000 rows 20%, none above 1,000; 34 results hit the
+  30,000-char clip (35.1M, 17%). Of 28 open-ended reads over 500 rows, 16 were followed by an offset read of the
+  same file (.py 12, .rs 4). A 500-line default would save ~6.4M weighted tokens (0.2% of input), 300 lines ~17.2M
+  (0.55%) before the extra follow-up reads. **Not pursued**: too small for the risk of more paging. Revisit an
+  outline mode only if large-file reads grow.
 
 ### W6.3 Grep shaping
 
