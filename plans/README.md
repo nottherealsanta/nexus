@@ -21,7 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 91 | [Cascade Manager voice: Core STT/TTS with Loyal on hamming](91-cascade-manager-voice.md) | Loyal served; replay go; Core parts in progress | Merge turn detector + brain, then the `cascade.py` adapter |
+| 91 | [Cascade Manager voice: Core STT/TTS with Loyal on hamming](91-cascade-manager-voice.md) | Core `cascade` mode and both clients landed; latency open | Fix the prefill request shape (first token 1.6–6.8 s mid-call), then the user's live call; backchannel detector |
 | 90 | [Rune desktop UX overhaul](90-rune-ux-overhaul.md) | Planned | Paired baseline, then composer focus and pending input controls |
 | 89 | [Token efficiency without losing quality](89-token-efficiency.md) | Landed; measuring (absorbs 70) | Re-measure with `scripts/token-usage-report` on a week after 2026-12-19 (≥ 2026-12-27) and compare with §1 |
 | 88 | [A full-duplex voice front with its own tools, and the Manager behind it](88-duplex-voice-front.md) | AmphionLive audio integration; two backends chosen | Bind local STT transcripts to delegated voice turns, then verify spoken Manager work and barge-in |

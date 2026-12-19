@@ -31,14 +31,21 @@ the reference and fallback.
       turns (GPT-Live ~0.3 s), because small prefills of 20–60 tokens take 0.5–3 s on this M4.
       User said go (2026-12-19).
 - [ ] 3. Core `cascade` mode, in parts:
-      (a) `nexus/manager/live/turn.py`: Silero VAD + Smart Turn v3.2 on ONNX Runtime (branch `cascade-turn`);
-      (b) `nexus/manager/live/cascade_brain.py`: Loyal conversation, `delegate`, async results, announcement
-      policy, guard, dedupe, history hygiene, incremental prefill (branch `cascade-brain`);
-      (c) latency: best prefill request shape and server flags (in progress on hamming);
-      (d) [x] (branch `cascade-voice`) `nexus/manager/live/cascade.py` adapter: audio socket, resampling, STT, Phonon per clause, cached acks,
-      barge-in, recording; `manager.mode = "cascade"` with a configurable LLM URL;
-      (e) TUI + Rune mode option (parity), TUI half duplex with a barge key; porting-ledger row;
-      (f) the backchannel detector (`pipecat-ai/backchannel-detector`) for barge-in vs "mm-hm".
+      (a) [x] `nexus/manager/live/turn.py`: Silero VAD + Smart Turn v3.2 on ONNX Runtime (CPU), re-checked
+      every 200 ms in a pause; ~9 ms per decision;
+      (b) [x] `nexus/manager/live/cascade_brain.py`: Loyal conversation, `delegate`, async results, announcement
+      policy, guard, dedupe, history hygiene, prefill hook, `retract_last_turn()`;
+      (c) [ ] latency: best prefill request shape and server flags (in progress on hamming). The e2e on the real
+      room recording still shows 1.6–6.8 s to first token mid-call (STT is 0.05–0.1 s);
+      (d) [x] `nexus/manager/live/cascade.py` adapter: audio socket, resampling, STT, Phonon per clause, cached
+      acks, barge-in, recording (`<stamp>-cascade/`, `turn.timing`); fragment merging (a resume within 1.5 s
+      before reply audio joins the turn; delegations held until the turn commits); `manager.mode = "cascade"`,
+      `manager.cascade_url`, `manager.cascade_model`. e2e: `nexus-core/scripts/cascade_e2e.py`
+      (`NEXUS_CASCADE_E2E=1`): 16 detector turns merge into the recording's 10 user turns;
+      (e) [x] TUI + Rune mode option (interface `4c0b7ef`, TUI `a3b24f5`, Rune `9c0cab5`); the TUI keeps its echo
+      guard (half duplex) and `manager.talk` barge key; ledger row added;
+      (f) [ ] the backchannel detector (`pipecat-ai/backchannel-detector`) for barge-in vs "mm-hm"
+      (seam: `CascadeVoice._is_backchannel`).
 - [ ] 4. Live check by the user against GPT-Live with recorded calls.
 
 ## Latency mitigations (planned)
