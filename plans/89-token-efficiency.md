@@ -356,6 +356,45 @@ recovery tests; client suites and screenshots; `nexus check`. Docs: `docs/api.md
    first. Report success, input/cached/output tokens, time, per verified solve.
 4. **Targets:** bash weighted tokens − 40%; code − 30%; top-10 session tokens − 30%; no drop in task success.
 
+## 8a. Ideas taken from omp (`~/repos/oh-my-pi`, 19.8.3; user selection 2026-12-19)
+
+Scout survey of omp's context-saving features. Selected by the user: the three below. Rejected: in-place pruning
+or blanking of old tool results (`packages/agent/src/compaction/pruning.ts:38–107`; breaks one timeline and the
+prompt cache), dropping replayed reasoning blocks (Claude signs thinking), hashline edits (our `edit` already takes
+`version` + line ranges), tool-description stripping, cross-worktree prompt block ordering, child-output artifacts,
+snapcompact bitmap history.
+
+### W6.1 Handoff that keeps a recent tail (after W4)
+
+- omp compacts at an announced boundary keeping a recent tail verbatim (`docs/compaction.md:92–124, 558–573`), and
+  starts the summary speculatively in the background when context is within `clamp(threshold × 0.125, 8,192,
+  32,000)` tokens of the threshold, committing it when the threshold is crossed (`docs/compaction.md:561`).
+- For us: a handoff's new session starts with the summary **plus the last few complete turns of the old session
+  verbatim** (whole user/assistant/tool exchanges, never a split tool call/result pair), bounded by tokens, so the
+  model does not lose the exact state it was in. Still a new session at a visible boundary; the old one is unchanged.
+- Speculative summary: for automatic handoffs, start the summary request in the background in the lead band and use
+  it if the threshold is crossed with nothing material since (else re-summarize the delta or redo it).
+- Open decisions for the user before building: tail size (proposed: up to 3 turns or 20k tokens, whichever is
+  smaller), and how the carried tail is shown in the continuation's timeline (proposed: rendered as ordinary
+  messages under a `Carried from ses_… (last 3 turns)` divider, so the timeline still equals model context).
+
+### W6.2 Read shaping (measure first)
+
+- omp's open-ended read defaults to 300 lines and offers a syntax-aware summary of code files (guarded at 2 MiB /
+  20,000 lines; `docs/tools/read.md:126–130`, `packages/coding-agent/src/tools/read-summary.ts:20–62`). Ours:
+  `DEFAULT_LIMIT = 2000` lines, 30,000 chars (`tools/read.py:19`); `read` was ~201M weighted tokens (6.5%).
+- Step 1: extend `scripts/token-usage-report` to split `read` cost by whether the call gave `limit`, and by result
+  size (≤ 400 lines vs more), to see what a lower default would save.
+- Step 2 (if worth it): open-ended default 500 lines with the existing continuation footer; optional
+  `outline=true` (Python/Rust/TS/JS: top-level and class/impl members with line numbers) for large code files.
+
+### W6.3 Grep shaping
+
+- omp caps multi-file grep at 10 matches per file (single file 50) and pages at 20 files
+  (`packages/coding-agent/src/tools/grep.ts:79–98`). Ours: one global `max_matches` (default/max in `tools/grep.py:28`).
+- Add a per-file cap for multi-file content searches (10 per file, announced: `… n more matches in this file`),
+  unchanged for single-file searches and `output=files|count`. Low payoff (grep < 15M weighted tokens), low cost.
+
 ## 9. Smaller levers (not scheduled)
 
 - **Reasoning effort:** reasoning is 41% of output tokens; test `build` at a lower effort on 75's cases.
@@ -378,6 +417,8 @@ User, 2026-12-19:
 6. Code output capped like bash (10k shown) and stored as a kernel variable.
 7. At handoff the model decides which sub agents are carried.
 8. Repeated identical reads return a short line.
+9. From omp: add a handoff that keeps a recent tail (with a speculative summary), read shaping after measuring,
+   and a per-file grep cap (§8a). Not taken: in-place pruning, reasoning dropping, the other omp ideas listed there.
 
 Orchestrator choices made while planning (change on request): `outputs[...]` dict with `bash:`/`code:` keys and 3M
 char bound; filter threshold 4k; not-carried running children are interrupted; missing carry line carries all running
