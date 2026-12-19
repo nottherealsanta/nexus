@@ -2253,7 +2253,25 @@ the session's cache, and a tool call in the reply is ignored. Each request and r
   `continued_to`), produces no report, and moves its parent report route (in memory and durable `report_to`) to the
   continuation. A waited launch keeps awaiting the continuation chain and returns the newest session's report; a
   background or `message_session` route delivers exactly one report from the chain head. The new session's
-  first message is `[Handoff from session <id>]` plus the summary and has `delivery: "handoff"`. Events:
+  first message is `[Handoff from session <id>]` plus the summary and has `delivery: "handoff"`.
+  **Carried tail.** After the summary, units from the end of the old session's live context are copied as ordinary
+  stored messages before the continuation's next request: a user message, or an assistant message with all its tool
+  results (never splitting a call from its result, never carrying a dangling call), while the total stays within
+  `[context] handoff_tail_tokens` (default 20000) estimated tokens and at most `[context] handoff_tail_turns`
+  (default 3) turns are touched (`0` in either key disables the tail). A partial oldest turn is fine: the tail may
+  start with an assistant unit because the summary user message precedes it. Only when the very last unit alone
+  exceeds the token limit is nothing carried. Reasoning parts are dropped from copied assistant messages;
+  tool-result media stay artifact references. Copied messages carry `"origin": "handoff_tail"`; the first one also
+  carries `"notices": [{"kind": "handoff_tail", "from": "<old id>", "turns": N, "steps": S}]` (`steps` counts
+  assistant units, `turns` counts turns touched with a partial turn counting as one), plus `"partial": true` when
+  that oldest carried turn is incomplete. Clients draw the divider before that first copied message: `Carried from
+  ses_… (last N turns)` for a complete oldest turn, or `(last S steps)` when `partial` is true. When the last unit
+  was oversized, no messages are copied and the summary message carries
+  `"notices": [{"kind": "handoff_tail", "from": "<old id>", "turns": 0, "omitted": "oversized", "tokens": <estimate>,
+  "limit": <limit>}]` so clients can say nothing was carried. The copied messages are sent to the model in order
+  after the summary (then the child's `Continue the task from the handoff above.` prompt, where applicable), so the
+  timeline still equals model context. When a non-empty tail will be carried the handoff instruction tells the model
+  the last turns follow verbatim and need not be repeated. Events:
   `session.handoff {from, to, reason}` on the old session (reason `user` or `auto`), `session.created` and the
   message on the new one, and `session.handoff_failed {error}` when an automatic attempt failed (the session is
   unchanged and the next completed turn tries again). The new session reloads the MCP configuration and connects

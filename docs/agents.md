@@ -390,6 +390,18 @@ deferred until the carry is applied: carried reports go to the new session
 once, not-carried reports are dropped, and an aborted handoff delivers deferred
 reports to the old session.
 
+**Tail carried by a handoff.** Every handoff (root or child) also copies recent units from the end of the old
+session's live context verbatim after the summary as ordinary stored messages: a user message, or an assistant
+message with all its tool results, while the total stays within `[context] handoff_tail_tokens` (default 20000)
+estimated tokens and at most `[context] handoff_tail_turns` (default 3) turns are touched (`0` disables). A partial
+oldest turn is allowed; reasoning is dropped and tool-result media stay artifact references. The copied messages
+have `origin: "handoff_tail"` and the first has a `{"kind": "handoff_tail", "from": <old id>, "turns": N, "steps": S}`
+notice (plus `partial: true` when the oldest carried turn is incomplete) for the clients' divider; only when the very
+last unit alone exceeds the token limit is nothing copied, with an `omitted: "oversized"` notice on the summary
+instead. The messages are sent to the model as part of the new session's context, so the timeline still equals the
+model context, and the handoff instruction tells the model the carried turns follow so the summary need not repeat
+them. The old session is unchanged.
+
 **Child handoff.** A named child at depth 1 or 2 (never a fork) hands off
 automatically after a step's tool results are appended and before the next
 request (or at completed-turn end) when its newest measured request reaches
@@ -397,8 +409,8 @@ request (or at completed-turn end) when its newest measured request reaches
 `[context] child_handoff_percent` of its model's window (default 60), whichever
 comes first; the turn ends cleanly with stop reason `handoff` and no report step. The continuation is a new child in the same parent's place
 (`parent_id` unchanged, `parent_call_id` null, `continued_from` the old child),
-and its first message is the handoff summary plus any carried sub agents; Core
-then starts a turn with `Continue the task from the handoff above.` The old
+and its first message is the handoff summary plus any carried sub agents, followed by the carried tail (when any);
+Core then starts a turn with `Continue the task from the handoff above.` The old
 child's session JSON has `state: "handed_off"` and it produces no report: the
 parent route moves to the continuation, a waited launch follows the chain to
 the head, and `message_session`, `inspect_session`, `list_session` and the

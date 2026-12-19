@@ -2575,11 +2575,12 @@ class Store:
         with self.db:
             return self._insert_message(session_id, message, now, origin, notices)
 
-    def append_handoff(self, session_id: str, message: Message) -> StoredMessage:
+    def append_handoff(self, session_id: str, message: Message, *,
+                       notices: tuple[dict[str, Any], ...] = ()) -> StoredMessage:
         """The first message of a continued session: the summary, tagged `handoff`."""
         from dataclasses import replace
         with self.db:
-            stored = self._insert_message(session_id, message, time.time())
+            stored = self._insert_message(session_id, message, time.time(), notices=notices)
             self.db.execute("update message set delivery = 'handoff' where id = ?", (stored.id,))
         return replace(stored, delivery="handoff")
 
@@ -3609,9 +3610,10 @@ class Store:
             covered = self.db.execute(
                 "select coalesce(max(seq), 0) from message where session_id = ?", (session_id,)).fetchone()[0]
         if covered > 0 and not self.db.execute(
-                "select 1 from message where session_id = ? and seq <= ? and coalesce(delivery, '') != 'handoff' limit 1",
+                "select 1 from message where session_id = ? and seq <= ? and coalesce(delivery, '') != 'handoff'"
+                " and coalesce(origin, '') != 'handoff_tail' limit 1",
                 (session_id, covered)).fetchone():
-            covered = 0  # only the handoff summary precedes the first turn: it never had one
+            covered = 0  # only the handoff summary and its carried tail precede the first turn: they never had one
         return {"seq": covered + 1} if covered > 0 else None
 
     # -- open bundle: messages with the turns that cover them (plan 50 D) ---------

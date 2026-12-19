@@ -166,6 +166,12 @@ and continues it in a new child session from a handoff summary. `child_handoff_p
 model context window. The child hands off when either limit is reached first; 0 turns that limit off. Roots keep using
 `handoff_percent`.
 
+`handoff_tail_turns` (integer, default 3) and `handoff_tail_tokens` (integer, default 20000): a handoff carries
+recent units of the old session verbatim after the summary, up to this many turns touched or this many estimated
+tokens, whichever comes first; a unit is a user message, or an assistant message with all its tool results, so a
+partial oldest turn is allowed and reasoning is dropped. Only when the very last unit alone exceeds the token limit
+is nothing carried. `0` in either key disables the carried tail (docs/api.md, "Handoff, titles and `/btw`").
+
 `title_models` (list of `provider/model`, default `copilot/gpt-6-luna`, then `codex/gpt-6-luna`): tried in order to
 write a session title. If none answers (each gets 20 s) the first words of the first message stay as the title.
 

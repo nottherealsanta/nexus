@@ -33,6 +33,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "zmx": {"claude_backend": "sdk", "antigravity": False},
     "tools": {"disabled": [], "permission": {}, "shared_rust_builds": True},
     "context": {"handoff_percent": 80, "child_handoff_tokens": 350000, "child_handoff_percent": 60,
+                "handoff_tail_turns": 3, "handoff_tail_tokens": 20000,
                 "title_models": ["copilot/gpt-6-luna", "codex/gpt-6-luna"]},
     "sessions": {"auto_archive_idle_seconds": 3600, "keep_cache_warm": True},
     "automations": {"enabled": True, "check_model": ""},
@@ -87,6 +88,12 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "context.child_handoff_percent": {"type": "integer", "minimum": 0, "maximum": 100,
                                       "description": "after a turn that leaves a named child at least this full, continue it in a "
                                       "new child session from a handoff summary; 0 turns this limit off"},
+    "context.handoff_tail_turns": {"type": "integer", "minimum": 0,
+                                   "description": "up to this many recent turns of the old session follow a handoff summary "
+                                   "verbatim in whole units; 0 turns off the carried tail"},
+    "context.handoff_tail_tokens": {"type": "integer", "minimum": 0,
+                                    "description": "carry no more than this many estimated tokens of the old session's tail "
+                                    "after a handoff summary in whole units; 0 turns off the carried tail"},
     "context.title_models": {"type": "array", "items": {"type": "string"},
                              "description": "provider/model refs tried in order to write a session title; if none works the first words "
                              "of the first message stay as the title"},

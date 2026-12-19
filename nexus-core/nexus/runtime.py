@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import Any
 
 from . import agents as agent_files
-from . import artifacts, cargo_env, oneshot, permissions, read_repeat, worktrees
+from . import artifacts, cargo_env, handoff_tail, oneshot, permissions, read_repeat, worktrees
 from . import browser as browser_control
 from . import extensions as extension_files
 from . import firecrawl as firecrawl_service
@@ -3123,10 +3123,19 @@ class Runtime:
         self.handoffs.add(session_id)
         self.bus.publish("session.handoff_started", {"session_id": session_id, "reason": reason}, session_id=session_id)
         try:
+            settings = ConfigFile().read()["values"]["context"]
+            old_messages = [stored.message for stored in self.store.messages(session_id)]
+            tail = handoff_tail.select_tail(
+                old_messages,
+                max_turns=settings["handoff_tail_turns"],
+                max_tokens=settings["handoff_tail_tokens"],
+            )
             candidates = self._handoff_candidates(session)
             listed = candidates[:30]
             provider, request = self._oneshot_request(
-                session, oneshot.handoff_instruction([{k: v for k, v in item.items() if k != "child"} for item in listed]))
+                session, oneshot.handoff_instruction(
+                    [{k: v for k, v in item.items() if k != "child"} for item in listed],
+                    tail_turns=tail.turns if tail.messages else 0))
             result = await oneshot.ask(provider, request)
             self._record_oneshot(session_id, "handoff", result)
             self._check_turn_start(self.session(session_id), handing_off=True)  # a turn may have started while the model wrote
@@ -3151,8 +3160,21 @@ class Runtime:
             text = f"[Handoff from session {session_id}]\n\n{summary_text}"
             if block:
                 text += f"\n\n{block}"
-            stored = self.store.append_handoff(created.id, Message("user", (Text(text),)))
+            summary_marker: tuple[dict[str, Any], ...] = ()
+            if not tail.messages and tail.omitted == "oversized":
+                summary_marker = ({"kind": "handoff_tail", "from": session_id, "turns": 0,
+                                   "omitted": "oversized", "tokens": tail.tokens,
+                                   "limit": settings["handoff_tail_tokens"]},)
+            stored = self.store.append_handoff(created.id, Message("user", (Text(text),)), notices=summary_marker)
             self._publish_message(created.id, stored)
+            for index, message in enumerate(tail.messages):
+                marker: dict[str, Any] = {"kind": "handoff_tail", "from": session_id,
+                                          "turns": tail.turns, "steps": tail.steps}
+                if tail.partial:
+                    marker["partial"] = True
+                notices = ((marker,) if index == 0 else ())
+                copied = self.store.append_message(created.id, message, origin="handoff_tail", notices=notices)
+                self._publish_message(created.id, copied)
             if is_child:
                 async with self.report_lock:
                     old = self.store.session(session_id)

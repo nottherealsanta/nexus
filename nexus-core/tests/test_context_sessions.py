@@ -160,11 +160,80 @@ async def test_handoff_starts_a_continued_root_session(env):
     assert (await client.get(f"/api/session/{new['id']}")).json()["continued_from"] == sid
     assert (await client.get(f"/api/session/{sid}")).json()["continued_to"] == new["id"]
     assert new["continued_to"] is None
-    assert (await client.get(f"/api/session/{new['id']}/turn")).json()["floor"] is None  # the summary is not a lost turn
+    assert (await client.get(f"/api/session/{new['id']}/turn")).json()["floor"] is None  # the summary and tail are not lost turns
     await _until(lambda: new["id"] not in rt.turns, "the new session's first turn did not finish")
-    assert [m.message.role for m in rt.store.messages(new["id"])] == ["user", "assistant"]  # it started from the summary
+    stored = rt.store.messages(new["id"])
+    assert [m.message.role for m in stored] == ["user", "user", "assistant", "assistant"]
+    assert stored[0].delivery == "handoff"
+    assert stored[0].origin is None and not stored[0].notices
+    assert [m.origin for m in stored[1:3]] == ["handoff_tail", "handoff_tail"]
+    assert stored[1].notices == ({"kind": "handoff_tail", "from": sid, "turns": 1, "steps": 1},)
+    assert not stored[2].notices
+    assert stored[1].message.parts[0].text == "please fix the login bug"
+    assert stored[2].message.parts[0].text == "done"
+    assert stored[3].message.role == "assistant"
+    continuation = next(r for r in _provider.requests
+                        if any(isinstance(p, Text) and p.text.startswith(f"[Handoff from session {sid}]")
+                               for m in r.messages for p in m.parts))
+    handoff_request = next(r for r in _provider.requests if "Write that handoff now." in _last_user(r))
+    assert "The last 1 complete turn of this session will follow your summary verbatim" in _last_user(handoff_request)
+    assert [m.role for m in continuation.messages] == ["user", "user", "assistant"]
+    assert continuation.messages[0].parts[0].text.startswith(f"[Handoff from session {sid}]")
+    assert continuation.messages[1].parts[0].text == "please fix the login bug"
+    assert continuation.messages[2].parts[0].text == "done"
+    original = next(r for r in _provider.requests if len(r.messages) == 1)
+    assert continuation.instructions == original.instructions
+    assert [t.name for t in continuation.tools] == [t.name for t in original.tools]
     await _turn(rt, client, new["id"], "carry on")
     assert (await client.get(f"/api/session/{new['id']}/turn")).json()["floor"] is None
+
+
+async def test_handoff_tail_tokens_zero_disables_the_tail(env):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    response = await client.get("/api/config")
+    assert (await client.patch("/api/config", json={
+        "expected_revision": response.json()["revision"],
+        "set": {"context.handoff_tail_tokens": 0},
+    })).status_code == 200
+    await _turn(rt, client, sid)
+    response = await client.post(f"/api/session/{sid}/handoff")
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    await _until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
+    stored = rt.store.messages(new["id"])
+    assert [m.message.role for m in stored] == ["user", "assistant"]
+    assert all(m.origin != "handoff_tail" for m in stored)
+    assert stored[0].notices == ()
+    continuation = next(r for r in provider.requests
+                        if any(isinstance(p, Text) and p.text.startswith(f"[Handoff from session {sid}]")
+                               for m in r.messages for p in m.parts))
+    assert [m.role for m in continuation.messages] == ["user"]
+    assert "will follow" not in "".join(p.text for m in continuation.messages for p in m.parts
+                                        if isinstance(p, Text))
+
+
+async def test_handoff_oversized_tail_is_not_carried_and_says_so(env):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    response = await client.get("/api/config")
+    assert (await client.patch("/api/config", json={
+        "expected_revision": response.json()["revision"],
+        "set": {"context.handoff_tail_tokens": 1},
+    })).status_code == 200
+    await _turn(rt, client, sid)
+    response = await client.post(f"/api/session/{sid}/handoff")
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    await _until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
+    stored = rt.store.messages(new["id"])
+    assert [m.message.role for m in stored] == ["user", "assistant"]
+    assert all(m.origin != "handoff_tail" for m in stored)
+    assert stored[0].notices == ({"kind": "handoff_tail", "from": sid, "turns": 0,
+                                  "omitted": "oversized", "tokens": stored[0].notices[0]["tokens"], "limit": 1},)
+    assert stored[0].notices[0]["tokens"] > 1
+    messages = (await client.get(f"/api/session/{new['id']}/message")).json()
+    assert messages[0]["notices"][0]["omitted"] == "oversized"
 
 
 async def _child(client, parent_id, agent="build", title="Worker"):
@@ -379,8 +448,9 @@ async def test_auto_handoff_after_a_turn_that_fills_the_window(env, monkeypatch)
     new = next(s for s in rt.store.sessions() if s.id != sid)
     assert new.continued_from == sid
     assert rt.store.messages(new.id)[0].delivery == "handoff"
-    await _until(lambda: [m.message.role for m in rt.store.messages(new.id)] == ["user", "assistant"],
-                 "the new session did not start from the summary")
+    await _until(lambda: [m.message.role for m in rt.store.messages(new.id)] == ["user", "user", "assistant", "assistant"],
+                 "the new session did not start from the summary and tail")
+    assert [m.origin for m in rt.store.messages(new.id)[1:3]] == ["handoff_tail", "handoff_tail"]
     await _until(lambda: new.id not in rt.turns, "the handoff turn did not finish")
 
     provider.input_tokens = 40  # under the threshold: no further handoff from the new session

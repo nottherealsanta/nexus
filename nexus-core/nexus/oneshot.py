@@ -50,17 +50,23 @@ HANDOFF_INSTRUCTION = (
     "project instruction files, which the new session already has. Omit pleasantries and apologies."
 )
 
-def handoff_instruction(candidates: Sequence[dict[str, Any]]) -> str:
+def handoff_instruction(candidates: Sequence[dict[str, Any]], *, tail_turns: int = 0) -> str:
     """The handoff instruction with the candidate sub agent facts appended when there are any."""
+    text = HANDOFF_INSTRUCTION
+    if tail_turns > 0:
+        text += (
+            f"\n\nThe last {tail_turns} complete turn{'s' if tail_turns != 1 else ''} of this session will follow "
+            "your summary verbatim, so do not repeat them; summarize only what is needed to carry on."
+        )
     if not candidates:
-        return HANDOFF_INSTRUCTION
+        return text
     rows = []
     for item in candidates[:30]:
         title = f'"{item["title"]}"' if item.get("title") else "(untitled)"
         rows.append(f"- {item['id']} ({item['agent']}, {title}, {item['state']})")
     if len(candidates) > 30:
         rows.append(f"- and {len(candidates) - 30} more")
-    return HANDOFF_INSTRUCTION + (
+    return text + (
         "\n\nSub agents of this session:\n" + "\n".join(rows) + "\n\n"
         "Choose which of these sub agents the new session should keep. End your reply with one line, exactly:\n"
         "Carry sub agents: <id>, <id>\nor\n"

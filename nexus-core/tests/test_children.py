@@ -1401,8 +1401,16 @@ async def test_child_auto_handoff_by_tokens_continues_and_reports_once(env, monk
     text = "".join(p.text for p in cont_messages[0].message.parts if isinstance(p, Text))
     assert text.startswith(f"[Handoff from session {old['id']}]") and "Continue the work" in text
     assert "Carry sub agents: none" not in text
-    second = "".join(p.text for p in cont_messages[1].message.parts if isinstance(p, Text))
-    assert cont_messages[1].message.role == "user" and second == "Continue the task from the handoff above."
+    continue_at = next(i for i, m in enumerate(cont_messages)
+                       if "".join(p.text for p in m.message.parts if isinstance(p, Text))
+                       == "Continue the task from the handoff above.")
+    assert cont_messages[continue_at].message.role == "user"
+    tail = cont_messages[1:continue_at]
+    assert tail and [m.origin for m in tail] == ["handoff_tail"] * len(tail)
+    assert tail[0].notices == ({"kind": "handoff_tail", "from": old["id"], "turns": 1, "steps": 1},)
+    assert [m.message.role for m in tail] == ["user", "assistant"]
+    assert any(isinstance(p, Text) and p.text == "first answer"
+               for m in tail if m.message.role == "assistant" for p in m.message.parts)
     assert any(isinstance(p, Text) and p.text == "continued answer"
                for m in cont_messages if m.message.role == "assistant" for p in m.message.parts)
     old_texts = ["".join(p.text for p in m.message.parts if isinstance(p, Text)) for m in rt.store.messages(old["id"])]
@@ -1636,9 +1644,16 @@ async def test_child_handoff_mid_turn_after_a_step_crosses_350k(env, monkeypatch
                    for m in old_messages if m.message.role == "assistant")
     cont_messages = rt.store.messages(cont["id"])
     assert cont_messages[0].delivery == "handoff"
-    assert cont_messages[1].message.role == "user"
-    assert "".join(p.text for p in cont_messages[1].message.parts if isinstance(p, Text)) == (
-        "Continue the task from the handoff above.")
+    continue_at = next(i for i, m in enumerate(cont_messages)
+                       if m.message.role == "user" and "".join(p.text for p in m.message.parts if isinstance(p, Text))
+                       == "Continue the task from the handoff above.")
+    tail = cont_messages[1:continue_at]
+    assert tail and all(m.origin == "handoff_tail" for m in tail)
+    assert tail[0].notices == ({"kind": "handoff_tail", "from": old["id"], "turns": 1, "steps": 3},)
+    assert [m.message.role for m in tail] == ["user", "assistant", "tool", "assistant", "tool", "assistant", "tool"]
+    assert all(isinstance(p, ToolResult) for p in tail[-1].message.parts)
+    assert tail[-1].message.parts == step3_results
+    assert cont_messages[continue_at].notices == ()
     assert any(isinstance(p, Text) and p.text == "continued answer"
                for m in cont_messages if m.message.role == "assistant" for p in m.message.parts)
     parent_messages = (await client.get(f"/api/session/{parent['id']}/message")).json()
