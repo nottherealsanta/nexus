@@ -1,0 +1,436 @@
+"""Cascade Manager voice adapter: config, live_start dispatch, audio pipeline, delegation and recording."""
+from __future__ import annotations
+
+import asyncio
+import json
+import wave
+from array import array
+from collections import deque
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from manager_support import Harness, until
+
+from nexus.config import DEFAULTS, ConfigFile
+from nexus.manager.live import cascade as cascade_module
+from nexus.manager.live.cascade import ACK_PHRASES, CascadeVoice
+from nexus.manager.live.cascade_brain import Clause, Delegated
+from nexus.voice.speech import wav_header
+
+
+class Socket:
+    def __init__(self) -> None:
+        self.inbox: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self.sent_bytes: list[bytes] = []
+        self.sent_text: list[str] = []
+        self.closed: int | None = None
+
+    async def receive(self) -> dict[str, Any]:
+        return await self.inbox.get()
+
+    async def send_bytes(self, data: bytes) -> None:
+        self.sent_bytes.append(bytes(data))
+
+    async def send_text(self, text: str) -> None:
+        self.sent_text.append(text)
+
+    async def close(self, code: int = 1000) -> None:
+        self.closed = code
+
+    def feed_audio(self, pcm: bytes) -> None:
+        self.inbox.put_nowait({"type": "websocket.receive", "bytes": pcm})
+
+    def disconnect(self) -> None:
+        self.inbox.put_nowait({"type": "websocket.disconnect"})
+
+
+class FakeDetector:
+    """Speech while the audio is loud; a silent chunk ends the utterance."""
+
+    def __init__(self, max_pause_ms: int | None = None) -> None:
+        self.max_pause_ms = max_pause_ms
+        self.speech_prob = 0.0
+        self.in_speech = False
+        self._started = False
+        self._chunks: list[np.ndarray] = []
+        self._progressed = False
+
+    def reset(self) -> None:
+        self.speech_prob = 0.0
+        self.in_speech = False
+        self._started = False
+        self._chunks = []
+        self._progressed = False
+
+    def feed(self, samples: np.ndarray) -> list[Any]:
+        samples = np.asarray(samples, dtype=np.float32)
+        loud = float(np.abs(samples).mean()) > 0.05
+        events: list[Any] = []
+        if loud:
+            self.speech_prob = 0.95
+            self.in_speech = True
+            if not self._started:
+                self._started = True
+                events.append(cascade_module.SpeechStarted(t=0.0))
+            self._chunks.append(samples.copy())
+            if not self._progressed and len(self._chunks) >= 3:
+                self._progressed = True
+                events.append(cascade_module.SpeechProgress(t=0.0, audio=np.concatenate(self._chunks)))
+        else:
+            self.speech_prob = 0.0
+            self.in_speech = False
+            if self._started and self._chunks:
+                audio = np.concatenate(self._chunks)
+                self._started = False
+                self._chunks = []
+                self._progressed = False
+                events.append(cascade_module.TurnEnded(t=0.0, audio=audio, p_complete=0.9, reason="timeout"))
+        return events
+
+
+class FakeSpeech:
+    def __init__(self, duration: Any = 0.04, rate: int = 24000) -> None:
+        self.rate = rate
+        self.duration = duration
+        self.calls: list[str] = []
+        self.stopped = 0
+        self.unloaded = 0
+
+    def speak(self, text: str):
+        self.calls.append(text)
+        seconds = self.duration(text) if callable(self.duration) else float(self.duration)
+        samples = max(1, int(self.rate * seconds))
+        pcm = array("h", [1200] * samples).tobytes()
+
+        async def gen():
+            yield wav_header(self.rate)
+            yield pcm
+
+        return gen()
+
+    def stop(self) -> bool:
+        self.stopped += 1
+        return True
+
+    def unload(self) -> None:
+        self.unloaded += 1
+
+
+class FakeTranscribe:
+    def __init__(self, text: str = "what is the weather") -> None:
+        self.text = text
+        self.calls: list[bytes] = []
+        self.prepared = 0
+
+    async def prepare(self) -> None:
+        self.prepared += 1
+
+    async def __call__(self, wav: bytes) -> str:
+        self.calls.append(wav)
+        return self.text
+
+
+class FakeBrain:
+    def __init__(self, replies: list[list[Any]] | None = None) -> None:
+        self.replies = deque(replies or [])
+        self.reply_texts: list[str] = []
+        self.prefills: list[str] = []
+        self.warmed = 0
+        self.spoken_calls: list[tuple[str, bool]] = []
+        self.added: list[tuple[str, str]] = []
+        self.pending_announce: list[Clause] = []
+        self.announce_count = 0
+        self.announce_gate: list[bool] = []
+
+    async def warm(self) -> None:
+        self.warmed += 1
+
+    async def prefill(self, text: str) -> None:
+        self.prefills.append(text)
+
+    def reply(self, user_text: str):
+        self.reply_texts.append(user_text)
+        items = list(self.replies.popleft()) if self.replies else []
+
+        async def gen():
+            for item in items:
+                yield item
+
+        return gen()
+
+    def add_result(self, delegation_id: str, text: str) -> None:
+        self.added.append((delegation_id, text))
+        self.pending_announce.append(Clause(f"Result: {text}"))
+
+    def should_announce(self, *, now: float, user_speech_prob: float, bot_speaking: bool) -> bool:
+        del now
+        if not self.pending_announce or bot_speaking:
+            return False
+        return user_speech_prob < 0.5
+
+    def announce(self):
+        self.announce_count += 1
+        items = list(self.pending_announce)
+        self.pending_announce.clear()
+
+        async def gen():
+            for item in items:
+                yield item
+
+        return gen()
+
+    def spoken(self, text: str, *, interrupted: bool) -> None:
+        self.spoken_calls.append((text, interrupted))
+
+
+class FakeCall:
+    active = True
+    listening = False
+    speaking = False
+    turns = 0
+
+
+class FakeSvc:
+    def __init__(self, settings: dict[str, Any] | None = None) -> None:
+        self._settings = {"record_calls": False} | (settings or {})
+        self.transcripts: list[str] = []
+        self.utterances: list[tuple[str, str]] = []
+
+    def settings(self) -> dict[str, Any]:
+        return self._settings
+
+    def voice_transcript(self, call: Any, text: str) -> None:
+        self.transcripts.append(text)
+
+    def live_utterance(self, call: Any, text: str, delegation_id: str) -> None:
+        self.utterances.append((delegation_id, text))
+
+
+LOUD = array("h", [8000 if i % 2 else -8000 for i in range(960)]).tobytes()  # 20 ms at 24 kHz
+QUIET = bytes(960 * 2)
+
+
+async def send_speech(socket: Socket, *, frames: int = 4) -> None:
+    for _ in range(frames):
+        socket.feed_audio(LOUD)
+    socket.feed_audio(QUIET)
+
+
+async def make_voice(
+    tmp_path: Path,
+    *,
+    replies: list[list[Any]] | None = None,
+    brain: FakeBrain | None = None,
+    speech: FakeSpeech | None = None,
+    transcribe_text: str = "what is the weather",
+    settings: dict[str, Any] | None = None,
+    pace_s: float = 0.001,
+    recorder_root: Path | None = None,
+    detector_factory: Any = None,
+) -> tuple[CascadeVoice, FakeBrain, FakeSpeech, FakeTranscribe, FakeSvc, Socket, asyncio.Task[Any]]:
+    brain = brain or FakeBrain(replies)
+    speech = speech or FakeSpeech()
+    transcribe = FakeTranscribe(transcribe_text)
+    svc = FakeSvc(settings)
+    voice = CascadeVoice(
+        svc,
+        FakeCall(),
+        brain=brain,
+        speech=speech,
+        transcribe=transcribe,
+        detector_factory=detector_factory or FakeDetector,
+        pace_s=pace_s,
+        recorder_root=recorder_root,
+    )
+    await voice.open()
+    await until(lambda: voice._detector is not None, what="the detector to load")
+    await until(lambda: len(voice._ack_clips) == len(ACK_PHRASES), what="ack clips to pre-synthesize")
+    socket = Socket()
+    task = asyncio.ensure_future(voice.attach_client(socket))
+    return voice, brain, speech, transcribe, svc, socket, task
+
+
+def test_config_accepts_cascade_mode_and_keys(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
+    defaults = DEFAULTS["manager"]
+    assert defaults["cascade_url"] == "http://100.96.162.55:8081/v1"
+    assert defaults["cascade_model"] == "loyal"
+    read = ConfigFile().read()
+    assert read["values"]["manager"]["mode"] == "duplex"
+    assert read["values"]["manager"]["cascade_url"] == "http://100.96.162.55:8081/v1"
+    assert read["values"]["manager"]["cascade_model"] == "loyal"
+    config = ConfigFile()
+    revision = config.patch(read["revision"], {"manager.mode": "cascade",
+                                               "manager.cascade_url": "http://127.0.0.1:8081/v1",
+                                               "manager.cascade_model": "loyal"}, [])
+    values = config.read()["values"]["manager"]
+    assert values["mode"] == "cascade"
+    assert values["cascade_url"] == "http://127.0.0.1:8081/v1"
+    for bad in ("ws://127.0.0.1:8081/v1", "http://user:pass@host/v1", "http://bad host/v1", "ftp://host/v1"):
+        with pytest.raises(ValueError):
+            config.patch(revision, {"manager.cascade_url": bad}, [])
+    with pytest.raises(ValueError):
+        config.patch(revision, {"manager.cascade_model": ""}, [])
+
+
+async def test_live_start_builds_cascade_voice(tmp_path, monkeypatch):
+    monkeypatch.setattr(cascade_module, "load_turn_models", lambda: object())
+    monkeypatch.setattr(cascade_module, "TurnDetector", lambda models, max_pause_ms=0: FakeDetector(max_pause_ms))
+    from nexus.voice import speech as speech_module
+
+    monkeypatch.setattr(speech_module, "SpeechService", lambda repo=None: FakeSpeech())
+    h = Harness(tmp_path, monkeypatch, mode="cascade", cascade_url="http://127.0.0.1:8081/v1",
+                cascade_model="loyal")
+    try:
+        h.store.set_preference("model.last", "mock/hello")
+        h.manager.duplex_transcribe = FakeTranscribe()
+        h.open_stream()
+        await h.start()
+        response = await h.client.post("/api/manager/live/start", json={"stream_id": h.stream.stream_id})
+        assert response.status_code == 200, response.text
+        voice = h.manager.live
+        assert isinstance(voice, CascadeVoice)
+        assert voice.url == "http://127.0.0.1:8081/v1" and voice.model == "loyal"
+        await until(lambda: voice._detector is not None, what="cascade detector to load")
+        await voice.close("test")
+    finally:
+        await h.close()
+
+
+async def test_speech_caption_reply_clauses_to_24k_pcm(tmp_path):
+    voice, brain, _speech, transcribe, svc, socket, task = await make_voice(
+        tmp_path, replies=[[Clause("Hello there."), Clause("Second part.")]], transcribe_text="hello manager")
+    try:
+        await send_speech(socket)
+        await until(lambda: brain.reply_texts == ["hello manager"], what="the brain reply")
+        await until(lambda: len(voice.turn_timings) == 1, what="turn timing")
+        await until(lambda: len(socket.sent_bytes) >= 2, what="PCM out to the client")
+        assert svc.transcripts == ["hello manager"]
+        assert voice.captions == ["hello manager"]
+        assert brain.spoken_calls[-1] == ("Hello there. Second part.", False)
+        assert any(sample != b"" for sample in socket.sent_bytes)
+        # FakeSpeech emits 24 kHz WAV; resampling to 24 kHz preserves the stream length and adds no header.
+        total = sum(len(chunk) for chunk in socket.sent_bytes)
+        assert total == 2 * int(24000 * 0.04) * 2
+        timing = voice.turn_timings[0]
+        assert timing["t_first_token"] >= timing["t_stt_done"] >= timing["t_turn_end"]
+        assert timing["t_first_audio_sent"] >= timing["t_first_token"]
+        assert brain.warmed == 1 and transcribe.prepared == 1
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_delegated_ack_plays_clip_and_calls_manager(tmp_path):
+    voice, brain, speech, _transcribe, svc, socket, task = await make_voice(
+        tmp_path, replies=[[Delegated(id="d1", text="check the weather", ack=True)]])
+    try:
+        await send_speech(socket)
+        await until(lambda: svc.utterances == [("d1", "check the weather")], what="Manager delegation")
+        await until(lambda: len(socket.sent_bytes) >= 1, what="the cached ack clip")
+        await until(lambda: any(interrupted is False for _, interrupted in brain.spoken_calls),
+                    what="the ack playback to finish")
+        assert len(speech.calls) == len(ACK_PHRASES)  # only the pre-synthesized clips were used
+        assert brain.spoken_calls[-1] == ("", False)
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_manager_completion_adds_result_and_announces_when_quiet(tmp_path):
+    voice, brain, speech, _transcribe, svc, socket, task = await make_voice(
+        tmp_path, replies=[[Delegated(id="d1", text="check the weather", ack=True)]])
+    try:
+        await send_speech(socket)
+        await until(lambda: svc.utterances, what="delegation")
+        await until(lambda: voice._output_task is None, what="ack playback done")
+        voice._detector.speech_prob = 0.9  # user speaking: do not announce yet
+        voice.speak("It is sunny.", "d1")
+        voice.turn_done("d1", True, None)
+        assert brain.added == [("d1", "It is sunny.")]
+        await asyncio.sleep(0.25)
+        assert brain.announce_count == 0
+        voice._detector.speech_prob = 0.0
+        await until(lambda: brain.announce_count == 1, what="announcement")
+        await until(lambda: "Result: It is sunny." in speech.calls, what="announcement TTS")
+        await until(lambda: len(voice.replies) == 1 and voice.replies[0] == "Result: It is sunny.",
+                    what="announcement playback")
+        assert brain.spoken_calls[-1] == ("Result: It is sunny.", False)
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_barge_in_clears_output_and_reports_played_text(tmp_path):
+    text = "This is a very long reply that keeps going for a while."
+    speech = FakeSpeech(duration=lambda t: 2.0 if t == text else 0.04)
+    voice, brain, speech, _transcribe, _svc, socket, task = await make_voice(
+        tmp_path, replies=[[Clause(text)]], speech=speech, pace_s=0.01)
+    try:
+        await send_speech(socket)
+        await until(lambda: brain.reply_texts, what="reply started")
+        # Wait until more than half the clause has been sent (2 s = 50 frames at 40 ms).
+        await until(lambda: len(socket.sent_bytes) >= 26, what="half the clause played")
+        for _ in range(22):  # 440 ms of loud speech while the bot is speaking
+            socket.feed_audio(LOUD)
+        await until(lambda: any(interrupted for _, interrupted in brain.spoken_calls), what="barge-in spoken report")
+        await until(lambda: "clear" in socket.sent_text, what="client clear")
+        played, interrupted = brain.spoken_calls[-1]
+        assert interrupted is True
+        assert played == text
+        assert voice._output_task is None
+        assert speech.stopped >= 1
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_recorder_writes_cascade_events(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUS_MANAGER_RECORD", "1")
+    root = tmp_path / "recordings"
+    brain = FakeBrain([[Clause("Sure."), Delegated(id="d7", text="do the thing", ack=False)]])
+    speech = FakeSpeech()
+    transcribe = FakeTranscribe("please do the thing")
+    svc = FakeSvc({"record_calls": True})
+    voice = CascadeVoice(svc, FakeCall(), brain=brain, speech=speech, transcribe=transcribe,
+                         detector_factory=FakeDetector, pace_s=0.001, recorder_root=root)
+    await voice.open()
+    await until(lambda: voice._detector is not None and len(voice._ack_clips) == len(ACK_PHRASES),
+                what="cascade prepare")
+    socket = Socket()
+    task = asyncio.ensure_future(voice.attach_client(socket))
+    try:
+        await send_speech(socket)
+        await until(lambda: svc.utterances, what="delegation")
+        await until(lambda: voice._output_task is None, what="reply played")
+        voice.speak("Done.", "d7")
+        voice.turn_done("d7", True, None)
+        await until(lambda: brain.announce_count == 1 and voice._output_task is None, what="announcement")
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("done")
+
+    dirs = list(root.iterdir())
+    assert len(dirs) == 1 and dirs[0].name.endswith("-cascade")
+    assert {"input.wav", "output.wav", "events.jsonl"} <= {p.name for p in dirs[0].iterdir()}
+    events = [json.loads(line) for line in (dirs[0] / "events.jsonl").read_text().splitlines()]
+    names = [event["event"] for event in events]
+    for required in ("call.start", "user.caption", "model.transcript", "delegation.request", "manager.say",
+                     "delegation.result", "turn.timing", "call.end"):
+        assert required in names, required
+    assert names[-1] == "call.end"
+    with wave.open(str(dirs[0] / "input.wav"), "rb") as handle:
+        assert handle.getframerate() == 24000 and handle.getnframes() > 0
+    with wave.open(str(dirs[0] / "output.wav"), "rb") as handle:
+        assert handle.getframerate() == 24000 and handle.getnframes() > 0
+    caption = next(e for e in events if e["event"] == "user.caption")
+    assert caption["text"] == "please do the thing"
+    timing = next(e for e in events if e["event"] == "turn.timing")
+    assert timing["t_turn_end"] <= timing["t_stt_done"] <= timing["t_first_token"] <= timing["t_first_audio_sent"]

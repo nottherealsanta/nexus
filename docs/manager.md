@@ -63,7 +63,7 @@ The Manager is a general assistant, not only a session manager: it uses web sear
 
 ## Choose a voice backend
 
-In **Settings → Manager → Mode** (TUI and Rune), choose `duplex` for self-hosted [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex), or `live` for GPT-Live. Nexus Full Duplex is the local-first default. Explicit `live` selections stay in place; legacy `lfm` and `pipeline` selections now resolve to `duplex`. Dictation and general speech synthesis remain separate.
+In **Settings → Manager → Mode** (TUI and Rune), choose `duplex` for self-hosted [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex), `live` for GPT-Live, or `cascade` for the Core-side cascade below. Nexus Full Duplex is the local-first default. Explicit `live` selections stay in place; legacy `lfm` and `pipeline` selections now resolve to `duplex`. Dictation and general speech synthesis remain separate.
 
 ```toml
 [manager]
@@ -72,6 +72,52 @@ duplex_url = "ws://127.0.0.1:8765/voice"
 ```
 
 Start Nexus Full Duplex independently, on the same machine as Core or on another machine. Set **Nexus Full Duplex URL** to the service's WebSocket endpoint as seen by Core. Use `ws://` for loopback or a trusted private network, and `wss://` with access control if the endpoint is reachable outside it. Core never installs, launches or manages the service. Both modes use the same holder-only client audio socket. If the URL is unavailable, Manager shows the error and does not switch to GPT-Live. The Manager reasoning model and its consent are unchanged.
+
+### Cascade mode
+
+`mode = "cascade"` runs the voice inside Core, so any client that speaks the audio socket (PCM16 mono 24 kHz both
+ways) gets it. Only the assistant LLM is remote; it needs no GPT-Live consent.
+
+```toml
+[manager]
+mode = "cascade"
+cascade_url = "http://100.96.162.55:8081/v1"   # OpenAI-compatible base URL (the `hamming` Mac mini running Loyal)
+cascade_model = "loyal"
+```
+
+Data flow (`nexus/manager/live/cascade.py`, `CascadeVoice`):
+
+```mermaid
+flowchart LR
+  Mic[client PCM 24k] --> RS[resample 16k] --> TD[Silero VAD + Smart Turn]
+  TD -- progress/pause --> I[interim Cohere STT] --> P[brain.prefill]
+  TD -- turn end --> S[final Cohere STT] --> B[CascadeBrain / Loyal]
+  B -- clause --> T[Phonon TTS] --> Out[resample 24k to client]
+  B -- delegate --> M[Manager via live_utterance]
+  M -- result --> B
+```
+
+- **Call start** loads the turn models in a thread, warms the LLM prompt, loads STT and pre-synthesises four ack clips
+  in the background; the call opens at once. Turns that arrive before the models are ready are buffered.
+- **Turns.** `TurnDetector(max_pause_ms=800)` ends a turn; the user caption is published exactly as GPT-Live/duplex do
+  (`voice_transcript`). While the user is still talking, interim STT feeds `brain.prefill`; the final STT reuses the
+  interim text when the audio is unchanged.
+- **Reply.** Each LLM clause is synthesised by Phonon (while the previous clause plays), resampled to 24 kHz and sent
+  paced at playback speed. A `delegate` call plays a cached ack clip (when the LLM said nothing) and hands the user's
+  request to the unchanged Manager with `svc.live_utterance`; the Manager's sentences are collected and, when its turn
+  ends, passed to `brain.add_result`. A 100 ms ticker announces pending results when the user and the voice are quiet.
+- **Barge-in** is full duplex: 400 ms of VAD speech while the voice is speaking sends the client `clear`, stops
+  TTS, closes the reply and tells the brain what was actually played (`brain.spoken(..., interrupted=True)`: the
+  clauses fully sent plus the current one if at least half played). `CascadeVoice._is_backchannel` is the seam for
+  the future backchannel detector (every speech chunk counts until then).
+- **Recording** (`record_calls`) writes `<stamp>-cascade/` with the GPT-Live event names (`user.caption`,
+  `model.transcript` phase `done`, `delegation.request`, `manager.say`, `delegation.result`) plus one `turn.timing`
+  per turn (`t_turn_end`, `t_stt_done`, `t_first_token`, `t_first_audio_sent`, and the deltas), also logged at info.
+- Real-pieces check: `NEXUS_CASCADE_E2E=1 uv run python scripts/cascade_e2e.py` feeds a recorded call through the
+  real models, STT, Loyal and Phonon with a fake Manager. Tests with fakes: `tests/test_manager_cascade.py`.
+
+Not built: the backchannel detector, and the TUI/Rune mode picker (plan 91 3e). Progress updates are not spoken in
+this mode; the Manager's sentences are folded into the final result.
 
 `POST /api/manager/wake` persists `manager.enabled = true` if needed and starts an audio call for the supplied stream; it does not bypass the Manager's provider-consent checks. The separate `/api/wake` endpoint still records wake detection under the listener lease.
 

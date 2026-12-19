@@ -35,7 +35,7 @@ the reference and fallback.
       (b) `nexus/manager/live/cascade_brain.py`: Loyal conversation, `delegate`, async results, announcement
       policy, guard, dedupe, history hygiene, incremental prefill (branch `cascade-brain`);
       (c) latency: best prefill request shape and server flags (in progress on hamming);
-      (d) `nexus/manager/live/cascade.py` adapter: audio socket, resampling, STT, Phonon per clause, cached acks,
+      (d) [x] (branch `cascade-voice`) `nexus/manager/live/cascade.py` adapter: audio socket, resampling, STT, Phonon per clause, cached acks,
       barge-in, recording; `manager.mode = "cascade"` with a configurable LLM URL;
       (e) TUI + Rune mode option (parity), TUI half duplex with a barge key; porting-ledger row;
       (f) the backchannel detector (`pipecat-ai/backchannel-detector`) for barge-in vs "mm-hm".
