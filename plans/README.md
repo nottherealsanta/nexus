@@ -21,6 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 89 | [Token efficiency without losing quality](89-token-efficiency.md) | Planning (absorbs 70) | User answers §9, then step 1 (bash output filter and caps) |
 | 88 | [A full-duplex voice front with its own tools, and the Manager behind it](88-duplex-voice-front.md) | AmphionLive audio integration; two backends chosen | Bind local STT transcripts to delegated voice turns, then verify spoken Manager work and barge-in |
 | 87 | [The Manager as one assistant: relevant context, memory, works for anything](87-manager-one-assistant.md) | Planning, decisions taken; starts after 86 | Step 1 (Manager episodes in the idle archive, recap) |
 | 86 | [Manager voice: text pipeline or LFM3-Audio, natural interruptions](86-manager-voice-choice.md) | Landed 2026-12-18: T + combo end of turn (TurnSense + Smart Turn) + Trelis | User restarts Core and checks it live (step 7, with 84 step 6); 10d (MaAI + noise classifier) not started |
@@ -36,7 +37,6 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 80 | [Workload trials](80-workload-trials.md) | Planning | Start with disposable repository, sources and local app |
 | 73 | [Share `code` data between root and sub agents](73-code-shared-tree-data.md) | Planning, decisions taken | Steps 1–5; coordinate `kernels.py` with 72 |
 | 71 | [Core loop and store-lock stalls](71-core-loop-stalls.md) | In progress | Finish the loop-side writer-lock audit; diagnose the intermittent slow context request |
-| 70 | [Sub agents survive a handoff](70-subagents-across-handoff.md) | Planning, decisions taken | Confirm roster size (§6.4), then steps 1–6 |
 | 68 | [Three browser modes, shared control, Agentation-style comments](68-browser-modes.md) | Planning, decisions taken | Step 1 with the current Rune-tab work, then steps 2 → 3 → 4 |
 | 67 | [CEF browser engine, launched by Core](67-cef-browser.md) | In progress: steps 1–6 and 8 done on macOS | Step 7 (Linux and Windows builds); real-hardware checks |
 | 65 | [Auto model pick for subagent pools](65-auto-model-pick.md) | Planning, decisions taken | Step 1 (usage access + scorer) when approved |
@@ -54,7 +54,7 @@ In `plans/complete/`. Moving a plan does not certify unchecked work complete.
 | # | File | Follow-ups still open |
 | --- | --- | --- |
 | 85 | [LFM handles simple Manager actions locally (tier 1)](complete/85-lfm-tier1-manager.md) | Real-Luna check of two mishearings skipped (no scratch-home Copilot credential; user accepts mishearings going to Luna); 4 pre-existing `nexus check` failures (launcher and background-bash tests) |
-| 74 | [Tool improvements from session history](complete/74-tool-usage-improvements.md) | Rerun `scripts/tool-usage-report` after 2026-12-26 and compare; item 9 (reread suppression) deferred by the user; full gate stopped at pre-existing TUI `cargo fmt` differences |
+| 74 | [Tool improvements from session history](complete/74-tool-usage-improvements.md) | Rerun `scripts/tool-usage-report` after 2026-12-26 and compare; item 9 (reread suppression) deferred by the user, now tracked in [89](89-token-efficiency.md) §7; full gate stopped at pre-existing TUI `cargo fmt` differences |
 | 72 | [Better use of the `code` tool](complete/72-code-tool-usage.md) | Rerun `scripts/code-usage-report` after 2026-12-24 |
 | 69 | [Composable Nexus (Nexus Prime)](complete/69-composable-split.md) | §3: Rune Linux build, CI `nsh` job, `rune_build_web` still clones `references/rune`, flaky phone-list Rune test, crates.io decision |
 | 66 | [Ghostty terminal engine](complete/66-ghostty-terminal.md) | User's live vim/htop/less/nexus check; drag auto-scroll past the pane edge; OSC 8 mismatch; file-reference opening |

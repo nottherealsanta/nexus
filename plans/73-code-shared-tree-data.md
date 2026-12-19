@@ -41,7 +41,7 @@ has three costs:
   - After a Core restart, `shared(name)` raises a clear "lost in a Core restart" error, and the child's text report is
     the fallback.
   - The store is dropped when the root session is deleted or archived.
-  - Revisit durable storage with [plan 70](70-subagents-across-handoff.md) (sub agents surviving a handoff).
+  - Revisit durable storage with [plan 89 §6](89-token-efficiency.md) (sub agents surviving a handoff).
 - **Inspector.** The inspector lists the tree's store (names, writer, size, preview) so users can see it.
 - **Explicit `kernel_id` sharing stays** as an advanced option (user, 2026-12-10). The `code` description mentions it in
   one sentence after `share` and `shared`.

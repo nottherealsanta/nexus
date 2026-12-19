@@ -61,9 +61,7 @@ the model.
 
 ## 9.5 Agent loop, tools and context (old 7)
 
-- [ ] **Code mode:** measure comparable real-provider tasks for correctness, requests, tokens and elapsed time
-  ([docs/agents.md](../docs/agents.md#choosing-code-mode)); the live `~/.nexus/agents/build.md` needs the same guidance
-  as the built-in.
+- Token efficiency (code mode measurement and the rest) moved to [89](89-token-efficiency.md).
 - [ ] **NSH after a long streamed turn** keeps its main thread busy 5–7 s; remaining cost is the live Markdown row and
   browser layout.
 - [ ] **A lighter context endpoint** (budget only) if `GET …/context` cost shows up again; Core rebuilds the whole
