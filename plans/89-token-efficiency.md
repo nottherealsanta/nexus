@@ -4,9 +4,9 @@
 e35798da, 0119008d), W2.1–W2.4 Core (68535c9a, dbc1efac), W2.5/W2.6 scenario + client tests (pins 919ad054; no
 rendering change needed), W3 guidance + `session` `share_kernel` (35c5427b), W4.1–W4.3 carry-over and child handoff
 incl. mid-turn step-boundary stop (540ab918, 4358bced), W5.1 `scripts/token-usage-report` (8bc09282), W6.3 grep
-per-file cap (18ced38c); W6.2 measured, not pursued. Next: W4.4/W4.5 child-handoff scenario and client chain card;
-W5.2 mock trials; W5.3 real-provider trial (needs approval and a cost ceiling); W6.1 tail handoff (needs the §8a
-decisions). A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart it after pulling.
+per-file cap (18ced38c); W6.2 measured, not pursued; W4.4/W4.5 child-handoff scenario + `continued ×N` chain card
+(pins 66c2df57); W6.1 tail handoff Core (11b5bef1). Next: W6.1 client divider + carried sub agents listed (needs
+`carried_to` in session JSON); W5.2 mock trials; W5.3 real-provider trial (needs approval and a cost ceiling). A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart it after pulling.
 This file replaces
 `70-subagents-across-handoff.md` (its handoff work is §7 here, now with model-chosen carry-over) and takes over the
 token items from [09 §9.5](09-backlog.md) and item 9 of [74](complete/74-tool-usage-improvements.md). Trials of a
