@@ -81,6 +81,43 @@ async def test_grep_announces_clipping(ctx, engine):
     assert "line clipped" in out or "omitted end of long line" in out
 
 
+async def test_grep_caps_matches_per_file(ctx, engine):
+    (ctx.workspace / "many.txt").write_text("".join(f"needle line {i}\n" for i in range(1, 26)))
+    out = await grep({"pattern": "needle"}, ctx)
+    lines = out.splitlines()
+    assert lines[:10] == [f"many.txt:{i}:needle line {i}" for i in range(1, 11)]
+    assert lines[10] == "… more matches in this file"
+    assert lines[11:] == ["notes.md:1:a needle in notes", "src/a.py:2:needle = 1"]
+    assert "more matches in this file" not in await grep({"pattern": "needle", "path": "many.txt"}, ctx)
+    single = await grep({"pattern": "needle", "path": "many.txt"}, ctx)
+    assert single.splitlines() == ["[file: many.txt]"] + [f"{i}:needle line {i}" for i in range(1, 26)]
+    files = await grep({"pattern": "needle", "output": "files"}, ctx)
+    assert files.splitlines() == ["many.txt", "notes.md", "src/a.py"]
+    count = await grep({"pattern": "needle", "output": "count"}, ctx)
+    assert count == "27 matching lines"
+
+    clipped = await grep({"pattern": "needle", "max_matches": 11}, ctx)
+    assert clipped.count("many.txt:") == 10
+    assert "… more matches in this file" in clipped
+    assert "notes.md:1:a needle in notes" in clipped
+    assert "src/a.py" not in clipped
+    assert "[showing the first 11 matches; there are more." in clipped
+
+    budget = ctx.workspace / "budget"
+    budget.mkdir()
+    (budget / "a.txt").write_text("hit\n" * 95)
+    for name in "bcde":
+        (budget / f"{name}.txt").write_text("hit\n" * 5)
+    out = await grep({"pattern": "hit", "path": "budget"}, ctx)
+    lines = out.splitlines()
+    assert lines[:10] == [f"budget/a.txt:{i}:hit" for i in range(1, 11)]
+    assert lines[10] == "… more matches in this file"
+    rest = lines[11:]
+    for name in "bcde":
+        assert [f"budget/{name}.txt:{i}:hit" for i in range(1, 6)] == [line for line in rest if line.startswith(f"budget/{name}.txt:")]
+    assert "there are more" not in out
+
+
 async def test_grep_refuses_bad_input(ctx, engine):
     with pytest.raises(ToolError, match="does not exist"):
         await grep({"pattern": "x", "path": "nope.md"}, ctx)

@@ -21,8 +21,10 @@ def scan(request: dict) -> dict:
     pattern = request["pattern"] if request.get("regex", True) else re.escape(request["pattern"])
     compiled = re.compile(pattern, flags)
     limit = int(request["limit"])
+    per_file = int(request.get("per_file") or 0)
     matches: list[list] = []
     stopped = False
+    real = 0
     for rel in request["files"]:
         try:
             with open(rel, "rb") as handle:
@@ -31,12 +33,18 @@ def scan(request: dict) -> dict:
             continue
         if b"\x00" in data[:8192]:
             continue
+        shown = 0
         for number, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
             if compiled.search(line[:10_000]):
-                if len(matches) >= limit:
+                if per_file and shown >= per_file:
+                    matches.append([rel, -1, ""])  # sentinel: this file has more matches
+                    break
+                if real >= limit:
                     stopped = True
                     break
                 matches.append([rel, number, line[:MAX_LINE_CHARS + 1]])  # one over, so the parent can announce it
+                real += 1
+                shown += 1
         if stopped:
             break
     return {"matches": matches, "stopped": stopped}

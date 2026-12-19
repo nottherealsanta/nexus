@@ -698,7 +698,7 @@ unless `include_hidden`, and the walk stops at 50,000 entries (announced).
 
 A single file as `path` prints `[file: path]` then `line:text`. `output="files"` lists unique matching paths,
 `"count"` counts matching rows, both within the match budget (additional matches are announced). In default content
-mode use `read` instead of an empty regex, `^`, `.*` or `^.*$`. Literal searches are unaffected.
+mode use `read` instead of an empty regex, `^`, `.*` or `^.*$`. Literal searches are unaffected. Content searches over more than one file show at most 10 matching lines per file, then `… more matches in this file`; a single-file search shows all matches.
 
 `path` is a directory or a single file (default: the workspace); a missing path
 is an error. Lines are `path:line:text`, sorted by path, with paths relative to

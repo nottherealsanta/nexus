@@ -28,6 +28,7 @@ DEFAULT_MATCHES = 100
 MAX_MATCHES = 2000
 MAX_PATTERN_CHARS = 4096
 MAX_LINE_CHARS = 2000
+PER_FILE_MATCHES = 10
 TIMEOUT = 20.0
 
 
@@ -67,11 +68,12 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     workspace = outside or ctx.workspace.resolve()  # the search's base; results are absolute when outside
     options = {"regex": regex, "ignore_case": bool(args.get("case_insensitive")),
                "hidden": bool(args.get("include_hidden")), "glob": file_glob}
+    per_file = mode == "content" and not root.is_file()
     try:
         if shutil.which("rg"):
-            matches, more = await asyncio.wait_for(_rg(workspace, root, pattern, limit, **options), TIMEOUT)
+            matches, more = await asyncio.wait_for(_rg(workspace, root, pattern, limit, per_file=per_file, **options), TIMEOUT)
         else:
-            matches, more = await asyncio.wait_for(_python(workspace, root, pattern, limit, **options), TIMEOUT)
+            matches, more = await asyncio.wait_for(_python(workspace, root, pattern, limit, per_file=per_file, **options), TIMEOUT)
     except TimeoutError as exc:
         raise ToolError(f"the search took longer than {TIMEOUT:g}s and was stopped; simplify the pattern "
                         "or narrow `path` and `glob`") from exc
@@ -80,9 +82,13 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     if mode == "count":
         lines.append(f"{'at least ' if more else ''}{len(matches)} matching lines")
     seen = set()
+    shown_matches = 0
+    found = False
     for rel, number, text in matches:
         if outside:
             rel = str(outside / rel)
+        if number >= 0:
+            found = True
         if mode == "count":
             break
         if mode == "files":
@@ -90,22 +96,26 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
                 lines.append(rel)
                 seen.add(rel)
             continue
+        if number < 0:
+            lines.append("… more matches in this file")
+            continue
+        shown_matches += 1
         if single and not lines:
             lines.append(f"[file: {rel}]")
         if len(text) > MAX_LINE_CHARS:
             text = text[:MAX_LINE_CHARS] + f" [… line clipped at {MAX_LINE_CHARS} characters]"
         lines.append(f"{number}:{text}" if single else f"{rel}:{number}:{text}")
     if more:
-        lines.append(f"[showing the first {len(matches)} matches; there are more. Narrow the pattern, path or glob, "
+        lines.append(f"[showing the first {shown_matches} matches; there are more. Narrow the pattern, path or glob, "
                      "or raise max_matches]")
-    elif not matches and mode != "count":
+    elif not found and mode != "count":
         lines.append("no matches")
     prefix = f"[workspace: {ctx.workspace.resolve()}]\n" if ctx.cwd_changed and not outside else ""
     return clip(prefix + "\n".join(lines))
 
 
 async def _rg(workspace: Path, root: Path, pattern: str, limit: int, *, regex: bool, ignore_case: bool,
-              hidden: bool, glob: str | None) -> tuple[list[tuple[str, int, str]], bool]:
+              hidden: bool, glob: str | None, per_file: bool) -> tuple[list[tuple[str, int, str]], bool]:
     command = ["rg", "--null", "--no-heading", "--line-number", "--color", "never", "--sort", "path",
                "--max-filesize", "2M", "--max-columns", str(MAX_LINE_CHARS), "--max-columns-preview", "--no-messages", "--with-filename"]
     if not regex:
@@ -117,6 +127,8 @@ async def _rg(workspace: Path, root: Path, pattern: str, limit: int, *, regex: b
     if glob:
         command += ["--glob", glob]
     relative = root.relative_to(workspace).as_posix()
+    if per_file:
+        command += ["--max-count", str(PER_FILE_MATCHES + 1)]
     command += ["--regexp", pattern, "--", relative]
     process = await asyncio.create_subprocess_exec(
         *command, cwd=workspace, stdin=asyncio.subprocess.DEVNULL,
@@ -124,16 +136,31 @@ async def _rg(workspace: Path, root: Path, pattern: str, limit: int, *, regex: b
     assert process.stdout is not None and process.stderr is not None
     matches: list[tuple[str, int, str]] = []
     more = False
+    real = 0
+    current = None
+    shown = 0
+    capped = False
     try:
         async for raw in process.stdout:
             path, _, rest = raw.decode("utf-8", "replace").rstrip("\n").partition("\0")
             number, _, text = rest.partition(":")
             if not number.isdigit():
                 continue
-            if len(matches) >= limit:
+            rel = path.removeprefix("./")
+            if rel != current:
+                current, shown, capped = rel, 0, False
+            if per_file and capped:
+                continue
+            if real >= limit:
                 more = True
                 break
-            matches.append((path.removeprefix("./"), int(number), text))
+            if per_file and shown >= PER_FILE_MATCHES:
+                capped = True
+                matches.append((rel, -1, ""))
+                continue
+            matches.append((rel, int(number), text))
+            real += 1
+            shown += 1
         if more:
             process.kill()
         error = (await process.stderr.read()).decode("utf-8", "replace").strip()
@@ -149,7 +176,7 @@ async def _rg(workspace: Path, root: Path, pattern: str, limit: int, *, regex: b
 
 
 async def _python(workspace: Path, root: Path, pattern: str, limit: int, *, regex: bool, ignore_case: bool,
-                  hidden: bool, glob: str | None) -> tuple[list[tuple[str, int, str]], bool]:
+                  hidden: bool, glob: str | None, per_file: bool) -> tuple[list[tuple[str, int, str]], bool]:
     if root.is_file():
         names = [root.relative_to(workspace).as_posix()]
     else:
@@ -160,7 +187,7 @@ async def _python(workspace: Path, root: Path, pattern: str, limit: int, *, rege
                  if not is_dir and (glob is None or glob_match(rel.removeprefix(prefix), glob)
                                     or ("/" not in glob and glob_match(rel.rsplit("/", 1)[-1], glob)))]
     request = json.dumps({"pattern": pattern, "regex": regex, "ignore_case": ignore_case,
-                          "files": names, "limit": limit})
+                          "files": names, "limit": limit, "per_file": PER_FILE_MATCHES if per_file else 0})
     process = await asyncio.create_subprocess_exec(
         str(Path(sys.executable).absolute()), "-I", str(Path(__file__).with_name("_grep_scan.py")), cwd=workspace,
         env={"PATH": os.defpath},
@@ -185,8 +212,9 @@ TOOL = Tool(
     ToolSpec(
         name="grep",
         description="Search file contents for text or a regular expression. Returns `path:line:text` (one header then `line:text` for one file), "
-                    "sorted by path. Respects .gitignore; skips binary and hidden files. A match is not a read: read the "
-                    "file before you change it.",
+                    "sorted by path. Content searches over more than one file show at most 10 matching lines per file "
+                    "with a notice for the rest; searching a single file shows all matches. Respects .gitignore; skips "
+                    "binary and hidden files. A match is not a read: read the file before you change it.",
         parameters={
             "type": "object",
             "properties": {
