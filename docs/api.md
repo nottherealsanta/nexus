@@ -299,7 +299,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/session/{id}/fork` | `{"message_id": "msg_…"}` and required `Idempotency-Key` | 201 `{session, draft}`. Creates an idle session from the settled transcript strictly before that user message; the selected message is returned unchanged as an unsent editable draft. Rejects non-user/unsafe boundaries and busy or unreconciled sources. Pending inputs are neither copied nor run. |
 | GET | `/api/session/{id}/input` | | `{inputs, held}` |
 | POST | `/api/session/{id}/input/next` | | release a held queue and send its next item |
-| PATCH | `/api/session/{id}/input/{iid}` | `{text?, mode?}` | edit text, or promote `queue` to `steer` |
+| PATCH | `/api/session/{id}/input/{iid}` | `{text?, mode?}` | edit text, or promote `queue` to `steer`. The id, mode, images and collapsed pastes are kept (only the plain text parts are replaced). 404 once the input is dispatched (no longer pending), 409 while it is being claimed for a turn |
 | DELETE | `/api/session/{id}/input/{iid}` | | remove it and return its parts |
 | POST | `/api/session/{id}/input/{iid}/move` | `{before}` | reorder pending input |
 | POST | `/api/session/{id}/continue` | `{}` | 202 with turn provenance; starts a turn from the stored context and adds no user message. 409 busy/archived/unreconciled, 400 empty, 404 unknown |
