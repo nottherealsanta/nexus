@@ -21,6 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 92 | [Codex: stop paying for the system prompt on every request](92-codex-instructions-cache.md) | Planning; cause inferred from usage data, not yet probed live | User approves the paid probe (step 1), then move `instructions` into a developer input item for `codex` |
 | 91 | [Cascade Manager voice: Core STT/TTS with Loyal on hamming](91-cascade-manager-voice.md) | Core `cascade` mode, both clients and exact-prefix prefill landed | User's live call (restart Core, `manager.mode = "cascade"`); slow turns still 2.6–5 s to first audio; backchannel detector |
 | 90 | [Rune desktop UX overhaul](90-rune-ux-overhaul.md) | Slices 1–6 landed in both clients | Review paired screenshots and the leading/initials prototypes with the user |
 | 89 | [Token efficiency without losing quality](89-token-efficiency.md) | Landed; measuring (absorbs 70) | Re-measure with `scripts/token-usage-report` on a week after 2026-12-19 (≥ 2026-12-27) and compare with §1 |
