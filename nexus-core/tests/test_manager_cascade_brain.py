@@ -88,27 +88,53 @@ class FakeServer:
     def __init__(self, replies: list[list[bytes]] | None = None) -> None:
         self.replies: deque[list[bytes]] = deque(replies or [])
         self.requests: list[dict] = []
+        self.template_requests: list[dict] = []
         self.prefill_requests: list[dict] = []
+        self.last_prompt = ""
         self.prefill_mode = "ok"
         self.prefill_started = asyncio.Event()
         self.prefill_closed = asyncio.Event()
         self.prefill_gate = asyncio.Event()
+        self.chat_gate: asyncio.Event | None = None
+        self.chat_started = asyncio.Event()
+        self.chat_closed = asyncio.Event()
+        self.template_transform = None
+
+    @staticmethod
+    def _render(messages: list[dict], tools: list[dict] | None) -> str:
+        out = "TOOLS:" + json.dumps(tools or [], sort_keys=True, separators=(",", ":")) + "\n"
+        for msg in messages:
+            content = msg.get("content") or ""
+            out += f"<|im_start|>{msg.get('role')}\n{content}"
+            if msg.get("tool_calls"):
+                out += json.dumps(msg["tool_calls"], sort_keys=True, separators=(",", ":"))
+            out += "<|im_end|>\n"
+        out += "<|im_start|>assistant\n"
+        return out
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
-        if body.get("max_tokens") == 0:
+        path = request.url.path
+        if path.endswith("/apply-template"):
+            self.template_requests.append(body)
+            prompt = self._render(body.get("messages", []), body.get("tools"))
+            if self.template_transform is not None:
+                prompt = self.template_transform(prompt)
+            self.last_prompt = prompt
+            return httpx.Response(200, json={"prompt": prompt})
+        if path.endswith("/completion"):
             self.prefill_requests.append(body)
             if self.prefill_mode == "hang":
-                self.prefill_started.set()
-                stream = CannedStream([], gate=self.prefill_gate,
-                                      started=self.prefill_started)
+                stream = CannedStream([b"{}"], gate=self.prefill_gate, started=self.prefill_started)
                 self._hang_stream = stream
-                return httpx.Response(200, stream=stream,
-                                      headers={"content-type": "text/event-stream"})
-            return httpx.Response(200, stream=CannedStream([_done()]),
-                                  headers={"content-type": "text/event-stream"})
+                return httpx.Response(200, stream=stream)
+            return httpx.Response(200, json={"content": "", "stopped_limit": True})
         self.requests.append(body)
         chunks = self.replies.popleft() if self.replies else content_sse("")
+        if self.chat_gate is not None:
+            stream = CannedStream(chunks, gate=self.chat_gate, started=self.chat_started)
+            self._chat_stream = stream
+            return httpx.Response(200, stream=stream, headers={"content-type": "text/event-stream"})
         return httpx.Response(200, stream=CannedStream(chunks),
                               headers={"content-type": "text/event-stream"})
 
@@ -365,55 +391,166 @@ async def test_barge_truncates_history_to_spoken_text():
     assert "Second clause later" not in json.dumps(msgs)
 
 
-async def test_prefill_cancelled_by_reply():
-    brain, server, _, _ = make_brain([content_sse("Hello.")])
-    server.prefill_mode = "hang"
-    task = asyncio.create_task(brain.prefill("what's the wea"))
-    await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
-    assert server.prefill_requests[-1]["messages"][-1] == {
+async def test_partial_prefill_uses_apply_template_and_exact_cut():
+    brain, server, _, _ = make_brain()
+    await brain.prefill("what's the wea")
+    await asyncio.sleep(0.05)
+    assert server.template_requests[-1]["messages"][-1] == {
         "role": "user", "content": "what's the wea",
     }
-    assert server.prefill_requests[-1]["max_tokens"] == 0
-    items = await collect(brain.reply("what's the weather"))
-    assert items == [Clause("Hello.")]
-    await asyncio.sleep(0)
-    with pytest.raises(asyncio.CancelledError):
-        await task
+    assert server.template_requests[-1]["tools"][0]["function"]["name"] == "delegate"
+    assert server.template_requests[-1]["chat_template_kwargs"] == {"enable_thinking": False}
+    assert server.prefill_requests
+    body = server.prefill_requests[-1]
+    cut = server.last_prompt[: server.last_prompt.rfind("what's the wea") + len("what's the wea")]
+    assert body["prompt"] == cut
+    assert body["prompt"].endswith("what's the wea")
+    assert not body["prompt"].endswith("<|im_end|>\n")
+    assert body["prompt"] != server.last_prompt
+    assert body["n_predict"] == 0 and body["cache_prompt"] is True and body["stream"] is False
+    assert body["temperature"] == 1.0 and body["top_p"] == 0.95 and body["top_k"] == 20
+    assert body["min_p"] == 0.0 and body["presence_penalty"] == 1.5
+    assert server.requests == []
+
+
+async def test_warm_prefills_system_tools_prefix_at_placeholder():
+    from nexus.manager.live.cascade_brain import WARM_PLACEHOLDER
+
+    brain, server, _, _ = make_brain()
+    await brain.warm()
+    template = server.template_requests[-1]
+    assert template["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
+    assert template["messages"][1]["role"] == "user" and template["messages"][1]["content"] == WARM_PLACEHOLDER
+    assert template["tools"][0]["function"]["name"] == "delegate"
+    body = server.prefill_requests[-1]
+    assert body["prompt"] == server.last_prompt[: server.last_prompt.index(WARM_PLACEHOLDER)]
+    assert body["prompt"].startswith("TOOLS:") and SYSTEM_PROMPT in body["prompt"]
+    assert body["n_predict"] == 0 and body["stream"] is False
+
+
+async def test_partial_prefill_missing_text_skips_and_logs_once(caplog):
+    brain, server, _, _ = make_brain()
+    server.template_transform = lambda prompt: prompt.replace("missing words", "[normalised]")
+    await brain.prefill("missing words")
     await asyncio.sleep(0.05)
-    assert task.cancelled()
+    await brain.prefill("missing words")
+    await asyncio.sleep(0.05)
+    assert server.prefill_requests == []
+    warnings = [r for r in caplog.records if "partial prefill text not found" in r.getMessage()]
+    assert len(warnings) == 1
 
 
-async def test_prefill_cancelled_by_announce():
+async def test_prefill_runs_serially_and_newest_pending_wins():
+    brain, server, _, _ = make_brain()
+    server.prefill_mode = "hang"
+    await brain.prefill("first partial")
+    await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
+    await brain.prefill("second partial")
+    await brain.prefill("third partial")
+    assert len(server.prefill_requests) == 1
+    server.prefill_gate.set()
+    for _ in range(100):
+        if len(server.prefill_requests) >= 2:
+            break
+        await asyncio.sleep(0.01)
+    assert len(server.prefill_requests) == 2
+    assert server.prefill_requests[0]["prompt"].endswith("first partial")
+    assert server.prefill_requests[1]["prompt"].endswith("third partial")
+    assert all(not body["prompt"].endswith("second partial") for body in server.prefill_requests)
+    assert server.requests == []
+
+
+async def test_reply_waits_for_running_prefill_then_drops_queued_one():
+    brain, server, _, _ = make_brain([content_sse("Hello.")])
+    server.prefill_mode = "hang"
+    await brain.prefill("first partial")
+    await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
+    await brain.prefill("queued partial")
+    reply_task = asyncio.create_task(collect(brain.reply("first partial full")))
+    await asyncio.sleep(0.05)
+    assert server.requests == []  # reply waits for the running prefill
+    server.prefill_gate.set()
+    items = await asyncio.wait_for(reply_task, timeout=2.0)
+    assert items == [Clause("Hello.")]
+    await asyncio.sleep(0.05)
+    assert len(server.requests) == 1
+    assert len(server.prefill_requests) == 1  # queued prefill dropped, running one not cancelled
+    assert server.prefill_requests[0]["prompt"].endswith("first partial")
+    assert brain.last_waited_for_prefill_ms >= 0
+
+
+async def test_announce_waits_for_running_prefill():
     brain, server, _, _ = make_brain([
         tool_sse("weather in Bangalore"),
         content_sse("In Bangalore it is 27 degrees."),
     ])
     await collect(brain.reply("weather in Bangalore"))
+    brain.spoken("", interrupted=False)
     brain.add_result("d1", "27 degrees")
-    server.prefill_mode = "hang"
-    task = asyncio.create_task(brain.prefill("partial"))
-    await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
-    items = await collect(brain.announce())
-    assert items == [Clause("In Bangalore it is 27 degrees.")]
-    await asyncio.sleep(0)
-    with pytest.raises(asyncio.CancelledError):
-        await task
     await asyncio.sleep(0.05)
-    assert task.cancelled()
+    server.prefill_mode = "hang"
+    await brain.prefill("queued partial")
+    await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
+    announce_task = asyncio.create_task(collect(brain.announce()))
+    await asyncio.sleep(0.05)
+    assert len(server.requests) == 1  # announce chat request has not been sent yet
+    server.prefill_gate.set()
+    items = await asyncio.wait_for(announce_task, timeout=2.0)
+    assert [c.text for c in items] == ["In Bangalore it is 27 degrees."]
+    assert len(server.requests) == 2
 
 
-async def test_warm_prefills_system_prompt():
-    brain, server, _, _ = make_brain()
-    await brain.warm()
-    body = server.prefill_requests[-1]
-    assert body["max_tokens"] == 0
-    # Loyal's chat template rejects a system-only request, so the default prefill
-    # strategy appends an empty user turn after the system prompt.
-    assert body["messages"] == [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": ""},
-    ]
-    assert body["tools"][0]["function"]["name"] == "delegate"
+async def test_reply_drops_queued_prefill_and_proceeds_after_ceiling(monkeypatch, caplog):
+    from nexus.manager.live import cascade_brain as brain_module
+
+    monkeypatch.setattr(brain_module, "PREFILL_WAIT_CEILING_S", 0.05)
+    brain, server, _, _ = make_brain([content_sse("Hello.")])
+    server.prefill_mode = "hang"
+    await brain.prefill("first partial")
+    await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
+    await brain.prefill("queued partial")
+    items = await asyncio.wait_for(collect(brain.reply("first partial full")), timeout=2.0)
+    assert items == [Clause("Hello.")]
+    assert any("proceeding" in r.getMessage() for r in caplog.records)
+    # The hung prefill is still running, not cancelled; queued partial was dropped.
+    assert not server._hang_stream.closed.is_set()
+    server.prefill_gate.set()
+    await asyncio.sleep(0.1)
+    assert len(server.prefill_requests) == 1
+    assert server.prefill_requests[0]["prompt"].endswith("first partial")
+
+
+async def test_result_prefill_uploads_full_rendered_prompt_once():
+    brain, server, _, _ = make_brain([
+        tool_sse("weather in Bangalore"),
+        content_sse("In Bangalore it is 27 degrees."),
+    ])
+    await collect(brain.reply("weather in Bangalore"))
+    brain.spoken("", interrupted=False)
+    brain.add_result("d1", "27 degrees")
+    await asyncio.sleep(0.05)
+    assert len(server.prefill_requests) == 1
+    body = server.prefill_requests[0]
+    assert body["n_predict"] == 0 and body["stream"] is False
+    assert '[Result for "weather in Bangalore"]: 27 degrees' in body["prompt"]
+    assert body["prompt"] == server.last_prompt
+    assert body["prompt"].endswith("<|im_start|>assistant\n")
+    await collect(brain.announce())
+    await asyncio.sleep(0.05)
+    assert len(server.prefill_requests) == 1  # result prefill sent once; announce chat adds no prefill
+
+
+async def test_reply_closed_before_first_token_is_recorded():
+    brain, server, _, _ = make_brain([content_sse("Late reply.")])
+    server.chat_gate = asyncio.Event()
+    agen = brain.reply("fragment")
+    pending = asyncio.ensure_future(agen.__anext__())
+    await asyncio.wait_for(server.chat_started.wait(), timeout=1.0)
+    pending.cancel()
+    await asyncio.gather(pending, return_exceptions=True)
+    await agen.aclose()
+    assert brain.closed_before_token_count == 1
+    server.chat_gate.set()
 
 
 # ------------------------------------------------------------------ clause splitter

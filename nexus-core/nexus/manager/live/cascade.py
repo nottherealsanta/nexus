@@ -758,6 +758,9 @@ class CascadeVoice:
             "finalized": False,
             "caption": joined,
             "reply": "",
+            "prefill_ms": None,
+            "waited_for_prefill_ms": None,
+            "prompt_n": None,
         }
         turn = _Turn(text=joined, t_ended=t_turn_end, timing=timing)
         self._last_turn = turn
@@ -787,6 +790,9 @@ class CascadeVoice:
             async for item in agen:
                 if timing is not None and timing["t_first_token"] is None:
                     timing["t_first_token"] = time.monotonic()
+                    timing["prefill_ms"] = getattr(self.brain, "last_prefill_ms", None)
+                    timing["waited_for_prefill_ms"] = getattr(self.brain, "last_waited_for_prefill_ms", None)
+                    timing["prompt_n"] = getattr(self.brain, "last_prompt_n", None)
                 if isinstance(item, Clause):
                     clause_texts.append(item.text)
                     await self._play_clause(item.text, timing, turn)
@@ -956,6 +962,12 @@ class CascadeVoice:
         t1 = timing["t_stt_done"]
         t2 = timing["t_first_token"]
         t3 = timing["t_first_audio_sent"]
+        if timing.get("prefill_ms") is None:
+            timing["prefill_ms"] = getattr(self.brain, "last_prefill_ms", None)
+        if timing.get("waited_for_prefill_ms") is None:
+            timing["waited_for_prefill_ms"] = getattr(self.brain, "last_waited_for_prefill_ms", None)
+        if timing.get("prompt_n") is None:
+            timing["prompt_n"] = getattr(self.brain, "last_prompt_n", None)
         record = {
             "t_turn_end": t0,
             "t_stt_done": t1,
@@ -964,6 +976,9 @@ class CascadeVoice:
             "stt_s": None if t1 is None else round(t1 - t0, 4),
             "first_token_s": None if t2 is None else round(t2 - t0, 4),
             "first_audio_s": None if t3 is None else round(t3 - t0, 4),
+            "prefill_ms": timing.get("prefill_ms"),
+            "waited_for_prefill_ms": timing.get("waited_for_prefill_ms"),
+            "prompt_n": timing.get("prompt_n"),
             "caption": timing.get("caption", ""),
             "reply": timing.get("reply", ""),
         }

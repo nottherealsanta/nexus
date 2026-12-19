@@ -19,17 +19,20 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from typing import Any
 
 import httpx
 
 from .cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT, TOOLS
+
+log = logging.getLogger(__name__)
 
 RESULT_TEXT_LIMIT = 2000
 DEDUPE_WINDOW_S = 120.0
@@ -81,30 +84,15 @@ class LlmConfig:
     cache_prompt: bool = True
 
 
-def default_prefill_body(
-    messages: list[dict[str, Any]], partial_user_text: str, config: LlmConfig
-) -> dict[str, Any]:
-    """Request shape for a best-effort prompt-cache prefill (replace to tune)."""
-    payload = [dict(msg) for msg in messages]
-    if partial_user_text:
-        payload.append({"role": "user", "content": partial_user_text})
-    if not any(msg.get("role") == "user" for msg in payload):
-        payload.append({"role": "user", "content": ""})
-    return {
-        "model": config.model,
-        "messages": payload,
-        "tools": TOOLS,
-        "tool_choice": "auto",
-        "temperature": config.temperature,
-        "top_p": config.top_p,
-        "top_k": config.top_k,
-        "min_p": config.min_p,
-        "presence_penalty": config.presence_penalty,
-        "max_tokens": 0,
-        "stream": False,
-        "chat_template_kwargs": {"enable_thinking": config.enable_thinking},
-        "cache_prompt": config.cache_prompt,
-    }
+PREFILL_WAIT_CEILING_S = 1.5
+WARM_PLACEHOLDER = "__nexus_cascade_warm_placeholder__"
+
+
+@dataclass
+class _PrefillRequest:
+    kind: str  # "warm" | "partial" | "result"
+    messages: list[dict[str, Any]] = field(default_factory=list)
+    partial: str = ""
 
 
 @dataclass
@@ -222,21 +210,28 @@ class CascadeBrain:
         clock: Callable[[], float] = time.monotonic,
         system_prompt: str | None = None,
         transport: Any = None,
-        prefill_strategy: Callable[[list[dict[str, Any]], str, LlmConfig], dict[str, Any]] | None = None,
     ) -> None:
         self.config = config
         self.delegate = delegate
         self._clock = clock
         self._system_prompt = system_prompt if system_prompt is not None else SYSTEM_PROMPT
         self._transport = transport
-        self._prefill_strategy = prefill_strategy or default_prefill_body
 
         self._messages: list[dict[str, Any]] = [{"role": "system", "content": self._system_prompt}]
         self._pending: dict[str, _DelegateRecord] = {}
         self._recent: list[_DelegateRecord] = []
         self._announce_queue: deque[_PendingItem] = deque()
         self._delegate_seq = 0
+        self._prefill_running: asyncio.Task[None] | None = None
+        self._prefill_pending: _PrefillRequest | None = None
         self._prefill_tasks: set[asyncio.Task[Any]] = set()
+        self._partial_missing_logged = False
+        self.last_prefill_ms: float | None = None
+        self.last_prefill_kind: str | None = None
+        self.last_waited_for_prefill_ms: float = 0.0
+        self.last_prompt_n: int | None = None
+        self.last_timings: dict[str, Any] | None = None
+        self.closed_before_token_count = 0
         self._stream_active = False
         self._in_reply = False
         self._prefill_dirty = False
@@ -250,21 +245,20 @@ class CascadeBrain:
     # ------------------------------------------------------------------ public API
 
     async def warm(self) -> None:
-        """Prefill the system prompt (and tool schema) at call start."""
-        self._cancel_prefill()
-        await self._send_prefill([{"role": "system", "content": self._system_prompt}], "")
+        """Prefill the system prompt (and tool schema) prefix at call start."""
+        if self._prefill_running is not None and not self._prefill_running.done():
+            await asyncio.shield(self._prefill_running)
+        self._prefill_pending = None
+        self._submit_prefill(_PrefillRequest("warm"))
+        task = self._prefill_running
+        if task is not None:
+            await asyncio.shield(task)
 
     async def prefill(self, partial_user_text: str) -> None:
-        """Best-effort prefill of history + the user's partial turn; cancelled by reply/announce."""
-        self._cancel_prefill()
-        task = asyncio.current_task()
-        if task is not None:
-            self._prefill_tasks.add(task)
-        try:
-            await self._send_prefill(self._snapshot(), partial_user_text)
-        finally:
-            if task is not None:
-                self._prefill_tasks.discard(task)
+        """Best-effort exact-prefix prefill of the user's partial turn; newest pending wins."""
+        if not partial_user_text:
+            return
+        self._submit_prefill(_PrefillRequest("partial", self._snapshot(), partial_user_text))
 
     def reply(self, user_text: str) -> AsyncIterator[ReplyItem]:
         return self._reply(user_text)
@@ -290,7 +284,7 @@ class CascadeBrain:
             if self._stream_active:
                 self._prefill_dirty = True
             else:
-                self._schedule_prefill_snapshot()
+                self._schedule_result_prefill()
         else:
             # Keep the in-flight assistant reply ordered before the result message.
             self._deferred_results.append(content)
@@ -351,7 +345,6 @@ class CascadeBrain:
         if snap is None:
             return
         results_added = snap.get("results_added", [])
-        self._cancel_prefill()
         self._messages[:] = snap["messages"]
         self._pending = snap["pending"]
         self._recent = snap["recent"]
@@ -377,6 +370,7 @@ class CascadeBrain:
     # ------------------------------------------------------------------ reply / announce
 
     async def _reply(self, user_text: str) -> AsyncIterator[ReplyItem]:
+        await self._wait_for_prefill()
         self._turn_snapshot = {
             "messages": list(self._messages),
             "pending": dict(self._pending),
@@ -391,7 +385,6 @@ class CascadeBrain:
             "announce_item": self._announce_item,
             "results_added": [],
         }
-        self._cancel_prefill()
         self._flush_previous_inline()
         self._last_assistant = None
         self._last_reply_assistants = []
@@ -414,16 +407,23 @@ class CascadeBrain:
         self._maybe_trim_history()
         self._in_reply = True
         self._stream_active = True
+        emitted = False
+        completed = False
         try:
             async for item in self._generate_reply():
+                emitted = True
                 yield item
+            completed = True
         finally:
+            if not emitted and not completed:
+                self.closed_before_token_count += 1
+                log.info("cascade reply closed before its first token")
             self._in_reply = False
             self._stream_active = False
             self._flush_deferred_results()
             if self._prefill_dirty:
                 self._prefill_dirty = False
-                self._schedule_prefill_snapshot()
+                self._schedule_result_prefill()
 
     async def _generate_reply(self) -> AsyncIterator[ReplyItem]:
         for _ in range(2):
@@ -504,7 +504,9 @@ class CascadeBrain:
             return
 
     async def _announce(self) -> AsyncIterator[Clause]:
-        self._cancel_prefill()
+        if not self._announce_queue:
+            return
+        await self._wait_for_prefill()
         if not self._announce_queue:
             return
         item = self._announce_queue.popleft()
@@ -530,7 +532,7 @@ class CascadeBrain:
             self._flush_deferred_results()
             if self._prefill_dirty:
                 self._prefill_dirty = False
-                self._schedule_prefill_snapshot()
+                self._schedule_result_prefill()
 
     # ------------------------------------------------------------------ streaming
 
@@ -646,23 +648,19 @@ class CascadeBrain:
                         obj = json.loads(data)
                     except json.JSONDecodeError:
                         continue
+                    timings = obj.get("timings")
+                    if isinstance(timings, dict):
+                        self.last_timings = timings
+                        prompt_n = timings.get("prompt_n")
+                        if isinstance(prompt_n, int):
+                            self.last_prompt_n = prompt_n
+                        log.info("cascade completion timings: prompt_n=%s cache_n=%s prompt_ms=%s predicted_n=%s",
+                                 timings.get("prompt_n"), timings.get("cache_n"), timings.get("prompt_ms"),
+                                 timings.get("predicted_n"))
                     for choice in obj.get("choices") or []:
                         delta = choice.get("delta") or {}
                         if delta.get("content") or delta.get("tool_calls"):
                             yield delta
-
-    async def _send_prefill(self, messages: list[dict[str, Any]], partial_user_text: str) -> None:
-        body = self._prefill_strategy(messages, partial_user_text, self.config)
-        endpoint = self.config.url.rstrip("/") + "/chat/completions"
-        timeout = httpx.Timeout(self.config.timeout_s)
-        try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
-                response = await client.post(endpoint, json=body)
-                await response.aread()
-        except (httpx.HTTPError, ValueError):
-            return
-
-    # ------------------------------------------------------------------ helpers
 
     def _snapshot(self) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
@@ -673,38 +671,135 @@ class CascadeBrain:
             out.append(copy)
         return out
 
-    def _cancel_prefill(self) -> None:
-        if not self._prefill_tasks:
-            return
-        current = asyncio.current_task()
-        tasks = list(self._prefill_tasks)
-        self._prefill_tasks.clear()
-        for task in tasks:
-            if task is not current and not task.done():
-                task.cancel()
+    def _root_url(self) -> str:
+        url = self.config.url.rstrip("/")
+        url = url.removesuffix("/v1")
+        return url
 
-    def _schedule_prefill_snapshot(self) -> None:
-        if self._stream_active:
+    async def _apply_template(self, messages: list[dict[str, Any]]) -> str | None:
+        body = {
+            "messages": messages,
+            "tools": TOOLS,
+            "chat_template_kwargs": {"enable_thinking": self.config.enable_thinking},
+        }
+        timeout = httpx.Timeout(self.config.timeout_s)
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
+                response = await client.post(self._root_url() + "/apply-template", json=body)
+                if response.status_code != 200:
+                    await response.aread()
+                    return None
+                data = response.json()
+        except (httpx.HTTPError, ValueError):
+            return None
+        prompt = data.get("prompt") if isinstance(data, dict) else None
+        return prompt if isinstance(prompt, str) else None
+
+    async def _completion_prefill(self, prompt: str) -> None:
+        body = {
+            "prompt": prompt,
+            "n_predict": 0,
+            "cache_prompt": self.config.cache_prompt,
+            "stream": False,
+            "temperature": self.config.temperature,
+            "top_p": self.config.top_p,
+            "top_k": self.config.top_k,
+            "min_p": self.config.min_p,
+            "presence_penalty": self.config.presence_penalty,
+        }
+        timeout = httpx.Timeout(self.config.timeout_s)
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
+                response = await client.post(self._root_url() + "/completion", json=body)
+                await response.aread()
+        except (httpx.HTTPError, ValueError):
             return
-        self._cancel_prefill()
+
+    async def _execute_prefill(self, req: _PrefillRequest) -> None:
+        start = time.monotonic()
+        if req.kind == "warm":
+            messages = [
+                {"role": "system", "content": self._system_prompt},
+                {"role": "user", "content": WARM_PLACEHOLDER},
+            ]
+            prompt = await self._apply_template(messages)
+            if prompt is None:
+                return
+            index = prompt.find(WARM_PLACEHOLDER)
+            if index < 0:
+                return
+            await self._completion_prefill(prompt[:index])
+        elif req.kind == "partial":
+            messages = [*req.messages, {"role": "user", "content": req.partial}]
+            prompt = await self._apply_template(messages)
+            if prompt is None:
+                return
+            index = prompt.rfind(req.partial)
+            if index < 0:
+                if not self._partial_missing_logged:
+                    self._partial_missing_logged = True
+                    log.warning("cascade partial prefill text not found in the rendered prompt; skipping partial prefills")
+                return
+            await self._completion_prefill(prompt[: index + len(req.partial)])
+        elif req.kind == "result":
+            prompt = await self._apply_template(req.messages)
+            if prompt is None:
+                return
+            await self._completion_prefill(prompt)
+        self.last_prefill_ms = round((time.monotonic() - start) * 1000.0, 1)
+        self.last_prefill_kind = req.kind
+
+    def _start_prefill(self, req: _PrefillRequest) -> None:
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        messages = self._snapshot()
-
-        async def run() -> None:
-            task = asyncio.current_task()
-            if task is not None:
-                self._prefill_tasks.add(task)
-            try:
-                await self._send_prefill(messages, "")
-            finally:
-                if task is not None:
-                    self._prefill_tasks.discard(task)
-
-        task = loop.create_task(run())
+        task = loop.create_task(self._run_prefill(req))
+        self._prefill_running = task
         self._prefill_tasks.add(task)
+        task.add_done_callback(self._prefill_tasks.discard)
+
+    async def _run_prefill(self, req: _PrefillRequest) -> None:
+        try:
+            await self._execute_prefill(req)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - prefill is best-effort
+            log.warning("cascade prefill failed: %s", type(exc).__name__)
+        finally:
+            if self._prefill_running is asyncio.current_task():
+                self._prefill_running = None
+            pending = self._prefill_pending
+            self._prefill_pending = None
+            if pending is not None:
+                self._start_prefill(pending)
+
+    def _submit_prefill(self, req: _PrefillRequest) -> None:
+        running = self._prefill_running
+        if running is None or running.done():
+            self._start_prefill(req)
+        else:
+            self._prefill_pending = req
+
+    async def _wait_for_prefill(self) -> None:
+        """Let the running prefill finish (bounded); drop the queued one without cancelling the running HTTP call."""
+        self._prefill_pending = None
+        self.last_waited_for_prefill_ms = 0.0
+        task = self._prefill_running
+        if task is None or task.done():
+            return
+        started = time.monotonic()
+        try:
+            await asyncio.wait_for(asyncio.shield(task), PREFILL_WAIT_CEILING_S)
+        except TimeoutError:
+            log.warning("cascade reply proceeding after waiting %.2fs for an in-flight prefill",
+                        PREFILL_WAIT_CEILING_S)
+        self.last_waited_for_prefill_ms = round((time.monotonic() - started) * 1000.0, 1)
+
+    def _schedule_result_prefill(self) -> None:
+        if self._stream_active:
+            return
+        self._submit_prefill(_PrefillRequest("result", self._snapshot()))
 
     def _register_delegation(self, delegation_id: str, text: str) -> None:
         record = _DelegateRecord(

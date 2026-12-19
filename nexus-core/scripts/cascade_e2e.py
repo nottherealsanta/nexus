@@ -105,10 +105,11 @@ async def main() -> None:
             if voice._output_task is None:
                 break
         await asyncio.sleep(0.1)
-    print(f"\n{'#':>2}  {'caption':<38} {'stt':>6} {'token':>6} {'audio':>6}  reply")
+    print(f"\n{'#':>2}  {'caption':<34} {'stt':>6} {'token':>6} {'audio':>6} {'pn':>4} {'prefill':>7} {'wait':>6}  reply")
     for i, t in enumerate(voice.turn_timings, 1):
-        print(f"{i:>2}  {t['caption'][:38]:<38} {t['stt_s']!s:>6} {t['first_token_s']!s:>6} "
-              f"{t['first_audio_s']!s:>6}  {t['reply'][:70]}")
+        print(f"{i:>2}  {t['caption'][:34]:<34} {t['stt_s']!s:>6} {t['first_token_s']!s:>6} "
+              f"{t['first_audio_s']!s:>6} {t.get('prompt_n')!s:>4} {t.get('prefill_ms')!s:>7} "
+              f"{t.get('waited_for_prefill_ms')!s:>6}  {t['reply'][:60]}")
     print(f"captions={len(voice.captions)} replies={len(voice.replies)} audio_bytes={socket.sent_bytes} stats={dict(voice.stats)}")
     for task in pending.values():
         task.cancel()
