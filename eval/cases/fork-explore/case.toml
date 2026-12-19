@@ -1,0 +1,7 @@
+prompt = "Fork an exploration of the log dump and summarize what you found."
+model = "mock/eval_fork_explore"
+agent = "build"
+fixture_dir = "fixture"
+wall_seconds = 90
+max_requests = 10
+grader = "python grader.py {workspace}"

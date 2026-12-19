@@ -1,0 +1,7 @@
+prompt = "Inspect src/service.py, check the directory, and re-read the file to confirm your findings."
+model = "mock/eval_repeat_read"
+agent = "build"
+fixture_dir = "fixture"
+wall_seconds = 90
+max_requests = 10
+grader = "python grader.py {workspace}"

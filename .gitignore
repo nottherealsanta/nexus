@@ -22,3 +22,6 @@ node_modules/
 # LFM voice evaluation scratch (plan 86): synthesized inputs/outputs and user recordings
 /lfm-voice/evals/out/
 /lfm-voice/evals/user_wavs/
+
+# Outcomes-trial outputs (plan 89 W5; eval/README.md)
+/eval/runs/

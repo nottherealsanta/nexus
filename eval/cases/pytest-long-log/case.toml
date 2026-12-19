@@ -1,0 +1,7 @@
+prompt = "Run the test suite, inspect the failing test, and summarize the two failures."
+model = "mock/eval_pytest_long_log"
+agent = "build"
+fixture_dir = "fixture"
+wall_seconds = 120
+max_requests = 8
+grader = "python grader.py {workspace}"

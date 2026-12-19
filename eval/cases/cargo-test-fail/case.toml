@@ -1,0 +1,7 @@
+prompt = "Run the test suite, read the failing file, and summarize what failed."
+model = "mock/eval_cargo_test_fail"
+agent = "build"
+fixture_dir = "fixture"
+wall_seconds = 120
+max_requests = 8
+grader = "python grader.py {workspace}"

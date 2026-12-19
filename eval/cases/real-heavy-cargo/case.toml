@@ -1,0 +1,7 @@
+prompt = "`cargo test` is failing for this crate. Find and fix the bug in the ledger code so all the tests pass."
+model = "opencode/deepseek-v4.1-flash"
+agent = "build"
+fixture_dir = "fixture"
+wall_seconds = 600
+max_requests = 80
+grader = "python grader.py {workspace}"

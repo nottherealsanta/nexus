@@ -1,0 +1,7 @@
+prompt = "I need to know how long the orders API client may keep retrying before giving up. What is the maximum retry window in seconds, and in which file and line is that value defined? Answer in one short sentence."
+model = "opencode/deepseek-v4.1-flash"
+agent = "build"
+fixture_dir = "fixture"
+wall_seconds = 600
+max_requests = 80
+grader = "python grader.py {workspace}"
