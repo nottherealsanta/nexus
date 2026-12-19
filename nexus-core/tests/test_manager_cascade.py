@@ -16,6 +16,7 @@ from manager_support import Harness, until
 
 from nexus.config import DEFAULTS, ConfigFile
 from nexus.manager.live import cascade as cascade_module
+from nexus.manager.live.backchannel import is_backchannel_text
 from nexus.manager.live.cascade import ACK_PHRASES, CascadeVoice
 from nexus.manager.live.cascade_brain import Clause, Delegated
 from nexus.voice.speech import wav_header
@@ -460,6 +461,66 @@ async def test_barge_in_clears_output_and_reports_played_text(tmp_path):
         socket.disconnect()
         await asyncio.wait_for(task, 2)
         await voice.close("test")
+
+
+async def test_barge_stops_on_vad_onset_without_smart_turn_end(tmp_path):
+    text = "This is a very long reply that keeps going for a while."
+    speech = FakeSpeech(duration=lambda t: 2.0 if t == text else 0.04)
+    voice, brain, speech, _transcribe, _svc, socket, task = await make_voice(
+        tmp_path, replies=[[Clause(text)]], speech=speech, pace_s=0.01)
+    try:
+        await send_speech(socket)
+        await until(lambda: brain.reply_texts, what="reply started")
+        await until(lambda: len(socket.sent_bytes) >= 5, what="reply audio playing")
+        # 7 x 40 ms of VAD speech = 280 ms: stops on onset, without waiting for turn end.
+        for _ in range(7):
+            socket.feed_audio(LOUD)
+            await asyncio.sleep(0.005)
+        await until(lambda: "clear" in socket.sent_text, what="barge clear at VAD onset")
+        await until(lambda: voice._output_task is None, what="reply cancelled")
+        assert brain.spoken_calls and brain.spoken_calls[-1][1] is True
+        assert speech.stopped >= 1
+        assert voice.stats["stop_speaking"] >= 1
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_backchannel_overlap_does_not_barge_and_turn_end_is_ignored(tmp_path):
+    text = "This is a very long reply that keeps going for a while."
+    speech = FakeSpeech(duration=lambda t: 2.0 if t == text else 0.04)
+    voice, brain, speech, _transcribe, _svc, socket, task = await make_voice(
+        tmp_path, replies=[[Clause(text)]], speech=speech,
+        transcribe_texts=["what is the weather"] + ["mm-hm"] * 8, pace_s=0.01)
+    voice._is_backchannel = lambda audio, *, speaking: True
+    try:
+        await send_speech(socket)
+        await until(lambda: brain.reply_texts, what="reply started")
+        for _ in range(20):
+            socket.feed_audio(LOUD)
+            await asyncio.sleep(0.004)
+        assert "clear" not in socket.sent_text
+        assert brain.spoken_calls == []
+        assert "resume" in socket.sent_text
+        assert voice._output_task is not None
+        # Quiet ends the overlapping utterance; STT says "mm-hm" so it is not a new turn or barge.
+        socket.feed_audio(QUIET)
+        await until(lambda: voice.stats["backchannel.turn"] >= 1, what="backchannel turn ignored")
+        assert "clear" not in socket.sent_text
+        assert brain.reply_texts == ["what is the weather"]
+        assert voice._output_task is not None
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+def test_backchannel_text_word_list():
+    for text in ("mm-hm", "Mm hm.", "yeah", "Okay.", "right", "uh-huh", "sure", "got it"):
+        assert is_backchannel_text(text), text
+    for text in ("Hold on, wait a second.", "No, stop.", "What is the latest Mac Mini price?", "", "okay stop"):
+        assert not is_backchannel_text(text), text
 
 
 async def test_recorder_writes_cascade_events(tmp_path, monkeypatch):

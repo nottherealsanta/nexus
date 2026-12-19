@@ -32,6 +32,12 @@ from ...config import (
     CASCADE_URL_DEFAULT,
 )
 from ..redact import redact
+from .backchannel import (
+    BACKCHANNEL_MAX_OVERLAP_S,
+    BackchannelModel,
+    is_backchannel_text,
+    load_backchannel_model,
+)
 from .cascade_brain import CascadeBrain, Clause, Delegated, LlmConfig
 from .cascade_prompt import SYSTEM_PROMPT
 from .duplex import StreamResampler, _local_transcribe
@@ -53,7 +59,7 @@ CASCADE_MAX_PAUSE_MS = 800
 OUTPUT_RATE = RATE
 INPUT_RATE = 16000
 OUT_FRAME_SAMPLES = 960  # 40 ms at 24 kHz per paced client frame
-BARGE_IN_SPEECH_S = 0.4
+BARGE_IN_SPEECH_S = 0.25
 MERGE_WINDOW_S = 1.5
 MERGE_SPEECH_S = 0.15
 TICKER_S = 0.1
@@ -131,6 +137,7 @@ class _Connection:
     def __init__(self, websocket: Any) -> None:
         self.websocket = websocket
         self.out: deque[Any] = deque()
+        self.controls: deque[str] = deque()
         self.event = asyncio.Event()
         self.sender: asyncio.Task[None] | None = None
         self.generation = 0
@@ -160,6 +167,7 @@ class CascadeVoice:
         http_transport: Any = None,
         models_loader: Callable[[], Any] | None = None,
         detector_factory: Callable[[], Any] | None = None,
+        backchannel_loader: Callable[[], Any] | None = None,
         pace_s: float = 0.02,
         recorder_root: Path | None = None,
     ) -> None:
@@ -179,6 +187,8 @@ class CascadeVoice:
         self._speech = speech
         self._models_loader = models_loader or load_turn_models
         self._detector_factory = detector_factory
+        self._backchannel_loader = backchannel_loader
+        self._backchannel: BackchannelModel | Any | None = None
         self._pace_s = pace_s
         self._recorder_root = recorder_root
         if brain is None:
@@ -232,6 +242,11 @@ class CascadeVoice:
         self._pending_input: deque[np.ndarray] = deque(maxlen=64)
         self._input_resampler = StreamResampler(RATE, INPUT_RATE)
         self._barge_s = 0.0
+        self._overlap_s = 0.0
+        self._client_ducked = False
+        self._bot_onset: float | None = None
+        self._bot_stop: float | None = None
+        self._bot_was_playing = False
         self._speech_lock = asyncio.Lock()
         self._ack_clips: list[bytes] = []
         self._ack_index = 0
@@ -310,9 +325,22 @@ class CascadeVoice:
         except Exception:
             log.exception("could not load cascade turn models")
             self.stats["prepare.models_failed"] += 1
+        await self._prepare_backchannel()
         await self._warm_brain()
         await self._prepare_stt()
         await self._prepare_acks()
+
+    async def _prepare_backchannel(self) -> None:
+        if self._detector_factory is not None and self._backchannel_loader is None:
+            return  # fake-detector tests skip the model unless they inject one
+        loader = self._backchannel_loader or load_backchannel_model
+        try:
+            self._backchannel = await asyncio.to_thread(loader)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - the short word-list fallback still works
+            log.warning("cascade backchannel model failed: %s", type(exc).__name__)
+            self.stats["backchannel.load_failed"] += 1
 
     async def _warm_brain(self) -> None:
         try:
@@ -459,9 +487,12 @@ class CascadeVoice:
         """Send queued audio to the client paced at playback speed, and `clear` text on barge-in."""
         try:
             while True:
+                while connection.controls:
+                    await connection.websocket.send_text(connection.controls.popleft())
                 while connection.out:
                     item = connection.out.popleft()
                     if item is _CLEAR:
+                        connection.controls.clear()
                         await connection.websocket.send_text("clear")
                         continue
                     if not isinstance(item, _AudioChunk):
@@ -472,6 +503,8 @@ class CascadeVoice:
                     for offset in range(0, len(pcm), frame_bytes):
                         if connection.generation != gen or self._ending:
                             break
+                        while connection.controls:
+                            await connection.websocket.send_text(connection.controls.popleft())
                         frame = pcm[offset:offset + frame_bytes]
                         await connection.websocket.send_bytes(frame)
                         if connection.generation != gen:
@@ -486,7 +519,7 @@ class CascadeVoice:
                         if self._pace_s > 0:
                             await asyncio.sleep(self._pace_s)
                 connection.event.clear()
-                if not connection.out:
+                if not connection.out and not connection.controls:
                     await connection.event.wait()
         except asyncio.CancelledError:
             raise
@@ -519,8 +552,22 @@ class CascadeVoice:
             return
         connection.generation += 1
         connection.out.clear()
+        connection.controls.clear()
         connection.out.append(_CLEAR)
         connection.event.set()
+
+    def _send_control(self, text: str) -> None:
+        connection = self._client
+        if connection is None:
+            return
+        if not connection.controls or connection.controls[-1] != text:
+            connection.controls.append(text)
+        connection.event.set()
+
+    def _resume_client(self) -> None:
+        if self._client_ducked:
+            self._client_ducked = False
+            self._send_control("resume")
 
     # -- playback bookkeeping / barge-in -------------------------------------
 
@@ -553,14 +600,34 @@ class CascadeVoice:
             break
         return " ".join(p.strip() for p in parts if p.strip()).strip()
 
-    def _is_backchannel(self, audio: np.ndarray, *, speaking: bool) -> bool:
-        """Seam for the future backchannel detector (`pipecat-ai/backchannel-detector`).
+    def _bot_state_row(self, now: float) -> np.ndarray:
+        playing = self._bot_speaking() and bool(self._playback_tokens)
+        if playing:
+            if self._bot_onset is None:
+                self._bot_onset = now
+                self._bot_stop = None
+            since_onset = min(now - self._bot_onset, 5.0) / 5.0
+            since_pause = since_onset
+            since_stop = 1.0 if self._bot_stop is None else min(now - self._bot_stop, 5.0) / 5.0
+        else:
+            if self._bot_onset is not None and self._bot_stop is None:
+                self._bot_stop = now
+            since_onset = 0.0
+            since_pause = 0.0
+            since_stop = 0.0 if self._bot_stop is None else min(now - self._bot_stop, 5.0) / 5.0
+        return np.array([1.0 if playing else 0.0, since_onset, since_pause, since_stop, 0.0, 0.0, 0.0, 0.0],
+                        dtype=np.float32)
 
-        Returns True when a chunk of user speech is a backchannel ("mm-hm") that should not barge in.
-        Until it lands, every VAD speech chunk counts toward barge-in.
-        """
-        del audio, speaking
-        return False
+    def _is_backchannel(self, audio: np.ndarray, *, speaking: bool) -> bool:
+        """True when the overlapping utterance is a backchannel ("mm-hm") and must not barge in."""
+        model = self._backchannel
+        if not speaking or model is None:
+            return False
+        decision = model.feed(audio, self._bot_state_row(time.monotonic()))
+        return bool(decision is not None and decision.is_backchannel)
+
+    def _is_backchannel_text(self, text: str) -> bool:
+        return is_backchannel_text(text)
 
     async def _feed_bytes(self, pcm16: bytes) -> None:
         if len(pcm16) % 2:
@@ -578,22 +645,48 @@ class CascadeVoice:
         samples = np.asarray(samples, dtype=np.float32)
         events = detector.feed(samples)
         duration = len(samples) / INPUT_RATE
+        bot_playing = self._bot_speaking() and bool(self._playback_tokens)
+        if not bot_playing:
+            if self._bot_was_playing:
+                self._bot_stop = time.monotonic()
+                if self._backchannel is not None:
+                    with contextlib.suppress(Exception):
+                        self._backchannel.reset()
+            self._bot_was_playing = False
+            self._overlap_s = 0.0
+            self._barge_s = 0.0
+            self._resume_client()
+        else:
+            self._bot_was_playing = True
+        # Feed the streaming backchannel model continuously while the bot speaks (silence is context too).
+        backchannel = self._is_backchannel(samples, speaking=True) if bot_playing else False
         if self._can_merge() and detector.in_speech:
-            if not self._is_backchannel(samples, speaking=True):
+            if not backchannel:
                 self._merge_speech_s += duration
             if any(isinstance(e, SpeechStarted) for e in events) or self._merge_speech_s >= MERGE_SPEECH_S:
                 self._merge_speech_s = 0.0
                 await self._begin_merge()
         else:
             self._merge_speech_s = 0.0
-        if self._bot_speaking() and self._playback_tokens and detector.in_speech:
-            span = 0.0 if self._is_backchannel(samples, speaking=True) else duration
-            self._barge_s += span
-            if self._barge_s >= BARGE_IN_SPEECH_S:
+        if bot_playing and detector.in_speech:
+            self._overlap_s += duration
+            if not self._client_ducked:
+                self._client_ducked = True
+            if backchannel and self._overlap_s < BACKCHANNEL_MAX_OVERLAP_S:
                 self._barge_s = 0.0
-                await self._stop_bot()
-        elif not detector.in_speech or not self._playback_tokens:
+                self.stats["backchannel.overlap"] += 1
+                self._resume_client()
+            else:
+                self._barge_s += duration
+                if self._barge_s >= BARGE_IN_SPEECH_S:
+                    self._barge_s = 0.0
+                    self._overlap_s = 0.0
+                    await self._stop_bot()
+        elif not detector.in_speech:
+            self._overlap_s = 0.0
             self._barge_s = 0.0
+            if bot_playing:
+                self._resume_client()
         for event in events:
             if isinstance(event, SpeechStarted):
                 self.call.listening = True
@@ -701,9 +794,12 @@ class CascadeVoice:
         if self._ending:
             return
         task = self._output_task
-        if task is None or task.done():
+        if (task is None or task.done()) and not self._playback_tokens:
             return
         self.stats["stop_speaking"] += 1
+        self._client_ducked = False
+        self._overlap_s = 0.0
+        self._barge_s = 0.0
         self._interrupt_played = self._played_text()
         self._clear_outbound()
         self._playback_tokens = []
@@ -714,8 +810,9 @@ class CascadeVoice:
                 result = stop()
                 if inspect.isawaitable(result):
                     await result
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     # -- speech-to-text ------------------------------------------------------
 
@@ -791,6 +888,11 @@ class CascadeVoice:
             text = ""
         t_stt_done = time.monotonic()
         if self._ending or not text:
+            return
+        if self._bot_speaking() and not self._merge_text and self._is_backchannel_text(text):
+            self.stats["backchannel.turn"] += 1
+            self._reset_interim()
+            self._resume_client()
             return
         if self._merge_text:
             joined = f"{self._merge_text} {text}".strip()

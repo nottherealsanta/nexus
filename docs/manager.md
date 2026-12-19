@@ -148,18 +148,26 @@ flowchart LR
   ends, passed to `brain.add_result`. A 100 ms ticker announces pending results when the user and the voice are quiet.
   If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded
   before TTS and not stored; the same turn is re-requested with `tool_choice: "required"`.
-- **Barge-in** is full duplex: 400 ms of VAD speech while the voice is speaking sends the client `clear`, stops
-  TTS, closes the reply and tells the brain what was actually played (`brain.spoken(..., interrupted=True)`: the
-  clauses fully sent plus the current one if at least half played). `CascadeVoice._is_backchannel` is the seam for
-  the future backchannel detector (every speech chunk counts until then).
+- **Barge-in** is full duplex: 250 ms of VAD speech onset (not Smart Turn end-of-turn) while the voice is speaking
+  sends the client `clear`, flushes queued TTS, closes the reply and tells the brain what was actually played
+  (`brain.spoken(..., interrupted=True)`: the clauses fully sent plus the current one if at least half played). The
+  pinned `pipecat-ai/backchannel-detector` ONNX model (`nexus/manager/live/backchannel.py`, 40 ms chunks, CPU)
+  decides whether the overlap is a backchannel ("mm-hm", "yeah", "okay", "right"); if so Core sends `resume`
+  and does not stop, and a short word-list check on turn-end STT ignores backchannels as turns too. Sustained
+  overlap beyond 1.2 s falls back to barge-in.
+- **Client-side echo/ducking (Rune).** VPIO already cancels the assistant's echo, so the client never gates the
+  mic out: every real frame streams to Core. On local speech onset (energy+duration gate tuned on the VPIO
+  residual: 0.03/0.018 RMS, 3 frames) during playback Rune ducks playback to 25% volume immediately; Core's
+  `clear` stops and flushes playback, `resume` un-ducks, and if Core has not answered after 600 ms of sustained
+  local speech Rune clears playback itself and posts the existing `/api/manager/cancel`. VAD and Smart Turn stay in
+  Core so phone clients get the same path.
 - **Recording** (`record_calls`) writes `<stamp>-cascade/` with the GPT-Live event names (`user.caption`,
   `model.transcript` phase `done`, `delegation.request`, `manager.say`, `delegation.result`) plus one `turn.timing`
   per turn (`t_turn_end`, `t_stt_done`, `t_first_token`, `t_first_audio_sent`, and the deltas), also logged at info.
 - Real-pieces check: `NEXUS_CASCADE_E2E=1 uv run python scripts/cascade_e2e.py` feeds a recorded call through the
   real models, STT, the cascade LLM and Phonon with a fake Manager. Tests with fakes: `tests/test_manager_cascade.py`.
 
-Not built: the backchannel detector, and the TUI/Rune mode picker (plan 91 3e). Progress updates are not spoken in
-this mode; the Manager's sentences are folded into the final result.
+Progress updates are not spoken in this mode; the Manager's sentences are folded into the final result.
 
 `POST /api/manager/wake` persists `manager.enabled = true` if needed and starts an audio call for the supplied stream; it does not bypass the Manager's provider-consent checks. The separate `/api/wake` endpoint still records wake detection under the listener lease.
 

@@ -52,8 +52,11 @@ the reference and fallback.
       (`NEXUS_CASCADE_E2E=1`): 16 detector turns merge into the recording's 10 user turns;
       (e) [x] TUI + Rune mode option (interface `4c0b7ef`, TUI `a3b24f5`, Rune `9c0cab5`); the TUI keeps its echo
       guard (half duplex) and `manager.talk` barge key; ledger row added;
-      (f) [ ] the backchannel detector (`pipecat-ai/backchannel-detector`) for barge-in vs "mm-hm"
-      (seam: `CascadeVoice._is_backchannel`).
+      (f) [x] backchannel detector (`pipecat-ai/backchannel-detector`, pinned `backchannel-fp32.onnx`, 734k params,
+      CPU ONNX in `nexus/manager/live/backchannel.py`) for barge-in vs "mm-hm" (seam:
+      `CascadeVoice._is_backchannel`), with a short STT word-list fallback at turn end; barge-in now triggers at
+      250 ms VAD onset (no Smart Turn wait). Rune ducks playback locally on speech onset, always streams the
+      real mic, un-ducks on Core `resume`, and falls back to local clear + `/api/manager/cancel` after 600 ms.
 - [x] 4. Live check by the user against GPT-Live with recorded calls.
 - [x] 5. Inkling 2 Mini replaces Loyal as the cascade default (user decision 2026-12-19). Inkling 2 Mini 2-bit
       (`/Users/santa/repos/voice-cascade-bench/inkling-2bit`) on mlx-vlm at `http://100.96.162.55:8081/v1`
