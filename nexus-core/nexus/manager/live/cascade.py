@@ -23,6 +23,7 @@ from typing import Any
 
 import numpy as np
 
+from ...config import CASCADE_MODEL_DEFAULT, CASCADE_URL_DEFAULT
 from ..redact import redact
 from .cascade_brain import CascadeBrain, Clause, Delegated, LlmConfig
 from .duplex import StreamResampler, _local_transcribe
@@ -39,8 +40,6 @@ from .turn import (
 
 log = logging.getLogger(__name__)
 
-CASCADE_URL_DEFAULT = "http://100.96.162.55:8081/v1"
-CASCADE_MODEL_DEFAULT = "loyal"
 CASCADE_MAX_PAUSE_MS = 800
 OUTPUT_RATE = RATE
 INPUT_RATE = 16000

@@ -23,6 +23,9 @@ from . import browser_engines
 from .paths import home
 from .voice.store import default_stt_model
 
+CASCADE_URL_DEFAULT = "http://100.96.162.55:8081/v1"
+CASCADE_MODEL_DEFAULT = "loyal"
+
 # Only settings whose semantics are already defined here are exposed. Later
 # increments can extend this inventory without changing the file format.
 DEFAULTS: dict[str, dict[str, Any]] = {
@@ -47,7 +50,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-40m-en"},
     "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice",
-                "cascade_url": "http://100.96.162.55:8081/v1", "cascade_model": "loyal",
+                "cascade_url": CASCADE_URL_DEFAULT, "cascade_model": CASCADE_MODEL_DEFAULT,
                 "live_warm": False, "record_calls": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }

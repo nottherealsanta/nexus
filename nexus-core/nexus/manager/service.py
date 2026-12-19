@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..config import ConfigFile
+from ..config import CASCADE_MODEL_DEFAULT, CASCADE_URL_DEFAULT, ConfigFile
 from ..llmhub.types import Message, Request, Text
 from ..loop import Agent
 from ..paths import home
@@ -44,7 +44,6 @@ from . import memory as memory_mod
 from . import menu as menu_mod
 from .consent import Consent
 from .context import WorldRow
-from .live.cascade import CASCADE_MODEL_DEFAULT, CASCADE_URL_DEFAULT, CascadeVoice
 from .live.duplex import DUPLEX_URL_DEFAULT, DuplexVoice
 from .live.media import FRAME_SAMPLES, RATE
 from .live.protocol import LiveError
@@ -59,6 +58,7 @@ from .view import HolderView, View
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
+    from .live.cascade import CascadeVoice
 
 log = logging.getLogger(__name__)
 
@@ -426,6 +426,12 @@ class ManagerService:
                 voice: LiveVoice | DuplexVoice | CascadeVoice = LiveVoice(
                     self, call, self.live_factory, self.peer_factory, prepared=prepared)
             elif mode == "cascade":
+                try:
+                    from .live.cascade import CascadeVoice
+                except ImportError as exc:
+                    raise Conflict(
+                        "Cascade voice needs the Nexus voice extra (numpy, onnxruntime); "
+                        "install Nexus with its voice dependencies.", code="voice_dependency_missing") from exc
                 voice = CascadeVoice(self, call, url=settings.get("cascade_url", CASCADE_URL_DEFAULT),
                                      model=settings.get("cascade_model", CASCADE_MODEL_DEFAULT),
                                      transcribe=self.duplex_transcribe)

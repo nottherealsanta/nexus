@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import wave
 from array import array
 from collections import deque
@@ -603,3 +604,32 @@ async def test_retract_reapplies_result_arriving_during_inflight_fragment_reply(
     assert announced == [Clause("The old result is sunny.")]
     assert not brain._announce_queue
     assert [item async for item in brain.announce()] == []
+
+
+async def test_cascade_start_without_voice_dependencies_raises_clear_conflict(tmp_path, monkeypatch):
+    import builtins
+
+    from nexus.manager.live import cascade as cascade_mod
+    from nexus.runtime import Conflict
+
+    h = Harness(tmp_path, monkeypatch, mode="cascade")
+    try:
+        h.store.set_preference("model.last", "mock/hello")
+        h.open_stream()
+        await h.start()
+
+        def blocked(name, *args, **kwargs):
+            if name in ("nexus.manager.live.cascade", "numpy"):
+                raise ModuleNotFoundError("No module named 'numpy'", name="numpy")
+            return real_import(name, *args, **kwargs)
+
+        real_import = builtins.__import__
+        # Ensure the lazy import actually runs even though the test suite loaded the module earlier.
+        monkeypatch.setattr(builtins, "__import__", blocked)
+        monkeypatch.delitem(sys.modules, cascade_mod.__name__, raising=False)
+        with pytest.raises(Conflict) as info:
+            await h.manager.live_start(h.stream.stream_id)
+        assert info.value.code == "voice_dependency_missing"
+        assert "voice extra" in str(info.value)
+    finally:
+        await h.close()
