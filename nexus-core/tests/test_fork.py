@@ -609,7 +609,8 @@ async def test_message_fork_restores_images_and_pastes_and_copies_no_pending_inp
     assert (await client.post(f"/api/session/{parent['id']}/prompt", json=body)).status_code in (200, 202)
     await _idle(rt)
     selected = next(m for m in rt.store.messages(parent["id"]) if m.message.role == "user")
-    rt.inputs.add(parent["id"], "queue", [{"type": "text", "text": "pending", "origin": None, "raw": None}], None)
+    pending = rt.inputs.add(parent["id"], "queue", [{"type": "text", "text": "pending"}])
+    requests_before = len(provider.requests)
     result = (await client.post(f"/api/session/{parent['id']}/fork", json={"message_id": selected.id},
                                 headers={"Idempotency-Key": "k1"})).json()
     compose = result["draft"]["compose"]
@@ -618,6 +619,9 @@ async def test_message_fork_restores_images_and_pastes_and_copies_no_pending_inp
     assert compose["images"] == [{"name": "shot.png", "data_url": png}]
     child_id = result["session"]["id"]
     assert rt.store.messages(child_id) == []
+    assert rt.inputs.list(child_id) == [], "pending inputs are not copied to the fork"
+    assert [item["id"] for item in rt.inputs.list(parent["id"])] == [pending["id"]], "the parent keeps its pending input"
+    assert len(provider.requests) == requests_before, "nothing ran"
     # Round trip: the compose shape is accepted by the prompt API as is.
     provider.replies = [[Text("again")]]
     assert (await client.post(f"/api/session/{child_id}/prompt", json=compose)).status_code in (200, 202)
