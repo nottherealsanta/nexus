@@ -448,6 +448,12 @@ Neither voice backend uses the Dictation setup path, including after a voice con
 
 The Manager panel leaves the app visible behind a 40% scrim. The Rune header draws a grid of dots and the TUI a braille-dot wave (the TUI's ASCII mode falls back to one state glyph); neither uses an image protocol or cached sprite path.
 
+Call recording is off by default. With `[manager] record_calls = true` (or `NEXUS_MANAGER_RECORD=1`), each GPT-Live call writes
+`~/.nexus/manager-recordings/<YYYYmmdd-HHMMSS>-live/` with `input.wav` (PCM16 mono 24 kHz microphone audio Core receives
+from the client), `output.wav` (model audio Core sends to the client, on the call timeline with silence for gaps) and
+`events.jsonl` (one JSON line per event with `t_rel` seconds since call start, wall time, transcripts, response and
+VAD events, delegations and their results, interruptions, and call start/end). Recording stops after 30 minutes per call.
+
 GPT-Live sideband TLS uses HTTPX’s verified certificate context (the bundled CA roots, or `SSL_CERT_FILE` / `SSL_CERT_DIR` when set), matching the signaling request instead of relying on Python’s platform CA paths. Live startup failures are published as `manager.state.error` and restored in `GET /api/manager`, so clients retain the reason while typed input stays available. A successful audio startup clears the error.
 
 The TUI starts microphone capture before reporting Live audio ready. Its half-duplex echo guard measures samples consumed by the output device: silent WebRTC packets leave capture open, while audible speech holds it through a 200 ms echo tail. With `NEXUS_LIVE_HEADPHONES=1` the guard is bypassed. Expected audio-device teardown never writes diagnostics into the terminal frame. NSH keeps browser echo cancellation and forwards microphone packets while output is silent.

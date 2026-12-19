@@ -34,10 +34,14 @@ from .protocol import (
     LiveError,
     LiveEvent,
     LiveSession,
+    ResponseEnded,
+    ResponseStarted,
     SessionClosed,
     SessionStarted,
     SidebandOpen,
     SidebandReconnected,
+    SpeechStarted,
+    SpeechStopped,
     TranscriptAdded,
     TranscriptDelta,
     TurnDone,
@@ -45,6 +49,7 @@ from .protocol import (
     outbound,
     resolve_voice,
 )
+from .recorder import Recorder, recording_enabled
 from .transport import CodexLiveTransport, LiveTransport, safe_detail
 
 if TYPE_CHECKING:
@@ -88,11 +93,14 @@ class LiveVoice:
         self._watcher: DigestWatcher | None = None
         self._accept_input = True
         self._farewell_done = asyncio.Event()
+        self._recorder: Recorder | None = None
+        self._response_open = False
 
     # -- lifecycle ------------------------------------------------------------
 
     async def open(self) -> None:
         """Create the call: Core's own WebRTC offer, signed and posted with the Codex sign-in, then the sideband."""
+        self._recorder = self._make_recorder()
         voice = resolve_voice(str(self.svc.settings().get("live_voice", "")))
         transport = self._factory()
         self._transport = transport
@@ -151,6 +159,8 @@ class LiveVoice:
 
         def deliver(data: bytes) -> None:
             self.stats["audio.to_client"] += 1
+            if self._recorder is not None and data:
+                self._recorder.audio_out(data)
             if out.full():
                 with contextlib.suppress(asyncio.QueueEmpty):
                     out.get_nowait()  # the client is behind: drop the oldest speech rather than lag
@@ -173,11 +183,17 @@ class LiveVoice:
                     if not self._accept_input:
                         continue
                     self.stats["audio.from_client"] += 1
+                    if self._recorder is not None:
+                        self._recorder.audio_in(data)
                     peer.push(data)
                 elif message.get("text") == "mute":
                     peer.set_muted(True)
+                    if self._recorder is not None:
+                        self._recorder.event("client.mute")
                 elif message.get("text") == "unmute":
                     peer.set_muted(False)
+                    if self._recorder is not None:
+                        self._recorder.event("client.unmute")
         finally:
             peer.on_audio = None
             with contextlib.suppress(asyncio.QueueFull):
@@ -200,6 +216,7 @@ class LiveVoice:
         if self._ending:
             return
         self._ending = True
+        self._finish_recording(reason)
         await self._stop_watcher()
         for task in list(self._tasks):
             task.cancel()
@@ -236,6 +253,7 @@ class LiveVoice:
         await self._append("Status update: " + text, "quiet", None)
 
     async def _drop(self) -> None:
+        self._finish_recording("ended")
         await self._stop_watcher()
         transport, self._transport = self._transport, None
         peer, self.peer = self.peer, None
@@ -249,6 +267,77 @@ class LiveVoice:
         self.peer_state = state
         log.info("GPT-Live peer %s", state)
 
+    def _make_recorder(self) -> Recorder | None:
+        try:
+            if not recording_enabled(self.svc.settings()):
+                return None
+            return Recorder()
+        except Exception:  # recording must never break a call
+            log.exception("could not start GPT-Live call recording")
+            return None
+
+    def _finish_recording(self, reason: str) -> None:
+        recorder, self._recorder = self._recorder, None
+        if recorder is not None:
+            try:
+                recorder.close(reason)
+            except Exception:
+                log.exception("could not finish GPT-Live call recording")
+
+    def _response_start(self, *, inferred: bool = False, ident: str = "") -> None:
+        if self._recorder is None or self._response_open:
+            return
+        self._response_open = True
+        fields: dict[str, Any] = {"inferred": True} if inferred else {"id": ident}
+        self._recorder.event("response.start", **fields)
+
+    def _record_event(self, event: LiveEvent) -> None:
+        recorder = self._recorder
+        if recorder is None:
+            return
+        if isinstance(event, TranscriptDelta):
+            kind = "user.transcript" if event.role == "user" else "model.transcript"
+            recorder.event(kind, phase="delta", text=event.delta)
+            if event.role == "assistant" and event.delta:
+                self._response_start(inferred=True)
+        elif isinstance(event, TranscriptAdded):
+            kind = "user.transcript" if event.role == "user" else "model.transcript"
+            recorder.event(kind, phase="added", text=event.text)
+            if event.role == "assistant" and event.text:
+                self._response_start(inferred=True)
+        elif isinstance(event, TurnDone):
+            if event.role == "user":
+                text = (event.transcript or self._partial).strip()
+                recorder.event("user.transcript", phase="done", text=text)
+                if text:
+                    recorder.event("user.caption", text=text)
+            else:
+                recorder.event("model.transcript", phase="done", text=event.transcript)
+                if self._response_open:
+                    self._response_open = False
+                    recorder.event("response.end", inferred=True)
+        elif isinstance(event, SpeechStarted):
+            recorder.event("speech.started")
+        elif isinstance(event, SpeechStopped):
+            recorder.event("speech.stopped")
+        elif isinstance(event, ResponseStarted):
+            self._response_start(ident=event.id)
+        elif isinstance(event, ResponseEnded):
+            self._response_open = False
+            recorder.event("response.end", id=event.id, status=event.status)
+        elif isinstance(event, DelegationCreated):
+            recorder.event("delegation.created", id=event.id, text=event.text)
+        elif isinstance(event, ErrorEvent):
+            recorder.event("error", message=event.message, code=event.code, status=event.status, fatal=event.fatal)
+        elif isinstance(event, SessionClosed):
+            recorder.event("session.closed", reason=event.reason)
+        elif isinstance(event, SidebandOpen):
+            recorder.event("sideband.open")
+        elif isinstance(event, SidebandReconnected):
+            recorder.event("sideband.reconnected", gap_s=event.gap_s)
+        elif isinstance(event, Unknown) and event.raw_type and event.raw_type not in ("malformed", "oversize"):
+            recorder.event("live.unknown", type=event.raw_type)
+
     def _fail(self, message: str, code: str, fix: str) -> None:
         self.svc._set_error(self.call, {"code": code, "message": redact(safe_detail(message)), "fix": fix})
 
@@ -261,6 +350,8 @@ class LiveVoice:
         self.stats[f"event.{type(event).__name__}"] += 1
         if isinstance(event, Unknown):
             self.stats[f"unknown.{event.raw_type or 'untyped'}"] += 1
+        if self._recorder is not None:
+            self._record_event(event)
         if self._ending:
             return
         if isinstance(event, (SidebandOpen, SessionStarted)):
@@ -306,6 +397,8 @@ class LiveVoice:
         self._heard.clear()
         self._partial = ""
         heard = " ".join(p for p in parts if p).strip()
+        if self._recorder is not None:
+            self._recorder.event("delegation.request", id=event.id, user_text=heard)
         if self._pending >= MAX_PENDING:
             self._spawn(self._append("Too many requests are waiting, so this one was not sent. Tell the user briefly "
                                      "and ask them to try again in a moment.", "say", event.id))
@@ -326,17 +419,23 @@ class LiveVoice:
         """One Manager sentence for the voice to say (paraphrased). Never replayed if the send fails."""
         if self._ending or not text.strip():
             return
+        if self._recorder is not None:
+            self._recorder.event("manager.say", delegation_id=delegation_id, text=text)
         self.call.speaking = True
         self._spawn(self._append(text, "say", delegation_id))
 
     def note(self, text: str, delegation_id: str | None = None) -> None:
         """Context the voice may use later without saying it now."""
+        if self._recorder is not None and text.strip():
+            self._recorder.event("manager.note", delegation_id=delegation_id, text=text)
         if not self._ending and text.strip():
             self._spawn(self._append(text, "quiet", delegation_id))
 
     def turn_done(self, delegation_id: str | None, spoke: bool, error: str | None) -> None:
         if delegation_id is not None:
             self._pending = max(0, self._pending - 1)
+            if self._recorder is not None:
+                self._recorder.delegation_result(delegation_id, spoke, error)
         if self._ending or delegation_id is None:
             return
         if error:
@@ -347,6 +446,8 @@ class LiveVoice:
 
     async def stop_speaking(self) -> None:
         if not self._ending:
+            if self._recorder is not None:
+                self._recorder.event("interrupt", source="stop_speaking")
             self._spawn(self._append("Stop speaking about that now and wait for the user.", "instruct", None))
 
     def _spawn(self, coro: Any) -> None:

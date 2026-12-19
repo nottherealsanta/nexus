@@ -114,6 +114,27 @@ class DelegationCreated:
 
 
 @dataclass(frozen=True)
+class SpeechStarted:
+    """Synthetic/relayed VAD notice: the user started speaking."""
+
+
+@dataclass(frozen=True)
+class SpeechStopped:
+    """Synthetic/relayed VAD notice: the user stopped speaking."""
+
+
+@dataclass(frozen=True)
+class ResponseStarted:
+    id: str = ""
+
+
+@dataclass(frozen=True)
+class ResponseEnded:
+    id: str = ""
+    status: str = ""
+
+
+@dataclass(frozen=True)
 class ErrorEvent:
     message: str
     code: str = ""
@@ -127,7 +148,8 @@ class Unknown:
 
 
 LiveEvent = (SidebandOpen | SidebandReconnected | SessionStarted | SessionClosed | TranscriptDelta | TranscriptAdded
-             | TurnDone | DelegationCreated | ErrorEvent | Unknown)
+             | TurnDone | DelegationCreated | SpeechStarted | SpeechStopped | ResponseStarted | ResponseEnded
+             | ErrorEvent | Unknown)
 
 
 def _str(value: Any) -> str:
@@ -177,6 +199,17 @@ def _known(kind: str, original: str, obj: dict[str, Any]) -> LiveEvent:
         if item.get("target") not in (None, "client"):
             return Unknown(kind)
         return DelegationCreated(ident[:200], _delegation_text(item.get("content")))
+    if kind in ("input_audio_buffer.speech_started", "speech_started", "audio.speech_started"):
+        return SpeechStarted()
+    if kind in ("input_audio_buffer.speech_stopped", "speech_stopped", "audio.speech_stopped"):
+        return SpeechStopped()
+    if kind in ("response.created", "response.started", "response.start"):
+        response = obj.get("response") if isinstance(obj.get("response"), Mapping) else {}
+        return ResponseStarted(_str(response.get("id") or obj.get("response_id"))[:200])
+    if kind in ("response.done", "response.completed", "response.end", "response.ended"):
+        response = obj.get("response") if isinstance(obj.get("response"), Mapping) else {}
+        return ResponseEnded(_str(response.get("id") or obj.get("response_id"))[:200],
+                             _str(response.get("status") or obj.get("status"))[:80])
     if kind == "error":
         err = obj.get("error") if isinstance(obj.get("error"), Mapping) else {}
         code = _str(obj.get("code") or err.get("code")).lower()

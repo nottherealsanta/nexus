@@ -46,7 +46,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-40m-en"},
-    "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice", "live_warm": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
+    "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice", "live_warm": False, "record_calls": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }
 
@@ -129,6 +129,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "manager.mode": {"type": "string", "enum": ["duplex", "live"], "description": "which voice front end runs: the WebSocket duplex service or GPT-Live"},
     "manager.duplex_url": {"type": "string", "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"},
     "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
+    "manager.record_calls": {"type": "boolean", "description": "record GPT-Live calls (input/output wav and events.jsonl, max 30 minutes) under ~/.nexus/manager-recordings; off by default"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},
     "manager.effort": {"type": "string", "enum": ["low", "medium", "high", "xhigh"], "description": "reasoning effort used for Manager turns"},
     "manager.idle_episode_minutes": {"type": "integer", "minimum": 1, "maximum": 1440, "description": "legacy setting; Manager sessions no longer roll over after idle time"},
@@ -240,7 +241,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
             return value in ("allow", "ask")
         return True
     if section == "manager":
-        if key in ("enabled", "live_warm"):
+        if key in ("enabled", "live_warm", "record_calls"):
             return isinstance(value, bool)
         if key == "model":
             from .llmhub.hub import split_ref
