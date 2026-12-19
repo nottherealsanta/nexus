@@ -24,7 +24,9 @@ async def h(tmp_path, monkeypatch):
 def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
     assert DEFAULTS["manager"] == {
-        "enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice", "live_warm": False,
+        "enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice",
+        "cascade_url": "http://100.96.162.55:8081/v1", "cascade_model": "loyal", "live_warm": False,
+        "record_calls": False,
         "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
         "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"}
     assert "stage" not in DEFAULTS["manager"]
@@ -35,7 +37,10 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     ("enabled", True, True), ("enabled", "yes", False), ("model", "copilot/gpt-6-luna", True),
     ("model", "gpt-6", False), ("model", "nowhere/x", False), ("model", " copilot/x", False),
     ("mode", "duplex", True), ("mode", "live", True), ("mode", "lfm", False), ("mode", "pipeline", False),
-    ("mode", "voice", False), ("duplex_url", "ws://127.0.0.1:8765/voice", True),
+    ("mode", "voice", False), ("mode", "cascade", True), ("duplex_url", "ws://127.0.0.1:8765/voice", True),
+    ("cascade_url", "http://100.96.162.55:8081/v1", True), ("cascade_url", "https://llm.example.test/v1", True),
+    ("cascade_url", "ws://127.0.0.1:8081/v1", False), ("cascade_url", "http://user:pass@host/v1", False),
+    ("cascade_model", "loyal", True), ("cascade_model", "", False),
     ("duplex_url", "wss://duplex.example.test/voice", True), ("duplex_url", "ws://user:pass@host/voice", False),
     ("duplex_url", "http://127.0.0.1:8765/voice", False), ("duplex_url", "ssh://host/voice", False),
     ("duplex_url", "ws://bad host/voice", False),

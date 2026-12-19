@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..config import ConfigFile
+from ..config import CASCADE_MODEL_DEFAULT, CASCADE_URL_DEFAULT, ConfigFile
 from ..llmhub.types import Message, Request, Text
 from ..loop import Agent
 from ..paths import home
@@ -58,6 +58,7 @@ from .view import HolderView, View
 
 if TYPE_CHECKING:
     from ..runtime import Runtime
+    from .live.cascade import CascadeVoice
 
 log = logging.getLogger(__name__)
 
@@ -169,7 +170,7 @@ class ManagerService:
         self._tools: Any = None
         self._lock = asyncio.Lock()
         self._topic_hook_ready = False
-        self.live: LiveVoice | DuplexVoice | None = None
+        self.live: LiveVoice | DuplexVoice | CascadeVoice | None = None
         self._live_starting = False  # a voice is being opened; `live` may already be set
         self._farewell_tasks: set[asyncio.Task[None]] = set()
         self.live_factory: Callable[[], Any] | None = None  # tests inject a fake transport
@@ -223,10 +224,9 @@ class ManagerService:
             return
         if kind == "manager.speech" and self.live is not None:
             delegation_id = self._live_delegation(data)
-            if isinstance(self.live, DuplexVoice):
-                if delegation_id is None:
-                    self.bus.publish(kind, {"call_id": call.call_id, **data})
-                    return
+            if isinstance(self.live, DuplexVoice) and delegation_id is None:
+                self.bus.publish(kind, {"call_id": call.call_id, **data})
+                return
             # GPT-Live and delegated duplex turns speak for themselves: the sentence goes to the voice
             # front, and the stage only shows it as a caption.
             self.live.speak(str(data.get("text") or ""), delegation_id)
@@ -410,8 +410,8 @@ class ManagerService:
             call = self._holder(stream_id)
             settings = self.settings()
             mode = settings["mode"]
-            if mode not in ("duplex", "live"):
-                raise Conflict("the Manager has no voice mode configured ([manager] mode = \"duplex\" or \"live\")",
+            if mode not in ("duplex", "live", "cascade"):
+                raise Conflict("the Manager has no voice mode configured ([manager] mode = \"duplex\", \"live\" or \"cascade\")",
                                code="live_mode_off")
             if mode == "live":
                 status = self.consent.status(LIVE_CONSENT_REF)
@@ -423,7 +423,18 @@ class ManagerService:
                 raise Conflict("a voice call is already open for this Manager call", code="live_busy")
             if mode == "live":
                 prepared = self.live_warm_pool.take() if self.live_warm_pool is not None and settings["live_warm"] else None
-                voice: LiveVoice | DuplexVoice = LiveVoice(self, call, self.live_factory, self.peer_factory, prepared=prepared)
+                voice: LiveVoice | DuplexVoice | CascadeVoice = LiveVoice(
+                    self, call, self.live_factory, self.peer_factory, prepared=prepared)
+            elif mode == "cascade":
+                try:
+                    from .live.cascade import CascadeVoice
+                except ImportError as exc:
+                    raise Conflict(
+                        "Cascade voice needs the Nexus voice extra (numpy, onnxruntime); "
+                        "install Nexus with its voice dependencies.", code="voice_dependency_missing") from exc
+                voice = CascadeVoice(self, call, url=settings.get("cascade_url", CASCADE_URL_DEFAULT),
+                                     model=settings.get("cascade_model", CASCADE_MODEL_DEFAULT),
+                                     transcribe=self.duplex_transcribe)
             else:
                 voice = DuplexVoice(self, call, url=settings.get("duplex_url", DUPLEX_URL_DEFAULT),
                                     connect=self.duplex_connect, transcribe=self.duplex_transcribe)
@@ -498,7 +509,7 @@ class ManagerService:
             session = self.current_episode() or self._new_episode(self.settings()["model"])
             return self.session_json(session)
 
-    def live_voice(self, stream_id: str) -> LiveVoice | DuplexVoice:
+    def live_voice(self, stream_id: str) -> LiveVoice | DuplexVoice | CascadeVoice:
         """The open voice (duplex or GPT-Live) for the holder's stream, for the audio socket."""
         self._holder(stream_id)
         if self.live is None:
@@ -567,7 +578,7 @@ class ManagerService:
             if callable(wait):
                 try:
                     await asyncio.wait_for(wait(), FAREWELL_TIMEOUT)
-                except (TimeoutError, asyncio.TimeoutError):
+                except TimeoutError:
                     pass
             await asyncio.sleep(FAREWELL_GRACE)
         except asyncio.CancelledError:
