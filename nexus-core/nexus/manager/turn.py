@@ -39,6 +39,8 @@ class TurnState:
     seq: int = 0  # next speech sequence number
     spoken: list[str] = field(default_factory=list)
     decisions: int = 0
+    progress_count: int = 0  # report_progress updates spoken in this turn
+    progress_at: float = 0.0  # clock of the last spoken update
     delegation_id: str | None = None  # GPT-Live: the hand-off this turn answers
     counts: dict[str, int] = field(default_factory=dict)
     local: Any = None  # tier 1 action Core runs itself (menu.Binding)

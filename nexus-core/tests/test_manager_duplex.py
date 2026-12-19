@@ -28,6 +28,7 @@ from nexus.manager.live.duplex import (
     frame_rms,
     valid_duplex_url,
 )
+from nexus.manager.turn import TurnState
 
 _EOF = object()
 
@@ -686,6 +687,72 @@ async def test_manager_sentences_accumulate_redacted_and_clipped_into_result(h):
     voice.turn_done("d3", False, "boom")
     await until(lambda: len(service.results) == 3, what="the failed result")
     assert service.results[2] == {"id": "d3", "status": "failed", "text": "boom"}
+
+
+async def test_report_progress_sends_working_and_keeps_final_result_separate(h):
+    service, _ = await start_duplex(h)
+    voice = h.manager.live
+    voice._pending_delegations.add("d1")
+    h.manager.turn = TurnState(turn_id="mt_progress", source="speech", heard="start the work", index=1,
+                               delegation_id="d1")
+    try:
+        result = await h.manager.tools.report_progress(
+            {"text": "I found the session; token = supersecretvalue"})
+        assert "spoken separately" in result
+        await until(lambda: service.results, what="the working progress result")
+        assert service.results == [{"id": "d1", "status": "working",
+                                    "text": "I found the session; token = [redacted]"}]
+        assert "d1" in voice._pending_delegations
+        voice.speak("Final answer.", "d1")
+        voice.turn_done("d1", True, None)
+        await until(lambda: len(service.results) == 2, what="the final done result")
+        assert service.results[1] == {"id": "d1", "status": "done", "text": "Final answer."}
+        assert "d1" not in voice._pending_delegations
+        assert not voice.progress("Late stale update.", "d1")
+        await asyncio.sleep(0.02)
+        assert [r["status"] for r in service.results] == ["working", "done"]
+    finally:
+        h.manager.turn = None
+
+
+async def test_report_progress_skips_muted_typed_and_throttles_per_turn(h):
+    service, _ = await start_duplex(h)
+    voice = h.manager.live
+    voice._pending_delegations.add("d1")
+    turn = TurnState(turn_id="mt_progress", source="speech", heard="start the work", index=1,
+                     delegation_id="d1")
+    h.manager.turn = turn
+    now = 1000.0
+    h.manager.clock = lambda: now
+    try:
+        turn.muted = True
+        assert "not spoken" in h.manager.report_progress("mt_progress", "Checking the first session.")
+        turn.muted = False
+        turn.source = "typed"
+        assert "not spoken" in h.manager.report_progress("mt_progress", "Checking the first session.")
+        turn.source = "speech"
+        await asyncio.sleep(0.02)
+        assert not service.results
+
+        assert "spoken separately" in h.manager.report_progress("mt_progress", "Checking the first session.")
+        assert "too soon" in h.manager.report_progress("mt_progress", "Checking the second session.")
+        await until(lambda: len(service.results) == 1, what="the first throttled update")
+        assert "too soon" in h.manager.report_progress("mt_progress", "Checking the third session.")
+        now += 3.0
+        assert "spoken separately" in h.manager.report_progress("mt_progress", "token = secret " + "x" * 400)
+        await until(lambda: len(service.results) == 2, what="the bounded update")
+        assert len(service.results[1]["text"]) <= 240
+        assert service.results[1]["text"].startswith("token = [redacted]")
+        for _ in range(2):
+            now += 3.0
+            assert "spoken separately" in h.manager.report_progress("mt_progress", "Another milestone.")
+        now += 3.0
+        assert "limit" in h.manager.report_progress("mt_progress", "One update too many.")
+        await until(lambda: len(service.results) == 4, what="the capped updates")
+        await asyncio.sleep(0.02)
+        assert len(service.results) == 4
+    finally:
+        h.manager.turn = None
 
 
 async def test_pending_delegate_cap_and_close_cancels_mid_pending_cleanly(h):

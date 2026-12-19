@@ -279,6 +279,7 @@ class DuplexVoice:
         self._seen_delegation_set: set[str] = set()
         self._pending_delegations: set[str] = set()
         self._answers: dict[str, list[str]] = {}
+        self._result_state: dict[str, str] = {}  # delegation -> "working" | "terminal", for send ordering
         self._delegate_tasks: set[asyncio.Task[None]] = set()
         self._resampler = StreamResampler(RATE, INPUT_RATE)
         self._pcm = bytearray()
@@ -417,6 +418,7 @@ class DuplexVoice:
         self._delegate_tasks.clear()
         self._pending_delegations.clear()
         self._answers.clear()
+        self._result_state.clear()
         connection, self._client = self._client, None
         if connection is not None:
             connection.out.clear()
@@ -692,6 +694,7 @@ class DuplexVoice:
         while len(self._seen_delegations) > MAX_SEEN_DELEGATIONS:
             old = self._seen_delegations.popleft()
             self._seen_delegation_set.discard(old)
+            self._result_state.pop(old, None)
         return True
 
     def _spawn_task(self, coro: Awaitable[Any]) -> asyncio.Task[Any]:
@@ -882,6 +885,21 @@ class DuplexVoice:
         if cleaned:
             self._answers.setdefault(delegation_id, []).append(cleaned)
 
+    def progress(self, text: str, delegation_id: str | None) -> bool:
+        """Send one redacted interim update as a working result without releasing the delegation."""
+        if self._ending or delegation_id is None or not isinstance(text, str):
+            return False
+        if delegation_id not in self._pending_delegations:
+            return False
+        if self._result_state.get(delegation_id) == "terminal":
+            return False
+        cleaned = redact(text).strip()[:MAX_RESULT_CHARS]
+        if not cleaned:
+            return False
+        self.stats["result.working"] += 1
+        self._spawn_task(self._send_result(delegation_id, "working", cleaned))
+        return True
+
     def note(self, text: str, delegation_id: str | None = None) -> None:
         pass
 
@@ -902,6 +920,10 @@ class DuplexVoice:
             self._spawn_task(self._send_result(delegation_id, status, text))
 
     async def _send_result(self, delegation_id: str, status: str, text: str) -> None:
+        if status == "working" and self._result_state.get(delegation_id) == "terminal":
+            return
+        if status != "working":
+            self._result_state[delegation_id] = "terminal"
         if self._ending or self.ws is None:
             return
         value = redact(str(text or ""))[:MAX_RESULT_CHARS]

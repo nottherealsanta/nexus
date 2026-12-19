@@ -122,6 +122,11 @@ def definitions() -> list[dict[str, Any]]:
              {"query": {"type": "string"}, "since": {"type": "string"}}, ["query"]),
         _def("current_view", "What the user is looking at right now: project, session, open panel, and anything "
              "waiting on that screen."),
+        _def("report_progress", "Speak one brief interim progress update during a spoken multi-step task: an early "
+             "grounded update and meaningful milestones only, never filler or quick turns. It is separate from the "
+             "final answer and is ignored on typed or muted turns.",
+             {"text": {"type": "string", "maxLength": 240,
+                       "description": "one short spoken sentence grounded in confirmed tool results"}}, ["text"]),
         _def("start_session", "Start a new session in a project. Only when the user asked you to start something.",
              {"project": {"type": "string"}, "prompt": {"type": "string", "description": "the task, in full"},
               "title": {"type": "string"}, "agent": {"type": "string"}, "model": {"type": "string"},
@@ -304,7 +309,7 @@ class ManagerTools:
             "navigate": self.navigate, "show": self.show, "clear_stage": self.clear_stage,
             "weather": self.weather, "open_website": self.open_website, "start_recording": self.start_recording,
             "open_project": self.open_project, "open_session": self.open_session,
-            "remember": self.remember, "forget": self.forget,
+            "remember": self.remember, "forget": self.forget, "report_progress": self.report_progress,
             "mcp_tool_search": self.mcp_tool_search, "mcp_call": self.mcp_call,
         }
 
@@ -459,6 +464,13 @@ class ManagerTools:
             return output if len(output) <= 8000 else output[:8000] + "\n[weather output clipped]"
         except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as exc:
             raise ToolError(f"weather: service unavailable or invalid response ({type(exc).__name__})") from exc
+
+    async def report_progress(self, args: dict[str, Any]) -> str:
+        text = args.get("text")
+        if not isinstance(text, str) or not text.strip():
+            raise ToolError("text must be one short spoken sentence")
+        turn = self.turn
+        return self.svc.report_progress(turn.turn_id, text)
 
     async def remember(self, args: dict[str, Any]) -> str:
         text = args.get("text")

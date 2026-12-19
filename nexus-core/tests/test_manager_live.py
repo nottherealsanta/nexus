@@ -20,6 +20,8 @@ from nexus.manager.live.protocol import (
 )
 from nexus.manager.live.transport import CallAnswer
 from nexus.manager import service as service_module
+from nexus import runtime as runtime_module
+from test_manager_redteam import Script
 
 
 class FakeTransport:
@@ -222,6 +224,38 @@ async def test_a_delegation_runs_the_manager_on_the_users_words_and_answers_on_t
     assert not h.of("manager.speech")  # the voice model speaks; the client must not synthesize too
     assert any(e["data"].get("role") == "manager" for e in h.of("manager.caption"))
     assert all(m["type"] in ("delegation.context.append", "session.context.append") for m in t.sent)
+
+
+async def test_report_progress_speaks_separately_and_does_not_release_the_delegation(h, monkeypatch):
+    gate = asyncio.Event()
+
+    async def plan(said, step, messages):
+        if step == 0:
+            return [("report_progress", {"text": "I found the auth session; token = supersecretvalue"})]
+        await gate.wait()
+        return ["I opened the auth session."]
+
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (Script(plan), "scripted"))
+    h.open_stream()
+    await h.start()
+    await offer(h)
+    t = FakeTransport.instances[-1]
+    t.on_event(TranscriptDelta("user", "start the auth work"))
+    t.on_event(DelegationCreated("item_p", ""))
+    await until(lambda: [m for m in t.sent if m.get("delegation_item_id") == "item_p"],
+                what="the progress append")
+    progress = [m for m in t.sent if m.get("delegation_item_id") == "item_p"]
+    assert len(progress) == 1
+    assert progress[0]["channel"] == "speakable"
+    assert progress[0]["content"][0]["text"] == "I found the auth session; token = [redacted]"
+    assert h.manager.live._pending == 1 and h.manager.call.active
+    gate.set()
+    await until(lambda: sum(1 for m in t.sent if m.get("delegation_item_id") == "item_p") == 2
+                and h.manager.live._pending == 0, what="the final answer")
+    replies = [m["content"][0]["text"] for m in t.sent if m.get("delegation_item_id") == "item_p"]
+    assert replies == ["I found the auth session; token = [redacted]", "I opened the auth session."]
+    assert all(m["channel"] == "speakable" for m in t.sent if m.get("delegation_item_id") == "item_p")
+    assert not h.of("manager.speech")
 
 
 async def test_a_delegation_with_no_user_speech_is_not_sent_to_the_manager(h):

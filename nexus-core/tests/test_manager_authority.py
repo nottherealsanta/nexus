@@ -403,7 +403,7 @@ async def test_the_manager_has_no_tool_for_files_shell_settings_or_deletion(h):
 
     names = {d["name"] for d in definitions()}
     assert names == {"overview", "project_brief", "find_sessions", "session_status", "read_session", "search_conversations",
-                     "current_view", "start_session", "send_to_session", "answer_question", "decide_approval",
+                     "current_view", "report_progress", "start_session", "send_to_session", "answer_question", "decide_approval",
                      "interrupt_session", "archive_session", "unarchive_session", "navigate", "show", "clear_stage",
                      "web_search", "web_fetch", "weather", "open_website", "start_recording", "open_project", "open_session",
                      "remember", "forget"}

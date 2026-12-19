@@ -54,6 +54,11 @@ flowchart LR
   (configured by a WebSocket URL, `manager.mode = "duplex"`) and GPT-Live (`manager.mode = "live"`).
   Retire LFM and the experimental Manager speech pipeline, not Nexus dictation or general TTS. Preserve explicit
   GPT-Live selections; move legacy local selections to duplex. Never fall back to sending audio to GPT-Live.
+- **Interim progress updates (2026-12-19).** The Manager prompt and frozen catalog include `report_progress` for
+  brief, grounded spoken updates on multi-step work (early and at milestones; no filler or quick turns). Core's
+  Manager service bounds, redacts and throttles them on active unmuted spoken turns only: GPT-Live sends a
+  separate spoken append, Duplex sends `result` with `status: "working"` without releasing the delegation or
+  joining the final answer, and stale working updates are dropped after a terminal result.
 
 ## Standalone benchmark and integration boundary
 

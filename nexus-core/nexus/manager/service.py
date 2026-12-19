@@ -66,6 +66,9 @@ LIVE_CONSENT_REF = "codex/gpt-live"
 AUDIO_FORMAT = {"path": "/api/manager/live/audio", "encoding": "pcm_s16le", "rate": RATE, "channels": 1,
                 "frame_samples": FRAME_SAMPLES}
 MAX_STEPS = 10  # tool rounds in one Manager turn; a voice turn that needs more should ask
+MAX_PROGRESS_CHARS = 240  # one spoken report_progress update
+MAX_PROGRESS_UPDATES = 4  # per turn
+PROGRESS_MIN_INTERVAL = 3.0  # seconds between spoken updates in one turn
 EPISODE_PREF = "manager.episode"
 FAREWELL_GRACE = 3.0  # let the voice finish its farewell reply after the turn completes
 FAREWELL_TIMEOUT = 15.0  # never wait longer for a reply that does not finish
@@ -234,6 +237,37 @@ class ManagerService:
     def _live_delegation(self, data: dict[str, Any]) -> str | None:
         turn = self.turn
         return turn.delegation_id if turn is not None and turn.turn_id == data.get("turn_id") else None
+
+    def report_progress(self, turn_id: str, text: str) -> str:
+        """Speak one bounded, redacted interim update on an active unmuted spoken turn, separate from the answer."""
+        turn, call, live = self.turn, self.call, self.live
+        if call is None or not call.active or turn is None or turn.turn_id != turn_id:
+            return "Progress was not spoken: there is no active Manager turn."
+        if turn.source != "speech":
+            return "Progress was not spoken: only spoken turns play progress updates."
+        if turn.muted or turn.cancelled:
+            return "Progress was not spoken: the user interrupted; keep working and give the final answer when ready."
+        if live is None or turn.delegation_id is None:
+            return "Progress was not spoken: the voice has no active delegated turn."
+        cleaned = " ".join(str(text or "").split())
+        if not cleaned:
+            return "Progress was not spoken: the update was empty."
+        if turn.progress_count >= MAX_PROGRESS_UPDATES:
+            return (f"Progress was not spoken: limit {MAX_PROGRESS_UPDATES} updates per turn reached; "
+                    "continue to the final answer.")
+        now = self.clock()
+        if turn.progress_count and now - turn.progress_at < PROGRESS_MIN_INTERVAL:
+            return (f"Progress was not spoken: too soon after the last update "
+                    f"(wait {PROGRESS_MIN_INTERVAL:g} seconds); continue working.")
+        cleaned = redact(cleaned)[:MAX_PROGRESS_CHARS]
+        if isinstance(live, DuplexVoice):
+            if not live.progress(cleaned, turn.delegation_id):
+                return "Progress was not spoken: the voice turn is no longer waiting."
+        else:
+            live.speak(cleaned, turn.delegation_id)
+        turn.progress_count += 1
+        turn.progress_at = now
+        return "Progress update spoken separately; do not repeat it in your final answer."
 
     def _publish_card(self, card: dict[str, Any] | None) -> None:
         self._publish("manager.card", {"card": card})
