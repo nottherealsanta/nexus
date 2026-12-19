@@ -274,6 +274,8 @@ class CascadeBrain:
         record = self._pending.pop(delegation_id, None)
         if record is None:
             return
+        if self._turn_snapshot is not None:
+            self._turn_snapshot["results_added"].append((delegation_id, text))
         body = (text or "")[:RESULT_TEXT_LIMIT]
         now = self._clock()
         record.status = "done"
@@ -348,6 +350,7 @@ class CascadeBrain:
         self._turn_snapshot = None
         if snap is None:
             return
+        results_added = snap.get("results_added", [])
         self._cancel_prefill()
         self._messages[:] = snap["messages"]
         self._pending = snap["pending"]
@@ -362,6 +365,10 @@ class CascadeBrain:
         self._announce_item = snap["announce_item"]
         self._in_reply = False
         self._stream_active = False
+        # Results that arrived while the retracted turn was in flight belong to the conversation: replay them
+        # on top of the restored pre-turn state exactly once.
+        for delegation_id, text in results_added:
+            self.add_result(delegation_id, text)
 
     def pending(self) -> list[str]:
         """Unanswered delegation ids, in delegation order."""
@@ -382,6 +389,7 @@ class CascadeBrain:
             "last_assistant": self._last_assistant,
             "last_reply_assistants": list(self._last_reply_assistants),
             "announce_item": self._announce_item,
+            "results_added": [],
         }
         self._cancel_prefill()
         self._flush_previous_inline()

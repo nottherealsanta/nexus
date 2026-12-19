@@ -102,7 +102,8 @@ flowchart LR
 - **Turns.** `TurnDetector(max_pause_ms=800)` ends a turn; while the user is still talking, interim STT feeds
   `brain.prefill` and the final STT reuses the interim text when the audio is unchanged. If the user resumes within
   1.5 s of a `TurnEnded` before any reply clause audio plays, the pending turn is merged: the in-flight reply is
-  cancelled, `brain.retract_last_turn()` removes its history, any unplayed ack clip is dropped, the caption is
+  cancelled, `brain.retract_last_turn()` removes its history (replaying any Manager result that arrived meanwhile),
+  any unplayed ack clip is dropped, the caption is
   published only for the committed (joined) text, and the Manager hand-off waits for the merge window to close (or
   reply audio to start). Once audio has started, later speech is the ordinary barge-in path.
 - **Reply.** Each LLM clause is synthesised by Phonon (while the previous clause plays), resampled to 24 kHz and sent

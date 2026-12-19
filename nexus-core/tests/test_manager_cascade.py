@@ -350,6 +350,11 @@ async def test_delegated_ack_plays_clip_and_calls_manager(tmp_path):
                     what="the ack playback to finish")
         assert len(speech.calls) == len(ACK_PHRASES)  # only the pre-synthesized clips were used
         assert brain.spoken_calls[-1] == ("", False)
+        # Tool-only turns still time the delegation item and the ack audio sent for it.
+        await until(lambda: len(voice.turn_timings) == 1, what="tool-only turn timing")
+        timing = voice.turn_timings[0]
+        assert timing["t_first_token"] is not None and timing["t_first_audio_sent"] is not None
+        assert timing["t_first_audio_sent"] >= timing["t_first_token"]
     finally:
         socket.disconnect()
         await asyncio.wait_for(task, 2)
@@ -563,3 +568,38 @@ async def test_brain_retract_last_turn_restores_history_after_clause_and_delegat
     assert brain._messages == before
     assert brain.pending() == []
     assert len(delegated) == 1  # the callback itself is the caller's to defer/hold
+
+
+async def test_retract_reapplies_result_arriving_during_inflight_fragment_reply():
+    from test_manager_cascade_brain import content_sse, make_brain, tool_sse
+
+    brain, _server, _delegated, _ = make_brain([
+        tool_sse("old request"),
+        content_sse(["Partial fragment reply."]),
+        content_sse(["The old result is sunny."]),
+    ])
+    first = await anext(brain.reply("old question"))
+    assert isinstance(first, Delegated)
+    brain.spoken("", interrupted=False)
+    assert brain.pending() == ["d1"]
+
+    stream = brain.reply("fragment")
+    clause = await anext(stream)
+    assert clause == Clause("Partial fragment reply.")
+    brain.add_result("d1", "It is sunny.")  # arrives while the fragment reply is in flight
+    await stream.aclose()
+    brain.retract_last_turn()
+
+    results = [
+        msg for msg in brain._messages
+        if msg.get("role") == "user" and str(msg.get("content", "")).startswith('[Result for "old request"]')
+    ]
+    assert len(results) == 1
+    assert "It is sunny." in results[0]["content"]
+    assert brain.pending() == []
+    assert len(brain._announce_queue) == 1
+
+    announced = [item async for item in brain.announce()]
+    assert announced == [Clause("The old result is sunny.")]
+    assert not brain._announce_queue
+    assert [item async for item in brain.announce()] == []
