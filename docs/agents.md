@@ -257,6 +257,18 @@ instructions and existing snapshot/child tests check the harness boundary; they 
 speed/quality improvement. Observation criteria and the session-review baseline are in
 plan 46 (archived in git history).
 
+**Guidance (plan 89 W3).** Tool descriptions and built-in prompts steer context use: `bash` says to
+use `read`/`grep`/`glob` instead of `cat`/`head`/`tail`/`sed -n`, start with `git diff --stat`, run
+tests/builds with quiet flags and search filtered full output in `outputs` instead of re-running,
+and (conditionally, when the agent can launch sub agents) hand long test/build runs to `quick`;
+`code` says to print conclusions, not data, and filter large outputs in `outputs`; `fork` describes
+its inherited context, cache and 16-step/4,000-character limits; `session` says a fresh child does
+not see the caller's context and offers `share_kernel` for a waited child that should work on the
+caller's variables. `build.md` gains *Fork, quick, scout or inline*; `orchestrate.md` routes tests,
+builds and log digging to `quick`, says builds can launch quick/scout and fork, and notes the size
+footer's subtree token total; `quick.md` and `scout.md` ask for dense reports without long raw
+output. Existing session snapshots keep their old definitions and prompts.
+
 The session JSON reports the result and where it came from: `model` and
 `model_source` (`session`, `agent`, `parent` or `none`), and `effort` and
 `effort_source` (`session`, `agent` or `provider`). Setting the model to `""`

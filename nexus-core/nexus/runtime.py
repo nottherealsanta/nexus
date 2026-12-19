@@ -1112,10 +1112,12 @@ class Runtime:
             name="session",
             description=(
                 "Launch a subagent: another agent works on a prompt in this directory, in a sub agent the user can "
-                "open. A named agent does not see this conversation, so give it a complete prompt. By default "
+                "open. A fresh child does not see your context, so write a complete, short task. By default "
                 "(wait=false), the tool returns after launch and the answer arrives as a message when the child "
                 "finishes. Launch independent tasks this way so they can run concurrently. Continue other work or end "
                 "your turn; do not sleep or poll. Set wait=true when you need the answer before proceeding. "
+                "Set share_kernel=true with wait=true to give the child your `code` kernel, so it works on your "
+                "variables; refused when wait is false or you have no `code` tool. "
                 "Use `message_session`, if available, to steer a child you launched or follow up after "
                 "it has answered. "
                 "Agents:\n"
@@ -1129,6 +1131,8 @@ class Runtime:
                     "prompt": {"type": "string", "description": "The complete task for the child"},
                     "wait": {"type": "boolean", "default": False,
                              "description": "Block until the child answers. Defaults to false (run in background)."},
+                    "share_kernel": {"type": "boolean", "default": False,
+                                     "description": "Give the child the caller's code kernel (requires wait=true and a code tool)."},
                     "title": {"type": "string", "description": "Short title for the sub agent"},
                 },
                 "required": ["agent", "prompt"],
@@ -1140,15 +1144,16 @@ class Runtime:
         return {
             "name": agent_files.FORK_TOOL,
             "description": (
-                "Fork yourself for a minor task: a copy of you with your full context so far answers one question or does "
-                "one small read-only job, then reports back, like a tool call that can take a few steps. It reuses "
-                "your prompt cache when available, so brief only the task; cached input still costs tokens. Use it for side checks "
-                "and lookups that would clutter your own context. A fork is read-only (no file edits or workspace "
-                "changes) and gets at most "
+                "Fork yourself for a minor task: a copy of you with your whole context so far and your prompt cache "
+                "answers one question or does one small read-only job, then reports back, like a tool call that can "
+                "take a few steps. Use it for side checks and lookups that would clutter your own context, when the "
+                "task needs what you already know. Brief only the task; cached input is shared, not free. A fork is "
+                "read-only (no file edits or workspace changes), has a private kernel, cannot message other sessions "
+                "or launch sub agents or forks, and gets at most "
                 f"{FORK_MAX_STEPS} steps (`max_steps`, the last is its report), {FORK_MAX_CALLS} total tool calls and "
                 f"{FORK_MAX_SECONDS} seconds per turn; its report is clipped at {FORK_RESULT_CHARS:,} characters. "
-                "Its kernel is private; it cannot message other sessions or launch subagents or forks. Do edits yourself. For long or "
-                "exploratory work, or a separately briefed opinion (a fork inherits your assumptions), use `session` "
+                "Do edits yourself. For long or exploratory work, or an independent opinion (a fork inherits your "
+                "assumptions), use `session` "
                 "with a named agent if available; otherwise continue directly or explain the limitation. "
                 "wait=true (default) returns its report; "
                 "wait=false returns at once and the report arrives as a message when it finishes; you may end your "
@@ -3783,6 +3788,17 @@ class Runtime:
         allowed = found.launchable(parent_spec) if parent_spec else []
         if agent != agent_files.FORK_AGENT and agent in found.agents and agent not in allowed:
             raise ToolError(f"refused: {parent.agent} may launch {' or '.join(allowed) or 'no agents'}, not {agent!r}")
+        wait = args.get("wait", wait_default) is not False
+        share_kernel = args.get("share_kernel", False)
+        if not isinstance(share_kernel, bool):
+            raise ToolError("share_kernel must be a boolean")
+        if share_kernel:
+            if agent == agent_files.FORK_AGENT:
+                raise ToolError("`fork` does not take share_kernel; a fork has a private kernel")
+            if not wait:
+                raise ToolError("share_kernel requires wait=true; a background child cannot share your kernel")
+            if "code" not in self.effective_tool_names(self.snapshot_for(parent), parent):
+                raise ToolError("refused: this session has no `code` tool, so it has no kernel to share")
         try:
             if agent == agent_files.FORK_AGENT:
                 max_steps = args.get("max_steps", FORK_MAX_STEPS)
@@ -3798,21 +3814,31 @@ class Runtime:
                 )
         except (ValueError, Conflict) as exc:
             raise ToolError(str(exc)) from exc
-        wait = args.get("wait", wait_default) is not False
-        if not wait:
-            self._route_report(child.id, parent.id)
-        self.prompt(child.id, FORK_MARKER.format(parent=parent.id, steps=child.fork_info().get("max_steps", FORK_MAX_STEPS)) + prompt if child.fork else prompt)
-        if not wait:
-            return (f"Started sub agent {child.id} ({self._child_label(child)}). Its answer will arrive as a message when it "
-                    "finishes and starts a new turn for you; continue with other work, or end your turn if there is none "
-                    "(do not sleep or poll).")
-        task = self.turns[child.id]
+        previous_kernel = self.kernels.main.get(child.id)
+        if share_kernel:
+            kernel = await self.kernels.select(parent.id, parent.id, None)
+            self.kernels.main[child.id] = kernel.id
         try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            await self.interrupt(child.id)
-            raise
-        return self._child_report(child.id)
+            if not wait:
+                self._route_report(child.id, parent.id)
+            self.prompt(child.id, FORK_MARKER.format(parent=parent.id, steps=child.fork_info().get("max_steps", FORK_MAX_STEPS)) + prompt if child.fork else prompt)
+            if not wait:
+                return (f"Started sub agent {child.id} ({self._child_label(child)}). Its answer will arrive as a message when it "
+                        "finishes and starts a new turn for you; continue with other work, or end your turn if there is none "
+                        "(do not sleep or poll).")
+            task = self.turns[child.id]
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                await self.interrupt(child.id)
+                raise
+            return self._child_report(child.id)
+        finally:
+            if share_kernel:
+                if previous_kernel is None:
+                    self.kernels.main.pop(child.id, None)
+                else:
+                    self.kernels.main[child.id] = previous_kernel
 
     async def _fork(self, parent: Session, prompt: str, *, title: str | None, call_id: str | None,
                     btw: bool = False, max_steps: int = FORK_MAX_STEPS) -> Session:

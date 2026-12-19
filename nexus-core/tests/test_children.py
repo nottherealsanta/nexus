@@ -71,6 +71,67 @@ async def _texts(client, session_id):
     return [(m["role"], p.get("text") or p.get("output")) for m in messages for p in m["parts"]]
 
 
+async def test_share_kernel_gives_a_waited_child_the_parents_variables(env):
+    rt, client, providers, workspace = env
+    providers["parent"].replies = [
+        [_tool_call("setup", "code", code="answer = 42")],
+        [_call("c1", agent="helper", prompt="print answer", wait=True, share_kernel=True)],
+        [_tool_call("check", "code", code="print(answer + 1)")],
+        [Text("done")],
+    ]
+    providers["child"].replies = [
+        [_tool_call("readvar", "code", code="print(answer)")],
+        [Text("seen 42")],
+        [_tool_call("again", "code", code="print(answer)")],
+        [Text("second report")],
+    ]
+    parent = await _start_parent(client, workspace)
+    try:
+        await _prompt_and_wait(rt, client, parent["id"])
+        [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+        assert child["id"] not in rt.kernels.main
+        child_outputs = [text for role, text in await _texts(client, child["id"]) if role == "tool"]
+        assert any("42" in text for text in child_outputs)
+
+        providers["parent"].replies = [
+            [_message("m1", session=child["id"], message="check again")],
+            [Text("noted")],
+        ]
+        await _prompt_and_wait(rt, client, parent["id"], "follow up")
+        assert rt.kernels.main[child["id"]] != rt.kernels.main[parent["id"]]
+        child_outputs = [text for role, text in await _texts(client, child["id"]) if role == "tool"]
+        assert any("NameError" in text for text in child_outputs)
+    finally:
+        await rt.kernels.shutdown()
+
+
+async def test_share_kernel_refused_for_background_child(env):
+    rt, client, providers, workspace = env
+    providers["parent"].replies = [
+        [_call("c1", agent="helper", prompt="x", wait=False, share_kernel=True)],
+        [Text("done")],
+    ]
+    parent = await _start_parent(client, workspace)
+    await _prompt_and_wait(rt, client, parent["id"])
+    assert (await client.get(f"/api/session/{parent['id']}/children")).json() == []
+    outputs = [text for role, text in await _texts(client, parent["id"]) if role == "tool"]
+    assert any("share_kernel requires wait=true" in text for text in outputs)
+
+
+async def test_share_kernel_refused_without_code_tool(env):
+    rt, client, providers, workspace = env
+    providers["parent"].replies = [
+        [_call("c1", agent="helper", prompt="x", wait=True, share_kernel=True)],
+        [Text("done")],
+    ]
+    parent = await _start_parent(client, workspace)
+    await client.patch(f"/api/session/{parent['id']}", json={"disabled_tools": ["code"]})
+    await _prompt_and_wait(rt, client, parent["id"])
+    assert (await client.get(f"/api/session/{parent['id']}/children")).json() == []
+    outputs = [text for role, text in await _texts(client, parent["id"]) if role == "tool"]
+    assert any("has no `code` tool" in text for text in outputs)
+
+
 async def test_blocking_child_answers_the_parent_tool_call(env):
     rt, client, providers, workspace = env
     providers["parent"].replies = [[_call("c1", agent="helper", prompt="find the answer", title="Find it", wait=True)], [Text("parent done")]]

@@ -161,6 +161,33 @@ async def test_agent_changes_affect_new_sessions_only(env):
     await rt.shutdown()
 
 
+async def test_new_sessions_get_guidance_and_frozen_snapshots_keep_old_definitions(env):
+    rt, client, _, workspace, store = env
+    first = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    first_context = await _context(client, first["id"])
+    tools = {t["name"]: t for t in first_context["tools"]}
+    assert "git diff --stat" in tools["bash"]["description"]
+    assert "Print conclusions, not data" in tools["code"]["description"]
+    assert "share_kernel" in tools["session"]["description"]
+    session_tool = tools["session"]["parameters"]["properties"]
+    assert session_tool["share_kernel"]["type"] == "boolean"
+
+    snapshot = store.snapshot(first["id"])
+    snapshot["tool_definitions"]["bash"]["description"] = "old bash description"
+    store.set_snapshot(first["id"], snapshot)
+    frozen = await _context(client, first["id"])
+    assert next(t for t in frozen["tools"] if t["name"] == "bash")["description"] == "old bash description"
+
+    second = (await client.post("/api/session", json={"directory": str(workspace), "agent": "build"})).json()
+    fresh = await _context(client, second["id"])
+    fresh_tools = {t["name"]: t for t in fresh["tools"]}
+    assert "git diff --stat" in fresh_tools["bash"]["description"]
+    assert "old bash description" != fresh_tools["bash"]["description"]
+    assert "whole context so far" in fresh_tools["fork"]["description"]
+    assert "# Fork, quick, scout or inline" in fresh["instructions"]
+    await rt.shutdown()
+
+
 async def test_agents_md_changes_affect_new_sessions_only_and_absence_is_explicit(env):
     rt, client, _, workspace, _ = env
     (workspace / "AGENTS.md").write_text("Use tabs in this workspace.\n")

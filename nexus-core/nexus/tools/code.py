@@ -16,14 +16,14 @@ SPEC = ToolSpec(
         "Control tools, session, message_session, browser_exec and code are unavailable inside. "
         "Example: import asyncio; results = await asyncio.gather(grep(pattern='TODO', path='src'), read(path='tests')); print(results[0]). "
         "Inspect current affected text before editing: retained-but-unprinted results have not been inspected by the model. "
-        "Print only relevant excerpts or summaries, not every result. A failed tool call awaited directly raises RuntimeError. "
+        "Print conclusions, not data; print only the relevant excerpts or summary, not every result. A failed tool call awaited directly raises RuntimeError. "
         "In asyncio.gather, uncaught tool errors become strings prefixed [error]; the result summarizes failures. "
         "gather does not accept keyword arguments. "
         "If a cell stops anyway, the completed calls' outputs are in last_outputs[N]; read them there, do not re-run. "
-        "Printed stdout over 10,000 characters is clipped (head and tail); the full text is kept as outputs[\"code:In[n]\"] (also outputs[\"code:last\"] and last_stdout) when it fits the retention budget. Large bash output is kept as outputs[\"bash:<call id>\"] too. glob returns a newline-separated string. "
+        "Printed stdout over 10,000 characters is clipped (head and tail); the full text is kept as outputs[\"code:In[n]\"] (aliases outputs[\"code:last\"] and last_stdout) when it fits the retention budget. Large bash output is kept as outputs[\"bash:<call id>\"] (alias outputs[\"bash:last\"]); filter or slice these in outputs instead of re-running. glob returns a newline-separated string. "
         "Start long jobs with bash(background=true) outside a cell, rather than polling in a cell. "
         "Images cannot be viewed inside a cell; call read directly for those. "
-        "Omit kernel_id for your private kernel. A sub agent you wait on may share yours (give it your kernel_id); "
+        "Omit kernel_id for your private kernel. A sub agent you wait on may share yours (give it your kernel_id, or set `share_kernel` on `session`); "
         "keep its variables under one name it is told, e.g. scout_results. Never share with a background child. Forks cannot borrow."
     ),
     parameters={"type": "object", "properties": {

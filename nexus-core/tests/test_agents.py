@@ -120,6 +120,9 @@ def test_builtin_bodies_do_not_describe_tools():
     for agent in agents.load(None).agents.values():
         assert "{{tools}}" not in agent.prompt
         for name in ("read", "bash", "bash_output", "bash_kill", "edit", "write", "ask", "code", "session"):
+            # Build guidance (plan 89 W3) points parallel code cells at its kernel.
+            if name == "code" and agent.name == "build":
+                continue
             assert f"`{name}`" not in agent.prompt
 
 
