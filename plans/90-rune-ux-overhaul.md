@@ -4,7 +4,7 @@ Slices 1–6 landed in both clients on 2026-12-19 (Core: message fork API, pendi
 
 ## Landed and open
 
-Landed (Rune `f628161`, TUI `721de25`, interface `13be2a5`):
+Landed (Rune `8aee82c`, TUI `721de25`, interface `13be2a5`). The code-block Copy control activates on Return (`press_on_return`), so keyboard and pointer give the same confirmation:
 
 - **1 Composer:** labeled Send/Steer/Queue/Interrupt; Edit on steers and queued rows, Promote to steer; edit keeps id, mode, images and pastes (Core PATCH keeps pastes; 404/409 once dispatched); dispatched-during-edit keeps the text as an unsent draft; picker cancel returns focus without stealing it. The "Checking speech recognition availability…" composer line is gone (Rune; the TUI never showed it).
 - **2/2a Sidebar:** Today/Yesterday/Earlier by local calendar date; Subagents section (direct children, grandchildren indented, `N active`, statuses with Working fallback, parent row); folder links reveal in Files or say why not; Copy Path (`y` in Files) for files and folders.
@@ -15,7 +15,6 @@ Landed (Rune `f628161`, TUI `721de25`, interface `13be2a5`):
 
 Open:
 
-- Rune `keyboard_activation_confirms_like_a_pointer_press` is `#[ignore]`d: Enter on a focused code Copy control doesn't activate it in the integrated build. Find out why and restore the test.
 - Paired light/dark screenshot review and keyboard journeys were captured per slice by the builders but not reviewed together after integration; the slice-0 focus-loss baseline was not recorded.
 - Prototypes still to review with the user: looser paragraph leading, neutral initial tiles (no defaults changed).
 - Rune rail dots are not Tab-focusable (keyboard route: `turn.go_to`); Subagents rows' keyboard path and TUI PNG captures for timeline/fork/sidebar were unfinished when the builders stopped.
