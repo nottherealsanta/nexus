@@ -1,5 +1,9 @@
+from dataclasses import replace
+
+from nexus import payloads
+from nexus.counting import budget, estimate_tokens
 from nexus.llmhub.providers import PROVIDERS
-from nexus.llmhub.responses import ResponsesQuirks, _State, build_body, events_for
+from nexus.llmhub.responses import ResponsesQuirks, _State, build_body, events_for, input_items
 from nexus.llmhub.types import (
     Done,
     Message,
@@ -83,7 +87,15 @@ def _request(parts):
 def test_codex_replays_own_items_verbatim_and_translates_others():
     parts = [e.part for e in _normalize(STREAM) if isinstance(e, PartDone)]
     body = build_body(_request(parts), origin="codex", quirks=CODEX)
-    assert body["input"] == [
+    assert "instructions" not in body
+    assert body["input"][0] == {
+        "id": "msg_9919a9b2-f24e-55ab-9a2b-e9cca793ff0f",
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": "be brief"}],
+        "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["model.base_instructions"]},
+    }
+    assert body["input"][1:] == [
         {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "list files"}]},
         REASONING_ITEM,
         CALL_ITEM,
@@ -110,3 +122,81 @@ def test_foreign_items_are_never_replayed_raw():
     body = build_body(_request(parts), origin="codex", quirks=ResponsesQuirks(encrypted_reasoning=True, replay_raw=True))
     assert body["input"][1] == {"type": "function_call", "call_id": "call_1", "name": "bash", "arguments": '{"command":"ls"}'}
     assert not any(item.get("type") == "reasoning" for item in body["input"])
+
+
+def test_grok_and_openai_keep_top_level_instructions_and_no_developer_item():
+    for name in ("grok", "openai"):
+        parts = [e.part for e in _normalize(STREAM, origin=name) if isinstance(e, PartDone)]
+        req = _request(parts)
+        body = build_body(req, origin=name, quirks=PROVIDERS[name].quirks)
+        assert body["instructions"] == "be brief"
+        assert not any(item.get("role") == "developer" for item in body["input"])
+        assert body["input"] == input_items(req.messages, origin=name, quirks=PROVIDERS[name].quirks)
+
+
+def test_codex_empty_instructions_adds_no_item():
+    req = _request(())
+    empty = Request(model=req.model, instructions="", messages=req.messages, tools=req.tools,
+                    reasoning_effort=req.reasoning_effort, conversation_id=req.conversation_id)
+    body = build_body(empty, origin="codex", quirks=CODEX)
+    assert "instructions" not in body
+    assert body["input"] == input_items(empty.messages, origin="codex", quirks=CODEX)
+
+
+def test_codex_instructions_item_is_deterministic_and_keyed_by_prompt_and_conversation():
+    req = _request(())
+    first = build_body(req, origin="codex", quirks=CODEX)
+    assert build_body(req, origin="codex", quirks=CODEX) == first
+    other_prompt = build_body(replace(req, instructions="be verbose"),
+                              origin="codex", quirks=CODEX)
+    assert other_prompt["input"][0]["content"][0]["text"] == "be verbose"
+    assert other_prompt["input"][0]["id"] != first["input"][0]["id"]
+    other_conversation = build_body(replace(req, conversation_id="conv-2"),
+                                    origin="codex", quirks=CODEX)
+    assert other_conversation["input"][0]["content"] == first["input"][0]["content"]
+    assert other_conversation["input"][0]["id"] != first["input"][0]["id"]
+
+
+def test_codex_prefix_is_stable_while_the_conversation_grows():
+    base = _request(())
+    steps = []
+    for n in range(1, 4):
+        messages = (*base.messages, *(Message("user", (Text(f"step {i}"),)) for i in range(1, n + 1)))
+        steps.append(build_body(replace(base, messages=messages),
+                                origin="codex", quirks=CODEX))
+    for prev, current in zip(steps, steps[1:]):
+        assert current["input"][:len(prev["input"])] == prev["input"]
+
+
+def test_context_parts_estimate_codex_body_from_the_snapshot_prompt():
+    from nexus.runtime import Runtime
+
+    prompt = "You are a careful agent. " * 80
+    req = Request(model="m", instructions=prompt, messages=(Message("user", (Text("hi"),)),),
+                  conversation_id="conv")
+    body = build_body(req, origin="codex", quirks=CODEX)
+    snapshot = {"system_prompt": prompt, "instruction_file": {}}
+    parts = Runtime._context_parts(body, snapshot)
+    assert parts["instructions"] == estimate_tokens(prompt)
+    assert parts["instruction_file"] == 0
+    assert sum(v for k, v in parts.items() if k != "messages") == budget(body, None)["used"]
+
+
+def test_prepare_body_shares_the_codex_developer_item_blob():
+    base = _request(())
+    first_body = build_body(base, origin="codex", quirks=CODEX)
+    second_body = build_body(replace(base, messages=(
+        *base.messages, Message("user", (Text("follow-up"),)),)), origin="codex", quirks=CODEX)
+    first = payloads.prepare_body(first_body, request=True)
+    second = payloads.prepare_body(second_body, request=True)
+
+    def developer_shas(prepared):
+        return {sha for sha, raw, tree, _children in prepared.nodes
+                if tree and b'"developer"' in raw and b'"model.base_instructions"' in raw}
+
+    first_shas, second_shas = developer_shas(first), developer_shas(second)
+    assert len(first_shas) == 1
+    assert first_shas == second_shas
+    # The shared item is referenced by each request manifest, not re-embedded.
+    assert first_shas <= {child for _sha, _raw, _tree, children in first.nodes for child in children}
+    assert second_shas <= {child for _sha, _raw, _tree, children in second.nodes for child in children}

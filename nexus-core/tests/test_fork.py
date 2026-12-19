@@ -11,6 +11,8 @@ from conftest import remembering
 from nexus import agents as agent_files
 from nexus import runtime as runtime_module
 from nexus.codec import message_to_json
+from nexus.llmhub.providers import PROVIDERS
+from nexus.llmhub.responses import build_body
 from nexus.llmhub.types import Done, Message, PartDone, Text, ToolCall
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
@@ -145,6 +147,11 @@ async def test_fork_repeats_the_parents_request_prefix(env):
     assert forked.tools == calling.tools and "fork" in [t.name for t in forked.tools]
     assert (forked.model, forked.reasoning_effort) == (calling.model, calling.reasoning_effort) == ("main", "high")
     assert forked.conversation_id == calling.conversation_id == parent["id"]
+    codex = PROVIDERS["codex"].quirks
+    parent_body = build_body(calling, origin="codex", quirks=codex)
+    fork_body = build_body(forked, origin="codex", quirks=codex)
+    assert parent_body["input"][0]["role"] == "developer"
+    assert fork_body["input"][0] == parent_body["input"][0]
     assert [message_to_json(m) for m in forked.messages[:3]] == [message_to_json(m) for m in calling.messages]
     task = forked.messages[3]
     assert task.role == "user" and len(forked.messages) == 4

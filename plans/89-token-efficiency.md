@@ -19,6 +19,9 @@ is never rewritten in place, and the request prefix is not changed mid-session.
 
 ## 1. Baseline (week 2026-12-12 → 19, `~/.nexus/nexus.db`, read-only)
 
+Note: a Codex-only cost is tracked in [92](92-codex-instructions-cache.md) — the top-level `instructions` field was not
+cached and re-billed ~3–4k tokens per request; it is invisible in this baseline only because DeepSeek dominates the totals.
+
 - **22,597 requests; 3.10B input tokens, 98.3% cached; 14.9M output** (6.2M of it reported reasoning). No cache-write
   field is stored (`store.py:150–160`, `llmhub/types.py:182–188`).
 - **`build` on `opencode/deepseek-v4.1-flash`: 2.43B input (78%).** Orchestrate/Opus 230M, build/Sonnet 206M,

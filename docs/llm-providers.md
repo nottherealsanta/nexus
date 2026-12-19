@@ -212,7 +212,7 @@ long contexts and future service compatibility remain unverified.
 
 | id | Quirks |
 | --- | --- |
-| `codex` | `encrypted_reasoning`, `replay_raw`, `prompt_cache_key`, session header `session_id` |
+| `codex` | `encrypted_reasoning`, `replay_raw`, `prompt_cache_key`, `instructions_in_input`, session header `session_id` |
 | `grok` | session header `x-grok-conv-id` |
 | `claude` | none (Agent SDK; no HTTP quirks) |
 | `copilot` | Chat: `initiator_header`, `vision_header`. Catalog models with `provider.npm = @ai-sdk/openai` (its GPT models) are sent to `{base}/responses` with those two headers and no encrypted-reasoning replay |
@@ -232,6 +232,7 @@ long contexts and future service compatibility remain unverified.
 | `session_header` | Name of a header that carries the conversation id (cut to 64 characters) when the request has one |
 | `initiator_header` | Sets `x-initiator` (as for Chat, below) |
 | `vision_header` | Copilot: sends `copilot-vision-request: true` when any message carries an image, a user's or a tool's (`types.has_images`) |
+| `instructions_in_input` | Codex: omits top-level `instructions` and prepends the non-empty base instructions as a developer message (`id` `msg_<uuid5>` derived from the text and `prompt_cache_key`, `internal_chat_message_metadata_passthrough` kind `model.base_instructions`) ahead of `input`, matching Codex CLI and omp; the backend then caches it |
 
 `ChatQuirks` (`chat.py`):
 
@@ -253,8 +254,8 @@ tool call) and the tool result, `reasoning_effort="medium"`, conversation id
 ```json
 {
   "model": "gpt-6.1-terra",
-  "instructions": "Be brief.",
   "input": [
+    {"id": "msg_810c704a-b504-5632-b232-e3aece7a38d4", "type": "message", "role": "developer", "content": [{"type": "input_text", "text": "Be brief."}], "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["model.base_instructions"]}},
     {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "What is in a.txt?"}]},
     {"type": "reasoning", "id": "rs_1", "summary": [{"type": "summary_text", "text": "Need to read"}], "encrypted_content": "gAAA..."},
     {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "read", "arguments": "{\"path\":\"a.txt\"}"},
@@ -276,12 +277,14 @@ Fixed fields: `tool_choice: "auto"`, `parallel_tool_calls: false`, `store: false
 `reasoning.effort` is present only when the request has an effort. `store` is
 off, so the whole history is resent each request.
 
-`instructions` (Responses) and the first `system` message (Chat) carry the
+`instructions` (Responses; for `codex` the first developer input item, with no
+top-level `instructions` key) and the first `system` message (Chat) carry the
 session's frozen starting context: the agent prompt with only its available
 tools, the environment block, and the labelled `# Instructions file` section
 read from the session directory. Later turns and daemon restarts replay it
 verbatim; file edits and date changes do not rewrite it
-([agents.md](agents.md#session-snapshots)).
+([agents.md](agents.md#session-snapshots)). The Replay rules below are
+unchanged.
 
 ### Responses (grok)
 

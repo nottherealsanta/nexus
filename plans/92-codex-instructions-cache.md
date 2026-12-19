@@ -1,8 +1,7 @@
 # 92 — Codex: stop paying for the system prompt on every request
 
-**Status: planning** (requested by the user, 2026-12-19). Nothing is changed in code yet. The cause below is a strong
-inference from our own usage data and the reference clients; it is **not yet proven against the live endpoint**, so
-step 1 (a small paid probe, needs the user's approval) comes before any code change.
+**Status: steps 1–3 and 5 landed 2026-12-19** (requested by the user, 2026-12-19). Step 4 was inspected: no client
+edit needed. Open: the user's live smoke test and step 7 measurement after a Core restart.
 
 Goal: Codex requests reuse the cached prefix up to the end of the previous request, as Claude, Copilot and DeepSeek
 requests already do, so a long agent turn stops re-billing the ~3–4k-token system prompt on every step.
@@ -138,8 +137,8 @@ Each step lists what done looks like. Run focused tests first, then `nexus check
    2–4. Output: a short table appended to this file (§5). If V0 does **not** reproduce the gap or V1 does not remove
    it, stop: the hypothesis is wrong and §1 gets rewritten before any code change.
 2. **Quirk and body** (§2.1, §2.2) using the variant step 1 picked. Done: `build_body` output for codex matches the
-   chosen shape; grok/openai bodies are byte-identical to before.
-3. **Tests** (`nexus-core/tests/test_responses.py` and neighbours):
+   chosen shape; grok/openai bodies are byte-identical to before. ✅
+3. **Tests** (`nexus-core/tests/test_responses.py` and neighbours): ✅
    - codex body has no `instructions` key (or `""` per step 1) and `input[0]` is exactly the developer item; the rest
      of `input` equals the current expectation shifted by one;
    - grok and `openai` quirks still emit top-level `instructions`, no developer item;
@@ -154,8 +153,10 @@ Each step lists what done looks like. Run focused tests first, then `nexus check
    - a fork's `input[0]` equals its parent's.
 4. **Inspector and drafts** (§2.3): confirm rendering in both clients; add the label only if needed, in TUI and Rune
    together with paired screenshots, then bump both pins in one Prime commit. Skip entirely if rendering is already
-   clear.
-5. **Docs**: `docs/llm-providers.md` (quirk table row for `codex` and field table; the Responses (codex) example body
+   clear. ✅ Inspected only: both clients render the Requests detail and draft records as generic text/JSON and
+   neither reads `body["instructions"]` or `draft["instructions"]`; the developer item appears as the first input
+   item (role `developer`) with the full text. No client edit.
+5. **Docs**: ✅ `docs/llm-providers.md` (quirk table row for `codex` and field table; the Responses (codex) example body
    and the sentence on `instructions`; note that the Replay rules section is unchanged), `docs/inspector.md` line ~225
    if wording changes, `docs/porting-ledger.md` row (check whether old Nexus at `~/repos/nexus-old` sent top-level
    instructions to Codex; the row says "Codex receives the system prompt as the first developer input item instead of
@@ -175,8 +176,8 @@ Each step lists what done looks like. Run focused tests first, then `nexus check
 - **One-time cache miss.** The prefix changes, so the first request of a session that continues after the restart
   (within the cache lifetime) re-reads its whole context uncached (~100k tokens in a long session). Sessions idle for
   more than a few minutes had already lost the cache. Break-even is about 25 requests (4k saved per request), so a
-  session with a long remaining life gains. A per-session flag in the frozen snapshot would avoid the miss but also
-  keeps those sessions paying; **decision for the user: global switch (recommended, simplest) or only new sessions.**
+  session with a long remaining life gains. **Decision (user, 2026-12-19): global switch** — there are no live Codex
+  sessions, so no per-session flag in the frozen snapshot.
 - **Behavior of the model.** Codex CLI and omp both send base instructions as a developer message, and the models are
   tuned to it, so we expect no change. Smoke test after landing: one real turn whose answer depends on a rule only
   stated in the system prompt and in `AGENTS.md`, using the user's approval from step 1.
@@ -222,9 +223,10 @@ with one short user/assistant exchange appended. Gap = previous request's `input
 
 **Result:** V0 reproduces the gap (3,923–3,951 tokens, i.e. the system-prompt-sized prefix is never cached); V1
 confirms it scales with the instructions. The backend accepts requests with no `instructions` field (V2 and V3,
-HTTP 200). **V2 passes and is chosen:** plain developer message first, no `instructions` key, gap = 3 tokens on
-requests 2–4 (≤ 256). V3 behaves identically, so the `id` and `model.base_instructions` metadata are not
-required for caching; the default "exactly as omp" shape is harmless but V2 shows the simpler shape suffices.
+HTTP 200). Both pass with gap = 3 tokens on requests 2–4 (≤ 256); the `id` and `model.base_instructions` metadata
+are not required for caching. **V3 (the omp shape) is chosen (user decision, 2026-12-19):** no `instructions` key,
+leading developer message with `id` `msg_<uuid5(text, uuid5(prompt_cache_key, 'oid'))>` and the
+`model.base_instructions` metadata, matching Codex CLI and omp.
 Step 7 before/after numbers: to be filled after landing + measurement.
 
 ## 6. Not in this item (noticed while comparing, no evidence they matter yet)

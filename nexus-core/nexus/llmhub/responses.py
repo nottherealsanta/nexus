@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import math
+import uuid
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC
@@ -51,6 +52,9 @@ REDACTED_HEADERS = {"authorization", "proxy-authorization", "cookie", "set-cooki
                     "x-openai-internal-codex-residency", "x-api-key"}
 ERROR_BODY_CHARS = 4_000
 CACHE_KEY_MAX = 64
+# RFC 4122 OID namespace; omp derives the base-instructions item id with it.
+OID_NAMESPACE = uuid.UUID("6ba7b812-9dad-11d1-80b4-00c04fd430c8")
+BASE_INSTRUCTIONS_KIND = "model.base_instructions"
 
 
 class HeaderSource(Protocol):
@@ -65,6 +69,7 @@ class ResponsesQuirks:
     session_header: str | None = None  # header that carries the conversation id
     initiator_header: bool = False  # Copilot: `x-initiator: user|agent` per request
     vision_header: bool = False  # Copilot: `copilot-vision-request: true` when the request carries an image
+    instructions_in_input: bool = False  # Codex: send base instructions as the first developer input item, not `instructions`
 
 
 # -- Request ----------------------------------------------------------------
@@ -108,11 +113,34 @@ def input_items(messages: tuple[Message, ...] | list[Message], *, origin: str, q
     return items
 
 
+def instructions_item(instructions: str, prompt_cache_key: str) -> dict[str, Any]:
+    """The leading developer message omp and Codex CLI send for base instructions."""
+    item: dict[str, Any] = {}
+    if prompt_cache_key:
+        namespace = uuid.uuid5(OID_NAMESPACE, prompt_cache_key)
+        item["id"] = f"msg_{uuid.uuid5(namespace, instructions)}"
+    item.update({
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": instructions}],
+        "internal_chat_message_metadata_passthrough": {"content_item_kinds": [BASE_INSTRUCTIONS_KIND]},
+    })
+    return item
+
+
 def build_body(req: Request, *, origin: str, quirks: ResponsesQuirks) -> dict[str, Any]:
-    body: dict[str, Any] = {
-        "model": req.model,
-        "instructions": req.instructions,
-        "input": input_items(req.messages, origin=origin, quirks=quirks),
+    cache_key = req.conversation_id[:CACHE_KEY_MAX] if quirks.prompt_cache_key and req.conversation_id else ""
+    items = input_items(req.messages, origin=origin, quirks=quirks)
+    body: dict[str, Any] = {"model": req.model}
+    if quirks.instructions_in_input:
+        if req.instructions:
+            body["input"] = [instructions_item(req.instructions, cache_key), *items]
+        else:
+            body["input"] = items
+    else:
+        body["instructions"] = req.instructions
+        body["input"] = items
+    body |= {
         "tools": [
             {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters, "strict": False}
             for t in req.tools
