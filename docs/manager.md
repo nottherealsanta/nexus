@@ -17,7 +17,28 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
 - **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
   "go back" always works. A new session starts in a worktree only when the user asks.
 - **Memory is about the user.** Lasting user facts live in one user-editable Markdown file,
-  `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`), read into the first turn of each episode.
+  `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`). The Manager reads it into the first turn
+  of each episode and edits it only with `remember`/`forget` (the user's words, audited); every voice call also reads
+  it at call open into its initial context as `<user_memory>` (not refreshed mid-call). `GET/PUT /api/manager/memory`
+  is the clients' free-text editor.
+- **Soul is assistant-only.** `$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md` when absent)
+  holds the voice assistant's personality and is injected at voice call open as `<soul>` into both Cascade and
+  GPT-Live. It is never injected into the Manager's own context. The Manager sees it only through the frozen
+  `read_soul` tool and changes it with `edit_soul(text)` (full new content, the user's words, audited; applies from
+  the next voice call). `GET/PUT /api/manager/soul` is the clients' free-text editor.
+- **Persistent voice context.** Voice turns (user, assistant, delegation, result) are appended with timestamps and
+  call id to `$NEXUS10_HOME/manager/voice/history.jsonl` (bounded to the last ~2000 lines). A Cascade call that starts
+  within 30 minutes of the previous call ending resumes that call's recent messages within the token budget; older
+  calls get a `<previous_calls>` block (stored summary plus the last few turns) in the system context. GPT-Live gets
+  the same `<previous_calls>` block in its instructions at call open. When the Cascade context exceeds 75% of
+  `manager.cascade_context_tokens` (default 16384), between turns the oldest messages are summarised by the same
+  voice LLM endpoint into one `<conversation_summary>` message, the recent turns are kept and the prefix is re-warmed
+  through the existing prefill hook; if the summary call fails, the old chunk-drop fallback applies. The latest
+  summary is persisted for the next call's `<previous_calls>`.
+- **Transcript handoff.** Every delegation sends the Manager the voice transcript since the last handoff (including
+  non-delegated exchanges) as a `<voice_transcript>` block before the delegated request in the Manager's user
+  utterance (last 4000 characters, clipped is stated). At call end any transcript not yet handed over is carried
+  into the Manager's next utterance without starting a turn.
 
 What is built in Core: the typed Manager (M2), the pipeline-voice server side (M3: `manager.speech` per sentence,
 `POST /api/voice/speak` with text, barge-in, activity), the section 9 authority guards and the privacy notice (M4).
@@ -83,6 +104,7 @@ ways) gets it. Only the assistant LLM is remote; it needs no GPT-Live consent.
 mode = "cascade"
 cascade_url = "http://100.96.162.55:8081/v1"   # OpenAI-compatible base URL (the `hamming` Mac mini running Loyal)
 cascade_model = "loyal"
+cascade_context_tokens = 16384                    # past 75% the oldest turns are summarised, not dropped
 ```
 
 Data flow (`nexus/manager/live/cascade.py`, `CascadeVoice`):

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from ..digest import DigestWatcher, build_digest
 from ..redact import redact
 from .media import AiortcPeer, Peer
-from .prompt import INSTRUCTIONS, RECONNECT_NOTICE, with_status
+from .prompt import INSTRUCTIONS, RECONNECT_NOTICE, with_context, with_status
 from .protocol import (
     DelegationCreated,
     ErrorEvent,
@@ -116,10 +116,18 @@ class LiveVoice:
         except Exception:  # noqa: BLE001 - the call works without a digest
             digest = ""
         try:
+            context = self.svc.voice_context(self.call)
+        except Exception:  # noqa: BLE001 - the call works without shared context
+            context = {}
+        base = with_status(digest) if digest else INSTRUCTIONS
+        instructions = with_context(base, memory=str(context.get("memory") or ""),
+                                    soul=str(context.get("soul") or ""),
+                                    previous_calls=str(context.get("previous_calls") or ""))
+        try:
             offer = self._prepared[1] if self._prepared is not None else await peer.offer()
             self._prepared = None
             answer = await asyncio.wait_for(transport.start(
-                offer, LiveSession(instructions=with_status(digest) if digest else INSTRUCTIONS, voice=voice),
+                offer, LiveSession(instructions=instructions, voice=voice),
                 on_event=self._on_event, on_closed=self._on_closed), 60.0)
             await peer.accept(answer.answer_sdp)
             if digest:
@@ -381,6 +389,10 @@ class LiveVoice:
             elif event.role == "assistant":
                 self.call.speaking = False
                 self._farewell_done.set()
+                record = getattr(self.svc, "record_voice", None)
+                if callable(record) and event.transcript.strip():
+                    with contextlib.suppress(Exception):
+                        record(self.call, "assistant", event.transcript.strip())
         elif isinstance(event, DelegationCreated):
             self._delegated(event)
         elif isinstance(event, ErrorEvent):

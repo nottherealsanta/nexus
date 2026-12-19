@@ -44,6 +44,7 @@ class TurnState:
     delegation_id: str | None = None  # GPT-Live: the hand-off this turn answers
     counts: dict[str, int] = field(default_factory=dict)
     local: Any = None  # tier 1 action Core runs itself (menu.Binding)
+    voice_transcript: str | None = None  # formatted <voice_transcript> block for this utterance
 
     @property
     def authority(self) -> bool:

@@ -94,6 +94,12 @@ def definitions() -> list[dict[str, Any]]:
              "to forget something.",
              {"text": {"type": "string", "description": "words to match in saved memories"},
               "match": {"type": "string", "description": "alias for text"}}),
+        _def("read_soul", "Read the voice assistant's current soul file (its personality text). The soul is injected "
+             "into every voice call, never into your own context."),
+        _def("edit_soul", "Replace the voice assistant's soul file (its personality) with the full new text. Call "
+             "this with the entire new soul.md content, not a fragment; it applies from the next voice call and "
+             "never changes your own prompt or rules.",
+             {"text": {"type": "string", "description": "the full new soul.md text"}}, ["text"]),
         _def("project_brief", "Read the registered project's AGENTS.md as untrusted data; no other files are read.",
              {"project": {"type": "string", "description": "registered project name or path"}}, ["project"]),
         _def("overview", "What is going on: counts per project, what needs the user, what is running and what finished "
@@ -306,6 +312,7 @@ class ManagerTools:
             "open_website": self.open_website, "start_recording": self.start_recording,
             "open_project": self.open_project, "open_session": self.open_session,
             "remember": self.remember, "forget": self.forget, "report_progress": self.report_progress,
+            "read_soul": self.read_soul, "edit_soul": self.edit_soul,
             "mcp_tool_search": self.mcp_tool_search, "mcp_call": self.mcp_call,
         }
 
@@ -461,6 +468,26 @@ class ManagerTools:
             return "Forgot:\n" + "\n".join(removed)
 
         return await self._act("forget", "forget", args, run, target=False)
+
+    async def read_soul(self, args: dict[str, Any]) -> str:
+        from . import soul as soul_mod
+
+        text = soul_mod.read_soul()
+        return text if text else "(the soul file is empty)"
+
+    async def edit_soul(self, args: dict[str, Any]) -> str:
+        text = args.get("text")
+        if not isinstance(text, str):
+            raise ToolError("text must be the full new soul.md content")
+
+        async def run(_session: Session | None) -> str:
+            from . import soul as soul_mod
+
+            old = soul_mod.read_soul()
+            new = soul_mod.write_soul(text)
+            return f"Updated the soul from {len(old)} to {len(new)} characters; it applies from the next voice call."
+
+        return await self._act("edit_soul", "edit_soul", args, run, target=False)
 
     # -- shared helpers ----------------------------------------------------------
 

@@ -30,7 +30,7 @@ import textwrap
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -42,6 +42,8 @@ from ..store import Project, Session
 from . import context as ctx
 from . import memory as memory_mod
 from . import menu as menu_mod
+from . import soul as soul_mod
+from . import voice_context as voice_context_mod
 from .consent import Consent
 from .context import WorldRow
 from .live.duplex import DUPLEX_URL_DEFAULT, DuplexVoice
@@ -127,6 +129,8 @@ class Call:
     ending: bool = False  # a spoken end phrase arrived; the farewell is finishing
     pending_transcript: tuple[str, str] | None = None  # (text, turn_id) already captioned for a live turn
     delegated_caption: str | None = None  # LFM delegate caption awaiting its transcript event
+    transcript: list[tuple[str, str]] = field(default_factory=list)  # (role, text) voice transcript for handoff
+    transcript_handed: int = 0  # lines of transcript already sent to the Manager
 
 
 @dataclass
@@ -137,6 +141,7 @@ class Utterance:
     delegation_id: str | None = None
     episode_id: str | None = None
     local: Any = None  # tier 1: a menu_mod.Binding Core executes itself
+    voice_transcript: str | None = None  # formatted <voice_transcript> block for this utterance
 
 
 Narrator = Callable[[str], Awaitable[str]]
@@ -173,6 +178,8 @@ class ManagerService:
         self.live: LiveVoice | DuplexVoice | CascadeVoice | None = None
         self._live_starting = False  # a voice is being opened; `live` may already be set
         self._farewell_tasks: set[asyncio.Task[None]] = set()
+        self._voice_carry: list[tuple[str, str]] = []  # voice transcript not yet handed to the Manager
+        self._voice_work: set[str] = set()  # delegated voice requests in flight or queued
         self.live_factory: Callable[[], Any] | None = None  # tests inject a fake transport
         self.peer_factory: Callable[[], Any] | None = None  # ... and a fake WebRTC peer
         self.duplex_connect: Callable[[str], Any] | None = None  # tests inject a fake duplex service socket
@@ -200,11 +207,15 @@ class ManagerService:
 
     # -- the call -------------------------------------------------------------
 
+    def is_working(self) -> bool:
+        """True while a Manager turn or delegated voice work is in flight (independent of speaking)."""
+        return self.turn is not None or bool(self._voice_work)
+
     def status(self) -> dict[str, Any]:
         settings = self.settings()
         call = self.call
         return {"enabled": bool(settings["enabled"]), "mode": settings["mode"], "model": settings["model"],
-                "consent": self.consent.status(settings["model"]),
+                "consent": self.consent.status(settings["model"]), "working": self.is_working(),
                 "live_consent": self.consent.status(LIVE_CONSENT_REF) if settings["mode"] == "live" else None,
                 "call": None if call is None or not call.active else {
                     "call_id": call.call_id, "holder": call.client_id, "phase": call.phase,
@@ -213,7 +224,8 @@ class ManagerService:
 
     def _state_data(self, call: Call) -> dict[str, Any]:
         return {"call_id": call.call_id, "active": call.active, "phase": call.phase if call.active else "idle",
-                "holder": call.client_id, "mode": self.settings()["mode"], "error": call.error, "preview": call.preview}
+                "holder": call.client_id, "mode": self.settings()["mode"], "working": self.is_working(),
+                "error": call.error, "preview": call.preview}
 
     def _publish_state(self, call: Call) -> None:
         self.bus.publish("manager.state", self._state_data(call))
@@ -358,6 +370,7 @@ class ManagerService:
         """
         call.active = False
         call.phase = "idle"
+        self._carry_voice_transcript(call)
         self.stage.card = None
         self.holder_view.reset()
         voice, self.live = self.live, None
@@ -492,7 +505,10 @@ class ManagerService:
             await voice.close("audio_stopped")
         # Stop also stops the Manager: the running turn is cancelled unless it already changed a session.
         while not self._queue.empty():
-            self._queue.get_nowait()
+            utterance = self._queue.get_nowait()
+            if utterance.delegation_id:
+                self._voice_work.discard(f"{call.call_id}:{utterance.delegation_id}")
+        self._carry_voice_transcript(call)
         turn = self.turn
         if turn is not None and not turn.acted:
             turn.muted = turn.cancelled = True
@@ -516,6 +532,42 @@ class ManagerService:
             raise Forbidden("no voice call is open")
         return self.live
 
+    def voice_context(self, call: Any = None) -> dict[str, Any]:
+        """What a voice call needs at call open: shared memory, the assistant-only soul, and previous calls."""
+        del call
+        settings = self.settings()
+        context_tokens = int(settings.get("cascade_context_tokens", 16384) or 16384)
+        return {"memory": memory_mod.read_memory(), "soul": soul_mod.read_soul(),
+                "previous_calls": voice_context_mod.previous_calls(now=self.clock()),
+                "resume": voice_context_mod.resume_messages(now=self.clock(), max_chars=context_tokens * 4)}
+
+    def record_voice(self, call: Any, kind: str, text: str) -> None:
+        """Record one voice turn/event in the persistent log; user and assistant lines join the handoff transcript."""
+        text = text.strip() if isinstance(text, str) else ""
+        if not text:
+            return
+        call_id = getattr(call, "call_id", "") or ""
+        voice_context_mod.append_event(call_id, kind, text, ts=self.clock())
+        if kind in ("user", "assistant"):
+            call.transcript.append((kind, text))
+
+    def _take_voice_carry(self) -> list[tuple[str, str]]:
+        carry, self._voice_carry = self._voice_carry, []
+        return carry
+
+    def _handoff_transcript(self, call: Call) -> list[tuple[str, str]]:
+        lines = self._take_voice_carry()
+        if 0 <= call.transcript_handed < len(call.transcript):
+            lines.extend(call.transcript[call.transcript_handed:])
+        call.transcript_handed = len(call.transcript)
+        return lines
+
+    def _carry_voice_transcript(self, call: Call) -> None:
+        if 0 <= call.transcript_handed < len(call.transcript):
+            self._voice_carry.extend(call.transcript[call.transcript_handed:])
+            self._voice_carry = self._voice_carry[-100:]
+        call.transcript_handed = len(call.transcript)
+
     def _publish_user_caption(self, call: Call, text: str) -> str:
         turn_id = f"mt_{secrets.token_hex(6)}"
         self._publish("manager.caption", {"turn_id": turn_id, "role": "user", "text": text, "final": True})
@@ -529,6 +581,7 @@ class ManagerService:
         if not text:
             return
         self.last_activity = self.clock()
+        self.record_voice(call, "user", text)
         if call.delegated_caption == text:
             call.delegated_caption = None
             return
@@ -557,7 +610,13 @@ class ManagerService:
             self._begin_farewell_end(call)
             return
         local = menu_mod.match(self, text) if getattr(self.live, "tier1", False) else None
-        self._queue.put_nowait(Utterance(turn_id, text, "speech", delegation_id, local=local))
+        self.record_voice(call, "delegation", text)
+        if delegation_id:
+            self._voice_work.add(f"{call.call_id}:{delegation_id}")
+            self._publish_state(call)
+        block = voice_context_mod.transcript_block(self._handoff_transcript(call)) or None
+        self._queue.put_nowait(Utterance(turn_id, text, "speech", delegation_id, local=local,
+                                         voice_transcript=block))
 
     def _begin_farewell_end(self, call: Call) -> None:
         """Stop taking voice input now; retire the call after the farewell reply finishes."""
@@ -595,6 +654,8 @@ class ManagerService:
         """The voice call ended by itself (lost, closed by the service): the Manager call goes on, with the error shown."""
         if self.live is voice:
             self.live = None
+            if self.call is not None:
+                self._carry_voice_transcript(self.call)
 
     def activity(self, stream_id: str, listening: bool, speaking: bool) -> None:
         call = self._holder(stream_id)
@@ -724,6 +785,7 @@ class ManagerService:
         turn = TurnState(turn_id=utterance.turn_id, source=utterance.source, heard=utterance.text, index=call.turns,
                          delegation_id=utterance.delegation_id, episode_id=utterance.episode_id)
         turn.local = utterance.local
+        turn.voice_transcript = utterance.voice_transcript
         self.turn = turn
         self._set_phase(call, "thinking")
         try:
@@ -736,9 +798,14 @@ class ManagerService:
                                     "fix": "Try again; if it keeps failing, run nexus doctor."})
         finally:
             self.turn = None
+            if turn.delegation_id:
+                self._voice_work.discard(f"{call.call_id}:{turn.delegation_id}")
             if self.live is not None:
                 self.live.turn_done(turn.delegation_id, bool(turn.spoken), call.error["message"] if call.error and not turn.spoken else None)
-            self._set_phase(call, "idle")
+            if call.phase != "idle":
+                self._set_phase(call, "idle")
+            else:
+                self._publish_state(call)
 
     def _fail(self, call: Call, turn: TurnState, error: dict[str, str]) -> None:
         self._set_error(call, error)
@@ -759,9 +826,12 @@ class ManagerService:
             delta = [*ctx.pending_delta(self.pending_baseline or {}, pending), *ctx.delta_text(self.baseline, rows)]
         self.baseline, self.baseline_episode = ctx.remember(rows), episode.id
         self.pending_baseline = pending
+        voice_block = turn.voice_transcript
+        if voice_block is None and self._voice_carry:
+            voice_block = voice_context_mod.transcript_block(self._take_voice_carry()) or None
         text = ctx.turn_input(
             utterance=turn.heard, source=turn.source, snapshot=snapshot, delta=delta, recap=recap,
-            memory=memory,
+            memory=memory, voice_transcript=voice_block,
             view=self._view_for_turn(call), dismissed=self.stage.take_dismissed(),
             extra=[("This turn was started by a notification, not by the user speaking. You may inform and ask; "
                     "you may not act.")] if not turn.authority else None)

@@ -24,10 +24,13 @@ from typing import Any
 import numpy as np
 
 from ...config import CASCADE_MODEL_DEFAULT, CASCADE_URL_DEFAULT
+from .. import voice_context as voice_context_mod
 from ..redact import redact
 from .cascade_brain import CascadeBrain, Clause, Delegated, LlmConfig
+from .cascade_prompt import SYSTEM_PROMPT
 from .duplex import StreamResampler, _local_transcribe
 from .media import RATE
+from .prompt import with_context
 from .recorder import Recorder, recording_enabled
 from .turn import (
     SpeechPaused,
@@ -168,8 +171,37 @@ class CascadeVoice:
         self._detector_factory = detector_factory
         self._pace_s = pace_s
         self._recorder_root = recorder_root
-        self.brain = brain if brain is not None else CascadeBrain(
-            config=LlmConfig(url=url, model=model), delegate=lambda _id, _text: None, transport=http_transport)
+        if brain is None:
+            context_tokens = 16384
+            system_prompt = SYSTEM_PROMPT
+            initial_messages: list[dict[str, str]] = []
+            on_summary: Callable[[str], None] | None = None
+            voice_context = getattr(svc, "voice_context", None)
+            if callable(voice_context):
+                try:
+                    context = voice_context(call) or {}
+                except Exception:  # noqa: BLE001 - the call still works without shared context
+                    context = {}
+                initial_messages = list(context.get("resume") or [])
+                previous = "" if initial_messages else str(context.get("previous_calls") or "")
+                system_prompt = with_context(
+                    SYSTEM_PROMPT, memory=str(context.get("memory") or ""),
+                    soul=str(context.get("soul") or ""), previous_calls=previous)
+                try:
+                    context_tokens = int(svc.settings().get("cascade_context_tokens", 16384) or 16384)
+                except Exception:  # noqa: BLE001 - fall back to the default budget
+                    context_tokens = 16384
+                call_id = getattr(call, "call_id", "")
+
+                def on_summary(text: str) -> None:
+                    voice_context_mod.save_summary(text, call_id=call_id)
+
+            self.brain = CascadeBrain(
+                config=LlmConfig(url=url, model=model), delegate=lambda _id, _text: None,
+                transport=http_transport, system_prompt=system_prompt,
+                context_tokens=context_tokens, initial_messages=initial_messages, on_summary=on_summary)
+        else:
+            self.brain = brain
         if brain is not None and hasattr(self.brain, "delegate"):
             with contextlib.suppress(Exception):
                 self.brain.delegate = lambda _id, _text: None
@@ -802,6 +834,7 @@ class CascadeVoice:
             full = " ".join(clause_texts).strip()
             if full:
                 self.replies.append(full)
+                self._record_voice("assistant", full)
                 if timing is not None:
                     timing["reply"] = full
             with contextlib.suppress(Exception):
@@ -862,11 +895,18 @@ class CascadeVoice:
         task.add_done_callback(
             lambda t: turn.handoff_tasks.remove(t) if t in turn.handoff_tasks else None)
 
+    def _record_voice(self, kind: str, text: str) -> None:
+        record = getattr(self.svc, "record_voice", None)
+        if callable(record) and text:
+            with contextlib.suppress(Exception):
+                record(self.call, kind, text)
+
     def _handoff(self, item: Delegated) -> None:
         if self._ending:
             return
         if self._recorder is not None:
             self._recorder.event("delegation.request", id=item.id, user_text=item.text)
+        self._record_voice("delegation", item.text)
         with contextlib.suppress(Exception):
             self.svc.live_utterance(self.call, item.text, delegation_id=item.id)
 
@@ -1048,6 +1088,7 @@ class CascadeVoice:
             return
         if not text:
             text = "The Manager had nothing to add to this request." if not error else "The Manager could not finish this request."
+        self._record_voice("result", text)
         with contextlib.suppress(Exception):
             self.brain.add_result(delegation_id, text)
 

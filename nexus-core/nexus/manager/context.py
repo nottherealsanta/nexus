@@ -203,11 +203,13 @@ def view_line(view: Mapping[str, Any] | None, *, names: Mapping[str, str]) -> st
 
 def turn_input(*, utterance: str, source: str, snapshot: str | None, delta: list[str] | None,
                view: str | None, recap: str | None, memory: str | None = None, dismissed: str | None = None,
-               extra: list[str] | None = None) -> str:
+               voice_transcript: str | None = None, extra: list[str] | None = None) -> str:
     """The one user message of a turn: context blocks first, the user's words last."""
     blocks: list[str] = []
     if memory:
         blocks.append(f"<manager_memory>\n{neutralize(memory)}\n</manager_memory>")
+    if voice_transcript:
+        blocks.append(voice_transcript)
     if recap:
         blocks.append(f"<manager_recap>\n{recap}\n</manager_recap>")
     if snapshot:

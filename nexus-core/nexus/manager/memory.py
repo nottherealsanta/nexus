@@ -32,6 +32,17 @@ def read_memory(path: Path | None = None) -> str:
     return text
 
 
+def write_memory(text: str, path: Path | None = None) -> str:
+    """Replace the memory file with ``text``; returns the written (stripped) text."""
+    target = path or memory_path()
+    clean = text.strip()
+    if len(clean) > MAX_MEMORY_CHARS:
+        raise ValueError(f"memory is {len(clean)} characters; the limit is {MAX_MEMORY_CHARS}")
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    target.write_text(clean + "\n" if clean else "", encoding="utf-8")
+    return clean
+
+
 def _write(path: Path, lines: list[str]) -> None:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     body = "\n".join(lines).rstrip()

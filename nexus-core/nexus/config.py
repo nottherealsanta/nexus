@@ -51,6 +51,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "speech": {"tts_model": "gradium/phonon-40m-en"},
     "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice",
                 "cascade_url": CASCADE_URL_DEFAULT, "cascade_model": CASCADE_MODEL_DEFAULT,
+                "cascade_context_tokens": 16384,
                 "live_warm": False, "record_calls": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }
@@ -135,6 +136,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "manager.duplex_url": {"type": "string", "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"},
     "manager.cascade_url": {"type": "string", "description": "OpenAI-compatible HTTP(S) base URL of the remote cascade LLM (no credentials)"},
     "manager.cascade_model": {"type": "string", "description": "model id sent to the cascade LLM server"},
+    "manager.cascade_context_tokens": {"type": "integer", "minimum": 1024, "maximum": 262144, "description": "cascade voice context budget in tokens; past 75% the oldest turns are summarised"},
     "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.record_calls": {"type": "boolean", "description": "record GPT-Live calls (input/output wav and events.jsonl, max 30 minutes) under ~/.nexus/manager-recordings; off by default"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},

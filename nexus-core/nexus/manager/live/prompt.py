@@ -40,6 +40,18 @@ RECONNECT_NOTICE = (
     "to repeat only if it matters.")
 
 
+def with_context(base: str, *, memory: str = "", soul: str = "", previous_calls: str = "") -> str:
+    """The voice instructions plus the shared context injected at call open."""
+    parts = [base.rstrip()]
+    if soul:
+        parts.append(f"<soul>\n{soul}\n</soul>")
+    if memory:
+        parts.append(f"<user_memory>\n{memory}\n</user_memory>")
+    if previous_calls:
+        parts.append(previous_calls)
+    return "\n\n".join(parts) + "\n"
+
+
 def with_status(digest: str) -> str:
     """The instructions plus the status digest at call open: what to say to "What's up?" without a handoff."""
     return (f"{INSTRUCTIONS}\nStatus (what is going on right now; later updates arrive as quiet context)\n"

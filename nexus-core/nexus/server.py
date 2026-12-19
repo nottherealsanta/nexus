@@ -118,7 +118,9 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/recordings/{id}/transcript | paged durable transcript: `?after=&limit=`; at most one live provisional tail; no transcript text in events |
 | GET | /api/recordings/{id}/transcript.txt, /transcript.json | streamed transcript export; allowed while capturing with a `complete:false` marker |
 | POST | /api/recordings/{id}/transcript/retry | retry failed/all/explicit transcript segments after capture; never downloads a model |
-| GET | /api/manager | the Manager: `{enabled, mode, model, call}`; restores a call after a reconnect |
+| GET | /api/manager | the Manager: `{enabled, mode, model, working, call}`; restores a call after a reconnect |
+| GET, PUT | /api/manager/soul | `{text}`: read or replace the voice assistant's soul.md (PUT `{text}`); never part of the Manager's own context |
+| GET, PUT | /api/manager/memory | `{text}`: read or replace memory.md (PUT `{text}`) |
 | GET | /api/manager/episode | the Manager's own past conversations, newest first, so the inspector can open one by id |
 | GET | /api/manager/audit | what the Manager did on the user's words: `?limit=&tool=` |
 | POST | /api/manager/start | `{stream_id, client_id}` → start or move the Manager call (409 `manager_disabled`) |
@@ -2920,6 +2922,36 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise ValueError("limit must be an integer") from None
         return JSONResponse(await runtime.store.r.audit(limit=limit, tool=request.query_params.get("tool") or None))
 
+    async def manager_soul(request: Request) -> Response:
+        from .manager import soul as soul_mod
+
+        if request.method == "PUT":
+            body = await _body(request)
+            text = body.get("text")
+            if not isinstance(text, str):
+                raise TypeError("text must be a string")
+            try:
+                written = soul_mod.write_soul(text)
+            except ValueError as exc:
+                raise ValueError(str(exc)) from None
+            return JSONResponse({"text": written}, headers={"cache-control": "no-store"})
+        return JSONResponse({"text": soul_mod.read_soul()}, headers={"cache-control": "no-store"})
+
+    async def manager_memory(request: Request) -> Response:
+        from .manager import memory as memory_mod
+
+        if request.method == "PUT":
+            body = await _body(request)
+            text = body.get("text")
+            if not isinstance(text, str):
+                raise TypeError("text must be a string")
+            try:
+                written = memory_mod.write_memory(text)
+            except ValueError as exc:
+                raise ValueError(str(exc)) from None
+            return JSONResponse({"text": written}, headers={"cache-control": "no-store"})
+        return JSONResponse({"text": memory_mod.read_memory()}, headers={"cache-control": "no-store"})
+
     async def manager_session(request: Request) -> Response:
         if request.method == "POST":
             return JSONResponse(await runtime.manager.debug_session(), headers={"cache-control": "no-store"})
@@ -3269,6 +3301,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/manager/episode", route(manager_episodes)),
         Route("/api/manager/context", route(manager_context)),
         Route("/api/manager/audit", route(manager_audit)),
+        Route("/api/manager/soul", route(manager_soul), methods=["GET", "PUT"]),
+        Route("/api/manager/memory", route(manager_memory), methods=["GET", "PUT"]),
         Route("/api/manager/consent", route(manager_consent), methods=["POST"]),
         Route("/api/manager/session", route(manager_session), methods=["GET", "POST"]),
         Route("/api/manager/live/stop", route(manager_live_stop), methods=["POST"]),

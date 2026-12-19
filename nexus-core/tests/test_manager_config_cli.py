@@ -25,7 +25,8 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
     assert DEFAULTS["manager"] == {
         "enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice",
-        "cascade_url": "http://100.96.162.55:8081/v1", "cascade_model": "loyal", "live_warm": False,
+        "cascade_url": "http://100.96.162.55:8081/v1", "cascade_model": "loyal",
+        "cascade_context_tokens": 16384, "live_warm": False,
         "record_calls": False,
         "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
         "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"}
