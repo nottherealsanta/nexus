@@ -22,7 +22,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | # | File | State | Next step |
 | --- | --- | --- | --- |
 | 91 | [Cascade Manager voice: Core STT/TTS with Loyal on hamming](91-cascade-manager-voice.md) | Core `cascade` mode, both clients and exact-prefix prefill landed | User's live call (restart Core, `manager.mode = "cascade"`); slow turns still 2.6–5 s to first audio; backchannel detector |
-| 90 | [Rune desktop UX overhaul](90-rune-ux-overhaul.md) | In progress | Complete paired client flows and verify each slice before landing |
+| 90 | [Rune desktop UX overhaul](90-rune-ux-overhaul.md) | Slices 1–6 landed in both clients | Fix the parked Rune Enter copy-activation test; review paired screenshots and the leading/initials prototypes with the user |
 | 89 | [Token efficiency without losing quality](89-token-efficiency.md) | Landed; measuring (absorbs 70) | Re-measure with `scripts/token-usage-report` on a week after 2026-12-19 (≥ 2026-12-27) and compare with §1 |
 | 88 | [A full-duplex voice front with its own tools, and the Manager behind it](88-duplex-voice-front.md) | AmphionLive audio integration; two backends chosen | Bind local STT transcripts to delegated voice turns, then verify spoken Manager work and barge-in |
 | 87 | [The Manager as one assistant: relevant context, memory, works for anything](87-manager-one-assistant.md) | Planning, decisions taken; starts after 86 | Step 1 (Manager episodes in the idle archive, recap) |
