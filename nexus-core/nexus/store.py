@@ -98,7 +98,8 @@ create table if not exists session (
   topic_seq integer not null default 0,
   fork text,
   report_to text,
-  report_pending integer not null default 0
+  report_pending integer not null default 0,
+  carried_to text
 );
 create table if not exists event (
   id integer primary key autoincrement,
@@ -703,6 +704,7 @@ class Session:
     fork: str | None = None  # JSON {"parent_id", "inherited"} for a fork child (runtime `session` agent "fork")
     report_to: str | None = None  # parent waiting for this child's finished report (wait: false)
     report_pending: int = 0  # 1 until that report is delivered
+    carried_to: str | None = None  # continuation session this child was carried into across a handoff
     last_user_message_at: float | None = None  # latest persisted user message timestamp (excluding structured notices)
 
     def disabled(self) -> set[str]:
@@ -893,7 +895,8 @@ class Store:
             "project": {"hidden": "integer not null default 0"},
             "session": {"kind": "text not null default 'user'", "topic": "text",
                         "topic_seq": "integer not null default 0", "fork": "text",
-                        "report_to": "text", "report_pending": "integer not null default 0"},
+                        "report_to": "text", "report_pending": "integer not null default 0",
+                        "carried_to": "text"},
             "message": {"origin": "text", "notices": "text"},
             "turn_tool": {"diff": "text", "shell": "text"},
         }

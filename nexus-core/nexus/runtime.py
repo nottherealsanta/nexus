@@ -406,6 +406,8 @@ class Runtime:
             title_of=self._session_title)
         self.inboxes: dict[str, list[str | Notice]] = {}  # session id -> notices waiting for its next model call
         self.notify: dict[str, str] = {}  # child id -> parent id, for children started with wait: false
+        self.deferred_reports: dict[str, list[str]] = {}  # parent handing off -> child ids whose delivery waits
+        self.report_lock = asyncio.Lock()  # serializes report-route delivery and handoff route moves
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
         self.errors: dict[str, str] = {}  # session id -> how its last turn failed
         self.error_details: dict[str, dict[str, Any]] = {}  # session id -> that failure's full error (status, body)
@@ -3111,35 +3113,150 @@ class Runtime:
         self.handoffs.add(session_id)
         self.bus.publish("session.handoff_started", {"session_id": session_id, "reason": reason}, session_id=session_id)
         try:
-            provider, request = self._oneshot_request(session, oneshot.HANDOFF_INSTRUCTION)
+            candidates = self._handoff_candidates(session)
+            listed = candidates[:30]
+            provider, request = self._oneshot_request(
+                session, oneshot.handoff_instruction([{k: v for k, v in item.items() if k != "child"} for item in listed]))
             result = await oneshot.ask(provider, request)
             self._record_oneshot(session_id, "handoff", result)
             self._check_turn_start(self.session(session_id), handing_off=True)  # a turn may have started while the model wrote
+            if candidates:
+                parsed = oneshot.parse_handoff(result["text"], [item["id"] for item in listed])
+                summary_text = parsed["summary"]
+            else:
+                parsed = {"selected": [], "ignored": [], "explicit": True}
+                summary_text = result["text"].strip()
             project = self.project(session.project_id)
             created = await self.create_session_ready(
                 project, title=session.title, model=session.model or None, permission=session.permission,
                 effort=session.effort, agent=session.agent,
                 disabled_tools=self._handoff_disabled(project, session),
                 directory=session.directory, continued_from=session_id)
-            text = f"[Handoff from session {session_id}]\n\n{result['text']}"
+            block, interrupts = await self._apply_handoff_carry(session_id, created.id, listed, parsed, bool(candidates))
+            text = f"[Handoff from session {session_id}]\n\n{summary_text}"
+            if block:
+                text += f"\n\n{block}"
             stored = self.store.append_handoff(created.id, Message("user", (Text(text),)))
             self._publish_message(created.id, stored)
             data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"]}
             self.bus.publish("session.handoff", data, session_id=session_id)
+            for child_id in interrupts:
+                await self.interrupt(child_id, reason="not carried across handoff")
             try:
                 self.continue_session(created.id)  # the new session starts working from the summary at once
             except (Busy, Conflict, ValueError) as exc:
                 self.bus.publish("session.handoff_failed", {"session_id": created.id, "reason": reason,
                                                             "error": f"the new session did not start: {exc}"},
                                  session_id=created.id)
+            self.handoffs.discard(session_id)
+            await self._flush_deferred_reports(session_id)
             return {**data, "session": self.session_json(created), "summary": result["text"]}
         except BaseException as exc:
             self.handoffs.discard(session_id)
+            await self._flush_deferred_reports(session_id)
             self.bus.publish("session.handoff_failed", {"session_id": session_id, "reason": reason, "error": str(exc)},
                              session_id=session_id)
             raise
         finally:
             self.handoffs.discard(session_id)
+
+    def _handoff_candidates(self, session: Session) -> list[dict[str, Any]]:
+        """Owned children worth offering the model at a handoff, most important first."""
+        row = self.store.db.execute(
+            "select started from turn_request where session_id = ?"
+            " order by started desc, rowid desc limit 1 offset 49", (session.id,)).fetchone()
+        cutoff = row["started"] if row is not None else session.created
+        items: list[dict[str, Any]] = []
+        for child in self._owned_children(session.id):
+            task = self.turns.get(child.id)
+            running = task is not None and not task.done()
+            pending = bool(child.report_pending) or child.id in self.notify
+            active = (self.store.last_activity(child.id) or child.updated) >= cutoff
+            if not (running or pending or active):
+                continue
+            state = "running" if running else ("idle, report pending" if pending else "idle")
+            items.append({
+                "id": child.id, "agent": "fork" if child.fork else child.agent,
+                "title": " ".join((child.title or "").split()) or "(untitled)", "state": state,
+                "child": child, "priority": 0 if running else (1 if pending else 2),
+            })
+        items.sort(key=lambda item: (item["priority"], -item["child"].updated, item["child"].created))
+        return items
+
+    @staticmethod
+    def _carry_entry(child: Session, state: str) -> str:
+        agent = "fork" if child.fork else child.agent
+        title = " ".join((child.title or "").split()) or "(untitled)"
+        return f'{child.id} ({agent}, "{title}", {state})'
+
+    async def _apply_handoff_carry(
+        self, old_id: str, new_id: str, listed: list[dict[str, Any]], parsed: dict[str, Any], had_candidates: bool,
+    ) -> tuple[str, list[str]]:
+        """Move carried routes, record carries, clear dropped reports and name children to interrupt."""
+        if not had_candidates:
+            return "", []
+        candidate_ids = {item["id"] for item in listed}
+        carried_lines: list[str] = []
+        not_carried_lines: list[str] = []
+        ignored = list(parsed["ignored"])
+        interrupts: list[str] = []
+        defaulted = not parsed["explicit"]
+        async with self.report_lock:
+            children = self._owned_children(old_id)
+            by_id = {child.id: child for child in children}
+            deferred = set(self.deferred_reports.get(old_id, ()))
+            if defaulted:
+                chosen = {child.id for child in children
+                          if child.id in self.turns or child.report_pending or child.id in self.notify}
+            else:
+                chosen = set()
+                for child_id in parsed["selected"]:
+                    if child_id in by_id:
+                        chosen.add(child_id)
+                    elif child_id not in ignored:
+                        ignored.append(child_id)
+            for child in children:
+                task = self.turns.get(child.id)
+                running = task is not None and not task.done() and child.id not in deferred
+                pending = bool(child.report_pending) or child.id in self.notify
+                offered = child.id in candidate_ids
+                if child.id in chosen:
+                    with self.store.db:
+                        self.store.db.execute(
+                            "update session set carried_to = ? where id = ?", (new_id, child.id))
+                    if pending:
+                        self._route_report(child.id, new_id)
+                    state = "running" if running else ("idle, report pending" if pending else "idle")
+                    carried_lines.append(self._carry_entry(child, state))
+                else:
+                    if child.carried_to is not None:
+                        with self.store.db:
+                            self.store.db.execute("update session set carried_to = null where id = ?", (child.id,))
+                    if running or pending or offered:
+                        if pending or running:
+                            self.notify.pop(child.id, None)
+                            self.store.set_report_pending(child.id, None)
+                        if running:
+                            interrupts.append(child.id)
+                            state = "running → interrupted"
+                        elif pending:
+                            state = "idle → report dropped"
+                        else:
+                            state = "idle"
+                        not_carried_lines.append(self._carry_entry(child, state))
+        lines: list[str] = []
+        if defaulted:
+            lines.append("Carry line missing or unparsable: carried every running sub agent and every sub agent "
+                         "with an undelivered report.")
+        if carried_lines:
+            lines.append("Sub agents carried: " + ", ".join(carried_lines))
+        else:
+            lines.append("Sub agents carried: none")
+        if not_carried_lines:
+            lines.append("Not carried: " + ", ".join(not_carried_lines))
+        if ignored:
+            lines.append("Ignored (not a candidate): " + ", ".join(ignored))
+        return "\n".join(lines), interrupts
 
     async def _auto_handoff(self, session_id: str) -> None:
         try:
@@ -3903,8 +4020,8 @@ class Runtime:
             raise ToolError(
                 "refused: a fork cannot message other sessions. Do the task yourself and report back to the "
                 "session that forked you.")
-        child = self.store.session(child_id)
-        if child is None or child.parent_id != parent_id:
+        child = self._owned_child(parent_id, child_id)
+        if child is None:
             raise ToolError(f"{child_id} is not a sub agent of this session; message only children you launched")
         # The answer comes back as a notification, as for `wait: false`.
         if child_id in self.turns:
@@ -3927,7 +4044,7 @@ class Runtime:
     def _list_children(self, parent_id: str) -> str:
         if self.session(parent_id).fork:
             raise ToolError("refused: a fork has no sub agents to list.")
-        children = self.store.children(parent_id)
+        children = self._owned_children(parent_id)
         if not children:
             return "No sub agents launched by this session."
         rows = []
@@ -3996,8 +4113,8 @@ class Runtime:
         if isinstance(last, bool) or not isinstance(last, int):
             raise ToolError("last must be an integer between 1 and 20")
         last = max(1, min(20, last))
-        child = self.store.session(child_id)
-        if child is None or child.parent_id != parent_id:
+        child = self._owned_child(parent_id, child_id)
+        if child is None:
             raise ToolError(f"{child_id} is not a child of this session; inspect only sessions you launched")
         now = time.time()
         working = child_id in self.turns
@@ -4183,6 +4300,38 @@ class Runtime:
         self.notify[child_id] = parent_id
         self.store.set_report_pending(child_id, parent_id)
 
+    def _owned_children(self, parent_id: str) -> list[Session]:
+        """Direct children plus children of continued_from ancestors that were carried along."""
+        children = list(self.store.children(parent_id))
+        seen = {child.id for child in children}
+        chain = {parent_id}
+        ancestors: list[Session] = []
+        current = self.store.session(parent_id)
+        previous = current.continued_from if current is not None else None
+        while previous and previous not in chain:
+            chain.add(previous)
+            ancestor = self.store.session(previous)
+            if ancestor is None:
+                break
+            ancestors.append(ancestor)
+            previous = ancestor.continued_from
+        for ancestor in ancestors:
+            for child in self.store.children(ancestor.id):
+                if child.id in seen or not child.carried_to or child.carried_to not in chain:
+                    continue
+                children.append(child)
+                seen.add(child.id)
+        children.sort(key=lambda child: (child.created, child.id))
+        return children
+
+    def _owned_child(self, parent_id: str, child_id: str) -> Session | None:
+        child = self.store.session(child_id)
+        if child is None:
+            return None
+        if child.parent_id == parent_id:
+            return child
+        return next((item for item in self._owned_children(parent_id) if item.id == child_id), None)
+
     def _send_report(self, child_id: str, parent_id: str) -> None:
         notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
         meta = self._child_notice(child_id)
@@ -4192,15 +4341,32 @@ class Runtime:
 
     async def _deliver(self, child_id: str) -> None:
         """A wait: false child finished: hand its report to the parent."""
-        parent_id = self.notify.pop(child_id, None)
-        if parent_id is None:
-            return
-        # Clear the durable route before the notice lands, so a restart never sends it twice.
-        self.store.set_report_pending(child_id, None)
-        if self.store.session(parent_id) is None:
-            return
-        await self._cache_waiting(parent_id)  # its last notifying child may be gone
-        self._send_report(child_id, parent_id)
+        async with self.report_lock:
+            parent_id = self.notify.get(child_id)
+            if parent_id is None:
+                return
+            if parent_id in self.handoffs:
+                waiting = self.deferred_reports.setdefault(parent_id, [])
+                if child_id not in waiting:
+                    waiting.append(child_id)
+                return
+            self.notify.pop(child_id, None)
+            # Clear the durable route before the notice lands, so a restart never sends it twice.
+            self.store.set_report_pending(child_id, None)
+            if self.store.session(parent_id) is None:
+                return
+            await self._cache_waiting(parent_id)  # its last notifying child may be gone
+            self._send_report(child_id, parent_id)
+
+    async def _flush_deferred_reports(self, parent_id: str) -> None:
+        """Deliver reports held while `parent_id` handed off, now following the moved routes."""
+        async with self.report_lock:
+            child_ids = self.deferred_reports.pop(parent_id, [])
+        for child_id in child_ids:
+            try:
+                await self._deliver(child_id)
+            except Exception:
+                logging.getLogger(__name__).exception("deferred report for %s failed to deliver", child_id)
 
     def _deliver_pending_reports(self) -> None:
         """Deliver routes a restart recovered: finished children whose parents have not been notified."""

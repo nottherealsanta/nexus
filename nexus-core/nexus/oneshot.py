@@ -45,9 +45,80 @@ HANDOFF_INSTRUCTION = (
     "matters; commands that run the build, tests or checks; running jobs.\n"
     "## Open questions\nAnything awaiting the user or unresolved.\n"
     "## Next steps\nThe next concrete actions, in order, starting with the one to take first.\n\n"
-    "Be specific: names, paths, error messages and numbers, not descriptions of them. Do not restate the system "
-    "prompt or project instruction files, which the new session already has. Omit pleasantries and apologies."
+    "Be specific: names, paths, error messages and numbers, not descriptions of them. Keep exact paths, commands "
+    "and IDs verbatim. Say which checks passed and what is still unverified. Do not restate the system prompt or "
+    "project instruction files, which the new session already has. Omit pleasantries and apologies."
 )
+
+def handoff_instruction(candidates: Sequence[dict[str, Any]]) -> str:
+    """The handoff instruction with the candidate sub agent facts appended when there are any."""
+    if not candidates:
+        return HANDOFF_INSTRUCTION
+    rows = []
+    for item in candidates[:30]:
+        title = f'"{item["title"]}"' if item.get("title") else "(untitled)"
+        rows.append(f"- {item['id']} ({item['agent']}, {title}, {item['state']})")
+    if len(candidates) > 30:
+        rows.append(f"- and {len(candidates) - 30} more")
+    return HANDOFF_INSTRUCTION + (
+        "\n\nSub agents of this session:\n" + "\n".join(rows) + "\n\n"
+        "Choose which of these sub agents the new session should keep. End your reply with one line, exactly:\n"
+        "Carry sub agents: <id>, <id>\nor\n"
+        "Carry sub agents: none\n"
+        "Use only IDs from the list above. A carried running sub agent keeps working and reports to the new "
+        "session; a running sub agent you do not carry is interrupted."
+    )
+
+
+_CARRY_RE = re.compile(r"^\s*`*\s*carry\s+sub[\s_-]*agents?\s*:\s*(.*?)\s*`*\s*$", re.IGNORECASE)
+
+
+def parse_handoff(text: str, candidate_ids: Sequence[str]) -> dict[str, Any]:
+    """Split a summary from its carry line; tolerate case, spacing, backticks and trailing punctuation.
+
+    Returns `{summary, selected, ignored, explicit}`: `explicit` is False when the carry line is
+    missing or unparsable (the caller then carries the safe default). Only candidate ids are kept
+    in `selected`; every other listed token is returned in `ignored`.
+    """
+    candidates = set(candidate_ids)
+    lines = text.splitlines()
+    index = None
+    match = None
+    for i in range(len(lines) - 1, -1, -1):
+        cleaned = lines[i].strip().strip("`*_ ")
+        cleaned = re.sub(r"^[-*]\s+", "", cleaned)
+        m = _CARRY_RE.match(cleaned)
+        if m is not None:
+            index, match = i, m
+            break
+    if index is None or match is None:
+        return {"summary": text.strip(), "selected": [], "ignored": [], "explicit": False}
+    raw = match.group(1).strip()
+    content = raw.strip().strip("`*_ ").strip()
+    summary = "\n".join(lines[:index] + lines[index + 1:]).strip()
+    if not content:
+        return {"summary": summary, "selected": [], "ignored": [], "explicit": False}
+    plain = content.strip("\"'`*_ .;:!?").strip()
+    if plain.casefold() == "none":
+        return {"summary": summary, "selected": [], "ignored": [], "explicit": True}
+    tokens = re.split(r"[\s,;]+", content)
+    selected: list[str] = []
+    ignored: list[str] = []
+    found = False
+    for token in tokens:
+        token = token.strip().strip("`'\"*_()[]{}.,;:!?").strip()
+        if not token or token.casefold() in ("and", "&"):
+            continue
+        found = True
+        if token in candidates:
+            if token not in selected:
+                selected.append(token)
+        else:
+            if token not in ignored:
+                ignored.append(token)
+    if not found:
+        return {"summary": summary, "selected": [], "ignored": [], "explicit": False}
+    return {"summary": summary, "selected": selected, "ignored": ignored, "explicit": True}
 
 
 class OneshotError(Exception):

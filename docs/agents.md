@@ -373,6 +373,23 @@ Launching a child never changes the parent's tool definitions or their order.
 Existing snapshots retain their original roster: delegation does not retrofit a
 missing `message_session` into earlier context. See [session trees](daemon.md#session-trees-who-launched-whom).
 
+**Children across a handoff.** A handoff offers the model its owned candidate
+sub agents (direct children plus children carried into the session; running,
+with an undelivered report, or idle and active in the last 50 steps) and asks
+the summary to end with `Carry sub agents: <ids>` or `none`.
+Carried children keep reporting to the new session through a moved route and
+their `carried_to` mark; the new session can message, inspect and list them
+across the `continued_from` chain, while uncarried children of the old session
+are not reachable and `parent_id`/`parent_call_id` stay unchanged. Not-carried
+running children are interrupted; idle ones are untouched, and an undelivered
+report on a not-carried child is dropped. A missing or unparsable carry line
+carries every running child and every child with an undelivered report. The
+first message carries the Core-written carried/not-carried block after the
+summary. A child finishing while the summary is written has its delivery
+deferred until the carry is applied: carried reports go to the new session
+once, not-carried reports are dropped, and an aborted handoff delivers deferred
+reports to the old session.
+
 The `session` tool's description (which lists the child agents) and `agent` enum are part of the snapshot: they
 come from the child-capable agents loaded when that parent session was created.
 A new parent picks up added agents, description changes and mode changes; an

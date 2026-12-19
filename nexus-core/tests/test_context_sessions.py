@@ -26,6 +26,7 @@ class Fake:
         self.requests = []
         self.input_tokens = 10
         self.after_handoff: int | None = None
+        self.handoff_reply = "## Goal\nFix login\n## Next steps\nRun the tests"
 
     def body(self, req):
         return {"model": req.model, "messages": len(req.messages), "tools": [t.name for t in req.tools]}
@@ -36,7 +37,7 @@ class Fake:
         if last.startswith("Write a title"):
             reply = '"Fix The Login Bug."'
         elif "handoff now" in last or "Write that handoff" in last:
-            reply = "## Goal\nFix login\n## Next steps\nRun the tests"
+            reply = self.handoff_reply
             self.after_handoff = 40  # the summary is short: the new session starts under the threshold
         elif "side question" in last:
             reply = "It is blue."
@@ -164,6 +165,136 @@ async def test_handoff_starts_a_continued_root_session(env):
     assert [m.message.role for m in rt.store.messages(new["id"])] == ["user", "assistant"]  # it started from the summary
     await _turn(rt, client, new["id"], "carry on")
     assert (await client.get(f"/api/session/{new['id']}/turn")).json()["floor"] is None
+
+
+async def _child(client, parent_id, agent="build", title="Worker"):
+    response = await client.post("/api/session", json={"parent": parent_id, "agent": agent, "title": title})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _running(rt, session_id):
+    rt.turns[session_id] = asyncio.ensure_future(asyncio.sleep(60))
+
+
+def _stop_running(rt, session_id):
+    task = rt.turns.pop(session_id, None)
+    if task is not None:
+        task.cancel()
+
+
+def test_parse_handoff_tolerates_carry_line_forms():
+    base = "## Goal\nFix it.\n## Next steps\nRun tests."
+    cases = [
+        ("Carry sub agents: ses_a, ses_b", ["ses_a", "ses_b"], []),
+        ("carry  sub agents : `ses_a` , `ses_b`.\n", ["ses_a", "ses_b"], []),
+        ("**CARRY SUB AGENTS:** `ses_a`, ses_bogus.\n", ["ses_a"], ["ses_bogus"]),
+        ("Carry sub agents: none.", [], []),
+        ("Carry Sub-Agents: ses_b ses_a", ["ses_b", "ses_a"], []),
+    ]
+    for line, selected, ignored in cases:
+        parsed = oneshot.parse_handoff(base + "\n\n" + line, ["ses_a", "ses_b"])
+        assert parsed["explicit"] is True
+        assert parsed["selected"] == selected and parsed["ignored"] == ignored
+        assert parsed["summary"] == base
+    missing = oneshot.parse_handoff(base, ["ses_a"])
+    assert missing["explicit"] is False and missing["summary"] == base
+    blank = oneshot.parse_handoff(base + "\n\nCarry sub agents:  ", ["ses_a"])
+    assert blank["explicit"] is False and blank["summary"] == base
+    assert "Keep exact paths, commands" in oneshot.HANDOFF_INSTRUCTION
+    assert "unverified" in oneshot.HANDOFF_INSTRUCTION
+    assert "Carry sub agents" not in oneshot.HANDOFF_INSTRUCTION
+    with_candidates = oneshot.handoff_instruction([{"id": "ses_a", "agent": "build", "title": "Fix X", "state": "running"}])
+    assert "ses_a (build, \"Fix X\", running)" in with_candidates and "Carry sub agents" in with_candidates
+    many = [{"id": f"ses_{i}", "agent": "build", "title": "T", "state": "idle"} for i in range(33)]
+    assert "and 3 more" in oneshot.handoff_instruction(many)
+
+
+async def test_handoff_carries_chosen_children_and_drops_others(env):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    a = await _child(client, sid, "build", "Fix X")
+    b = await _child(client, sid, "scout", "Check")
+    c = await _child(client, sid, "quick", "Pending")
+    _running(rt, a["id"])
+    rt._route_report(a["id"], sid)
+    rt._route_report(c["id"], sid)
+    provider.handoff_reply = (
+        "## Goal\nFix login\n## Next steps\nRun the tests\n\n"
+        f"Carry sub agents: {a['id']}, ses_bogus.")
+    try:
+        response = await client.post(f"/api/session/{sid}/handoff")
+        assert response.status_code == 201, response.text
+        new = response.json()["session"]
+        await _until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
+        messages = (await client.get(f"/api/session/{new['id']}/message")).json()
+        text = messages[0]["parts"][0]["text"]
+        assert text.startswith(f"[Handoff from session {sid}]")
+        assert "Carry sub agents" not in text
+        assert f'Sub agents carried: {a["id"]} (build, "Fix X", running)' in text
+        assert f'{b["id"]} (scout, "Check", idle)' in text and "Not carried:" in text
+        assert f'{c["id"]} (quick, "Pending", idle → report dropped)' in text
+        assert "Ignored (not a candidate): ses_bogus" in text
+        row_a = rt.store.session(a["id"])
+        row_b = rt.store.session(b["id"])
+        row_c = rt.store.session(c["id"])
+        assert row_a.carried_to == new["id"] and row_a.report_pending == 1 and row_a.report_to == new["id"]
+        assert rt.notify[a["id"]] == new["id"]
+        assert row_b.carried_to is None and row_c.carried_to is None
+        assert row_c.report_pending == 0 and row_c.report_to is None and c["id"] not in rt.notify
+    finally:
+        _stop_running(rt, a["id"])
+
+
+async def test_handoff_none_carries_no_children(env):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    a = await _child(client, sid, "scout", "Look")
+    b = await _child(client, sid, "quick", "Wait")
+    rt._route_report(b["id"], sid)
+    provider.handoff_reply = "## Goal\nFix login\n\nCarry sub agents: none."
+    response = await client.post(f"/api/session/{sid}/handoff")
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    await _until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
+    text = (await client.get(f"/api/session/{new['id']}/message")).json()[0]["parts"][0]["text"]
+    assert "Sub agents carried: none" in text
+    assert f'{a["id"]} (scout, "Look", idle)' in text and f'{b["id"]} (quick, "Wait", idle → report dropped)' in text
+    assert rt.store.session(a["id"]).carried_to is None
+    assert rt.store.session(b["id"]).carried_to is None and rt.store.session(b["id"]).report_pending == 0
+    assert b["id"] not in rt.notify
+
+
+async def test_handoff_missing_carry_line_defaults_to_running_and_pending(env):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    running = await _child(client, sid, "build", "Running")
+    pending = await _child(client, sid, "scout", "Pending")
+    idle = await _child(client, sid, "quick", "Idle")
+    _running(rt, running["id"])
+    rt._route_report(running["id"], sid)
+    rt._route_report(pending["id"], sid)
+    provider.handoff_reply = "## Goal\nFix login\n## Next steps\nRun tests"
+    try:
+        response = await client.post(f"/api/session/{sid}/handoff")
+        assert response.status_code == 201, response.text
+        new = response.json()["session"]
+        await _until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
+        text = (await client.get(f"/api/session/{new['id']}/message")).json()[0]["parts"][0]["text"]
+        assert "Carry line missing or unparsable" in text
+        assert running["id"] in text and pending["id"] in text
+        assert "Sub agents carried:" in text and f'{running["id"]} (build, "Running", running)' in text
+        assert f'{pending["id"]} (scout, "Pending", idle, report pending)' in text
+        assert f'Not carried: {idle["id"]} (quick, "Idle", idle)' in text
+        for carried in (running, pending):
+            row = rt.store.session(carried["id"])
+            assert row.carried_to == new["id"] and row.report_to == new["id"] and row.report_pending == 1
+        assert rt.store.session(idle["id"]).carried_to is None
+    finally:
+        _stop_running(rt, running["id"])
 
 
 async def test_handoff_refusals(env):

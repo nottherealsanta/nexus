@@ -7,8 +7,9 @@ from conftest import remembering
 from waiting import until
 
 from nexus import runtime as runtime_module
-from nexus.llmhub.types import Done, Message, PartDone, Text, ToolCall, ToolResult
+from nexus.llmhub.types import Done, Message, PartDone, ProviderError, Text, TextDelta, ToolCall, ToolResult
 from nexus.server import build_app, make_runtime
+from nexus.bus import Bus
 from nexus.store import Store
 
 TOKEN = "t0ken"
@@ -33,6 +34,21 @@ class Scripted:
             await self.gate.wait()
         parts = self.replies.pop(0)
         for part in parts:
+            yield PartDone(part)
+        yield Done("tool_calls" if any(isinstance(p, ToolCall) for p in parts) else "end_turn")
+
+
+class DeltaScripted(Scripted):
+    """Scripted replies with live text deltas too, so one-shot handoff requests see text."""
+
+    async def stream(self, req):
+        self.requests.append(req)
+        if self.gate is not None:
+            await self.gate.wait()
+        parts = self.replies.pop(0)
+        for part in parts:
+            if isinstance(part, Text):
+                yield TextDelta(part.text)
             yield PartDone(part)
         yield Done("tool_calls" if any(isinstance(p, ToolCall) for p in parts) else "end_turn")
 
@@ -996,9 +1012,10 @@ def test_report_route_columns_migrate_an_existing_database(tmp_path, monkeypatch
     with sqlite3.connect(path) as db:
         db.execute("alter table session drop column report_pending")
         db.execute("alter table session drop column report_to")
+        db.execute("alter table session drop column carried_to")
     store = StoreCls(path)
     columns = {r["name"] for r in store.db.execute("pragma table_info(session)")}
-    assert {"report_to", "report_pending"} <= columns
+    assert {"report_to", "report_pending", "carried_to"} <= columns
     project, _ = store.project_for_path(str(tmp_path))
     parent = store.create_session(project, title="p", agent="orchestrate")
     child = store.create_session(project, title="c", agent="quick", parent=parent)
@@ -1034,3 +1051,304 @@ async def test_archive_and_delete_cover_a_grandchild(env):
     assert not any(rt.store.session(s.id).archived for s in (root, build, quick))
     await rt.delete_session(root.id)
     assert rt.store.session(root.id) is None and rt.store.session(build.id) is None and rt.store.session(quick.id) is None
+
+
+async def test_not_carried_running_child_is_interrupted_at_handoff(env):
+    rt, client, providers, workspace = env
+    gate = asyncio.Event()
+    providers["parent"] = DeltaScripted([])
+    providers["child"] = DeltaScripted([[Text("never")]], gate=gate)
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                                   [Text("started")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    providers["parent"].replies = [[Text("## Goal\nX\n\nCarry sub agents: none.")], [Text("continued")]]
+    response = await client.post(f"/api/session/{parent['id']}/handoff")
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    await until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
+    assert child["id"] not in rt.turns
+    turns = rt.store.turns_for_session(child["id"])
+    assert turns and turns[-1]["status"] == "interrupted"
+    text = (await client.get(f"/api/session/{new['id']}/message")).json()[0]["parts"][0]["text"]
+    assert f'Not carried: {child["id"]} (helper, "Worker", running → interrupted)' in text
+    for sid in (parent["id"], new["id"]):
+        assert not [t for role, t in await _texts(client, sid)
+                    if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+
+
+async def test_carried_child_reports_to_the_new_session_and_is_messageable(env):
+    rt, client, providers, workspace = env
+    gate = asyncio.Event()
+    providers["parent"] = DeltaScripted([])
+    providers["child"] = DeltaScripted([[Text("first")], [Text("after steer")]], gate=gate)
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                                   [Text("started")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    uncarried = (await client.post("/api/session", json={
+        "parent": parent["id"], "agent": "helper", "title": "Other"})).json()
+    providers["parent"].replies = [
+        [Text(f"## Goal\nX\n\nCarry sub agents: {child['id']}.")], [Text("continued")],
+        [Text("thank")], [Text("thanks again")]]
+    response = await client.post(f"/api/session/{parent['id']}/handoff")
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    await until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
+    row = rt.store.session(child["id"])
+    assert row.carried_to == new["id"] and row.report_to == new["id"] and row.report_pending == 1
+    listing = rt._list_children(new["id"])
+    assert child["id"] in listing and uncarried["id"] not in listing
+    with pytest.raises(runtime_module.ToolError, match="not a sub agent"):
+        rt._message_child(new["id"], {"session": uncarried["id"], "message": "x"})
+    with pytest.raises(runtime_module.ToolError, match="not a child"):
+        rt._inspect_child(new["id"], {"session": uncarried["id"]})
+    gate.set()
+    await _idle(rt)
+    notices = [t for role, t in await _texts(client, new["id"])
+               if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1 and notices[0].endswith("first")
+    assert not [t for role, t in await _texts(client, parent["id"])
+                if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert "was idle; started a new turn" in rt._message_child(
+        new["id"], {"session": child["id"], "message": "change course"})
+    await _idle(rt)
+    notices = [t for role, t in await _texts(client, new["id"])
+               if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 2 and notices[0].endswith("first") and notices[1].endswith("after steer")
+    assert not [t for role, t in await _texts(client, parent["id"])
+                if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+
+
+async def test_carried_child_pending_report_route_survives_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    workspace = tmp_path / "proj"
+    workspace.mkdir()
+    db = tmp_path / "nexus.db"
+    store = Store(db)
+    project, _ = store.project_for_path(str(workspace))
+    old = store.create_session(project, title="old", agent="orchestrate", model="scripted/m")
+    store.append_message(old.id, Message("user", (Text("do work"),)))
+    child = store.create_session(project, title="Worker", agent="helper", model="scripted/m", parent=old)
+    store.append_message(child.id, Message("assistant", (Text("leaf report"),)))
+    store.close()
+
+    provider = DeltaScripted([[Text(f"## Goal\nX\n\nCarry sub agents: {child.id}.")], [Text("continued")]])
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (provider, ref.partition("/")[2]))
+    monkeypatch.setattr(runtime_module, "connected", lambda: ["codex"])
+    from nexus.runtime import Runtime
+    rt = Runtime(remembering(Store(db), "scripted/m"), Bus())
+    rt.recover()
+    rt._route_report(child.id, old.id)
+    await rt.handoff(old.id)
+    new = next(s for s in rt.store.sessions() if s.continued_from == old.id)
+    assert rt.store.pending_reports() == [(child.id, new.id)]
+    assert rt.store.session(child.id).carried_to == new.id
+    await _idle(rt)
+    rt.store.close()
+
+    provider.replies.append([Text("ack")])
+    rt2 = Runtime(remembering(Store(db), "scripted/m"), Bus())
+    rt2.recover()
+    await _idle(rt2)
+    notices = [t for role, t in await _texts_rt(rt2, new.id)
+               if role == "user" and t.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1 and "leaf report" in notices[0]
+    assert not [t for role, t in await _texts_rt(rt2, old.id)
+                if role == "user" and t.startswith("[Notification: sub agent finished]")]
+    rt2.store.close()
+
+    rt3 = Runtime(remembering(Store(db), "scripted/m"), Bus())
+    rt3.recover()
+    notices = [t for p in rt3.store.messages(new.id) for t in p.message.parts
+               if isinstance(t, Text) and t.text.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1
+    rt3.store.close()
+
+
+async def _texts_rt(rt, session_id):
+    return [(m.message.role, p.text) for m in rt.store.messages(session_id)
+            for p in m.message.parts if isinstance(p, Text)]
+
+
+async def test_child_finishing_during_handoff_is_delivered_exactly_once(env):
+    rt, client, providers, workspace = env
+    child_gate = asyncio.Event()
+    providers["parent"] = DeltaScripted([])
+    providers["child"] = DeltaScripted([[Text("late result")]], gate=child_gate)
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                                   [Text("started")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    handoff_gate = asyncio.Event()
+    providers["parent"].gate = handoff_gate
+    providers["parent"].replies = [[Text(f"## Goal\nX\n\nCarry sub agents: {child['id']}.")]]
+    before = len(providers["parent"].requests)
+    task = asyncio.ensure_future(client.post(f"/api/session/{parent['id']}/handoff"))
+    await until(lambda: len(providers["parent"].requests) > before, "the handoff request did not start")
+    child_gate.set()
+    await until(lambda: child["id"] not in rt.turns, "the child did not finish into deferral")
+    assert not [m for m in rt.store.messages(parent["id"])
+                if any(isinstance(p, Text) and p.text.startswith("[Notification: sub agent finished]")
+                       for p in m.message.parts)]
+    providers["parent"].replies.extend([[Text("continued")], [Text("thank")]])
+    handoff_gate.set()
+    response = await task
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    await _idle(rt)
+    counts = {}
+    for session in rt.store.sessions():
+        texts = await _texts(client, session.id)
+        counts[session.id] = sum(1 for role, t in texts
+                                 if role == "user" and t and t.startswith("[Notification: sub agent finished]")
+                                 and child["id"] in t)
+    assert counts.get(parent["id"], 0) == 0
+    assert counts.get(new["id"]) == 1
+    assert sum(counts.values()) == 1
+    assert rt.store.pending_reports() == []
+
+
+async def test_child_finishing_during_handoff_not_carried_is_dropped(env):
+    rt, client, providers, workspace = env
+    child_gate = asyncio.Event()
+    providers["parent"] = DeltaScripted([])
+    providers["child"] = DeltaScripted([[Text("late result")]], gate=child_gate)
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                                   [Text("started")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    handoff_gate = asyncio.Event()
+    providers["parent"].gate = handoff_gate
+    providers["parent"].replies = [[Text("## Goal\nX\n\nCarry sub agents: none.")]]
+    before = len(providers["parent"].requests)
+    task = asyncio.ensure_future(client.post(f"/api/session/{parent['id']}/handoff"))
+    await until(lambda: len(providers["parent"].requests) > before, "the handoff request did not start")
+    child_gate.set()
+    await until(lambda: child["id"] not in rt.turns, "the child did not finish into deferral")
+    providers["parent"].replies.append([Text("continued")])
+    handoff_gate.set()
+    response = await task
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    await _idle(rt)
+    text = (await client.get(f"/api/session/{new['id']}/message")).json()[0]["parts"][0]["text"]
+    assert f'Not carried: {child["id"]} (helper, "Worker", idle → report dropped)' in text
+    assert rt.store.session(child["id"]).report_pending == 0
+    assert child["id"] not in rt.notify and rt.store.pending_reports() == []
+    for session in rt.store.sessions():
+        assert not [t for role, t in await _texts(client, session.id)
+                    if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+
+
+async def test_child_finishing_during_failed_handoff_delivers_to_old_session(env):
+    rt, client, providers, workspace = env
+    child_gate = asyncio.Event()
+    providers["parent"] = DeltaScripted([])
+    providers["child"] = DeltaScripted([[Text("late result")]], gate=child_gate)
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False, title="Worker")],
+                                   [Text("started")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    summary_started = asyncio.Event()
+    summary_fail = asyncio.Event()
+    original = providers["parent"].stream
+
+    async def failing(req):
+        last = "".join(p.text for p in req.messages[-1].parts if isinstance(p, Text))
+        if "Write that handoff" in last:
+            summary_started.set()
+            await summary_fail.wait()
+            raise ProviderError("summary failed")
+        async for event in original(req):
+            yield event
+
+    providers["parent"].stream = failing
+    providers["parent"].replies = [[Text("thank")]]
+    task = asyncio.ensure_future(client.post(f"/api/session/{parent['id']}/handoff"))
+    await summary_started.wait()
+    child_gate.set()
+    await until(lambda: child["id"] not in rt.turns, "the child did not finish into deferral")
+    summary_fail.set()
+    response = await task
+    assert response.status_code >= 400
+    await _idle(rt)
+    notices = [t for role, t in await _texts(client, parent["id"])
+               if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1 and notices[0].endswith("late result")
+    assert rt.store.pending_reports() == []
+    assert rt.store.session(child["id"]).report_pending == 0
+
+
+async def test_repeated_handoffs_carry_or_drop_owned_children(env):
+    rt, client, providers, workspace = env
+    gate = asyncio.Event()
+    providers["parent"] = DeltaScripted([])
+    providers["child"] = DeltaScripted([[Text("first")], [Text("after")]], gate=gate)
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [
+        [_call("c1", agent="helper", prompt="keep", wait=False, title="Keep"),
+         _call("c2", agent="helper", prompt="drop", wait=False, title="Drop")],
+        [Text("started")],
+    ]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and len(rt.store.children(parent["id"])) == 2
+                and all(c.id in rt.turns for c in rt.store.children(parent["id"])),
+                "the parent turn to end with both children running")
+    children = {c["title"]: c for c in (await client.get(f"/api/session/{parent['id']}/children")).json()}
+    keep, drop = children["Keep"], children["Drop"]
+    providers["parent"].replies = [
+        [Text(f"## Goal\nA\n\nCarry sub agents: {keep['id']}, {drop['id']}.")],
+        [Text("B continued")],
+    ]
+    response = await client.post(f"/api/session/{parent['id']}/handoff")
+    assert response.status_code == 201, response.text
+    b = response.json()["session"]
+    await until(lambda: b["id"] not in rt.turns, "B continuation did not finish")
+    assert {c.id for c in rt._owned_children(b["id"])} == {keep["id"], drop["id"]}
+    providers["parent"].replies = [
+        [Text(f"## Goal\nB\n\nCarry sub agents: {keep['id']}.")],
+        [Text("C continued")],
+    ]
+    response = await client.post(f"/api/session/{b['id']}/handoff")
+    assert response.status_code == 201, response.text
+    c = response.json()["session"]
+    await until(lambda: c["id"] not in rt.turns, "C continuation did not finish")
+    assert drop["id"] not in rt.turns
+    assert rt.store.turns_for_session(drop["id"])[-1]["status"] == "interrupted"
+    assert rt.store.session(drop["id"]).carried_to is None
+    assert rt.store.session(keep["id"]).carried_to == c["id"]
+    assert rt.store.session(keep["id"]).report_to == c["id"]
+    assert [child.id for child in rt._owned_children(c["id"])] == [keep["id"]]
+    assert keep["id"] in rt._list_children(c["id"]) and drop["id"] not in rt._list_children(c["id"])
+    with pytest.raises(runtime_module.ToolError, match="not a sub agent"):
+        rt._message_child(c["id"], {"session": drop["id"], "message": "x"})
+    c_text = (await client.get(f"/api/session/{c['id']}/message")).json()[0]["parts"][0]["text"]
+    assert f'{drop["id"]} (helper, "Drop", running → interrupted)' in c_text
+    providers["parent"].replies.append([Text("thank")])
+    gate.set()
+    await _idle(rt)
+    notices = [t for role, t in await _texts(client, c["id"])
+               if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1 and notices[0].endswith("first")
+    assert not [t for role, t in await _texts(client, b["id"])
+                if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert not [t for role, t in await _texts(client, parent["id"])
+                if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    providers["parent"].replies.append([Text("thanks again")])
+    assert "was idle; started a new turn" in rt._message_child(
+        c["id"], {"session": keep["id"], "message": "next"})
+    await _idle(rt)
+    notices = [t for role, t in await _texts(client, c["id"])
+               if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 2 and notices[0].endswith("first") and notices[1].endswith("after")

@@ -2249,6 +2249,23 @@ the session's cache, and a tool call in the reply is ignored. Each request and r
   message on the new one, and `session.handoff_failed {error}` when an automatic attempt failed (the session is
   unchanged and the next completed turn tries again). The new session reloads the MCP configuration and connects
   enabled servers like any new root session; see [mcp.md](mcp.md#lifecycle). Session JSON carries `continued_from` (the session whose summary this one starts from; stored on the session row and cleared if that session is deleted) and `continued_to` (the newest session started from this one). The handoff card names the original and `/origin` opens it. `/continuation` has been removed from both clients; manual `/continue` is unchanged.
+
+  **Children across a handoff.** When the old session has candidate owned sub agents (its direct children plus
+  children carried into it; running, with an undelivered
+  report, or idle and active in its last 50 steps), the handoff request lists up to 30 of them (ID, agent, title, state,
+  then `and N more`) and asks the summary to end with `Carry sub agents: <ids>` or `Carry sub agents: none`. Core
+  parses that line tolerantly (case, spacing, backticks, trailing punctuation), keeps only candidate IDs, notes ignored
+  ones, strips the line from the summary, and appends a Core-written block to the same first message: `Sub agents
+  carried: ...` and `Not carried: ...`. A missing or unparsable line carries every running child and every child with an
+  undelivered report and says so in the block. Carried children move their report route (`notify` and durable
+  `report_to`) to the new session and record `carried_to` on their row, so `message_session`, `inspect_session` and
+  `list_session` from the new session reach them when walking `continued_from` (uncarried children of the old session
+  are not reachable, and `parent_id`/`parent_call_id` are never rewritten). Not-carried running children are interrupted
+  at handoff; a not-carried child with an undelivered report has its route cleared and is listed as report dropped; idle
+  not-carried children are untouched. A child finishing while the summary is written has its report deferred under the
+  route lock until the carry is applied: a carried child's report goes to the new session exactly once, a not-carried
+  child's report is dropped and listed as report dropped, and an aborted handoff delivers deferred reports to the old
+  session. Report-route moves and delivery are serialized so each report is delivered exactly once.
 - **Titles.** The first words of the first prompt are the title at once; a model-written title (Title Case, a few
   words, from the first message only) replaces it unless the user renamed the session meanwhile. The model comes from `[context] title_models`, tried in order; if all fail the first words stay. The `mock/` provider is skipped.
 
