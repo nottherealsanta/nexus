@@ -140,7 +140,7 @@ def test_blip_shorter_than_min_speech_ignored():
 
 
 def test_speech_pause_speech_is_one_utterance():
-    det, smart = make(probs=[0.1, 0.9])
+    det, smart = make(probs=[0.1, 0.1, 0.9])
     events = []
     events += det.feed(frames(10, speech=True))
     events += det.feed(frames(7, speech=False))
@@ -157,7 +157,7 @@ def test_speech_pause_speech_is_one_utterance():
     assert len(ended) == 1
     assert ended[0].reason == "smart_turn"
     assert ended[0].p_complete == pytest.approx(0.9)
-    assert smart.calls == 2
+    assert smart.calls == 3
     # 10 speech + 7 pause + 10 waiting + 10 resumed speech + 7 pause frames (no silence preceded the speech).
     assert ended[0].audio.size == 44 * FRAME_SAMPLES
 
@@ -191,7 +191,21 @@ def test_max_pause_timeout():
     assert ended[0].reason == "timeout"
     assert ended[0].p_complete == pytest.approx(0.2)
     assert ended[0].t == pytest.approx(pauses[0].t + 1.0, abs=FRAME_SECONDS)
-    assert smart.calls == 1
+    assert smart.calls >= 2
+
+
+def test_smart_turn_rechecked_during_pause():
+    det, smart = make(probs=[0.1, 0.1, 0.9])
+    events = det.feed(frames(10, speech=True))
+    events += det.feed(frames(40, speech=False))
+    pauses = [e for e in events if isinstance(e, SpeechPaused)]
+    ended = [e for e in events if isinstance(e, TurnEnded)]
+    assert len(pauses) == 1
+    assert len(ended) == 1
+    assert ended[0].reason == "smart_turn"
+    assert ended[0].p_complete == pytest.approx(0.9)
+    assert ended[0].t < pauses[0].t + 1.0
+    assert smart.calls >= 3
 
 
 def test_pre_roll_included_in_utterance():

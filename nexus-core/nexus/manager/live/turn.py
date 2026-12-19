@@ -9,7 +9,8 @@ The caller feeds float32 mono 16 kHz PCM in arbitrary chunks; ``feed`` emits ``T
 An utterance's audio includes ``pre_roll_ms`` before the first speech frame and continues across short pauses.
 Speech shorter than ``min_speech_ms`` is discarded. Smart Turn's log-mel features are implemented with numpy only
 (no transformers dependency) and match WhisperFeatureExtractor's torch path; both models live in the standard Hugging
-Face hub cache and are verified against pinned sizes and SHA-256 digests.
+Face hub cache and are verified against pinned sizes and SHA-256 digests. While paused, Smart Turn is re-evaluated
+as more silence (or soft speech the VAD missed) arrives, so an utterance can complete before ``max_pause_ms``.
 """
 from __future__ import annotations
 
@@ -39,6 +40,7 @@ SILERO_VAD_SIZE = 2_243_022
 SILERO_VAD_SHA256 = "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808"
 
 SMART_TURN_WINDOW = 8 * SAMPLE_RATE
+SMART_TURN_RECHECK_SECONDS = 0.2
 _FEATURE_SIZE = 80
 _N_FFT = 400
 _HOP_LENGTH = 160
@@ -278,6 +280,7 @@ class TurnDetector:
         self._silence_s = 0.0
         self._progress_s = 0.0
         self._last_p_complete = 0.0
+        self._next_check_s = 0.0
 
     @property
     def speech_prob(self) -> float:
@@ -316,6 +319,7 @@ class TurnDetector:
         self._silence_s = 0.0
         self._progress_s = 0.0
         self._last_p_complete = 0.0
+        self._next_check_s = 0.0
 
     def _classify(self, audio: np.ndarray) -> float:
         features = log_mel_features(audio)[None, :, :]
@@ -396,6 +400,7 @@ class TurnDetector:
             self._last_p_complete = p_complete
             self._progress_s = 0.0
             self._phase = "paused"
+            self._next_check_s = self._silence_s + SMART_TURN_RECHECK_SECONDS
             if self._silence_s + 1e-9 >= self.max_pause_s:
                 self._end_utterance()
                 return TurnEnded(t=t, audio=audio, p_complete=p_complete, reason="timeout")
@@ -410,9 +415,20 @@ class TurnDetector:
         self._silence_s += FRAME_SECONDS
         if self._silence_s + 1e-9 >= self.max_pause_s:
             audio = self._audio()
-            p_complete = self._last_p_complete
+            p_complete = self._classify(audio)
+            if p_complete >= self.complete_threshold:
+                self._end_utterance()
+                return TurnEnded(t=t, audio=audio, p_complete=p_complete, reason="smart_turn")
             self._end_utterance()
             return TurnEnded(t=t, audio=audio, p_complete=p_complete, reason="timeout")
+        if self._silence_s + 1e-9 >= self._next_check_s:
+            audio = self._audio()
+            p_complete = self._classify(audio)
+            if p_complete >= self.complete_threshold:
+                self._end_utterance()
+                return TurnEnded(t=t, audio=audio, p_complete=p_complete, reason="smart_turn")
+            self._last_p_complete = p_complete
+            self._next_check_s += SMART_TURN_RECHECK_SECONDS
         return None
 
 
