@@ -121,8 +121,7 @@ class LiveVoice:
             context = {}
         base = with_status(digest) if digest else INSTRUCTIONS
         instructions = with_context(base, memory=str(context.get("memory") or ""),
-                                    soul=str(context.get("soul") or ""),
-                                    previous_calls=str(context.get("previous_calls") or ""))
+                                    soul=str(context.get("soul") or ""))
         try:
             offer = self._prepared[1] if self._prepared is not None else await peer.offer()
             self._prepared = None

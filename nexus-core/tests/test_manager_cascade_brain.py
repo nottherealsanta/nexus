@@ -17,6 +17,7 @@ from nexus.manager.live.cascade_brain import (
     ClauseSplitter,
     Delegated,
     LlmConfig,
+    is_access_refusal,
     sanitize_assistant_text,
 )
 from nexus.manager.live.cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT
@@ -218,6 +219,44 @@ async def test_llamacpp_reply_keeps_old_request_shape():
     assert body["cache_prompt"] is True
     assert body["max_tokens"] == 200
     assert "reasoning_effort" not in body
+
+
+def test_access_refusal_regex():
+    assert is_access_refusal("I don't have any way to see your sessions.")
+    assert is_access_refusal("I can't see your computer or projects.")
+    assert is_access_refusal("I cannot access your files.")
+    assert is_access_refusal("There is no access to the system.")
+    assert not is_access_refusal("Sure, let me check on that.")
+    assert not is_access_refusal("I can help with small talk or jokes.")
+
+
+async def test_refusal_first_clause_retries_with_required_tool_choice(caplog):
+    brain, server, delegated, _ = make_brain([
+        content_sse("I don't have access to your computer, projects, or sessions."),
+        tool_sse("what projects are running right now?"),
+    ])
+    items = await collect(brain.reply("what projects are running right now?"))
+    assert items == [Delegated(id="d1", text="what projects are running right now?", ack=True)]
+    assert delegated == [("d1", "what projects are running right now?")]
+    assert brain.pending() == ["d1"]
+    assert [body["tool_choice"] for body in server.requests] == ["auto", "required"]
+    assert "don't have access" not in json.dumps(brain._messages)
+    assert any("refused computer access" in r.getMessage() for r in caplog.records)
+
+
+async def test_refusal_after_required_retry_is_discarded(caplog):
+    brain, server, delegated, _ = make_brain([
+        content_sse("I can't see your sessions."),
+        content_sse("I still cannot access your projects."),
+    ])
+    items = await collect(brain.reply("what sessions are running?"))
+    assert items == []
+    assert delegated == []
+    assert [body["tool_choice"] for body in server.requests] == ["auto", "required"]
+    assert "I can't see your sessions" not in json.dumps(brain._messages)
+    assert "I still cannot access your projects" not in json.dumps(brain._messages)
+    assert len(brain._messages) == 2  # system + user, no assistant refusal stored
+    assert any("refused computer access" in r.getMessage() for r in caplog.records)
 
 
 async def test_tool_call_only_yields_delegated_ack_true():

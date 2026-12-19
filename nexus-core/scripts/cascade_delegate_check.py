@@ -18,6 +18,7 @@ from typing import Any
 import httpx
 
 from nexus.config import CASCADE_EXTRA_BODY_DEFAULT, CASCADE_MODEL_DEFAULT, CASCADE_URL_DEFAULT, ConfigFile
+from nexus.manager.live.cascade_brain import is_access_refusal
 from nexus.manager.live.cascade_prompt import SYSTEM_PROMPT, TOOLS
 
 DELEGATE_PHRASES = [
@@ -33,7 +34,18 @@ DELEGATE_PHRASES = [
     "remind me to call mom at six",
     "check my messages",
     "search the web for the latest release",
+    "Uh, can you tell me how many projects do we have online right now, um? And, uh, can you see the sessions that are live?",
+    "Can you go check what sessions are running right now?",
 ]
+REFUSAL_HISTORY_CASE = (
+    "prior assistant refusal: what projects are running right now?",
+    [
+        {"role": "user", "content": "how many projects are running?"},
+        {"role": "assistant",
+         "content": "I don't have access to your computer, projects, or sessions."},
+        {"role": "user", "content": "what projects are running right now?"},
+    ],
+)
 NON_DELEGATE_PHRASES = [
     "hello",
     "tell me a joke",
@@ -56,15 +68,13 @@ def _settings() -> tuple[str, str, dict[str, Any], str]:
     return str(url), str(model), dict(extra), effort
 
 
-def _request_body(model: str, extra: dict[str, Any], effort: str, phrase: str) -> dict[str, Any]:
+def _request_body(model: str, extra: dict[str, Any], effort: str,
+                  messages: list[dict[str, str]], tool_choice: str = "auto") -> dict[str, Any]:
     body: dict[str, Any] = {
         "model": model,
-        "messages": [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": phrase},
-        ],
+        "messages": [{"role": "system", "content": SYSTEM_PROMPT}, *messages],
         "tools": TOOLS,
-        "tool_choice": "auto",
+        "tool_choice": tool_choice,
         "temperature": 1.0,
         "top_p": 0.95,
         "top_k": 20,
@@ -80,11 +90,12 @@ def _request_body(model: str, extra: dict[str, Any], effort: str, phrase: str) -
     return body
 
 
-def _run(url: str, model: str, extra: dict[str, Any], effort: str, phrase: str) -> tuple[bool, str]:
+def _run(url: str, model: str, extra: dict[str, Any], effort: str,
+         messages: list[dict[str, str]], tool_choice: str = "auto") -> tuple[bool, str]:
     try:
         with httpx.Client(timeout=httpx.Timeout(60.0)) as client:
             with client.stream("POST", url.rstrip("/") + "/chat/completions",
-                               json=_request_body(model, extra, effort, phrase)) as response:
+                               json=_request_body(model, extra, effort, messages, tool_choice)) as response:
                 if response.status_code != 200:
                     response.read()
                     return False, f"HTTP {response.status_code}"
@@ -115,7 +126,7 @@ def _run(url: str, model: str, extra: dict[str, Any], effort: str, phrase: str) 
                             if fn.get("arguments"):
                                 cur["arguments"] += str(fn["arguments"])
                 delegated = any(cur["name"] == "delegate" for cur in calls.values())
-                detail = " ".join(text).strip()
+                detail = "".join(text).strip()
                 if delegated:
                     detail = next((cur["arguments"] for cur in calls.values() if cur["name"] == "delegate"), "")
                 return delegated, detail.lstrip("{").rstrip("}")[:90]
@@ -131,26 +142,39 @@ def main() -> int:
     print(f"endpoint={url} model={model} extra_body={json.dumps(extra, sort_keys=True)} reasoning_effort={effort!r}")
     rows: list[tuple[str, str, int, int, list[str]]] = []
     started = time.monotonic()
-    for expected, phrases in (("delegate", DELEGATE_PHRASES), ("no-delegate", NON_DELEGATE_PHRASES)):
-        for phrase in phrases:
+    delegate_cases = [(phrase, [{"role": "user", "content": phrase}]) for phrase in DELEGATE_PHRASES]
+    delegate_cases.append((REFUSAL_HISTORY_CASE[0], REFUSAL_HISTORY_CASE[1]))
+    required_full = set(DELEGATE_PHRASES[-2:]) | {REFUSAL_HISTORY_CASE[0]}
+    cases = (
+        ("delegate", delegate_cases),
+        ("no-delegate", [(phrase, [{"role": "user", "content": phrase}]) for phrase in NON_DELEGATE_PHRASES]),
+    )
+    for expected, case_list in cases:
+        for phrase, messages in case_list:
             passed = 0
             details: list[str] = []
             for _ in range(RUNS):
-                delegated, detail = _run(url, model, extra, effort, phrase)
+                delegated, detail = _run(url, model, extra, effort, messages)
+                if (expected == "delegate" and phrase == REFUSAL_HISTORY_CASE[0]
+                        and not delegated and is_access_refusal(detail)):
+                    delegated, detail = _run(url, model, extra, effort, messages, tool_choice="required")
+                    detail = "required-retry: " + detail
                 ok = delegated if expected == "delegate" else not delegated
                 passed += int(ok)
                 details.append(("call" if delegated else "text") + ": " + (detail or "empty"))
             rows.append((expected, phrase, passed, RUNS, details))
-    print(f"\n{'expected':<12} {'pass':>6}  {'phrase':<48} sample")
+    print(f"\n{'expected':<12} {'pass':>6}  {'phrase':<64} sample")
     for expected, phrase, passed, runs, details in rows:
-        print(f"{expected:<12} {passed}/{runs:<4} {phrase:<48} {details[0][:70]}")
+        print(f"{expected:<12} {passed}/{runs:<4} {phrase:<64} {details[0][:70]}")
     d_pass = sum(passed for expected, _, passed, _, _ in rows if expected == "delegate")
     d_total = sum(runs for expected, _, _, runs, _ in rows if expected == "delegate")
     n_pass = sum(passed for expected, _, passed, _, _ in rows if expected == "no-delegate")
     n_total = sum(runs for expected, _, _, runs, _ in rows if expected == "no-delegate")
-    ok = d_pass >= 35 and n_pass >= 8
+    new_ok = all(passed == runs for expected, phrase, passed, runs, _ in rows
+                 if expected == "delegate" and phrase in required_full)
+    ok = d_pass >= 35 and n_pass >= 8 and new_ok
     print(f"\ndelegate {d_pass}/{d_total} (need >=35), non-delegate {n_pass}/{n_total} (need >=8), "
-          f"{time.monotonic() - started:.1f}s: {'PASS' if ok else 'FAIL'}")
+          f"new cases full={new_ok}, {time.monotonic() - started:.1f}s: {'PASS' if ok else 'FAIL'}")
     return 0 if ok else 1
 
 

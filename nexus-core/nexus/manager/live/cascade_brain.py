@@ -67,6 +67,22 @@ MECHANISM_RE = re.compile(
     r"|\b(?:search|browse)(?:ing)?\s+the\s+web\s+directly\b",
     re.IGNORECASE,
 )
+ACCESS_REFUSAL_RE = re.compile(
+    r"(?:(?:don['’]?t|do\s+not|doesn['’]?t|does\s+not)\s+have\s+(?:any\s+)?(?:access|way|ability|info|information|visibility)"
+    r"|(?:can['’]?t|cannot|can\s+not|unable\s+to)\s+(?:see|access|view|read|check|reach)"
+    r"|no\s+access(?:\s+to)?)"
+    r".{0,80}?\b(?:computer|projects?|sessions?|files?|system|machine)\b"
+    r"|\b(?:computer|projects?|sessions?|files?|system|machine)\b.{0,80}?"
+    r"(?:(?:don['’]?t|do\s+not|doesn['’]?t|does\s+not)\s+have\s+(?:any\s+)?(?:access|way|ability|info|information|visibility)"
+    r"|(?:can['’]?t|cannot|can\s+not|unable\s+to)\s+(?:see|access|view|read|check|reach)"
+    r"|no\s+access(?:\s+to)?)",
+    re.IGNORECASE,
+)
+
+
+def is_access_refusal(text: str) -> bool:
+    """True when a spoken reply claims it cannot see the user's computer, projects, sessions or files."""
+    return bool(ACCESS_REFUSAL_RE.search(text or ""))
 SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+|\n+")
 WORD_RE = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z]+)?")
 
@@ -574,71 +590,108 @@ class CascadeBrain:
         allow_tools: bool,
         outcome: dict[str, Any],
     ) -> AsyncIterator[Clause]:
-        splitter = ClauseSplitter()
-        emitted_parts: list[str] = []
-        clauses = 0
-        tool_calls: dict[int, _ToolCall] = {}
+        for attempt in range(2):
+            tool_choice = "auto" if attempt == 0 else "required"
+            splitter = ClauseSplitter()
+            emitted_parts: list[str] = []
+            clauses = 0
+            tool_calls: dict[int, _ToolCall] = {}
+            refused = False
+            discarded = False
 
-        def guarded(raw: str) -> Clause | None:
-            text = _guard_clause(raw)
-            if not text:
-                return None
-            return Clause(text)
+            def reject_refusal(text: str) -> bool:
+                nonlocal refused, discarded
+                if not is_access_refusal(text):
+                    return False
+                if allow_tools and attempt == 0:
+                    log.warning("cascade reply refused computer access (%r); retrying with tool_choice=required", text)
+                    refused = True
+                else:
+                    log.warning("cascade reply refused computer access (%r); discarding", text)
+                    discarded = True
+                return True
 
-        stream = self._stream_completion(request_messages)
-        try:
-            async for delta in stream:
-                content = delta.get("content")
-                if content:
-                    for raw in splitter.feed(content):
-                        clause = guarded(raw)
-                        if clause is not None:
-                            clauses += 1
-                            emitted_parts.append(clause.text)
-                            assistant["content"] = " ".join(emitted_parts)
-                            yield clause
-                if allow_tools:
-                    for tc_delta in delta.get("tool_calls") or []:
-                        idx = int(tc_delta.get("index", 0))
-                        cur = tool_calls.setdefault(idx, _ToolCall(index=idx))
-                        if tc_delta.get("id"):
-                            cur.id = str(tc_delta["id"])
-                        fn = tc_delta.get("function") or {}
-                        if fn.get("name"):
-                            cur.name += str(fn["name"])
-                        if fn.get("arguments"):
-                            cur.arguments += str(fn["arguments"])
-        finally:
-            await stream.aclose()
-
-        for raw in splitter.flush():
-            clause = guarded(raw)
-            if clause is not None:
-                clauses += 1
-                emitted_parts.append(clause.text)
-                assistant["content"] = " ".join(emitted_parts)
-                yield clause
-
-        calls: list[_ToolCall] = []
-        for idx in sorted(tool_calls):
-            call = tool_calls[idx]
-            args = call.arguments
+            stream = self._stream_completion(request_messages, tool_choice=tool_choice)
             try:
-                parsed = json.loads(args) if args else {}
-            except Exception:  # noqa: BLE001
-                parsed = {}
-            request = ""
-            if isinstance(parsed, dict):
-                request = str(parsed.get("text", "")).strip()
-            if not request:
-                request = str(args or "").strip().strip('"')
-            call.text = _norm_ws(request)
-            if call.text:
-                calls.append(call)
+                async for delta in stream:
+                    content = delta.get("content")
+                    if content:
+                        for raw in splitter.feed(content):
+                            text = _guard_clause(raw)
+                            if not text:
+                                continue
+                            if clauses == 0 and reject_refusal(text):
+                                break
+                            clauses += 1
+                            emitted_parts.append(text)
+                            assistant["content"] = " ".join(emitted_parts)
+                            yield Clause(text)
+                        if refused or discarded:
+                            break
+                    if allow_tools:
+                        for tc_delta in delta.get("tool_calls") or []:
+                            idx = int(tc_delta.get("index", 0))
+                            cur = tool_calls.setdefault(idx, _ToolCall(index=idx))
+                            if tc_delta.get("id"):
+                                cur.id = str(tc_delta["id"])
+                            fn = tc_delta.get("function") or {}
+                            if fn.get("name"):
+                                cur.name += str(fn["name"])
+                            if fn.get("arguments"):
+                                cur.arguments += str(fn["arguments"])
+            finally:
+                await stream.aclose()
+            if discarded:
+                assistant["content"] = ""
+                outcome["text"] = ""
+                outcome["calls"] = []
+                outcome["any_text"] = False
+                return
+            if refused:
+                assistant["content"] = ""
+                continue
 
-        outcome["text"] = " ".join(emitted_parts).strip()
-        outcome["calls"] = calls
-        outcome["any_text"] = clauses > 0
+            for raw in splitter.flush():
+                text = _guard_clause(raw)
+                if not text:
+                    continue
+                if clauses == 0 and reject_refusal(text):
+                    break
+                clauses += 1
+                emitted_parts.append(text)
+                assistant["content"] = " ".join(emitted_parts)
+                yield Clause(text)
+            if discarded:
+                assistant["content"] = ""
+                outcome["text"] = ""
+                outcome["calls"] = []
+                outcome["any_text"] = False
+                return
+            if refused:
+                assistant["content"] = ""
+                continue
+
+            calls: list[_ToolCall] = []
+            for idx in sorted(tool_calls):
+                call = tool_calls[idx]
+                args = call.arguments
+                try:
+                    parsed = json.loads(args) if args else {}
+                except Exception:  # noqa: BLE001
+                    parsed = {}
+                request = ""
+                if isinstance(parsed, dict):
+                    request = str(parsed.get("text", "")).strip()
+                if not request:
+                    request = str(args or "").strip().strip('"')
+                call.text = _norm_ws(request)
+                if call.text:
+                    calls.append(call)
+
+            outcome["text"] = " ".join(emitted_parts).strip()
+            outcome["calls"] = calls
+            outcome["any_text"] = clauses > 0
+            return
 
     def _backend_params(self) -> dict[str, Any]:
         if self.config.backend == "mlx":
@@ -651,12 +704,14 @@ class CascadeBrain:
             "cache_prompt": self.config.cache_prompt,
         }
 
-    async def _stream_completion(self, messages: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+    async def _stream_completion(
+        self, messages: list[dict[str, Any]], *, tool_choice: str = "auto"
+    ) -> AsyncIterator[dict[str, Any]]:
         body = {
             "model": self.config.model,
             "messages": messages,
             "tools": TOOLS,
-            "tool_choice": "auto",
+            "tool_choice": tool_choice,
             "temperature": self.config.temperature,
             "top_p": self.config.top_p,
             "top_k": self.config.top_k,

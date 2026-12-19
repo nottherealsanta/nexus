@@ -1,4 +1,4 @@
-"""Tightened Manager <-> voice context: shared memory, soul, history, compaction, transcript handoff and working."""
+"""Tightened Manager <-> voice context: shared memory, soul, compaction, transcript handoff and working."""
 from __future__ import annotations
 
 import asyncio
@@ -119,8 +119,10 @@ async def test_memory_and_soul_injected_into_cascade_and_gpt_live_instructions(t
     (tmp_path / "home" / "manager").mkdir(parents=True)
     memory_mod.write_memory("- Likes tea")
     soul_mod.write_soul("Warm and brief.")
-    voice_context.append_event("old", "user", "old question", ts=time.time() - 3600)
-    voice_context.save_summary("Old call summary.", call_id="old", ts=time.time() - 3600)
+    voice_dir = tmp_path / "home" / "manager" / "voice"
+    voice_dir.mkdir(parents=True)
+    (voice_dir / "history.jsonl").write_text(json.dumps({
+        "ts": time.time(), "call_id": "old", "kind": "user", "text": "old question"}) + "\n")
 
     h = Harness(tmp_path, monkeypatch, mode="cascade")
     try:
@@ -130,13 +132,17 @@ async def test_memory_and_soul_injected_into_cascade_and_gpt_live_instructions(t
         system = voice.brain._messages[0]["content"]
         assert "<soul>\nWarm and brief.\n</soul>" in system
         assert "<user_memory>\n- Likes tea\n</user_memory>" in system
-        assert "<previous_calls>" in system and "Old call summary." in system
+        assert "<previous_calls>" not in system and "old question" not in system
+        assert len(voice.brain._messages) == 1
 
-        instructions = with_context(with_status("calm"), memory="- Likes tea", soul="Warm and brief.",
-                                    previous_calls="<previous_calls>\nOld call summary.\n</previous_calls>")
+        instructions = with_context(with_status("calm"), memory="- Likes tea", soul="Warm and brief.")
         assert "<soul>\nWarm and brief.\n</soul>" in instructions
         assert "<user_memory>\n- Likes tea\n</user_memory>" in instructions
-        assert "<previous_calls>\nOld call summary.\n</previous_calls>" in instructions
+        assert "<previous_calls>" not in instructions
+
+        h.manager.record_voice(h.manager.call, "user", "new question")
+        assert h.manager.call.transcript[-1] == ("user", "new question")
+        assert "new question" not in (voice_dir / "history.jsonl").read_text()
     finally:
         await h.close()
 
@@ -181,66 +187,6 @@ async def test_soul_and_memory_api_get_put(h):
     assert response.status_code == 200 and response.json()["text"] == "- Prefers metric units"
     assert (await h.client.get("/api/manager/memory")).json()["text"] == "- Prefers metric units"
     assert memory_mod.read_memory() == "- Prefers metric units"
-
-
-async def test_history_is_bounded_and_resumes_recent_or_summarises_older(tmp_path, monkeypatch):
-    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
-    now = time.time()
-    voice_context.append_event("call_a", "user", "hello there", ts=now - 120)
-    voice_context.append_event("call_a", "assistant", "hi back", ts=now - 119)
-    voice_context.append_event("call_a", "delegation", "check weather", ts=now - 118)
-    voice_context.append_event("call_a", "result", "It is sunny", ts=now - 110)
-    resumed = voice_context.resume_messages(now=now, max_chars=10000)
-    assert resumed[0] == {"role": "user", "content": "hello there"}
-    assert resumed[1] == {"role": "assistant", "content": "hi back"}
-    assert "It is sunny" in resumed[2]["content"]
-    assert voice_context.resume_messages(now=now + 31 * 60) == []
-
-    voice_context.save_summary("Talked about weather.", call_id="call_a", ts=now - 100)
-    block = voice_context.previous_calls(now=now)
-    assert "<previous_calls>" in block and "Talked about weather." in block
-    assert "User: hello there" in block and "Assistant: hi back" in block
-
-    for i in range(2005):
-        voice_context.append_event("bulk", "user", f"line {i}", ts=now)
-    assert len(voice_context.read_history()) == voice_context.HISTORY_LIMIT
-
-
-async def test_previous_calls_drops_trailing_unanswered_and_older_than_24h(tmp_path, monkeypatch):
-    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "recent"))
-    now = time.time()
-    voice_context.append_event("old", "user", "ancient question", ts=now - 25 * 3600)
-    voice_context.append_event("old", "assistant", "ancient answer", ts=now - 25 * 3600 + 1)
-    voice_context.append_event("c", "user", "real question", ts=now - 120)
-    voice_context.append_event("c", "assistant", "real answer", ts=now - 119)
-    voice_context.append_event("c", "user", "trailing question", ts=now - 60)
-    block = voice_context.previous_calls(now=now)
-    assert "real question" in block and "real answer" in block
-    assert "trailing question" not in block
-    assert "ancient" not in block
-    voice_context.save_summary("stale summary", ts=now - 25 * 3600)
-    assert "stale summary" not in voice_context.previous_calls(now=now)
-
-    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "old"))
-    voice_context.append_event("o", "user", "very old", ts=now - 25 * 3600)
-    assert voice_context.previous_calls(now=now) == ""
-
-
-async def test_cascade_voice_resumes_previous_call_within_30_minutes(tmp_path, monkeypatch):
-    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
-    now = time.time()
-    voice_context.append_event("prev", "user", "remember the blue door", ts=now - 60)
-    voice_context.append_event("prev", "assistant", "Noted, the blue door.", ts=now - 59)
-    h = Harness(tmp_path, monkeypatch, mode="cascade")
-    try:
-        h.open_stream()
-        await h.start()
-        voice = CascadeVoice(h.manager, h.manager.call, speech=object(), transcribe=lambda _w: "")
-        contents = [m["content"] for m in voice.brain._messages[1:]]
-        assert "remember the blue door" in contents and "Noted, the blue door." in contents
-        assert "<previous_calls>" not in voice.brain._messages[0]["content"]
-    finally:
-        await h.close()
 
 
 async def test_transcript_handoff_block_and_carry_after_call_end(tmp_path, monkeypatch):

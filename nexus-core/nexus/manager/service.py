@@ -535,21 +535,15 @@ class ManagerService:
         return self.live
 
     def voice_context(self, call: Any = None) -> dict[str, Any]:
-        """What a voice call needs at call open: shared memory, the assistant-only soul, and previous calls."""
+        """What a voice call needs at call open: shared memory and the assistant-only soul."""
         del call
-        settings = self.settings()
-        context_tokens = int(settings.get("cascade_context_tokens", 16384) or 16384)
-        return {"memory": memory_mod.read_memory(), "soul": soul_mod.read_soul(),
-                "previous_calls": voice_context_mod.previous_calls(now=self.clock()),
-                "resume": voice_context_mod.resume_messages(now=self.clock(), max_chars=context_tokens * 4)}
+        return {"memory": memory_mod.read_memory(), "soul": soul_mod.read_soul()}
 
     def record_voice(self, call: Any, kind: str, text: str) -> None:
-        """Record one voice turn/event in the persistent log; user and assistant lines join the handoff transcript."""
+        """Append user/assistant lines to this call's handoff transcript (no history is persisted between calls)."""
         text = text.strip() if isinstance(text, str) else ""
         if not text:
             return
-        call_id = getattr(call, "call_id", "") or ""
-        voice_context_mod.append_event(call_id, kind, text, ts=self.clock())
         if kind in ("user", "assistant"):
             call.transcript.append((kind, text))
 

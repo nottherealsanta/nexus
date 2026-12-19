@@ -40,15 +40,13 @@ RECONNECT_NOTICE = (
     "to repeat only if it matters.")
 
 
-def with_context(base: str, *, memory: str = "", soul: str = "", previous_calls: str = "") -> str:
+def with_context(base: str, *, memory: str = "", soul: str = "") -> str:
     """The voice instructions plus the shared context injected at call open."""
     parts = [base.rstrip()]
     if soul:
         parts.append(f"<soul>\n{soul}\n</soul>")
     if memory:
         parts.append(f"<user_memory>\n{memory}\n</user_memory>")
-    if previous_calls:
-        parts.append(previous_calls)
     return "\n\n".join(parts) + "\n"
 
 

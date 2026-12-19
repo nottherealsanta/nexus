@@ -26,15 +26,13 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
   GPT-Live. It is never injected into the Manager's own context. The Manager sees it only through the frozen
   `read_soul` tool and changes it with `edit_soul(text)` (full new content, the user's words, audited; applies from
   the next voice call). `GET/PUT /api/manager/soul` is the clients' free-text editor.
-- **Persistent voice context.** Voice turns (user, assistant, delegation, result) are appended with timestamps and
-  call id to `$NEXUS10_HOME/manager/voice/history.jsonl` (bounded to the last ~2000 lines). A Cascade call that starts
-  within 30 minutes of the previous call ending resumes that call's recent messages within the token budget; older
-  calls get a `<previous_calls>` block (stored summary plus the last few turns) in the system context. GPT-Live gets
-  the same `<previous_calls>` block in its instructions at call open. When the Cascade context exceeds 75% of
-  `manager.cascade_context_tokens` (default 16384), between turns the oldest messages are summarised by the same
-  voice LLM endpoint into one `<conversation_summary>` message, the recent turns are kept and the prefix is re-warmed
-  through the existing prefill hook; if the summary call fails, the old chunk-drop fallback applies. The latest
-  summary is persisted for the next call's `<previous_calls>`.
+- **Fresh voice context per call (user decision 2026-12-19).** Every new Cascade or GPT-Live call starts a fresh
+  conversation with only its instructions/system prompt plus `<soul>` and `<user_memory>` injected at call open.
+  Previous call messages, `<previous_calls>`, and persisted voice history are never resumed, and nothing is written
+  to `history.jsonl`. Within a Cascade call, when the context exceeds 75% of `manager.cascade_context_tokens`
+  (default 16384), between turns the oldest messages are summarised by the same voice LLM endpoint into one
+  `<conversation_summary>` message, the recent turns are kept and the prefix is re-warmed through the existing
+  prefill hook; if the summary call fails, the old chunk-drop fallback applies. The summary lives only for that call.
 - **Transcript handoff.** Every delegation sends the Manager the voice transcript since the last handoff (including
   non-delegated exchanges) as a `<voice_transcript>` block before the delegated request in the Manager's user
   utterance (last 4000 characters, clipped is stated). At call end any transcript not yet handed over is carried
@@ -148,6 +146,8 @@ flowchart LR
   paced at playback speed. A `delegate` call plays a cached ack clip (when the LLM said nothing) and hands the user's
   request to the unchanged Manager with `svc.live_utterance`; the Manager's sentences are collected and, when its turn
   ends, passed to `brain.add_result`. A 100 ms ticker announces pending results when the user and the voice are quiet.
+  If the first clause of a reply claims no access to the user's computer/projects/sessions/files, it is discarded
+  before TTS and not stored; the same turn is re-requested with `tool_choice: "required"`.
 - **Barge-in** is full duplex: 400 ms of VAD speech while the voice is speaking sends the client `clear`, stops
   TTS, closes the reply and tells the brain what was actually played (`brain.spoken(..., interrupted=True)`: the
   clauses fully sent plus the current one if at least half played). `CascadeVoice._is_backchannel` is the seam for

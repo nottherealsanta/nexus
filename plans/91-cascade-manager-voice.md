@@ -103,14 +103,24 @@ the reference and fallback.
       call `delegate` immediately, while keeping the result-turn and no-markdown speech rules and narrowing the
       clarifying-question rule. `scripts/cascade_delegate_check.py` (env-gated live check) passed **36/36**
       delegate phrases and **9/9** non-delegate phrases on the live `:8081` MiniCPM5 server; replay of the GPT-Live
-      recording made 7 delegate calls (weather, sessions, doubled checks) with TTFT median ~0.5 s. `voice_context.py`
-      `previous_calls` now drops trailing unanswered user lines and ignores entries older than 24 h.
+      recording made 7 delegate calls (weather, sessions, doubled checks) with TTFT median ~0.5 s.
 - [x] 8. DSpark drafter rechecked and dropped (2026-12-19): wired correctly, but on the M4 a width-4 MoE verify costs
       ~2.1 decode steps and a full round ~2.7–3.0, with ~2 tokens accepted, so it is slower in mlx-vlm and in latest
       llama.cpp alike (hamming `voice-cascade-bench` `results/dspark_profile.md`).
 - [x] 9. Cleanup (user decision 2026-12-19): MiniCPM5 MLX target-only is the only model kept on hamming; Loyal 6GB,
       Inkling 2 Mini, the DSpark drafter, their GGUFs/builds/venvs and the `local.loyal-llm` / `local.inkling-llm`
       launchd jobs are deleted. Bench scripts and results stay.
+- [x] 10. Fresh conversation per call and refusal guard (user decision 2026-12-19): a live call after an old-prompt
+      call copied the previous assistant refusal, so every new Cascade and GPT-Live call now starts with only the
+      system prompt/instructions plus `<soul>` and `<user_memory>`; previous-call messages, `<previous_calls>`,
+      `history.jsonl` writes and persisted summaries are gone (within-call compaction stays). Cascade discards a
+      reply whose first clause claims no access to the computer/projects/sessions/files, logs it, and re-requests the
+      same turn with `tool_choice: "required"` (a second refusal is discarded too). `cascade_prompt.py` now names
+      `delegate` as able to see the computer/projects/sessions/files, set reminders and look up live info/news/web/
+      dates/messages/device actions, says to ignore earlier refusals, and narrows clarifying questions. Live
+      `scripts/cascade_delegate_check.py` (including the multi-question phrase, "Can you go check what sessions are
+      running right now?" and a prior-refusal history case) passed **45/45** delegate (the history case delegated via
+      the required-tool-choice guard) and **9/9** non-delegate.
 
 ## Latency mitigations (planned)
 
