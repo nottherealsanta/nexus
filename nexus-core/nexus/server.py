@@ -1137,19 +1137,30 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         except Exception:
             logging.getLogger(__name__).warning("wake TTS warm failed", exc_info=True)
 
+    wake_loop: asyncio.AbstractEventLoop | None = None
     wake_warm_task: asyncio.Task[None] | None = None
 
-    def on_wake_hold(held: bool) -> None:
+    def apply_wake_hold(held: bool) -> None:
         nonlocal wake_warm_task
         speech.set_wake_hold(held)
         if not held:
             return
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            return
         if wake_warm_task is None or wake_warm_task.done():
-            wake_warm_task = loop.create_task(warm_wake_speech())
+            wake_warm_task = asyncio.get_running_loop().create_task(warm_wake_speech())
+
+    def on_wake_hold(held: bool) -> None:
+        nonlocal wake_loop
+        loop = wake_loop
+        if loop is None:
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            wake_loop = loop
+        try:
+            loop.call_soon_threadsafe(apply_wake_hold, held)
+        except RuntimeError:
+            pass
 
     wake.set_hold_callback(on_wake_hold)
 
@@ -3373,6 +3384,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:
+        nonlocal wake_loop
+        wake_loop = asyncio.get_running_loop()
         try:
             await asyncio.to_thread(agent_overrides.startup_cleanup)
         except Exception:

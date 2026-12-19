@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from typing import Any
 
@@ -179,21 +180,71 @@ async def test_wake_lease_warms_and_release_resumes_idle(api, monkeypatch) -> No
 
     monkeypatch.setattr(SpeechService, "warm", warm)
     monkeypatch.setattr(SpeechService, "set_wake_hold", record_hold)
+
+    async def wait_holds(expected: list[bool]) -> None:
+        for _ in range(100):
+            if holds == expected:
+                return
+            await asyncio.sleep(0.01)
+        assert holds == expected
+
     await open_stream(app, client)
     token = await acquire(client)
     await asyncio.wait_for(warmed.wait(), 2.0)
-    assert holds == [True]
+    await wait_holds([True])
     await client.post("/api/wake/listener/release", json={"token": token})
-    assert holds == [True, False]
+    await wait_holds([True, False])
 
     clock = Clock()
     app.state.wake.monotonic = clock.monotonic
     await acquire(client)
     await asyncio.wait_for(warmed.wait(), 2.0)
-    assert holds == [True, False, True]
+    await wait_holds([True, False, True])
     clock.advance(LEASE_TTL_SECONDS + 1)
     app.state.wake.sweep()
-    assert holds == [True, False, True, False]
+    await wait_holds([True, False, True, False])
+
+
+@pytest.mark.asyncio
+async def test_wake_hold_from_plain_thread_schedules_idle(api, monkeypatch) -> None:
+    _, app, _ = api
+    loop = asyncio.get_running_loop()
+    queue: asyncio.Queue[tuple[bool, SpeechService]] = asyncio.Queue()
+    original_hold = SpeechService.set_wake_hold
+
+    def record_hold(self, held):
+        original_hold(self, held)
+        loop.call_soon_threadsafe(queue.put_nowait, (held, self))
+
+    monkeypatch.setattr(SpeechService, "set_wake_hold", record_hold)
+    callback = app.state.wake._on_hold
+    assert callback is not None
+
+    def call_from_thread(held: bool) -> None:
+        callback(held)
+
+    thread = threading.Thread(target=call_from_thread, args=(True,))
+    thread.start()
+    thread.join()
+    held, service = await asyncio.wait_for(queue.get(), 2.0)
+    assert held is True and service.wake_held is True and service.idle is None
+
+    class FakeWorker:
+        returncode = None
+
+        def kill(self) -> None:
+            pass
+
+    service.worker = FakeWorker()
+    thread = threading.Thread(target=call_from_thread, args=(False,))
+    thread.start()
+    thread.join()
+    held, service = await asyncio.wait_for(queue.get(), 2.0)
+    assert held is False and service.wake_held is False
+    assert service.idle is not None
+    service.idle.cancel()
+    service.idle = None
+    service.unload()
 
 
 FAKE_WORKER = '''
