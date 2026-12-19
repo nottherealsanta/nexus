@@ -380,6 +380,36 @@ async def test_input_move_and_patch_promote_edit_text_and_preserve_fifo(setup_in
     assert started.status_code == 202
 
 
+async def test_patch_keeps_id_mode_images_and_rejects_dispatched_input(setup_inputs):
+    runtime, client, provider, workspace = setup_inputs
+    session_id = await _session(client, workspace)
+    provider.pause_before_done = True
+    started = await client.post(f"/api/session/{session_id}/prompt", json={"text": "start"})
+    await asyncio.wait_for(provider.entered.wait(), 3)
+    image = {"name": "sample.png", "data_url": PNG_URL}
+    queued = await client.post(f"/api/session/{session_id}/prompt", json={"text": "before", "images": [image], "mode": "queue"})
+    iid = queued.json()["input_id"]
+    edited = await client.patch(f"/api/session/{session_id}/input/{iid}", json={"text": "after"})
+    assert edited.status_code == 200, edited.text
+    body = edited.json()
+    assert body["id"] == iid and body["mode"] == "queue"
+    assert body["parts"][0]["text"] == "after"
+    assert any(part["type"] == "image" and part["data_url"] == PNG_URL for part in body["parts"])
+
+    # Claimed for a turn but not yet delivered: busy (409).
+    runtime.store.db.execute("update pending_input set turn_id = 'turn_x' where id = ?", (iid,))
+    busy = await client.patch(f"/api/session/{session_id}/input/{iid}", json={"text": "too late"})
+    assert busy.status_code == 409
+    runtime.store.db.execute("update pending_input set turn_id = null where id = ?", (iid,))
+
+    provider.open_gate()
+    await _wait_until(lambda: session_id not in runtime.turns and len(provider.requests) >= 2, "queued input did not run")
+    gone = await client.patch(f"/api/session/{session_id}/input/{iid}", json={"text": "too late"})
+    assert gone.status_code == 404  # delivered inputs are no longer pending
+    assert _user_texts(provider.requests[1])[-1].startswith("after")
+    assert started.status_code == 202
+
+
 async def _interrupt_with_queued_input(client, provider, workspace, text: str) -> tuple[str, str]:
     session_id = await _session(client, workspace)
     provider.entered = asyncio.Event()
