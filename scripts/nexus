@@ -30,6 +30,8 @@
 #   nexus components [status] each component submodule: pinned and checked-out sha, dirty state, Cargo pin mismatches
 #   nexus components link     patch the shared crates to the local submodule checkouts (writes the gitignored .cargo/link.toml)
 #   nexus components unlink   remove that patch again
+#   nexus sweep [flags]       trim ~/.cargo/build to a size cap (`--max-size 40G`, `--dry-run`);
+#                             `nexus sweep install` runs it every 6h from launchd, `uninstall` removes it
 #   nexus doctor              versions and paths, then Core's checks (daemon code, sign-ins, ...)
 #   nexus update [flags]      update Nexus (release or checkout); --check reports only,
 #                             --json prints the check, --yes skips the prompt
@@ -1143,6 +1145,7 @@ case "${1:-}" in
   test)                shift; test_all "$@" ;;
   fmt)                 shift; fmt_all "$@" ;;
   components)          shift; components "$@" ;;
+  sweep)               shift; exec python3 "$ROOT/scripts/cargo-build-sweep.py" "$@" ;;
   doctor)              shift; doctor "$@" ;;
   update)
     shift

@@ -215,8 +215,15 @@ what the others already compiled instead of starting cold. Final binaries stay i
 crate's own `target/`, so worktrees never overwrite each other's `nexus-tui`.
 
 - Builds in two worktrees at the same time wait for each other on Cargo's lock.
-- Nothing cleans the folder automatically; when it grows, `rm -rf ~/.cargo/build/nexus`
-  (the next build in each worktree recompiles).
+- Every worktree gives the workspace crates their own hash, so abandoned worktrees leave units behind
+  (tens of GB). `nexus sweep` (`scripts/cargo-build-sweep.py`) removes the least recently built units of
+  everything under `~/.cargo/build` until it fits a cap (`--max-size`, default 40G; `--dry-run` to preview).
+  It never removes units built in the last 2 hours (`--min-age`) and skips a profile folder while Cargo holds
+  its build lock. `cargo sweep` cannot do this: it looks for a project's `target/`.
+- `nexus sweep install` runs it every 6 hours from a launchd agent
+  (`~/Library/LaunchAgents/build.nexus.cargo-build-sweep.plist`, log `~/Library/Logs/nexus-cargo-build-sweep.log`);
+  `nexus sweep uninstall` removes it. Cargo recompiles whatever was removed.
+- To start over, `rm -rf ~/.cargo/build/nexus` (the next build in each worktree recompiles).
 - Old `target/` folders from before this setting still hold their own intermediate files;
   `cargo clean` in a crate frees them.
 - `CARGO_BUILD_BUILD_DIR` in the environment overrides the setting.
