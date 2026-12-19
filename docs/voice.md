@@ -166,13 +166,17 @@ offline (`HF_HUB_OFFLINE=1`), unloaded after 10 idle minutes. Errors are JSON
 `{error, code}`: 409 `speech_busy`/`speech_turn_active`, 404 `speech_no_answer`,
 422 for the rest (`speech_model_not_cached`, `speech_dependency_missing`, …).
 `POST /api/voice/speak/stop` stops the current answer; the worker stays loaded.
+While any wake listener lease is held, Core holds the speech worker and model warm (a tiny
+discarded synth on lease acquire suspends the 10-minute idle unload) so the wake acknowledgement
+starts speaking with minimal latency; on the last release or expiry the normal idle timer
+resumes.
 
 ## Wake word
 
 Core coordinates one offline wake-word listener across the TUI and Rune desktop. This section is
 the Core side only: listening on the microphone and the client UI (Settings, header indicator,
-starting dictation on detection) land separately. Core never receives wake audio; state here is
-in memory and does not survive a daemon restart.
+starting the Manager voice call on detection) land separately. Core never receives wake audio;
+state here is in memory and does not survive a daemon restart.
 
 One client holds the wake listener at a time, bound to its connected event stream and a bearer
 token that Core stores only as a SHA-256 hash (never in a GET or event).
@@ -192,6 +196,17 @@ detection only from the current holder (`phrase` is `nexus` or `hey_nexus`, `sco
 the client timestamp), returns `202` and publishes the global live-only `wake.detected`
 `{client_id, phrase, score, at}`; a non-holder or expired token is 409 and a bad body is 400.
 Logs carry phrase, score and timing only.
+
+`POST /api/wake/acknowledge` plays the local spoken acknowledgement for a detection. The body
+may be `{}`; if it carries `token`, the token must be the current wake listener holder (a wrong,
+expired or stale token is `409 not_holder`, a malformed token is `400`). Core picks a phrase
+from `[wake] acknowledgements` ([config.md](config.md#wake-settings)), avoiding the previous
+phrase when more than one is configured, and streams TTS exactly like `POST /api/voice/speak`:
+`audio/wav`, mono PCM16, unknown-length header, `200`, plus the chosen phrase in the
+`X-Nexus-Ack-Text` response header. An empty phrase list or unavailable TTS returns `204`.
+The acknowledgement is a local UI sound: it never enters the Manager or model context, the
+timeline or the event log. While a wake listener lease is held the speech worker and model stay
+warm, so the first frame arrives without loading the model first.
 
 Core also keeps the global "a client is playing Nexus speech" state clients use to pause
 listening. `POST /api/voice/playback {client_id, stream_id, playing}` sets that stream's state

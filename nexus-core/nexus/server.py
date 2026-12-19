@@ -1128,6 +1128,46 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     speech = SpeechService()
 
+    async def warm_wake_speech() -> None:
+        repo = config.read()["values"]["speech"]["tts_model"]
+        try:
+            await speech.warm(repo)
+        except SpeechError:
+            pass
+        except Exception:
+            logging.getLogger(__name__).warning("wake TTS warm failed", exc_info=True)
+
+    wake_warm_task: asyncio.Task[None] | None = None
+
+    def on_wake_hold(held: bool) -> None:
+        nonlocal wake_warm_task
+        speech.set_wake_hold(held)
+        if not held:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        if wake_warm_task is None or wake_warm_task.done():
+            wake_warm_task = loop.create_task(warm_wake_speech())
+
+    wake.set_hold_callback(on_wake_hold)
+
+    async def wake_acknowledge() -> Response:
+        values = config.read()["values"]
+        phrases = values["wake"]["acknowledgements"]
+        if not phrases:
+            return Response(status_code=204)
+        phrase = wake.pick_acknowledgement(phrases)
+        try:
+            stream = await speech.speak(phrase, values["speech"]["tts_model"])
+        except SpeechError:
+            return Response(status_code=204)
+        return StreamingResponse(stream, media_type="audio/wav", headers={
+            "cache-control": "no-store",
+            "X-Nexus-Ack-Text": phrase.encode("latin-1", "replace").decode("latin-1"),
+        })
+
     async def voice_speak(request: Request) -> Response:
         body = await _body(request)
         manager_text = "session_id" not in body and "text" in body
@@ -3329,7 +3369,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     ]
     routes.extend(terminal_routes(terminal_service, runtime, route, token=token, url=url))
     routes.extend(recorder_routes(recorder, route, titler=runtime.recording_title))
-    routes.extend(wake_routes(wake, route))
+    routes.extend(wake_routes(wake, route, wake_acknowledge))
 
     @asynccontextmanager
     async def lifespan(app: Starlette) -> AsyncIterator[None]:

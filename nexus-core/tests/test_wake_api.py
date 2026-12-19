@@ -11,6 +11,7 @@ import pytest
 
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
+from nexus.voice.speech import SpeechService
 from nexus.wake import DETACH_GRACE_SECONDS, HEARTBEAT_SECONDS, LEASE_TTL_SECONDS
 
 TOKEN = "wake-test-token"
@@ -50,6 +51,9 @@ class FakeStream:
 async def api(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
     (tmp_path / "home").mkdir()
+    async def no_warm(self, repo=None):
+        return None
+    monkeypatch.setattr(SpeechService, "warm", no_warm)
     runtime = make_runtime(Store(tmp_path / "nexus.db"))
     app = build_app(runtime, token=TOKEN, url="http://test")
     async with app.router.lifespan_context(app), httpx.AsyncClient(

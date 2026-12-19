@@ -1,6 +1,6 @@
 # 83 — `nexus-wake`: offline "Nexus" / "Hey Nexus" wake word on Core ML
 
-State: **Phase 6 live-tested; integration checks pending** (started 2026-12-15; gates 1–5 passed). Each phase has a gate; the next phase starts only when the gate's
+State: **Phase 6 live-tested; integration checks pending; wake acknowledgement Core/interface support landed on a branch** (started 2026-12-15; gates 1–5 passed). Each phase has a gate; the next phase starts only when the gate's
 evidence is recorded here.
 
 ## Outcome
@@ -13,7 +13,8 @@ A new component repository `nexus-wake`, pinned in Prime as a submodule, contain
    (`objc2-core-ml`). Never ONNX Runtime, never Python at runtime.
 3. Wake word in the clients (user decision 2026-12-16, replacing the menu-bar app `nexus-wake-app`): the TUI and
    Rune desktop link the `nexus-wake` crate and listen through their existing microphone owner; a detection starts
-   dictation in that client.
+   the Manager voice call in that client (updated 2026-12-19; it used to start dictation) and Core can play a
+   spoken acknowledgement from `[wake] acknowledgements` (`POST /api/wake/acknowledge`).
 
 No Swift, no NSH change, no separate app.
 
@@ -48,9 +49,11 @@ No Swift, no NSH change, no separate app.
   `rune-media`), so wake listening, dictation, the Manager's live call and the recorder never open the device twice.
   The microphone permission is the client's (the terminal app for the TUI). Rune in the browser, NSH, phone and iOS
   do not get it (no Core ML in the browser; mobile scope unchanged). No menu-bar app.
-- **Action:** a detection starts dictation in that client, exactly as the dictation shortcut does (start cue,
-  composer focus, transcript into the draft); the wake phrase itself is not transcribed. The client also reports it
-  to Core (`wake.detected`). Listening pauses while the client dictates or records and while Nexus is speaking.
+- **Action:** a detection starts the Manager voice call in that client (user decision 2026-12-19; it previously
+  started dictation, which is no longer the wake action). Core plays the optional local spoken acknowledgement
+  (`POST /api/wake/acknowledge`, phrases in `[wake] acknowledgements`, default `["Yes?", "Mm-hm?", "I'm here.",
+  "Go ahead."]`, empty disables it). The client also reports the detection to Core (`wake.detected`). Listening
+  pauses while the client dictates or records and while Nexus is speaking.
 - **One listener:** Core coordinates a single active listener across clients, like the recorder's single capture:
   the most recently focused eligible client holds it; others show that listening is active elsewhere.
 - **Default off:** enabled in Settings → Voice and speech, with per-phrase toggles (Nexus, Hey Nexus) and a
@@ -65,10 +68,12 @@ No Swift, no NSH change, no separate app.
 
 ## Scope
 
-In: the new component, wake listening in the TUI and Rune desktop (settings, indicator, dictation on wake), the Core
+In: the new component, wake listening in the TUI and Rune desktop (settings, indicator, Manager call on wake,
+spoken acknowledgement), the Core
 listener lease, `wake.detected` in Core, a TTS-playing status signal if missing, the `interface/` manifest entries,
 docs (`docs/voice.md` wake-word section, porting-ledger row if applicable). Out: NSH, Rune in the browser, phone,
-iOS, a menu-bar app, any action on wake beyond starting dictation, Linux, other languages. Anything else is reported
+iOS, a menu-bar app, any action on wake beyond starting the Manager call and its local acknowledgement, Linux, other
+languages. Anything else is reported
 to the user.
 
 ## Phases and gates
@@ -91,8 +96,8 @@ to the user.
   (`powermetrics` ANE/CPU power, Instruments Core ML template). *Gate:* table with real numbers; ANE confirmed active.
 - [ ] **6. Client integration** (replaces the menu-bar app). `nexus-wake` remote and streaming API for client
   audio; Core listener lease and `wake.detected`; TUI and Rune desktop: settings, header indicator, listener on the
-  shared microphone owner, dictation on wake, pause during dictation/recording/Nexus speech. *Gate:* in both clients,
-  a live detection from the real microphone starts dictation and reaches Core (event log); the lease moves between
+  shared microphone owner, Manager call on wake, pause during dictation/recording/Nexus speech. *Gate:* in both clients,
+  a live detection from the real microphone starts the Manager call and reaches Core (event log); the lease moves between
   two clients; no wake while Nexus speaks; parity screenshots; measured CPU of the listening client.
 - [ ] **7. Real-world evaluation.** With the user's recordings and ambient audio: false alarms/hour and miss rate per
   phrase at the chosen threshold, with and without real data in training. *Gate:* numbers recorded; thresholds in the
@@ -258,6 +263,19 @@ faint white pill (pre-existing, all switches).
 
 Still to record for the gate: lease moving between two clients, no wake while Nexus speaks, parity screenshots,
 clippy/fmt/manifest checks, idle-listening CPU of each client.
+
+### Wake acknowledgement (2026-12-19, branch `wake-ack`)
+
+Core: new config key `wake.acknowledgements` (array of strings, default `["Yes?", "Mm-hm?", "I'm here.",
+"Go ahead."]`; trimmed, empties dropped, capped at 10 phrases of 40 chars, empty disables) and
+`POST /api/wake/acknowledge` (body `{}` or optional holder `token`; random phrase with no immediate repeat;
+streamed `audio/wav` like `/api/voice/speak` with `X-Nexus-Ack-Text`; `204` when empty or TTS unavailable;
+never enters Manager/model context or the timeline). Warm TTS: `SpeechService.warm()` starts the worker and loads
+the model with a discarded tiny synth; a wake listener lease holds the worker/model warm (cancels the 10-minute
+idle unload) and the last release/expiry resumes the idle timer. Interface: row `dictation.wake_acknowledgements`
+("Wake reply phrases", core/both, comma-separated text); the `dictation.wake` note now says it starts the Manager
+voice call (`8873894` on branch `wake-ack`). Client wiring for the row and the acknowledgement playback is still
+pending in Rune and TUI.
 
 ### Phase 1
 

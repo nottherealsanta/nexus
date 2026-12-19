@@ -58,6 +58,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-40m-en"},
+    "wake": {"acknowledgements": ["Yes?", "Mm-hm?", "I'm here.", "Go ahead."]},
     "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice",
                 "cascade_url": CASCADE_URL_DEFAULT, "cascade_model": CASCADE_MODEL_DEFAULT,
                 "cascade_backend": CASCADE_BACKEND_DEFAULT,
@@ -143,6 +144,8 @@ SCHEMA: dict[str, dict[str, Any]] = {
                     "description": "serve the Rune phone app on loopback and through Tailscale HTTPS; off until you turn it on"},
     "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache; selects the Cohere MLX engine or the Parakeet Photon engine"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
+    "wake.acknowledgements": {"type": "array", "items": {"type": "string", "maxLength": 40},
+                              "description": "short phrases spoken when the wake word is detected, one at random; empty turns the acknowledgement off"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
     "manager.mode": {"type": "string", "enum": ["duplex", "live", "cascade"], "description": "which voice front end runs: the WebSocket duplex service, GPT-Live, or Core's cascade voice (local STT/TTS with a remote LLM)"},
     "manager.duplex_url": {"type": "string", "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"},
@@ -200,7 +203,28 @@ def _valid_http_url(value: Any) -> bool:
     return port is None or 1 <= port <= 65535
 
 
+WAKE_ACK_MAX_ITEMS = 10
+WAKE_ACK_MAX_CHARS = 40
+
+
+def normalize_wake_acknowledgements(value: Any) -> list[str] | None:
+    """Trim, drop empties, and cap wake acknowledgement phrases; None if the shape is invalid."""
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        return None
+    phrases: list[str] = []
+    for item in value:
+        text = item.strip()
+        if not text:
+            continue
+        phrases.append(text[:WAKE_ACK_MAX_CHARS])
+        if len(phrases) >= WAKE_ACK_MAX_ITEMS:
+            break
+    return phrases
+
+
 def _valid(section: str, key: str, value: Any) -> bool:
+    if section == "wake" and key == "acknowledgements":
+        return normalize_wake_acknowledgements(value) is not None
     if section == "manager" and key == "duplex_url":
         return _valid_duplex_url(value)
     if section == "manager" and key == "cascade_url":
@@ -423,6 +447,12 @@ class ConfigFile:
                             values[section][key] = plain
                         else:
                             errors.append(f"{section}.{key}: invalid value")
+                    elif (section, key) == ("wake", "acknowledgements"):
+                        normalized = normalize_wake_acknowledgements(_plain(value))
+                        if normalized is not None:
+                            values[section][key] = normalized
+                        else:
+                            errors.append(f"{section}.{key}: invalid value")
                     elif _valid(section, key, value):
                         values[section][key] = value.unwrap() if hasattr(value, "unwrap") else value
                     else:
@@ -539,6 +569,11 @@ class ConfigFile:
                 raise ValueError("mcp.servers: expected named server objects")
             mcp_value = _restore(mcp_value, doc.get("mcp", {}).get("servers", {}))
         for path, value in set_values.items():
+            if path == "wake.acknowledgements":
+                value = normalize_wake_acknowledgements(value)
+                if value is None:
+                    raise ValueError("invalid setting: wake.acknowledgements")
+                set_values[path] = value
             if path == "manager.mode" and value not in ("duplex", "live", "cascade"):
                 raise ValueError("invalid setting: manager.mode")
             if path == "workers.claude_backend" and value != "sdk":

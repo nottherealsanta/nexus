@@ -81,6 +81,9 @@ class SpeechService:
         self.model_in_worker = ""
         self.busy = False
         self.idle: asyncio.TimerHandle | None = None
+        self.wake_held = False
+        self._warming = False
+        self._lock = asyncio.Lock()
 
     async def _start(self, repo: str) -> asyncio.subprocess.Process:
         env = os.environ | {"HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "NEXUS_TTS_REPO": repo}
@@ -97,6 +100,59 @@ class SpeechService:
             with contextlib.suppress(ProcessLookupError):
                 worker.kill()
 
+    def set_wake_hold(self, held: bool) -> None:
+        """Keep the worker and model loaded while a wake listener holds a lease."""
+        if held:
+            self.wake_held = True
+            if self.idle:
+                self.idle.cancel()
+                self.idle = None
+        elif self.wake_held:
+            self.wake_held = False
+            if self.worker is not None and self.worker.returncode is None and not self.busy and not self._warming:
+                self._schedule_idle()
+
+    def _schedule_idle(self) -> None:
+        if self.wake_held:
+            return
+        if self.idle:
+            self.idle.cancel()
+        self.idle = asyncio.get_running_loop().call_later(IDLE_UNLOAD_SECONDS, self.unload)
+
+    async def warm(self, repo: str | None = None) -> None:
+        """Start the worker and load the model with a discarded tiny synth."""
+        repo = repo or self.model_repo
+        if self.idle:
+            self.idle.cancel()
+            self.idle = None
+        if self.busy or self._warming:
+            return
+        self._warming = True
+        try:
+            async with self._lock:
+                if self.busy:
+                    return
+                if self.worker is not None and (
+                        self.worker.returncode is not None or self.model_in_worker != repo):
+                    self.unload()
+                if self.worker is None:
+                    self.worker, self.model_in_worker = await self._start(repo), repo
+                worker = self.worker
+                worker.stdin.write(json.dumps({"text": "."}).encode() + b"\n")
+                await worker.stdin.drain()
+                while (await self._frame(worker)) is not None:
+                    pass
+        except SpeechError:
+            self.unload()
+            raise
+        except BaseException:
+            self.unload()
+            raise
+        finally:
+            self._warming = False
+            if self.worker is not None and self.worker.returncode is None and not self.busy and not self.wake_held:
+                self._schedule_idle()
+
     def stop(self) -> bool:
         if not self.busy or self.worker is None or self.worker.stdin is None:
             return False
@@ -109,6 +165,7 @@ class SpeechService:
         repo = repo or self.model_repo
         if self.busy:
             raise SpeechError("speech_busy")
+        await self._lock.acquire()
         self.busy = True
         try:
             if self.idle:
@@ -124,6 +181,7 @@ class SpeechService:
         except BaseException:
             self.busy = False
             self.unload()
+            self._lock.release()
             raise
         return self._stream(worker, first)
 
@@ -153,8 +211,9 @@ class SpeechService:
             raise
         finally:
             self.busy = False
+            self._lock.release()
             if self.worker is worker and worker.returncode is None:
-                self.idle = asyncio.get_running_loop().call_later(IDLE_UNLOAD_SECONDS, self.unload)
+                self._schedule_idle()
 
 
 # -- worker process ---------------------------------------------------------

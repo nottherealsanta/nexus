@@ -300,3 +300,11 @@ from Settings → Voice and speech. Downloads still need an explicit consent cal
 
 Command hooks are `[[hooks.<Event>]]` tables in the same file. They are not
 schema paths: a bad entry is listed in `errors` and skipped ([hooks.md](hooks.md)).
+
+## `[wake]` settings
+
+`acknowledgements` (list of strings, default `["Yes?", "Mm-hm?", "I'm here.", "Go ahead."]`):
+short phrases Core speaks right after a wake detection, one picked at random and avoiding an
+immediate repeat. Settings shows it as a comma-separated line in both clients. Entries are
+trimmed, empty entries dropped, and the list is capped at 10 phrases of 40 characters each; an
+empty list turns the acknowledgement off ([voice.md](voice.md#wake-word)).
