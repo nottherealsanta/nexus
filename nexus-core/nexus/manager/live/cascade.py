@@ -1,8 +1,9 @@
-"""Cascade Manager voice: Core-side turn detection, STT and TTS with a remote Loyal LLM.
+"""Cascade Manager voice: Core-side turn detection, STT and TTS with a remote LLM (Inkling 2 Mini by default).
 
 The client audio socket is the same one duplex and GPT-Live use (`/api/manager/live/audio`, PCM16 mono 24 kHz both
 ways). Inbound mic audio is resampled to 16 kHz and fed to Silero VAD + Smart Turn; an utterance is transcribed by
-Cohere (`VoiceManager.transcribe`), answered by `CascadeBrain` (the remote Loyal LLM) and streamed back clause by
+Cohere (`VoiceManager.transcribe`), answered by `CascadeBrain` (the remote cascade LLM: Inkling 2 Mini on
+mlx-vlm by default, Loyal on llama.cpp) and streamed back clause by
 clause through Phonon TTS. Delegated requests go to the unchanged Manager (`svc.live_utterance`); the Manager's
 sentences come back through `speak`/`turn_done` and are handed to the brain, which announces results when the user and
 the voice are quiet.
@@ -23,7 +24,12 @@ from typing import Any
 
 import numpy as np
 
-from ...config import CASCADE_MODEL_DEFAULT, CASCADE_URL_DEFAULT
+from ...config import (
+    CASCADE_BACKEND_DEFAULT,
+    CASCADE_MODEL_DEFAULT,
+    CASCADE_REASONING_EFFORT_DEFAULT,
+    CASCADE_URL_DEFAULT,
+)
 from .. import voice_context as voice_context_mod
 from ..redact import redact
 from .cascade_brain import CascadeBrain, Clause, Delegated, LlmConfig
@@ -144,6 +150,9 @@ class CascadeVoice:
         *,
         url: str = CASCADE_URL_DEFAULT,
         model: str = CASCADE_MODEL_DEFAULT,
+        backend: str | None = None,
+        reasoning_effort: str | None = None,
+        max_tokens: int = 400,
         transcribe: Callable[[bytes], Any] | None = None,
         speech: Any = None,
         brain: Any = None,
@@ -172,6 +181,16 @@ class CascadeVoice:
         self._pace_s = pace_s
         self._recorder_root = recorder_root
         if brain is None:
+            try:
+                settings = svc.settings()
+            except Exception:  # noqa: BLE001 - tests and callers without settings use defaults
+                settings = {}
+            if not isinstance(settings, dict):
+                settings = {}
+            if backend is None:
+                backend = str(settings.get("cascade_backend") or CASCADE_BACKEND_DEFAULT)
+            if reasoning_effort is None:
+                reasoning_effort = str(settings.get("cascade_reasoning_effort") or CASCADE_REASONING_EFFORT_DEFAULT)
             context_tokens = 16384
             system_prompt = SYSTEM_PROMPT
             initial_messages: list[dict[str, str]] = []
@@ -188,7 +207,7 @@ class CascadeVoice:
                     SYSTEM_PROMPT, memory=str(context.get("memory") or ""),
                     soul=str(context.get("soul") or ""), previous_calls=previous)
                 try:
-                    context_tokens = int(svc.settings().get("cascade_context_tokens", 16384) or 16384)
+                    context_tokens = int(settings.get("cascade_context_tokens", 16384) or 16384)
                 except Exception:  # noqa: BLE001 - fall back to the default budget
                     context_tokens = 16384
                 call_id = getattr(call, "call_id", "")
@@ -197,7 +216,9 @@ class CascadeVoice:
                     voice_context_mod.save_summary(text, call_id=call_id)
 
             self.brain = CascadeBrain(
-                config=LlmConfig(url=url, model=model), delegate=lambda _id, _text: None,
+                config=LlmConfig(
+                    url=url, model=model, backend=backend, reasoning_effort=reasoning_effort, max_tokens=max_tokens),
+                delegate=lambda _id, _text: None,
                 transport=http_transport, system_prompt=system_prompt,
                 context_tokens=context_tokens, initial_messages=initial_messages, on_summary=on_summary)
         else:

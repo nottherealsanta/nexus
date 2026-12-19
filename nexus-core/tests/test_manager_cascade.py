@@ -272,23 +272,35 @@ def test_config_accepts_cascade_mode_and_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
     defaults = DEFAULTS["manager"]
     assert defaults["cascade_url"] == "http://100.96.162.55:8081/v1"
-    assert defaults["cascade_model"] == "loyal"
+    assert defaults["cascade_model"] == "/Users/santa/repos/voice-cascade-bench/inkling-2bit"
+    assert defaults["cascade_backend"] == "mlx"
+    assert defaults["cascade_reasoning_effort"] == "none"
     read = ConfigFile().read()
     assert read["values"]["manager"]["mode"] == "duplex"
     assert read["values"]["manager"]["cascade_url"] == "http://100.96.162.55:8081/v1"
-    assert read["values"]["manager"]["cascade_model"] == "loyal"
+    assert read["values"]["manager"]["cascade_model"] == "/Users/santa/repos/voice-cascade-bench/inkling-2bit"
+    assert read["values"]["manager"]["cascade_backend"] == "mlx"
+    assert read["values"]["manager"]["cascade_reasoning_effort"] == "none"
     config = ConfigFile()
     revision = config.patch(read["revision"], {"manager.mode": "cascade",
                                                "manager.cascade_url": "http://127.0.0.1:8081/v1",
-                                               "manager.cascade_model": "loyal"}, [])
+                                               "manager.cascade_model": "loyal",
+                                               "manager.cascade_backend": "llamacpp",
+                                               "manager.cascade_reasoning_effort": "low"}, [])
     values = config.read()["values"]["manager"]
     assert values["mode"] == "cascade"
     assert values["cascade_url"] == "http://127.0.0.1:8081/v1"
+    assert values["cascade_backend"] == "llamacpp"
+    assert values["cascade_reasoning_effort"] == "low"
     for bad in ("ws://127.0.0.1:8081/v1", "http://user:pass@host/v1", "http://bad host/v1", "ftp://host/v1"):
         with pytest.raises(ValueError):
             config.patch(revision, {"manager.cascade_url": bad}, [])
     with pytest.raises(ValueError):
         config.patch(revision, {"manager.cascade_model": ""}, [])
+    with pytest.raises(ValueError):
+        config.patch(revision, {"manager.cascade_backend": "ollama"}, [])
+    with pytest.raises(ValueError):
+        config.patch(revision, {"manager.cascade_reasoning_effort": "extreme"}, [])
 
 
 async def test_live_start_builds_cascade_voice(tmp_path, monkeypatch):
@@ -309,6 +321,35 @@ async def test_live_start_builds_cascade_voice(tmp_path, monkeypatch):
         voice = h.manager.live
         assert isinstance(voice, CascadeVoice)
         assert voice.url == "http://127.0.0.1:8081/v1" and voice.model == "loyal"
+        assert voice.brain.config.backend == "mlx"
+        assert voice.brain.config.reasoning_effort == "none"
+        assert voice.brain.config.max_tokens == 400
+        await until(lambda: voice._detector is not None, what="cascade detector to load")
+        await voice.close("test")
+    finally:
+        await h.close()
+
+
+async def test_live_start_builds_llamacpp_cascade_voice_from_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(cascade_module, "load_turn_models", lambda: object())
+    monkeypatch.setattr(cascade_module, "TurnDetector", lambda models, max_pause_ms=0: FakeDetector(max_pause_ms))
+    from nexus.voice import speech as speech_module
+
+    monkeypatch.setattr(speech_module, "SpeechService", lambda repo=None: FakeSpeech())
+    h = Harness(tmp_path, monkeypatch, mode="cascade", cascade_url="http://127.0.0.1:8081/v1",
+                cascade_model="loyal", cascade_backend="llamacpp", cascade_reasoning_effort="low")
+    try:
+        h.store.set_preference("model.last", "mock/hello")
+        h.manager.duplex_transcribe = FakeTranscribe()
+        h.open_stream()
+        await h.start()
+        response = await h.client.post("/api/manager/live/start", json={"stream_id": h.stream.stream_id})
+        assert response.status_code == 200, response.text
+        voice = h.manager.live
+        assert isinstance(voice, CascadeVoice)
+        assert voice.brain.config.backend == "llamacpp"
+        assert voice.brain.config.model == "loyal"
+        assert voice.brain.config.reasoning_effort == "low"
         await until(lambda: voice._detector is not None, what="cascade detector to load")
         await voice.close("test")
     finally:

@@ -217,7 +217,9 @@ The Manager ([manager.md](manager.md)) is off until its soak passes.
 | --- | --- | --- |
 | `enabled` | `false` | allow the Manager call; `POST /api/manager/start` is `409 manager_disabled` while off |
 | `mode` | `"pipeline"` | the voice front end: `pipeline` (typed text, or speech to text and back) or `live` (GPT-Live over the ChatGPT sign-in; experimental, Core only so far, see [manager.md](manager.md)) |
-| `cascade_url`, `cascade_model` | remote Loyal endpoint / `"loyal"` | OpenAI-compatible base URL and model id for Core's cascade voice |
+| `cascade_url`, `cascade_model` | `http://100.96.162.55:8081/v1` / `/Users/santa/repos/voice-cascade-bench/inkling-2bit` | OpenAI-compatible base URL and model id for Core's cascade voice (Inkling 2 Mini on mlx-vlm by default; Loyal on llama.cpp with `cascade_backend = "llamacpp"`) |
+| `cascade_backend` | `"mlx"` | cascade LLM backend: `mlx` (mlx-vlm Inkling 2 Mini: top-level `reasoning_effort`, result prefetch via `/chat/completions`) or `llamacpp` (Loyal: `chat_template_kwargs`/`cache_prompt`, `/apply-template` + `/completion` prefills) |
+| `cascade_reasoning_effort` | `"none"` | top-level `reasoning_effort` sent to the mlx cascade backend; `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` |
 | `cascade_context_tokens` | `16384` | cascade voice context budget in tokens (1024 to 262144); past 75% the oldest turns are summarised, then dropped only if the summary call fails |
 | `model` | `"copilot/gpt-6-luna"` | the one model the Manager runs on, a `provider/model` ref. An exception to "no default model" ([models.md](models.md)): if it is unavailable the Manager fails visibly (`manager.state.error`) and never falls back |
 | `idle_episode_minutes` | `30` | a new episode (and recap) after this many idle minutes, 1 to 1440 |

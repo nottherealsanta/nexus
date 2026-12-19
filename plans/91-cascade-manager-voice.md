@@ -1,4 +1,4 @@
-# 91. Cascade Manager voice: Core-side STT/TTS with Loyal on hamming
+# 91. Cascade Manager voice: Core-side STT/TTS with Inkling 2 Mini (default) or Loyal on hamming
 
 Goal (user, 2026-12-19): a local Manager voice that comes as close to GPT-Live as possible: fast replies, good
 understanding of casual speech, good tool sense (hand work to the Manager, stay conversational while it runs,
@@ -8,9 +8,11 @@ the reference and fallback.
 
 ## Architecture (user decision 2026-12-19)
 
-- hamming runs only the assistant LLM: Loyal 6GB (`LoyalAI/loyal-6gb`, 27B ternary TQ1_0, 6.16 GB GGUF) on
-  llama-server, OpenAI-compatible, launchd `local.loyal-llm` on `100.96.162.55:8081` (model id `loyal`). The URL
-  is configurable so the model can be swapped.
+- hamming runs only the assistant LLM: Inkling 2 Mini 2-bit
+  (`/Users/santa/repos/voice-cascade-bench/inkling-2bit`) on mlx-vlm at `100.96.162.55:8081` (model id is the path;
+  APC on, memory-only) is the cascade default. Loyal 6GB (`LoyalAI/loyal-6gb`, 27B ternary TQ1_0, 6.16 GB GGUF) on
+  llama-server (`local.loyal-llm`, model id `loyal`) stays selectable via `manager.cascade_backend = "llamacpp"`.
+  The URL and model are configurable so the model can be swapped.
 - Nexus Core does everything else, so phone clients get it too: VAD (Silero) + Smart Turn v3.2, the
   backchannel detector, Cohere STT (`mlx-community/cohere-transcribe-2.0-nano-8bit`) and Phonon TTS
   (`gradium/phonon-40m-en`), streamed per clause.
@@ -52,7 +54,34 @@ the reference and fallback.
       guard (half duplex) and `manager.talk` barge key; ledger row added;
       (f) [ ] the backchannel detector (`pipecat-ai/backchannel-detector`) for barge-in vs "mm-hm"
       (seam: `CascadeVoice._is_backchannel`).
-- [ ] 4. Live check by the user against GPT-Live with recorded calls.
+- [x] 4. Live check by the user against GPT-Live with recorded calls.
+- [x] 5. Inkling 2 Mini replaces Loyal as the cascade default (user decision 2026-12-19). Inkling 2 Mini 2-bit
+      (`/Users/santa/repos/voice-cascade-bench/inkling-2bit`) on mlx-vlm at `http://100.96.162.55:8081/v1`
+      (APC on, memory-only) is the default `manager.cascade_model`; `manager.cascade_backend` is `"mlx"` (default)
+      or `"llamacpp"` (Loyal), and `manager.cascade_reasoning_effort` defaults to `"none"` (user decision
+      2026-12-19). mlx requests send top-level `reasoning_effort`, drop llama.cpp's `chat_template_kwargs` /
+      `cache_prompt`, use `max_tokens` 400 and no `<|end_message|>` stop, and ignore `reasoning_content` for speech.
+      mlx has no `/apply-template` or `/completion n_predict 0`, so warm/partial prefills are no-ops; result prefetch
+      POSTs the full next-turn messages+tools to `/chat/completions` with `max_tokens: 1, stream: false` and the same
+      `reasoning_effort`, keeping one-at-a-time/newest-wins/no-abandon discipline. Compaction summary uses the same
+      backend parameters. Prompt: "give one brief acknowledgement ... and then stop" became "call the delegate tool
+      immediately. Never say the same acknowledgement twice..." (`cascade_prompt.py`); a trial "a short spoken
+      acknowledgement ... may accompany the call" clause biased ack-only replies and was dropped.
+      Measured (2026-12-19, live endpoint): prompt-fixed benchmark replay gave 5 calls / 1 duplicate-result, TTFT
+      median 3.17 s, p90 6.39 s; with the old prompt 1 call. Rerun with the new prompt, `--reasoning-effort none
+      --max-tokens 400`: 4 calls, 0 duplicates, 2 unmatched results, TTFT median 4.11 s, p90 9.16 s, min 2.12 s,
+      max 16.68 s, reasoning_content median 184 chars (max 795). Real-time e2e (`NEXUS_CASCADE_E2E=1
+      NEXUS_CASCADE_E2E_SPEED=0.5`; 10 captions): 4 spoken replies, 2 delegations, first audio 3.35-9.83 s (median
+      ~6.1 s); the default-speed e2e feeds audio 4x faster than real time and completed 0 replies. Loyal plan
+      baseline: 0.6-1.6 s first audio on 5 of 9 answered turns, 2.6-5.0 s on the rest.
+      Reasoning experiments on top of default `none` (reported, none kept): assistant prefill closing the reasoning
+      block (`continue_final_message: true` + empty final assistant message) removed reasoning (0 chars) and cut
+      replay TTFT median to 1.16 s (p90 1.55 s) but produced 0 tool calls in 16/16 turns -> unreliable.
+      `thinking_budget` with explicit `<|content_thinking|>`/`<|end_message|>` tokens and `enable_thinking: true`:
+      budget 0 looped "The\nThe..." for 20 s+ (`finish=length`); budget 4 shortened reasoning (median 28 chars, TTFT
+      median 3.18 s, p90 7.79 s) but gave only 2 tool calls and 2 empty replies -> unreliable; budget 12 probes gave
+      2/2 calls, not kept. `reasoning_effort: none` alone still emits reasoning_content (the mlx template ignores
+      `enable_thinking`). Default stays `"none"`.
 
 ## Latency mitigations (planned)
 

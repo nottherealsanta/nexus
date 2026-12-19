@@ -102,9 +102,11 @@ ways) gets it. Only the assistant LLM is remote; it needs no GPT-Live consent.
 ```toml
 [manager]
 mode = "cascade"
-cascade_url = "http://100.96.162.55:8081/v1"   # OpenAI-compatible base URL (the `hamming` Mac mini running Loyal)
-cascade_model = "loyal"
-cascade_context_tokens = 16384                    # past 75% the oldest turns are summarised, not dropped
+cascade_url = "http://100.96.162.55:8081/v1"   # OpenAI-compatible base URL (`hamming` Mac mini on mlx-vlm; also accepts llama.cpp)
+cascade_model = "/Users/santa/repos/voice-cascade-bench/inkling-2bit"
+cascade_backend = "mlx"                          # "mlx" (Inkling 2 Mini, default) or "llamacpp" (Loyal)
+cascade_reasoning_effort = "none"                # top-level reasoning_effort for the mlx backend
+cascade_context_tokens = 16384                   # past 75% the oldest turns are summarised, not dropped
 ```
 
 Data flow (`nexus/manager/live/cascade.py`, `CascadeVoice`):
@@ -112,17 +114,26 @@ Data flow (`nexus/manager/live/cascade.py`, `CascadeVoice`):
 ```mermaid
 flowchart LR
   Mic[client PCM 24k] --> RS[resample 16k] --> TD[Silero VAD + Smart Turn]
-  TD -- progress/pause --> I[interim Cohere STT] --> P[brain.prefill]
-  TD -- turn end --> S[final Cohere STT] --> B[CascadeBrain / Loyal]
+  TD -- progress/pause --> I[interim Cohere STT] --> P[brain.prefill: llama.cpp only]
+  TD -- turn end --> S[final Cohere STT] --> B[CascadeBrain / Inkling 2 Mini]
   B -- clause --> T[Phonon TTS] --> Out[resample 24k to client]
   B -- delegate --> M[Manager via live_utterance]
   M -- result --> B
 ```
 
-- **Call start** loads the turn models in a thread, warms the LLM prompt, loads STT and pre-synthesises four ack clips
-  in the background; the call opens at once. Turns that arrive before the models are ready are buffered.
+- **Backends.** `cascade_backend = "mlx"` (default) talks to Inkling 2 Mini on mlx-vlm: requests carry a top-level
+  `reasoning_effort` and no llama.cpp-only `chat_template_kwargs`/`cache_prompt`; reasoning content is ignored for
+  speech. It has no `/apply-template` or `/completion` prefill, so warm and partial-user prefills are no-ops and
+  prefill-on-arrival is replaced by a result prefetch: after a Manager result lands, the full next-turn messages and
+  tools are POSTed to `/chat/completions` with `max_tokens: 1, stream: false` and the same `reasoning_effort` (one at
+  a time, newest wins, an in-flight prefetch is never abandoned, replies wait up to 1.5 s for it). Compaction summary
+  calls use the same backend parameters. `cascade_backend = "llamacpp"` keeps the Loyal path: `chat_template_kwargs`,
+  `cache_prompt`, and `/apply-template` + `/completion n_predict: 0` warm/partial/result prefills.
+- **Call start** loads the turn models in a thread, warms the LLM prompt (llama.cpp; mlx needs no warm), loads STT
+  and pre-synthesises four ack clips in the background; the call opens at once. Turns that arrive before the models
+  are ready are buffered.
 - **Turns.** `TurnDetector(max_pause_ms=800)` ends a turn; while the user is still talking, interim STT feeds
-  `brain.prefill` and the final STT reuses the interim text when the audio is unchanged. If the user resumes within
+  `brain.prefill` (llama.cpp only) and the final STT reuses the interim text when the audio is unchanged. If the user resumes within
   1.5 s of a `TurnEnded` before any reply clause audio plays, the pending turn is merged: the in-flight reply is
   cancelled, `brain.retract_last_turn()` removes its history (replaying any Manager result that arrived meanwhile),
   any unplayed ack clip is dropped, the caption is
@@ -140,7 +151,7 @@ flowchart LR
   `model.transcript` phase `done`, `delegation.request`, `manager.say`, `delegation.result`) plus one `turn.timing`
   per turn (`t_turn_end`, `t_stt_done`, `t_first_token`, `t_first_audio_sent`, and the deltas), also logged at info.
 - Real-pieces check: `NEXUS_CASCADE_E2E=1 uv run python scripts/cascade_e2e.py` feeds a recorded call through the
-  real models, STT, Loyal and Phonon with a fake Manager. Tests with fakes: `tests/test_manager_cascade.py`.
+  real models, STT, the cascade LLM and Phonon with a fake Manager. Tests with fakes: `tests/test_manager_cascade.py`.
 
 Not built: the backchannel detector, and the TUI/Rune mode picker (plan 91 3e). Progress updates are not spoken in
 this mode; the Manager's sentences are folded into the final result.

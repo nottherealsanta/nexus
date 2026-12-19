@@ -1,4 +1,4 @@
-"""Tests for the Cascade (Loyal) Manager voice brain, with a canned-SSE fake transport."""
+"""Tests for the Cascade Manager voice brain, with a canned-SSE fake transport."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ from nexus.manager.live.cascade_brain import (
     sanitize_assistant_text,
 )
 from nexus.manager.live.cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT
+from nexus.config import CASCADE_MODEL_DEFAULT
 
 
 class CannedStream(httpx.AsyncByteStream):
@@ -90,6 +91,8 @@ class FakeServer:
         self.requests: list[dict] = []
         self.template_requests: list[dict] = []
         self.prefill_requests: list[dict] = []
+        self.prefetch_requests: list[dict] = []
+        self.summary_requests: list[dict] = []
         self.last_prompt = ""
         self.prefill_mode = "ok"
         self.prefill_started = asyncio.Event()
@@ -129,6 +132,12 @@ class FakeServer:
                 self._hang_stream = stream
                 return httpx.Response(200, stream=stream)
             return httpx.Response(200, json={"content": "", "stopped_limit": True})
+        if body.get("stream") is False:
+            if "tools" in body:
+                self.prefetch_requests.append(body)
+            else:
+                self.summary_requests.append(body)
+            return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
         self.requests.append(body)
         chunks = self.replies.popleft() if self.replies else content_sse("")
         if self.chat_gate is not None:
@@ -142,7 +151,11 @@ class FakeServer:
         return httpx.MockTransport(self.handler)
 
 
-def make_brain(replies: list[list[bytes]] | None = None, *, clock=None):
+def llama_config() -> LlmConfig:
+    return LlmConfig(backend="llamacpp", model="loyal", max_tokens=200)
+
+
+def make_brain(replies: list[list[bytes]] | None = None, *, clock=None, config: LlmConfig | None = None):
     server = FakeServer(replies)
     delegated: list[tuple[str, str]] = []
     now = {"t": 100.0}
@@ -151,7 +164,7 @@ def make_brain(replies: list[list[bytes]] | None = None, *, clock=None):
         return now["t"] if clock is None else clock()
 
     brain = CascadeBrain(
-        config=LlmConfig(),
+        config=config or LlmConfig(),
         delegate=lambda i, t: delegated.append((i, t)),
         clock=fake_clock,
         transport=server.transport(),
@@ -175,21 +188,35 @@ async def test_plain_reply_clauses_and_request_shape():
     assert delegated == []
 
     body = server.requests[0]
-    assert body["model"] == "loyal"
+    assert body["model"] == CASCADE_MODEL_DEFAULT
     assert body["stream"] is True
     assert body["temperature"] == 1.0
     assert body["top_p"] == 0.95
     assert body["top_k"] == 20
     assert body["min_p"] == 0.0
     assert body["presence_penalty"] == 1.5
-    assert body["chat_template_kwargs"] == {"enable_thinking": False}
-    assert body["cache_prompt"] is True
+    assert body["reasoning_effort"] == "none"
+    assert "chat_template_kwargs" not in body
+    assert "cache_prompt" not in body
+    assert body["max_tokens"] == 400
     assert body["tools"][0]["function"]["name"] == "delegate"
     assert [m["role"] for m in body["messages"]] == ["system", "user"]
     assert body["messages"][1]["content"] == "Hi"
 
     brain.spoken("Hello there. How are you doing today?", interrupted=False)
     assert brain.pending() == []
+
+
+async def test_llamacpp_reply_keeps_old_request_shape():
+    brain, server, _, _ = make_brain([content_sse("Hello.")], config=llama_config())
+    items = await collect(brain.reply("Hi"))
+    assert items == [Clause("Hello.")]
+    body = server.requests[0]
+    assert body["model"] == "loyal"
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["cache_prompt"] is True
+    assert body["max_tokens"] == 200
+    assert "reasoning_effort" not in body
 
 
 async def test_tool_call_only_yields_delegated_ack_true():
@@ -392,7 +419,7 @@ async def test_barge_truncates_history_to_spoken_text():
 
 
 async def test_partial_prefill_uses_apply_template_and_exact_cut():
-    brain, server, _, _ = make_brain()
+    brain, server, _, _ = make_brain(config=llama_config())
     await brain.prefill("what's the wea")
     await asyncio.sleep(0.05)
     assert server.template_requests[-1]["messages"][-1] == {
@@ -416,7 +443,7 @@ async def test_partial_prefill_uses_apply_template_and_exact_cut():
 async def test_warm_prefills_system_tools_prefix_at_placeholder():
     from nexus.manager.live.cascade_brain import WARM_PLACEHOLDER
 
-    brain, server, _, _ = make_brain()
+    brain, server, _, _ = make_brain(config=llama_config())
     await brain.warm()
     template = server.template_requests[-1]
     assert template["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
@@ -429,7 +456,7 @@ async def test_warm_prefills_system_tools_prefix_at_placeholder():
 
 
 async def test_partial_prefill_missing_text_skips_and_logs_once(caplog):
-    brain, server, _, _ = make_brain()
+    brain, server, _, _ = make_brain(config=llama_config())
     server.template_transform = lambda prompt: prompt.replace("missing words", "[normalised]")
     await brain.prefill("missing words")
     await asyncio.sleep(0.05)
@@ -441,7 +468,7 @@ async def test_partial_prefill_missing_text_skips_and_logs_once(caplog):
 
 
 async def test_prefill_runs_serially_and_newest_pending_wins():
-    brain, server, _, _ = make_brain()
+    brain, server, _, _ = make_brain(config=llama_config())
     server.prefill_mode = "hang"
     await brain.prefill("first partial")
     await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
@@ -461,7 +488,7 @@ async def test_prefill_runs_serially_and_newest_pending_wins():
 
 
 async def test_reply_waits_for_running_prefill_then_drops_queued_one():
-    brain, server, _, _ = make_brain([content_sse("Hello.")])
+    brain, server, _, _ = make_brain([content_sse("Hello.")], config=llama_config())
     server.prefill_mode = "hang"
     await brain.prefill("first partial")
     await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
@@ -483,7 +510,7 @@ async def test_announce_waits_for_running_prefill():
     brain, server, _, _ = make_brain([
         tool_sse("weather in Bangalore"),
         content_sse("In Bangalore it is 27 degrees."),
-    ])
+    ], config=llama_config())
     await collect(brain.reply("weather in Bangalore"))
     brain.spoken("", interrupted=False)
     brain.add_result("d1", "27 degrees")
@@ -504,7 +531,7 @@ async def test_reply_drops_queued_prefill_and_proceeds_after_ceiling(monkeypatch
     from nexus.manager.live import cascade_brain as brain_module
 
     monkeypatch.setattr(brain_module, "PREFILL_WAIT_CEILING_S", 0.05)
-    brain, server, _, _ = make_brain([content_sse("Hello.")])
+    brain, server, _, _ = make_brain([content_sse("Hello.")], config=llama_config())
     server.prefill_mode = "hang"
     await brain.prefill("first partial")
     await asyncio.wait_for(server.prefill_started.wait(), timeout=1.0)
@@ -524,7 +551,7 @@ async def test_result_prefill_uploads_full_rendered_prompt_once():
     brain, server, _, _ = make_brain([
         tool_sse("weather in Bangalore"),
         content_sse("In Bangalore it is 27 degrees."),
-    ])
+    ], config=llama_config())
     await collect(brain.reply("weather in Bangalore"))
     brain.spoken("", interrupted=False)
     brain.add_result("d1", "27 degrees")
@@ -538,6 +565,58 @@ async def test_result_prefill_uploads_full_rendered_prompt_once():
     await collect(brain.announce())
     await asyncio.sleep(0.05)
     assert len(server.prefill_requests) == 1  # result prefill sent once; announce chat adds no prefill
+
+
+async def test_mlx_warm_and_partial_prefills_are_noops():
+    brain, server, _, _ = make_brain()
+    await brain.warm()
+    await brain.prefill("what's the wea")
+    await asyncio.sleep(0.05)
+    assert server.template_requests == []
+    assert server.prefill_requests == []
+    assert server.requests == []
+    assert brain.last_prefill_kind is None
+
+
+async def test_mlx_result_prefetch_posts_next_turn_chat_completion():
+    brain, server, _, _ = make_brain([
+        tool_sse("weather in Bangalore"),
+        content_sse("In Bangalore it is 27 degrees."),
+    ])
+    await collect(brain.reply("weather in Bangalore"))
+    brain.spoken("", interrupted=False)
+    brain.add_result("d1", "27 degrees")
+    await asyncio.sleep(0.05)
+    assert len(server.prefetch_requests) == 1
+    assert server.template_requests == [] and server.prefill_requests == []
+    body = server.prefetch_requests[0]
+    assert body["model"] == CASCADE_MODEL_DEFAULT
+    assert body["stream"] is False and body["max_tokens"] == 1
+    assert body["reasoning_effort"] == "none"
+    assert "chat_template_kwargs" not in body and "cache_prompt" not in body
+    assert body["tool_choice"] == "auto"
+    assert body["tools"][0]["function"]["name"] == "delegate"
+    assert [m["role"] for m in body["messages"]] == ["system", "user", "assistant", "tool", "user"]
+    assert body["messages"][-1]["content"] == '[Result for "weather in Bangalore"]: 27 degrees'
+    await collect(brain.announce())
+    await asyncio.sleep(0.05)
+    assert len(server.prefetch_requests) == 1
+
+
+async def test_compaction_summary_uses_backend_params():
+    brain, server, _, _ = make_brain()
+    assert await brain._summarize([{"role": "user", "content": "hi"}]) is None
+    body = server.summary_requests[0]
+    assert body["reasoning_effort"] == "none"
+    assert "chat_template_kwargs" not in body and "cache_prompt" not in body
+    assert body["max_tokens"] == 400 and body["stream"] is False
+
+    brain, server, _, _ = make_brain(config=llama_config())
+    await brain._summarize([{"role": "user", "content": "hi"}])
+    body = server.summary_requests[0]
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["cache_prompt"] is True
+    assert "reasoning_effort" not in body
 
 
 async def test_reply_closed_before_first_token_is_recorded():

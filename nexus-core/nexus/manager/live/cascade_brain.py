@@ -1,4 +1,8 @@
-"""Cascade voice brain: Manager voice mode that talks to a remote OpenAI-compatible LLM (Loyal).
+"""Cascade voice brain: Manager voice mode that talks to a remote OpenAI-compatible LLM.
+
+Two backends are supported: mlx-vlm (Inkling 2 Mini, the default; top-level ``reasoning_effort`` and
+result prefetch through ``/chat/completions``) and llama.cpp (Loyal; ``chat_template_kwargs``/``cache_prompt``
+and ``/apply-template`` + ``/completion`` prefills).
 
 Pure logic only — no audio. The audio adapter drives this class:
 
@@ -11,8 +15,8 @@ Pure logic only — no audio. The audio adapter drives this class:
 
 Port notes: behaviour ported from the LFM3 engine (``nexus-full-duplex-lfm3/lfm3_engine.py``) —
 async delegation bookkeeping, duplicate suppression, result announcement policy, mechanism-talk
-guard, history sanitising and barge truncation. The wire shape and prompt come from the Loyal
-replay (``voice-cascade-bench-mac/replay_loyal.py``).
+guard, history sanitising and barge truncation. The wire shape and prompt come from the
+voice-cascade-bench replays (``voice-cascade-bench-mac/replay_loyal.py``).
 """
 
 from __future__ import annotations
@@ -30,6 +34,7 @@ from typing import Any
 
 import httpx
 
+from ...config import CASCADE_BACKEND_DEFAULT, CASCADE_MODEL_DEFAULT, CASCADE_REASONING_EFFORT_DEFAULT
 from .cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT, TOOLS
 
 log = logging.getLogger(__name__)
@@ -79,9 +84,11 @@ ReplyItem = Clause | Delegated
 @dataclass
 class LlmConfig:
     url: str = "http://100.96.162.55:8081/v1"
-    model: str = "loyal"
+    model: str = CASCADE_MODEL_DEFAULT
+    backend: str = CASCADE_BACKEND_DEFAULT
+    reasoning_effort: str = CASCADE_REASONING_EFFORT_DEFAULT
     timeout_s: float = 30.0
-    max_tokens: int = 200
+    max_tokens: int = 400
     temperature: float = 1.0
     top_p: float = 0.95
     top_k: int = 20
@@ -259,7 +266,9 @@ class CascadeBrain:
     # ------------------------------------------------------------------ public API
 
     async def warm(self) -> None:
-        """Prefill the system prompt (and tool schema) prefix at call start."""
+        """Prefill the system prompt (and tool schema) prefix at call start (llama.cpp only)."""
+        if self.config.backend == "mlx":
+            return
         if self._prefill_running is not None and not self._prefill_running.done():
             await asyncio.shield(self._prefill_running)
         self._prefill_pending = None
@@ -269,8 +278,8 @@ class CascadeBrain:
             await asyncio.shield(task)
 
     async def prefill(self, partial_user_text: str) -> None:
-        """Best-effort exact-prefix prefill of the user's partial turn; newest pending wins."""
-        if not partial_user_text:
+        """Best-effort exact-prefix prefill of the user's partial turn; newest pending wins (llama.cpp only)."""
+        if not partial_user_text or self.config.backend == "mlx":
             return
         self._submit_prefill(_PrefillRequest("partial", self._snapshot(), partial_user_text))
 
@@ -625,6 +634,14 @@ class CascadeBrain:
         outcome["calls"] = calls
         outcome["any_text"] = clauses > 0
 
+    def _backend_params(self) -> dict[str, Any]:
+        if self.config.backend == "mlx":
+            return {"reasoning_effort": self.config.reasoning_effort}
+        return {
+            "chat_template_kwargs": {"enable_thinking": self.config.enable_thinking},
+            "cache_prompt": self.config.cache_prompt,
+        }
+
     async def _stream_completion(self, messages: list[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
         body = {
             "model": self.config.model,
@@ -638,8 +655,7 @@ class CascadeBrain:
             "presence_penalty": self.config.presence_penalty,
             "max_tokens": self.config.max_tokens,
             "stream": True,
-            "chat_template_kwargs": {"enable_thinking": self.config.enable_thinking},
-            "cache_prompt": self.config.cache_prompt,
+            **self._backend_params(),
             "stream_options": {"include_usage": True},
         }
         endpoint = self.config.url.rstrip("/") + "/chat/completions"
@@ -731,6 +747,14 @@ class CascadeBrain:
             return
 
     async def _execute_prefill(self, req: _PrefillRequest) -> None:
+        if self.config.backend == "mlx":
+            if req.kind != "result":
+                return
+            start = time.monotonic()
+            await self._result_prefetch(req.messages)
+            self.last_prefill_ms = round((time.monotonic() - start) * 1000.0, 1)
+            self.last_prefill_kind = req.kind
+            return
         start = time.monotonic()
         if req.kind == "warm":
             messages = [
@@ -763,6 +787,30 @@ class CascadeBrain:
             await self._completion_prefill(prompt)
         self.last_prefill_ms = round((time.monotonic() - start) * 1000.0, 1)
         self.last_prefill_kind = req.kind
+
+    async def _result_prefetch(self, messages: list[dict[str, Any]]) -> None:
+        body = {
+            "model": self.config.model,
+            "messages": messages,
+            "tools": TOOLS,
+            "tool_choice": "auto",
+            "temperature": self.config.temperature,
+            "top_p": self.config.top_p,
+            "top_k": self.config.top_k,
+            "min_p": self.config.min_p,
+            "presence_penalty": self.config.presence_penalty,
+            "max_tokens": 1,
+            "stream": False,
+            **self._backend_params(),
+        }
+        endpoint = self.config.url.rstrip("/") + "/chat/completions"
+        timeout = httpx.Timeout(self.config.timeout_s)
+        try:
+            async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
+                response = await client.post(endpoint, json=body)
+                await response.aread()
+        except (httpx.HTTPError, ValueError):
+            return
 
     def _start_prefill(self, req: _PrefillRequest) -> None:
         try:
@@ -936,6 +984,7 @@ class CascadeBrain:
             "temperature": 0.2,
             "max_tokens": self.config.max_tokens,
             "stream": False,
+            **self._backend_params(),
         }
         endpoint = self.config.url.rstrip("/") + "/chat/completions"
         timeout = httpx.Timeout(self.config.timeout_s)

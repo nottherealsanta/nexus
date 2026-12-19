@@ -41,6 +41,7 @@ class _CompactionServer:
         self.summary = summary
         self.fail_summary = fail_summary
         self.summary_requests: list[dict] = []
+        self.prefetch_requests: list[dict] = []
         self.prefill_prompts: list[str] = []
 
     @staticmethod
@@ -59,6 +60,9 @@ class _CompactionServer:
             self.prefill_prompts.append(body.get("prompt", ""))
             return httpx.Response(200, json={"content": ""})
         if body.get("stream") is False:
+            if "tools" in body:
+                self.prefetch_requests.append(body)
+                return httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})
             self.summary_requests.append(body)
             if self.fail_summary:
                 return httpx.Response(500, json={"error": "down"})
@@ -268,6 +272,9 @@ async def test_compaction_summarises_oldest_and_rewarms_prefix():
     items = [item async for item in brain.reply("latest question")]
     assert any(getattr(item, "text", "") == "Ok." for item in items)
     assert server.summary_requests, "summary called"
+    summary_body = server.summary_requests[0]
+    assert summary_body["reasoning_effort"] == "none"
+    assert "chat_template_kwargs" not in summary_body and "cache_prompt" not in summary_body
     assert summaries == ["EARLIER SUMMARY"]
     assert "<conversation_summary>\nEARLIER SUMMARY\n</conversation_summary>" in brain._messages[1]["content"]
     # oldest two turns were summarised, the recent two kept
@@ -275,7 +282,8 @@ async def test_compaction_summarises_oldest_and_rewarms_prefix():
     assert not any("user turn 0" in c for c in contents)
     assert any("user turn 2" in c for c in contents) and any("user turn 3" in c for c in contents)
     await asyncio.sleep(0.05)
-    assert any("EARLIER SUMMARY" in prompt for prompt in server.prefill_prompts)
+    assert server.prefill_prompts == []
+    assert any("EARLIER SUMMARY" in json.dumps(body["messages"]) for body in server.prefetch_requests)
 
 
 async def test_compaction_falls_back_to_dropping_when_summary_fails():
