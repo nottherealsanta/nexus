@@ -769,6 +769,7 @@ class Runtime:
             "archived": bool(s.archived), "revision": s.revision,
             "state": "handed_off" if continued_to is not None else None,
             "continued_from": s.continued_from, "continued_to": continued_to,
+            "carried_to": s.carried_to,
             "created": s.created, "updated": s.updated,
             "last_user_message_at": s.last_user_message_at,
             # A child's spend, for its card in the parent; no ledger query for root sessions.

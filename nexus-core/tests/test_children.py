@@ -1124,6 +1124,10 @@ async def test_carried_child_reports_to_the_new_session_and_is_messageable(env):
     await until(lambda: new["id"] not in rt.turns, "the continuation turn did not finish")
     row = rt.store.session(child["id"])
     assert row.carried_to == new["id"] and row.report_to == new["id"] and row.report_pending == 1
+    carried = (await client.get(f"/api/session/{child['id']}")).json()
+    assert carried["carried_to"] == new["id"]
+    assert (await client.get(f"/api/session/{uncarried['id']}")).json()["carried_to"] is None
+    assert new["carried_to"] is None
     listing = rt._list_children(new["id"])
     assert child["id"] in listing and uncarried["id"] not in listing
     with pytest.raises(runtime_module.ToolError, match="not a sub agent"):
@@ -1396,6 +1400,7 @@ async def test_child_auto_handoff_by_tokens_continues_and_reports_once(env, monk
     assert cont["parent_id"] == parent["id"] and cont["parent_call_id"] is None
     assert cont["continued_from"] == old["id"] and cont["state"] is None
     assert old["parent_call_id"] == "c1"
+    assert old["carried_to"] is None and cont["carried_to"] is None
     cont_messages = rt.store.messages(cont["id"])
     assert cont_messages[0].delivery == "handoff"
     text = "".join(p.text for p in cont_messages[0].message.parts if isinstance(p, Text))

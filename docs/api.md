@@ -2275,7 +2275,7 @@ the session's cache, and a tool call in the reply is ignored. Each request and r
   `session.handoff {from, to, reason}` on the old session (reason `user` or `auto`), `session.created` and the
   message on the new one, and `session.handoff_failed {error}` when an automatic attempt failed (the session is
   unchanged and the next completed turn tries again). The new session reloads the MCP configuration and connects
-  enabled servers like any new root session; see [mcp.md](mcp.md#lifecycle). Session JSON carries `continued_from` (the session whose summary this one starts from; stored on the session row and cleared if that session is deleted), `continued_to` (the newest session started from this one) and `state` (`"handed_off"` when `continued_to` is set, otherwise null). The handoff card names the original and `/origin` opens it. `/continuation` has been removed from both clients; manual `/continue` is unchanged.
+  enabled servers like any new root session; see [mcp.md](mcp.md#lifecycle). Session JSON carries `continued_from` (the session whose summary this one starts from; stored on the session row and cleared if that session is deleted), `continued_to` (the newest session started from this one), `carried_to` (the continuation session this child was carried into, or null) and `state` (`"handed_off"` when `continued_to` is set, otherwise null). The handoff card names the original and `/origin` opens it. `/continuation` has been removed from both clients; manual `/continue` is unchanged.
 
   **Children across a handoff.** When the old session has candidate owned sub agents (its direct children plus
   children carried into it; running, with an undelivered
