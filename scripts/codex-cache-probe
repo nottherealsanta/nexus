@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""Live Codex prompt-cache probe (plan 92 step 1). Read-only: no Nexus state is
+written; the only possible write is the normal Codex token refresh through
+`nexus.llmhub.auth.codex`. Run from `nexus-core`:
+
+    uv run python ../scripts/codex-cache-probe
+
+Reuses `build_body` and `ResponsesProvider.stream` so URL, headers, session_id,
+prompt_cache_key, SSE parsing and usage extraction match what Nexus sends today.
+"""
+from __future__ import annotations
+
+import asyncio
+import sqlite3
+import sys
+import uuid
+from pathlib import Path
+
+from nexus.llmhub.auth.codex import CodexAuth
+from nexus.llmhub.providers import PROVIDERS
+from nexus.llmhub.responses import ResponsesProvider, ResponsesQuirks, build_body
+from nexus.llmhub.types import Done, ProviderError, Request, Text, TextDelta, Usage, WireRequest, WireResponse
+from nexus.paths import home
+
+MODEL = "gpt-6.2-sol"
+TASK = "Reply with the single word OK."
+FOLLOWUP = "Reply OK."
+VARIANT_SEQUENCE = ("V0", "V1", "V2", "V3")
+PASS_GAP = 256
+
+
+def load_system_prompt(db_path: Path) -> str:
+    if not db_path.exists():
+        raise SystemExit(f"no Nexus database at {db_path}")
+    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        row = db.execute(
+            """
+            select json_extract(sn.data, '$.system_prompt')
+            from session_snapshot sn
+            join turn_request tr on tr.session_id = sn.session_id
+            where tr.model = ? and json_extract(sn.data, '$.system_prompt') is not null
+              and length(json_extract(sn.data, '$.system_prompt')) between 14000 and 22000
+            order by tr.started desc limit 1
+            """,
+            (f"codex/{MODEL}",),
+        ).fetchone()
+    finally:
+        db.close()
+    if not row or not row[0]:
+        raise SystemExit("no ~4k-token system_prompt snapshot found in the Nexus database")
+    return row[0]
+
+
+def base_instructions_item(text: str, cache_key: str) -> dict:
+    namespace = uuid.uuid5(uuid.UUID(cache_key), "oid")
+    return {
+        "id": f"msg_{uuid.uuid5(namespace, text)}",
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": text}],
+        "internal_chat_message_metadata_passthrough": {"content_item_kinds": ["model.base_instructions"]},
+    }
+
+
+def plain_developer_item(text: str) -> dict:
+    return {
+        "type": "message",
+        "role": "developer",
+        "content": [{"type": "input_text", "text": text}],
+    }
+
+
+class ProbeProvider(ResponsesProvider):
+    def __init__(self, variant: str, prompt: str, auth: CodexAuth) -> None:
+        info = PROVIDERS["codex"]
+        super().__init__("codex", info.base_url, auth, info.quirks or ResponsesQuirks())
+        self.variant = variant
+        self.prompt = prompt
+
+    def body(self, req: Request) -> dict:
+        text = req.instructions
+        body = build_body(req, origin=self.name, quirks=self._quirks)
+        if self.variant == "V0":
+            return body
+        if self.variant == "V1":
+            return body  # req.instructions is the tiny control prompt
+        cache_key = str(body.get("prompt_cache_key") or req.conversation_id or "")
+        if self.variant == "V2":
+            body.pop("instructions", None)
+            body["input"] = [plain_developer_item(text), *body["input"]]
+        elif self.variant == "V3":
+            body.pop("instructions", None)
+            body["input"] = [base_instructions_item(text, cache_key), *body["input"]]
+        elif self.variant == "V4":
+            body["instructions"] = ""
+            body["input"] = [base_instructions_item(text, cache_key), *body["input"]]
+        elif self.variant == "V5":
+            body.pop("instructions", None)
+            item = base_instructions_item(text, cache_key)
+            items = list(body["input"])
+            body["input"] = items[:1] + [item] + items[1:]
+        else:
+            raise ValueError(f"unknown variant {self.variant}")
+        return body
+
+
+async def run_variant(variant: str, prompt: str, auth: CodexAuth) -> list[dict]:
+    cache_key = str(uuid.uuid4())
+    instructions = "You are a coding agent." if variant == "V1" else prompt
+    messages: list = []
+    rows: list[dict] = []
+    previous_input: int | None = None
+    for step in range(1, 5):
+        messages.append(_user_message(TASK if step == 1 else FOLLOWUP))
+        req = Request(
+            model=MODEL,
+            instructions=instructions,
+            messages=tuple(messages),
+            tools=(),
+            reasoning_effort="low",
+            conversation_id=cache_key,
+        )
+        status = None
+        usage: Usage | None = None
+        output_parts: list[str] = []
+        error = ""
+        provider = ProbeProvider(variant, prompt, auth)
+        try:
+            async for event in provider.stream(req):
+                if isinstance(event, WireResponse):
+                    status = event.status
+                elif isinstance(event, WireRequest):
+                    pass
+                elif isinstance(event, Usage):
+                    usage = event
+                elif isinstance(event, TextDelta):
+                    output_parts.append(event.text)
+                elif isinstance(event, Text):
+                    pass
+                elif isinstance(event, Done):
+                    pass
+        except ProviderError as exc:
+            status = exc.status if exc.status is not None else status
+            error = (exc.body or str(exc) or "").replace("\n", " ")[:300]
+        except Exception as exc:  # keep going to report the failure
+            error = f"{type(exc).__name__}: {exc}"[:300]
+
+        inp = usage.input_tokens if usage else None
+        cached = usage.cached_input_tokens if usage else None
+        gap = previous_input - cached if previous_input is not None and cached is not None else None
+        rows.append({
+            "variant": variant,
+            "step": step,
+            "status": status,
+            "input": inp,
+            "cached": cached,
+            "gap": gap,
+            "output": usage.output_tokens if usage else None,
+            "error": error,
+        })
+        print(_fmt_row(rows[-1]), flush=True)
+        if usage:
+            previous_input = inp
+        reply = "".join(output_parts).strip() or "OK"
+        messages.append(_assistant_message(reply))
+        await asyncio.sleep(1.0)
+    return rows
+
+
+def _user_message(text: str):
+    from nexus.llmhub.types import Message
+
+    return Message(role="user", parts=(Text(text),))
+
+
+def _assistant_message(text: str):
+    from nexus.llmhub.types import Message
+
+    return Message(role="assistant", parts=(Text(text),))
+
+
+def _fmt_row(row: dict) -> str:
+    return (
+        f"{row['variant']} req{row['step']}: status={row['status']} input={row['input']} "
+        f"cached={row['cached']} gap={row['gap']} output={row['output']}"
+        + (f" error={row['error']!r}" if row["error"] else "")
+    )
+
+
+def accepted(rows: list[dict]) -> bool:
+    return all(r["status"] == 200 and r["input"] is not None for r in rows)
+
+
+def clean(rows: list[dict]) -> bool:
+    if not accepted(rows):
+        return False
+    return all(r["gap"] is not None and r["gap"] <= PASS_GAP for r in rows[1:])
+
+
+async def main() -> int:
+    prompt = load_system_prompt(home() / "nexus.db")
+    print(f"prompt chars={len(prompt)} (~{len(prompt) / 4.4:.0f} tokens), model=codex/{MODEL}", flush=True)
+    auth = CodexAuth()
+    all_rows: list[dict] = []
+    results: dict[str, list[dict]] = {}
+
+    for variant in VARIANT_SEQUENCE:
+        print(f"\n== {variant} ==", flush=True)
+        rows = await run_variant(variant, prompt, auth)
+        results[variant] = rows
+        all_rows.extend(rows)
+        if variant == "V0":
+            med = sorted(r["gap"] for r in rows[1:] if r["gap"] is not None)
+            if not accepted(rows) or not med or med[len(med) // 2] <= PASS_GAP:
+                print("\nSTOP: V0 did not reproduce the gap; hypothesis is wrong.", flush=True)
+                break
+        elif variant == "V1":
+            if not clean(rows):
+                print("\nSTOP: V1 did not remove the gap; hypothesis is wrong.", flush=True)
+                break
+        elif variant in ("V2", "V3"):
+            if clean(rows):
+                # First clean variant wins; no need for fallback V4 or position V5.
+                pass
+
+    if "V3" in results:
+        if clean(results.get("V2", [])) or clean(results.get("V3", [])):
+            pass
+        else:
+            if not accepted(results.get("V2", [])) or not accepted(results.get("V3", [])):
+                print("\n== V4 ==", flush=True)
+                rows = await run_variant("V4", prompt, auth)
+                results["V4"] = rows
+                all_rows.extend(rows)
+            if accepted(results.get("V3", [])) and not clean(results["V3"]):
+                print("\n== V5 ==", flush=True)
+                rows = await run_variant("V5", prompt, auth)
+                results["V5"] = rows
+                all_rows.extend(rows)
+
+    print("\n| Variant | Req | Status | Input | Cached | Gap | Output | Error |")
+    print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
+    for r in all_rows:
+        err = r["error"].replace("|", "\\|") if r["error"] else ""
+        cells = [r["variant"], str(r["step"]), str(r["status"]), str(r["input"]), str(r["cached"]),
+                 str(r["gap"]), str(r["output"]), err]
+        print("| " + " | ".join(cells) + " |")
+    print("\nChosen:", next((v for v in ("V2", "V3", "V4", "V5") if v in results and clean(results[v])), "none"), flush=True)
+    return 0 if any(clean(rows) for rows in results.values()) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

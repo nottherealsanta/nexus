@@ -193,6 +193,40 @@ Each step lists what done looks like. Run focused tests first, then `nexus check
 To fill in: step 1 probe table (per variant, per request: input, cached, gap, status), the variant chosen, and the
 step 7 before/after numbers.
 
+### Step 1 — live probe (2026-12-19)
+
+Command (from `nexus-core`): `uv run python ../scripts/codex-cache-probe`. Model `codex/gpt-6.2-sol`, reasoning
+effort `low`, system prompt 17,833 chars (~4,053 tokens) from a live `gpt-6.2-sol` session snapshot in
+`~/.nexus/nexus.db` (read-only), fresh `prompt_cache_key`/`session_id` per variant, 4 sequential requests each
+with one short user/assistant exchange appended. Gap = previous request's `input_tokens` − this request's
+`cached_input_tokens`. V4/V5 were skipped because V2 and V3 were accepted and clean.
+
+| Variant | Req | Status | Input | Cached | Gap | Output | Error |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| V0 (today's body) | 1 | 200 | 3923 | 0 | — | 5 | |
+| V0 | 2 | 200 | 3937 | 0 | 3923 | 5 | |
+| V0 | 3 | 200 | 3951 | 0 | 3937 | 5 | |
+| V0 | 4 | 200 | 3965 | 0 | 3951 | 5 | |
+| V1 (20-char instructions) | 1 | 200 | 23 | 0 | — | 5 | |
+| V1 | 2 | 200 | 37 | 0 | 23 | 5 | |
+| V1 | 3 | 200 | 51 | 0 | 37 | 5 | |
+| V1 | 4 | 200 | 65 | 0 | 51 | 5 | |
+| V2 (no `instructions`, plain developer) | 1 | 200 | 3923 | 0 | — | 5 | |
+| V2 | 2 | 200 | 3937 | 3920 | 3 | 5 | |
+| V2 | 3 | 200 | 3951 | 3934 | 3 | 5 | |
+| V2 | 4 | 200 | 3965 | 3948 | 3 | 5 | |
+| V3 (no `instructions`, omp developer) | 1 | 200 | 3923 | 0 | — | 5 | |
+| V3 | 2 | 200 | 3937 | 3920 | 3 | 5 | |
+| V3 | 3 | 200 | 3951 | 3934 | 3 | 5 | |
+| V3 | 4 | 200 | 3965 | 3948 | 3 | 5 | |
+
+**Result:** V0 reproduces the gap (3,923–3,951 tokens, i.e. the system-prompt-sized prefix is never cached); V1
+confirms it scales with the instructions. The backend accepts requests with no `instructions` field (V2 and V3,
+HTTP 200). **V2 passes and is chosen:** plain developer message first, no `instructions` key, gap = 3 tokens on
+requests 2–4 (≤ 256). V3 behaves identically, so the `id` and `model.base_instructions` metadata are not
+required for caching; the default "exactly as omp" shape is harmless but V2 shows the simpler shape suffices.
+Step 7 before/after numbers: to be filled after landing + measurement.
+
 ## 6. Not in this item (noticed while comparing, no evidence they matter yet)
 
 - Sticky routing and metadata Codex CLI and omp send and we do not: replaying `x-codex-turn-state` within a turn,
