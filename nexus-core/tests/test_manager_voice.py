@@ -29,7 +29,7 @@ class FakeSpeech:
         self.hold.set()
         FakeSpeech.instances.append(self)
 
-    async def speak(self, text, repo=None):
+    async def speak(self, text, repo=None, voice=None):
         if self.busy:
             raise SpeechError("speech_busy")
         self.said.append(text)

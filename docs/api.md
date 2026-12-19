@@ -245,6 +245,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/wake/listener/heartbeat` | `{token}` | 200 public state; renews the 20 s lease (nominal 5 s heartbeat). 409 `not_holder`/`stream_detached` |
 | POST | `/api/wake/listener/release` | `{token}` | 204; idempotent. Publishes live-only `wake.listener` when it releases the current holder |
 | POST | `/api/wake` | `{token, phrase: "nexus"\|"hey_nexus", score: 0..1, at: client timestamp}` | 202 `{accepted: true}` from the current holder only; publishes live-only `wake.detected`. 409 `not_holder`; 400 bad body. Logs carry phrase/score/timing only ([voice.md](voice.md#wake-word)) |
+| POST | `/api/wake/acknowledge` | `{}` or `{token}` | 200 streamed `audio/wav` (mono PCM16, unknown-length header) with the chosen phrase in `X-Nexus-Ack-Text`; empty `[wake] acknowledgements` or unavailable TTS returns 204. A supplied token must be the current holder (409 `not_holder`; malformed token 400). Local UI sound only: never added to the Manager/model context or timeline ([voice.md](voice.md#wake-word)) |
 | GET, POST | `/api/voice/playback` | GET none; POST `{client_id, stream_id, playing: bool}` | GET `{playing, client_ids}` for new connections. POST sets that stream's playing state, returns the same global state and publishes live-only `voice.playback` on change. Bound to a connected event stream; 409 on stream/client mismatch |
 | GET | `/api/agent/{name}` | `?project=` or `?directory=` | `Agent` with `prompt` |
 | POST | `/api/agent/{name}/customize` | `?project=` or `?directory=` | 200 `Agent` (like `GET /api/agent/{name}`): copy the built-in to `<home>/agents` and record its hash; 404 no built-in, 409 already customized |
@@ -1591,6 +1592,18 @@ client's timestamp (string or number). It returns `202 {accepted: true}` and pub
 live-only `wake.detected` `{client_id, phrase, score, at}`, where `client_id` is the holder's
 label. A non-holder or expired token is `409 not_holder`; a malformed body is `400`. Core logs
 only phrase, score and timing, never audio or the token.
+
+**Acknowledgement.** `POST /api/wake/acknowledge` speaks a short local reply after a detection.
+The JSON body may be `{}`; when it includes `token`, the same holder validation as detection
+applies (`409 not_holder` for a non-holder, expired or stale token; `400` for a malformed
+token). Core picks a random phrase from `[wake] acknowledgements`, avoiding the previous one
+when the list has more than one entry, and returns `200 audio/wav` (mono PCM16; the header sizes
+are `0xFFFFFFFF`) streamed exactly like `/api/voice/speak`, with the chosen phrase in the
+`X-Nexus-Ack-Text` response header. An empty list or unavailable TTS returns `204` with no body.
+The reply is a local UI sound: it adds nothing to the Manager or model context, the timeline or
+the event log. While any wake listener lease is held Core keeps the speech worker and model warm
+(a discarded tiny synth loads the model when the lease is acquired and the 10-minute idle unload
+is suspended); on the last release or expiry the idle timer resumes.
 
 **Speech playback.** A client reports when it starts or stops playing Nexus speech:
 `POST /api/voice/playback {client_id, stream_id, playing}` returns the global state

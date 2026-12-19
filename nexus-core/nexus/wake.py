@@ -17,6 +17,7 @@ import hmac
 import json
 import logging
 import math
+import random
 import re
 import secrets
 import threading
@@ -101,6 +102,8 @@ class WakeService:
             time.monotonic if clock is time.time else clock)
         self._lock = threading.RLock()
         self._listener: _Listener | None = None
+        self._on_hold: Callable[[bool], None] | None = None
+        self._last_ack: str | None = None
         # stream_id -> client_id for streams currently playing Nexus speech
         self._playback: dict[str, str] = {}
         if streams is not None and hasattr(streams, "on_detach"):
@@ -112,6 +115,11 @@ class WakeService:
         with self._lock:
             self._sweep_locked(self.monotonic())
             return self._listener_state_locked()
+
+    def set_hold_callback(self, callback: Callable[[bool], None] | None) -> None:
+        """Called when a listener lease is acquired (True) or released/expires (False)."""
+        with self._lock:
+            self._on_hold = callback
 
     def acquire(self, client_id: str, stream_id: str) -> dict[str, Any]:
         client_id = _identifier(client_id, "client_id")
@@ -125,6 +133,7 @@ class WakeService:
                 client_id = registry_client
             now = self.monotonic()
             self._sweep_locked(now)
+            was_held = self._listener is not None
             token = secrets.token_urlsafe(32)
             self._listener = _Listener(
                 client_id=client_id,
@@ -135,6 +144,8 @@ class WakeService:
                 expires_at=now + LEASE_TTL_SECONDS,
             )
             self._publish_listener_locked()
+            if not was_held:
+                self._notify_hold(True)
             return {
                 "token": token,
                 "lease_seconds": LEASE_TTL_SECONDS,
@@ -164,6 +175,25 @@ class WakeService:
             if listener is not None and _matches(token, listener.token_hash):
                 self._listener = None
                 self._publish_listener_locked()
+                self._notify_hold(False)
+
+    def require_holder(self, token: Any) -> None:
+        token = _token(token)
+        with self._lock:
+            self._sweep_locked(self.monotonic())
+            listener = self._listener
+            if listener is None or not _matches(token, listener.token_hash):
+                raise Conflict("this client is not the current wake listener holder", code="not_holder")
+
+    def pick_acknowledgement(self, phrases: list[str]) -> str:
+        """Pick a random phrase, avoiding the previous one when more than one is configured."""
+        with self._lock:
+            choices = phrases
+            if len(phrases) > 1 and self._last_ack is not None:
+                choices = [phrase for phrase in phrases if phrase != self._last_ack] or phrases
+            chosen = random.choice(choices)
+            self._last_ack = chosen
+            return chosen
 
     def detect(self, token: Any, phrase: Any, score: Any, at: Any) -> None:
         token = _token(token)
@@ -250,6 +280,7 @@ class WakeService:
         if listener is not None and now >= listener.deadline():
             self._listener = None
             self._publish_listener_locked()
+            self._notify_hold(False)
         if self.streams is not None and hasattr(self.streams, "has_stream"):
             changed = False
             for stream_id in list(self._playback):
@@ -279,6 +310,15 @@ class WakeService:
             self.bus.publish(type_, data, session_id=None, durable=False)
         except Exception:
             log.warning("wake event publish failed for %s", type_, exc_info=True)
+
+    def _notify_hold(self, held: bool) -> None:
+        callback = self._on_hold
+        if callback is None:
+            return
+        try:
+            callback(held)
+        except Exception:
+            log.warning("wake hold callback failed", exc_info=True)
 
     def _registry_client(self, stream_id: str) -> str | None:
         if self.streams is None:
@@ -320,7 +360,11 @@ def _text(data: dict[str, Any], name: str) -> str:
     return value
 
 
-def routes(service: WakeService, wrap: Callable[[Callable[..., Any]], Callable[..., Any]]) -> list[Route]:
+def routes(
+    service: WakeService,
+    wrap: Callable[[Callable[..., Any]], Callable[..., Any]],
+    acknowledge: Callable[[], Any] | None = None,
+) -> list[Route]:
     """The wake listener and speech playback HTTP surface."""
 
     async def listener(request: Request) -> Response:
@@ -343,6 +387,14 @@ def routes(service: WakeService, wrap: Callable[[Callable[..., Any]], Callable[.
         service.detect(body.get("token"), body.get("phrase"), body.get("score"), body.get("at"))
         return _json({"accepted": True}, status=202)
 
+    async def acknowledge_route(request: Request) -> Response:
+        body = await _body(request)
+        if "token" in body:
+            service.require_holder(body.get("token"))
+        if acknowledge is None:
+            return Response(status_code=204)
+        return await acknowledge()
+
     async def playback(request: Request) -> Response:
         if request.method == "GET":
             return _json(service.playback_state())
@@ -358,5 +410,6 @@ def routes(service: WakeService, wrap: Callable[[Callable[..., Any]], Callable[.
         Route("/api/wake/listener/heartbeat", wrap(heartbeat), methods=["POST"]),
         Route("/api/wake/listener/release", wrap(release), methods=["POST"]),
         Route("/api/wake", wrap(detect), methods=["POST"]),
+        Route("/api/wake/acknowledge", wrap(acknowledge_route), methods=["POST"]),
         Route("/api/voice/playback", wrap(playback), methods=["GET", "POST"]),
     ]
