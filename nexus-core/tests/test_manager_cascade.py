@@ -315,7 +315,7 @@ async def test_live_start_builds_cascade_voice(tmp_path, monkeypatch):
     monkeypatch.setattr(cascade_module, "TurnDetector", lambda models, max_pause_ms=0: FakeDetector(max_pause_ms))
     from nexus.voice import speech as speech_module
 
-    monkeypatch.setattr(speech_module, "SpeechService", lambda repo=None: FakeSpeech())
+    monkeypatch.setattr(speech_module, "SpeechService", lambda repo=None, voice=None: FakeSpeech())
     h = Harness(tmp_path, monkeypatch, mode="cascade", cascade_url="http://127.0.0.1:8081/v1",
                 cascade_model="loyal")
     try:
@@ -345,7 +345,7 @@ async def test_live_start_builds_llamacpp_cascade_voice_from_settings(tmp_path, 
     monkeypatch.setattr(cascade_module, "TurnDetector", lambda models, max_pause_ms=0: FakeDetector(max_pause_ms))
     from nexus.voice import speech as speech_module
 
-    monkeypatch.setattr(speech_module, "SpeechService", lambda repo=None: FakeSpeech())
+    monkeypatch.setattr(speech_module, "SpeechService", lambda repo=None, voice=None: FakeSpeech())
     h = Harness(tmp_path, monkeypatch, mode="cascade", cascade_url="http://127.0.0.1:8081/v1",
                 cascade_model="loyal", cascade_backend="llamacpp", cascade_reasoning_effort="low")
     try:
