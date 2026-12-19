@@ -57,7 +57,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
-    "speech": {"tts_model": "gradium/phonon-40m-en"},
+    "speech": {"tts_model": "gradium/phonon-40m-en", "voice": "default"},
     "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice",
                 "cascade_url": CASCADE_URL_DEFAULT, "cascade_model": CASCADE_MODEL_DEFAULT,
                 "cascade_backend": CASCADE_BACKEND_DEFAULT,
@@ -143,6 +143,7 @@ SCHEMA: dict[str, dict[str, Any]] = {
                     "description": "serve the Rune phone app on loopback and through Tailscale HTTPS; off until you turn it on"},
     "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache; selects the Cohere MLX engine or the Parakeet Photon engine"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
+    "speech.voice": {"type": "string", "description": "the assistant's voice: default, or an English Phonon voice name such as Easton (nexus/voice/voices.py)"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
     "manager.mode": {"type": "string", "enum": ["duplex", "live", "cascade"], "description": "which voice front end runs: the WebSocket duplex service, GPT-Live, or Core's cascade voice (local STT/TTS with a remote LLM)"},
     "manager.duplex_url": {"type": "string", "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"},
@@ -310,6 +311,9 @@ def _valid(section: str, key: str, value: Any) -> bool:
         allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live", "duplex", "cascade"),
                    "proactive": ("off", "attention", "all"), "approvals": ("spoken",), "talk": ("tap",)}[key]
         return isinstance(value, str) and value in allowed
+    if section == "speech" and key == "voice":
+        from .voice.voices import valid
+        return valid(value)
     if section in ("voice", "speech"):
         return isinstance(value, str) and bool(re.fullmatch(r"[\w.-]+/[\w.-]+", value))
     if section == "browser":

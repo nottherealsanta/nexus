@@ -180,10 +180,11 @@ class CascadeVoice:
             from ...voice.speech import SpeechService
 
             try:
-                repo = ConfigFile().read()["values"]["speech"]["tts_model"]
-            except Exception:  # noqa: BLE001 - fall back to the default model id
-                repo = "gradium/phonon-40m-en"
-            speech = SpeechService(repo)
+                chosen = ConfigFile().read()["values"]["speech"]
+                repo, voice = chosen["tts_model"], chosen.get("voice", "default")
+            except Exception:  # noqa: BLE001 - fall back to the default model and voice
+                repo, voice = "gradium/phonon-40m-en", "default"
+            speech = SpeechService(repo, voice)
         self._speech = speech
         self._models_loader = models_loader or load_turn_models
         self._detector_factory = detector_factory

@@ -4,7 +4,7 @@ Adapted from old Nexus nexus/host_support/speech.py. The worker plays nothing: i
 writes framed PCM16 to the daemon, which streams a WAV to whichever client asked
 (PLAN.md I). The model is read from the HF cache only, never downloaded here.
 
-Worker protocol, over a pipe: the daemon writes one JSON line {"text": ...} or the
+Worker protocol, over a pipe: the daemon writes one JSON line {"text": ..., "voice": ...} or the
 line "stop"; the worker answers with frames, each a JSON header line
 {"rate": N, "bytes": M} followed by M bytes of mono PCM16, then {"done": true} or
 {"error": "<code>"} for the end of that request.
@@ -32,6 +32,7 @@ MESSAGES = {
     "speech_dependency_missing": "Speech needs the voice extra: nexus voice init",
     "speech_model_not_cached": "The speech model is not downloaded",
     "speech_model_unavailable": "The speech model could not be loaded",
+    "speech_voice_unavailable": "The chosen voice could not be loaded (it is downloaded on first use)",
     "speech_unavailable": "Speech could not be completed",
     "speech_busy": "Speech is already playing",
     "speech_no_answer": "There is no completed answer to speak",
@@ -75,8 +76,9 @@ def wav_header(rate: int) -> bytes:
 
 
 class SpeechService:
-    def __init__(self, model_repo: str = "gradium/phonon-40m-en") -> None:
+    def __init__(self, model_repo: str = "gradium/phonon-40m-en", voice: str = "default") -> None:
         self.model_repo = model_repo
+        self.voice = voice
         self.worker: asyncio.subprocess.Process | None = None
         self.model_in_worker = ""
         self.busy = False
@@ -104,9 +106,10 @@ class SpeechService:
             self.worker.stdin.write(b"stop\n")
         return True
 
-    async def speak(self, text: str, repo: str | None = None) -> AsyncIterator[bytes]:
+    async def speak(self, text: str, repo: str | None = None, voice: str | None = None) -> AsyncIterator[bytes]:
         """Yield a streaming WAV. The first frame is read before returning, so failures raise SpeechError early."""
         repo = repo or self.model_repo
+        voice = voice or self.voice
         if self.busy:
             raise SpeechError("speech_busy")
         self.busy = True
@@ -118,7 +121,7 @@ class SpeechService:
             if self.worker is None:
                 self.worker, self.model_in_worker = await self._start(repo), repo
             worker = self.worker
-            worker.stdin.write(json.dumps({"text": text}, ensure_ascii=False).encode() + b"\n")
+            worker.stdin.write(json.dumps({"text": text, "voice": voice}, ensure_ascii=False).encode() + b"\n")
             await worker.stdin.drain()
             first = await self._frame(worker)
         except BaseException:
@@ -212,18 +215,29 @@ def _serve() -> int:
                 except Exception:  # noqa: BLE001
                     _emit(out, {"error": "speech_model_not_cached" if os.environ.get("HF_HUB_OFFLINE") == "1" else "speech_model_unavailable"})
                     continue
-            text = json.loads(line).get("text", "")
-            rate, seconds = int(tts.sample_rate), 0.0
+            request = json.loads(line)
+            text = request.get("text", "")
+            voice = request.get("voice") or "default"
+            rate, seconds, failed = int(tts.sample_rate), 0.0, False
             for chunk in text_chunks(text):
                 if _STOP.is_set():
                     break
-                audio = np.clip(np.asarray(tts.synth(chunk), dtype=np.float32), -1.0, 1.0)
+                try:
+                    audio = tts.synth(chunk) if voice == "default" else tts.synth(chunk, voice=voice)
+                except Exception:  # noqa: BLE001
+                    if voice == "default":
+                        raise
+                    _emit(out, {"error": "speech_voice_unavailable"})
+                    failed = True
+                    break
+                audio = np.clip(np.asarray(audio, dtype=np.float32), -1.0, 1.0)
                 seconds += len(audio) / rate
                 if seconds > MAX_AUDIO_SECONDS:
                     break
                 pcm = (audio * 32767).astype("<i2").tobytes()
                 _emit(out, {"rate": rate, "bytes": len(pcm)}, pcm)
-            _emit(out, {"done": True})
+            if not failed:
+                _emit(out, {"done": True})
         except Exception:  # noqa: BLE001
             _emit(out, {"error": "speech_unavailable"})
     return 0

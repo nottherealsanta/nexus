@@ -298,5 +298,11 @@ Parakeet setting also keeps working on a Mac). `tts_model` defaults to
 from Settings → Voice and speech. Downloads still need an explicit consent call
 ([voice.md](voice.md)).
 
+`[speech] voice` is the assistant's voice: `default` (the model's built-in voice) or one of the English
+Phonon voices (`nexus-core/nexus/voice/voices.py`, for example `Easton` or `Harper`). It applies to read-aloud
+answers and to the Manager's cascade voice, and a voice's small file is fetched from `gradium/phonon-voices` the
+first time it is used. Settings → Voice and speech → Assistant voice changes it; Test the assistant voice plays
+a made-up sentence in it.
+
 Command hooks are `[[hooks.<Event>]]` tables in the same file. They are not
 schema paths: a bad entry is listed in `errors` and skipped ([hooks.md](hooks.md)).

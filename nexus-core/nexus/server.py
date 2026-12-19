@@ -1130,8 +1130,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def voice_speak(request: Request) -> Response:
         body = await _body(request)
-        manager_text = "session_id" not in body and "text" in body
-        if manager_text:
+        preview = body.get("preview") is True
+        manager_text = not preview and "session_id" not in body and "text" in body
+        if preview:
+            # Settings > Voice: a made-up sentence in the chosen voice, so the user hears the assistant.
+            from .voice.voices import preview_sentence
+            text = preview_sentence()
+        elif manager_text:
             # The Manager's sentences: holder only, redacted, bounded. Waits briefly for the previous sentence
             # to finish instead of answering 409, so a client may ask for the next one while one still plays.
             runtime.manager.require_holder(_view_text(body.get("stream_id"), "stream_id") or "")
@@ -1151,10 +1156,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             sid = str(body.get("session_id", ""))
             runtime.session(sid)
         try:
-            if not manager_text:
+            if not manager_text and not preview:
                 text = final_answer(runtime.store, sid)
-            repo = config.read()["values"]["speech"]["tts_model"]
-            stream = await speech.speak(text, repo)
+            values = config.read()["values"]
+            stream = await speech.speak(text, values["speech"]["tts_model"], values["speech"].get("voice", "default"))
         except SpeechError as exc:
             status = 409 if exc.code in ("speech_busy", "speech_turn_active") else 404 if exc.code == "speech_no_answer" else 422
             return JSONResponse({"error": str(exc), "code": exc.code}, status_code=status)

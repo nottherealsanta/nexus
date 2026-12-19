@@ -81,3 +81,12 @@ async def test_worker_error_is_raised(tmp_path, monkeypatch):
     with pytest.raises(speech.SpeechError) as e:
         await service.speak("hello")
     assert e.value.code == "speech_model_not_cached" and not service.busy
+
+
+def test_voice_names_are_validated():
+    from nexus.config import _valid
+    from nexus.voice import voices
+
+    assert voices.DEFAULT_VOICE in voices.VOICES and voices.preview_sentence() in voices.PREVIEW_SENTENCES
+    assert _valid("speech", "voice", "Easton") and _valid("speech", "voice", "default")
+    assert not _valid("speech", "voice", "Nobody") and not _valid("speech", "voice", 3)

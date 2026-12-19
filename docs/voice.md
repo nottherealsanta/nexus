@@ -167,6 +167,12 @@ offline (`HF_HUB_OFFLINE=1`), unloaded after 10 idle minutes. Errors are JSON
 422 for the rest (`speech_model_not_cached`, `speech_dependency_missing`, …).
 `POST /api/voice/speak/stop` stops the current answer; the worker stays loaded.
 
+The voice is `[speech] voice` ([config.md](config.md)); each request names it, so changing it needs no restart.
+`POST /api/voice/speak {preview: true}` speaks one of a few made-up sentences in the chosen voice (no session or
+stream needed). Settings → Voice and speech has the **Assistant voice** choice (`dictation.tts_voice`) and a
+**Test the assistant voice** button (`dictation.tts_test`, command `voice.test_tts`) in the TUI and Rune; pressing it
+while the sentence plays stops it. A voice that cannot be fetched answers 422 `speech_voice_unavailable`.
+
 ## Wake word
 
 Core coordinates one offline wake-word listener across the TUI and Rune desktop. This section is
