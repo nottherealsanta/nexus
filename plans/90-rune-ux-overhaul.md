@@ -20,6 +20,7 @@ Open:
 - Prototypes still to review with the user: looser paragraph leading, neutral initial tiles (no defaults changed).
 - Rune rail dots are not Tab-focusable (keyboard route: `turn.go_to`); Subagents rows' keyboard path and TUI PNG captures for timeline/fork/sidebar were unfinished when the builders stopped.
 - Pre-existing failures on `main`, not from this plan: Rune `headless_smoke` (ask_child…, command_shift_f…, composer_picker_hover…, dictation_field…, sidebar_and_timeline_focus_keys…, sidebar_focus_visuals, the_busy_light_composer…, the_speaking_waveform…, the_header_animates…), `schedule_smoke`/`scheduled_smoke`, `slash_completion`; TUI `pending_queue_text_lines_up…`, `a_queued_input_from_the_browser_shows_its_origin`, the two `zmx_*` scenarios.
+
 ## Design brief
 
 - Apple Notes for quiet chrome; Linear for navigation and selected states; Claude for readable conversation; Cursor for a tools inspector that gets out of the way.
