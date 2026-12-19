@@ -35,8 +35,14 @@ the reference and fallback.
       every 200 ms in a pause; ~9 ms per decision;
       (b) [x] `nexus/manager/live/cascade_brain.py`: Loyal conversation, `delegate`, async results, announcement
       policy, guard, dedupe, history hygiene, prefill hook, `retract_last_turn()`;
-      (c) [ ] latency: best prefill request shape and server flags (in progress on hamming). The e2e on the real
-      room recording still shows 1.6–6.8 s to first token mid-call (STT is 0.05–0.1 s);
+      (c) [x] prefill (hamming `voice-cascade-bench` `aad3d3c`): Loyal is hybrid recurrent (49 GDN + 16 attention
+      layers), so the cache is reused only when a prompt extends the cached one exactly. Core now warms with
+      `/apply-template` + an exact cut + `/completion n_predict 0`, prefills results on arrival, and never
+      abandons an in-flight prefill (closing the connection kept the single slot busy for up to 14 s); one
+      prefill at a time, newest wins, replies wait up to 1.5 s. Server flags unchanged. e2e at 1× on the real
+      recording: first audio 0.6–1.6 s on 5 of 9 answered turns, 2.6–5.0 s on the rest (prefill waits up to
+      1.5 s, longer user turns). Open: get the slow turns under ~1.5 s (e.g. prefill more often during speech,
+      drop the wait when the prefill is far behind);
       (d) [x] `nexus/manager/live/cascade.py` adapter: audio socket, resampling, STT, Phonon per clause, cached
       acks, barge-in, recording (`<stamp>-cascade/`, `turn.timing`); fragment merging (a resume within 1.5 s
       before reply audio joins the turn; delegations held until the turn commits); `manager.mode = "cascade"`,
