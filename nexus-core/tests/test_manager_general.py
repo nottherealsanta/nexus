@@ -13,7 +13,6 @@ from nexus.llmhub.types import Done, PartDone, Text, TextDelta, ToolCall
 from nexus.manager.tools import ManagerTools, definitions
 from nexus.store import Store
 from nexus.tools import web_fetch, web_search
-from nexus.tools.base import ToolError
 from nexus.tools.web_fetch import BEGIN as FETCH_BEGIN
 from nexus.tools.web_fetch import END as FETCH_END
 
@@ -78,25 +77,13 @@ def test_internal_manager_project_stays_hidden_after_reopen(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_catalog_and_weather(monkeypatch):
+async def test_catalog_and_web_tools():
     names = {item["name"] for item in definitions()}
-    assert {"web_search", "web_fetch", "weather"} <= names
+    assert {"web_search", "web_fetch"} <= names
+    assert "weather" not in names
     tools = ManagerTools(None)
     assert next(t for t in tools.build() if t.spec.name == "web_search").run is web_search.run
     assert next(t for t in tools.build() if t.spec.name == "web_fetch").run is web_fetch.run
-
-    async def handler(request):
-        if "geocoding" in str(request.url):
-            return httpx.Response(200, json={"results": [{"name": "London", "country": "UK", "latitude": 51.5, "longitude": -0.1}]})
-        return httpx.Response(200, json={"current": {"temperature_2m": 12}, "daily": {"time": ["2026-12-16"]}})
-
-    real_client = httpx.AsyncClient
-    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: real_client(transport=httpx.MockTransport(handler), **kwargs))
-    result = json.loads(await tools.weather({"location": "London"}))
-    assert result["location"]["name"] == "London"
-    assert result["current"]["temperature_2m"] == 12
-    with pytest.raises(ToolError):
-        await tools.weather({"location": ""})
 
 
 @pytest.fixture

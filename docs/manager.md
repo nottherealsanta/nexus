@@ -59,7 +59,7 @@ The voice model answers small talk and general knowledge itself and calls `deleg
 
 Service to Core text frames: `{"ready":true}`, `{"clear":true}`, optional `{"speech":{"start":S,"end":E}}`, `{"delegate":{"id","frame","text"}}`. Core to service: `{"result":{"id","status":"working|done|failed","text"}}`. Audio is binary PCM16 (16 kHz up, 24 kHz down).
 
-The Manager is a general assistant, not only a session manager: it uses web search (and `web_fetch` when snippets are not enough), weather and memory as well as session and project tools. Where the line falls between what the voice answers and what the Manager does is still being tuned from real calls.
+The Manager is a general assistant, not only a session manager: it uses web search (and `web_fetch` when snippets are not enough) and memory as well as session and project tools. Where the line falls between what the voice answers and what the Manager does is still being tuned from real calls.
 
 ## Choose a voice backend
 
@@ -167,7 +167,7 @@ refused.
 
 | Group | Tools |
 | --- | --- |
-| read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `weather` |
+| read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `web_fetch` |
 | act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session`, `remember`, `forget` |
 | see and show | `navigate`, `show`, `clear_stage` |
 | speak progress | `report_progress` |
@@ -179,8 +179,7 @@ The Manager's `open_project` and `open_session` reuse the navigation handshake; 
 
 `report_progress` speaks one brief interim update on an active, unmuted spoken turn with a live delegation: the prompt asks for an early grounded update and meaningful milestones, never filler or quick turns. Updates are redacted and bounded to 240 characters, at most four per turn and at least three seconds apart; typed, muted or wake turns skip them. GPT-Live sends the update as a separate spoken append; Duplex sends it as `status: "working"` without releasing the delegation or adding it to the final result. The final reply remains its own answer, both go through the Manager service only, and stale working updates are dropped once a terminal result is queued.
 
-Web search uses the configured local SearXNG service and returns fenced untrusted results. Weather uses keyless
-Open-Meteo geocoding and a bounded three-day forecast. Neither read tool needs user-words authority.
+Web search uses the configured local SearXNG service and returns fenced untrusted results. Neither read tool needs user-words authority.
 
 MCP tools come from the enabled global `[mcp.servers]` configuration only, frozen into the new episode's catalog
 as `mcp_tool_search` and `mcp_call` plus the server listing. No project-scoped server is ever declared, and if no

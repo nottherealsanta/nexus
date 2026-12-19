@@ -404,7 +404,7 @@ async def test_debug_session_is_fixed_without_a_call_or_model_request(h):
 async def test_existing_episode_keeps_its_frozen_tool_prefix(h):
     episode = h.manager._new_episode("mock/manager_demo")
     snapshot = h.store.snapshot(episode.id)
-    snapshot["tools"] = [name for name in snapshot["tools"] if name not in ("web_search", "weather")]
+    snapshot["tools"] = [name for name in snapshot["tools"] if name != "web_search"]
     snapshot["tool_definitions"] = {name: snapshot["tool_definitions"][name] for name in snapshot["tools"]}
     snapshot["system_prompt"] = "old frozen prompt"
     h.store.set_snapshot(episode.id, snapshot)
