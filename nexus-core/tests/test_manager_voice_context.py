@@ -206,6 +206,26 @@ async def test_history_is_bounded_and_resumes_recent_or_summarises_older(tmp_pat
     assert len(voice_context.read_history()) == voice_context.HISTORY_LIMIT
 
 
+async def test_previous_calls_drops_trailing_unanswered_and_older_than_24h(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "recent"))
+    now = time.time()
+    voice_context.append_event("old", "user", "ancient question", ts=now - 25 * 3600)
+    voice_context.append_event("old", "assistant", "ancient answer", ts=now - 25 * 3600 + 1)
+    voice_context.append_event("c", "user", "real question", ts=now - 120)
+    voice_context.append_event("c", "assistant", "real answer", ts=now - 119)
+    voice_context.append_event("c", "user", "trailing question", ts=now - 60)
+    block = voice_context.previous_calls(now=now)
+    assert "real question" in block and "real answer" in block
+    assert "trailing question" not in block
+    assert "ancient" not in block
+    voice_context.save_summary("stale summary", ts=now - 25 * 3600)
+    assert "stale summary" not in voice_context.previous_calls(now=now)
+
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "old"))
+    voice_context.append_event("o", "user", "very old", ts=now - 25 * 3600)
+    assert voice_context.previous_calls(now=now) == ""
+
+
 async def test_cascade_voice_resumes_previous_call_within_30_minutes(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
     now = time.time()

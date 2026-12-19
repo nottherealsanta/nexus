@@ -15,6 +15,7 @@ from ..paths import home
 
 HISTORY_LIMIT = 2000
 PREVIOUS_CALL_WINDOW_S = 30 * 60  # resume the previous call's messages when it ended under 30 minutes ago
+PREVIOUS_CALLS_MAX_AGE_S = 24 * 60 * 60
 PREVIOUS_TURNS = 8
 TRANSCRIPT_MAX_CHARS = 4000
 SUMMARY_MAX_CHARS = 2000
@@ -110,12 +111,22 @@ def _line_for(event: dict[str, Any]) -> str | None:
 
 
 def previous_calls(*, now: float | None = None, max_turns: int = PREVIOUS_TURNS) -> str:
-    """A compact ``<previous_calls>`` block: the stored summary plus the last few turns."""
+    """A compact ``<previous_calls>`` block: the stored summary plus the last few completed turns."""
     events = read_history()
     if not events:
         return ""
     now = time.time() if now is None else now
+    cutoff = now - PREVIOUS_CALLS_MAX_AGE_S
+    events = [event for event in events
+              if isinstance(event.get("ts"), (int, float)) and float(event["ts"]) >= cutoff]
+    if not events:
+        return ""
+    # Only completed exchanges: a trailing user utterance with no reply is not something the model answered.
+    while events and events[-1].get("kind") == "user":
+        events.pop()
     summary = read_summary()
+    if summary is not None and isinstance(summary.get("ts"), (int, float)) and float(summary["ts"]) < cutoff:
+        summary = None
     lines: list[str] = []
     if summary is not None:
         lines.append("Summary of earlier calls: " + str(summary["text"]).strip())

@@ -98,6 +98,13 @@ the reference and fallback.
       `cascade_model` to the Inkling path, `cascade_reasoning_effort = "none"`, and Inkling's sampling in
       `cascade_extra_body`; Loyal users set `cascade_backend = "llamacpp"` and `cascade_model = "loyal"`.
       Live e2e pending (endpoint busy with the builder's DSpark re-check).
+- [x] 7. MiniCPM5 prompt fix (2026-12-19): MiniCPM5 never called `delegate` with the Inkling wording. Rewrote
+      `cascade_prompt.py` so computer/projects/sessions/files/live info/web/dates/messages/device actions/reminders
+      call `delegate` immediately, while keeping the result-turn and no-markdown speech rules and narrowing the
+      clarifying-question rule. `scripts/cascade_delegate_check.py` (env-gated live check) passed **36/36**
+      delegate phrases and **9/9** non-delegate phrases on the live `:8081` MiniCPM5 server; replay of the GPT-Live
+      recording made 7 delegate calls (weather, sessions, doubled checks) with TTFT median ~0.5 s. `voice_context.py`
+      `previous_calls` now drops trailing unanswered user lines and ignores entries older than 24 h.
 
 ## Latency mitigations (planned)
 
