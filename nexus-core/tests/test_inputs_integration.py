@@ -396,6 +396,10 @@ async def test_patch_keeps_id_mode_images_and_rejects_dispatched_input(setup_inp
     assert body["parts"][0]["text"] == "after"
     assert any(part["type"] == "image" and part["data_url"] == PNG_URL for part in body["parts"])
 
+    pasted = runtime.inputs.add(session_id, "queue", [{"type": "text", "text": "old"}, {"type": "text", "text": "PASTED BODY", "collapsed": True}])
+    kept = await client.patch(f"/api/session/{session_id}/input/{pasted['id']}", json={"text": "new"})
+    assert [(p["text"], p.get("collapsed", False)) for p in kept.json()["parts"]] == [("new", False), ("PASTED BODY", True)]
+
     # Claimed for a turn but not yet delivered: busy (409).
     runtime.store.db.execute("update pending_input set turn_id = 'turn_x' where id = ?", (iid,))
     busy = await client.patch(f"/api/session/{session_id}/input/{iid}", json={"text": "too late"})

@@ -2640,7 +2640,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             text = body["text"]
             if not isinstance(text, str):
                 raise TypeError("text must be a string")
-            parts = [part for part in item["parts"] if part.get("type") != "text" or str(part.get("text", "")).startswith("[Image ")]
+            parts = [part for part in item["parts"] if part.get("type") != "text" or part.get("collapsed") or str(part.get("text", "")).startswith("[Image ")]
             if text:
                 parts.insert(0, {"type": "text", "text": text})
             if not parts:
