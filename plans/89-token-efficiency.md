@@ -59,29 +59,53 @@ Re-measure with the same queries after each step lands (`scripts/tool-usage-repo
   cheaper model, but needs a written assignment and lacks the parent's context. Rule of thumb: fork when the work
   needs what the parent already knows and takes a few steps; fresh child when it is self-contained or long.
 
-## 3. Bounded forks, used more (the user's direction)
+## 3. Bounded forks, used more; build launches quick and scout
 
-1. **Step cap on forks.** Add `max_steps` to `fork` (default 8, max 30). At the cap the fork gets one final
-   "report now" turn without tools and returns its answer. Optional `max_report_chars` (default 4,000; the
-   general `CHILD_RESULT_CHARS` 30,000 stays the ceiling). Code: fork dispatch in `runtime.py` (~3714–3804),
-   `_child_report` (~1884–1906), the `fork` tool schema.
-2. **Grant `fork` to the orchestrator** (`builtin_agents/orchestrate.md` `control:`), for short side checks that need
-   its context, instead of doing them inline or writing a full assignment.
-3. **Prompt guidance** in `orchestrate.md` and `build.md`: explore a direction in a fork when it will take several
-   reads/commands whose raw output the parent will not need again; ask for a dense summary with paths and
-   line numbers.
-4. **Fork cache check.** Record per fork the cached share of its first request; warn in diagnostics when it is under
+Decisions (user, 2026-12-19): forks should be used more, through guidance; only `build` forks; `build` may also
+launch `quick` and `scout`. That makes two levels below the orchestrator:
+
+```mermaid
+flowchart TD
+  O[orchestrate] -->|session| B[build]
+  O -->|session| S1[scout / quick]
+  B -->|fork, max 16 steps| F[fork of build]
+  B -->|session| S2[quick / scout]
+```
+
+1. **Step cap on forks.** Add `max_steps` to `fork` (default and maximum **16**). At the cap the fork gets one final
+   "report now" turn without tools and returns its answer. Code: fork dispatch in `runtime.py` (~3714–3804), the
+   `fork` tool schema.
+2. **Report length: guidance plus a small cap.** The fork task message asks for a dense report (findings, paths,
+   line numbers, the decisive output lines; no raw dumps). A fork report is clipped at **4,000 chars** with the usual
+   clip notice (`_child_report`, ~1884–1906; `CHILD_RESULT_CHARS` 30,000 stays for named children).
+3. **Only `build` forks.** No change to `orchestrate.md` (it keeps `session`, not `fork`).
+4. **`build` launches `quick` and `scout`.** Add `session` (and `message_session`) to `build.md` `control:`, limited
+   to the agents `quick` and `scout`. Core today refuses any launch from a child; change that rule to: a child may
+   launch only if its agent grants `session`, only agents on its allowlist, and the launched child can launch nothing
+   (depth limit 2 below the root; forks and quick/scout children launch nothing). Report routing, interrupts,
+   archive and the session tree must work one level deeper: check `_notify`, `Store.children`, recovery and the
+   inspector. Clients: the session tree, child cards and the rail must render a grandchild; mock scenario and
+   screenshots in TUI and Rune (parity).
+5. **When to fork vs `quick` vs `scout`** — guidance in `build.md`, the `fork` and `session` tool descriptions:
+   - **fork** when the work needs what you already know (files read, the bug, the plan) and is a short exploration:
+     try a direction, check a hypothesis, look through several files whose raw content you will not need again. It
+     shares your cache, so it starts cheap; you keep only its report.
+   - **quick** when the task is self-contained and can be said in a few lines without your context: run the tests
+     or a build and report failures, run a batch of `code` cells (on your kernel, §4.5), a mechanical edit.
+   - **scout** for read-only discovery across an unfamiliar area where you need paths, quotes and facts.
+   - **inline** only for a single small read or command whose output you will use directly.
+   - Ask every child for a dense report; never paste its report back into a long reply.
+6. **Fork cache check.** Record per fork the cached share of its first request; warn in diagnostics when it is under
    90% (prefix drift).
 
-Acceptance: forks stop at the cap with a report; parent context after a forked exploration grows by the report only;
-first-request cache share ≥ 95% on Anthropic and DeepSeek in a mock/fixture test of the prefix bytes.
+Acceptance: forks stop at 16 steps with a report; a fork report over 4,000 chars is clipped with a notice; parent
+context after a forked exploration grows by the report only; build can launch quick and scout, and nothing below them
+can launch; first-request cache share ≥ 95% in a fixture test of the prefix bytes; both clients show a grandchild.
 
 ## 4. Bash and code output
 
-1. **Run noisy commands in a `quick` child.** Orchestrator guidance: tests, builds, `nexus check`, log digging go to a
-   `quick` child that returns failures, counts and the decisive lines. Build cannot launch named children today
-   (`build.md` `control: [fork, automation]`; children cannot nest). For build the equivalent is a bounded fork
-   (§3) or the output filter below.
+1. **Run noisy commands in a `quick` child.** Guidance for orchestrate and build (now possible, §3.4): tests,
+   builds, `nexus check`, log digging go to a `quick` child that returns failures, counts and the decisive lines.
 2. **Test/build output filter in `bash`.** Detect test and build runs (cargo, pytest, npm/pnpm test, `nexus check`,
    `uv run pytest`, make) and, above ~4k chars, return failures, error blocks with a few lines of context, summary
    lines and the tail. The full output goes into the existing tree-scoped job store and is retrievable with
@@ -97,8 +121,9 @@ first-request cache share ≥ 95% on Anthropic and DeepSeek in a mock/fixture te
    easy: a `session(..., share_kernel=true)` option that passes the caller's kernel (waited children only, as
    today), and orchestrator guidance to hand heavy cells to such a child. Allow waited forks to borrow too (refused
    today). Coordinate with [73](73-code-shared-tree-data.md).
-6. **Prefer `read`/`grep` over `head`/`sed -n`/`cat`** in bash (tool description nudge; `read` already pages cleanly).
-   Suggest `git diff --stat` before a full diff.
+6. **Bash guidance in the `bash` tool description** (user, 2026-12-19): use `read`/`grep` instead of
+   `head`/`sed -n`/`cat` for files (`read` pages cleanly); `git diff --stat` before a full diff, then diff single files;
+   quiet flags for tests and builds (`-q`, `--quiet`, `| tail` only after a filter); send long test runs to `quick`.
 
 Acceptance: filtered results always say what was cut and how to get it; a failing test's message and location are
 kept in every fixture; re-measure shows bash weighted tokens down ≥ 40%.
@@ -175,7 +200,8 @@ to the new session; durable routes — in scope. **Open:** roster size (proposed
 ## 8. Order
 
 1. §4.2–4.4 and §4.6 (bash filter, caps, prompt nudges) — small, biggest tool-result win.
-2. §3 (bounded forks, orchestrator fork) and §4.1/§4.5 (quick for noisy runs, shared kernel option).
+2. §3 (bounded forks, build launches quick/scout, fork-vs-child guidance) and §4.1/§4.5 (quick for noisy runs,
+   shared kernel option).
 3. §6 (sub agents survive a handoff), then §5 (child checkpoint handoff).
 4. §7 as measured.
 
@@ -183,10 +209,16 @@ Every default change: mock tests first, then a [75](75-harness-lab.md) paired tr
 becomes the default; real-provider trials need the user's approval. New schemas and agent text apply to new sessions
 only.
 
-## 9. Open decisions
+## 9. Decisions
 
-1. Fork defaults: `max_steps` 8 and report 4,000 chars?
-2. Child handoff threshold: 350k tokens / 60%?
-3. Bash default cap 12,000 and the test filter on by default?
-4. Roster size (§6).
-5. Reopen repeated-read suppression (§7)?
+Taken (user, 2026-12-19): forks used more through guidance; fork `max_steps` 16; report length by guidance with a
+4,000-char cap; only `build` forks; `build` launches `quick` and `scout` (two levels); bash and `git diff` guidance in
+the `bash` tool description.
+
+Open:
+
+1. Child handoff threshold: 350k tokens / 60%?
+2. Bash default cap 12,000 and the test filter on by default?
+3. Roster size (§6): all active + 10 recent idle, 20 max?
+4. Reopen repeated-read suppression (§7)?
+5. `code` default clip ~10k?
