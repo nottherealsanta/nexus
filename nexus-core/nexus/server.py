@@ -535,6 +535,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         result = await voice.transcribe(wav)
         return result.text
 
+    async def prepare_transcribe() -> None:
+        await voice.prepare()
+
+    duplex_transcribe.prepare = prepare_transcribe  # cascade warms the shared STT worker before the first turn
+
     runtime.manager.duplex_transcribe = duplex_transcribe
     scheduler = RecorderScheduler(voice)
     # One recorder worker owns every synchronous (and possibly fsyncing) recorder operation.
@@ -1138,15 +1143,36 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             logging.getLogger(__name__).warning("wake TTS warm failed", exc_info=True)
 
     wake_loop: asyncio.AbstractEventLoop | None = None
-    wake_warm_task: asyncio.Task[None] | None = None
+    wake_warm_tasks: set[asyncio.Task[None]] = set()
+
+    async def warm_wake_stt() -> None:
+        try:
+            await voice.prepare()
+        except Exception as exc:  # noqa: BLE001 - STT may be busy or downloading; the turn still loads it
+            logging.getLogger(__name__).warning("wake STT warm failed: %s", type(exc).__name__)
+
+    async def warm_wake_brain() -> None:
+        try:
+            from .manager.live.cascade_brain import CascadeBrain, llm_config_from_settings
+
+            settings = config.read()["values"]["manager"]
+            brain = CascadeBrain(config=llm_config_from_settings(settings), delegate=lambda *_: None)
+            await brain.warm()
+        except Exception as exc:  # noqa: BLE001 - remote cascade LLM may be down
+            logging.getLogger(__name__).warning("wake brain warm failed: %s", type(exc).__name__)
+
+    def schedule_wake_warm(coro: Any) -> None:
+        task = asyncio.get_running_loop().create_task(coro)
+        wake_warm_tasks.add(task)
+        task.add_done_callback(wake_warm_tasks.discard)
 
     def apply_wake_hold(held: bool) -> None:
-        nonlocal wake_warm_task
         speech.set_wake_hold(held)
         if not held:
             return
-        if wake_warm_task is None or wake_warm_task.done():
-            wake_warm_task = asyncio.get_running_loop().create_task(warm_wake_speech())
+        schedule_wake_warm(warm_wake_speech())
+        schedule_wake_warm(warm_wake_stt())
+        schedule_wake_warm(warm_wake_brain())
 
     def on_wake_hold(held: bool) -> None:
         nonlocal wake_loop

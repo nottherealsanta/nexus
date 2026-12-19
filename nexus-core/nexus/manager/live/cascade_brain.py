@@ -39,6 +39,7 @@ from ...config import (
     CASCADE_EXTRA_BODY_DEFAULT,
     CASCADE_MODEL_DEFAULT,
     CASCADE_REASONING_EFFORT_DEFAULT,
+    CASCADE_URL_DEFAULT,
 )
 from .cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT, TOOLS
 
@@ -121,7 +122,19 @@ class LlmConfig:
 
 
 PREFILL_WAIT_CEILING_S = 1.5
+WARM_TIMEOUT_S = 10.0
 WARM_PLACEHOLDER = "__nexus_cascade_warm_placeholder__"
+
+
+def llm_config_from_settings(settings: dict[str, Any]) -> LlmConfig:
+    extra_body = settings.get("cascade_extra_body")
+    return LlmConfig(
+        url=str(settings.get("cascade_url") or CASCADE_URL_DEFAULT),
+        model=str(settings.get("cascade_model") or CASCADE_MODEL_DEFAULT),
+        backend=str(settings.get("cascade_backend") or CASCADE_BACKEND_DEFAULT),
+        reasoning_effort=str(settings.get("cascade_reasoning_effort") or CASCADE_REASONING_EFFORT_DEFAULT),
+        extra_body=dict(extra_body) if isinstance(extra_body, dict) else dict(CASCADE_EXTRA_BODY_DEFAULT),
+    )
 
 
 @dataclass
@@ -288,8 +301,9 @@ class CascadeBrain:
     # ------------------------------------------------------------------ public API
 
     async def warm(self) -> None:
-        """Prefill the system prompt (and tool schema) prefix at call start (llama.cpp only)."""
+        """Call start warmup: one tiny real request for mlx, a prompt-prefix prefill for llama.cpp."""
         if self.config.backend == "mlx":
+            await self._warm_mlx()
             return
         if self._prefill_running is not None and not self._prefill_running.done():
             await asyncio.shield(self._prefill_running)
@@ -599,11 +613,11 @@ class CascadeBrain:
             refused = False
             discarded = False
 
-            def reject_refusal(text: str) -> bool:
+            def reject_refusal(text: str, _attempt: int = attempt) -> bool:
                 nonlocal refused, discarded
                 if not is_access_refusal(text):
                     return False
-                if allow_tools and attempt == 0:
+                if allow_tools and _attempt == 0:
                     log.warning("cascade reply refused computer access (%r); retrying with tool_choice=required", text)
                     refused = True
                 else:
@@ -851,6 +865,31 @@ class CascadeBrain:
             await self._completion_prefill(prompt)
         self.last_prefill_ms = round((time.monotonic() - start) * 1000.0, 1)
         self.last_prefill_kind = req.kind
+
+    async def _warm_mlx(self) -> None:
+        body = {
+            "model": self.config.model,
+            "messages": [
+                {"role": "system", "content": self._system_prompt},
+                {"role": "user", "content": WARM_PLACEHOLDER},
+            ],
+            "tools": TOOLS,
+            "tool_choice": "auto",
+            "max_tokens": 1,
+            "stream": False,
+            **self._backend_params(),
+        }
+        endpoint = self.config.url.rstrip("/") + "/chat/completions"
+        timeout = httpx.Timeout(min(self.config.timeout_s, WARM_TIMEOUT_S))
+        try:
+            async def post() -> None:
+                async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
+                    response = await client.post(endpoint, json=body)
+                    await response.aread()
+
+            await asyncio.wait_for(post(), WARM_TIMEOUT_S)
+        except Exception as exc:  # noqa: BLE001 - the warmup is best-effort
+            log.debug("cascade mlx warm failed: %s", type(exc).__name__)
 
     async def _result_prefetch(self, messages: list[dict[str, Any]]) -> None:
         body = {

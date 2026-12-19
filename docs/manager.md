@@ -124,17 +124,22 @@ flowchart LR
   `chat_template_kwargs`/`cache_prompt`; `cascade_extra_body` is merged into every mlx request (replies, result
   prefetch and compaction summaries), and a non-empty `cascade_reasoning_effort` adds top-level `reasoning_effort`
   (empty, the default, omits it). Streaming `reasoning_content` is ignored for speech. It has no `/apply-template`
-  or `/completion` prefill, so warm and partial-user prefills are no-ops and prefill-on-arrival is replaced by a
+  or `/completion` prefill, so partial-user prefills are no-ops and prefill-on-arrival is replaced by a
   result prefetch: after a Manager result lands, the full next-turn messages and tools are POSTed to
   `/chat/completions` with `max_tokens: 1, stream: false` and the same params (one at a time, newest wins, an
-  in-flight prefetch is never abandoned, replies wait up to 1.5 s for it). `cascade_backend = "llamacpp"` keeps a
+  in-flight prefetch is never abandoned, replies wait up to 1.5 s for it). `brain.warm()` on mlx makes one
+  bounded (10 s) tiny `max_tokens: 1` request to load the model on the endpoint and swallows errors; `cascade_backend = "llamacpp"` keeps a
   llama.cpp path (`chat_template_kwargs`, `cache_prompt`, `/apply-template` + `/completion n_predict: 0`
   warm/partial/result prefills; `cascade_extra_body` and `cascade_reasoning_effort` are not sent) for any llama-server
   model. MiniCPM5 is the only model kept on hamming (2026-12-19): Loyal 6GB, Inkling 2 Mini and the DSpark drafter
   were tried and removed (plan 91 has the numbers).
-- **Call start** loads the turn models in a thread, warms the LLM prompt (llama.cpp; mlx needs no warm), loads STT
-  and pre-synthesises four ack clips in the background; the call opens at once. Turns that arrive before the models
-  are ready are buffered.
+- **Call start** loads the turn models in a thread, warms the LLM endpoint (mlx: one tiny request, bounded 10 s;
+  llama.cpp: prompt-prefix warm), loads the shared STT worker and pre-synthesises four ack clips in the background;
+  the call opens at once. Turns that arrive before the models are ready are buffered. Each turn logs one INFO
+  `cascade turn timing call=… endpoint_ms stt_ms first_clause_ms tts_first_ms total_ms` line measured from the end
+  of user speech, and the background prepare logs `cascade prepare call=… models_ms backchannel_ms brain_ms stt_ms
+  acks_ms total_ms`; a held wake lease also warms the shared STT and cascade LLM endpoint so the first wake turn
+  does not pay their cold load.
 - **Turns.** `TurnDetector(max_pause_ms=800)` ends a turn; while the user is still talking, interim STT feeds
   `brain.prefill` (llama.cpp only) and the final STT reuses the interim text when the audio is unchanged. If the user resumes within
   1.5 s of a `TurnEnded` before any reply clause audio plays, the pending turn is merged: the in-flight reply is

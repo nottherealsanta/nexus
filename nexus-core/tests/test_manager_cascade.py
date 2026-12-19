@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import sys
 import wave
 from array import array
@@ -206,6 +207,7 @@ class FakeCall:
     listening = False
     speaking = False
     turns = 0
+    call_id = "call_test"
 
 
 class FakeSvc:
@@ -385,6 +387,31 @@ async def test_speech_caption_reply_clauses_to_24k_pcm(tmp_path):
         assert timing["t_first_token"] >= timing["t_stt_done"] >= timing["t_turn_end"]
         assert timing["t_first_audio_sent"] >= timing["t_first_token"]
         assert brain.warmed == 1 and transcribe.prepared == 1
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_turn_and_prepare_timing_logged(tmp_path, caplog):
+    caplog.set_level(logging.INFO, logger="nexus.manager.live.cascade")
+    voice, _brain, _speech, _transcribe, _svc, socket, task = await make_voice(
+        tmp_path, replies=[[Clause("Hello there.")]], transcribe_text="hello")
+    try:
+        await send_speech(socket)
+        await until(lambda: len(voice.turn_timings) == 1, what="turn timing")
+        lines = [record.getMessage() for record in caplog.records]
+        prepare = next(line for line in lines if line.startswith("cascade prepare call="))
+        turn = next(line for line in lines if line.startswith("cascade turn timing call="))
+        assert "call=call_test" in prepare and "call=call_test" in turn
+        for field in ("models_ms=", "backchannel_ms=", "brain_ms=", "stt_ms=", "acks_ms=", "total_ms="):
+            assert field in prepare
+        for field in ("endpoint_ms=", "stt_ms=", "first_clause_ms=", "tts_first_ms=", "total_ms="):
+            assert field in turn
+        timing = voice.turn_timings[0]
+        assert timing["stt_ms"] >= 0 and timing["endpoint_ms"] >= 0
+        assert timing["first_clause_ms"] >= timing["stt_ms"]
+        assert timing["tts_first_ms"] >= 0 and timing["total_ms"] >= timing["first_clause_ms"]
     finally:
         socket.disconnect()
         await asyncio.wait_for(task, 2)

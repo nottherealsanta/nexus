@@ -11,9 +11,11 @@ import httpx
 import pytest
 
 from nexus.config import ConfigFile
+from nexus.manager.live.cascade_brain import CascadeBrain
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
 from nexus.voice import speech
+from nexus.voice.manager import VoiceManager
 from nexus.voice.speech import SpeechError, SpeechService, wav_header
 from nexus.wake import LEASE_TTL_SECONDS
 
@@ -214,6 +216,51 @@ async def test_wake_lease_warms_and_release_resumes_idle(api, monkeypatch) -> No
     clock.advance(LEASE_TTL_SECONDS + 1)
     app.state.wake.sweep()
     await wait_holds([True, False, True, False])
+
+
+@pytest.mark.asyncio
+async def test_duplex_transcribe_wrapper_forwards_prepare(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    (tmp_path / "home").mkdir()
+
+    class FakeVoice:
+        prepared = 0
+
+        async def prepare(self):
+            self.prepared += 1
+
+    voice = FakeVoice()
+    runtime = make_runtime(Store(tmp_path / "nexus.db"))
+    try:
+        build_app(runtime, token=TOKEN, url="http://test", voice_manager=voice)
+        assert runtime.manager.duplex_transcribe is not None
+        await runtime.manager.duplex_transcribe.prepare()
+        assert voice.prepared == 1
+    finally:
+        runtime.store.close()
+
+
+@pytest.mark.asyncio
+async def test_wake_lease_hold_prepares_stt_and_warms_brain(api, monkeypatch) -> None:
+    _, app, client = api
+    prepared = asyncio.Event()
+    warmed = asyncio.Event()
+    calls: list[str] = []
+
+    async def prepare(self):
+        calls.append("stt")
+        prepared.set()
+
+    async def warm(self):
+        calls.append("brain")
+        warmed.set()
+
+    monkeypatch.setattr(VoiceManager, "prepare", prepare)
+    monkeypatch.setattr(CascadeBrain, "warm", warm)
+    await open_stream(app, client)
+    await acquire(client)
+    await asyncio.wait_for(asyncio.gather(prepared.wait(), warmed.wait()), 2.0)
+    assert sorted(calls) == ["brain", "stt"]
 
 
 @pytest.mark.asyncio

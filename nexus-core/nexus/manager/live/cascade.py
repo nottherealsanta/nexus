@@ -97,6 +97,20 @@ def _transcribe_text(result: Any) -> str:
     return text.strip() if isinstance(text, str) else ""
 
 
+def _call_id(call: Any) -> str:
+    return str(getattr(call, "call_id", "") or "-")
+
+
+def _elapsed_ms(started: float) -> float:
+    return round((time.monotonic() - started) * 1000.0, 1)
+
+
+def _span_ms(started: float | None, ended: float | None) -> float | None:
+    if started is None or ended is None:
+        return None
+    return round((ended - started) * 1000.0, 1)
+
+
 @dataclass
 class _PlaybackToken:
     text: str | None  # None for acks (not part of the spoken assistant text)
@@ -308,6 +322,8 @@ class CascadeVoice:
 
     async def _prepare(self) -> None:
         # Load the turn models in a thread, then build the detector before feeding buffered audio.
+        started = time.monotonic()
+        timings: dict[str, float | None] = {}
         try:
             if self._detector_factory is not None:
                 detector = self._detector_factory()
@@ -326,10 +342,25 @@ class CascadeVoice:
         except Exception:
             log.exception("could not load cascade turn models")
             self.stats["prepare.models_failed"] += 1
+        timings["models_ms"] = _elapsed_ms(started)
+        step = time.monotonic()
         await self._prepare_backchannel()
+        timings["backchannel_ms"] = _elapsed_ms(step)
+        step = time.monotonic()
         await self._warm_brain()
+        timings["brain_ms"] = _elapsed_ms(step)
+        step = time.monotonic()
         await self._prepare_stt()
+        timings["stt_ms"] = _elapsed_ms(step)
+        step = time.monotonic()
         await self._prepare_acks()
+        timings["acks_ms"] = _elapsed_ms(step)
+        timings["total_ms"] = _elapsed_ms(started)
+        log.info(
+            "cascade prepare call=%s models_ms=%s backchannel_ms=%s brain_ms=%s stt_ms=%s acks_ms=%s total_ms=%s",
+            _call_id(self.call), timings["models_ms"], timings["backchannel_ms"], timings["brain_ms"],
+            timings["stt_ms"], timings["acks_ms"], timings["total_ms"],
+        )
 
     async def _prepare_backchannel(self) -> None:
         if self._detector_factory is not None and self._backchannel_loader is None:
@@ -1129,6 +1160,11 @@ class CascadeVoice:
             timing["waited_for_prefill_ms"] = getattr(self.brain, "last_waited_for_prefill_ms", None)
         if timing.get("prompt_n") is None:
             timing["prompt_n"] = getattr(self.brain, "last_prompt_n", None)
+        endpoint_ms = _span_ms(t1, t2)
+        stt_ms = _span_ms(t0, t1)
+        first_clause_ms = _span_ms(t0, t2)
+        tts_first_ms = _span_ms(t2, t3)
+        total_ms = round((time.monotonic() - t0) * 1000.0, 1)
         record = {
             "t_turn_end": t0,
             "t_stt_done": t1,
@@ -1137,6 +1173,11 @@ class CascadeVoice:
             "stt_s": None if t1 is None else round(t1 - t0, 4),
             "first_token_s": None if t2 is None else round(t2 - t0, 4),
             "first_audio_s": None if t3 is None else round(t3 - t0, 4),
+            "endpoint_ms": endpoint_ms,
+            "stt_ms": stt_ms,
+            "first_clause_ms": first_clause_ms,
+            "tts_first_ms": tts_first_ms,
+            "total_ms": total_ms,
             "prefill_ms": timing.get("prefill_ms"),
             "waited_for_prefill_ms": timing.get("waited_for_prefill_ms"),
             "prompt_n": timing.get("prompt_n"),
@@ -1146,8 +1187,10 @@ class CascadeVoice:
         if self._recorder is not None:
             self._recorder.event("turn.timing", **record)
         self.turn_timings.append(record)
-        log.info("cascade turn timing: stt=%s first_token=%s first_audio=%s", record["stt_s"],
-                 record["first_token_s"], record["first_audio_s"])
+        log.info(
+            "cascade turn timing call=%s endpoint_ms=%s stt_ms=%s first_clause_ms=%s tts_first_ms=%s total_ms=%s",
+            _call_id(self.call), endpoint_ms, stt_ms, first_clause_ms, tts_first_ms, total_ms,
+        )
 
     # -- announcements -------------------------------------------------------
 

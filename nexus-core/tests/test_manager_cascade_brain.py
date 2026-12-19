@@ -11,6 +11,7 @@ from collections import deque
 import httpx
 import pytest
 
+from nexus.config import CASCADE_MODEL_DEFAULT
 from nexus.manager.live.cascade_brain import (
     CascadeBrain,
     Clause,
@@ -21,7 +22,6 @@ from nexus.manager.live.cascade_brain import (
     sanitize_assistant_text,
 )
 from nexus.manager.live.cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT
-from nexus.config import CASCADE_MODEL_DEFAULT
 
 
 class CannedStream(httpx.AsyncByteStream):
@@ -607,7 +607,7 @@ async def test_result_prefill_uploads_full_rendered_prompt_once():
     assert len(server.prefill_requests) == 1  # result prefill sent once; announce chat adds no prefill
 
 
-async def test_mlx_warm_and_partial_prefills_are_noops():
+async def test_mlx_warm_posts_one_tiny_request_and_partial_prefill_is_noop():
     brain, server, _, _ = make_brain()
     await brain.warm()
     await brain.prefill("what's the wea")
@@ -615,7 +615,21 @@ async def test_mlx_warm_and_partial_prefills_are_noops():
     assert server.template_requests == []
     assert server.prefill_requests == []
     assert server.requests == []
+    assert len(server.prefetch_requests) == 1
+    body = server.prefetch_requests[0]
+    assert body["max_tokens"] == 1 and body["stream"] is False
+    assert body["model"] == CASCADE_MODEL_DEFAULT
+    assert body["messages"][0] == {"role": "system", "content": SYSTEM_PROMPT}
     assert brain.last_prefill_kind is None
+
+
+async def test_mlx_warm_swallows_request_errors():
+    def fail(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("down", request=request)
+
+    brain = CascadeBrain(config=LlmConfig(), delegate=lambda *_: None,
+                         transport=httpx.MockTransport(fail))
+    await brain.warm()
 
 
 async def test_mlx_result_prefetch_posts_next_turn_chat_completion():

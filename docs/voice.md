@@ -167,8 +167,9 @@ offline (`HF_HUB_OFFLINE=1`), unloaded after 10 idle minutes. Errors are JSON
 422 for the rest (`speech_model_not_cached`, `speech_dependency_missing`, …).
 `POST /api/voice/speak/stop` stops the current answer; the worker stays loaded.
 While any wake listener lease is held, Core holds the speech worker and model warm (a tiny
-discarded synth on lease acquire suspends the 10-minute idle unload) so the wake acknowledgement
-starts speaking with minimal latency; on the last release or expiry the normal idle timer
+discarded synth on lease acquire suspends the 10-minute idle unload) and also prepares the shared
+STT worker and warms the cascade LLM endpoint (mlx: a bounded tiny request), so the wake acknowledgement
+and first cascade turn start with minimal latency; on the last release or expiry the normal idle timer
 resumes.
 
 The voice is `[speech] voice` ([config.md](config.md)); each request names it, so changing it needs no restart.
