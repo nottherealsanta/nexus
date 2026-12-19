@@ -1,9 +1,9 @@
 # 89 — Token efficiency without losing quality
 
-**Status: planning** (user request 2026-12-19). Nothing is implemented. This file replaces
-`70-subagents-across-handoff.md` (now §6 here, decisions kept) and takes over the token items from
-[09 §9.5](09-backlog.md) and the deferred item 9 of [74](complete/74-tool-usage-improvements.md). Trials of any default
-change use the harness in [75](75-harness-lab.md).
+**Status: planning, decisions taken** (user, 2026-12-19, §10). Nothing is implemented. This file replaces
+`70-subagents-across-handoff.md` (its handoff work is §7 here, now with model-chosen carry-over) and takes over the
+token items from [09 §9.5](09-backlog.md) and item 9 of [74](complete/74-tool-usage-improvements.md). Trials of a
+default change use the harness in [75](75-harness-lab.md).
 
 Goal: spend fewer tokens on context that does not help solve the task, with no measurable loss of task success.
 Every change keeps the rules in `AGENTS.md`: one timeline equals model context, clipping is announced, canonical context
@@ -59,166 +59,322 @@ Re-measure with the same queries after each step lands (`scripts/tool-usage-repo
   cheaper model, but needs a written assignment and lacks the parent's context. Rule of thumb: fork when the work
   needs what the parent already knows and takes a few steps; fresh child when it is self-contained or long.
 
-## 3. Bounded forks, used more; build launches quick and scout
-
-Decisions (user, 2026-12-19): forks should be used more, through guidance; only `build` forks; `build` may also
-launch `quick` and `scout`. That makes two levels below the orchestrator:
+## 3. Shape of the work
 
 ```mermaid
 flowchart TD
-  O[orchestrate] -->|session| B[build]
-  O -->|session| S1[scout / quick]
-  B -->|fork, max 16 steps| F[fork of build]
-  B -->|session| S2[quick / scout]
+  A[W1 Tool output: bash, code, read] --> M[W5 Measure + trial]
+  B[W2 Delegation: build forks, launches quick/scout] --> D[W4 Handoff: model-chosen carry, child handoff]
+  C[W3 Guidance: tool descriptions + agent prompts] --> M
+  B --> C
+  D --> M
 ```
 
-1. **Step cap on forks.** Add `max_steps` to `fork` (default and maximum **16**). At the cap the fork gets one final
-   "report now" turn without tools and returns its answer. Code: fork dispatch in `runtime.py` (~3714–3804), the
-   `fork` tool schema.
-2. **Report length: guidance plus a small cap.** The fork task message asks for a dense report (findings, paths,
-   line numbers, the decisive output lines; no raw dumps). A fork report is clipped at **4,000 chars** with the usual
-   clip notice (`_child_report`, ~1884–1906; `CHILD_RESULT_CHARS` 30,000 stays for named children).
-3. **Only `build` forks.** No change to `orchestrate.md` (it keeps `session`, not `fork`).
-4. **`build` launches `quick` and `scout`.** Add `session` (and `message_session`) to `build.md` `control:`, limited
-   to the agents `quick` and `scout`. Core today refuses any launch from a child; change that rule to: a child may
-   launch only if its agent grants `session`, only agents on its allowlist, and the launched child can launch nothing
-   (depth limit 2 below the root; forks and quick/scout children launch nothing). Report routing, interrupts,
-   archive and the session tree must work one level deeper: check `_notify`, `Store.children`, recovery and the
-   inspector. Clients: the session tree, child cards and the rail must render a grandchild; mock scenario and
-   screenshots in TUI and Rune (parity).
-5. **When to fork vs `quick` vs `scout`** — guidance in `build.md`, the `fork` and `session` tool descriptions:
-   - **fork** when the work needs what you already know (files read, the bug, the plan) and is a short exploration:
-     try a direction, check a hypothesis, look through several files whose raw content you will not need again. It
-     shares your cache, so it starts cheap; you keep only its report.
-   - **quick** when the task is self-contained and can be said in a few lines without your context: run the tests
-     or a build and report failures, run a batch of `code` cells (on your kernel, §4.5), a mechanical edit.
-   - **scout** for read-only discovery across an unfamiliar area where you need paths, quotes and facts.
-   - **inline** only for a single small read or command whose output you will use directly.
-   - Ask every child for a dense report; never paste its report back into a long reply.
-6. **Fork cache check.** Record per fork the cached share of its first request; warn in diagnostics when it is under
-   90% (prefix drift).
+W1 and W2 are independent (different files) and can run in parallel worktrees. W3 lands after W2 (it names tools W2
+creates). W4 needs W2's durable routes. Every step is Core-first with tests; client work is only in W2.6 and W4.5.
+Tool descriptions and agent prompts are frozen into a session's snapshot (`runtime.py:1339–1393`), so all of this
+applies to **new sessions only**; existing sessions keep their definitions.
 
-Acceptance: forks stop at 16 steps with a report; a fork report over 4,000 chars is clipped with a notice; parent
-context after a forked exploration grows by the report only; build can launch quick and scout, and nothing below them
-can launch; first-request cache share ≥ 95% in a fixture test of the prefix bytes; both clients show a grandchild.
+## 4. W1 — Tool output
 
-## 4. Bash and code output
+### W1.1 Kernel output store (Core, `kernels.py`)
 
-1. **Run noisy commands in a `quick` child.** Guidance for orchestrate and build (now possible, §3.4): tests,
-   builds, `nexus check`, log digging go to a `quick` child that returns failures, counts and the decisive lines.
-2. **Test/build output filter in `bash`.** Detect test and build runs (cargo, pytest, npm/pnpm test, `nexus check`,
-   `uv run pytest`, make) and, above ~4k chars, return failures, error blocks with a few lines of context, summary
-   lines and the tail. The full output goes into the existing tree-scoped job store and is retrievable with
-   `bash_output` (offset), announced in the result: `[filtered 41,200 → 3,900 chars; full output: bash_output job=… ]`.
-   Expected saving: 70–85% of test output. Code: `tools/bash.py` (126–139), `tools/base.py` (`clip`, 20, 93–99).
-   Cargo progress folding from 74 stays.
-3. **Lower the default bash cap** from 30,000 to ~12,000 chars, head + tail with the middle stored, same retrieval.
-4. **`code` prints conclusions.** Mean `code` result is 11.3k chars. Tool description and prompts: filter in the cell
-   and print only what the decision needs; lower the default clip to ~10k (clipped stdout stays retrievable as
-   `last_stdout`, as today).
-5. **`quick` on the same kernel.** Already possible: a waited-on child can pass the parent's `kernel_id` and works on
-   the same namespace (`tools/code.py:15–32`, `kernels.py:184–203,307–327`, `docs/tools.md:1197–1201`). Make it
-   easy: a `session(..., share_kernel=true)` option that passes the caller's kernel (waited children only, as
-   today), and orchestrator guidance to hand heavy cells to such a child. Allow waited forks to borrow too (refused
-   today). Coordinate with [73](73-code-shared-tree-data.md).
-6. **Bash guidance in the `bash` tool description** (user, 2026-12-19): use `read`/`grep` instead of
-   `head`/`sed -n`/`cat` for files (`read` pages cleanly); `git diff --stat` before a full diff, then diff single files;
-   quiet flags for tests and builds (`-q`, `--quiet`, `| tail` only after a filter); send long test runs to `quick`.
+Decision: large bash and code outputs are kept **as a variable in the session's `code` kernel** so the model can search
+them with Python string operations instead of re-running or paging.
 
-Acceptance: filtered results always say what was cut and how to get it; a failing test's message and location are
-kept in every fixture; re-measure shows bash weighted tokens down ≥ 40%.
+- New `Kernels.store_output(root, key, text) -> StoredRef | None`. Takes the session's kernel lock, creates the kernel
+  lazily if needed (`select()`, `kernels.py:184–203`), restores the worker, assigns `outputs[key] = text` (a plain
+  `dict` in the namespace, created on first use), checkpoints, releases. Reuses the internal `worker.feed_run()` path
+  that already sets `last_stdout`/`last_outputs` (`kernels.py:582–605`).
+- Keys: `"bash:<call_id>"` and `"code:In[<n>]"`; also `outputs["bash:last"]` / `outputs["code:last"]` aliases.
+- Bounds: one entry ≤ 1,000,000 chars (same as the bash job store, `bash_jobs.py:33–36`); total store ≤ 3,000,000
+  chars per kernel, oldest entries evicted first; respects the 64 MiB Monty memory limit and the 10 s feed limit
+  (`kernels.py:35–40`). Eviction deletes the key; a later lookup fails with a normal `KeyError`.
+- Lock wait ≤ 2 s (a cell may be running in a parallel call). On timeout, no kernel error, or when the agent has no
+  `code` tool: return `None`, and the caller falls back to the existing `bash_output` archive.
+- Tests (`tests/test_kernels.py`): store and read back from a later cell; aliases; eviction order and total bound;
+  lock timeout fallback; lazy creation; works for a child that borrows the parent kernel (the store goes to the
+  kernel that would run the session's own cells, not the borrowed one, unless the child is on a shared kernel by
+  design — then it goes to the shared kernel; test both).
 
-## 5. Session length: checkpoint handoff for children
+### W1.2 Bash: own cap, test/build filter, stored output (Core, `tools/bash.py`)
 
-**What a handoff is.** Core asks the model for a structured summary (goal, state, decisions, files and commands, open
-questions, next steps), starts a **new session** whose first message is that summary, and links the two
-(`continued_from` / `continued_to`). The old session stays as recorded; the new one starts at ~10–20k tokens instead
-of hundreds of thousands. It is visible: both clients show the handoff message and can open the original. Today it
-happens manually, or automatically for **root** sessions at 80% of the window.
+- **Bash-only cap 12,000 chars** (head + tail via `clip(limit=12_000)`); the shared `MAX_OUTPUT_CHARS` (30,000,
+  `base.py:20`) stays for every other tool.
+- **Test/build filter, on by default.** Recognize the command (first word after `cd … &&`, `uv run`, `npx`, env
+  assignments): `cargo test|build|check|clippy|nextest`, `pytest`, `python -m pytest`, `npm|pnpm|yarn test|run build`,
+  `vitest`, `jest`, `go test`, `make`, `nexus check`, `scripts/nexus check`, `tsc`. When output > 4,000 chars, keep:
+  failure and error blocks (lines matching `error`, `FAILED`, `failed`, `panicked`, `Traceback`, `assert`, `E `, `---- `
+  test headers) with 3 lines before and 8 after, merged; summary lines (`test result:`, `N passed`, `Tests:`,
+  `warning: N warnings`, exit status); the last 20 lines. Order kept, gaps shown as `… [n lines omitted]`. Cargo
+  progress folding (`bash.py:64–70`) runs first. If nothing matches, fall back to head + tail clip.
+- **Store the full output** whenever the shown text differs from the raw text (filtered, folded or clipped): first
+  `Kernels.store_output("bash:<call_id>")`, and always the existing `bash_output` archive (`bash.py:115–139`,
+  `runtime.py:3314–3333`). The result ends with one notice line:
+  `[filtered 41,200 → 3,900 chars; full output in code as outputs["bash:call_17"] (also bash_output job=… offset=0)]`
+  or, without a kernel, `[… full output: bash_output(job_id=…, offset=0)]`.
+- `capture=True` callers inside `code` get the raw text (unchanged).
+- Tests (new `tests/test_bash_output.py`): cargo/pytest/npm fixtures from real logs (failing test name, message and
+  `file:line` always kept); a passing run collapses to summary + tail; non-test command → plain 12k clip; notice
+  text and the stored value equal the raw output; fallback when no code tool.
 
-**Proposal.** Extend automatic handoff to child sessions (build mainly), at a lower threshold:
+### W1.3 Code output: 10k and stored (Core, `kernels.py`, `tools/code.py`)
 
-1. Config `[context] child_handoff_tokens` (proposed default **350k**) and `child_handoff_percent` (proposed 60);
-   whichever comes first, checked after a completed step that ends a tool round, not mid-call.
-2. The child's continuation keeps its identity for the parent: same parent route, `message_session` reaches it,
-   its report goes to the parent once (needs §6's lineage and routing).
-3. The parent sees one short line in the child's card, not a new launch.
+- Lower the printed-stdout clip from 20k to **10,000** (5k head + 5k tail) and the final result clip to 12,000
+  (`kernels.py:582–605, 633`). Move the `last_stdout` threshold to the same 10,000 so nothing between 10k and 20k is
+  clipped without being kept.
+- Full stdout above the clip goes to `outputs["code:In[n]"]` (W1.1); `last_stdout` stays as an alias for
+  compatibility. Notice: `[stdout 48,000 → 10,000 chars; full text in outputs["code:In[7]"] and last_stdout]`.
+- Tests: `tests/test_kernels.py` — 10k boundary, 10–20k now retained, alias, notice.
 
-Threshold reasoning: in the top 20 builds, the 50% point of the session was at 180k–380k context and the end at
-250k–730k. A handoff at 350k removes the most expensive tail (late steps at 400k–730k each) while letting most
-sessions finish without one; no degradation was measured before 730k, so this is a cost choice, not a quality one.
-DeepSeek's 1M window makes 150k too early (user, 2026-12-19). Root sessions stay at 80% unless trials say otherwise.
-Expected saving: with context growing steadily, a session's second half carries about two-thirds of its tokens; after a
-handoff at 350k those steps restart near 20k, so the top sessions would cost roughly half (estimate; measure in 75).
+### W1.4 Repeated identical reads return a short line (Core, runtime wrapper around `read`)
 
-Risks: summaries lose detail (mitigate with §6 roster, Core-written facts as in [77](77-task-continuity.md), and the
-old session remains readable); the handoff request itself costs one large call.
+Decision: on (user, 2026-12-19; reverses the 2026-12-12 "keep repeated reads").
 
-## 6. Sub agents survive a handoff (was plan 70)
+- `read` has no view of the conversation (`tools/base.py:44–53`), so the check runs in the runtime's tool dispatch
+  (`runtime.py` near the tool executor, ~3448–3472), which has the session's live messages.
+- Condition: an earlier `read` result **in this session's live model context** with the same canonical path, the same
+  `[version …]` (whole-file SHA-256 prefix, `read.py:25–27, 59–72`) and the same normalized `offset`/`limit`, and
+  the earlier result was not an error, not clipped and not an image. The file is read and hashed as usual first;
+  only the body is replaced by:
+  `[version a1b2c3] unchanged since your read at call call_42; content omitted (same lines 1–400 of 920)`.
+- Any doubt (different range, version differs, earlier result clipped, after handoff in the new session, earlier
+  message removed by anything) → full content. Forks: the inherited context counts as live context.
+- Tests (`tests/test_tools.py` or new `tests/test_read_repeat.py`): same read twice → short line; file edited → full;
+  other range → full; fork after parent read → short line; new session after handoff → full.
 
-Needed before orchestrators or children hand off automatically. Unchanged from plan 70 (2026-12-08):
+### W1 validation
 
-**Why.** At handoff an orchestrator loses its children: the summary may drop them; `message_session` accepts only
-`child.parent_id == parent_id` (`runtime.py:3589–3591`); background reports route through the in-memory `notify` map
-to the old session (`runtime.py:404–405, 3698–3708`). After a daemon restart `notify`/`inboxes` are gone too
-(`recovery.py:147–162`). Idea taken from OpenCode's `<subagents>` block at compaction
-(`references/opencode` `packages/core/src/session/compaction-subagents.ts:13–107`).
+`cd nexus-core && uv run pytest -q tests/test_kernels.py tests/test_bash_jobs.py tests/test_bash_output.py
+tests/test_tools.py tests/test_snapshot.py`, then `nexus check`. Docs: `docs/tools.md` (bash cap, filter, notices,
+`outputs`, code clip, repeated reads).
 
-- **A. Core-written roster** appended to the new session's first message (same message, prefix untouched): every
-  running child, child with an undelivered report, or failed/interrupted child; then up to 10 recent idle ones; 20
-  rows at most with "and N more". Row: ID, agent, title, state, `_child_size` line (one query for all rows).
-- **B. Continuation inherits the children:** `message_session` accepts children of any session in the
-  `continued_from` chain; at handoff `notify` entries move to the new session; later reports go to the newest
-  continuation. `parent_id`/`parent_call_id` are never rewritten.
-- **C.** One line in `HANDOFF_INSTRUCTION` (`oneshot.py:34–49`): name the sub agents open work depends on, by ID.
-- **D. Durable report routes:** store pending child → parent routes and rebuild `notify` on startup.
+## 5. W2 — Delegation: build forks and launches quick/scout
 
-Steps: roster builder `Runtime._child_roster` + tests (`tests/test_children.py`); roster in the handoff path + §C
-(`tests/test_context_sessions.py`, manual and automatic, running and idle children); inherited ownership + notify move
-(test that unrelated sessions still cannot reach them; do the move under the session lock); TUI + Rune check via a mock
-handoff scenario and screenshots; durable routes; docs (`docs/api.md#handoff-titles-and-btw`, `docs/agents.md`, the
-`message_session` description). Validation: `cd nexus-core && uv run pytest -q tests/test_children.py
-tests/test_context_sessions.py`, then `nexus check`.
+Decisions (user, 2026-12-19): forks used more (guidance); only `build` forks; `build` launches `quick` and `scout`; at
+most two levels below the root; a fork runs at most 16 steps; fork report ≤ 4,000 chars.
 
-Decisions (user, 2026-12-08): ownership inherited — yes; automatic handoff with running children — proceed, reports go
-to the new session; durable routes — in scope. **Open:** roster size (proposed: all active + 10 recent idle, 20 max).
+```mermaid
+flowchart TD
+  O[root: orchestrate or build] -->|session| B[build child]
+  O -->|session| S1[scout / quick]
+  B -->|fork ≤ 16 steps| F[fork]
+  B -->|session| S2[quick / scout]
+  F -.-x|nothing| X[ ]
+  S2 -.-x|nothing| X
+```
 
-## 7. Smaller levers
+### W2.1 Per-agent delegate allowlist (Core, `agents.py`, `builtin_agents/*.md`)
 
-- **Repeated identical reads** (74 item 9): return `unchanged since your read at call N (version X)` when the earlier
-  result is still in context. ~1.4% saving. The user chose to keep repeated reads on 2026-12-12; needs the user to
-  reopen it.
-- **Reasoning effort:** reasoning is 41% of output tokens; measure whether `build` at a lower effort keeps success on
-  the 75 fixtures.
+- New frontmatter key `delegates: [quick, scout]` (list of agent names). Default when `session` is granted: the
+  global `DELEGATES` (`agents.py:55–69`). `message_session` stays derived from `session` (not a `control:` value).
+- `build.md`: `control: [fork, session, automation]`, `delegates: [quick, scout]`. `orchestrate.md`: unchanged
+  (`session`, default delegates). `quick.md`, `scout.md`: no control.
+- `_session_spec`'s `agent` enum is built from `AgentSet.delegates(agent)` filtered by the allowlist
+  (`runtime.py:1328–1369`), not every mode-eligible agent.
+- Tests (`tests/test_agents.py`): parse, default, unknown name rejected at load with a clear error.
+
+### W2.2 Depth rule (Core, `runtime.py`)
+
+- Depth = number of `parent_id` hops to the root (forks count). Control tools are exposed when depth 0, **or** depth 1
+  and the agent grants them (`enabled_tool_names`, `runtime.py:1021–1069, 1080–1083`). Depth ≥ 2 and forks get no
+  `session`/`fork`/`message_session`. `automation` stays root-only.
+- `_launch` (`runtime.py:3714–3753`) enforces the same at execution time: caller depth, its grant, and the target
+  agent in its allowlist; refusal messages name the rule (`sub agents of sub agents cannot launch`, `build may launch
+  quick or scout`).
+- A child `build` can fork (today all children are refused). The fork is depth 2 and launches nothing.
+- Tests (`tests/test_children.py`, `tests/test_fork.py`): root build → quick ok; child build → quick/scout ok, → build
+  refused; grandchild → anything refused (schema and runtime); child build → fork ok; fork → anything refused.
+
+### W2.3 Fork limits (Core, `runtime.py`, `loop.py`)
+
+- `fork` gains `max_steps` (integer, default **16**, maximum 16). 16 is the total including the final no-tool report
+  step that the loop already reserves (`loop.py:344–357, 398–409, 433–437`, `STEP_LIMIT_NOTICE`): 15 working steps +
+  1 report. The existing fork call/time budgets in the fork marker (`runtime.py:190–211`) stay; the marker text is
+  updated to say 16 steps and to ask for a dense report.
+- Fork report cap: new `FORK_RESULT_CHARS = 4_000` in `_child_report` (`runtime.py:4046–4072`) for forks only;
+  named children keep `CHILD_RESULT_CHARS = 30_000`. Clip notice as today.
+- Tests (`tests/test_fork.py`): stops at 16 with a report; `max_steps=4` honored; >16 rejected; 5,000-char report
+  clipped to 4,000 with notice; named child report unchanged.
+
+### W2.4 Depth-2 plumbing (Core)
+
+- `_session_busy` checks the whole subtree, not direct children (`runtime.py:790–804`).
+- **Durable report routes** (was plan 70 §2.D): store the pending child → parent route on the child session row
+  (`report_to`, `report_pending`), set at background launch, cleared at delivery; `recovery.py` rebuilds `notify` on
+  startup (`runtime.py:402–405`, `recovery.py:147–162`). Store migration in `store.py`.
+- Interrupt, archive, delete: already recursive (`store.py:1467–1511`, `runtime.py:4854–4869`); add tests with a
+  grandchild.
+- `_child_size` footer: add the subtree's total (`size: context 12% full, 30 steps; with its sub agents 2.1M tokens`)
+  so a parent sees what a build child plus its quick/scout children cost (`runtime.py:4012–4044`).
+- Inspector: list grandchildren in the tree (`Runtime.tree()` is already recursive; check the inspector view).
+- Tests: background grandchild reports to the build child, not the root; restart with a pending grandchild still
+  delivers; root interrupt cancels grandchildren; busy state.
+
+### W2.5 Interface scenario (`interface/` repository)
+
+- `scenarios/grandchild-subagent.json`: root orchestrate → build child (working) → quick grandchild (done, report
+  delivered) and a fork (running). Validators pass (`check_manifest.py`, scenario schema).
+
+### W2.6 Clients (TUI + Rune, parity skill)
+
+- Child cards and child notices already render per viewed session (`nexus-tui/src/app.rs:4290–4314`,
+  `render.rs:13930–13958`, `timeline.rs:953–998, 3550–3586, 4215–4227`; Rune `model.rs:840–844`,
+  `resources_ui.rs:228–251`, `rows.rs:260–286, 630–659`, `app.rs:1241–1261`). Expected change: none or small; the
+  work is to prove it with the new scenario, screenshots in both at the standard sizes, and fix what reads badly.
+  Navigation root → child → grandchild is already tested in Rune (`tests/headless_smoke.rs:122–171`) and TUI
+  (`tests/behaviour.rs` ~3460, `tests/shell.rs` ~5095); extend both with the scenario.
+
+### W2 validation
+
+`cd nexus-core && uv run pytest -q tests/test_children.py tests/test_fork.py tests/test_agents.py
+tests/test_context_sessions.py`; recovery test file; client test suites; screenshots via the TUI and Rune screenshot
+skills; `nexus check`. Docs: `docs/agents.md` (delegates, depth, fork limits), `docs/daemon.md` (session trees, durable
+routes), `docs/tools.md` (fork/session schema).
+
+## 6. W3 — Guidance (tool descriptions and agent prompts)
+
+All text lands after W1/W2 so it describes real behavior. Short, concrete, no duplication between tool description and
+prompt (tool description says how the tool behaves; the agent prompt says when to use it).
+
+- **`bash` description** (`tools/bash.py:249–265`, user decision: guidance goes here):
+  - Read files with `read`, search with `grep`/`glob`, not `cat`/`head`/`tail`/`sed -n`.
+  - `git diff --stat` first, then diff the files you need; do not re-diff unchanged work.
+  - Run tests and builds with quiet flags; output is filtered and the full text is kept in `outputs[...]` — search it
+    in `code` instead of re-running.
+  - Long test or build runs whose output you only need summarized: give them to a `quick` sub agent.
+- **`code` description** (`tools/code.py:7–33`): print conclusions, not data; large bash and code outputs are in
+  `outputs` (keys, aliases); filter there.
+- **`fork` description** (`runtime.py:1085–1142`): what it inherits (your whole context, shared cache), limits (16
+  steps, 4,000-char report), when to use it.
+- **`session` description**: a fresh child does not see your context; write a complete short task; `share_kernel`
+  if it should work on your variables (W3 adds the option: passes the caller's kernel to a waited child, as today's
+  explicit `kernel_id` does, `tools/code.py:15–32`).
+- **`build.md`**, new section *Fork, quick, scout or inline*:
+  - **fork** — needs what you already know and is a short exploration: test a hypothesis, compare two approaches,
+    look through several files whose raw content you will not need again. Ask for findings, paths, line numbers and
+    the decisive lines.
+  - **quick** — self-contained, can be said in a few lines: run the test suite and report failures, run a batch of
+    `code` cells on your kernel (`share_kernel`), a mechanical edit across files.
+  - **scout** — read-only discovery in an unfamiliar area: paths, quotes, facts.
+  - **inline** — one small read or command whose output you use directly.
+  - Keep your own context small: you pay for every result on every later step.
+- **`orchestrate.md`**: tests, builds and log digging go to `quick`; builds can now use quick/scout and forks, so give
+  build tasks that may be explored that way; a child's size footer now shows its subtree cost.
+- **`quick.md`, `scout.md`**: report densely; never paste raw output longer than the decisive lines.
+- Tests: `tests/test_snapshot.py` (new sessions get the new text, existing snapshots unchanged); `interface`
+  manifest checks if any wording is shown in clients.
+
+## 7. W4 — Handoff: model-chosen carry-over and child handoff
+
+**What a handoff is.** Core asks the model for a summary (goal, state, decisions, files and commands, open questions,
+next steps; `oneshot.py:34–50`), starts a new session whose first message is that summary, and links them
+(`continued_from` / `continued_to`, `runtime.py:3038–3116`). The old session stays as recorded. Today: manual, or
+automatic for roots at 80% of the window; children never hand off. Problems carried over from plan 70: children of the
+old session are unreachable from the new one (`message_session` checks `child.parent_id == parent_id`,
+`runtime.py:3806–3836`) and background reports go to the old session (in-memory `notify`).
+
+### W4.1 The model chooses which sub agents to carry (Core, `oneshot.py`, `runtime.py`)
+
+Decision (user, 2026-12-19): the model decides; Core does not write a fixed roster.
+
+- The handoff request gets the candidate facts appended to `HANDOFF_INSTRUCTION`: the old session's direct children
+  that are running, have an undelivered report, or are idle and were active in the last 50 steps — ID, agent, title,
+  state (at most 30 rows, "and N more").
+- The summary must end with one line: `Carry sub agents: ses_a, ses_b` or `Carry sub agents: none`.
+- Core parses the line, keeps only IDs from the candidate list (others ignored and noted), and appends a Core-written
+  block to the new session's first message (same message; prefix untouched):
+  `Sub agents carried: ses_a (build, "Fix X", running) …` and `Not carried: ses_c (scout, running → interrupted)`.
+- Carried children: their routes move to the new session (`notify`, durable `report_to`), and `message_session` from
+  the new session reaches them (ownership walks the `continued_from` chain; `parent_id`/`parent_call_id` are never
+  rewritten).
+- **Not-carried running children are interrupted** at handoff (they would otherwise spend tokens reporting to a
+  session nobody drives). Idle ones are untouched.
+- Missing or unparsable line → carry every running child and every child with an undelivered report (safe default),
+  and say so in the block.
+- Tests (`tests/test_context_sessions.py`, `tests/test_children.py`): carry subset; invalid ID ignored; none; missing
+  line default; interrupted not-carried; carried child's report reaches the new session once; new session can
+  `message_session` a carried child and not an unrelated one; race of a child finishing during handoff (under the
+  session lock).
+
+### W4.2 Child sessions hand off (Core, `runtime.py`)
+
+Decision (user, 2026-12-19): a child hands off at **350,000 input tokens or 60% of its model's window**, whichever is
+first. Config `[context] child_handoff_tokens = 350000`, `child_handoff_percent = 60` (`config.py:35,80`). Roots stay
+at `handoff_percent = 80`. Forks never hand off (16-step cap).
+
+- Check point: after a step's tool results are appended and before the next request (not mid-call), using the last
+  request's `input_tokens`. The root-only gate in `_auto_handoff` and `handoff()` (`runtime.py:3056–3116`) is lifted for
+  depth-1 and depth-2 named children.
+- The continuation keeps the child's place: same `parent_id`, `continued_from` = old child, `parent_call_id` null;
+  the logical child is the head of the chain. Its first message is the summary + W4.1 block; Core then starts its next
+  turn with `Continue the task from the handoff above.` so the work does not stop.
+- **One report:** the old child ends in state `handed_off` and produces no report; the parent route (in memory and
+  durable) moves to the continuation. A waited launch (`wait=true`) keeps awaiting and resolves with the continuation's
+  report. `message_session` and the parent's child card resolve an ID through `continued_to` to the newest session
+  (avoid relying on `parent_call_id`; `_child_for_call` returns the first match).
+- The child's own sub agents are carried by W4.1, the same as for a root.
+- Nothing new enters the parent's context; the parent's card shows the chain (W4.5).
+- Tests: threshold by tokens and by percent; continuation continues; parent gets exactly one report (wait and
+  background); `message_session` with the original ID reaches the continuation; restart during a child handoff;
+  fork never hands off.
+
+### W4.3 Handoff instruction wording
+
+Add to `HANDOFF_INSTRUCTION`: keep exact paths, commands and IDs; say which checks passed and what is unverified;
+end with the carry line. Test the parse on real summary samples.
+
+### W4.4 Interface scenario
+
+`scenarios/child-handoff.json`: build child handed off once (old + continuation), carried quick grandchild, one
+not-carried interrupted scout.
+
+### W4.5 Clients (TUI + Rune, parity)
+
+- The parent's child card shows the newest session of the chain with `continued ×1`; opening it opens the newest;
+  the handoff message (summary + carried block) renders in the continuation's timeline in both clients.
+- Screenshots in both with W4.4; extend the nested-navigation tests.
+
+### W4 validation
+
+`cd nexus-core && uv run pytest -q tests/test_context_sessions.py tests/test_children.py tests/test_fork.py` plus
+recovery tests; client suites and screenshots; `nexus check`. Docs: `docs/api.md#handoff-titles-and-btw`,
+`docs/agents.md` (children across a handoff, child handoff), `docs/daemon.md`.
+
+## 8. W5 — Measure and trial
+
+1. **Baseline script.** Turn this plan's SQL into `scripts/token-usage-report` (read-only, `sqlite3 -readonly`): §1's
+   tables, weighted tool cost by tool, fork cache share, handoffs, top sessions. Rerun after each W lands, on
+   comparable weeks.
+2. **Mock trials first** ([75](75-harness-lab.md) runner): fixtures for a failing cargo test, a long pytest log, a
+   repeated read, a forked exploration, a child crossing 350k. Pass = same outcome as before, fewer input tokens.
+3. **Real-provider trial** of the new defaults on 75's paired cases — needs the user's approval and a cost ceiling
+   first. Report success, input/cached/output tokens, time, per verified solve.
+4. **Targets:** bash weighted tokens − 40%; code − 30%; top-10 session tokens − 30%; no drop in task success.
+
+## 9. Smaller levers (not scheduled)
+
+- **Reasoning effort:** reasoning is 41% of output tokens; test `build` at a lower effort on 75's cases.
 - **Code mode measurement** (from 09 §9.5): compare real-provider tasks for correctness, requests, tokens and elapsed
   time ([docs/agents.md](../docs/agents.md#choosing-code-mode)); the live `~/.nexus/agents/build.md` needs the same
   guidance as the built-in.
 - **Store cache-write tokens** (versioned usage change) so cost can be priced, not just counted.
-- **Per-session cost line** in the child size footer (cached / uncached / output) so the orchestrator sees what a
-  child really cost.
+- **Fork cache check:** record each fork's first-request cached share; diagnostic warning under 90% (prefix drift).
 
-## 8. Order
+## 10. Decisions
 
-1. §4.2–4.4 and §4.6 (bash filter, caps, prompt nudges) — small, biggest tool-result win.
-2. §3 (bounded forks, build launches quick/scout, fork-vs-child guidance) and §4.1/§4.5 (quick for noisy runs,
-   shared kernel option).
-3. §6 (sub agents survive a handoff), then §5 (child checkpoint handoff).
-4. §7 as measured.
+User, 2026-12-19:
 
-Every default change: mock tests first, then a [75](75-harness-lab.md) paired trial (success, tokens, time) before it
-becomes the default; real-provider trials need the user's approval. New schemas and agent text apply to new sessions
-only.
+1. Forks used more, through guidance; only `build` forks; fork `max_steps` 16 (Core: total including the final
+   report step); fork report by guidance plus a 4,000-char cap.
+2. `build` launches `quick` and `scout`; two levels below the root; nothing below them launches.
+3. Bash and `git diff` guidance in the `bash` tool description.
+4. Child handoff at 350k tokens or 60% of the window.
+5. Bash cap 12,000 and the test/build filter on by default; large bash output stored as a kernel variable.
+6. Code output capped like bash (10k shown) and stored as a kernel variable.
+7. At handoff the model decides which sub agents are carried.
+8. Repeated identical reads return a short line.
 
-## 9. Decisions
-
-Taken (user, 2026-12-19): forks used more through guidance; fork `max_steps` 16; report length by guidance with a
-4,000-char cap; only `build` forks; `build` launches `quick` and `scout` (two levels); bash and `git diff` guidance in
-the `bash` tool description.
-
-Open:
-
-1. Child handoff threshold: 350k tokens / 60%?
-2. Bash default cap 12,000 and the test filter on by default?
-3. Roster size (§6): all active + 10 recent idle, 20 max?
-4. Reopen repeated-read suppression (§7)?
-5. `code` default clip ~10k?
+Orchestrator choices made while planning (change on request): `outputs[...]` dict with `bash:`/`code:` keys and 3M
+char bound; filter threshold 4k; not-carried running children are interrupted; missing carry line carries all running
+children; durable report routes are in scope (plan 70 decision 2026-12-08).
