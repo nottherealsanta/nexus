@@ -104,7 +104,7 @@ ways) gets it. Only the assistant LLM is remote; it needs no GPT-Live consent.
 mode = "cascade"
 cascade_url = "http://100.96.162.55:8081/v1"   # OpenAI-compatible base URL (`hamming` Mac mini on mlx-vlm; also accepts llama.cpp)
 cascade_model = "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx"
-cascade_backend = "mlx"                          # "mlx" (default, MiniCPM5-15B-A2.5B) or "llamacpp" (Loyal)
+cascade_backend = "mlx"                          # "mlx" (default, MiniCPM5-15B-A2.5B) or "llamacpp" (any llama-server model)
 cascade_reasoning_effort = ""                    # top-level reasoning_effort for mlx; empty omits it
 cascade_extra_body = { enable_thinking = false, temperature = 0.7, top_p = 0.8, top_k = 20, presence_penalty = 1.5 }
 cascade_context_tokens = 16384                   # past 75% the oldest turns are summarised, not dropped
@@ -129,13 +129,11 @@ flowchart LR
   or `/completion` prefill, so warm and partial-user prefills are no-ops and prefill-on-arrival is replaced by a
   result prefetch: after a Manager result lands, the full next-turn messages and tools are POSTed to
   `/chat/completions` with `max_tokens: 1, stream: false` and the same params (one at a time, newest wins, an
-  in-flight prefetch is never abandoned, replies wait up to 1.5 s for it). `cascade_backend = "llamacpp"` keeps the
-  Loyal path: `chat_template_kwargs`, `cache_prompt`, and `/apply-template` + `/completion n_predict: 0`
-  warm/partial/result prefills. To use Inkling 2 Mini instead, set
-  `cascade_model = "/Users/santa/repos/voice-cascade-bench/inkling-2bit"`, `cascade_reasoning_effort = "none"`, and
-  `cascade_extra_body = { enable_thinking = false, temperature = 1.0, top_p = 0.95, top_k = 20, min_p = 0.0, presence_penalty = 1.5 }`.
-  To use Loyal, set `cascade_backend = "llamacpp"` and `cascade_model = "loyal"` (`cascade_extra_body` and
-  `cascade_reasoning_effort` are not sent on llama.cpp).
+  in-flight prefetch is never abandoned, replies wait up to 1.5 s for it). `cascade_backend = "llamacpp"` keeps a
+  llama.cpp path (`chat_template_kwargs`, `cache_prompt`, `/apply-template` + `/completion n_predict: 0`
+  warm/partial/result prefills; `cascade_extra_body` and `cascade_reasoning_effort` are not sent) for any llama-server
+  model. MiniCPM5 is the only model kept on hamming (2026-12-19): Loyal 6GB, Inkling 2 Mini and the DSpark drafter
+  were tried and removed (plan 91 has the numbers).
 - **Call start** loads the turn models in a thread, warms the LLM prompt (llama.cpp; mlx needs no warm), loads STT
   and pre-synthesises four ack clips in the background; the call opens at once. Turns that arrive before the models
   are ready are buffered.

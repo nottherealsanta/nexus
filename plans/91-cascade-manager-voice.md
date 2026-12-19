@@ -1,4 +1,4 @@
-# 91. Cascade Manager voice: Core-side STT/TTS with MiniCPM5 (default) or Inkling/Loyal on hamming
+# 91. Cascade Manager voice: Core-side STT/TTS with MiniCPM5 on hamming
 
 Goal (user, 2026-12-19): a local Manager voice that comes as close to GPT-Live as possible: fast replies, good
 understanding of casual speech, good tool sense (hand work to the Manager, stay conversational while it runs,
@@ -105,6 +105,12 @@ the reference and fallback.
       delegate phrases and **9/9** non-delegate phrases on the live `:8081` MiniCPM5 server; replay of the GPT-Live
       recording made 7 delegate calls (weather, sessions, doubled checks) with TTFT median ~0.5 s. `voice_context.py`
       `previous_calls` now drops trailing unanswered user lines and ignores entries older than 24 h.
+- [x] 8. DSpark drafter rechecked and dropped (2026-12-19): wired correctly, but on the M4 a width-4 MoE verify costs
+      ~2.1 decode steps and a full round ~2.7–3.0, with ~2 tokens accepted, so it is slower in mlx-vlm and in latest
+      llama.cpp alike (hamming `voice-cascade-bench` `results/dspark_profile.md`).
+- [x] 9. Cleanup (user decision 2026-12-19): MiniCPM5 MLX target-only is the only model kept on hamming; Loyal 6GB,
+      Inkling 2 Mini, the DSpark drafter, their GGUFs/builds/venvs and the `local.loyal-llm` / `local.inkling-llm`
+      launchd jobs are deleted. Bench scripts and results stay.
 
 ## Latency mitigations (planned)
 
