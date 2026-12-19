@@ -1486,6 +1486,46 @@ class Runtime:
             raise NotFound(f"no session {session_id}")
         return session
 
+    def fork_message(self, session_id: str, message_id: str) -> dict[str, Any]:
+        """Create an idle branch before a user message and return that message as an unsent draft."""
+        source = self.session(session_id)
+        if source.archived:
+            raise Conflict("unarchive the session before forking a message")
+        if source.kind != "user" or self._worker_ref(source):
+            raise Conflict("this session type cannot be forked from a message")
+        if source.fork:
+            raise Conflict("a read-only fork cannot be forked")
+        if session_id in self.turns or any(
+                turn["status"] == "running" or turn["recovery"] == "pending"
+                for turn in self.store.turns_for_session(session_id)):
+            raise Conflict("wait for the session to finish and reconcile before forking a message")
+
+        messages = self.store.messages(session_id)
+        boundary = next((i for i, item in enumerate(messages) if item.id == message_id), None)
+        if boundary is None:
+            raise NotFound(f"no message {message_id} in session {session_id}")
+        selected = messages[boundary]
+        if selected.message.role != "user" or selected.notices:
+            raise ValueError("message fork boundary must be a user message")
+        prefix = messages[:boundary]
+        settled = oneshot.settled([item.message for item in prefix])
+        if len(settled) != len(prefix):
+            raise Conflict("message fork boundary splits an unfinished tool interaction")
+
+        snapshot = copy.deepcopy(self.snapshot_for(source))
+        snapshot["created"] = time.time()
+        model = self.resolve_model(source, snapshot["agent"])[0]
+        effort = self.resolve_effort(source, snapshot, model)[0]
+        child = self.store.create_session(
+            self.project(source.project_id), title=source.title or "Forked session", agent=source.agent,
+            model=model, permission=source.permission, effort=effort,
+            disabled_tools=sorted(source.disabled()), snapshot=snapshot, directory=source.directory,
+            continued_from=source.id, inherit=prefix)
+        self.bus.publish("session.created", self.session_json(child), session_id=child.id)
+        for item in self.store.messages(child.id):
+            self._publish_message(child.id, item)
+        return {"session": self.session_json(child), "draft": message_json(selected)}
+
     def parent_of(self, session_id: str) -> str | None:
         if session_id not in self._parents:
             session = self.store.session(session_id)

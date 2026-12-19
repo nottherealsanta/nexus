@@ -1,6 +1,6 @@
 # 90. Rune desktop UX overhaul
 
-Design and implementation plan; no client changes yet. Rune desktop and TUI are peers; NSH is frozen and mobile scope is unchanged. This turns the control and readability work in [78](78-interaction-quality.md) into deliverable slices. It is not a theme rewrite.
+Implementation in progress; slices remain open until paired verification and landing. Rune desktop and TUI are peers; NSH is frozen and mobile scope is unchanged. This turns the control and readability work in [78](78-interaction-quality.md) into deliverable slices. It is not a theme rewrite.
 
 ## Design brief
 
@@ -32,7 +32,7 @@ Design and implementation plan; no client changes yet. Rune desktop and TUI are 
 
 ## Contracts to settle before implementation
 
-1. **Fork boundary:** Recommended interpretation of “copy through that message”: copy through the selected message inclusively, and put a second copy in the draft. Sending then repeats it intentionally. Alternative: copy only the preceding context and make the selected message the next editable input. Confirm which behavior is wanted, which message roles are eligible, and what to do with attachments or a cut inside a tool exchange. Never create malformed model history or silently change the cutoff. A session fork should not imply a Git/worktree snapshot.
+1. **Fork boundary:** Decided: stop the new transcript immediately before the selected user message and load that message into the new composer's unsent draft. Define how attachments are restored and reject cutoffs inside unsettled tool exchanges. Never create malformed model history or silently change the cutoff. A session fork should not imply a Git/worktree snapshot.
 2. **Pending steer:** Editing ends once Core has dispatched the input; it cannot retroactively change what the model received. Check this at the server, not just in the UI.
 3. **Visual prototypes:** Leading, initial tiles, and replacing the scrollbar are experiments. Review paired states before committing to a default. Equivalent TUI focus/keys are part of the design; any actual client-specific behavior requires approval and a ledger entry.
 
