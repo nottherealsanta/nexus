@@ -4,7 +4,8 @@
 
 **Open inspector** (palette or Settings → About) and **Open session in inspector**
 now open a native, read-only modal in NSH, the TUI and Rune, not a browser; a tool's
-inspector action opens it in NSH and the TUI (Rune's tool lines have no focus action yet).
+inspector action (`i` on a focused tool line, or **Open in inspector** in Rune's tool-row menu) opens it on
+that tool call's Timing lane in the TUI and Rune (NSH opens it without selecting the call).
 It uses the clients' existing authenticated Core transport, including remote NSH
 connections. Close it with Esc to return to the same session and draft.
 
@@ -21,6 +22,18 @@ record, event counts and retained event JSON; Questions lists pending and replie
 `ask` requests with links to their turn and tool call. Kernels and shells
 remain in their existing resources modal. The standalone browser inspector below
 remains available, including its richer kernel detail views.
+
+### Docked Inspector panel (TUI and Rune)
+
+The right sidebar has a third section, **Inspector** (beside Context and Subagents), for the selected session:
+model, context and input tokens, cache hit, turn time, the current (or last) request and the recent steps (tool
+and model lanes, newest first). It reads the same `/inspect` Timing page the modal uses; each row opens the full
+modal on that record (click or Enter). `inspector.toggle_panel` (**Toggle inspector panel**, `alt+i` in the TUI,
+`cmd+alt+i` in Rune) opens the sidebar on this section, or closes it when it is already showing it. The open state
+and the section are remembered in the clients' preferences (`right_open`, `right_section`). The panel folds away
+without changing the remembered state when the conversation column would be narrower than its useful minimum:
+60 cells in the TUI (half the 120-cell reading column) and 560 px in Rune (where the composer's provider joins its
+row); it returns when the window is widened. Subagent navigation stays in the left sidebar.
 
 Client rules (both clients, same behavior):
 
