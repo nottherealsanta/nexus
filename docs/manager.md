@@ -191,7 +191,7 @@ The new header control is for the TUI and Rune desktop only; NSH is frozen and u
 
 During a call, the control widens into a dot-matrix wave centred in the header with no pill, fading out toward both edges (52 by 9 dots; an LED-scope look with a bright centre band and sine ribbons) animated with live audio levels as two lanes drawn together: a blue wave for the user's microphone and a violet wave for the Manager's voice. They are independent and can overlap (a barge-in shows both; the user's wave travels the other way), with dim breathing between turns. While the Manager is thinking during a call, two teal pulses converge toward the centre; reduced motion shows a static teal mark. At rest, wake listening shows a faint static dot wave; with wake off, the control is a dim Manager mark. In GPT-Live, spoken end phrases such as “bye” end the call: Core publishes the final user `manager.caption` for each finished transcript, stops forwarding microphone audio to the voice model at once, lets the farewell reply finish (up to about 3 s after the reply ends or the turn completes), then retires the call with `manager.state active: false` through the same path as `stop()`. Wake word works again after the call ends.
 
-The Manager panel shows the current caption, card, typed input and **Open Manager session**. It is an opaque panel over a 40% scrim; Esc and an outside click close the panel while audio and model work continue. Typing and opening the Manager session do not require an audio call. The Manager session view holds typed and spoken turns; the panel does not show the model context or tools. The panel keeps the **Connect** / **Disconnect** and **Mute** / **Unmute** voice buttons. The phone retains its typed Manager tab (waveform tab icon; the title row carries the same dot wave and colours, plus Connect / Disconnect and Mute / Unmute; no debug view); the new header control is not part of the phone UI.
+The Manager panel shows the current caption and typed input plus **Open Manager session**; it never shows a card inline. Cards open in a separate Manager modal only when the Manager calls `show` (never spontaneously, and the voice assistant has no `show` tool). Every `manager.card` event and the card in `GET /api/manager` carries a stable `id` and `kind`; a new `show` replaces the card. The modal draws each card kind natively: board, sessions, approval, question, diagram, excerpt, note, markdown (a title and bounded markdown body), diff (a bounded, clipped-with-notice unified diff) and choices (a prompt with 2–6 labels). Picking a choice posts `POST /api/manager/card/choose {card_id, option}`: Core validates it against the current card, clears the card (`manager.card` with `card: null`) and queues the user's typed utterance `The user picked "<label>" for "<prompt>".` so the Manager sees it with the user's authority. Closing the modal posts `POST /api/manager/card/dismiss {card_id}`; Core closes the card and keeps it as `last_card` in `GET /api/manager` so the client can reopen it. Esc or an outside click close the panel or modal while audio and model work continue. Typing and opening the Manager session do not require an audio call. The Manager session view holds typed and spoken turns; the panel does not show the model context or tools. The panel keeps the **Connect** / **Disconnect** and **Mute** / **Unmute** voice buttons. The phone retains its typed Manager tab (waveform tab icon; the title row carries the same dot wave and colours, plus Connect / Disconnect and Mute / Unmute; no debug view); the new header control is not part of the phone UI.
 
 The palette's **Manager context** command still opens Core's bounded formatted context (`GET /api/manager/context`)
 with episodes, recap, state snapshots/deltas and the recent log. The full raw wire log remains in the inspector.
@@ -392,15 +392,23 @@ no instructions update; the voice uses them for later questions and does not rea
 
 ## Cards and the stage
 
-`stage.py` builds the seven cards of plan 10.4 in exactly the shapes of 10.7. The Manager's `show` tool names what
-to show; Core fills the facts from the source: an `approval` card is the pending request's own command or arguments,
-a `question` card its real question and option labels, an `excerpt` is cut from the session's stored text, `board`
-and `sessions` rows come from the retriever and the unified state. Only `diagram` and `note` carry the Manager's
-own text. One card at a time (`show` replaces, `clear_stage` removes). Bounds: a board column shows 4 rows and
-`more`; a sessions card 8; an approval detail 4000 characters (`clipped`); an excerpt 1200; a note 1500; a
-diagram over 4000 characters is refused, not cut. `n` numbers rows across the whole card and `show`/`navigate`
-accept `row` so "the second one" is the row the user saw even if the world changed since.
-`POST /api/manager/card/dismiss` removes the card; the next turn tells the Manager.
+`stage.py` builds the ten cards (the seven 10.4 cards plus `markdown`, `diff` and `choices`) in the 10.7 shapes. The
+Manager's `show` tool names what to show; Core fills the facts from the source: an `approval` card is the pending
+request's own command or arguments, a `question` card its real question and option labels, an `excerpt` is cut from
+the session's stored text, `board` and `sessions` rows come from the retriever and the unified state, and a `diff`
+from a session handle (optional path) is Core's unified diff of that session's uncommitted changes. `diagram`,
+`note`, `markdown`, a Manager-supplied `diff` text and `choices` labels carry the Manager's own text. One card at a
+time (`show` replaces, `clear_stage` removes). Every card payload carries a stable `id`, `kind` and `type` (`kind` and
+`type` are the card kind). Bounds: a board column shows 4 rows and `more`; a sessions card 8; an approval detail 4000
+characters (`clipped`); an excerpt 1200; a note 1500; a markdown body 8000 (`clipped`); a diff 12000 (`clipped`, with
+the clip stated to the Manager); a diagram over 4000 characters is refused, not cut; `choices` takes 2 to 6 non-empty
+labels and a prompt of at most 600 characters. `n` numbers rows across the whole card and `show`/`navigate` accept
+`row` so "the second one" is the row the user saw even if the world changed since.
+`POST /api/manager/card/dismiss {card_id}` removes the card (a stale id changes nothing) and keeps it as `last_card`
+in `GET /api/manager` for the client modal to reopen; the next turn tells the Manager the user closed it.
+`POST /api/manager/card/choose {card_id, option}` validates a current `choices` card and option (stale card: 409),
+clears the card and queues the user's typed utterance `The user picked "<label>" for "<prompt>".` (a missing or
+wrong option is 400). The card modal opens only on `show`; the voice assistant's tool list never includes `show`.
 
 ## Moving the user's screen
 

@@ -327,7 +327,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/client/view` | `{stream_id, client_id, project?, session?, panel?}` | the stored ephemeral view; 400 invalid id, 404 unknown project or session, 409 `stream_closed` or `client_mismatch` ([Client views](#client-views-ephemeral)) |
 | GET/PUT | `/api/manager/soul` | GET `{text}`; PUT `{text}` | the voice assistant's soul (personality), injected into voice calls only, never into the Manager's own context; PUT replaces the full `soul.md` |
 | GET/PUT | `/api/manager/memory` | GET `{text}`; PUT `{text}` | the shared user memory `memory.md`; PUT replaces the full file |
-| GET | `/api/manager` | | `{enabled, mode, model, working, consent, live_consent, call: {call_id, holder, phase, error, card, live} or null}`: restores the Manager call after a reconnect; `call.live` is voice diagnostics or `null`; `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking ([The Manager](#the-manager)) |
+| GET | `/api/manager` | | `{enabled, mode, model, working, consent, live_consent, call: {call_id, holder, phase, error, card, last_card, live} or null}`: restores the Manager call after a reconnect; `call.live` is voice diagnostics or `null`; `call.last_card` is the most recently dismissed card for the modal to reopen (or `null`); `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking ([The Manager](#the-manager)) |
 | GET/POST | `/api/manager/session` | none | GET current Manager session metadata or null; POST ensures/reuses it without audio or model work. Session JSON has `kind: "manager"`, `model`, and `effort` (possibly null for older sessions). Episodes appear in lists and snapshots; `POST /api/session/{id}/prompt` sends a text-only `send` turn to that specific unarchived Manager session, even without a voice call |
 | POST | `/api/manager/live/stop` | `{stream_id, call_id?}` | 204; holder only, closes audio while preserving the control call and backend session. With a stale `call_id`: 200 `{ok: true, ignored: true}` and nothing changes |
 | POST | `/api/manager/start` | `{stream_id, client_id, audio?: boolean}` | start the call on this client, or move it here: `{call_id, holder, mode, model}`; 409 `manager_disabled` or `stream_closed` |
@@ -338,7 +338,8 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/manager/say` | `{stream_id, text, source: "typed" or "speech"}` | 202 `{turn_id}`; the answer arrives as `manager.*` events |
 | POST | `/api/manager/cancel` | `{stream_id}` | `{cancelled, muted, dropped, reason?}`: barge-in |
 | POST | `/api/manager/activity` | `{stream_id, listening, speaking}` | 204 |
-| POST | `/api/manager/card/dismiss` | `{stream_id, card_id}` | 204; a stale card id changes nothing |
+| POST | `/api/manager/card/dismiss` | `{card_id, stream_id?}` | 204; closes the card and keeps it as `last_card` for reopen; a stale card id changes nothing; `stream_id` when given must be the holder |
+| POST | `/api/manager/card/choose` | `{card_id, option}` | 202 `{turn_id}`; validates the current `choices` card and option (stale card: 409 `card_stale`; invalid option: 400), clears the card and queues the user's typed utterance `The user picked "<label>" for "<prompt>".` |
 | POST | `/api/manager/navigate/result` | `{stream_id, request_id, ok, reason?}` | 204; an unknown or late request id is ignored |
 | GET | `/api/manager/episode` | | the Manager's own past conversations, newest first, `[{id, created, updated, continued_from, model}]`; open one with the session routes or the inspector |
 | GET | `/api/manager/context` | | `{title, document, episode, episodes, clipped}`: the Manager's context as bounded, read-only text (episodes, recap, state snapshots and deltas, recent log) for the header's debug modal ([manager.md](manager.md#the-context-modal-debugging)) |
@@ -1642,13 +1643,13 @@ client_attached, pending, counts}`. `style` is the wire route (`codex`), `peer` 
 | `manager.state` | `{call_id, active, phase: "idle" or "thinking" or "replying", holder, mode, working, error: {code, message, fix} or null}`. `working` is true while any Manager turn or delegated voice work is in flight, independent of voice speaking. `active: false` ends the call. `error.code` is `model_unavailable`, `model_failed` or `manager_error`; it stays until a turn succeeds |
 | `manager.caption` | `{call_id, turn_id, role: "user" or "manager", text, final}` for text not otherwise spoken: the user's typed line (sent when `say` is accepted, `source: "typed"` only) and errors (`role: "manager"`) |
 | `manager.speech` | `{call_id, turn_id, seq, text, urgent, proactive?}`: one sentence of the Manager's reply, `seq` counting from 0 within the turn, `urgent` true only for an unprompted line slipped into a reply, `proactive: true` only on an unprompted line (absent otherwise). A text-only client shows it at once; a speaking client fetches and plays it in order |
-| `manager.card` | `{call_id, card: Card or null}`: the stage changed. `null` closes it (navigation confirmed, `clear_stage`, a dismiss) |
+| `manager.card` | `{call_id, card: Card or null}`: the stage changed. Every card carries a stable `id`, `kind` and `type`. `null` closes it (navigation confirmed, `clear_stage`, a dismiss, a choice picked) |
 | `manager.navigate` | `{call_id, request_id, project?, session?, panel?, back?}`: move the holder's view and answer with `POST /api/manager/navigate/result`. Sent only for a turn with the user's words, and only to the call (the holder checks `call_id`). With `back: true` the other fields are the view Core resolved from its back stack; a client may use its own history instead |
 | `manager.acted` | session-scoped (in the target session's stream): `{tool, origin: "manager", ok, heard, result}` for every act the Manager attempted on that session |
 | `open_url` | global, live-only; data `{url}`. Open the validated public HTTP(S) URL in the system default browser. |
 | `start_recording` | global, live-only; data `{}`. The client ends any active Manager voice call first, then starts its standalone recorder. |
 
-**Cards.** Every card has `{id, type, focused, title?}` plus:
+**Cards.** Every card has `{id, kind, type, focused, title?}` (`kind` equals `type`: the card kind) plus:
 
 ```jsonc
 {"type": "board", "project": "nexus", "columns": {"needs_you": [Row], "running": [Row], "finished": [Row]},
@@ -1660,6 +1661,10 @@ client_attached, pending, counts}`. `style` is the wire route (`codex`), `peer` 
 {"type": "diagram", "source": "flowchart TD ...", "clipped": false}
 {"type": "excerpt", "handle": "...", "session_id": "...", "markdown": "...", "clipped": false}
 {"type": "note", "markdown": "...", "clipped": false}
+{"type": "markdown", "markdown": "...", "clipped": false}     // title required; 8000 chars
+{"type": "diff", "handle": "...", "session_id": "...", "path": "...", "diff": "--- a/x\n+++ b/x\n...", "clipped": false}
+// diff: handle/session_id/path appear only when fetched from a session; a Manager-written diff has none; 12000 chars
+{"type": "choices", "prompt": "...", "options": ["...", "..."]}  // 2 to 6 labels
 // Row: {n, session_id, handle, title, project, state, why?}; n numbers across the whole card (1, 2, 3 ...)
 ```
 

@@ -220,6 +220,7 @@ class ManagerService:
                 "call": None if call is None or not call.active else {
                     "call_id": call.call_id, "holder": call.client_id, "phase": call.phase,
                     "error": call.error, "card": self.stage.payload,
+                    "last_card": self.stage.last_payload,
                     "live": self.live.info() if self.live is not None else None, "preview": call.preview}}
 
     def _state_data(self, call: Call) -> dict[str, Any]:
@@ -325,6 +326,7 @@ class ManagerService:
             self.presented.clear()
             self.told_view = None
             self.stage.card = None
+            self.stage.last_card = None
             self._queue = asyncio.Queue()
             self._worker = asyncio.ensure_future(self._work(call))
             self._publish_state(call)
@@ -663,9 +665,29 @@ class ManagerService:
         if listening or speaking:
             self.last_activity = self.clock()
 
-    def dismiss_card(self, stream_id: str, card_id: str) -> bool:
-        self._holder(stream_id)
+    def dismiss_card(self, stream_id: str | None, card_id: str) -> bool:
+        if stream_id:
+            self._holder(stream_id)
         return self.stage.dismiss(card_id)
+
+    def choose_card(self, card_id: str, option: Any) -> dict[str, Any]:
+        """Pick one option on the current choices card: close it and queue the user's typed utterance."""
+        from ..runtime import Conflict
+
+        card = self.stage.card
+        if card is None or card.id != card_id or card.type != "choices":
+            raise Conflict("that choices card is no longer showing", code="card_stale")
+        options = card.payload.get("options") or []
+        if not isinstance(option, str) or option.strip() not in options:
+            raise ValueError("option must be one of the labels shown on the card")
+        call = self.call
+        if call is None or not call.active:
+            raise Conflict("there is no active Manager call", code="no_call")
+        label = option.strip()
+        prompt = str(card.payload.get("prompt") or "")
+        self.stage.clear()
+        self.last_activity = self.clock()
+        return self._enqueue(call, f'The user picked "{label}" for "{prompt}".', "typed")
 
     def navigate_result(self, stream_id: str, request_id: str, ok: bool, reason: str | None) -> bool:
         self._holder(stream_id)

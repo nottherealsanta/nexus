@@ -130,7 +130,8 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/manager/say | `{stream_id, text, source}` → 202 `{turn_id}`; the answer arrives as `manager.*` events |
 | POST | /api/manager/cancel | `{stream_id}` → barge-in: mute speech, cancel the turn if nothing had side effects |
 | POST | /api/manager/activity | `{stream_id, listening, speaking}` → 204 |
-| POST | /api/manager/card/dismiss | `{stream_id, card_id}` → 204 |
+| POST | /api/manager/card/dismiss | `{card_id, stream_id?}` → 204; closes the card and keeps it as `last_card` for reopen; a stale card id changes nothing |
+| POST | /api/manager/card/choose | `{card_id, option}` → 202 `{turn_id}`; validates a choices card, closes it and queues the user's typed pick |
 | POST | /api/manager/navigate/result | `{stream_id, request_id, ok, reason?}` → 204 |
 | GET | /api/event | server-sent events; `?session=` filters to that session and its descendants; `?cursor=` or `Last-Event-ID` replays from a durable cursor |
 """
@@ -3065,8 +3066,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def manager_card_dismiss(request: Request) -> Response:
         body = await _body(request)
         card_id = _view_text(body.get("card_id"), "card_id", required=True) or ""
-        runtime.manager.dismiss_card(_view_text(body.get("stream_id"), "stream_id", required=True) or "", card_id)
+        runtime.manager.dismiss_card(_view_text(body.get("stream_id"), "stream_id"), card_id)
         return Response(status_code=204)  # a stale card id (an older card) changes nothing
+
+    async def manager_card_choose(request: Request) -> Response:
+        body = await _body(request)
+        card_id = _view_text(body.get("card_id"), "card_id", required=True) or ""
+        option = _view_text(body.get("option"), "option", required=True) or ""
+        result = runtime.manager.choose_card(card_id, option)
+        return JSONResponse(result, status_code=202)
 
     async def manager_navigate_result(request: Request) -> Response:
         body = await _body(request)
@@ -3315,6 +3323,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/manager/cancel", route(manager_cancel), methods=["POST"]),
         Route("/api/manager/activity", route(manager_activity), methods=["POST"]),
         Route("/api/manager/card/dismiss", route(manager_card_dismiss), methods=["POST"]),
+        Route("/api/manager/card/choose", route(manager_card_choose), methods=["POST"]),
         Route("/api/manager/navigate/result", route(manager_navigate_result), methods=["POST"]),
         Route("/api/event", route(events)),
     ]

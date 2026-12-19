@@ -35,7 +35,7 @@ import re
 import stat
 from collections.abc import Awaitable, Callable
 from datetime import datetime
-from difflib import SequenceMatcher
+from difflib import SequenceMatcher, unified_diff
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -177,7 +177,10 @@ def definitions() -> list[dict[str, Any]]:
               "back": {"type": "boolean", "description": "return to the view before your last move"}}),
         _def("show", "Put one card on the user's screen (it replaces the current one). 'board': needs you, running, "
              "finished. 'sessions': a list by handles. 'approval' / 'question': the exact pending request. 'diagram': "
-             "Mermaid source you wrote. 'excerpt': a session's own words. 'note': a few lines of your own markdown.",
+             "Mermaid source you wrote. 'excerpt': a session's own words. 'note': a few lines of your own markdown. "
+             "'markdown': a titled markdown card (needs title and markdown). 'diff': a unified diff from a session "
+             "handle (optional path) or diff text you give. 'choices': a prompt with 2 to 6 option labels for the "
+             "user to pick from.",
              {"type": {"type": "string", "enum": list(cards.CARD_TYPES)}, "title": {"type": "string"},
               "project": {"type": "string", "description": "board: limit to one project"},
               "handles": {"type": "array", "items": {"type": "string"}, "description": "sessions: handles, in order"},
@@ -185,7 +188,13 @@ def definitions() -> list[dict[str, Any]]:
               "source": {"type": "string", "description": "diagram: Mermaid source"},
               "handle": _HANDLE, "row": _ROW,
               "what": {"type": "string", "enum": ["last_answer", "last_user"], "description": "excerpt: which words"},
-              "markdown": {"type": "string", "description": "note: your own text"}},
+              "markdown": {"type": "string", "description": "note or markdown: your own text"},
+              "diff": {"type": "string", "description": "diff: unified diff text you wrote; omit to fetch the "
+                                                          "session's changes with handle"},
+              "path": {"type": "string", "description": "diff: optional path inside the session's workspace"},
+              "prompt": {"type": "string", "description": "choices: the question to ask the user"},
+              "options": {"type": "array", "items": {"type": "string"},
+                          "description": "choices: 2 to 6 option labels"}},
              ["type"]),
         _def("clear_stage", "Close the card and leave only the orb."),
     ]
@@ -1221,7 +1230,7 @@ class ManagerTools:
         if kind not in cards.CARD_TYPES:
             raise ToolError(f"type must be one of: {', '.join(cards.CARD_TYPES)}")
         try:
-            body, summary = self._build_card(kind, args)
+            body, summary = await self._build_card(kind, args)
         except cards.CardError as exc:
             raise ToolError(str(exc)) from exc
         card = svc.stage.show(cards.finish(body, focused=True, title=args.get("title")))
@@ -1232,7 +1241,54 @@ class ManagerTools:
             lines.append(summary)
         return "\n".join(lines)
 
-    def _build_card(self, kind: str, args: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    async def _session_diff(self, session: Session, path: str) -> str:
+        """The session workspace's uncommitted changes as a unified diff (bounded per stage)."""
+        from .. import files
+
+        root = Path(session.directory)
+        clean = path.strip() if isinstance(path, str) else ""
+        if clean:
+            candidate = Path(clean)
+            if candidate.is_absolute() or ".." in candidate.parts or clean in (".", ".."):
+                raise cards.CardError("path must be relative to the session's workspace")
+        try:
+            status = await files.git_status(root)
+        except ValueError as exc:
+            raise cards.CardError("that session is not a Git repository") from exc
+        changes = status.get("changes", []) if isinstance(status, dict) else []
+        by_path = {change["path"]: change for change in changes if isinstance(change, dict) and change.get("path")}
+        targets = [clean] if clean else list(by_path)
+        if clean and clean not in by_path:
+            raise cards.CardError(f"that session has no changes at {clean}")
+        if not targets:
+            raise cards.CardError("that session has no uncommitted changes to show")
+        pieces: list[str] = []
+        for name in targets:
+            change = by_path.get(name, {})
+            code = str(change.get("status") or "")
+            patch = ""
+            if "?" in code:
+                try:
+                    content = (root / name).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    continue
+                lines = content.splitlines()
+                patch = "\n".join(unified_diff([], [line + "\n" for line in lines], fromfile="/dev/null",
+                                               tofile=f"b/{name}", lineterm=""))
+            else:
+                try:
+                    data = await files.git_diff(root, name)
+                except ValueError as exc:
+                    raise cards.CardError(str(exc)) from exc
+                parts = [part for part in (data.get("staged", ""), data.get("unstaged", "")) if part.strip()]
+                patch = "\n".join(parts)
+            if patch.strip():
+                pieces.append(patch.strip("\n"))
+        if not pieces:
+            raise cards.CardError("that session has no uncommitted changes to show")
+        return "\n".join(pieces)
+
+    async def _build_card(self, kind: str, args: dict[str, Any]) -> tuple[dict[str, Any], str]:
         svc = self.svc
         if kind == "board":
             try:
@@ -1293,6 +1349,28 @@ class ManagerTools:
                 raise cards.CardError("that session has nothing to excerpt yet")
             body = cards.excerpt(handle=self._handle(session), session_id=session.id, text=texts[-1])
             return body, ("The excerpt was clipped; say so." if body["clipped"] else "")
+        if kind == "markdown":
+            title = args.get("title")
+            if not isinstance(title, str) or not title.strip():
+                raise cards.CardError("markdown needs a title")
+            body = cards.markdown(args.get("markdown"))
+            return body, ("The markdown was clipped; say so." if body["clipped"] else "")
+        if kind == "diff":
+            diff_text = args.get("diff")
+            if isinstance(diff_text, str) and diff_text.strip():
+                body = cards.diff(diff_text)
+            else:
+                session = self._session(args)
+                path_arg = args.get("path")
+                if path_arg is not None and not isinstance(path_arg, str):
+                    raise cards.CardError("path must be text")
+                clean = path_arg.strip() if isinstance(path_arg, str) and path_arg.strip() else None
+                text = await self._session_diff(session, clean or "")
+                body = cards.diff(text, handle=self._handle(session), session_id=session.id, path=clean)
+            return body, ("The diff was clipped; say so." if body["clipped"] else "")
+        if kind == "choices":
+            body = cards.choices(args.get("prompt"), args.get("options"))
+            return body, "Wait for the user to pick one."
         body = cards.note(args.get("markdown"))
         return body, ("The note was clipped." if body["clipped"] else "")
 

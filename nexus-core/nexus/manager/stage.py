@@ -22,7 +22,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-CARD_TYPES = ("board", "sessions", "approval", "question", "diagram", "excerpt", "note")
+CARD_TYPES = ("board", "sessions", "approval", "question", "diagram", "excerpt", "note",
+              "markdown", "diff", "choices")
 
 #: Rows per board column and in a sessions card before "+N more".
 BOARD_ROWS = 4
@@ -36,6 +37,11 @@ MAX_OPTIONS = 10
 DIAGRAM_CHARS = 4000
 EXCERPT_CHARS = 1200
 NOTE_CHARS = 1500
+MARKDOWN_CHARS = 8000
+DIFF_CHARS = 12000
+CHOICES_PROMPT_CHARS = 600
+CHOICE_OPTIONS_MIN = 2
+CHOICE_OPTIONS_MAX = 6
 
 
 class CardError(ValueError):
@@ -156,9 +162,51 @@ def note(markdown: Any) -> dict[str, Any]:
     return {"type": "note", "markdown": text, "clipped": cut}
 
 
+def markdown(markdown: Any) -> dict[str, Any]:
+    """A markdown card body the Manager wrote, bounded with a clipping flag."""
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise CardError("markdown needs non-empty markdown text")
+    text, cut = clip(markdown, MARKDOWN_CHARS)
+    return {"type": "markdown", "markdown": text, "clipped": cut}
+
+
+def diff(text: Any, *, handle: str | None = None, session_id: str | None = None,
+         path: str | None = None) -> dict[str, Any]:
+    """A unified diff (from a session's changes or the Manager's own text), bounded and clipped."""
+    if not isinstance(text, str) or not text.strip():
+        raise CardError("diff needs non-empty unified diff text")
+    body, cut = clip(text, DIFF_CHARS)
+    payload: dict[str, Any] = {"type": "diff", "diff": body, "clipped": cut}
+    if handle:
+        payload["handle"] = handle
+    if session_id:
+        payload["session_id"] = session_id
+    if path:
+        payload["path"] = path
+    return payload
+
+
+def choices(prompt: Any, options: Any) -> dict[str, Any]:
+    """A prompt with 2 to 6 option labels the user picks from."""
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise CardError("choices needs a non-empty prompt")
+    if not isinstance(options, list) or not all(isinstance(option, str) for option in options):
+        raise CardError("choices needs a list of option labels")
+    labels: list[str] = []
+    for option in options:
+        label = " ".join(option.split()).strip()
+        if not label:
+            raise CardError("choices options must be non-empty labels")
+        labels.append(clip(label, OPTION_CHARS)[0])
+    if len(labels) < CHOICE_OPTIONS_MIN or len(labels) > CHOICE_OPTIONS_MAX:
+        raise CardError(f"choices needs {CHOICE_OPTIONS_MIN} to {CHOICE_OPTIONS_MAX} options")
+    text, _ = clip(prompt, CHOICES_PROMPT_CHARS)
+    return {"type": "choices", "prompt": text, "options": labels}
+
+
 @dataclass(frozen=True, slots=True)
 class Card:
-    """A built card with its identity. ``payload`` is the exact 10.7 shape plus ``id``, ``focused``, ``title?``."""
+    """A built card with its identity. ``payload`` is the exact 10.7 shape plus ``id``, ``kind``, ``focused``, ``title?``."""
 
     payload: dict[str, Any]
 
@@ -170,6 +218,10 @@ class Card:
     def type(self) -> str:
         return self.payload["type"]
 
+    @property
+    def kind(self) -> str:
+        return self.payload.get("kind", self.payload["type"])
+
     def rows(self) -> list[dict[str, Any]]:
         """Every numbered row of a board or sessions card, in ``n`` order."""
         if self.type == "board":
@@ -180,15 +232,15 @@ class Card:
 
 
 def finish(body: dict[str, Any], *, focused: bool, title: Any = None) -> Card:
-    """Give a built body its card identity."""
-    payload = {"id": f"card_{secrets.token_hex(6)}", "focused": bool(focused), **body}
+    """Give a built body its card identity (stable ``id``, ``kind`` and ``type``)."""
+    payload = {"id": f"card_{secrets.token_hex(6)}", "kind": body.get("type"), "focused": bool(focused), **body}
     if isinstance(title, str) and title.strip():
         payload["title"] = clip(title, TITLE_CHARS)[0]
     return Card(payload)
 
 
 class Stage:
-    """The current card and what the user did to it. Nothing here is durable.
+    """The current card, the last dismissed card and what the user did to it. Nothing here is durable.
 
     ``publish`` is called with the new card payload (or ``None``) whenever the
     card changes; the service turns that into a ``manager.card`` event.
@@ -197,17 +249,21 @@ class Stage:
     def __init__(self, publish: Callable[[dict[str, Any] | None], None]) -> None:
         self._publish = publish
         self.card: Card | None = None
+        #: The most recently dismissed card, kept for the client modal to reopen until the next show/clear.
+        self.last_card: dict[str, Any] | None = None
         #: Set when the user closed the card, until the next delta reports it.
         self.dismissed: str | None = None
 
     def show(self, card: Card) -> Card:
         self.card = card
+        self.last_card = None
         self.dismissed = None
         self._publish(card.payload)
         return card
 
     def clear(self) -> bool:
         """Remove the card. Returns whether there was one."""
+        self.last_card = None
         if self.card is None:
             return False
         self.card = None
@@ -218,6 +274,7 @@ class Stage:
         """The user closed the card. A stale id (an older card) changes nothing."""
         if self.card is None or self.card.id != card_id:
             return False
+        self.last_card = self.card.payload
         self.dismissed = f"{self.card.type} card"
         self.card = None
         self._publish(None)
@@ -236,3 +293,7 @@ class Stage:
     @property
     def payload(self) -> dict[str, Any] | None:
         return self.card.payload if self.card else None
+
+    @property
+    def last_payload(self) -> dict[str, Any] | None:
+        return self.last_card
