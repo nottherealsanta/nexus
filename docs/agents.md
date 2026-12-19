@@ -26,7 +26,8 @@ You review code. Point out bugs and risks; do not edit files.
 | `model` | `provider/model` | A new root session uses this unless the user chose a model for this agent or supplied one for the new session (see [daemon.md](daemon.md#model-selection)); a subagent without a configured pool uses it. |
 | `effort` | string | Used when the session has no effort of its own. |
 | `tools` | list of tool names | The only tools the model is offered. Omit it for every tool. An unknown name makes session creation fail with a clear error. |
-| `control` | list | Control tools an agent may grant explicitly: `session` (starts named sub agents) and `fork` (starts a fork of the calling session; `build` grants it) and `automation` (manages automations; `build` and `orchestrate` grant it, and its writes always ask the user, [automations.md](automations.md#creating-and-changing-automations)). Never implied: omitting `tools` does not grant it. Ignored in sub agents. Workspace controls are granted separately to new sessions (see below). |
+| `delegates` | list | Agent names `session` may launch; default (with `session`) every sub-agent-eligible agent. `build` lists `[quick, scout]`. An unknown name is a load error. `message_session` stays derived from `session`. |
+| `control` | list | Control tools an agent may grant explicitly: `session` (starts named sub agents; `build` and `orchestrate` grant it) and `fork` (starts a fork of the calling session; `build` grants it) and `automation` (manages automations; `build` and `orchestrate` grant it, and its writes always ask the user, [automations.md](automations.md#creating-and-changing-automations)). Never implied: omitting `tools` does not grant it. Sub agents get them only by depth (below). Workspace controls are granted separately to new sessions (see below). |
 | `steps` | 1–500 | Max model calls per turn. |
 | `permission` | map `rule: ask \| deny` | Rules that narrow what the user's config allows: `"bash(git push*)": deny`, `web_fetch: ask`. `allow` is refused here, since an agent never widens. Frozen into the session snapshot. See [tools.md](tools.md#permission-rules). |
 
@@ -383,9 +384,18 @@ Both clients expose the side run's inherited prefix and full ordered context thr
 closing cancels it. Mobile gets the same modal. See [the API contract](api.md#handoff-titles-and-btw), including
 reconnect checkpoints. Real-provider cache reuse on this path remains unverified.
 
+### Delegation depth
+
+Depth is the number of `parent_id` hops to the root; a fork counts. A root offers the control tools its agent grants.
+A depth-1 sub agent (a `build` child) is offered `session` and `fork` (and `message_session`, `list_session`,
+`inspect_session`) when its agent grants them, never `automation`. Depth 2 and every fork get none. The decision is
+made when the session is created and frozen with its tool definitions; `_launch` checks it again at execution time
+(`sub agents of sub agents cannot launch`, `build may launch quick or scout`). The `session` tool's `agent` enum is the
+agent's allowlist.
+
 ### `fork`
 
-`fork {prompt, wait?, title?}` is its own control tool, granted by an agent
+`fork {prompt, wait?, title?, max_steps?}` is its own control tool, granted by an agent
 file's `control: [fork]` (built-in `build` has it). It is not an agent file and
 not a `session` agent value (a file brings its own prompt, which would break the
 shared prefix). A fork is a **minor, read-only task run like a tool call**: a
@@ -393,7 +403,7 @@ copy of the caller with its full context answers one question or does one small
 job in a few steps and reports back, reusing the caller's prompt cache. Its
 description says so (`runtime.Runtime._fork_definition`): use it for side checks
 and lookups that would clutter the caller's context; the fork is read-only and
-gets at most `FORK_MAX_STEPS` (20) steps; it cannot launch subagents or forks;
+gets at most `FORK_MAX_STEPS` (16) steps in total, the final no-tool report step included (`max_steps`, 1-16, default 16; anything else is rejected), and its report is clipped at `FORK_RESULT_CHARS` (4,000; named children keep 30,000); it cannot launch subagents or forks;
 edits stay with the caller; long or exploratory work, or an independent opinion
 (a fork inherits the caller's assumptions), goes to a named agent with `session`
 when available. Otherwise the caller works directly or explains the limitation.

@@ -103,8 +103,8 @@ async def test_fork_repeats_the_parents_request_prefix(env):
     assert [message_to_json(m) for m in forked.messages[:3]] == [message_to_json(m) for m in calling.messages]
     task = forked.messages[3]
     assert task.role == "user" and len(forked.messages) == 4
-    assert task.parts[0].text == runtime_module.FORK_MARKER.format(parent=parent["id"]) + "check the readme"
-    assert "100 total tool calls" in task.parts[0].text
+    assert task.parts[0].text == runtime_module.FORK_MARKER.format(parent=parent["id"], steps=16) + "check the readme"
+    assert "100 total tool calls" in task.parts[0].text and "16 steps" in task.parts[0].text
 
     # The message API returns the inherited messages first, in order, then the fork's own.
     parent_messages = (await client.get(f"/api/session/{parent['id']}/message")).json()
@@ -446,3 +446,108 @@ async def test_fork_deadline_stops_nested_work_once_and_preserves_parent(env, mo
         assert provider.requests[-2].tools == provider.requests[-3].tools
     finally:
         await rt.kernels.shutdown()
+
+
+async def _chain(client, workspace):
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    build = (await client.post("/api/session", json={"parent": root["id"], "agent": "build"})).json()
+    return root, build
+
+
+async def test_delegation_depth_and_allowlist(env):
+    rt, client, provider, workspace, _ = env
+    root, build = await _chain(client, workspace)
+    # Frozen at creation from depth: a depth-1 build has session, fork and messaging, never automation.
+    assert {"session", "fork", "message_session"} <= set(build["tools"]) and "automation" not in build["tools"]
+    enum = rt.snapshot_for(rt.session(build["id"]))["tool_definitions"]["session"]["parameters"]["properties"]["agent"]["enum"]
+    assert enum == ["quick", "scout"]
+    provider.replies = [[Text("q done")], [Text("s done")]]
+    for name in ("quick", "scout"):
+        out = await rt._launch(build["id"], {"agent": name, "prompt": "x", "wait": True}, f"c-{name}")
+        assert "finished" in out
+    with pytest.raises(runtime_module.ToolError, match="build may launch quick or scout"):
+        await rt._launch(build["id"], {"agent": "build", "prompt": "x"}, "c3")
+    # A fork of a depth-1 build is allowed and is depth 2.
+    provider.replies = [[Text("fork report")]]
+    assert "(fork) finished" in await rt._launch(build["id"], {"agent": "fork", "prompt": "look", "wait": True}, "c4")
+    [grandchild, *_] = [c for c in rt.store.children(build["id"]) if c.fork]
+    assert rt._depth(grandchild) == 2
+    with pytest.raises(runtime_module.ToolError, match="a fork cannot launch"):
+        await rt._launch(grandchild.id, {"agent": "quick", "prompt": "x"}, "c5")
+
+
+async def test_grandchildren_and_forks_launch_nothing(env):
+    rt, client, provider, workspace, _ = env
+    root, build = await _chain(client, workspace)
+    provider.replies = [[Text("q done")]]
+    await rt._launch(build["id"], {"agent": "quick", "prompt": "x", "wait": True}, "c1")
+    quick = next(c for c in rt.store.children(build["id"]) if c.agent == "quick")
+    assert not {"session", "fork", "message_session", "automation"} & set(rt.effective_tool_names(rt.snapshot_for(quick), quick))
+    # A grandchild build: the schema offers no delegation, and the runtime refuses.
+    gbuild = (await client.post("/api/session", json={"parent": quick.id, "agent": "build"})).json()
+    assert not {"session", "fork", "message_session", "automation"} & set(gbuild["tools"])
+    for args in ({"agent": "quick", "prompt": "x"}, {"agent": "fork", "prompt": "x"}):
+        with pytest.raises(runtime_module.ToolError, match="sub agents of sub agents cannot launch"):
+            await rt._launch(gbuild["id"], args, "c9")
+    # A quick child has no grant at depth 1 either.
+    rquick = (await client.post("/api/session", json={"parent": root["id"], "agent": "quick"})).json()
+    with pytest.raises(runtime_module.ToolError, match="may not use"):
+        await rt._launch(rquick["id"], {"agent": "quick", "prompt": "x"}, "c10")
+    # A root build launches quick or scout, not build.
+    rbuild = await _parent(client, workspace)
+    with pytest.raises(runtime_module.ToolError, match="build may launch quick or scout"):
+        await rt._launch(rbuild["id"], {"agent": "build", "prompt": "x"}, "c11")
+    provider.replies = [[Text("ok")]]
+    assert "finished" in await rt._launch(rbuild["id"], {"agent": "quick", "prompt": "x", "wait": True}, "c12")
+
+
+async def test_fork_launches_nothing_even_from_a_child_build(env):
+    rt, client, provider, workspace, _ = env
+    root, build = await _chain(client, workspace)
+    provider.replies = [[Text("r")]]
+    await rt._launch(build["id"], {"agent": "fork", "prompt": "x", "wait": True}, "c1")
+    fork = next(c for c in rt.store.children(build["id"]) if c.fork)
+    for args in ({"agent": "quick", "prompt": "x"}, {"agent": "fork", "prompt": "x"}):
+        with pytest.raises(runtime_module.ToolError, match="a fork cannot launch"):
+            await rt._launch(fork.id, args, "c2")
+
+
+async def test_fork_max_steps_default_honored_and_validated(env):
+    rt, client, provider, workspace, _ = env
+    props = rt._fork_definition()["parameters"]["properties"]["max_steps"]
+    assert (props["default"], props["maximum"], props["minimum"]) == (16, 16, 1)
+    parent = await _parent(client, workspace)
+    for bad in (17, 0, "4"):
+        with pytest.raises(runtime_module.ToolError, match="max_steps must be an integer from 1 to 16"):
+            await rt._launch(parent["id"], {"agent": "fork", "prompt": "x", "max_steps": bad}, "cx")
+    assert rt.store.children(parent["id"]) == []
+
+    # Default: 16 steps in total, the 16th is the report without tools.
+    from nexus.loop import STEP_LIMIT_NOTICE
+    provider.replies = lambda req: ([Text("report")] if STEP_LIMIT_NOTICE in str(req.messages)
+                                    else [_call(f"r{len(req.messages)}", "read", path=".")])
+    out = await rt._launch(parent["id"], {"agent": "fork", "prompt": "loop", "wait": True}, "c1")
+    [child] = rt.store.children(parent["id"])
+    assert "report" in out
+    mine = [r for r in provider.requests if any(isinstance(p, Text) and p.text.startswith("[Nexus fork]")
+                                                 for m in r.messages for p in m.parts)]
+    assert len(mine) == 16
+    assert "16 steps" in str(mine[0].messages[-1])
+
+    provider.requests.clear()
+    await rt._launch(parent["id"], {"agent": "fork", "prompt": "loop", "wait": True, "max_steps": 4}, "c2")
+    mine = [r for r in provider.requests if any(isinstance(p, Text) and p.text.startswith("[Nexus fork]")
+                                                 for m in r.messages for p in m.parts)]
+    assert len(mine) == 4 and "4 steps" in str(mine[0].messages[-1])
+
+
+async def test_fork_report_is_clipped_at_4000_named_child_at_30000(env):
+    rt, client, provider, workspace, _ = env
+    parent = await _parent(client, workspace)
+    provider.replies = [[Text("x" * 5_000)]]
+    out = await rt._launch(parent["id"], {"agent": "fork", "prompt": "x", "wait": True}, "c1")
+    assert "x" * 4_000 in out and "x" * 4_001 not in out
+    assert "[… answer clipped at 4000 of 5000 characters]" in out
+    provider.replies = [[Text("y" * 5_000)]]
+    out = await rt._launch(parent["id"], {"agent": "quick", "prompt": "x", "wait": True}, "c2")
+    assert "y" * 5_000 in out and "clipped" not in out

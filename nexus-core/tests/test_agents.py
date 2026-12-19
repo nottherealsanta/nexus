@@ -15,9 +15,9 @@ def test_builtins_parse_with_their_modes():
         "build": "all", "orchestrate": "primary", "quick": "subagent", "scout": "subagent"}
     assert [a.name for a in found.allowed(child=False)] == ["build", "orchestrate"]
     assert [a.name for a in found.allowed(child=True)] == ["build", "quick", "scout"]
-    # Only orchestrate can start sessions, and build can only fork; both manage automations; scout is read-only.
+    # Orchestrate and build start sessions (build only quick or scout) and build forks; both manage automations; scout is read-only.
     assert {a.name: a.control for a in found.agents.values() if a.control} == {
-        "orchestrate": ("session", "automation"), "build": ("fork", "automation")}
+        "orchestrate": ("session", "automation"), "build": ("fork", "session", "automation")}
     assert found.get("scout").tools == (
         "read", "grep", "glob", "bash", "web_search", "web_fetch", "firecrawl", "code", "browser_exec", "browser_screenshot",
     ) and found.get("build").tools is None
@@ -26,7 +26,7 @@ def test_builtins_parse_with_their_modes():
 def test_unset_delegates_inherit_the_parent_model(tmp_path, monkeypatch):
     found = agents.load(None)
     orchestrate = found.get("orchestrate")
-    assert found.delegates(orchestrate) == ["scout", "quick", "build"] and found.delegates(found.get("build")) == []
+    assert found.delegates(orchestrate) == ["scout", "quick", "build"] and found.delegates(found.get("build")) == ["quick", "scout"] and found.delegates(found.get("quick")) == []
     assert found.unset_delegates(orchestrate, {}) == ["scout", "quick", "build"]
     assert found.unset_delegates(orchestrate, {"scout": ["a/x"], "quick": [], "plan": ["b/y"]}) == ["quick", "build"]
     # A model in the agent file counts as set.
@@ -161,3 +161,17 @@ def test_builtin_workflow_contracts(name, fragments):
     agent = agents.parse(agents.BUILTIN_DIR / f"{name}.md", "builtin")
     for fragment in fragments:
         assert fragment in agent.prompt
+
+
+def test_delegates_key_parse_default_and_unknown(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
+    found = agents.load(None)
+    assert found.get("build").delegates == ("quick", "scout") and found.get("orchestrate").delegates is None
+    assert found.delegates(found.get("orchestrate")) == list(agents.DELEGATES)
+    _write(tmp_path / "agents", "lead", "---\ndescription: l\ncontrol: [session]\ndelegates: [scout]\n---\nBody.\n")
+    _write(tmp_path / "agents", "bad", "---\ndescription: b\ncontrol: [session]\ndelegates: [nobody]\n---\nBody.\n")
+    _write(tmp_path / "agents", "worse", "---\ndescription: b\ndelegates: scout\n---\nBody.\n")
+    found = agents.load(None)
+    assert found.delegates(found.get("lead")) == ["scout"] and "bad" not in found.agents
+    errors = {p["path"].rsplit("/", 1)[1]: p["error"] for p in found.problems}
+    assert "unknown agents: nobody" in errors["bad.md"] and "delegates must be a list" in errors["worse.md"]

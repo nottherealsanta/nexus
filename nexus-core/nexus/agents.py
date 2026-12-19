@@ -10,6 +10,7 @@ model: copilot/claude-sonnet-5                   # preferred model, if the sessi
 effort: high                                     # preferred reasoning effort
 tools: [read, bash]                              # allowed task tools; omit for all task tools
 control: [session]                               # control tools; none unless listed
+delegates: [quick, scout]                        # agents `session` may launch (default: DELEGATES)
 steps: 20                                        # max loop steps per turn (default 500)
 permission: {"bash(git push*)": deny, web_fetch: ask}   # narrows the user's rules; ask or deny only
 ---
@@ -61,7 +62,7 @@ FORK_AGENT = "fork"
 RESERVED_NAMES = (FORK_AGENT,)
 MAX_FILE_BYTES = 256 * 1024
 _NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}\Z")
-_FIELDS = {"description", "mode", "color", "model", "effort", "tools", "control", "steps", "permission"}
+_FIELDS = {"description", "mode", "color", "model", "effort", "tools", "control", "steps", "permission", "delegates"}
 _COLOR = re.compile(r"#[0-9a-fA-F]{6}|[a-z][a-z-]{0,31}\Z")
 MODES = ("primary", "subagent", "all")
 FORK_TOOL = "fork"  # launches a fork of the calling session; granted by an agent file's `control`
@@ -94,6 +95,7 @@ class AgentDef:
     steps: int | None = None
     permission: tuple[tuple[str, str], ...] = ()  # (rule, "ask" | "deny") in file order
     color: str | None = None  # a theme colour name or #rrggbb, for clients
+    delegates: tuple[str, ...] | None = None  # agents `session` may launch; None = `DELEGATES`
 
 
 @dataclass
@@ -119,7 +121,17 @@ class AgentSet:
         """The `DELEGATES` that `agent` can start as children; empty for an agent without the `session` tool."""
         if "session" not in agent.control:
             return []
-        return [name for name in DELEGATES if name in self.agents and fits(self.agents[name], child=True)]
+        names = DELEGATES if agent.delegates is None else agent.delegates
+        return [name for name in names if name in self.agents and fits(self.agents[name], child=True)]
+
+    def launchable(self, agent: AgentDef) -> list[str]:
+        """Agents `session` may launch: the file's `delegates`, or every sub-agent-eligible agent when it lists none
+        (so custom agents stay launchable from an orchestrator)."""
+        if "session" not in agent.control:
+            return []
+        if agent.delegates is None:
+            return [a.name for a in self.allowed(child=True)]
+        return self.delegates(agent)
 
     def unset_delegates(self, agent: AgentDef, pools: dict[str, list[str]]) -> list[str]:
         """Delegates with no `[agents.models]` pool and no `model` in their file: they run on the parent's model."""
@@ -162,6 +174,10 @@ def parse(path: Path, source: str) -> AgentDef:
     unknown_control = [t for t in control if t not in CONTROL_TOOLS]
     if unknown_control:
         raise ValueError(f"unknown control tools: {', '.join(unknown_control)}; available: {', '.join(CONTROL_TOOLS)}")
+    delegates = meta.get("delegates")
+    if delegates is not None and (not isinstance(delegates, list)
+                                  or not all(isinstance(t, str) and _NAME.fullmatch(t) for t in delegates)):
+        raise ValueError("delegates must be a list of agent names")
     mode = meta.get("mode", "all")
     if mode not in MODES:
         raise ValueError(f"mode must be one of: {', '.join(MODES)}")
@@ -188,6 +204,7 @@ def parse(path: Path, source: str) -> AgentDef:
         model=meta.get("model"), effort=meta.get("effort"),
         tools=tuple(tools) if tools is not None else None, control=tuple(control), steps=steps,
         permission=tuple((rule.text, rule.action) for rule in rules), color=color,
+        delegates=tuple(delegates) if delegates is not None else None,
     )
 
 
@@ -212,6 +229,12 @@ def load(project_path: str | None = None) -> AgentSet:
                 result.problems.append({"path": str(path), "error": str(exc).splitlines()[0]})
                 continue
             result.agents[agent.name] = agent
+    for name, agent in list(result.agents.items()):
+        unknown = [d for d in agent.delegates or () if d not in result.agents]
+        if unknown:
+            result.problems.append({"path": agent.path, "error": (
+                f"delegates names unknown agents: {', '.join(unknown)}; available: {', '.join(sorted(result.agents))}")})
+            del result.agents[name]
     return result
 
 

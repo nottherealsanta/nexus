@@ -85,8 +85,8 @@ async def test_blocking_child_answers_the_parent_tool_call(env):
     assert (child["directory"], child["permission"]) == (parent["directory"], "allow")
     tool_output = next(t for role, t in await _texts(client, parent["id"]) if role == "tool")
     assert tool_output.startswith(f"Sub agent {child['id']} (agent helper) finished.\n\n42")
-    # A child never gets the session tool, even when its agent lists it.
-    assert [t.name for t in providers["child"].requests[0].tools] == ["read", "grep", "glob", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "change_session_directory", "worktree", "escalate"]
+    # A depth-1 child gets `session` when its agent lists it (and the messaging tools with it), never `automation`.
+    assert [t.name for t in providers["child"].requests[0].tools] == ["read", "grep", "glob", "bash", "bash_output", "bash_kill", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code", "browser_exec", "browser_screenshot", "session", "change_session_directory", "worktree", "message_session", "list_session", "inspect_session", "escalate"]
     tree = (await client.get(f"/api/session/{child['id']}/tree")).json()
     assert tree["id"] == parent["id"] and [c["id"] for c in tree["children"]] == [child["id"]]
 
@@ -284,7 +284,7 @@ async def test_agent_list_reports_subagent_models(env):
     assert "subagent" not in by_name["orchestrate"]
     # Only an agent that starts sessions lists the delegates clients warn about while they have no model.
     assert by_name["orchestrate"]["delegates"] == by_name["helper"]["delegates"] == ["scout", "quick", "build"]
-    assert "delegates" not in by_name["build"]
+    assert by_name["build"]["delegates"] == ["quick", "scout"] and "delegates" not in by_name["quick"]
 
 
 def test_failure_advice_reads_real_provider_bodies():
@@ -385,7 +385,8 @@ async def test_events_for_a_session_include_its_children(env):
 async def test_only_orchestrate_offers_the_tool_and_only_child_agents_are_listed(env):
     rt, client, _, workspace = env
     build = (await client.post("/api/session", json={"directory": str(workspace)})).json()
-    assert "session" not in (await client.get(f"/api/session/{build['id']}/context")).json()["tools"]
+    tools = (await client.get(f"/api/session/{build['id']}/context")).json()["tools"]
+    assert "session" in tools and "fork" in tools
     orchestrate = rt.session((await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()["id"])
     tool = rt._session_tool(orchestrate)
     assert tool.spec.parameters["properties"]["agent"]["enum"] == ["build", "quick", "scout", "helper"]
@@ -468,7 +469,7 @@ async def test_delegation_preserves_request_tool_prefix_across_steps_and_turns(e
     assert not any(e["type"] == "session.message_tool" for e in events)
     # Children never get it, and it can be switched off on its own.
     child = (await client.get(f"/api/session/{parent['id']}/children")).json()[0]
-    assert "message_session" not in child["tools"]
+    assert "message_session" in child["tools"]  # helper grants `session`, so a depth-1 child has the set
     patched = (await client.patch(f"/api/session/{parent['id']}", json={"disabled_tools": ["message_session"]})).json()
     assert "message_session" not in patched["tools"] and "session" in patched["tools"]
 

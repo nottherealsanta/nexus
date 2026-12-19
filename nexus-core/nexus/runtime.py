@@ -147,6 +147,8 @@ AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, 
                  agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL, "code", "ask", "edit", "write",
                  *workspace_control.CONTROL_NAMES}
 CHILD_RESULT_CHARS = 30_000
+FORK_RESULT_CHARS = 4_000  # a fork reports densely; a named child may say more
+MAX_DEPTH = 2  # levels below the root: a root launches a child, which launches a grandchild that launches nothing
 MAX_ESCALATIONS = 5  # blocks one child can report before its parent reads them
 MAX_ESCALATION_FIELD = 600
 TITLE_CHARS = 60
@@ -190,10 +192,11 @@ def worktree_notice(offer: dict[str, Any]) -> str:
 # A fork's task message starts with this fixed text (only the parent id varies), so forks taken from the same point
 # share their request prefix up to the task itself. The `fork` tool description, which the fork also has, says what a
 # fork is; the marker only says that this session is one, and that it is read-only.
-FORK_MAX_STEPS = 20  # a fork is a minor task: each turn of it gets at most this many steps
+FORK_MAX_STEPS = 16  # a fork is a minor task: each turn of it gets at most this many steps, the final report step included
 FORK_MAX_CALLS = 100
 SCOUT_MAX_CALLS = 150
 FORK_MAX_SECONDS = 180
+BTW_MAX_STEPS = 20  # unchanged by the 16-step fork limit
 BTW_MAX_CALLS = 10
 BTW_MAX_SECONDS = 120
 BTW_MARKER = (
@@ -206,8 +209,10 @@ FORK_MARKER = (
     "[Nexus fork] You are in a forked session of {parent}. It is read-only: `edit`, `write`, `patch`, MCP tools "
     "that may change state, and workspace changes are refused, and you may run only shell commands that change "
     f"no files. Your Python kernel is private; do not borrow other kernels. Do only the task below, in at most "
-    f"{FORK_MAX_STEPS} steps, {FORK_MAX_CALLS} total tool calls (including nested calls), and {FORK_MAX_SECONDS} seconds "
-    "before tools are disabled. Then report your findings and anything unverified.\n\nTask: "
+    "{steps} steps (the last one is your report, without tools), "
+    f"{FORK_MAX_CALLS} total tool calls (including nested calls), and {FORK_MAX_SECONDS} seconds "
+    f"before tools are disabled. Then give a dense report of at most {FORK_RESULT_CHARS:,} characters: findings first, "
+    "then anything unverified.\n\nTask: "
 )
 # Refused inside a fork, whatever the parent may do: the fork is read-only, and the definitions stay for the cache.
 FORK_REFUSED = frozenset({"edit", "write", "patch", "bash_kill", *workspace_control.CONTROL_NAMES,
@@ -1018,7 +1023,8 @@ class Runtime:
         return mcp_bridge.collision(target, self._mcp_targets(session))
 
     @staticmethod
-    def enabled_tool_names(granted: list[str], control: list[str], disabled: set[str], child: bool) -> list[str]:
+    def enabled_tool_names(granted: list[str], control: list[str], disabled: set[str], child: bool,
+                           delegation: bool = False) -> list[str]:
         names = [n for n in granted if n not in disabled]
         if "bash" in names:
             # Background jobs need their reader/killer; grant them with bash unless switched off individually.
@@ -1029,20 +1035,21 @@ class Runtime:
                     names.insert(at, name)
                     at += 1
         for name in ("session", agent_files.FORK_TOOL, agent_files.AUTOMATION_TOOL):
-            if not child and name in control and name not in disabled:
+            if (not child or delegation) and name in control and name not in disabled:
                 names.append(name)
         return names
 
     @staticmethod
     def enabled_names(granted: list[str], control: list[str], disabled: set[str], child: bool,
                       workspace: dict[str, Any] | None, messaging: dict[str, Any] | None = None,
-                      escalation: bool = False, automation: dict[str, Any] | None = None) -> list[str]:
+                      escalation: bool = False, automation: dict[str, Any] | None = None,
+                      delegation: bool = False) -> list[str]:
         """Every tool the next request offers: task tools, granted control tools and workspace controls.
 
         `automation`: the snapshot's record of an automation's run. A run never gets the `automation` tool (only a
         person can start an automation: plan 56), and gets `notify` unless its file says `notify: off`.
         """
-        names = Runtime.enabled_tool_names(granted, control, disabled, child)
+        names = Runtime.enabled_tool_names(granted, control, disabled, child, delegation)
         if automation is not None:
             names = [n for n in names if n != agent_files.AUTOMATION_TOOL]
             if (not child and automation.get("notify", "agent") != "off"
@@ -1074,13 +1081,21 @@ class Runtime:
         return Runtime.enabled_names(
             snapshot["granted_tools"], snapshot["control"], session.disabled() if disabled is None else disabled, Runtime.is_child(session),
             snapshot.get("workspace"), snapshot.get("messaging"), bool(snapshot.get("escalation")),
-            snapshot.get("automation"))
+            snapshot.get("automation"), bool(snapshot.get("delegation")))
 
     @staticmethod
     def is_child(session: Session) -> bool:
         """Whether the session gets a sub agent's tool list. A fork keeps its parent's list byte for byte (the
         `fork` tool included, though calling it is refused), so its requests share the parent's prompt cache."""
         return session.parent_id is not None and not session.fork
+
+    def _depth(self, session: Session) -> int:
+        """Parent hops from `session` to its root; a fork counts as a level."""
+        depth = 0
+        while session.parent_id is not None:
+            session = self.session(session.parent_id)
+            depth += 1
+        return depth
 
     def _session_spec(self, child_agents: list[dict[str, Any]]) -> ToolSpec:
         return ToolSpec(
@@ -1120,7 +1135,8 @@ class Runtime:
                 "your prompt cache when available, so brief only the task; cached input still costs tokens. Use it for side checks "
                 "and lookups that would clutter your own context. A fork is read-only (no file edits or workspace "
                 "changes) and gets at most "
-                f"{FORK_MAX_STEPS} steps, {FORK_MAX_CALLS} total tool calls and {FORK_MAX_SECONDS} seconds per turn. "
+                f"{FORK_MAX_STEPS} steps (`max_steps`, the last is its report), {FORK_MAX_CALLS} total tool calls and "
+                f"{FORK_MAX_SECONDS} seconds per turn; its report is clipped at {FORK_RESULT_CHARS:,} characters. "
                 "Its kernel is private; it cannot message other sessions or launch subagents or forks. Do edits yourself. For long or "
                 "exploratory work, or a separately briefed opinion (a fork inherits your assumptions), use `session` "
                 "with a named agent if available; otherwise continue directly or explain the limitation. "
@@ -1135,6 +1151,8 @@ class Runtime:
                     "prompt": {"type": "string", "description": "The task for the fork"},
                     "wait": {"type": "boolean", "description": "Block until the fork reports (default true)"},
                     "title": {"type": "string", "description": "Short title for the fork"},
+                    "max_steps": {"type": "integer", "minimum": 1, "maximum": FORK_MAX_STEPS, "default": FORK_MAX_STEPS,
+                                  "description": f"Step limit, the final report step included (1-{FORK_MAX_STEPS})"},
                 },
                 "required": ["prompt"],
                 "additionalProperties": False,
@@ -1306,7 +1324,8 @@ class Runtime:
                         directory_changes: list[dict[str, Any]] | None = None,
                         automation: dict[str, Any] | None = None,
                         project_path: str | None = None,
-                        carry: dict[str, Any] | None = None) -> dict[str, Any]:
+                        carry: dict[str, Any] | None = None,
+                        depth: int | None = None) -> dict[str, Any]:
         """Freeze one session's agent, prompt, tool schemas (user tool code included) and child catalog."""
         registry = self._registry()
         user_tools = self.extensions(project_path).tools
@@ -1325,17 +1344,22 @@ class Runtime:
             raise ValueError(
                 f"agent {spec.name} lists unknown tools: {', '.join(unknown)}; available: {', '.join([*registry, *user_tools])}"
             )
-        child_agents = [snapshots.agent_summary(a) for a in found.allowed(child=True)]
+        child_agents = [snapshots.agent_summary(found.agents[n]) for n in found.launchable(spec)]
+        # A sub agent's control tools are decided here, from its depth, and frozen with the tool definitions.
+        delegation = child and depth is not None
+        control = list(spec.control)
+        if delegation:
+            control = ([c for c in control if c != agent_files.AUTOMATION_TOOL] if depth < MAX_DEPTH else [])
         state = dict(workspace) if workspace is not None else {"entry": False, "activated": True}
         # Do not retrofit the tool into reconstructed history with an unknown request prefix.
-        messaging = {"activated": origin != "reconstructed" and not child
-                     and ("session" in spec.control or agent_files.FORK_TOOL in spec.control),
+        messaging = {"activated": origin != "reconstructed" and (not child or delegation)
+                     and ("session" in control or agent_files.FORK_TOOL in control),
                      "listing": True, "inspect": True}
-        names = self.enabled_names(granted, list(spec.control), disabled, child, state, messaging, escalation=child,
-                                   automation=automation)
+        names = self.enabled_names(granted, control, disabled, child, state, messaging, escalation=child,
+                                   automation=automation, delegation=delegation)
         # Display order: the same list with nothing switched off, so a disabled tool keeps its place.
-        tool_order = self.enabled_names(granted, list(spec.control), set(), child, state, messaging,
-                                        escalation=child, automation=automation)
+        tool_order = self.enabled_names(granted, control, set(), child, state, messaging,
+                                        escalation=child, automation=automation, delegation=delegation)
         definitions = {n: user_tools[n].record(source=False) if n in user_tools
                        else self._definition(n, registry, child_agents, skill_items, mcp_book) for n in names}
         inner = [n for n in names if n != "code" and n not in agent_files.NEXUS_CONTROL_TOOLS]
@@ -1352,7 +1376,8 @@ class Runtime:
             "directory": str(Path(directory).resolve()),
             "agent": snapshots.agent_record(spec),
             "granted_tools": granted,
-            "control": list(spec.control),
+            "control": control,
+            **({"delegation": True, "depth": depth} if delegation else {}),
             "tools": names,
             "tool_order": tool_order,
             "tool_definitions": definitions,
@@ -1433,7 +1458,7 @@ class Runtime:
         snapshot["tool_order"] = self.enabled_names(
             snapshot["granted_tools"], snapshot["control"], set(), self.is_child(session),
             snapshot.get("workspace"), snapshot.get("messaging"), bool(snapshot.get("escalation")),
-            snapshot.get("automation"))
+            snapshot.get("automation"), bool(snapshot.get("delegation")))
 
     def session(self, session_id: str) -> Session:
         session = self.store.session(session_id)
@@ -1540,6 +1565,7 @@ class Runtime:
             project=project, directory=directory, spec=spec, found=found, disabled=set(disabled_tools or []),
             child=parent is not None, project_path=project.path, carry=carry,
             workspace={"entry": False, "activated": True} if worktree else None,
+            depth=self._depth(parent) + 1 if parent is not None else 0,
         )
         return {"model": model, "permission": permission, "effort": effort, "agent": agent, "disabled_tools": disabled_tools,
                 "directory": directory, "snapshot": snapshot, "spec": spec, "parent": parent}
@@ -1773,7 +1799,8 @@ class Runtime:
             target = self.enabled_names(
                 before_snapshot["granted_tools"], before_snapshot["control"], set(new_disabled),
                 self.is_child(current), before_snapshot.get("workspace"), before_snapshot.get("messaging"),
-                bool(before_snapshot.get("escalation")), before_snapshot.get("automation"))
+                bool(before_snapshot.get("escalation")), before_snapshot.get("automation"),
+                bool(before_snapshot.get("delegation")))
             registry = self._registry()
             unknown_exec = [n for n in target if n not in registry and n not in agent_files.NEXUS_CONTROL_TOOLS
                             and n not in ("code", skill_files.SKILL_TOOL, *mcp_files.MCP_TOOLS)
@@ -1801,6 +1828,7 @@ class Runtime:
                 automation=previous.get("automation") if previous else None,
                 project_path=self.project(current.project_id).path,
                 carry=self._extras(previous) if previous else None,
+                depth=self._depth(current),
             )
         session = self.store.update_session(session_id, expected_revision=expected_revision, **fields)
         if session is None:
@@ -3468,7 +3496,7 @@ class Runtime:
             tools=tuple(tools),
             instructions=snapshot["system_prompt"],
             reasoning_effort=self.resolve_effort(session, snapshot, ref)[0],
-            max_steps=min(spec["steps"] or MAX_STEPS, FORK_MAX_STEPS) if session.fork else spec["steps"] or MAX_STEPS,
+            max_steps=min(spec["steps"] or MAX_STEPS, session.fork_info().get("max_steps", BTW_MAX_STEPS if session.kind == "btw" else FORK_MAX_STEPS)) if session.fork else spec["steps"] or MAX_STEPS,
             max_tool_calls=(BTW_MAX_CALLS if session.kind == "btw" else FORK_MAX_CALLS if session.fork
                             else SCOUT_MAX_CALLS if not session.fork and spec["name"] == "scout" else None),
             max_tool_seconds=(BTW_MAX_SECONDS if session.kind == "btw" else FORK_MAX_SECONDS) if session.fork else None,
@@ -3712,8 +3740,8 @@ class Runtime:
 
     def _session_tool(self, parent: Session) -> Tool:
         # The live view, used by inspection. Turns use the session snapshot instead.
-        allowed = self.agents(self.project(parent.project_id).path).allowed(child=True)
-        records = [snapshots.agent_summary(a) for a in allowed]
+        found = self.agents(self.project(parent.project_id).path)
+        records = [snapshots.agent_summary(found.agents[n]) for n in found.launchable(found.get(parent.agent))]
 
         async def run(args: dict[str, Any], ctx: ToolContext) -> str:
             return await self._launch(parent.id, args, ctx.call_id)
@@ -3726,17 +3754,32 @@ class Runtime:
             raise ToolError(
                 "refused: a fork cannot launch subagents or forks (`session` and `fork` are unavailable inside a "
                 "fork). Do the task yourself with your own tools and report back to the session that forked you.")
-        if parent.parent_id is not None:
-            raise ToolError("sub agents cannot start sessions")
+        depth = self._depth(parent)
+        if depth >= MAX_DEPTH:
+            raise ToolError("refused: sub agents of sub agents cannot launch (at most two levels below the root)")
+        found = self.agents(self.project(parent.project_id).path)
+        parent_spec = found.agents.get(parent.agent)
+        if depth > 0:
+            control = self.snapshot_for(parent).get("control") or []
+            tool = agent_files.FORK_TOOL if args.get("agent") == agent_files.FORK_AGENT else "session"
+            if tool not in control:
+                raise ToolError(f"refused: {parent.agent} is a sub agent and may not use `{tool}`")
         prompt = args.get("prompt")
         if not isinstance(prompt, str) or not prompt.strip():
             raise ToolError("prompt must be a non-empty string")
         agent = args.get("agent")
         if not isinstance(agent, str) or not agent:
             raise ToolError("agent must be a non-empty string; choose one of the child agents in the tool schema")
+        allowed = found.launchable(parent_spec) if parent_spec else []
+        if agent != agent_files.FORK_AGENT and agent in found.agents and agent not in allowed:
+            raise ToolError(f"refused: {parent.agent} may launch {' or '.join(allowed) or 'no agents'}, not {agent!r}")
         try:
             if agent == agent_files.FORK_AGENT:
-                child = await self._fork(parent, prompt, title=args.get("title") or None, call_id=call_id)
+                max_steps = args.get("max_steps", FORK_MAX_STEPS)
+                if isinstance(max_steps, bool) or not isinstance(max_steps, int) or not 1 <= max_steps <= FORK_MAX_STEPS:
+                    raise ToolError(f"max_steps must be an integer from 1 to {FORK_MAX_STEPS}")
+                child = await self._fork(parent, prompt, title=args.get("title") or None, call_id=call_id,
+                                         max_steps=max_steps)
             else:
                 child = await self.create_session_ready(
                     self.project(parent.project_id), title=args.get("title") or None, model=None,
@@ -3748,7 +3791,7 @@ class Runtime:
         wait = args.get("wait", wait_default) is not False
         if not wait:
             self.notify[child.id] = parent.id
-        self.prompt(child.id, FORK_MARKER.format(parent=parent.id) + prompt if child.fork else prompt)
+        self.prompt(child.id, FORK_MARKER.format(parent=parent.id, steps=child.fork_info().get("max_steps", FORK_MAX_STEPS)) + prompt if child.fork else prompt)
         if not wait:
             return (f"Started sub agent {child.id} ({self._child_label(child)}). Its answer will arrive as a message when it "
                     "finishes and starts a new turn for you; continue with other work, or end your turn if there is none "
@@ -3762,7 +3805,7 @@ class Runtime:
         return self._child_report(child.id)
 
     async def _fork(self, parent: Session, prompt: str, *, title: str | None, call_id: str | None,
-                    btw: bool = False) -> Session:
+                    btw: bool = False, max_steps: int = FORK_MAX_STEPS) -> Session:
         """A child that repeats the parent's request prefix: a copy of its snapshot (prompt, tool definitions with
         `fork` itself, skills, MCP), its resolved model and effort, permission, switches, and its settled history.
 
@@ -3805,6 +3848,7 @@ class Runtime:
             parent_call_id=call_id, launched_by="agent", disabled_tools=sorted(parent.disabled()), snapshot=snapshot,
             kind="btw" if btw else "user",
             fork={"parent_id": parent.id, "inherited": len(inherited),
+                  **({"max_steps": max_steps} if max_steps != FORK_MAX_STEPS and not btw else {}),
                   **({"btw": True, "calls": 0, "cache_key": self._agent(parent, refresh=False).conversation_id}
                      if btw else {})}, inherit=inherited)
         self.bus.publish("session.created", self.session_json(child), session_id=child.id)
@@ -4068,8 +4112,9 @@ class Runtime:
                 answer = "".join(p.text for p in stored.message.parts if isinstance(p, Text))
                 if answer:
                     break
-        if len(answer) > CHILD_RESULT_CHARS:
-            answer = answer[:CHILD_RESULT_CHARS] + f"\n[… answer clipped at {CHILD_RESULT_CHARS} of {len(answer)} characters]"
+        limit = FORK_RESULT_CHARS if child.fork else CHILD_RESULT_CHARS
+        if len(answer) > limit:
+            answer = answer[:limit] + f"\n[… answer clipped at {limit} of {len(answer)} characters]"
         budget_handoff = ""
         if child.fork:
             turns = self.store.turns_for_session(child_id)
