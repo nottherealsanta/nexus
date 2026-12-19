@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Read-only token baseline (plan 89 §1): requests, input/cached/output tokens, context growth, top sessions,
+weighted tool-result cost, forks, handoffs. --since/--until take days ago (7) or a UTC date (2026-12-12)."""
+import argparse
+import bisect
+import datetime
+import json
+import os
+import sqlite3
+import statistics
+import time
+from collections import defaultdict
+from pathlib import Path
+
+CLIP_MARKERS = ('… clipped ', '… line clipped', 'continue at offset=', 'chars dropped')
+
+
+def when(value, now, parser):
+    try:
+        if '-' in value:
+            return datetime.datetime.fromisoformat(value).replace(tzinfo=datetime.timezone.utc).timestamp()
+        days = float(value)
+    except ValueError:
+        parser.error(f'bad time {value!r}: use days ago or YYYY-MM-DD')
+    if days < 0:
+        parser.error('days must not be negative')
+    return now - days * 86400
+
+
+def pct(values, q):
+    if not values:
+        return 0
+    values = sorted(values)
+    return values[min(len(values) - 1, int(q * len(values)))]
+
+
+def spread(values):
+    return {'median': int(statistics.median(values)) if values else 0, 'p90': pct(values, 0.9), 'max': max(values, default=0)}
+
+
+def share(part, total):
+    return part / total if total else 0.0
+
+
+def report(db, since, until):
+    db.execute('pragma query_only=on')
+    requests = db.execute(
+        'select r.session_id, r.model, r.started, coalesce(r.input_tokens,0), coalesce(r.cached_input_tokens,0), '
+        'coalesce(r.output_tokens,0), coalesce(r.reasoning_tokens,0), s.agent '
+        'from turn_request r left join session s on s.id = r.session_id '
+        'where r.started >= ? and r.started < ? order by r.session_id, r.started', (since, until)).fetchall()
+    out = {'requests': len(requests)}
+    out['input'] = sum(r[3] for r in requests)
+    out['cached'] = sum(r[4] for r in requests)
+    out['output'] = sum(r[5] for r in requests)
+    out['reasoning'] = sum(r[6] for r in requests)
+
+    by_agent_model = defaultdict(lambda: [0, 0])
+    by_model = defaultdict(list)
+    by_session = defaultdict(list)
+    for sid, model, started, inp, cached, _, _, agent in requests:
+        row = by_agent_model[(agent or '?', model or '?')]
+        row[0] += 1
+        row[1] += inp
+        by_model[model or '?'].append(inp)
+        by_session[sid].append((started, inp, cached, model, agent))
+    out['agent_model'] = [{'agent': a, 'model': m, 'requests': n, 'input': t}
+                          for (a, m), (n, t) in sorted(by_agent_model.items(), key=lambda p: -p[1][1])]
+    out['context'] = {m: spread(v) for m, v in sorted(by_model.items(), key=lambda p: -sum(p[1]))}
+    out['session_length'] = spread([len(v) for v in by_session.values()])
+
+    top = sorted(by_session.items(), key=lambda p: -sum(x[1] for x in p[1]))[:10]
+    out['top_sessions'] = []
+    for sid, rows in top:
+        tokens = sum(x[1] for x in rows)
+        out['top_sessions'].append({'id': sid, 'agent': rows[0][4], 'model': rows[0][3], 'steps': len(rows),
+                                    'input': tokens, 'share': share(tokens, out['input'])})
+    out['top10_input'] = sum(t['input'] for t in out['top_sessions'])
+
+    # Tool results live in message parts (turn_tool.output is dropped on insertion). Weight = chars/4 times the
+    # number of later requests in the same session, within the window.
+    starts = {sid: [x[0] for x in rows] for sid, rows in by_session.items()}
+    tools = defaultdict(lambda: {'chars': [], 'weighted': 0.0})
+    clipped = 0
+    for sid in by_session:
+        names = dict(db.execute('select call_id, name from turn_tool where session_id=?', (sid,)))
+        for created, parts in db.execute(
+                'select created, parts from message where session_id=? and created>=? and created<? order by seq',
+                (sid, since, until)):
+            for part in json.loads(parts):
+                if part.get('type') != 'tool_result':
+                    continue
+                text = part.get('output') or ''
+                later = len(starts[sid]) - bisect.bisect_right(starts[sid], created)
+                row = tools[names.get(part.get('call_id'), '?')]
+                row['chars'].append(len(text))
+                row['weighted'] += len(text) / 4 * later
+                clipped += any(s in text for s in CLIP_MARKERS)
+    out['tools'] = [{'tool': n, 'results': len(v['chars']), 'mean': int(statistics.fmean(v['chars'])),
+                     'p90': pct(v['chars'], 0.9), 'max': max(v['chars']), 'weighted_tokens': int(v['weighted'])}
+                    for n, v in sorted(tools.items(), key=lambda p: -p[1]['weighted'])]
+    out['tool_chars'] = sum(sum(v['chars']) for v in tools.values())
+    out['clipped_results'] = clipped
+
+    first = [0, 0]
+    later = [0, 0]
+    forks = 0
+    for (sid,) in db.execute('select id from session where fork is not null'):
+        rows = by_session.get(sid)
+        if not rows:
+            continue
+        forks += 1
+        first[0] += rows[0][2]
+        first[1] += rows[0][1]
+        for x in rows[1:]:
+            later[0] += x[2]
+            later[1] += x[1]
+    out['forks'] = {'count': forks, 'first_cached_share': share(*first), 'later_cached_share': share(*later)}
+
+    handoffs = {'root': 0, 'child': 0}
+    for (parent,) in db.execute('select parent_id from session where continued_from is not null and created >= ? and created < ?',
+                                (since, until)):
+        handoffs['child' if parent else 'root'] += 1
+    out['handoffs'] = handoffs
+    return out
+
+
+def fmt(n):
+    return f'{n / 1e9:.2f}B' if n >= 1e9 else f'{n / 1e6:.1f}M' if n >= 1e6 else f'{n / 1e3:.1f}k' if n >= 1e4 else str(int(n))
+
+
+def show(r, since, until):
+    day = lambda t: datetime.datetime.fromtimestamp(t, datetime.timezone.utc).strftime('%Y-%m-%d %H:%M')
+    print(f'Window: {day(since)} → {day(until)} UTC')
+    print(f"Requests {r['requests']:,}; input {fmt(r['input'])} ({share(r['cached'], r['input']):.1%} cached); "
+          f"output {fmt(r['output'])}; reasoning {fmt(r['reasoning'])}")
+    print('\nInput tokens by agent × model')
+    for x in r['agent_model']:
+        print(f"  {x['agent']:<12}{x['model']:<36}{x['requests']:>8,} req {fmt(x['input']):>9} ({share(x['input'], r['input']):.1%})")
+    print('\nContext per request (input tokens): median / p90 / max')
+    for m, s in r['context'].items():
+        print(f"  {m:<40}{s['median']:>9,}{s['p90']:>9,}{s['max']:>9,}")
+    s = r['session_length']
+    print(f"Session length (requests): median {s['median']} / p90 {s['p90']} / max {s['max']}")
+    print(f"\nTop 10 sessions by input tokens (total {fmt(r['top10_input'])}, {share(r['top10_input'], r['input']):.1%})")
+    for t in r['top_sessions']:
+        print(f"  {t['id']} {t['agent']:<12}{t['model']:<32}{t['steps']:>5} steps {fmt(t['input']):>9} {t['share']:.1%}")
+    print(f"\nTool results: {fmt(r['tool_chars'])} chars; {r['clipped_results']} with a clip marker; "
+          'weighted = chars/4 × later requests')
+    print(f"  {'tool':<26}{'results':>8}{'mean':>8}{'p90':>8}{'max':>8}{'weighted':>10}")
+    for t in r['tools'][:12]:
+        print(f"  {t['tool']:<26}{t['results']:>8,}{t['mean']:>8,}{t['p90']:>8,}{t['max']:>8,}{fmt(t['weighted_tokens']):>10}")
+    f = r['forks']
+    print(f"\nForks: {f['count']}; first-request cached {f['first_cached_share']:.1%}; later {f['later_cached_share']:.1%}")
+    print(f"Handoffs: {sum(r['handoffs'].values())} (root {r['handoffs']['root']}, child {r['handoffs']['child']})")
+    print('Weighted tokens and clip markers are heuristics (chars/4; text match).')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--since', default='7', help='days ago or UTC date (default 7)')
+    parser.add_argument('--until', default='0', help='days ago or UTC date (default now)')
+    parser.add_argument('--json', action='store_true', help='print JSON')
+    args = parser.parse_args()
+    now = time.time()
+    since, until = when(args.since, now, parser), when(args.until, now, parser)
+    if since >= until:
+        parser.error('--since must be before --until')
+    home = Path(os.environ.get('NEXUS10_HOME', Path.home() / '.nexus'))
+    with sqlite3.connect((home / 'nexus.db').resolve().as_uri() + '?mode=ro', uri=True) as db:
+        result = report(db, since, until)
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        show(result, since, until)
+
+
+if __name__ == '__main__':
+    main()
