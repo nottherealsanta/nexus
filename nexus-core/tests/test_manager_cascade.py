@@ -119,8 +119,9 @@ class FakeSpeech:
 
 
 class FakeTranscribe:
-    def __init__(self, text: str = "what is the weather") -> None:
+    def __init__(self, text: str = "what is the weather", texts: list[str] | None = None) -> None:
         self.text = text
+        self.texts = deque(texts) if texts is not None else None
         self.calls: list[bytes] = []
         self.prepared = 0
 
@@ -129,11 +130,13 @@ class FakeTranscribe:
 
     async def __call__(self, wav: bytes) -> str:
         self.calls.append(wav)
+        if self.texts is not None:
+            return self.texts.popleft() if self.texts else ""
         return self.text
 
 
 class FakeBrain:
-    def __init__(self, replies: list[list[Any]] | None = None) -> None:
+    def __init__(self, replies: list[list[Any]] | None = None, *, block_first: bool = False) -> None:
         self.replies = deque(replies or [])
         self.reply_texts: list[str] = []
         self.prefills: list[str] = []
@@ -143,6 +146,10 @@ class FakeBrain:
         self.pending_announce: list[Clause] = []
         self.announce_count = 0
         self.announce_gate: list[bool] = []
+        self.retract_calls = 0
+        self.block_first = block_first
+        self.first_started = asyncio.Event()
+        self.first_gate = asyncio.Event()
 
     async def warm(self) -> None:
         self.warmed += 1
@@ -152,13 +159,20 @@ class FakeBrain:
 
     def reply(self, user_text: str):
         self.reply_texts.append(user_text)
+        first = len(self.reply_texts) == 1
         items = list(self.replies.popleft()) if self.replies else []
 
         async def gen():
+            if first and self.block_first:
+                self.first_started.set()
+                await self.first_gate.wait()
             for item in items:
                 yield item
 
         return gen()
+
+    def retract_last_turn(self) -> None:
+        self.retract_calls += 1
 
     def add_result(self, delegation_id: str, text: str) -> None:
         self.added.append((delegation_id, text))
@@ -212,7 +226,7 @@ LOUD = array("h", [8000 if i % 2 else -8000 for i in range(960)]).tobytes()  # 2
 QUIET = bytes(960 * 2)
 
 
-async def send_speech(socket: Socket, *, frames: int = 4) -> None:
+async def send_speech(socket: Socket, *, frames: int = 2) -> None:
     for _ in range(frames):
         socket.feed_audio(LOUD)
     socket.feed_audio(QUIET)
@@ -225,6 +239,7 @@ async def make_voice(
     brain: FakeBrain | None = None,
     speech: FakeSpeech | None = None,
     transcribe_text: str = "what is the weather",
+    transcribe_texts: list[str] | None = None,
     settings: dict[str, Any] | None = None,
     pace_s: float = 0.001,
     recorder_root: Path | None = None,
@@ -232,7 +247,7 @@ async def make_voice(
 ) -> tuple[CascadeVoice, FakeBrain, FakeSpeech, FakeTranscribe, FakeSvc, Socket, asyncio.Task[Any]]:
     brain = brain or FakeBrain(replies)
     speech = speech or FakeSpeech()
-    transcribe = FakeTranscribe(transcribe_text)
+    transcribe = FakeTranscribe(transcribe_text, transcribe_texts)
     svc = FakeSvc(settings)
     voice = CascadeVoice(
         svc,
@@ -434,3 +449,117 @@ async def test_recorder_writes_cascade_events(tmp_path, monkeypatch):
     assert caption["text"] == "please do the thing"
     timing = next(e for e in events if e["event"] == "turn.timing")
     assert timing["t_turn_end"] <= timing["t_stt_done"] <= timing["t_first_token"] <= timing["t_first_audio_sent"]
+
+
+async def test_fragments_resume_before_audio_merges_and_replies_to_joined_text(tmp_path):
+    brain = FakeBrain([[Clause("first reply")], [Clause("Merged reply.")]], block_first=True)
+    voice, brain, speech, _transcribe, svc, socket, task = await make_voice(
+        tmp_path, brain=brain, transcribe_texts=["Can you tell me what's the", "weather in Bangalore?"])
+    try:
+        await send_speech(socket)
+        await until(lambda: brain.reply_texts == ["Can you tell me what's the"], what="first fragment reply")
+        await until(lambda: brain.first_started.is_set(), what="reply in flight")
+        assert socket.sent_bytes == [] and voice.captions == []
+
+        await send_speech(socket)  # user resumes well inside merge_window_s
+        await until(lambda: len(brain.reply_texts) == 2, what="merged reply")
+        joined = "Can you tell me what's the weather in Bangalore?"
+        assert brain.reply_texts[1] == joined
+        assert brain.retract_calls == 1
+        await until(lambda: voice.replies == ["Merged reply."], what="merged reply played")
+        await until(lambda: len(voice.turn_timings) == 1, what="one turn timing")
+        assert voice.captions == [joined]
+        assert svc.transcripts == [joined]
+        assert "first reply" not in speech.calls
+        assert brain.spoken_calls[-1] == ("Merged reply.", False)
+        assert voice.turn_timings[0]["caption"] == joined
+        assert voice.stats["turn.merge"] >= 1
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_resume_after_audio_started_takes_normal_barge_path(tmp_path):
+    text = "A long first reply that is playing."
+    speech = FakeSpeech(duration=lambda t: 2.0 if t == text else 0.04)
+    brain = FakeBrain([[Clause(text)]])
+    voice, brain, speech, _transcribe, _svc, socket, task = await make_voice(
+        tmp_path, brain=brain, speech=speech, pace_s=0.01)
+    try:
+        await send_speech(socket)
+        await until(lambda: brain.reply_texts, what="reply started")
+        await until(lambda: len(socket.sent_bytes) >= 26, what="half the clause played")
+        assert voice.captions == ["what is the weather"]
+        assert voice._last_turn is None  # audio start committed the turn
+        for _ in range(22):  # 440 ms of user speech over the bot
+            socket.feed_audio(LOUD)
+        await until(lambda: any(interrupted for _, interrupted in brain.spoken_calls), what="barge-in")
+        assert brain.retract_calls == 0
+        assert voice.stats.get("turn.merge", 0) == 0
+        assert brain.spoken_calls[-1] == (text, True)
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_delegated_handoff_held_then_sent_once_with_joined_text(tmp_path):
+    brain = FakeBrain([
+        [Delegated(id="d_old", text="partial weather question", ack=True)],
+        [Delegated(id="d1", text="What is the weather in Bangalore?", ack=True)],
+    ], block_first=True)
+    voice, brain, _speech, _transcribe, svc, socket, task = await make_voice(
+        tmp_path, brain=brain, transcribe_texts=["Can you tell me what's the", "weather in Bangalore?"])
+    try:
+        await send_speech(socket)
+        await until(lambda: brain.first_started.is_set(), what="first reply in flight")
+        await send_speech(socket)
+        await until(lambda: len(brain.reply_texts) == 2, what="second fragment reply")
+        joined = "Can you tell me what's the weather in Bangalore?"
+        assert brain.reply_texts[1] == joined
+        assert brain.retract_calls == 1
+        # The ack may play at once, but the Manager hand-off waits for the merge window to commit.
+        await until(lambda: voice._pending_delegations == {"d1"}, what="delegation registered")
+        await asyncio.sleep(0.4)
+        assert svc.utterances == []
+        assert voice.captions == []
+        await until(lambda: svc.utterances, timeout=4, what="held handoff released")
+        assert svc.utterances == [("d1", "What is the weather in Bangalore?")]
+        assert voice.captions == [joined]
+        assert svc.transcripts == [joined]
+        assert all(did != "d_old" for did, _ in svc.utterances)
+        await asyncio.sleep(1.0)
+        assert len(svc.utterances) == 1
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")
+
+
+async def test_brain_retract_last_turn_restores_history_after_clause_and_delegation():
+    from test_manager_cascade_brain import content_sse, make_brain, tool_sse
+
+    brain, _server, _delegated, _ = make_brain([content_sse(["Hello ", "there."])])
+    before = [dict(msg) for msg in brain._messages]
+    stream = brain.reply("fragment")
+    first = await anext(stream)
+    assert first == Clause("Hello there.")
+    await stream.aclose()
+    assert len(brain._messages) > len(before)
+    brain.retract_last_turn()
+    assert brain._messages == before
+    assert brain.pending() == []
+
+    brain, _server, delegated, _ = make_brain([tool_sse("check the weather")])
+    before = [dict(msg) for msg in brain._messages]
+    stream = brain.reply("fragment")
+    item = await anext(stream)
+    assert isinstance(item, Delegated) and item.text == "check the weather"
+    await stream.aclose()
+    assert len(brain._messages) > len(before)
+    assert brain.pending() == ["d1"]
+    brain.retract_last_turn()
+    assert brain._messages == before
+    assert brain.pending() == []
+    assert len(delegated) == 1  # the callback itself is the caller's to defer/hold

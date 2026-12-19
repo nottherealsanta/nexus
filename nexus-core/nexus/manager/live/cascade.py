@@ -17,7 +17,7 @@ import struct
 import time
 from collections import Counter, deque
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +46,8 @@ OUTPUT_RATE = RATE
 INPUT_RATE = 16000
 OUT_FRAME_SAMPLES = 960  # 40 ms at 24 kHz per paced client frame
 BARGE_IN_SPEECH_S = 0.4
+MERGE_WINDOW_S = 1.5
+MERGE_SPEECH_S = 0.15
 TICKER_S = 0.1
 MAX_RESULT_CHARS = 2000
 ACK_PHRASES = (
@@ -90,6 +92,24 @@ class _PlaybackToken:
     @property
     def complete(self) -> bool:
         return self.sent >= self.total
+
+
+@dataclass
+class _Turn:
+    """One user utterance (possibly several merged fragments) and its reply state."""
+
+    text: str
+    t_ended: float
+    timing: dict[str, Any] | None
+    commit_task: asyncio.Task[Any] | None = None
+    handoff_tasks: list[asyncio.Task[Any]] = field(default_factory=list)
+    delegation_ids: list[str] = field(default_factory=list)
+    audio_started: bool = False
+    committed: bool = False
+    merged: bool = False
+    caption_published: bool = False
+    timing_ready: bool = False
+    committed_event: asyncio.Event = field(default_factory=asyncio.Event)
 
 
 @dataclass
@@ -182,6 +202,9 @@ class CascadeVoice:
         self._recorder: Recorder | None = None
         self._ticker_task: asyncio.Task[None] | None = None
         self._farewell_done = asyncio.Event()
+        self._last_turn: _Turn | None = None
+        self._merge_text: str | None = None
+        self._merge_speech_s = 0.0
         self.stats: Counter[str] = Counter()
         self.turn_timings: list[dict[str, Any]] = []
         self.captions: list[str] = []
@@ -505,11 +528,18 @@ class CascadeVoice:
             return
         samples = np.asarray(samples, dtype=np.float32)
         events = detector.feed(samples)
+        duration = len(samples) / INPUT_RATE
+        if self._can_merge() and detector.in_speech:
+            if not self._is_backchannel(samples, speaking=True):
+                self._merge_speech_s += duration
+            if any(isinstance(e, SpeechStarted) for e in events) or self._merge_speech_s >= MERGE_SPEECH_S:
+                self._merge_speech_s = 0.0
+                await self._begin_merge()
+        else:
+            self._merge_speech_s = 0.0
         if self._bot_speaking() and self._playback_tokens and detector.in_speech:
-            duration = len(samples) / INPUT_RATE
-            if self._is_backchannel(samples, speaking=True):
-                duration = 0.0
-            self._barge_s += duration
+            span = 0.0 if self._is_backchannel(samples, speaking=True) else duration
+            self._barge_s += span
             if self._barge_s >= BARGE_IN_SPEECH_S:
                 self._barge_s = 0.0
                 await self._stop_bot()
@@ -518,11 +548,95 @@ class CascadeVoice:
         for event in events:
             if isinstance(event, SpeechStarted):
                 self.call.listening = True
+                self._merge_speech_s = 0.0
                 self.stats["vad.speech_started"] += 1
             elif isinstance(event, (SpeechProgress, SpeechPaused)):
                 self._start_interim(event.audio)
             elif isinstance(event, TurnEnded):
+                self._merge_speech_s = 0.0
                 self._spawn(self._handle_turn_end(event))
+
+    # -- turn merging ---------------------------------------------------------
+
+    def _can_merge(self) -> bool:
+        turn = self._last_turn
+        if turn is None or turn.merged or turn.committed or turn.audio_started:
+            return False
+        return time.monotonic() - turn.t_ended <= MERGE_WINDOW_S
+
+    def _commit_turn(self, turn: _Turn) -> None:
+        if turn.committed or turn.merged or self._ending:
+            return
+        turn.committed = True
+        if self._last_turn is turn:
+            self._last_turn = None
+        if (turn.commit_task is not None and not turn.commit_task.done()
+                and turn.commit_task is not asyncio.current_task()):
+            turn.commit_task.cancel()
+        if not turn.caption_published:
+            turn.caption_published = True
+            self.captions.append(turn.text)
+            if self._recorder is not None:
+                self._recorder.event("user.caption", text=turn.text, phase="done")
+            voice_transcript = getattr(self.svc, "voice_transcript", None)
+            if callable(voice_transcript):
+                with contextlib.suppress(Exception):
+                    voice_transcript(self.call, turn.text)
+        turn.committed_event.set()
+        if turn.timing_ready and turn.timing is not None:
+            self._finalize_timing(turn.timing)
+
+    def _schedule_commit(self, turn: _Turn) -> None:
+        async def later() -> None:
+            delay = turn.t_ended + MERGE_WINDOW_S - time.monotonic()
+            if delay > 0:
+                await asyncio.sleep(delay)
+            if not turn.merged and not turn.committed and self._last_turn is turn:
+                self._commit_turn(turn)
+
+        turn.commit_task = self._spawn(later())
+
+    async def _begin_merge(self) -> None:
+        turn = self._last_turn
+        if turn is None or not self._can_merge():
+            return
+        self.stats["turn.merge"] += 1
+        self._merge_text = turn.text
+        turn.merged = True
+        self._last_turn = None
+        self._merge_speech_s = 0.0
+        self._barge_s = 0.0
+        if turn.commit_task is not None and not turn.commit_task.done():
+            turn.commit_task.cancel()
+            await asyncio.gather(turn.commit_task, return_exceptions=True)
+        for task in list(turn.handoff_tasks):
+            task.cancel()
+        if turn.handoff_tasks:
+            await asyncio.gather(*list(turn.handoff_tasks), return_exceptions=True)
+        for delegation_id in turn.delegation_ids:
+            self._pending_delegations.discard(delegation_id)
+            self._answers.pop(delegation_id, None)
+        task = turn.output_task or self._output_task
+        self._interrupt_played = ""
+        self._clear_outbound()
+        self._playback_tokens = []
+        self._playback_event.set()
+        stop = getattr(self._speech, "stop", None)
+        if callable(stop):
+            with contextlib.suppress(Exception):
+                result = stop()
+                if inspect.isawaitable(result):
+                    await result
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        else:
+            await asyncio.sleep(0)
+        retract = getattr(self.brain, "retract_last_turn", None)
+        if callable(retract):
+            with contextlib.suppress(Exception):
+                retract()
+        self._reset_interim()
 
     def _spawn(self, coro: Awaitable[Any]) -> asyncio.Task[Any]:
         task = asyncio.ensure_future(coro)
@@ -629,13 +743,12 @@ class CascadeVoice:
         t_stt_done = time.monotonic()
         if self._ending or not text:
             return
-        self.captions.append(text)
-        if self._recorder is not None:
-            self._recorder.event("user.caption", text=text, phase="done")
-        voice_transcript = getattr(self.svc, "voice_transcript", None)
-        if callable(voice_transcript):
-            with contextlib.suppress(Exception):
-                voice_transcript(self.call, text)
+        if self._merge_text:
+            joined = f"{self._merge_text} {text}".strip()
+            self._merge_text = None
+            self.stats["turn.merged_fragment"] += 1
+        else:
+            joined = text
         if self._bot_speaking():
             await self._stop_bot()
         timing = {
@@ -644,24 +757,31 @@ class CascadeVoice:
             "t_first_token": None,
             "t_first_audio_sent": None,
             "finalized": False,
-            "caption": text,
+            "caption": joined,
             "reply": "",
         }
-        self._start_output("reply", text, timing)
+        turn = _Turn(text=joined, t_ended=t_turn_end, timing=timing)
+        self._last_turn = turn
+        self._schedule_commit(turn)
+        self._start_output("reply", joined, timing, turn=turn)
 
     # -- brain output / TTS --------------------------------------------------
 
-    def _start_output(self, kind: str, user_text: str | None, timing: dict[str, Any] | None) -> None:
+    def _start_output(self, kind: str, user_text: str | None, timing: dict[str, Any] | None,
+                      *, turn: _Turn | None = None) -> None:
         if self._ending:
             return
         self._playback_tokens = []
         self._playback_event.set()
-        task = asyncio.ensure_future(self._run_output(kind, user_text, timing))
+        task = asyncio.ensure_future(self._run_output(kind, user_text, timing, turn))
         self._output_task = task
+        if turn is not None:
+            turn.output_task = task
         self._track(task)
         task.add_done_callback(lambda _t: self._farewell_done.set())
 
-    async def _run_output(self, kind: str, user_text: str | None, timing: dict[str, Any] | None) -> None:
+    async def _run_output(self, kind: str, user_text: str | None, timing: dict[str, Any] | None,
+                          turn: _Turn | None = None) -> None:
         agen = self.brain.reply(user_text) if kind == "reply" else self.brain.announce()
         clause_texts: list[str] = []
         try:
@@ -670,9 +790,9 @@ class CascadeVoice:
                     timing["t_first_token"] = time.monotonic()
                 if isinstance(item, Clause):
                     clause_texts.append(item.text)
-                    await self._play_clause(item.text, timing)
+                    await self._play_clause(item.text, timing, turn)
                 elif isinstance(item, Delegated):
-                    await self._handle_delegated(item, timing)
+                    await self._handle_delegated(item, timing, turn)
             await self._wait_playback()
             full = " ".join(clause_texts).strip()
             if full:
@@ -683,23 +803,25 @@ class CascadeVoice:
                 self.brain.spoken(full, interrupted=False)
             if self._recorder is not None and full:
                 self._recorder.event("model.transcript", phase="done", text=full)
-            self._finalize_timing(timing)
+            self._finish_timing(turn, timing)
         except asyncio.CancelledError:
             with contextlib.suppress(Exception):
                 await agen.aclose()
+            if turn is not None and turn.merged:
+                raise
             played = self._interrupt_played
             self._interrupt_played = ""
             with contextlib.suppress(Exception):
                 self.brain.spoken(played, interrupted=True)
             if self._recorder is not None and played:
                 self._recorder.event("model.transcript", phase="done", text=played, interrupted=True)
-            self._finalize_timing(timing)
+            self._finish_timing(turn, timing)
             raise
         except Exception as exc:  # noqa: BLE001 - voice failures must not kill the call
             log.warning("cascade brain output failed: %s", type(exc).__name__)
             with contextlib.suppress(Exception):
                 await agen.aclose()
-            self._finalize_timing(timing)
+            self._finish_timing(turn, timing)
         finally:
             if self._output_task is asyncio.current_task():
                 self._output_task = None
@@ -712,14 +834,34 @@ class CascadeVoice:
             self._playback_event.clear()
             await self._playback_event.wait()
 
-    async def _handle_delegated(self, item: Delegated, timing: dict[str, Any] | None) -> None:
+    async def _handle_delegated(self, item: Delegated, timing: dict[str, Any] | None,
+                                turn: _Turn | None = None) -> None:
         self.stats["delegate"] += 1
-        if self._recorder is not None:
-            self._recorder.event("delegation.request", id=item.id, user_text=item.text)
         self._pending_delegations.add(item.id)
         self._answers.setdefault(item.id, [])
+        if turn is not None:
+            turn.delegation_ids.append(item.id)
         if item.ack:
             await self._play_ack(timing)
+        if turn is None or turn.committed:
+            self._handoff(item)
+            return
+
+        async def release() -> None:
+            await turn.committed_event.wait()
+            if not self._ending:
+                self._handoff(item)
+
+        task = self._spawn(release())
+        turn.handoff_tasks.append(task)
+        task.add_done_callback(
+            lambda t: turn.handoff_tasks.remove(t) if t in turn.handoff_tasks else None)
+
+    def _handoff(self, item: Delegated) -> None:
+        if self._ending:
+            return
+        if self._recorder is not None:
+            self._recorder.event("delegation.request", id=item.id, user_text=item.text)
         with contextlib.suppress(Exception):
             self.svc.live_utterance(self.call, item.text, delegation_id=item.id)
 
@@ -744,7 +886,8 @@ class CascadeVoice:
         self._update_playback_event()
         self._deliver_audio(clip, token, timing)
 
-    async def _play_clause(self, text: str, timing: dict[str, Any] | None) -> None:
+    async def _play_clause(self, text: str, timing: dict[str, Any] | None,
+                           turn: _Turn | None = None) -> None:
         try:
             pcm = await self._synthesize(text)
         except asyncio.CancelledError:
@@ -752,10 +895,19 @@ class CascadeVoice:
         except Exception as exc:  # noqa: BLE001 - skip a clause that failed TTS
             log.warning("cascade TTS failed: %s", type(exc).__name__)
             return
+        if turn is not None and not turn.audio_started:
+            turn.audio_started = True
+            self._commit_turn(turn)
         token = _PlaybackToken(text=text, total=len(pcm) // 2)
         self._playback_tokens.append(token)
         self._update_playback_event()
         self._deliver_audio(pcm, token, timing)
+
+    def _finish_timing(self, turn: _Turn | None, timing: dict[str, Any] | None) -> None:
+        if turn is not None and not turn.committed and not turn.merged:
+            turn.timing_ready = True
+            return
+        self._finalize_timing(timing)
 
     async def _synthesize(self, text: str) -> bytes:
         async with self._speech_lock:

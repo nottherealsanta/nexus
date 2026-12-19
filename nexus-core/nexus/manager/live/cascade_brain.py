@@ -245,6 +245,7 @@ class CascadeBrain:
         self._announce_item: _PendingItem | None = None
         self._inline_active: list[_PendingItem] = []
         self._deferred_results: list[str] = []
+        self._turn_snapshot: dict[str, Any] | None = None
 
     # ------------------------------------------------------------------ public API
 
@@ -337,6 +338,31 @@ class CascadeBrain:
                 for item in reversed(inline):
                     self._requeue(item, front=True)
 
+    def retract_last_turn(self) -> None:
+        """Undo the last reply turn: its user message, any assistant/tool messages and queue changes.
+
+        The voice calls this when a user turn is merged into a following fragment before any audio played, so
+        the next reply's prompt starts exactly as it did before the cancelled turn.
+        """
+        snap = self._turn_snapshot
+        self._turn_snapshot = None
+        if snap is None:
+            return
+        self._cancel_prefill()
+        self._messages[:] = snap["messages"]
+        self._pending = snap["pending"]
+        self._recent = snap["recent"]
+        self._announce_queue = snap["announce_queue"]
+        self._delegate_seq = snap["delegate_seq"]
+        self._inline_active = snap["inline_active"]
+        self._deferred_results = snap["deferred_results"]
+        self._prefill_dirty = snap["prefill_dirty"]
+        self._last_assistant = snap["last_assistant"]
+        self._last_reply_assistants = snap["last_reply_assistants"]
+        self._announce_item = snap["announce_item"]
+        self._in_reply = False
+        self._stream_active = False
+
     def pending(self) -> list[str]:
         """Unanswered delegation ids, in delegation order."""
         return [record.id for record in self._pending.values() if record.status == "pending"]
@@ -344,6 +370,19 @@ class CascadeBrain:
     # ------------------------------------------------------------------ reply / announce
 
     async def _reply(self, user_text: str) -> AsyncIterator[ReplyItem]:
+        self._turn_snapshot = {
+            "messages": list(self._messages),
+            "pending": dict(self._pending),
+            "recent": list(self._recent),
+            "announce_queue": deque(self._announce_queue),
+            "delegate_seq": self._delegate_seq,
+            "inline_active": list(self._inline_active),
+            "deferred_results": list(self._deferred_results),
+            "prefill_dirty": self._prefill_dirty,
+            "last_assistant": self._last_assistant,
+            "last_reply_assistants": list(self._last_reply_assistants),
+            "announce_item": self._announce_item,
+        }
         self._cancel_prefill()
         self._flush_previous_inline()
         self._last_assistant = None

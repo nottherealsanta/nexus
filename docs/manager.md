@@ -99,9 +99,12 @@ flowchart LR
 
 - **Call start** loads the turn models in a thread, warms the LLM prompt, loads STT and pre-synthesises four ack clips
   in the background; the call opens at once. Turns that arrive before the models are ready are buffered.
-- **Turns.** `TurnDetector(max_pause_ms=800)` ends a turn; the user caption is published exactly as GPT-Live/duplex do
-  (`voice_transcript`). While the user is still talking, interim STT feeds `brain.prefill`; the final STT reuses the
-  interim text when the audio is unchanged.
+- **Turns.** `TurnDetector(max_pause_ms=800)` ends a turn; while the user is still talking, interim STT feeds
+  `brain.prefill` and the final STT reuses the interim text when the audio is unchanged. If the user resumes within
+  1.5 s of a `TurnEnded` before any reply clause audio plays, the pending turn is merged: the in-flight reply is
+  cancelled, `brain.retract_last_turn()` removes its history, any unplayed ack clip is dropped, the caption is
+  published only for the committed (joined) text, and the Manager hand-off waits for the merge window to close (or
+  reply audio to start). Once audio has started, later speech is the ordinary barge-in path.
 - **Reply.** Each LLM clause is synthesised by Phonon (while the previous clause plays), resampled to 24 kHz and sent
   paced at playback speed. A `delegate` call plays a cached ack clip (when the LLM said nothing) and hands the user's
   request to the unchanged Manager with `svc.live_utterance`; the Manager's sentences are collected and, when its turn
