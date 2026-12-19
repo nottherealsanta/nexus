@@ -29,7 +29,7 @@ from typing import Any
 
 import httpx
 
-from .cascade_prompt import FIXED_ACK, STARTED_NOTE, SYSTEM_PROMPT, TOOLS
+from .cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT, TOOLS
 
 RESULT_TEXT_LIMIT = 2000
 DEDUPE_WINDOW_S = 120.0
@@ -251,7 +251,7 @@ class CascadeBrain:
     async def warm(self) -> None:
         """Prefill the system prompt (and tool schema) at call start."""
         self._cancel_prefill()
-        await self._prefill_messages([{"role": "system", "content": self._system_prompt}])
+        await self._send_prefill([{"role": "system", "content": self._system_prompt}], "")
 
     async def prefill(self, partial_user_text: str) -> None:
         """Best-effort prefill of history + the user's partial turn; cancelled by reply/announce."""
@@ -259,11 +259,11 @@ class CascadeBrain:
         task = asyncio.current_task()
         if task is not None:
             self._prefill_tasks.add(task)
-        messages = self._snapshot() + [{"role": "user", "content": partial_user_text}]
         try:
-            await self._prefill_messages(messages)
+            await self._send_prefill(self._snapshot(), partial_user_text)
         finally:
-            self._prefill_tasks.discard(task) if task is not None else None
+            if task is not None:
+                self._prefill_tasks.discard(task)
 
     def reply(self, user_text: str) -> AsyncIterator[ReplyItem]:
         return self._reply(user_text)
@@ -279,25 +279,30 @@ class CascadeBrain:
         record.result = body
         record.done_at = now
         content = _result_content(record.text, body)
-        if self._stream_active:
+        safe_now = not self._in_reply or (
+            bool(self._messages) and self._messages[-1].get("role") == "tool"
+        )
+        if safe_now:
+            self._messages.append({"role": "user", "content": content})
+            if self._stream_active:
+                self._prefill_dirty = True
+            else:
+                self._schedule_prefill_snapshot()
+        else:
             # Keep the in-flight assistant reply ordered before the result message.
             self._deferred_results.append(content)
-        else:
-            self._messages.append({"role": "user", "content": content})
+            self._prefill_dirty = True
         item = _PendingItem(id=record.id, request=record.text, text=body, arrived_at=now)
         self._announce_queue.append(item)
-        self._schedule_prefill_snapshot()
 
     def should_announce(self, *, now: float, user_speech_prob: float, bot_speaking: bool) -> bool:
         """True when a pending result may be announced now (nobody speaking, user quiet)."""
+        del now
         if not self._announce_queue:
             return False
         if bot_speaking or self._stream_active:
             return False
-        if user_speech_prob >= ANNOUNCE_SPEECH_THRESHOLD:
-            return False
-        # Avoid spinning on a not-yet-arrived item handed in from the future.
-        return now >= self._announce_queue[0].arrived_at
+        return user_speech_prob < ANNOUNCE_SPEECH_THRESHOLD
 
     def announce(self) -> AsyncIterator[Clause]:
         return self._announce()
@@ -305,27 +310,32 @@ class CascadeBrain:
     def spoken(self, text: str, *, interrupted: bool) -> None:
         """Report what was actually played of the last reply/announcement."""
         spoken_text = (text or "").strip()
-        if self._last_assistant is not None:
-            self._apply_spoken(self._last_assistant, spoken_text)
-
         if self._announce_item is not None:
             item = self._announce_item
             self._announce_item = None
-            if (interrupted and not spoken_text) or (
-                not interrupted and not _announcement_mentioned(item, spoken_text)
-            ):
+            if self._last_assistant is not None:
+                self._apply_spoken(self._last_assistant, spoken_text)
+            self._last_assistant = None
+            if not spoken_text:
                 self._requeue(item, front=True)
+            return
 
+        assistants = [
+            assistant for assistant in self._last_reply_assistants
+            if any(msg is assistant for msg in self._messages)
+        ]
+        if assistants:
+            self._apply_spoken_many(assistants, spoken_text)
+        elif self._last_assistant is not None:
+            self._apply_spoken(self._last_assistant, spoken_text)
+        self._last_assistant = None
+        self._last_reply_assistants = []
         if self._inline_active:
             inline = self._inline_active
             self._inline_active = []
-            if interrupted or not spoken_text:
-                for item in inline:
+            if not spoken_text:
+                for item in reversed(inline):
                     self._requeue(item, front=True)
-            else:
-                for item in inline:
-                    if not _announcement_mentioned(item, spoken_text):
-                        self._requeue(item, front=True)
 
     def pending(self) -> list[str]:
         """Unanswered delegation ids, in delegation order."""
@@ -336,6 +346,8 @@ class CascadeBrain:
     async def _reply(self, user_text: str) -> AsyncIterator[ReplyItem]:
         self._cancel_prefill()
         self._flush_previous_inline()
+        self._last_assistant = None
+        self._last_reply_assistants = []
         content = user_text
         overdue = [
             item for item in list(self._announce_queue)
@@ -353,13 +365,18 @@ class CascadeBrain:
             self._inline_active = overdue
         self._messages.append({"role": "user", "content": content})
         self._maybe_trim_history()
+        self._in_reply = True
         self._stream_active = True
         try:
             async for item in self._generate_reply():
                 yield item
         finally:
+            self._in_reply = False
             self._stream_active = False
             self._flush_deferred_results()
+            if self._prefill_dirty:
+                self._prefill_dirty = False
+                self._schedule_prefill_snapshot()
 
     async def _generate_reply(self) -> AsyncIterator[ReplyItem]:
         for _ in range(2):
@@ -367,6 +384,7 @@ class CascadeBrain:
             assistant: dict[str, Any] = {"role": "assistant", "content": ""}
             self._messages.append(assistant)
             self._last_assistant = assistant
+            self._last_reply_assistants.append(assistant)
             outcome: dict[str, Any] = {}
             async for item in self._run_turn(
                 assistant, request_messages, allow_tools=True, outcome=outcome
@@ -404,10 +422,8 @@ class CascadeBrain:
                 # Duplicate while the first delegation is still pending: no new delegation/ack.
                 if text:
                     self._settle_assistant(assistant, text)
-                    return
-                ack = FIXED_ACK
-                assistant["content"] = ack
-                yield Clause(ack)
+                else:
+                    self._discard_assistant(assistant)
                 return
 
             assistant["content"] = text
@@ -447,6 +463,7 @@ class CascadeBrain:
         item = self._announce_queue.popleft()
         item.attempts += 1
         self._announce_item = item
+        self._last_reply_assistants = []
         self._stream_active = True
         request_messages = self._snapshot()
         assistant: dict[str, Any] = {"role": "assistant", "content": ""}
@@ -460,8 +477,13 @@ class CascadeBrain:
                 yield clause
             self._settle_assistant(assistant, outcome["text"])
         finally:
+            if not assistant.get("content") and not assistant.get("tool_calls"):
+                self._discard_assistant(assistant)
             self._stream_active = False
             self._flush_deferred_results()
+            if self._prefill_dirty:
+                self._prefill_dirty = False
+                self._schedule_prefill_snapshot()
 
     # ------------------------------------------------------------------ streaming
 
@@ -484,27 +506,31 @@ class CascadeBrain:
                 return None
             return Clause(text)
 
-        async for delta in self._stream_completion(request_messages):
-            content = delta.get("content")
-            if content:
-                for raw in splitter.feed(content):
-                    clause = guarded(raw)
-                    if clause is not None:
-                        clauses += 1
-                        emitted_parts.append(clause.text)
-                        assistant["content"] = " ".join(emitted_parts)
-                        yield clause
-            if allow_tools:
-                for tc_delta in delta.get("tool_calls") or []:
-                    idx = int(tc_delta.get("index", 0))
-                    cur = tool_calls.setdefault(idx, _ToolCall(index=idx))
-                    if tc_delta.get("id"):
-                        cur.id = str(tc_delta["id"])
-                    fn = tc_delta.get("function") or {}
-                    if fn.get("name"):
-                        cur.name += str(fn["name"])
-                    if fn.get("arguments"):
-                        cur.arguments += str(fn["arguments"])
+        stream = self._stream_completion(request_messages)
+        try:
+            async for delta in stream:
+                content = delta.get("content")
+                if content:
+                    for raw in splitter.feed(content):
+                        clause = guarded(raw)
+                        if clause is not None:
+                            clauses += 1
+                            emitted_parts.append(clause.text)
+                            assistant["content"] = " ".join(emitted_parts)
+                            yield clause
+                if allow_tools:
+                    for tc_delta in delta.get("tool_calls") or []:
+                        idx = int(tc_delta.get("index", 0))
+                        cur = tool_calls.setdefault(idx, _ToolCall(index=idx))
+                        if tc_delta.get("id"):
+                            cur.id = str(tc_delta["id"])
+                        fn = tc_delta.get("function") or {}
+                        if fn.get("name"):
+                            cur.name += str(fn["name"])
+                        if fn.get("arguments"):
+                            cur.arguments += str(fn["arguments"])
+        finally:
+            await stream.aclose()
 
         for raw in splitter.flush():
             clause = guarded(raw)
@@ -578,33 +604,15 @@ class CascadeBrain:
                         if delta.get("content") or delta.get("tool_calls"):
                             yield delta
 
-    async def _prefill_messages(self, messages: list[dict[str, Any]]) -> None:
-        body = {
-            "model": self.config.model,
-            "messages": messages,
-            "tools": TOOLS,
-            "tool_choice": "auto",
-            "temperature": self.config.temperature,
-            "top_p": self.config.top_p,
-            "top_k": self.config.top_k,
-            "min_p": self.config.min_p,
-            "presence_penalty": self.config.presence_penalty,
-            "max_tokens": 0,
-            "stream": True,
-            "chat_template_kwargs": {"enable_thinking": self.config.enable_thinking},
-            "cache_prompt": self.config.cache_prompt,
-        }
+    async def _send_prefill(self, messages: list[dict[str, Any]], partial_user_text: str) -> None:
+        body = self._prefill_strategy(messages, partial_user_text, self.config)
         endpoint = self.config.url.rstrip("/") + "/chat/completions"
         timeout = httpx.Timeout(self.config.timeout_s)
         try:
-            async with (
-                httpx.AsyncClient(transport=self._transport, timeout=timeout) as client,
-                client.stream("POST", endpoint, json=body) as response,
-            ):
-                if response.status_code == 200:
-                    async for _ in response.aiter_lines():
-                        pass
-        except httpx.HTTPError:
+            async with httpx.AsyncClient(transport=self._transport, timeout=timeout) as client:
+                response = await client.post(endpoint, json=body)
+                await response.aread()
+        except (httpx.HTTPError, ValueError):
             return
 
     # ------------------------------------------------------------------ helpers
@@ -643,7 +651,7 @@ class CascadeBrain:
             if task is not None:
                 self._prefill_tasks.add(task)
             try:
-                await self._prefill_messages(messages)
+                await self._send_prefill(messages, "")
             finally:
                 if task is not None:
                     self._prefill_tasks.discard(task)
@@ -692,10 +700,10 @@ class CascadeBrain:
                 self._requeue(item, front=True)
 
     def _flush_deferred_results(self) -> None:
-        if self._deferred_results:
-            for content in self._deferred_results:
-                self._messages.append({"role": "user", "content": content})
-            self._deferred_results.clear()
+        for content in self._deferred_results:
+            self._messages.append({"role": "user", "content": content})
+            self._prefill_dirty = True
+        self._deferred_results.clear()
 
     def _settle_assistant(self, assistant: dict[str, Any], text: str) -> None:
         cleaned = sanitize_assistant_text(text)
@@ -719,6 +727,17 @@ class CascadeBrain:
             return
         assistant["content"] = cleaned
 
+    def _apply_spoken_many(self, assistants: list[dict[str, Any]], spoken_text: str) -> None:
+        remaining = sanitize_assistant_text(spoken_text)
+        for assistant in assistants:
+            full = str(assistant.get("content") or "")
+            if full:
+                take = min(len(full), len(remaining))
+                assistant["content"] = remaining[:take]
+                remaining = remaining[take:].lstrip()
+            if not assistant.get("content") and not assistant.get("tool_calls"):
+                self._discard_assistant(assistant)
+
     def _maybe_trim_history(self) -> None:
         if self._estimate_tokens() <= int(CTX_BUDGET_TOKENS * 0.9):
             return
@@ -728,9 +747,9 @@ class CascadeBrain:
             if i > 0 and msg.get("role") == "user"
             and not str(msg.get("content", "")).startswith("[Result for ")
         ]
-        if len(starts) <= TRIM_CHUNK_TURNS + 1:
+        if len(starts) <= TRIM_CHUNK_TURNS:
             return
-        cut = starts[min(TRIM_CHUNK_TURNS, len(starts) - 1)]
+        cut = starts[TRIM_CHUNK_TURNS]
         del self._messages[1:cut]
 
     def _estimate_tokens(self) -> int:

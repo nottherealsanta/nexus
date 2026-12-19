@@ -19,7 +19,7 @@ from nexus.manager.live.cascade_brain import (
     LlmConfig,
     sanitize_assistant_text,
 )
-from nexus.manager.live.cascade_prompt import FIXED_ACK, STARTED_NOTE, SYSTEM_PROMPT
+from nexus.manager.live.cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT
 
 
 class CannedStream(httpx.AsyncByteStream):
@@ -234,7 +234,7 @@ async def test_dedupe_pending_does_not_redelegate_or_ack_twice():
     first = await collect(brain.reply("what time is it"))
     assert first == [Delegated(id="d1", text="What time is it?", ack=True)]
     second = await collect(brain.reply("what time is it"))
-    assert second == [Clause(FIXED_ACK)]
+    assert second == []
     assert delegated == [("d1", "What time is it?")]
     assert brain.pending() == ["d1"]
     assert len(server.requests) == 2
@@ -407,7 +407,12 @@ async def test_warm_prefills_system_prompt():
     await brain.warm()
     body = server.prefill_requests[-1]
     assert body["max_tokens"] == 0
-    assert body["messages"] == [{"role": "system", "content": SYSTEM_PROMPT}]
+    # Loyal's chat template rejects a system-only request, so the default prefill
+    # strategy appends an empty user turn after the system prompt.
+    assert body["messages"] == [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": ""},
+    ]
     assert body["tools"][0]["function"]["name"] == "delegate"
 
 
