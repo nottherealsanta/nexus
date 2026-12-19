@@ -6,8 +6,8 @@ rendering change needed), W3 guidance + `session` `share_kernel` (35c5427b), W4.
 incl. mid-turn step-boundary stop (540ab918, 4358bced), W5.1 `scripts/token-usage-report` (8bc09282), W6.3 grep
 per-file cap (18ced38c); W6.2 measured, not pursued; W4.4/W4.5 child-handoff scenario + `continued ×N` chain card
 (pins 66c2df57); W6.1 tail handoff Core (11b5bef1) and client divider + carried sub agents listed via
-`carried_to` in session JSON (fab29eca, pins 2cb90837). Next: W5.2 mock trials; W5.3 real-provider trial (needs
-approval and a cost ceiling); re-measure with `scripts/token-usage-report` on a week after the Core restart. A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart it after pulling.
+`carried_to` in session JSON (fab29eca, pins 2cb90837); W5.2 mock and W5.3 small real trials (c783137d, results in
+§8). Next: re-measure with `scripts/token-usage-report` on a week after the 2026-12-19 Core restart (≥ 2026-12-27). A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart it after pulling.
 This file replaces
 `70-subagents-across-handoff.md` (its handoff work is §7 here, now with model-chosen carry-over) and takes over the
 token items from [09 §9.5](09-backlog.md) and item 9 of [74](complete/74-tool-usage-improvements.md). Trials of a
@@ -359,6 +359,20 @@ recovery tests; client suites and screenshots; `nexus check`. Docs: `docs/api.md
 3. **Real-provider trial** of the new defaults on 75's paired cases — needs the user's approval and a cost ceiling
    first. Report success, input/cached/output tokens, time, per verified solve.
 4. **Targets:** bash weighted tokens − 40%; code − 30%; top-10 session tokens − 30%; no drop in task success.
+
+**Results 2026-12-19** (runner `eval/run_trials.py`, `eval/README.md`; before = c81a73c7 in a detached worktree
+`~/repos/nexus-p89-baseline`, after = main). Mock (input tokens are a chars heuristic, no cache): cargo-test-fail
+10,177 → 6,611 (−35%), pytest-long-log 8,215 → 6,702 (−18%), repeat-read 49,546 → 28,464 (−43%), fork-explore
+12,649 → 8,676 (−31%), all outcomes identical; child-handoff not scriptable (Core disables child handoff for mock
+models; baseline predates it). Real, user-approved, `opencode/deepseek-v4.1-flash`, ≈ $0.09 total of a $5 ceiling,
+input tokens summed over 3 reps: heavy-cargo 270k → 233k (−14%, 3/3 pass both), heavy-pytest 280k → 306k (+9%, 3/3
+both; "after" makes 1–3 more requests reading files with `read` instead of one `cat`), heavy-explore 450k → 322k
+(−28%, 1/3 pass both); three small cases +2–9% from the longer descriptions (~750 tokens per request). No drop in
+task success. These tasks are 5–17 requests, too short for the re-send savings the plan targets; the decisive check
+is `scripts/token-usage-report` on a real week after the 2026-12-19 Core restart, against §1. Found while running:
+with an ancestor `.cargo/config.toml` `build-dir` (plan 36 shared builds), a copy that preserves source mtimes
+(`cp -p`, `rsync -a`, restored snapshots) can reuse another checkout's artifact and report stale results; normal
+`git checkout` writes fresh mtimes. Not changed; reported to the user.
 
 ## 8a. Ideas taken from omp (`~/repos/oh-my-pi`, 19.8.3; user selection 2026-12-19)
 
