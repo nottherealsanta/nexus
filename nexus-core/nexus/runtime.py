@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import Any
 
 from . import agents as agent_files
-from . import artifacts, cargo_env, oneshot, permissions, worktrees
+from . import artifacts, cargo_env, oneshot, permissions, read_repeat, worktrees
 from . import browser as browser_control
 from . import extensions as extension_files
 from . import firecrawl as firecrawl_service
@@ -3434,10 +3434,14 @@ class Runtime:
                 return await extension_files.call(record, args, ctx.workspace)
             return run_user
 
+        live: list[Agent] = []  # the agent built below; its messages are the session's live context
+
         def stored_tool(name: str) -> Tool:
             definition = definitions[name]
             runner = bound.get(name) or (user_runner(frozen[name]) if name in frozen
                                          else None if name == "code" else registry[name].run)
+            if name == "read" and name not in bound and name not in frozen:
+                runner = read_repeat.guard(runner, lambda: live[0].messages if live else [])
             return Tool(ToolSpec(name, definition["description"], definition["parameters"]), runner)  # type: ignore[arg-type]
 
         tools = [stored_tool(name) for name in names if name != "code"]
@@ -3456,7 +3460,7 @@ class Runtime:
             tools.insert(names.index("code"), Tool(
                 ToolSpec("code", code_definition["description"], code_definition["parameters"]),
                 run_code))
-        return Agent(
+        agent = Agent(
             provider, model=model, workspace=workspace,
             tools=tuple(tools),
             instructions=snapshot["system_prompt"],
@@ -3488,6 +3492,8 @@ class Runtime:
             hooks=self._hook_runner(session, workspace),
             render=lambda message: self.render_media(message, model),
         )
+        live.append(agent)
+        return agent
 
     def _btw_budget(self, session_id: str, calls: int) -> None:
         session = self.store.session(session_id)

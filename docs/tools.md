@@ -156,6 +156,12 @@ unified diff of the changed lines as `ToolResult.diff`, and a successful `patch`
 any provider request (the model gets the one-line result), which is a narrow, approved exception to the rule that the
 UI shows nothing the model does not have; for the edit the version check proves the removed lines are what the model
 read. See [stream-events.md](stream-events.md) and [api.md](api.md#tool-result-diff).
+**Repeated reads (plan 89 W1.4).** After a model-visible `read` runs, the runtime (`nexus/read_repeat.py`) replaces the body
+with `[version a1b2c3] unchanged since your read at call call_42; content omitted (same lines 1–400 of 920)` when a full
+earlier `read` result still in the session's live messages (a fork's inherited context counts; a handoff's new session
+does not) has the same resolved path, `[version …]` and normalized `offset`/`limit`. Errors, images, directory listings,
+clipped results and different ranges always return full content, and `read` inside `code` is unchanged.
+
 The Files tab, the editor and the Git actions are user surfaces, not task tools: they use the file routes in [api.md](api.md#project-files-and-git), and no task or control tool reaches the Git action route ([daemon.md](daemon.md#files-git-and-the-editor-desktop-and-web-only)).
 
 **Enforcement boundary.** This protects the `edit` and `write` tools, direct and
