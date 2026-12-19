@@ -96,7 +96,9 @@ create table if not exists session (
   kind text not null default 'user',
   topic text,
   topic_seq integer not null default 0,
-  fork text
+  fork text,
+  report_to text,
+  report_pending integer not null default 0
 );
 create table if not exists event (
   id integer primary key autoincrement,
@@ -699,6 +701,8 @@ class Session:
     topic: str | None = None  # one sentence about what the session is for, written lazily (nexus/manager/topics.py)
     topic_seq: int = 0  # the message sequence the topic was written from
     fork: str | None = None  # JSON {"parent_id", "inherited"} for a fork child (runtime `session` agent "fork")
+    report_to: str | None = None  # parent waiting for this child's finished report (wait: false)
+    report_pending: int = 0  # 1 until that report is delivered
     last_user_message_at: float | None = None  # latest persisted user message timestamp (excluding structured notices)
 
     def disabled(self) -> set[str]:
@@ -888,7 +892,8 @@ class Store:
         wanted = {
             "project": {"hidden": "integer not null default 0"},
             "session": {"kind": "text not null default 'user'", "topic": "text",
-                        "topic_seq": "integer not null default 0", "fork": "text"},
+                        "topic_seq": "integer not null default 0", "fork": "text",
+                        "report_to": "text", "report_pending": "integer not null default 0"},
             "message": {"origin": "text", "notices": "text"},
             "turn_tool": {"diff": "text", "shell": "text"},
         }
@@ -1509,6 +1514,19 @@ class Store:
             (session_id,),
         )
         return [Session(**r) for r in rows]
+
+    def set_report_pending(self, session_id: str, parent_id: str | None) -> None:
+        """Record (or clear, with `parent_id=None`) a child's pending finished-report route."""
+        with self.db:
+            self.db.execute(
+                "update session set report_to = ?, report_pending = ? where id = ?",
+                (parent_id, 1 if parent_id is not None else 0, session_id))
+
+    def pending_reports(self) -> list[tuple[str, str]]:
+        """`(child_id, parent_id)` for children whose finished report has not been delivered."""
+        rows = self.db.execute(
+            "select id, report_to from session where report_pending = 1 and report_to is not null order by created, rowid")
+        return [(row["id"], row["report_to"]) for row in rows]
 
     def update_session(self, session_id: str, **fields: Any) -> Session | None:
         expected_revision = fields.pop("expected_revision", None)

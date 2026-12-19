@@ -129,6 +129,17 @@ sees, never silent.
 **Errors.** `ToolError` text goes back to the model as an error result. See
 [loop.md](loop.md#tool-execution) for the other exceptions the loop catches.
 
+**Control tools (`session`, `fork`).** The `session` tool's `agent` enum is the calling
+agent's allowlist: an agent file's `delegates` list, or every sub-agent-eligible agent
+when it has none (`build` lists `[quick, scout]`; `orchestrate` uses the default).
+Control tools are exposed by depth when the session is created and frozen in its
+snapshot: depth 0 gets the agent's grant; depth 1 (a `build` child) gets `session` and
+`fork` (plus `message_session` and the listing/inspecting tools) when its agent grants
+them, never `automation`; depth 2 and forks get none. `fork {prompt, wait?, title?,
+max_steps?}` is read-only, defaults to 16 steps in total (the final no-tool report step
+included), rejects `max_steps` outside 1-16, and clips its report at 4,000 characters
+with a notice; named children keep the 30,000-character limit.
+
 **Approval.** Tools do not ask for permission. The loop calls an `approve` callback before each
 call ([loop.md](loop.md#approval)). The daemon auto-approves `read`, `bash_output`,
 `bash_kill`, `ask`, `edit`, `write`, the outer `code` call, the `session`, `fork`,

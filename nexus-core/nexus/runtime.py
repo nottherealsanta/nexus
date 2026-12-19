@@ -447,6 +447,7 @@ class Runtime:
                     self.store.db.execute("update pending_input set mode = 'queue' where id = ?", (item["id"],))
                 self.store.db.execute("insert or ignore into input_hold values (?)", (item["session_id"],))
         self.recovered = Recovery(self).run()
+        self._deliver_pending_reports()
         for row in self.store.db.execute("select * from pending_input where state = 'delivered' and event_id is null").fetchall():
             sid, iid = row["session_id"], row["id"]
             if not self.store.has_event("input.delivered", {"id": iid}, session_id=sid):
@@ -796,8 +797,17 @@ class Runtime:
         if session.id in self.turns:
             return True
         if batch is not None:
-            return any(c in self.turns for c in batch["children"].get(session.id, ()))
-        return any(c.id in self.turns for c in self.store.children(session.id))
+            pending = [session.id]
+            seen = {session.id}
+            while pending:
+                for child in batch["children"].get(pending.pop(), ()):
+                    if child in self.turns:
+                        return True
+                    if child not in seen:
+                        seen.add(child)
+                        pending.append(child)
+            return False
+        return any(c.id in self.turns for c in self.store.descendants(session.id))
 
     def session_busy(self, session_id: str) -> bool:
         """Whether this session, or one of its children, is running a turn.
@@ -3790,7 +3800,7 @@ class Runtime:
             raise ToolError(str(exc)) from exc
         wait = args.get("wait", wait_default) is not False
         if not wait:
-            self.notify[child.id] = parent.id
+            self._route_report(child.id, parent.id)
         self.prompt(child.id, FORK_MARKER.format(parent=parent.id, steps=child.fork_info().get("max_steps", FORK_MAX_STEPS)) + prompt if child.fork else prompt)
         if not wait:
             return (f"Started sub agent {child.id} ({self._child_label(child)}). Its answer will arrive as a message when it "
@@ -3872,7 +3882,7 @@ class Runtime:
             raise ToolError(f"{child_id} is not a sub agent of this session; message only children you launched")
         # The answer comes back as a notification, as for `wait: false`.
         if child_id in self.turns:
-            self.notify[child_id] = parent_id
+            self._route_report(child_id, parent_id)
             if self._worker_ref(child):
                 self.prompt(child_id, message, mode="queue")
                 return f"Message queued for external-worker subagent {child_id}; it will run in a follow-up turn, not steer the CLI mid-turn."
@@ -3883,7 +3893,7 @@ class Runtime:
             self._check_turn_start(child)
         except (Conflict, Busy) as exc:
             raise ToolError(str(exc)) from exc
-        self.notify[child_id] = parent_id
+        self._route_report(child_id, parent_id)
         self.prompt(child_id, message)
         return (f"Sub agent {child_id} ({self._child_label(child)}) was idle; started a new turn with your message. Its "
                 "answer will arrive as a message when it finishes.")
@@ -4084,6 +4094,14 @@ class Runtime:
         percent = min(100, round(row["used"] * 100 / window)) if window else None
         return row["steps"], percent, bool(window)
 
+    @staticmethod
+    def _token_total(count: int) -> str:
+        if count >= 1_000_000:
+            return f"{count / 1_000_000:.1f}M tokens"
+        if count >= 1_000:
+            return f"{count / 1_000:.1f}k tokens"
+        return f"{count} tokens"
+
     def _child_size(self, child_id: str) -> str:
         """How full a child's context is and how many steps it has taken, so the parent can judge whether to
         continue it or hand its work to a fresh child. Empty until a request has reported its input tokens."""
@@ -4092,9 +4110,18 @@ class Runtime:
             return ""
         count, percent, window_known = size
         steps = f"{count} step{'s' if count != 1 else ''}"
+        descendants = self.store.descendants(child_id)
+        subtree = ""
+        if descendants:
+            ids = [child_id, *(c.id for c in descendants)]
+            marks = ",".join("?" * len(ids))
+            tokens = self.store.db.execute(
+                f"select coalesce(sum(input_tokens), 0) from turn_request where session_id in ({marks})",
+                ids).fetchone()[0]
+            subtree = f"; with its sub agents {self._token_total(tokens)}"
         if not window_known:
-            return f"\n\n[Sub agent size: {steps}; context window unknown]"
-        return f"\n\n[Sub agent size: context {percent}% full, {steps}]"
+            return f"\n\n[Sub agent size: {steps}; context window unknown{subtree}]"
+        return f"\n\n[Sub agent size: context {percent}% full, {steps}{subtree}]"
 
     def _child_report(self, child_id: str) -> str:
         child = self.session(child_id)
@@ -4125,17 +4152,40 @@ class Runtime:
         return (f"Sub agent {child_id} ({self._child_label(child)}) finished.\n\n{answer or '(no text answer)'}"
                 + budget_handoff + self._child_size(child_id) + self._attention(child_id))
 
-    async def _deliver(self, child_id: str) -> None:
-        """A wait: false child finished: hand its report to the parent."""
-        parent_id = self.notify.pop(child_id, None)
-        if parent_id is None or self.store.session(parent_id) is None:
-            return
-        await self._cache_waiting(parent_id)  # its last notifying child may be gone
+    def _route_report(self, child_id: str, parent_id: str) -> None:
+        """Remember a finished-report route in memory and on the child's session row across a restart."""
+        self.notify[child_id] = parent_id
+        self.store.set_report_pending(child_id, parent_id)
+
+    def _send_report(self, child_id: str, parent_id: str) -> None:
         notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
         meta = self._child_notice(child_id)
         self.bus.publish("session.notified", {"from": child_id, "text": notice, "notice": meta},
                          session_id=parent_id)
         self._notify(parent_id, notice, notices=(meta,))
+
+    async def _deliver(self, child_id: str) -> None:
+        """A wait: false child finished: hand its report to the parent."""
+        parent_id = self.notify.pop(child_id, None)
+        if parent_id is None:
+            return
+        # Clear the durable route before the notice lands, so a restart never sends it twice.
+        self.store.set_report_pending(child_id, None)
+        if self.store.session(parent_id) is None:
+            return
+        await self._cache_waiting(parent_id)  # its last notifying child may be gone
+        self._send_report(child_id, parent_id)
+
+    def _deliver_pending_reports(self) -> None:
+        """Deliver routes a restart recovered: finished children whose parents have not been notified."""
+        for child_id, parent_id in self.store.pending_reports():
+            if child_id not in self.notify or self.store.session(parent_id) is None:
+                self.store.set_report_pending(child_id, None)
+                self.notify.pop(child_id, None)
+                continue
+            self.notify.pop(child_id, None)
+            self.store.set_report_pending(child_id, None)
+            self._send_report(child_id, parent_id)
 
     def _child_notice(self, child_id: str) -> dict[str, Any]:
         """Structured facts about a finished child, for clients; never model text."""
@@ -4783,7 +4833,7 @@ class Runtime:
                 self._start_input(session_id, queued[0])
             elif leftover and self.store.session(session_id) is not None:
                 if watcher is not None:
-                    self.notify[session_id] = watcher
+                    self._route_report(session_id, watcher)
                 self.prompt(  # notices that arrived as the turn ended
                     session_id,
                     "\n\n".join(n.text if isinstance(n, Notice) else n for n in leftover),
@@ -4912,6 +4962,7 @@ class Runtime:
         self.close_questions({session_id, *(child.id for child in descendants)}, reason)
         for child in descendants:
             self.notify.pop(child.id, None)  # an interrupted parent is not woken by its children
+            self.store.set_report_pending(child.id, None)
         # The session stops first. Cancelling a waiting child first would hand the parent the
         # child's "interrupted" report as an ordinary result, and the parent would take queued
         # steers and start another model request before its own cancel landed.

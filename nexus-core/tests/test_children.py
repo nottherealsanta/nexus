@@ -7,7 +7,7 @@ from conftest import remembering
 from waiting import until
 
 from nexus import runtime as runtime_module
-from nexus.llmhub.types import Done, PartDone, Text, ToolCall, ToolResult
+from nexus.llmhub.types import Done, Message, PartDone, Text, ToolCall, ToolResult
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
 
@@ -795,3 +795,181 @@ async def test_child_report_ends_with_its_size(env):
     assert report.startswith(f"Sub agent {child.id} (agent helper) finished.\n\ndone")
     assert report.endswith("\n\n[Sub agent size: context 25% full, 1 step]")
     assert rt._child_size(parent.id) == ""  # no request, no size
+
+
+async def _depth_workspace(workspace, providers):
+    folder = workspace / ".agents" / "agents"
+    (folder / "build.md").write_text(
+        "---\ndescription: Builder\nmode: all\nmodel: scripted/mid\ncontrol: [fork, session, automation]\n"
+        "delegates: [quick, scout]\n---\nBuild.\n")
+    (folder / "quick.md").write_text("---\ndescription: Quick\nmode: subagent\nmodel: scripted/deep\n---\nQuick.\n")
+    providers["mid"] = Scripted([])
+    providers["deep"] = Scripted([])
+
+
+async def test_background_grandchild_reports_to_the_build_child_not_the_root(env):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    providers["parent"].replies = [[_call("c1", agent="build", prompt="mid task", wait=False)], [Text("root done")]]
+    providers["mid"].replies = [[_call("g1", agent="quick", prompt="deep task", wait=False)], [Text("mid done")]]
+    providers["deep"].replies = [[Text("leaf answer")]]
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await until(lambda: not rt.turns and rt.store.session(rt.store.children(root["id"])[0].id).updated
+                and any(m.message.role == "assistant" and "".join(p.text for p in m.message.parts if isinstance(p, Text)) == "root done"
+                        for m in rt.store.messages(root["id"])), "the tree to finish")
+    [build] = rt.store.children(root["id"])
+    [quick] = rt.store.children(build.id)
+    build_text = "\n".join(p.text for m in rt.store.messages(build.id) for p in m.message.parts if isinstance(p, Text))
+    root_text = "\n".join(p.text for m in rt.store.messages(root["id"]) for p in m.message.parts if isinstance(p, Text))
+    assert "leaf answer" in build_text and f"Sub agent {quick.id}" in build_text
+    assert quick.id not in root_text
+    assert rt.store.session(quick.id).report_pending == 0 and rt.store.session(build.id).report_pending == 0
+
+
+async def test_root_interrupt_cancels_grandchildren(env):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    gate = asyncio.Event()
+    providers["parent"].replies = [[_call("c1", agent="build", prompt="mid task", wait=True)]]
+    providers["mid"].replies = [[_call("g1", agent="quick", prompt="deep task", wait=True)]]
+    providers["deep"] = Scripted([[Text("never")]], gate=gate)
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await until(lambda: len(rt.turns) == 3, "root, build and quick turns")
+    [build] = rt.store.children(root["id"])
+    [quick] = rt.store.children(build.id)
+    assert rt._session_busy(rt.session(root["id"])) and rt.session_busy(root["id"])
+    await client.post(f"/api/session/{root['id']}/interrupt")
+    await _idle(rt)
+    assert not rt.turns and rt.store.session(quick.id).report_pending == 0
+    gate.set()
+
+
+async def test_busy_state_includes_a_running_grandchild_when_child_is_idle(env):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    gate = asyncio.Event()
+    providers["parent"].replies = [[_call("c1", agent="build", prompt="mid task", wait=False)]]
+    providers["mid"].replies = [[_call("g1", agent="quick", prompt="deep task", wait=False)], [Text("mid done")]]
+    providers["deep"] = Scripted([[Text("leaf")]], gate=gate)
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await until(lambda: len(rt.store.children(root["id"])) == 1, "the build child")
+    [build] = rt.store.children(root["id"])
+    await until(lambda: len(rt.store.children(build.id)) == 1 and rt.store.children(build.id)[0].id in rt.turns
+                and build.id not in rt.turns, "the idle child with a running grandchild")
+    assert rt._session_busy(rt.session(root["id"])) and rt._session_busy(rt.session(build.id))
+    batch = {"children": {}, "resolved": {}}
+    for s in [rt.session(root["id"]), rt.session(build.id)]:
+        batch["children"][s.id] = [c.id for c in rt.store.children(s.id)]
+    assert rt._session_busy(rt.session(root["id"]), batch)
+    gate.set()
+    await _idle(rt)
+
+
+async def test_child_size_footer_includes_sub_agents_tokens(env):
+    rt, client, providers, workspace = env
+    providers["child"].replies = [[Text("child done")], [Text("quick done")]]
+    project = rt.open_project(str(workspace))
+    parent = rt.create_session(project, title=None, model=None, permission=None, agent="orchestrate")
+    child = rt.create_session(project, title=None, model=None, permission=None, agent="helper", parent=parent)
+    rt.prompt(child.id, "go")
+    await _idle(rt)
+    rt.cached_window_for = lambda model: 200000
+    rt.store.db.execute("update turn_request set input_tokens = 50000 where session_id = ?", (child.id,))
+    assert rt._child_size(child.id).endswith("[Sub agent size: context 25% full, 1 step]")
+    quick = rt.create_session(project, title=None, model=None, permission=None, agent="helper", parent=child)
+    rt.prompt(quick.id, "go")
+    await _idle(rt)
+    rt.store.db.execute("update turn_request set input_tokens = 2050000 where session_id = ?", (quick.id,))
+    assert rt._child_size(child.id).endswith(
+        "[Sub agent size: context 25% full, 1 step; with its sub agents 2.1M tokens]")
+
+
+async def test_restart_delivers_a_pending_grandchild_report_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    workspace = tmp_path / "proj"
+    workspace.mkdir()
+    provider = Scripted([[Text("ack")], [Text("ack again")]])
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (provider, ref.partition("/")[2]))
+    monkeypatch.setattr(runtime_module, "connected", lambda: ["codex"])
+    db = tmp_path / "nexus.db"
+    store = Store(db)
+    project, _ = store.project_for_path(str(workspace))
+    root = store.create_session(project, title="root", agent="orchestrate", model="scripted/m")
+    build = store.create_session(project, title="build", agent="build", model="scripted/m", parent=root)
+    quick = store.create_session(project, title="quick", agent="quick", model="scripted/m", parent=build)
+    store.append_message(quick.id, Message("assistant", (Text("leaf report"),)))
+    store.set_report_pending(quick.id, build.id)
+    store.close()
+
+    from nexus.bus import Bus
+    from nexus.runtime import Runtime
+    rt = Runtime(remembering(Store(db), "scripted/m"), Bus())
+    rt.recover()
+    await _idle(rt)
+    notices = [p.text for m in rt.store.messages(build.id) for p in m.message.parts
+               if isinstance(p, Text) and p.text.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1 and "leaf report" in notices[0]
+    assert rt.store.session(quick.id).report_pending == 0
+    assert not any(f"Sub agent {quick.id}" in p.text for m in rt.store.messages(root.id)
+                   for p in m.message.parts if isinstance(p, Text))
+    rt.store.close()
+
+    rt = Runtime(remembering(Store(db), "scripted/m"), Bus())
+    rt.recover()
+    assert not rt.notify
+    notices = [p.text for m in rt.store.messages(build.id) for p in m.message.parts
+               if isinstance(p, Text) and p.text.startswith("[Notification: sub agent finished]")]
+    assert len(notices) == 1
+    rt.store.close()
+
+
+def test_report_route_columns_migrate_an_existing_database(tmp_path, monkeypatch):
+    import sqlite3
+    from nexus.store import Store as StoreCls
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    path = tmp_path / "nexus.db"
+    StoreCls(path).close()
+    with sqlite3.connect(path) as db:
+        db.execute("alter table session drop column report_pending")
+        db.execute("alter table session drop column report_to")
+    store = StoreCls(path)
+    columns = {r["name"] for r in store.db.execute("pragma table_info(session)")}
+    assert {"report_to", "report_pending"} <= columns
+    project, _ = store.project_for_path(str(tmp_path))
+    parent = store.create_session(project, title="p", agent="orchestrate")
+    child = store.create_session(project, title="c", agent="quick", parent=parent)
+    assert store.session(child.id).report_pending == 0 and store.pending_reports() == []
+    store.set_report_pending(child.id, parent.id)
+    assert store.pending_reports() == [(child.id, parent.id)]
+    store.close()
+
+
+async def test_tree_and_inspector_include_grandchildren(env):
+    from nexus.inspector_data import tree_rows
+    rt, client, providers, workspace = env
+    project = rt.open_project(str(workspace))
+    root = rt.create_session(project, title="root", model=None, permission=None, agent="orchestrate")
+    build = rt.create_session(project, title="build", model=None, permission=None, agent="helper", parent=root)
+    quick = rt.create_session(project, title="quick", model=None, permission=None, agent="helper", parent=build)
+    tree = rt.tree(root.id)
+    assert [c["id"] for c in tree["children"]] == [build.id]
+    assert [c["id"] for c in tree["children"][0]["children"]] == [quick.id]
+    rows, total = tree_rows(rt.store, root.id)
+    assert total == 3 and {r["id"]: r["depth"] for r in rows} == {root.id: 0, build.id: 1, quick.id: 2}
+
+
+async def test_archive_and_delete_cover_a_grandchild(env):
+    rt, client, providers, workspace = env
+    project = rt.open_project(str(workspace))
+    root = rt.create_session(project, title="root", model=None, permission=None, agent="orchestrate")
+    build = rt.create_session(project, title="build", model=None, permission=None, agent="helper", parent=root)
+    quick = rt.create_session(project, title="quick", model=None, permission=None, agent="helper", parent=build)
+    rt.archive_session(root.id, archived=True)
+    assert all(rt.store.session(s.id).archived for s in (root, build, quick))
+    rt.archive_session(root.id, archived=False)
+    assert not any(rt.store.session(s.id).archived for s in (root, build, quick))
+    await rt.delete_session(root.id)
+    assert rt.store.session(root.id) is None and rt.store.session(build.id) is None and rt.store.session(quick.id) is None

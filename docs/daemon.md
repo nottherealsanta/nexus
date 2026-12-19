@@ -550,10 +550,17 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
 [automations.md](automations.md#runs)), `parent_id` and `parent_call_id` (the parent's tool call that started it).
 
 - **Agents.** An agent whose file lists `control: [session]` gets the `session`
-  tool (`agent`, `prompt`, `wait`, `title`), but only in a root session. Among the
-  built-ins that is `orchestrate`. A child never gets it, so trees are one level
-  deep. The tool offers only agents whose `mode` allows a sub agent
-  (built-ins: `build`, `quick`, `scout`).
+  tool (`agent`, `prompt`, `wait`, `title`). Among the built-ins `orchestrate` and
+  `build` do; `build` also lists `delegates: [quick, scout]`. The tool offers only
+  agents in that allowlist (default: every agent whose `mode` allows a sub agent;
+  built-ins: `build`, `quick`, `scout`). Depth is the number of `parent_id` hops to
+  the root and forks count: depth 0 gets the agent's control grant, a depth-1
+  `build` child gets `session` and `fork` (and the messaging tools) but never
+  `automation`, and depth 2 or deeper and forks get no control tools. Exposure is
+  decided from depth when the session snapshot is created; `_launch` checks the
+  caller depth, grant and allowlist again at execution time (`sub agents of sub
+  agents cannot launch`, `build may launch quick or scout`). Trees can therefore
+  be two levels deep below the root.
 - **Modes.** A root session may run only `primary`/`all` agents (`orchestrate`,
   `build`), and a child only `subagent`/`all` agents. Creating a session or
   switching its agent with the wrong mode returns 400.
@@ -575,7 +582,9 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   parent waited) ends with its size, `[Sub agent size: context 42% full, 312 steps]`:
   the newest request's input tokens as a share of that model's catalog window, and
   its provider requests so far (`_child_size` in `runtime.py`; omitted until a request reports usage; `context window
-  unknown` when the cached catalog does not list the model). The `orchestrate`
+  unknown` when the cached catalog does not list the model). When the child has sub
+  agents of its own, the footer adds the input tokens summed over the child and all
+  its descendants, e.g. `…, 312 steps; with its sub agents 2.1M tokens]`. The `orchestrate`
   prompt says to continue a child whose task the new work belongs to, to treat an
   interrupted child's task as unfinished, not cancelled, and, when a child is
   already large and the next work is more than a quick follow-up, to ask it for a
@@ -589,7 +598,10 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   definition is refreshed by switching agents. When the child finishes, its
   answer goes to the parent (`session.notified`): it is added before the
   parent's next model call if the parent is busy, or it starts a new parent turn
-  if the parent is idle.
+  if the parent is idle. The route lives on the child's session row as
+  `report_to`/`report_pending`, set at a background launch or a `message_session`
+  turn and cleared before delivery, so a restart delivers a still-pending report
+  once and never re-sends a delivered one.
 - **Sibling launches start together.** When one assistant message holds several
   `session` / `fork` calls, the loop starts them all at once (`CONCURRENT_TOOLS` in
   `loop.py`), whatever their `wait`. `wait: true` only holds the parent until the
@@ -641,11 +653,11 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   after `session.created`. Everything else (`parent_id`, `parent_call_id`,
   `launched_by: "agent"`, `wait`, notifications, `message_session` from the
   parent) is as for any child; reports name it `(fork)` instead of
-  `(agent A)`. The daemon refuses every `session`, `fork` and `message_session` call a fork makes, with an explanatory error; only roots can fork. A fork is read-only (its `edit`, `write`, `patch`, workspace control and non-read-only MCP calls are refused) and each of its turns has at most 20 steps.
-  Ordinary forks get 100 tool calls per turn (including nested calls) and 180 seconds of tool time. At the limit, the fork is nudged to report what it found. The parent receives that report as a normal completion and can take over or continue the fork on a fresh turn.
+  `(agent A)`. The daemon refuses every `session`, `fork` and `message_session` call a fork makes, with an explanatory error; only roots can fork. A fork is read-only (its `edit`, `write`, `patch`, workspace control and non-read-only MCP calls are refused) and each of its turns has at most 16 steps in total, the final no-tool report step included (`max_steps`, 1-16, default 16). Its report is clipped at 4,000 characters with a notice; named children keep 30,000. Ordinary forks get 100 tool calls per turn (including nested calls) and 180 seconds of tool time. At the limit, the fork is nudged to report what it found. The parent receives that report as a normal completion and can take over or continue the fork on a fresh turn.
 - **Users.** A user can start a child too: `POST /api/session {parent}`.
-- **Interrupt and delete.** Interrupting a session interrupts its descendants'
-  turns, and an interrupted parent is not woken by them. The session itself is
+- **Interrupt and delete.** Interrupting a session interrupts its whole subtree's
+  turns and clears their pending report routes, so an interrupted parent is not
+  woken by them (nor by a restart). The session itself is
   cancelled first, then its descendants. A parent waiting on a `session` call
   therefore stops inside that call: it takes in no queued steer and sends no
   further request, so its timeline reads tool result → `interrupted`, and a steer
@@ -786,7 +798,10 @@ recovery. Within it, the durable records distinguish:
 | unanswered `permission.asked` / `question.asked` | a wait the restart lost |
 
 Busy state itself is in memory (`Runtime.turns`) and is not the recovery
-authority; the durable turn and request rows are.
+authority; the durable turn and request rows are. `_session_busy` checks the whole
+subtree, not just direct children. Pending background report routes
+(`report_to`/`report_pending`) are rebuilt into `Runtime.notify` on startup and
+delivered once by `Runtime.recover()`.
 
 **What recovery does.**
 - If the loop ended the turn before the crash (the turn's `ended` record) but the

@@ -147,6 +147,8 @@ class Recovery:
     def run(self) -> list[dict[str, Any]]:
         """Reconcile every unfinished turn. Returns one summary per recovered turn."""
         self._probe_open_jobs()
+        # Routes for background children whose report had not been delivered when the daemon stopped.
+        self.runtime.notify.update(self.store.pending_reports())
         self._publish_unnannounced_messages()
         self._checkpoint("messages.reconciled")
         self._prepare_legacy()
