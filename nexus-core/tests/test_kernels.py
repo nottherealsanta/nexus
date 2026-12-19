@@ -164,12 +164,12 @@ async def test_oversized_stdout_shows_true_tail(kernels, tmp_path):
 
 
 async def test_recovery_outputs_share_a_budget(kernels, tmp_path, monkeypatch):
-    monkeypatch.setattr("nexus.kernels.MAX_KEPT_CHARS", 40_000)
+    monkeypatch.setattr("nexus.kernels.MAX_KEPT_CHARS", 30_000)  # bash output is capped at 12,000 now
     with pytest.raises(ToolError, match="last_outputs"):
         await run(kernels, tmp_path, 'await bash(command="printf \'%25000s\'")\nnext([1])')
     result = await run(kernels, tmp_path, "print('y' * 25000)")
     assert "Full stdout was not kept" in result
-    assert "True" in await run(kernels, tmp_path, "print(len(last_outputs[1]) >= 25000)")
+    assert "True" in await run(kernels, tmp_path, "print(len(last_outputs[1]) >= 12000)")
 
 
 async def test_parallel_read_and_bash(kernels, tmp_path):
@@ -466,3 +466,111 @@ async def test_failed_state_transfer_discards_kernel_without_replay(kernels, tmp
         await run(kernels, tmp_path, "await effect()", tools=[tool], events=events)
     assert calls == [True] and not kernels.items
     assert any(kind == "kernel.deleted" for kind, data in events)
+
+
+async def test_store_output_reads_back_aliases_and_creates_lazily(kernels, tmp_path):
+    assert not kernels.items
+    ref = await kernels.store_output("root", "bash:call_1", "alpha\nbeta")
+    assert ref is not None and ref.expr == 'outputs["bash:call_1"]' and kernels.items
+    await kernels.store_output("root", "bash:call_2", "gamma")
+    await kernels.store_output("root", "code:In[3]", "delta")
+    out = await run(kernels, tmp_path, "print(outputs['bash:call_1'].splitlines()[1], outputs['bash:last'], "
+                    "outputs['code:last'], sorted(outputs))")
+    assert "beta gamma delta" in out and "bash:call_1" in out
+
+
+async def test_store_output_bounds_and_eviction(kernels, tmp_path):
+    await kernels.store_output("root", "bash:a", "a" * 1_500_000)
+    for key in ("bash:b", "bash:c", "bash:d"):
+        await kernels.store_output("root", key, "x" * 1_000_000)
+    out = await run(kernels, tmp_path, "print(sorted(outputs), len(outputs['bash:b']), sum(len(v) for k, v in outputs.items() if 'last' not in k))")
+    assert "bash:a" not in out.split("\n")[1] and "1000000" in out
+    with pytest.raises(ToolError, match="KeyError"):
+        await run(kernels, tmp_path, "outputs['bash:a']")
+    kernel = next(iter(kernels.items.values()))
+    assert sum(kernel.stored.values()) <= 3_000_000
+    assert kernel.stored["bash:b"] == 1_000_000
+
+
+async def test_store_output_returns_none_when_kernel_is_busy_or_broken(kernels, tmp_path, monkeypatch):
+    from nexus import kernels as module
+
+    monkeypatch.setattr(module, "STORE_WAIT_S", 0.1)
+    task = asyncio.create_task(run(kernels, tmp_path, "await bash(command='sleep 0.6')"))
+    while not kernels.items or not next(iter(kernels.items.values())).lock.locked():
+        await asyncio.sleep(0.005)
+    assert await kernels.store_output("root", "bash:x", "text") is None
+    await task
+    assert await kernels.store_output("root", "bash:x", "text") is not None
+
+    async def broken(kernel):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(kernels, "_restore", broken)
+    assert await kernels.store_output("root", "bash:y", "text") is None
+
+
+async def test_store_output_goes_to_the_sessions_own_kernel_not_a_borrowed_one(kernels, tmp_path):
+    await run(kernels, tmp_path, "x = 1")
+    parent = kernels.main["root"]
+    # A child that borrows the parent's kernel by id keeps its own default kernel for stored output.
+    await kernels.run({"code": "y = 2", "kernel_id": parent}, root="child", caller="child",
+                      ctx=ToolContext(tmp_path, "c"), tools=[], approve=allow, publish=lambda *_: None)
+    ref = await kernels.store_output("child", "bash:c1", "child text", caller="child")
+    assert ref is not None and kernels.main["child"] != parent
+    assert "not defined" in str(await _error(run(kernels, tmp_path, "outputs['bash:c1']")))
+
+
+async def test_store_output_goes_to_a_shared_kernel_when_the_session_is_on_it(kernels, tmp_path):
+    await run(kernels, tmp_path, "x = 1")
+    parent = kernels.main["root"]
+    kernels.main["child"] = parent  # shared by design
+    assert await kernels.store_output("child", "bash:s1", "shared text", caller="child") is not None
+    assert "shared text" in await run(kernels, tmp_path, "print(outputs['bash:s1'])")
+    assert len(kernels.items) == 1
+
+
+async def _error(coro):
+    try:
+        return await coro
+    except ToolError as exc:
+        return exc
+
+
+async def test_code_stdout_clip_boundary_and_stored_full_text(kernels, tmp_path):
+    exact = await run(kernels, tmp_path, "print('a' * 9999)")
+    assert "stdout" not in exact.replace("stdout", "", 0) or "→" not in exact
+    assert "outputs[" not in exact and "clipped" not in exact
+    big = await run(kernels, tmp_path, "print('b' * 14999)")  # 15,000 with newline: 10-20k is now clipped and kept
+    assert "[stdout 15,000 → 10,000 chars; full text in outputs[\"code:In[2]\"] and last_stdout]" in big
+    check = await run(kernels, tmp_path, "print(len(outputs['code:In[2]']), outputs['code:last'] is outputs['code:In[2]'] or "
+                      "outputs['code:last'] == last_stdout, len(last_stdout))")
+    assert "15000 True 15000" in check
+    huge = await run(kernels, tmp_path, "for i in range(4800):\n    print('line', i)")
+    assert "→ 10,000 chars" in huge and "clipped" in huge and len(huge) < 12_500
+
+
+async def test_failed_store_output_keeps_kernel_variables_and_bookkeeping(kernels, tmp_path, monkeypatch):
+    await run(kernels, tmp_path, "x = 41")
+    assert await kernels.store_output("root", "bash:ok", "kept") is not None
+    k = kernels.get(kernels.main["root"])
+    before = (dict(k.stored), dict(k.aliases))
+
+    async def fail(code, **kwargs):
+        raise RuntimeError("feed failed")
+
+    class Proxy:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+        feed_run = staticmethod(fail)
+
+    await kernels._restore(k)
+    k.worker = Proxy(k.worker)
+    assert await kernels.store_output("root", "bash:fail", "new") is None
+    assert k.id in kernels.items and (k.stored, k.aliases) == before
+    assert "Out [2]: 41" in await run(kernels, tmp_path, "x")
+    assert "kept" in await run(kernels, tmp_path, "print(outputs['bash:ok'])")

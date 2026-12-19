@@ -24,10 +24,12 @@ from typing import Any
 from .. import cargo_env
 from ..llmhub.types import ToolSpec
 from .base import MAX_OUTPUT_CHARS, Tool, ToolContext, ToolError, ToolOutput, clip
+from .output_filter import filter_build_output
 
 JOB_ID_HINT = "Use bash_output(job_id=…) to read it; a notice arrives when it finishes."
 DEFAULT_FOREGROUND_TIMEOUT = 120.0
 MAX_FOREGROUND_TIMEOUT = 600.0
+BASH_OUTPUT_CHARS = 12_000  # bash's own cap; other tools keep MAX_OUTPUT_CHARS
 
 
 def _kill(proc: asyncio.subprocess.Process) -> None:
@@ -121,9 +123,17 @@ async def run(args: dict[str, Any], ctx: ToolContext, *, archive: Callable[..., 
         os.unlink(status_file)
     prefix = f"[cwd: {ctx.workspace}]\n" if ctx.cwd_changed else ""
     shown = text if capture or not archive or not re.search(r"\bcargo\b", command) else _collapse(text)
+    filtered = None
+    if not capture:
+        # Test/build filter: runs after cargo progress folding and before the clip.
+        filtered = filter_build_output(command, shown)
+        if filtered is not None:
+            shown = filtered
     body = prefix + (f"[{status}]\n{shown}" if shown else f"[{status}, no output]")
+    cut = not capture and len(body) > BASH_OUTPUT_CHARS
+    changed = shown != text or cut
     job = None
-    if archive and (shown != text or len(text if capture else body) > MAX_OUTPUT_CHARS):
+    if archive and (changed or len(text if capture else body) > MAX_OUTPUT_CHARS):
         job = archive(command=command, started=start, text=text, code=proc.returncode, timed_out=timed_out, hidden=hidden)
     facts = _facts(proc.returncode, "timeout" if timed_out else "done", hidden, job.id if job else None)
     if capture:
@@ -131,9 +141,23 @@ async def run(args: dict[str, Any], ctx: ToolContext, *, archive: Callable[..., 
         kept = job.size if job else end
         facts.update(capture=True, next_offset=end, remaining=kept - end, dropped=len(text) - kept)
         return ToolOutput(text[:end], shell=facts)
-    if job:
-        label = f"retained prefix ({job.dropped} characters dropped)" if job.dropped else "full output"
-        body = clip(body) + f'\n[{label}: bash_output(job_id="{job.id}", offset=0)]'
+    if changed:
+        ref = None
+        if ctx.model_visible and ctx.store_output is not None and ctx.call_id:
+            ref = await ctx.store_output(f"bash:{ctx.call_id}", text)
+        verb = "filtered" if filtered is not None else "clipped"
+        shown_chars = min(len(body), BASH_OUTPUT_CHARS)
+        dropped = f"; retained prefix, {job.dropped:,} characters dropped" if job and job.dropped else ""
+        note = f"[{verb} {len(text):,} → {shown_chars:,} chars"
+        if ref:
+            note += f"; full output in code as {ref.expr}"
+            if job:
+                note += f" (also bash_output job={job.id} offset=0{dropped})"
+        elif job:
+            note += f'; full output: bash_output(job_id="{job.id}", offset=0{dropped})'
+        body = clip(body, BASH_OUTPUT_CHARS) + "\n" + note + "]"
+    elif job:
+        body = clip(body) + f'\n[full output: bash_output(job_id="{job.id}", offset=0)]'
     else:
         body = clip(body)
     return ToolOutput(body, shell=facts)

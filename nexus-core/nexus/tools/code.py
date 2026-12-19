@@ -20,7 +20,7 @@ SPEC = ToolSpec(
         "In asyncio.gather, uncaught tool errors become strings prefixed [error]; the result summarizes failures. "
         "gather does not accept keyword arguments. "
         "If a cell stops anyway, the completed calls' outputs are in last_outputs[N]; read them there, do not re-run. "
-        "Clipped stdout that fits the retention budget is available as last_stdout. glob returns a newline-separated string. "
+        "Printed stdout over 10,000 characters is clipped (head and tail); the full text is kept as outputs[\"code:In[n]\"] (also outputs[\"code:last\"] and last_stdout) when it fits the retention budget. Large bash output is kept as outputs[\"bash:<call id>\"] too. glob returns a newline-separated string. "
         "Start long jobs with bash(background=true) outside a cell, rather than polling in a cell. "
         "Images cannot be viewed inside a cell; call read directly for those. "
         "Omit kernel_id for your private kernel. A sub agent you wait on may share yours (give it your kernel_id); "

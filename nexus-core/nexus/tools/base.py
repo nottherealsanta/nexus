@@ -20,6 +20,15 @@ from ..llmhub.types import Media, ToolCall, ToolSpec
 MAX_OUTPUT_CHARS = 30_000
 
 
+@dataclass(frozen=True, slots=True)
+class StoredRef:
+    """Where `Kernels.store_output` kept a text: `expr` is the Python expression that reads it in the kernel."""
+
+    key: str
+    expr: str
+    chars: int
+
+
 class ToolError(Exception):
     """A failure reported back to the model as an error result."""
 
@@ -50,6 +59,7 @@ class ToolContext:
     cwd_changed: bool = False  # the session moved; report absolute paths and bash's cwd
     save_media: Callable[[bytes, str, str], str] | None = None  # (bytes, mime, name) -> artifact id; None outside a session
     execute: Callable[[ToolCall, dict[str, Any], ToolContext], Awaitable[str]] | None = None
+    store_output: Callable[[str, str], Awaitable[StoredRef | None]] | None = None  # (key, text); None outside a session
 
 
 @dataclass(frozen=True, slots=True)

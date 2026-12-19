@@ -28,12 +28,17 @@ from pydantic_monty._binary import find_monty_binary
 
 from .llmhub.types import ToolCall
 from .store import new_id
-from .tools.base import Tool, ToolContext, ToolError, clip
+from .tools.base import StoredRef, Tool, ToolContext, ToolError, clip
 
 MAX_KERNELS = 256  # registered kernels; idle ones are heap snapshots holding no process
 MAX_WORKERS = 16  # Monty worker processes held at once; further cells wait for one
 MAX_RECLAIMED = 1024  # remembered ids of evicted kernels, for a clear error
 MAX_CALLS = 64
+STORE_WAIT_S = 2.0  # how long `store_output` waits for a kernel busy with a cell
+MAX_STORED_ENTRY = 1_000_000  # one `outputs` entry, as in the bash job store
+MAX_STORED_TOTAL = 3_000_000  # all `outputs` entries of one kernel; oldest are evicted first
+STDOUT_CLIP = 10_000  # printed stdout of a cell: 5,000 head + 5,000 tail; the full text is stored above this
+RESULT_CLIP = 12_000
 MAX_CELLS = 100  # retained metadata; cell numbers keep increasing
 MAX_KEPT_CHARS = 300_000  # completed outputs a failed cell keeps in `last_outputs`
 LIMITS = {"max_feed_duration_secs": 10, "max_memory": 64 * 1024 * 1024,
@@ -128,6 +133,9 @@ class Kernel:
     gather_ready: bool = False
     kept_outputs_chars: int = 0
     kept_stdout_chars: int = 0
+    stored: dict[str, int] = field(default_factory=dict)  # `outputs` keys (oldest first) -> chars
+    aliases: dict[str, str] = field(default_factory=dict)  # "bash:last" / "code:last" -> the key it points at
+    has_outputs: bool = False
 
     def json(self, *, summary: bool = False) -> dict[str, Any]:
         """Kernel metadata; `summary` omits retained cell bodies for compact listings."""
@@ -380,6 +388,59 @@ class Kernels:
             return {**shell, "output": record["output"]}
         return record["output"]
 
+    async def _store(self, k: Kernel, key: str, text: str) -> StoredRef:
+        """Put `text` in the kernel's `outputs` dict. The caller holds the kernel lock and a restored worker."""
+        text = text[:MAX_STORED_ENTRY]
+        alias = key.split(":", 1)[0] + ":last"
+        stored = {name: size for name, size in k.stored.items() if name != key}
+        stored[key] = len(text)
+        removed: list[str] = []
+        while sum(stored.values()) > MAX_STORED_TOTAL and len(stored) > 1:
+            removed.append(next(iter(stored)))
+            del stored[removed[-1]]
+        aliases = {name: target for name, target in k.aliases.items() if target not in removed}
+        removed += [name for name, target in k.aliases.items() if target in removed]
+        aliases[alias] = key
+        code = "" if k.has_outputs else "outputs = {}\n"
+        code += "".join(f"outputs.pop({name!r}, None)\n" for name in removed)
+        code += f"outputs[{key!r}] = {text!r}\noutputs[{alias!r}] = outputs[{key!r}]\n"
+        await k.worker.feed_run(code, print_callback=lambda *_: None)
+        k.stored, k.aliases, k.has_outputs = stored, aliases, True
+        return StoredRef(key, f"outputs[{key!r}]".replace("'", '"'), len(text))
+
+    async def store_output(self, root: str, key: str, text: str, caller: str | None = None) -> StoredRef | None:
+        """Keep `text` as `outputs[key]` in the session's own kernel (created lazily), or None when that is not
+        possible: the kernel stays busy for more than STORE_WAIT_S, or anything fails. Never raises; variables
+        survive unless the worker itself is dead, as after a failed cell."""
+        try:
+            kernel = await self.select(root, caller or root, None)
+            async with asyncio.timeout(STORE_WAIT_S):
+                await kernel.lock.acquire()
+        except (TimeoutError, KeyError, ToolError, OSError, RuntimeError, MontyError):
+            return None
+        try:
+            if kernel.id not in self.items:
+                return None
+            await self._restore(kernel)
+            ref = await self._store(kernel, key, text)
+            await self._checkpoint(kernel)
+            kernel.last_used = time.monotonic()
+            return ref
+        except (MontyError, OSError, ValueError, RuntimeError, ToolError) as exc:
+            error = (str(exc).strip().splitlines() or [type(exc).__name__])[-1]
+            dead = isinstance(exc, (MontyCrashedError, MontyDisconnectError)) or any(
+                marker in error for marker in ("MemoryError", "TimeoutError", "RecursionError", "suspension limit"))
+            try:
+                if dead:
+                    await self._retire(kernel)
+                elif kernel.worker is not None:
+                    await self._checkpoint(kernel)
+            except (MontyError, OSError, ValueError, RuntimeError):
+                await self._retire(kernel)
+            return None
+        finally:
+            kernel.lock.release()
+
     async def _keep_outputs(self, k: Kernel, calls: list[dict[str, Any]]) -> str:
         """After a failed cell, keep its completed calls' outputs in `last_outputs` instead of losing them.
 
@@ -581,25 +642,27 @@ class Kernels:
             cell.update(duration_s=time.time() - cell["started"], error=error)
             stdout = "".join(printed)
             if stdout_over_budget:
-                cell["stdout"] = (stdout[:10_000] + f"\n[… clipped {printed_size - 20_000} stdout characters; "
-                                  "full stdout exceeded the retention budget …]\n" + stdout_tail)
+                cell["stdout"] = (stdout[:STDOUT_CLIP // 2] + f"\n[… clipped {printed_size - STDOUT_CLIP} stdout characters; "
+                                  "full stdout exceeded the retention budget …]\n" + stdout_tail[-STDOUT_CLIP // 2:])
             else:
-                cell["stdout"] = clip(stdout, 20_000)
+                cell["stdout"] = clip(stdout, STDOUT_CLIP)
             cell["value"] = clip(repr(value)) if value is not None else None
             if error == "interrupted or timed out":
                 publish("code.cell", {"kernel_id": k.id, **cell})
         if error and k.id in self.items:
             error += await self._keep_outputs(k, cell["calls"])
-        if (printed_size > 20_000 and not stdout_over_budget and k.id in self.items
+        if (printed_size > STDOUT_CLIP and not stdout_over_budget and k.id in self.items
                 and printed_size + k.kept_outputs_chars <= MAX_KEPT_CHARS):
             try:
                 await k.worker.feed_run(f"last_stdout = {stdout!r}", print_callback=lambda *_: None)
                 k.names.add("last_stdout")
                 k.kept_stdout_chars = len(stdout)
-                cell["stdout"] += "\nFull stdout is kept in last_stdout; slice or filter it instead of re-running."
+                ref = await self._store(k, f"code:In[{cell['number']}]", stdout)
+                cell["stdout"] += (f"\n[stdout {printed_size:,} → {STDOUT_CLIP:,} chars; full text in "
+                                   f"{ref.expr} and last_stdout]")
             except (MontyError, OSError, ValueError, RuntimeError):
                 pass
-        elif printed_size > 20_000 and not stdout_over_budget:
+        elif printed_size > STDOUT_CLIP and not stdout_over_budget:
             cell["stdout"] += "\nFull stdout was not kept: the retention budget was exceeded or the kernel was discarded."
         if large_print or printed_size > 10_000:
             cell["stdout"] += "\nHint: print excerpts or use re or splitlines() to filter large results."
@@ -630,7 +693,7 @@ class Kernels:
                          f"{'error: ' + record['error'] if record['error'] else 'ok'} · {len(record['output'])} chars")
         if gathered["failures"]:
             lines.append(f"{gathered['failures']} of {gathered['calls']} gathered calls failed")
-        result = clip("\n".join(line for line in lines if line))
+        result = clip("\n".join(line for line in lines if line), RESULT_CLIP)
         if error:
             raise ToolError(result)
         return result

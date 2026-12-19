@@ -854,7 +854,16 @@ Run a command with `/bin/bash -c` in the workspace.
 * The output starts with `[exit code N]`, or `[exit code N, no output]`, or
   `[killed after Ns timeout]`. A non-zero exit code is a normal result, not an
   error result. Output is decoded as UTF-8 with replacement and clipped at
-  30,000 characters.
+  **12,000 characters** (head and tail; bash's own cap, `BASH_OUTPUT_CHARS`; other tools keep 30,000).
+  Test/build output is first reduced by `tools/output_filter.py`. When the shown text differs from the raw output
+  (folded, filtered or clipped), the full raw output is stored as `outputs["bash:<call_id>"]` (and `outputs["bash:last"]`)
+  in the session's own `code` kernel when the agent has `code` (kernel lock wait at most 2 s; otherwise skipped) and always
+  in the `bash_output` archive. The result ends with one line:
+  `[clipped 41,200 → 12,000 chars; full output in code as outputs["bash:call_17"] (also bash_output job=… offset=0)]`,
+  `[filtered …]` when the test filter produced the shown text, or `[… full output: bash_output(job_id=…, offset=0)]`
+  without a kernel. When the archive kept only a prefix, the bash_output label adds
+  `; retained prefix, N characters dropped`. Output captured inside a `code` cell is not stored in `outputs`
+  (the cell already holds the kernel lock).
 * **Hidden failures.** A foreground command that exits 0 can still hide a
   failure behind a pipe (`pytest 2>&1 | tail` reports `tail`'s status). An
   `EXIT` trap, prepended on the command's first line so bash's line numbers are
@@ -1278,8 +1287,12 @@ omitted from the model's context.
 Results label the kernel id, cell number, duration and call count, followed by
 stdout, the final expression's repr and a summary of nested calls. Errors show
 the exception's last line. Stdout and results are clipped with explicit notices.
-Clipped stdout is kept as `last_stdout` when it fits the 300,000-character
-retention budget; print a slice or filter it in the next cell. Larger stdout is
+Printed stdout over 10,000 characters is clipped to 5,000 head + 5,000 tail and the result to 12,000. The full
+stdout is kept as `outputs["code:In[n]"]` (also `outputs["code:last"]` and the `last_stdout` alias) when it fits the
+300,000-character retention budget, with the notice `[stdout 48,000 → 10,000 chars; full text in outputs["code:In[7]"]
+and last_stdout]`; print a slice or filter it in the next cell. `outputs` is a plain dict per kernel, filled by
+`Kernels.store_output` (bash and code output): one entry at most 1,000,000 chars, 3,000,000 in total, oldest evicted
+first (a later lookup is a `KeyError`). Larger stdout is
 not retained, and its head and tail are shown. Large prints get a filtering hint.
 
 The whole-cell timeout defaults to 300 seconds (greater than zero, maximum

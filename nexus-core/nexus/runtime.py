@@ -3318,6 +3318,9 @@ class Runtime:
             if not background:
                 def archive(**fields: Any) -> Job:
                     return self.jobs.archive(session_id=session.id, root=root.id, directory=ctx.workspace, **fields)
+                if "code" in names and ctx.store_output is None:
+                    ctx = replace(ctx, store_output=lambda key, text: self.kernels.store_output(
+                        session.id, key, text, caller=session.id))
                 return await bash_tool.run(args, ctx, archive=archive if "bash_output" in names else None)
             if args.get("capture"):
                 raise ToolError("use capture=True on foreground bash or bash_output")
