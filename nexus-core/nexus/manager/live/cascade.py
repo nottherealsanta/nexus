@@ -26,6 +26,7 @@ import numpy as np
 
 from ...config import (
     CASCADE_BACKEND_DEFAULT,
+    CASCADE_EXTRA_BODY_DEFAULT,
     CASCADE_MODEL_DEFAULT,
     CASCADE_REASONING_EFFORT_DEFAULT,
     CASCADE_URL_DEFAULT,
@@ -152,6 +153,7 @@ class CascadeVoice:
         model: str = CASCADE_MODEL_DEFAULT,
         backend: str | None = None,
         reasoning_effort: str | None = None,
+        extra_body: dict[str, Any] | None = None,
         max_tokens: int = 400,
         transcribe: Callable[[bytes], Any] | None = None,
         speech: Any = None,
@@ -191,6 +193,9 @@ class CascadeVoice:
                 backend = str(settings.get("cascade_backend") or CASCADE_BACKEND_DEFAULT)
             if reasoning_effort is None:
                 reasoning_effort = str(settings.get("cascade_reasoning_effort") or CASCADE_REASONING_EFFORT_DEFAULT)
+            if extra_body is None:
+                configured = settings.get("cascade_extra_body")
+                extra_body = dict(configured) if isinstance(configured, dict) else dict(CASCADE_EXTRA_BODY_DEFAULT)
             context_tokens = 16384
             system_prompt = SYSTEM_PROMPT
             initial_messages: list[dict[str, str]] = []
@@ -217,7 +222,8 @@ class CascadeVoice:
 
             self.brain = CascadeBrain(
                 config=LlmConfig(
-                    url=url, model=model, backend=backend, reasoning_effort=reasoning_effort, max_tokens=max_tokens),
+                    url=url, model=model, backend=backend, reasoning_effort=reasoning_effort,
+                    extra_body=extra_body, max_tokens=max_tokens),
                 delegate=lambda _id, _text: None,
                 transport=http_transport, system_prompt=system_prompt,
                 context_tokens=context_tokens, initial_messages=initial_messages, on_summary=on_summary)

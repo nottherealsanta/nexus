@@ -273,7 +273,9 @@ async def test_compaction_summarises_oldest_and_rewarms_prefix():
     assert any(getattr(item, "text", "") == "Ok." for item in items)
     assert server.summary_requests, "summary called"
     summary_body = server.summary_requests[0]
-    assert summary_body["reasoning_effort"] == "none"
+    assert "reasoning_effort" not in summary_body
+    assert summary_body["temperature"] == 0.7 and summary_body["top_p"] == 0.8
+    assert summary_body["enable_thinking"] is False
     assert "chat_template_kwargs" not in summary_body and "cache_prompt" not in summary_body
     assert summaries == ["EARLIER SUMMARY"]
     assert "<conversation_summary>\nEARLIER SUMMARY\n</conversation_summary>" in brain._messages[1]["content"]

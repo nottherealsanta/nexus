@@ -272,26 +272,32 @@ def test_config_accepts_cascade_mode_and_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path))
     defaults = DEFAULTS["manager"]
     assert defaults["cascade_url"] == "http://100.96.162.55:8081/v1"
-    assert defaults["cascade_model"] == "/Users/santa/repos/voice-cascade-bench/inkling-2bit"
+    assert defaults["cascade_model"] == "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx"
     assert defaults["cascade_backend"] == "mlx"
-    assert defaults["cascade_reasoning_effort"] == "none"
+    assert defaults["cascade_reasoning_effort"] == ""
+    assert defaults["cascade_extra_body"] == {
+        "enable_thinking": False, "temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5,
+    }
     read = ConfigFile().read()
     assert read["values"]["manager"]["mode"] == "duplex"
     assert read["values"]["manager"]["cascade_url"] == "http://100.96.162.55:8081/v1"
-    assert read["values"]["manager"]["cascade_model"] == "/Users/santa/repos/voice-cascade-bench/inkling-2bit"
+    assert read["values"]["manager"]["cascade_model"] == "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx"
     assert read["values"]["manager"]["cascade_backend"] == "mlx"
-    assert read["values"]["manager"]["cascade_reasoning_effort"] == "none"
+    assert read["values"]["manager"]["cascade_reasoning_effort"] == ""
+    assert read["values"]["manager"]["cascade_extra_body"] == defaults["cascade_extra_body"]
     config = ConfigFile()
     revision = config.patch(read["revision"], {"manager.mode": "cascade",
                                                "manager.cascade_url": "http://127.0.0.1:8081/v1",
                                                "manager.cascade_model": "loyal",
                                                "manager.cascade_backend": "llamacpp",
-                                               "manager.cascade_reasoning_effort": "low"}, [])
+                                               "manager.cascade_reasoning_effort": "low",
+                                               "manager.cascade_extra_body": {"temperature": 0.2}}, [])
     values = config.read()["values"]["manager"]
     assert values["mode"] == "cascade"
     assert values["cascade_url"] == "http://127.0.0.1:8081/v1"
     assert values["cascade_backend"] == "llamacpp"
     assert values["cascade_reasoning_effort"] == "low"
+    assert values["cascade_extra_body"] == {"temperature": 0.2}
     for bad in ("ws://127.0.0.1:8081/v1", "http://user:pass@host/v1", "http://bad host/v1", "ftp://host/v1"):
         with pytest.raises(ValueError):
             config.patch(revision, {"manager.cascade_url": bad}, [])
@@ -322,7 +328,10 @@ async def test_live_start_builds_cascade_voice(tmp_path, monkeypatch):
         assert isinstance(voice, CascadeVoice)
         assert voice.url == "http://127.0.0.1:8081/v1" and voice.model == "loyal"
         assert voice.brain.config.backend == "mlx"
-        assert voice.brain.config.reasoning_effort == "none"
+        assert voice.brain.config.reasoning_effort == ""
+        assert voice.brain.config.extra_body == {
+            "enable_thinking": False, "temperature": 0.7, "top_p": 0.8, "top_k": 20, "presence_penalty": 1.5,
+        }
         assert voice.brain.config.max_tokens == 400
         await until(lambda: voice._detector is not None, what="cascade detector to load")
         await voice.close("test")

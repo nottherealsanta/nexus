@@ -190,12 +190,13 @@ async def test_plain_reply_clauses_and_request_shape():
     body = server.requests[0]
     assert body["model"] == CASCADE_MODEL_DEFAULT
     assert body["stream"] is True
-    assert body["temperature"] == 1.0
-    assert body["top_p"] == 0.95
+    assert body["temperature"] == 0.7
+    assert body["top_p"] == 0.8
     assert body["top_k"] == 20
     assert body["min_p"] == 0.0
     assert body["presence_penalty"] == 1.5
-    assert body["reasoning_effort"] == "none"
+    assert body["enable_thinking"] is False
+    assert "reasoning_effort" not in body
     assert "chat_template_kwargs" not in body
     assert "cache_prompt" not in body
     assert body["max_tokens"] == 400
@@ -592,7 +593,10 @@ async def test_mlx_result_prefetch_posts_next_turn_chat_completion():
     body = server.prefetch_requests[0]
     assert body["model"] == CASCADE_MODEL_DEFAULT
     assert body["stream"] is False and body["max_tokens"] == 1
-    assert body["reasoning_effort"] == "none"
+    assert body["temperature"] == 0.7 and body["top_p"] == 0.8
+    assert body["top_k"] == 20 and body["presence_penalty"] == 1.5
+    assert body["enable_thinking"] is False
+    assert "reasoning_effort" not in body
     assert "chat_template_kwargs" not in body and "cache_prompt" not in body
     assert body["tool_choice"] == "auto"
     assert body["tools"][0]["function"]["name"] == "delegate"
@@ -607,7 +611,9 @@ async def test_compaction_summary_uses_backend_params():
     brain, server, _, _ = make_brain()
     assert await brain._summarize([{"role": "user", "content": "hi"}]) is None
     body = server.summary_requests[0]
-    assert body["reasoning_effort"] == "none"
+    assert body["temperature"] == 0.7 and body["top_p"] == 0.8
+    assert body["enable_thinking"] is False
+    assert "reasoning_effort" not in body
     assert "chat_template_kwargs" not in body and "cache_prompt" not in body
     assert body["max_tokens"] == 400 and body["stream"] is False
 
@@ -617,6 +623,22 @@ async def test_compaction_summary_uses_backend_params():
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
     assert body["cache_prompt"] is True
     assert "reasoning_effort" not in body
+
+
+async def test_mlx_extra_body_and_reasoning_effort_override_defaults():
+    cfg = LlmConfig(reasoning_effort="none", extra_body={"temperature": 0.2, "custom_flag": True})
+    brain, server, _, _ = make_brain([content_sse("Hello.")], config=cfg)
+    await collect(brain.reply("Hi"))
+    body = server.requests[0]
+    assert body["temperature"] == 0.2 and body["custom_flag"] is True
+    assert body["reasoning_effort"] == "none"
+    assert "enable_thinking" not in body
+
+    brain, server, _, _ = make_brain(config=cfg)
+    await brain._summarize([{"role": "user", "content": "hi"}])
+    body = server.summary_requests[0]
+    assert body["temperature"] == 0.2 and body["custom_flag"] is True
+    assert body["reasoning_effort"] == "none"
 
 
 async def test_reply_closed_before_first_token_is_recorded():

@@ -24,9 +24,16 @@ from .paths import home
 from .voice.store import default_stt_model
 
 CASCADE_URL_DEFAULT = "http://100.96.162.55:8081/v1"
-CASCADE_MODEL_DEFAULT = "/Users/santa/repos/voice-cascade-bench/inkling-2bit"
+CASCADE_MODEL_DEFAULT = "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx"
 CASCADE_BACKEND_DEFAULT = "mlx"
-CASCADE_REASONING_EFFORT_DEFAULT = "none"
+CASCADE_REASONING_EFFORT_DEFAULT = ""
+CASCADE_EXTRA_BODY_DEFAULT = {
+    "enable_thinking": False,
+    "temperature": 0.7,
+    "top_p": 0.8,
+    "top_k": 20,
+    "presence_penalty": 1.5,
+}
 
 # Only settings whose semantics are already defined here are exposed. Later
 # increments can extend this inventory without changing the file format.
@@ -55,6 +62,7 @@ DEFAULTS: dict[str, dict[str, Any]] = {
                 "cascade_url": CASCADE_URL_DEFAULT, "cascade_model": CASCADE_MODEL_DEFAULT,
                 "cascade_backend": CASCADE_BACKEND_DEFAULT,
                 "cascade_reasoning_effort": CASCADE_REASONING_EFFORT_DEFAULT,
+                "cascade_extra_body": dict(CASCADE_EXTRA_BODY_DEFAULT),
                 "cascade_context_tokens": 16384,
                 "live_warm": False, "record_calls": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
@@ -140,8 +148,9 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "manager.duplex_url": {"type": "string", "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"},
     "manager.cascade_url": {"type": "string", "description": "OpenAI-compatible HTTP(S) base URL of the remote cascade LLM (no credentials)"},
     "manager.cascade_model": {"type": "string", "description": "model id sent to the cascade LLM server"},
-    "manager.cascade_backend": {"type": "string", "enum": ["mlx", "llamacpp"], "description": "cascade LLM server backend: mlx-vlm (Inkling 2 Mini, APC result prefetch) or llama.cpp (Loyal)"},
-    "manager.cascade_reasoning_effort": {"type": "string", "enum": ["none", "minimal", "low", "medium", "high", "xhigh", "max"], "description": "top-level reasoning_effort sent to the mlx cascade backend (default none)"},
+    "manager.cascade_backend": {"type": "string", "enum": ["mlx", "llamacpp"], "description": "cascade LLM server backend: mlx-vlm (default; APC result prefetch) or llama.cpp (Loyal)"},
+    "manager.cascade_reasoning_effort": {"type": "string", "enum": ["", "none", "minimal", "low", "medium", "high", "xhigh", "max"], "description": "top-level reasoning_effort sent to the mlx cascade backend; empty string omits it (default)"},
+    "manager.cascade_extra_body": {"type": "object", "description": "JSON object merged into every mlx cascade request (replies, result prefetch and compaction summaries)"},
     "manager.cascade_context_tokens": {"type": "integer", "minimum": 1024, "maximum": 262144, "description": "cascade voice context budget in tokens; past 75% the oldest turns are summarised"},
     "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.record_calls": {"type": "boolean", "description": "record GPT-Live calls (input/output wav and events.jsonl, max 30 minutes) under ~/.nexus/manager-recordings; off by default"},
@@ -282,7 +291,10 @@ def _valid(section: str, key: str, value: Any) -> bool:
         if key == "cascade_backend":
             return isinstance(value, str) and value in ("mlx", "llamacpp")
         if key == "cascade_reasoning_effort":
-            return isinstance(value, str) and value in ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+            return isinstance(value, str) and (value == "" or value in ("none", "minimal", "low", "medium", "high", "xhigh", "max"))
+        if key == "cascade_extra_body":
+            plain = _plain(value)
+            return isinstance(plain, dict) and len(plain) <= 100 and all(isinstance(k, str) for k in plain)
         if key == "model":
             from .llmhub.hub import split_ref
             if not isinstance(value, str) or "/" not in value or value != value.strip() or len(value) > 200:
@@ -332,6 +344,8 @@ def _valid(section: str, key: str, value: Any) -> bool:
 def _plain(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
     return value.unwrap() if hasattr(value, "unwrap") else value
 
 
@@ -403,6 +417,12 @@ class ConfigFile:
                         errors.extend(f"tools.permission: {problem}" for problem in problems)
                         if isinstance(plain, dict):
                             values[section][key] = plain
+                    elif (section, key) == ("manager", "cascade_extra_body"):
+                        plain = _plain(value)
+                        if isinstance(plain, dict) and _valid(section, key, plain):
+                            values[section][key] = plain
+                        else:
+                            errors.append(f"{section}.{key}: invalid value")
                     elif _valid(section, key, value):
                         values[section][key] = value.unwrap() if hasattr(value, "unwrap") else value
                     else:

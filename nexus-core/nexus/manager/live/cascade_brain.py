@@ -34,7 +34,12 @@ from typing import Any
 
 import httpx
 
-from ...config import CASCADE_BACKEND_DEFAULT, CASCADE_MODEL_DEFAULT, CASCADE_REASONING_EFFORT_DEFAULT
+from ...config import (
+    CASCADE_BACKEND_DEFAULT,
+    CASCADE_EXTRA_BODY_DEFAULT,
+    CASCADE_MODEL_DEFAULT,
+    CASCADE_REASONING_EFFORT_DEFAULT,
+)
 from .cascade_prompt import STARTED_NOTE, SYSTEM_PROMPT, TOOLS
 
 log = logging.getLogger(__name__)
@@ -87,6 +92,7 @@ class LlmConfig:
     model: str = CASCADE_MODEL_DEFAULT
     backend: str = CASCADE_BACKEND_DEFAULT
     reasoning_effort: str = CASCADE_REASONING_EFFORT_DEFAULT
+    extra_body: dict[str, Any] = field(default_factory=lambda: dict(CASCADE_EXTRA_BODY_DEFAULT))
     timeout_s: float = 30.0
     max_tokens: int = 400
     temperature: float = 1.0
@@ -636,7 +642,10 @@ class CascadeBrain:
 
     def _backend_params(self) -> dict[str, Any]:
         if self.config.backend == "mlx":
-            return {"reasoning_effort": self.config.reasoning_effort}
+            params = dict(self.config.extra_body)
+            if self.config.reasoning_effort:
+                params["reasoning_effort"] = self.config.reasoning_effort
+            return params
         return {
             "chat_template_kwargs": {"enable_thinking": self.config.enable_thinking},
             "cache_prompt": self.config.cache_prompt,

@@ -1,4 +1,4 @@
-# 91. Cascade Manager voice: Core-side STT/TTS with Inkling 2 Mini (default) or Loyal on hamming
+# 91. Cascade Manager voice: Core-side STT/TTS with MiniCPM5 (default) or Inkling/Loyal on hamming
 
 Goal (user, 2026-12-19): a local Manager voice that comes as close to GPT-Live as possible: fast replies, good
 understanding of casual speech, good tool sense (hand work to the Manager, stay conversational while it runs,
@@ -8,11 +8,11 @@ the reference and fallback.
 
 ## Architecture (user decision 2026-12-19)
 
-- hamming runs only the assistant LLM: Inkling 2 Mini 2-bit
-  (`/Users/santa/repos/voice-cascade-bench/inkling-2bit`) on mlx-vlm at `100.96.162.55:8081` (model id is the path;
-  APC on, memory-only) is the cascade default. Loyal 6GB (`LoyalAI/loyal-6gb`, 27B ternary TQ1_0, 6.16 GB GGUF) on
-  llama-server (`local.loyal-llm`, model id `loyal`) stays selectable via `manager.cascade_backend = "llamacpp"`.
-  The URL and model are configurable so the model can be swapped.
+- hamming runs only the assistant LLM: MiniCPM5-15B-A2.5B target-only
+  (`/Users/santa/repos/voice-cascade-bench/minicpm5-mlx`, mlx-vlm, no drafter) on `100.96.162.55:8081` is the
+  cascade default. Inkling 2 Mini (`/Users/santa/repos/voice-cascade-bench/inkling-2bit`, previous default) and
+  Loyal 6GB (`LoyalAI/loyal-6gb`, 27B ternary TQ1_0, 6.16 GB GGUF on llama-server, model id `loyal`) stay
+  selectable via config. The URL and model are configurable so the model can be swapped.
 - Nexus Core does everything else, so phone clients get it too: VAD (Silero) + Smart Turn v3.2, the
   backchannel detector, Cohere STT (`mlx-community/cohere-transcribe-2.0-nano-8bit`) and Phonon TTS
   (`gradium/phonon-40m-en`), streamed per clause.
@@ -82,6 +82,22 @@ the reference and fallback.
       median 3.18 s, p90 7.79 s) but gave only 2 tool calls and 2 empty replies -> unreliable; budget 12 probes gave
       2/2 calls, not kept. `reasoning_effort: none` alone still emits reasoning_content (the mlx template ignores
       `enable_thinking`). Default stays `"none"`.
+
+- [x] 6. MiniCPM5-15B-A2.5B replaces Inkling 2 Mini as the cascade default (user decision 2026-12-19).
+      Target-only MiniCPM5 (`/Users/santa/repos/voice-cascade-bench/minicpm5-mlx`, mlx-vlm, no drafter) beat Inkling
+      decisively; hamming `results/minicpm_tuning.md` (APC on, `--prefill-step-size 512`): cold prefill 3.179 s @
+      452 tok/s vs Inkling 7.125 s, repeat TTFT 0.203 s vs 0.405 s (content 1.77 s), next-turn TTFT 0.317 s vs
+      0.698 s, result-turn TTFT 0.417 s vs 1.356-3.274 s, decode 44.0-51.3 tok/s vs 19.4-24.6, reasoning chunks 0
+      vs 16-38, tool calls streaming 3/3 and multi-turn ok, RSS 5.3 GB with 1.7 GB free. Replay (16 turns,
+      non-thinking, max_tokens 400): TTFT median 0.57 s, p90 0.72 s, min/max 0.33/1.52 s; 5 calls, 0 errors, 0
+      empty replies, unmatched results turns 8, 15. DSpark drafter slowed decode to 24.3-37.9 tok/s and is left off.
+      Core config: `manager.cascade_model` defaults to the MiniCPM path, `manager.cascade_backend = "mlx"`,
+      `manager.cascade_extra_body = { enable_thinking = false, temperature = 0.7, top_p = 0.8, top_k = 20,
+      presence_penalty = 1.5 }` (MiniCPM non-thinking card sampling) is merged into every mlx request (replies, result
+      prefetch, compaction), and `manager.cascade_reasoning_effort` defaults to `""` (not sent). Inkling users set
+      `cascade_model` to the Inkling path, `cascade_reasoning_effort = "none"`, and Inkling's sampling in
+      `cascade_extra_body`; Loyal users set `cascade_backend = "llamacpp"` and `cascade_model = "loyal"`.
+      Live e2e pending (endpoint busy with the builder's DSpark re-check).
 
 ## Latency mitigations (planned)
 
