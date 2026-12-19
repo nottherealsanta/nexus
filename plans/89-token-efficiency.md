@@ -1,6 +1,10 @@
 # 89 — Token efficiency without losing quality
 
-**Status: planning, decisions taken** (user, 2026-12-19, §10). Nothing is implemented. This file replaces
+**Status: in progress** (decisions: user, 2026-12-19, §10). Landed on `main` 2026-12-19: W1.1–W1.4 (b96028eb,
+e35798da, 0119008d), W2.1–W2.4 Core (68535c9a, dbc1efac), W5.1 `scripts/token-usage-report` (8bc09282). Next: W3
+guidance (incl. `session` `share_kernel`), W4.1+W4.3 carry-over, then W4.2 child handoff; W2.5/W2.6 and W4.4/W4.5
+interface scenarios and clients. A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart
+it after pulling. This file replaces
 `70-subagents-across-handoff.md` (its handoff work is §7 here, now with model-chosen carry-over) and takes over the
 token items from [09 §9.5](09-backlog.md) and item 9 of [74](complete/74-tool-usage-improvements.md). Trials of a
 default change use the harness in [75](75-harness-lab.md).
