@@ -331,7 +331,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/manager/start` | `{stream_id, client_id, audio?: boolean}` | start the call on this client, or move it here: `{call_id, holder, mode, model}`; 409 `manager_disabled` or `stream_closed` |
 | POST | `/api/manager/wake` | `{stream_id, client_id}` | Enable the Manager persistently if needed and start an audio call; returns the start response plus `enabled_now` |
 | POST | `/api/manager/stop` | `{stream_id, call_id?}` | 204; ends the call, never stops a session. With a stale `call_id`: 200 `{ok: true, ignored: true}` and nothing changes |
-| POST | `/api/manager/live/start` | `{stream_id}` (holder) | Opens the selected voice, `duplex` (connects to `manager.duplex_url`) or `live` (GPT-Live with Codex consent): `{call_id, audio}`. A startup failure never changes backend |
+| POST | `/api/manager/live/start` | `{stream_id}` (holder) | Opens the selected voice, `duplex` (connects to `manager.duplex_url`) `live` (GPT-Live with Codex consent) or `cascade` (Core-side STT/TTS with `manager.cascade_url`): `{call_id, audio}`. A startup failure never changes backend |
 | WS | `/api/manager/live/audio?stream_id=&token=` | binary PCM16 mono 24 kHz both ways; text `mute`/`unmute` from client, `clear` from Core to discard queued speech | holder only; close codes 4401, 4403, 4404, 4409 |
 | POST | `/api/manager/say` | `{stream_id, text, source: "typed" or "speech"}` | 202 `{turn_id}`; the answer arrives as `manager.*` events |
 | POST | `/api/manager/cancel` | `{stream_id}` | `{cancelled, muted, dropped, reason?}`: barge-in |

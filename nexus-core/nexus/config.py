@@ -23,6 +23,9 @@ from . import browser_engines
 from .paths import home
 from .voice.store import default_stt_model
 
+CASCADE_URL_DEFAULT = "http://100.96.162.55:8081/v1"
+CASCADE_MODEL_DEFAULT = "loyal"
+
 # Only settings whose semantics are already defined here are exposed. Later
 # increments can extend this inventory without changing the file format.
 DEFAULTS: dict[str, dict[str, Any]] = {
@@ -46,7 +49,9 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-40m-en"},
-    "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice", "live_warm": False, "record_calls": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
+    "manager": {"enabled": False, "mode": "duplex", "duplex_url": "ws://127.0.0.1:8765/voice",
+                "cascade_url": CASCADE_URL_DEFAULT, "cascade_model": CASCADE_MODEL_DEFAULT,
+                "live_warm": False, "record_calls": False, "model": "copilot/gpt-6-luna", "effort": "medium", "idle_episode_minutes": 30,
                 "max_episode_tokens": 24000, "proactive": "attention", "proactive_interval_seconds": 20, "approvals": "spoken", "talk": "tap"},
 }
 
@@ -126,8 +131,10 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "voice.stt_model": {"type": "string", "description": "Hugging Face repo for speech to text, read from the HF cache; selects the Cohere MLX engine or the Parakeet Photon engine"},
     "speech.tts_model": {"type": "string", "description": "Hugging Face repo for text to speech, read from the HF cache"},
     "manager.enabled": {"type": "boolean", "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"},
-    "manager.mode": {"type": "string", "enum": ["duplex", "live"], "description": "which voice front end runs: the WebSocket duplex service or GPT-Live"},
+    "manager.mode": {"type": "string", "enum": ["duplex", "live", "cascade"], "description": "which voice front end runs: the WebSocket duplex service, GPT-Live, or Core's cascade voice (local STT/TTS with a remote LLM)"},
     "manager.duplex_url": {"type": "string", "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"},
+    "manager.cascade_url": {"type": "string", "description": "OpenAI-compatible HTTP(S) base URL of the remote cascade LLM (no credentials)"},
+    "manager.cascade_model": {"type": "string", "description": "model id sent to the cascade LLM server"},
     "manager.live_warm": {"type": "boolean", "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"},
     "manager.record_calls": {"type": "boolean", "description": "record GPT-Live calls (input/output wav and events.jsonl, max 30 minutes) under ~/.nexus/manager-recordings; off by default"},
     "manager.model": {"type": "string", "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"},
@@ -159,9 +166,28 @@ def _valid_duplex_url(value: Any) -> bool:
     return port is None or 1 <= port <= 65535
 
 
+def _valid_http_url(value: Any) -> bool:
+    if not isinstance(value, str) or not value or len(value) > 2048 or any(c.isspace() for c in value):
+        return False
+    try:
+        parts = urlsplit(value)
+        port = parts.port
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    if parts.username is not None or parts.password is not None or "@" in parts.netloc or parts.fragment:
+        return False
+    if not re.fullmatch(r"[A-Za-z0-9._-]+|[0-9A-Fa-f:.]+", parts.hostname):
+        return False
+    return port is None or 1 <= port <= 65535
+
+
 def _valid(section: str, key: str, value: Any) -> bool:
     if section == "manager" and key == "duplex_url":
         return _valid_duplex_url(value)
+    if section == "manager" and key == "cascade_url":
+        return _valid_http_url(value)
     if section == "links":
         return isinstance(value, str) and value in ("nexus", "system")
     if section in ("workers", "zmx"):
@@ -243,6 +269,8 @@ def _valid(section: str, key: str, value: Any) -> bool:
     if section == "manager":
         if key in ("enabled", "live_warm", "record_calls"):
             return isinstance(value, bool)
+        if key == "cascade_model":
+            return isinstance(value, str) and 0 < len(value) <= 200 and value == value.strip()
         if key == "model":
             from .llmhub.hub import split_ref
             if not isinstance(value, str) or "/" not in value or value != value.strip() or len(value) > 200:
@@ -255,7 +283,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
             low, high = {"idle_episode_minutes": (1, 1440), "max_episode_tokens": (2000, 200000),
                          "proactive_interval_seconds": (1, 600)}[key]
             return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live", "duplex"),
+        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live", "duplex", "cascade"),
                    "proactive": ("off", "attention", "all"), "approvals": ("spoken",), "talk": ("tap",)}[key]
         return isinstance(value, str) and value in allowed
     if section in ("voice", "speech"):
@@ -479,7 +507,7 @@ class ConfigFile:
                 raise ValueError("mcp.servers: expected named server objects")
             mcp_value = _restore(mcp_value, doc.get("mcp", {}).get("servers", {}))
         for path, value in set_values.items():
-            if path == "manager.mode" and value not in ("duplex", "live"):
+            if path == "manager.mode" and value not in ("duplex", "live", "cascade"):
                 raise ValueError("invalid setting: manager.mode")
             if path == "workers.claude_backend" and value != "sdk":
                 raise ValueError("PTY · Claude Code external workers are no longer available")
