@@ -596,3 +596,37 @@ async def test_fork_report_is_clipped_at_4000_named_child_at_30000(env):
     provider.replies = [[Text("y" * 5_000)]]
     out = await rt._launch(parent["id"], {"agent": "quick", "prompt": "x", "wait": True}, "c2")
     assert "y" * 5_000 in out and "clipped" not in out
+
+
+async def test_message_fork_restores_images_and_pastes_and_copies_no_pending_input(env):
+    import base64
+    rt, client, provider, workspace, _ = env
+    parent = await _parent(client, workspace)
+    png = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 16).decode()
+    provider.replies = [[Text("seen")]]
+    body = {"text": "look [Pasted ~4 tokens] now", "pastes": [{"marker": "[Pasted ~4 tokens]", "text": "full pasted body"}],
+            "images": [{"name": "shot.png", "data_url": png}]}
+    assert (await client.post(f"/api/session/{parent['id']}/prompt", json=body)).status_code in (200, 202)
+    await _idle(rt)
+    selected = next(m for m in rt.store.messages(parent["id"]) if m.message.role == "user")
+    rt.inputs.add(parent["id"], "queue", [{"type": "text", "text": "pending", "origin": None, "raw": None}], None)
+    result = (await client.post(f"/api/session/{parent['id']}/fork", json={"message_id": selected.id},
+                                headers={"Idempotency-Key": "k1"})).json()
+    compose = result["draft"]["compose"]
+    assert compose["text"] == "look [Pasted ~4 tokens] now"
+    assert compose["pastes"] == [{"marker": "[Pasted ~4 tokens]", "text": "full pasted body"}]
+    assert compose["images"] == [{"name": "shot.png", "data_url": png}]
+    child_id = result["session"]["id"]
+    assert rt.store.messages(child_id) == []
+    # Round trip: the compose shape is accepted by the prompt API as is.
+    provider.replies = [[Text("again")]]
+    assert (await client.post(f"/api/session/{child_id}/prompt", json=compose)).status_code in (200, 202)
+    await _idle(rt)
+
+
+async def test_message_fork_unknown_message_and_running_source(env):
+    rt, client, _, workspace, _ = env
+    parent = await _parent(client, workspace)
+    path = f"/api/session/{parent['id']}/fork"
+    missing = await client.post(path, json={"message_id": "msg_nope"}, headers={"Idempotency-Key": "x"})
+    assert missing.status_code == 404

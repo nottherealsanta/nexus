@@ -52,6 +52,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import secrets
 import sqlite3
 import threading
@@ -1524,7 +1525,36 @@ class Runtime:
         self.bus.publish("session.created", self.session_json(child), session_id=child.id)
         for item in self.store.messages(child.id):
             self._publish_message(child.id, item)
-        return {"session": self.session_json(child), "draft": message_json(selected)}
+        return {"session": self.session_json(child), "draft": {**message_json(selected), "compose": self._draft_compose(selected.message)}}
+
+    def _draft_compose(self, message: Message) -> dict[str, Any]:
+        """The message as a composer loads it: `text` with one marker per collapsed paste, the full `pastes`, and
+        `images` carrying their bytes (`data_url`), the shapes `POST .../prompt` accepts. The `[Image A]` labels Core
+        adds when it stores images are dropped; a resend adds them again."""
+        text, pastes, images = "", [], []
+        parts = message.parts
+        for index, part in enumerate(parts):
+            if isinstance(part, Image):
+                try:
+                    record = self.store.artifact(part.artifact) if part.artifact else None
+                    url = part.data_url or (self._data_url(record["sha"], part.mime or record["mime"]) if record else None)
+                except (OSError, ValueError):
+                    url = None
+                if url:
+                    images.append({"name": part.name, "data_url": url})
+            elif isinstance(part, Text):
+                if (re.fullmatch(r"\[Image [A-Z]\]", part.text) and index + 1 < len(parts)
+                        and isinstance(parts[index + 1], Image)):
+                    continue
+                if part.collapsed:
+                    marker = part.label or f"[Pasted ~{max(1, len(part.text) // 4)} tokens]"
+                    while any(marker == p["marker"] for p in pastes) or (marker in text):
+                        marker = f"{marker[:-1]} #{len(pastes) + 2}]"
+                    pastes.append({"marker": marker, "text": part.text})
+                    text += marker
+                else:
+                    text += part.text
+        return {"text": text, "pastes": pastes, "images": images}
 
     def parent_of(self, session_id: str) -> str | None:
         if session_id not in self._parents:
