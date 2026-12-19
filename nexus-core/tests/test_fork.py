@@ -11,7 +11,7 @@ from conftest import remembering
 from nexus import agents as agent_files
 from nexus import runtime as runtime_module
 from nexus.codec import message_to_json
-from nexus.llmhub.types import Done, PartDone, Text, ToolCall
+from nexus.llmhub.types import Done, Message, PartDone, Text, ToolCall
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
 
@@ -73,6 +73,51 @@ async def _parent(client, workspace):
 
 def _outputs(rt, session_id):
     return [p.output for m in rt.store.messages(session_id) if m.message.role == "tool" for p in m.message.parts]
+
+
+async def test_message_fork_is_exclusive_unsent_and_idempotent(env):
+    rt, client, provider, workspace, _ = env
+    parent = await _parent(client, workspace)
+    prefix_user = rt.store.append_message(parent["id"], Message("user", (Text("earlier"),)))
+    prefix_answer = rt.store.append_message(parent["id"], Message("assistant", (Text("answer"),)))
+    selected = rt.store.append_message(parent["id"], Message("user", (Text("revise this"),)))
+    rt.store.append_message(parent["id"], Message("assistant", (Text("later answer"),)))
+
+    path = f"/api/session/{parent['id']}/fork"
+    headers = {"Idempotency-Key": "fork-once"}
+    missing_key = await client.post(path, json={"message_id": selected.id})
+    assert missing_key.status_code == 400
+    first = await client.post(path, json={"message_id": selected.id}, headers=headers)
+    replay = await client.post(path, json={"message_id": selected.id}, headers=headers)
+    assert first.status_code == 201
+    assert replay.status_code == 201 and replay.headers.get("idempotent-replayed") == "true"
+    assert first.json() == replay.json()
+    result = first.json()
+    child_id = result["session"]["id"]
+    assert result["draft"]["id"] == selected.id
+    assert result["draft"]["parts"][0]["text"] == "revise this"
+    child_messages = rt.store.messages(child_id)
+    assert [item.message.parts[0].text for item in child_messages] == ["earlier", "answer"]
+    original = rt.store.messages(parent["id"])
+    assert [item.id for item in original[:3]] == [prefix_user.id, prefix_answer.id, selected.id]
+    assert original[3].message.parts[0].text == "later answer"
+    assert provider.requests == []
+
+
+async def test_message_fork_rejects_unsafe_boundaries(env):
+    rt, client, _, workspace, _ = env
+    parent = await _parent(client, workspace)
+    assistant = rt.store.append_message(parent["id"], Message("assistant", (Text("not a boundary"),)))
+    path = f"/api/session/{parent['id']}/fork"
+    headers = {"Idempotency-Key": "bad-boundary"}
+    response = await client.post(path, json={"message_id": assistant.id}, headers=headers)
+    assert response.status_code == 400 and "user message" in response.json()["error"]
+
+    rt.store.append_message(parent["id"], Message("assistant", (_call("missing"),)))
+    selected = rt.store.append_message(parent["id"], Message("user", (Text("after missing tool"),)))
+    response = await client.post(path, json={"message_id": selected.id},
+                                 headers={"Idempotency-Key": "unfinished-prefix"})
+    assert response.status_code == 409 and "unfinished tool interaction" in response.json()["error"]
 
 
 async def test_fork_repeats_the_parents_request_prefix(env):
