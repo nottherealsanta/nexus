@@ -377,9 +377,9 @@ snapcompact bitmap history.
   model does not lose the exact state it was in. Still a new session at a visible boundary; the old one is unchanged.
 - Speculative summary: for automatic handoffs, start the summary request in the background in the lead band and use
   it if the threshold is crossed with nothing material since (else re-summarize the delta or redo it).
-- Open decisions for the user before building: tail size (proposed: up to 3 turns or 20k tokens, whichever is
-  smaller), and how the carried tail is shown in the continuation's timeline (proposed: rendered as ordinary
-  messages under a `Carried from ses_… (last 3 turns)` divider, so the timeline still equals model context).
+- **Decided (user, 2026-12-19):** tail = up to 3 complete turns or 20k tokens, whichever is smaller; shown as
+  ordinary messages under a `Carried from ses_… (last N turns)` divider, so the timeline still equals model context;
+  **no speculative summary** (summarize only at the threshold).
 
 ### W6.2 Read shaping (measure first)
 
