@@ -1,10 +1,13 @@
 # 89 — Token efficiency without losing quality
 
 **Status: in progress** (decisions: user, 2026-12-19, §10). Landed on `main` 2026-12-19: W1.1–W1.4 (b96028eb,
-e35798da, 0119008d), W2.1–W2.4 Core (68535c9a, dbc1efac), W5.1 `scripts/token-usage-report` (8bc09282). Next: W3
-guidance (incl. `session` `share_kernel`), W4.1+W4.3 carry-over, then W4.2 child handoff; W2.5/W2.6 and W4.4/W4.5
-interface scenarios and clients. A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart
-it after pulling. This file replaces
+e35798da, 0119008d), W2.1–W2.4 Core (68535c9a, dbc1efac), W2.5/W2.6 scenario + client tests (pins 919ad054; no
+rendering change needed), W3 guidance + `session` `share_kernel` (35c5427b), W4.1–W4.3 carry-over and child handoff
+incl. mid-turn step-boundary stop (540ab918, 4358bced), W5.1 `scripts/token-usage-report` (8bc09282), W6.3 grep
+per-file cap (18ced38c); W6.2 measured, not pursued. Next: W4.4/W4.5 child-handoff scenario and client chain card;
+W5.2 mock trials; W5.3 real-provider trial (needs approval and a cost ceiling); W6.1 tail handoff (needs the §8a
+decisions). A Core started before W2.1 rejects the new `delegates:` key in `build.md`; restart it after pulling.
+This file replaces
 `70-subagents-across-handoff.md` (its handoff work is §7 here, now with model-chosen carry-over) and takes over the
 token items from [09 §9.5](09-backlog.md) and item 9 of [74](complete/74-tool-usage-improvements.md). Trials of a
 default change use the harness in [75](75-harness-lab.md).
