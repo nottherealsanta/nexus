@@ -2382,6 +2382,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return Response(status_code=204)
         return JSONResponse(runtime.session_json(runtime.session(sid)))
 
+    async def session_message_fork(request: Request) -> Response:
+        if not request.headers.get("idempotency-key"):
+            raise ValueError("Idempotency-Key is required for a message fork")
+        body = await _body(request)
+        message_id = body.get("message_id")
+        if not isinstance(message_id, str) or not message_id:
+            raise ValueError("message_id must be a non-empty string")
+        return JSONResponse(runtime.fork_message(p(request, "id"), message_id), status_code=201)
+
     async def diagnostics(request: Request) -> Response:
         sid = p(request, "id")
         if request.method == "POST":
@@ -3213,6 +3222,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/draft/context", route(draft_context), methods=["POST"]),
         Route("/api/draft/agent", route(draft_agent)),
         Route("/api/session/{id}", route(session), methods=["GET", "PATCH", "DELETE"]),
+        Route("/api/session/{id}/fork", route(session_message_fork), methods=["POST"]),
         Route("/api/session/{id}/model", route(session_model), methods=["POST"]),
         Route("/api/session/{id}/switch-cost", route(session_switch_cost)),
         Route("/api/session/{id}/agent", route(session_agent), methods=["POST"]),
