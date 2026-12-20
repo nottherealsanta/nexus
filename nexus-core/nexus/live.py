@@ -10,6 +10,8 @@ EPHEMERAL = frozenset({"text_delta", "reasoning_delta", "tool_call_started", "to
 PART_EVENTS = (EPHEMERAL - {"request_speed"}) | {"part_done"}
 LIVE_SPEED_INTERVAL = 1.0
 MIN_SPEED_WINDOW = 0.05
+FALLBACK_TPS = 3000.0
+HIDDEN_REASONING_RATIO = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,7 +22,7 @@ class RequestSpeed:
 
 
 class SpeedMeter:
-    """One attempt's output-speed window: first generated delta to Done."""
+    """One attempt's output-speed window: first generated delta to Done, with fallbacks."""
 
     def __init__(self, clock: Callable[[], float]) -> None:
         self.clock = clock
@@ -30,14 +32,37 @@ class SpeedMeter:
         self.first_output_at: float | None = None
         self._last_emit_at: float | None = None
         self._chars = 0
+        self._reasoning_chars = 0
+        self._request_started_at: float | None = None
+        self._attempt_started_at: float | None = None
+        self._wire_started_at: float | None = None
 
-    def delta(self, chars: int) -> float | None:
+    def start_request(self) -> None:
+        now = self.clock()
+        self.reset()
+        self._request_started_at = self._attempt_started_at = now
+
+    def start_attempt(self) -> None:
+        now = self.clock()
+        self.first_output_at = None
+        self._last_emit_at = None
+        self._chars = 0
+        self._reasoning_chars = 0
+        self._wire_started_at = None
+        self._attempt_started_at = now
+
+    def note_wire_start(self) -> None:
+        self._wire_started_at = self.clock()
+
+    def delta(self, chars: int, *, reasoning: bool = False) -> float | None:
         """Record a generated delta; return `now` when a live estimate is due."""
         now = self.clock()
         if self.first_output_at is None:
             self.first_output_at = now
             self._last_emit_at = now
         self._chars += chars
+        if reasoning:
+            self._reasoning_chars += chars
         if self._last_emit_at is not None and now - self._last_emit_at >= LIVE_SPEED_INTERVAL:
             self._last_emit_at = now
             return now
@@ -51,10 +76,28 @@ class SpeedMeter:
             return None
         return self._chars / 4 / elapsed
 
-    def exact(self, output_tokens: int | None, now: float) -> float | None:
-        if self.first_output_at is None or output_tokens is None:
+    def _fallback_start(self) -> float | None:
+        if self._wire_started_at is not None:
+            return self._wire_started_at
+        if self._attempt_started_at is not None:
+            return self._attempt_started_at
+        return self._request_started_at
+
+    def exact(self, output_tokens: int | None, now: float, reasoning_tokens: int = 0) -> float | None:
+        if output_tokens is None:
             return None
-        elapsed = now - self.first_output_at
+        first_elapsed = None if self.first_output_at is None else now - self.first_output_at
+        hidden = (reasoning_tokens > 0
+                  and self._reasoning_chars / 4 < HIDDEN_REASONING_RATIO * reasoning_tokens)
+        too_fast = first_elapsed is not None and (
+            first_elapsed <= 0 or output_tokens / first_elapsed > FALLBACK_TPS)
+        if first_elapsed is None or hidden or too_fast:
+            start = self._fallback_start()
+            if start is None:
+                return None
+            elapsed = now - start
+        else:
+            elapsed = first_elapsed
         if elapsed < MIN_SPEED_WINDOW:
             return None
         return output_tokens / elapsed
