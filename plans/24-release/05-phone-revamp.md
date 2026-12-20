@@ -30,6 +30,47 @@ and get `nexus ios` building before the revamp. Commit it separately so it can m
 
 ## Do
 
+### Audit (2026-12-20, before any edit)
+
+Captured with `tests/phone_revamp_snapshots.rs` (Rune `--snap`, fake Core, `NEXUS_RUNE_SNAP_DIR=/private/tmp/p24-05/before`):
+390×844 and 430×932 dark + light for sessions, conversation (tool group + subagent card), composer with a draft,
+Manager idle / listening / thinking / speaking, Settings; desktop 1440×900 dark + light conversation (header dot
+field). Screens and gaps:
+
+- **Manager (biggest gap):** no dot field at all — the header carries a tiny braille text wave (`manager-indicator-wave`,
+  10 cells, ~80 px) that reads as a faint dotted line; the rest of the page is a large empty void between the intro and
+  composer. Desktop's animated dot matrix (9 rows, blue/violet/green states, idle/WakeOn/Working) is absent. The live
+  states also duplicate the state word (header "Listening" and a second "Listening" line below it).
+- **Radii / cards vs desktop tokens:** phone cards still use NSH-era large radii (10 for menus/consent/cards, 16 for
+  Manager bubbles, 20 for composer-input pill); current Rune desktop draws timeline cards at 4, controls/pickers at
+  8, settings cards at 12. The approval card, tool group, subagent row, handoff card and code block already read as
+  desktop; the consent card, Manager card, callout, project menu, Files rows and Settings root cards do not.
+- **Tab bar:** the selected tab is a full-cell grey block (focus_selected fill) touching the bar's sides, reading as a
+  pressed key rather than the desktop's compact raised selection; top hairline is there and safe-area bottom padding
+  is carried, but items sit edge-to-edge with only 4 px outer padding and no selected icon weight/accent distinction.
+- **Headers:** root titles (20/26 display) are clear; pushed pages (Settings section, Files) use 16/21 and no
+  consistent hairline/height rhythm. Conversation header is fine (back/files/menu 44 pt targets). Manager header will
+  lose the braille wave when the dot field lands.
+- **Type scale / spacing:** phone scale (20/26, 16/21, 15/21, 13/18, 11/15) is close to desktop; session section
+  headings and rows are tight (4 px row padding, 24 px section top), the waiting-approval block reads well.
+  Empty states are plain centred text without the desktop's quiet glyph/tone treatment.
+- **Colours / tokens:** all colours already come from `Tokens` (`interface/theme.toml` via `theme.rs`); no hardcoded
+  hex found in `phone_ui.rs`. Light `band` user message is nearly invisible against canvas (white on #FCFCFC);
+  the left rule carries it, matching desktop.
+- **Icons:** desktop-sized 14–22 glyphs used consistently; tab icons 24 and approval `◆`/spinner marks match
+  desktop. Tab badge (waiting count) is fine.
+- **Timeline rows / tool group / subagent card:** tool group and subagent card already match desktop (collapsed
+  disclosure, counts, +/-, status word, agent-coloured grid mark, meta line). Touch target of the subagent card is
+  44 pt; tool group is non-interactive (always collapsed).
+- **Composer:** matches desktop (same `composer_kit`, `composer_corners`, borderless chips, provider mark, square
+  32 px send/stop inside a 44 pt target, 24 px line pitch). No gap beyond radius of chips/popovers.
+- **Transitions / reduced motion:** popups already slide through the composer edge; dot field must respect
+  reduced motion like desktop (`reduced_motion` / config). No other phone animation gaps.
+- **Safe areas:** `safe_area()` top/right/left and bottom inset are applied on the phone shell; tab bar carries
+  `safe_bottom`; conversation carries `safe_bottom`/keyboard inset. Keep as is while touching headers.
+
+### Do (plan)
+
 1. **Audit.** Capture the phone at 390×844 and 430×932 (dark + light) for: session list, a session with tool groups
    and a subagent card, the composer, Manager page (idle, listening/thinking, speaking states), Settings. Capture the
    desktop equivalents. Write the gap list (type scale, spacing, colours/tokens, icons, headers, cards, composer,

@@ -45,6 +45,10 @@ popups float on the composer's top edge at its width, clipped there and sliding 
 (Reduce Motion: they just appear), so they never move the conversation or its scroll; the phone Sessions list uses the
 desktop row marks, the red failed dot and the blue finished-unread dot, with the same clearing rules (unread clears
 when the session is opened; failed clears when it runs again).
+Approved (2026-12-20, plan 24/05): the Manager's animated dot field is on the phone Manager page as its central visual, with the
+same states and colours as the desktop header (idle/wake, starting, listening, speaking, working, muted; no dot field when
+the Manager is off, matching the desktop header's hidden control). The phone keeps the approved scope unchanged: this is a
+visual revamp on the desktop's current tokens (radii, tab bar, headers, Manager composer controls), no new phone feature.
 
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 
