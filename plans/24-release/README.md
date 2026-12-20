@@ -31,7 +31,7 @@ run at the same time**. Update the status table when a step lands.
 | 00 | [00-baseline-check.md](00-baseline-check.md) | Green `nexus check` on main before UI work | — | Not started |
 | 01 | [01-remove-lfm-voice.md](01-remove-lfm-voice.md) | Delete `lfm-voice/` and Core's `lfm` Manager mode | — | Not started |
 | 02 | [02-timeline-rail.md](02-timeline-rail.md) | Turn dots beside the scrollbar, hover-only line scrollbar (Rune + TUI) | 00 | Not started |
-| 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable (Rune + TUI) | 00 | Not started |
+| 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
 | 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05 | Not started |
@@ -72,7 +72,7 @@ flowchart LR
 | Step | Owns | Must not touch |
 | --- | --- | --- |
 | 02 | `nexus-rune/src/timeline_rail.rs` and its call site / scrollbar drawing; `nexus-tui/src/render.rs` rail block (~6443–6480) and TUI rail tests; manifest `appearance.turn_rail` / `appearance.scrollbar` rows | resource popovers, phone files |
-| 03 / 04 | `nexus-rune/src/resources.rs`, `resources_ui.rs`, the right-sidebar Subagents section in `ui.rs`/`app.rs`/`settings.rs`; TUI right-sidebar subagents and location-line resource popovers (`nexus-tui/src/app.rs`, `render.rs` sidebar/popover blocks); manifest `session.subagents`, `session.resources` | rail, phone files |
+| 03 / 04 | `nexus-rune/src/resources.rs`, `resources_ui.rs`, the right-sidebar Subagents section in `ui.rs`/`app.rs`/`settings.rs`; composer completion popups (`completion_popup`/`completion_overlay` in `ui.rs`); TUI right-sidebar subagents and location-line resource popovers (`nexus-tui/src/app.rs`, `render.rs` sidebar/popover blocks); manifest `session.subagents`, `session.resources` | rail, phone files |
 | 05 | `nexus-rune/src/phone.rs`, `phone_ui.rs`, phone-only code paths; may extract the dot field out of `manager_ui.rs` into a shared function without changing desktop behaviour; `plans/05-mobile-and-design.md`, `plans/57-phone-overhaul.md` | desktop layout, rail, resources, TUI |
 
 `interface/manifest.toml` is shared: each step commits its own rows in `nexus-interface` and rebases on conflict.

@@ -37,10 +37,30 @@
   ~70 columns (clamped), two-line rows, consistent padding.
 - No new data from Core.
 
+## Also: snappy slash-command and file suggestions (user request 2026-12-20)
+
+> When the suggestions come up as I type, the animation is very not good. Same for the file suggestions. Remove the
+> animation and just make it snappy.
+
+- Rune: the composer's completion popups (slash commands and `@` file/mention suggestions) use
+  `completion_popup` / `completion_overlay` in `nexus-rune/src/ui.rs:3275–3294`: a 100 ms slide-up through a clipped
+  band (`Transition::move_edge(Bottom)` + `offset`, `Curve::tween(0.10, …)`), and the list itself is
+  `animated_changes()`, so rows animate as the filter changes on every keystroke. Tests `slash_popup_is_an_overlay`,
+  `mention_popup_is_an_overlay` (`ui.rs:4684–4690`).
+- Decision: **no animation at all** — the popup appears, changes and disappears instantly (always the current
+  Reduce Motion path), and filtering while typing swaps rows instantly (`instant_changes`, no `animated_changes`).
+  Keep the overlay placement (the list must not move the composer or timeline). Remove the now-unused slide code and
+  update the doc comment. Check other composer pickers that share it (model, skills, `#` etc.) behave the same.
+- TUI: no animation found in `nexus-tui/src/composer.rs`; confirm there is no delay/redraw lag in its suggestion list,
+  otherwise nothing to change.
+- Done when: a test asserts the completion popup has no transition/animated changes; a typed sequence (`/`, `/se`,
+  `/ses`, `@`, `@src/`) shows the final list on the next frame (screenshot or frame dump per step).
+
 ## Done when
 
 - Paired Rune/TUI screenshots (dark + light): location line with the Subagents chip; each popover kind open
   (kernels, shells, browser tabs, subagents) at the new width; right sidebar no longer has a Subagents section.
+- Slash and file suggestions open and filter without animation (section above).
 - `session.subagents` opens the popover in both clients (test); phone behaviour unchanged (still resources view).
 - `cargo test` both clients, `interface/check_manifest.py` green; docs (`docs/` page for the sidebar/resources)
   updated. Merged, pins bumped in one Prime commit.
