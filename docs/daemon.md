@@ -680,6 +680,11 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   result names the child, says it was interrupted too, and carries the same
   `message_session` hint. Interrupting only the child gives the waiting parent the
   child's interrupted report, and the parent's turn carries on. Deleting cascades.
+  Each descendant that was running gets a persisted `resume_marker`: `/continue`
+  on the interrupted session resumes the deepest ones first (no user message),
+  restores their report routes so each result reaches its parent as a sub agent
+  report, and runs each parent's continuation once its resumed children have
+  reported ([api.md](api.md)). Any other new turn on the parent clears the markers.
 
 ## Turns
 
