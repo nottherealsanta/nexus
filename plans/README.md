@@ -21,7 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 24 | [Design passes, release 0.24.0, new video](24_release_and_video.md) | Design pass 2 and phone voice running | Land pass 2, green `nexus check`, release 0.24.0, then the video |
+| 24 | [Design passes, release 0.24.0, new video](24_release_and_video.md) | Design passes done and pinned; stopped by user | Confirm `nexus check` passes, release 0.24.0, then the video |
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
 | 92 | [Codex: stop paying for the system prompt on every request](92-codex-instructions-cache.md) | Steps 1–3 and 5 landed; live smoke test and step 7 measurement open | Restart Core, run the smoke test, then measure Codex cache gaps (≥ 3 days) |
