@@ -56,9 +56,13 @@ def test_a_current_build_runs_without_cargo(repo):
 def test_a_newer_source_goes_through_cargo(repo):
     root, source, env = repo
     os.utime(source, None)
-    assert _run(root, env, "--dark").startswith("CARGO run --quiet --release -- --dark")
+    assert _run(root, env, "--dark") == (
+        "› Rebuilding the TUI (sources changed)...\n"
+        "CARGO run --quiet --release -- --dark\n")
 
 
 def test_cargo_can_be_forced(repo):
     root, _, env = repo
-    assert _run(root, {**env, "NEXUS_LAUNCHER_CARGO": "1"}).startswith("CARGO run")
+    assert _run(root, {**env, "NEXUS_LAUNCHER_CARGO": "1"}) == (
+        "› Rebuilding the TUI (sources changed)...\n"
+        "CARGO run --quiet --release --\n")

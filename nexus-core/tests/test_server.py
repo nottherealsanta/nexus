@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import json
+import os
 from importlib.metadata import version
 
 import httpx
@@ -630,14 +631,15 @@ async def test_background_bash_notice_output_api_and_session_delete(setup):
     result = next(p['output'] for m in messages for p in m['parts'] if p['type'] == 'tool_result' and 'helloworld' in p['output'])
     assert jid in result and 'done' in result
 
-    # Deleting the session stops its running job; the job record survives for inspection.
+    # Deleting the session stops its running job and removes the job record with the session.
     provider.replies = [[ToolCall('k1', 'bash', json.dumps({'command': 'sleep 5', 'background': True}))], [Text('started')]]
     await client.post(f'/api/session/{sid}/prompt', json={'text': 'start a long one'})
     await _wait_idle(rt, sid)
     [running] = [j for j in (await client.get('/api/bash')).json() if j['status'] == 'running']
     await client.delete(f'/api/session/{sid}')
-    current = (await client.get(f"/api/bash/{running['id']}")).json()
-    assert current['status'] == 'killed'
+    assert (await client.get(f"/api/bash/{running['id']}")).status_code == 404
+    with pytest.raises(ProcessLookupError):
+        os.kill(running['pid'], 0)
     await rt.shutdown()
 
 
