@@ -22,13 +22,14 @@ run at the same time**. Update the status table when a step lands.
   earlier today, outside the repo) is left on disk; step 09 starts from scratch unless the user says to reuse it.
 - `lfm-voice/` is still there: deleting it needs the Core `manager.mode = "lfm"` code removed in the same change
   (step 01).
-- A full green `scripts/nexus check` has **not** been confirmed since the last fixes (step 00).
+- A full green `scripts/nexus check` was confirmed on `bad3126d` (step 00, 2026-12-20, 769 s, exit 0, no fixes or
+  flakes).
 
 ## Steps
 
 | # | File | What | Depends on | State |
 | --- | --- | --- | --- | --- |
-| 00 | [00-baseline-check.md](00-baseline-check.md) | Green `nexus check` on main before UI work | — | Not started |
+| 00 | [00-baseline-check.md](00-baseline-check.md) | Green `nexus check` on main before UI work | — | Done (`bad3126d`, 2026-12-20) |
 | 01 | [01-remove-lfm-voice.md](01-remove-lfm-voice.md) | Delete `lfm-voice/` and Core's `lfm` Manager mode | — | Not started |
 | 02 | [02-timeline-rail.md](02-timeline-rail.md) | Turn dots beside the scrollbar, hover-only line scrollbar; drop the tool-group `· ✕ N failed` badge (Rune + TUI) | 00 | Not started |
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
