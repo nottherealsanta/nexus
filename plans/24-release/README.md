@@ -29,7 +29,7 @@ run at the same time**. Update the status table when a step lands.
 | # | File | What | Depends on | State |
 | --- | --- | --- | --- | --- |
 | 00 | [00-baseline-check.md](00-baseline-check.md) | Green `nexus check` on main before UI work | — | Not started |
-| 01 | [01-remove-lfm-voice.md](01-remove-lfm-voice.md) | Delete `lfm-voice/` and Core's `lfm` Manager mode | — | Not started |
+| 01 | [01-remove-lfm-voice.md](01-remove-lfm-voice.md) | Delete `lfm-voice/` and Core's `lfm` Manager mode | — | Done |
 | 02 | [02-timeline-rail.md](02-timeline-rail.md) | Turn dots beside the scrollbar, hover-only line scrollbar (Rune + TUI) | 00 | Not started |
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
