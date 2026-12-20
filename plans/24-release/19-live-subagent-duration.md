@@ -1,5 +1,9 @@
 # 19 — Sub agent card duration ticks live while it works (Rune + TUI)
 
+**Status:** Done (2026-12-20; nexus-rune `0855671`, nexus-tui `cccc638`).
+
+**Landed:** Both clients start a run at `created.max(last_user_message_at)` and count `now - start` while busy (including waiting on approval/answer, matching the root session's working timer), freezing at `updated - start` when done. Rune passes `s.now` through `rows::build_at` and adds a per-second memo-key tick only to non-stale Running/Waiting child rows (desktop and phone); `model.rs` ignores notice user messages for `last_user` (Core's `last_user_message_at` excludes them). TUI already clocked busy children; it now uses the same run start and exposes `timeline::build_at` for tests. The phone card shares `rows::build_at` and the same tick; no separate phone snapshot was taken.
+
 **Wave B** (after 00; nexus-rune branch rebases onto 11 before merging). Parallel with the others. Small.
 
 ## User report (2026-12-20)
