@@ -215,9 +215,13 @@ class FakeSvc:
         self._settings = {"record_calls": False} | (settings or {})
         self.transcripts: list[str] = []
         self.utterances: list[tuple[str, str]] = []
+        self.activity: list[str | None] = []
 
     def settings(self) -> dict[str, Any]:
         return self._settings
+
+    def note_activity(self, call_id: str | None = None) -> None:
+        self.activity.append(call_id)
 
     def voice_transcript(self, call: Any, text: str) -> None:
         self.transcripts.append(text)
@@ -771,3 +775,18 @@ async def test_cascade_start_without_voice_dependencies_raises_clear_conflict(tm
         assert "voice extra" in str(info.value)
     finally:
         await h.close()
+
+
+async def test_cascade_vad_speech_and_tts_audio_reset_the_idle_clock(tmp_path):
+    voice, _brain, _speech, _transcribe, svc, socket, task = await make_voice(
+        tmp_path, replies=[[Clause("Hello there.")]])
+    try:
+        await send_speech(socket)
+        await until(lambda: svc.activity, what="the speech-started activity")
+        assert set(svc.activity) == {"call_test"}
+        await until(lambda: voice.replies, what="the reply audio to play")
+        assert svc.activity.count("call_test") >= 2
+    finally:
+        socket.disconnect()
+        await asyncio.wait_for(task, 2)
+        await voice.close("test")

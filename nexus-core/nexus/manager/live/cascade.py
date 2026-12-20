@@ -567,6 +567,7 @@ class CascadeVoice:
             if timing is not None:
                 self._note_first_audio(timing)
             return
+        self._note_activity()
         connection = self._client
         if connection is None:
             if token is not None:
@@ -724,6 +725,7 @@ class CascadeVoice:
                 self.call.listening = True
                 self._merge_speech_s = 0.0
                 self.stats["vad.speech_started"] += 1
+                self._note_activity()
             elif isinstance(event, (SpeechProgress, SpeechPaused)):
                 self._start_interim(event.audio)
             elif isinstance(event, TurnEnded):
@@ -749,6 +751,7 @@ class CascadeVoice:
             turn.commit_task.cancel()
         if not turn.caption_published:
             turn.caption_published = True
+            self._note_activity()
             self.captions.append(turn.text)
             if self._recorder is not None:
                 self._recorder.event("user.caption", text=turn.text, phase="done")
@@ -1027,6 +1030,7 @@ class CascadeVoice:
     async def _handle_delegated(self, item: Delegated, timing: dict[str, Any] | None,
                                 turn: _Turn | None = None) -> None:
         self.stats["delegate"] += 1
+        self._note_activity()
         self._pending_delegations.add(item.id)
         self._answers.setdefault(item.id, [])
         if turn is not None:
@@ -1046,6 +1050,11 @@ class CascadeVoice:
         turn.handoff_tasks.append(task)
         task.add_done_callback(
             lambda t: turn.handoff_tasks.remove(t) if t in turn.handoff_tasks else None)
+
+    def _note_activity(self) -> None:
+        note = getattr(self.svc, "note_activity", None)
+        if callable(note):
+            note(getattr(self.call, "call_id", None))
 
     def _record_voice(self, kind: str, text: str) -> None:
         record = getattr(self.svc, "record_voice", None)

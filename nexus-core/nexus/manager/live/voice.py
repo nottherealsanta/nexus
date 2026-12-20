@@ -166,6 +166,8 @@ class LiveVoice:
 
         def deliver(data: bytes) -> None:
             self.stats["audio.to_client"] += 1
+            if data:
+                self._note_activity()
             if self._recorder is not None and data:
                 self._recorder.audio_out(data)
             if out.full():
@@ -353,6 +355,11 @@ class LiveVoice:
         return {"style": self.style, "peer": self.peer_state, "client_attached": self._client is not None,
                 "pending": self._pending, "counts": dict(self.stats)}
 
+    def _note_activity(self) -> None:
+        note = getattr(self.svc, "note_activity", None)
+        if callable(note):
+            note(getattr(self.call, "call_id", None))
+
     def _on_event(self, event: LiveEvent) -> None:
         self.stats[f"event.{type(event).__name__}"] += 1
         if isinstance(event, Unknown):
@@ -361,6 +368,9 @@ class LiveVoice:
             self._record_event(event)
         if self._ending:
             return
+        if (isinstance(event, (ResponseStarted, DelegationCreated))
+                or isinstance(event, (TranscriptDelta, TranscriptAdded)) and event.role == "user"):
+            self._note_activity()
         if isinstance(event, (SidebandOpen, SessionStarted)):
             self.svc._set_error(self.call, None) if self.call.error else None
         elif isinstance(event, SidebandReconnected):
@@ -433,6 +443,7 @@ class LiveVoice:
         if self._recorder is not None:
             self._recorder.event("manager.say", delegation_id=delegation_id, text=text)
         self.call.speaking = True
+        self._note_activity()
         self._spawn(self._append(text, "say", delegation_id))
 
     def note(self, text: str, delegation_id: str | None = None) -> None:

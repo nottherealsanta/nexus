@@ -1015,3 +1015,28 @@ async def test_delegate_window_never_reaches_before_previous_delegate_frame(h, m
     assert pcm == joined[start_sample * 2:end_sample * 2]
     assert pcm != joined[:lower_sample * 2] and not pcm.startswith(joined[:lower_sample * 2])
     assert [r["text"] for r in service.results] == ["heard first", "heard second"]
+
+
+async def test_duplex_speech_audio_and_uplink_vad_reset_the_idle_clock(h):
+    service, _ = await start_duplex(h)
+    voice = h.manager.live
+    notes: list[Any] = []
+    original = h.manager.note_activity
+
+    def spy(call_id: Any = None) -> None:
+        notes.append(call_id)
+        original(call_id)
+
+    h.manager.note_activity = spy
+    before = len(notes)
+    service.feed_text({"speech": {"start": 0, "end": 1}})
+    await until(lambda: len(notes) > before, what="the speech span activity")
+    before = len(notes)
+    service.feed_binary(b"\x01\x00" * INPUT_FRAME_BYTES)
+    await until(lambda: len(notes) > before, what="the downlink audio activity")
+    before = len(notes)
+    voice._detect_uplink_speech(bytes(INPUT_FRAME_BYTES))
+    assert len(notes) == before  # silence is not activity
+    loud = array("h", [8000 if i % 2 else -8000 for i in range(INPUT_FRAME_BYTES // 2)]).tobytes()
+    voice._detect_uplink_speech(loud)
+    assert len(notes) == before + 1 and notes[-1] == h.manager.call.call_id

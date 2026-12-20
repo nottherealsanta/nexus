@@ -286,6 +286,7 @@ class DuplexVoice:
         self._frame_ready = asyncio.Event()
         self._muted = False
         self._accept_input = True
+        self._in_noise: float | None = None
         self._farewell_done = asyncio.Event()
         self._farewell_pending = False
         self._client: _Connection | None = None
@@ -468,6 +469,7 @@ class DuplexVoice:
                     if message:
                         self.stats["audio.to_client"] += 1
                         self._deliver_audio(bytes(message))
+                        self._note_activity()
                 elif isinstance(message, str):
                     event = self._parse_text(message)
                     if event.get("clear"):
@@ -558,6 +560,7 @@ class DuplexVoice:
                     return
                 if self._muted or not self._accept_input:
                     continue
+                self._detect_uplink_speech(frame)
                 await self._send_frame(frame)
                 next_at = max(next_at + interval, loop.time())
         except asyncio.CancelledError:
@@ -677,6 +680,25 @@ class DuplexVoice:
             return
         self._spans.append((start, end))
         self.stats["speech.spans"] += 1
+        self._note_activity()
+
+    def _detect_uplink_speech(self, frame: bytes) -> None:
+        rms = frame_rms(frame)
+        noise = self._in_noise
+        if noise is None:
+            noise = min(rms, VAD_NOISE_CAP)
+        threshold = max(VAD_MIN_RMS, noise * VAD_NOISE_FACTOR)
+        if rms > threshold:
+            self._note_activity()
+        else:
+            noise += (min(rms, VAD_NOISE_CAP * 1.5) - noise) * VAD_NOISE_UPDATE
+            noise = max(noise, 0.0)
+        self._in_noise = noise
+
+    def _note_activity(self) -> None:
+        note = getattr(self.svc, "note_activity", None)
+        if callable(note):
+            note(getattr(self.call, "call_id", None))
 
     def _call_current(self) -> bool:
         if self._ending or getattr(self.call, "active", True) is False:
@@ -791,6 +813,7 @@ class DuplexVoice:
             return
         if not self._remember_delegation(delegation_id):
             return
+        self._note_activity()
         if len(self._pending_delegations) >= MAX_PENDING_DELEGATIONS:
             self._spawn_task(self._send_result(delegation_id, "failed", TOO_MANY_TEXT))
             return
@@ -936,6 +959,7 @@ class DuplexVoice:
                     return
                 await asyncio.wait_for(ws.send(message), WRITE_TIMEOUT_S)
                 self.stats["results.sent"] += 1
+                self._note_activity()
         except asyncio.CancelledError:
             raise
         except TimeoutError:

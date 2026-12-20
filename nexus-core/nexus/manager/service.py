@@ -75,6 +75,7 @@ PROGRESS_MIN_INTERVAL = 3.0  # seconds between spoken updates in one turn
 EPISODE_PREF = "manager.episode"
 FAREWELL_GRACE = 3.0  # let the voice finish its farewell reply after the turn completes
 FAREWELL_TIMEOUT = 15.0  # never wait longer for a reply that does not finish
+CALL_IDLE_SECONDS = 30.0  # end an active call after this much silence with no Manager work
 
 _END_PHRASES = frozenset({
     "bye", "bye bye", "goodbye", "good bye", "good night", "goodnight", "see you",
@@ -172,6 +173,8 @@ class ManagerService:
         self.told_view: tuple[str | None, str | None, str | None] | None = None
         self._queue: asyncio.Queue[Utterance] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
+        self.call_idle_seconds = CALL_IDLE_SECONDS
+        self._idle_task: asyncio.Task[None] | None = None
         self._tools: Any = None
         self._lock = asyncio.Lock()
         self._topic_hook_ready = False
@@ -210,6 +213,49 @@ class ManagerService:
     def is_working(self) -> bool:
         """True while a Manager turn or delegated voice work is in flight (independent of speaking)."""
         return self.turn is not None or bool(self._voice_work)
+
+    def note_activity(self, call_id: str | None = None) -> None:
+        """Reset the call's idle clock. A stale call_id is ignored."""
+        call = self.call
+        if call is None or not call.active:
+            return
+        if call_id is not None and call.call_id != call_id:
+            return
+        self.last_activity = self.clock()
+
+    def _idle_blocked(self, call: Call) -> bool:
+        if self.is_working() or call.speaking:
+            return True
+        live = self.live
+        if live is None:
+            return False
+        if getattr(live, "_pending_delegations", None):
+            return True
+        return bool(getattr(live, "_pending", 0))
+
+    async def _idle_watch(self, call: Call) -> None:
+        """End the call after CALL_IDLE_SECONDS of silence, pausing while work or speech is running."""
+        from ..runtime import Conflict
+
+        try:
+            while self.call is call and call.active:
+                timeout = self.call_idle_seconds
+                remaining = self.last_activity + timeout - self.clock()
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
+                    continue
+                if self._idle_blocked(call):
+                    await asyncio.sleep(timeout)
+                    continue
+                if self.last_activity + timeout - self.clock() > 0:
+                    continue
+                try:
+                    await self.stop(call.stream_id, call_id=call.call_id)
+                except (Forbidden, Conflict):
+                    return
+                return
+        except asyncio.CancelledError:
+            return
 
     def status(self) -> dict[str, Any]:
         settings = self.settings()
@@ -329,6 +375,8 @@ class ManagerService:
             self.stage.last_card = None
             self._queue = asyncio.Queue()
             self._worker = asyncio.ensure_future(self._work(call))
+            self.last_activity = call.started
+            self._idle_task = asyncio.ensure_future(self._idle_watch(call))
             self._publish_state(call)
             result = self._start_result(call)
         # A voice or worker from the previous holder must not keep the lock
@@ -372,6 +420,9 @@ class ManagerService:
         """
         call.active = False
         call.phase = "idle"
+        idle_task, self._idle_task = self._idle_task, None
+        if idle_task is not None and not idle_task.done() and idle_task is not asyncio.current_task():
+            idle_task.cancel()
         self._carry_voice_transcript(call)
         self.stage.card = None
         self.holder_view.reset()
@@ -816,6 +867,7 @@ class ManagerService:
             self.turn = None
             if turn.delegation_id:
                 self._voice_work.discard(f"{call.call_id}:{turn.delegation_id}")
+            self.note_activity(call.call_id)
             if self.live is not None:
                 self.live.turn_done(turn.delegation_id, bool(turn.spoken), call.error["message"] if call.error and not turn.spoken else None)
             if call.phase != "idle":

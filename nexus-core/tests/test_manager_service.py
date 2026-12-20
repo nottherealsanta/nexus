@@ -455,3 +455,105 @@ def test_spoken_end_phrases_match(text):
 def test_spoken_end_phrases_reject_longer_or_non_farewell_text(text):
     from nexus.manager.service import is_end_phrase
     assert not is_end_phrase(text)
+
+
+async def test_an_idle_call_ends_after_the_timeout_and_leaves_sessions_alone(h):
+    project = h.project()
+    seed(h.store, project, title="Keep me", user="hello", answer="hi", now=time.time())
+    h.manager.call_idle_seconds = 0.1
+    h.open_stream()
+    started = await h.start()
+    await until(lambda: not h.manager.call.active, timeout=3, what="the idle call to end")
+    await h.flush()
+    last = h.of("manager.state")[-1]["data"]
+    assert last["call_id"] == started["call_id"] and last["active"] is False
+    assert len(h.store.sessions()) == 1
+
+
+async def test_activity_before_the_deadline_postpones_the_idle_end(h):
+    h.manager.call_idle_seconds = 0.2
+    h.open_stream()
+    started = await h.start()
+    await asyncio.sleep(0.12)
+    h.manager.note_activity(started["call_id"])
+    await asyncio.sleep(0.12)
+    assert h.manager.call.active
+    await until(lambda: not h.manager.call.active, timeout=3, what="the idle call to end")
+
+
+async def test_running_work_pauses_the_idle_countdown_until_a_full_idle_period_after_it(h, monkeypatch):
+    from nexus import runtime as runtime_module
+    from nexus.llmhub.types import Done, PartDone, Text, TextDelta
+
+    gate = asyncio.Event()
+
+    class Slow:
+        name = "scripted"
+
+        async def stream(self, req):
+            yield TextDelta("Working. ")
+            await gate.wait()
+            yield TextDelta("Done.")
+            yield PartDone(Text("Working. Done."))
+            yield Done("end_turn")
+
+    monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (Slow(), "m"))
+    project = h.project()
+    seed(h.store, project, title="Work", user="x", answer="y", now=time.time())
+    h.manager.call_idle_seconds = 0.15
+    h.open_stream()
+    await h.start()
+    await h.say("go on", wait=False)
+    await until(lambda: h.manager.turn is not None, what="the turn to start")
+    await asyncio.sleep(0.25)
+    assert h.manager.call.active
+    gate.set()
+    await h.settle()
+    ended_at = time.monotonic()
+    assert h.manager.call.active
+    await until(lambda: not h.manager.call.active, timeout=3, what="the idle call to end")
+    assert time.monotonic() - ended_at >= 0.1
+
+
+async def test_pending_delegation_blocks_the_idle_end(h):
+    h.manager.call_idle_seconds = 0.1
+    h.open_stream()
+    started = await h.start()
+
+    class Pending:
+        def __init__(self) -> None:
+            self._pending_delegations = {"d1"}
+
+        async def close(self, reason="done"):
+            pass
+
+    voice = Pending()
+    h.manager.live = voice
+    await asyncio.sleep(0.2)
+    assert h.manager.call.active
+    voice._pending_delegations.clear()
+    h.manager.note_activity(started["call_id"])
+    await until(lambda: not h.manager.call.active, timeout=3, what="the idle call to end")
+
+
+async def test_stop_cancels_the_idle_timer_and_a_new_call_gets_a_fresh_one(h):
+    h.manager.call_idle_seconds = 0.1
+    h.open_stream()
+    first = await h.start()
+    first_task = h.manager._idle_task
+    response = await h.client.post("/api/manager/stop", json={"stream_id": h.stream.stream_id})
+    assert response.status_code == 204
+    await h.flush()
+    assert first_task is not None and first_task.done()
+    them = [e["data"] for e in h.of("manager.state")
+            if e["data"]["call_id"] == first["call_id"] and e["data"]["active"] is False]
+    assert len(them) == 1
+    h.manager.call_idle_seconds = 0.3
+    second = await h.start()
+    second_task = h.manager._idle_task
+    assert second_task is not None and not second_task.done() and second_task is not first_task
+    await asyncio.sleep(0.15)
+    assert h.manager.call.active and h.manager.call.call_id == second["call_id"]
+    response = await h.client.post(
+        "/api/manager/stop", json={"stream_id": h.stream.stream_id, "call_id": second["call_id"]})
+    assert response.status_code == 204

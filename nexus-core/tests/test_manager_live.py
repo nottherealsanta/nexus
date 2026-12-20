@@ -3,14 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pytest
 from manager_support import Harness, until
+from test_manager_redteam import Script
 
+from nexus import runtime as runtime_module
+from nexus.manager import service as service_module
 from nexus.manager.live.protocol import (
     DelegationCreated,
     ErrorEvent,
+    ResponseStarted,
     TranscriptDelta,
     TurnDone,
     Unknown,
@@ -19,9 +23,6 @@ from nexus.manager.live.protocol import (
     parse_event,
 )
 from nexus.manager.live.transport import CallAnswer
-from nexus.manager import service as service_module
-from nexus import runtime as runtime_module
-from test_manager_redteam import Script
 
 
 class FakeTransport:
@@ -519,3 +520,26 @@ async def test_a_delegated_live_turn_does_not_duplicate_its_user_caption(h):
                 what="a reply on the delegation")
     users = [e["data"]["text"] for e in h.of("manager.caption") if e["data"].get("role") == "user"]
     assert users == ["what needs me"]
+
+
+async def test_live_transcript_and_response_events_reset_the_idle_clock(h):
+    h.open_stream()
+    await h.start()
+    await offer(h)
+    t = FakeTransport.instances[-1]
+    notes: list[Any] = []
+    original = h.manager.note_activity
+
+    def spy(call_id: Any = None) -> None:
+        notes.append(call_id)
+        original(call_id)
+
+    h.manager.note_activity = spy
+    t.on_event(TranscriptDelta("user", "hello"))
+    assert notes and notes[-1] == h.manager.call.call_id
+    before = len(notes)
+    t.on_event(ResponseStarted("r1"))
+    assert len(notes) > before
+    h.manager.last_activity = 0.0
+    t.on_event(TurnDone("user", "hello"))
+    assert h.manager.last_activity > 0.0
