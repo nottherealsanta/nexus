@@ -29,11 +29,10 @@ Ports To Subdo…") are filled with a light gray that reads like the dividers/bo
 - Add a dedicated token `interactive.sidebar_selected` (dark and light, plus `fallback256`) used **only** by the
   selected project tile and the selected session row (Subagents rows in the left sidebar too, for consistency).
   Other `row_selected` uses are unchanged.
-- Dark: a darker gray between `hover` (#1e1e1e) and `border.default` (#2a2a2a) is not distinguishable enough;
-  target ≈ `#262626`–`#282828` **and** change nothing else, or, if that still reads like the borders in screenshots,
-  keep the fill at ≈ `#242424` (the existing `active` value) — the requirement is: clearly different from borders and
-  dividers next to it, clearly different from hover, text contrast ≥ 4.5:1. Light: same rule against
-  `border.default` #d4d5d2 (e.g. a slightly darker/warmer sand than the sidebar but not the border gray).
+- Dark: darker than today's #363636, as the user asked — candidates around `#222222`–`#262626` (the existing
+  `active` value #242424 is one). Requirement: reads as a selection, not as a border/divider next to it; visibly
+  different from `hover` (#1e1e1e) — if the two get too close, nudge `hover` darker rather than the selection
+  lighter; text contrast ≥ 4.5:1. Light: same rule against `border.default` #d4d5d2.
 - Produce 2–3 candidate values per theme as screenshot pairs (rail + session list, selected + hovered + plain rows)
   and let the user pick before merging. Fix the stale comment on `active` (or retire `active` if the new token
   replaces its intended use; check other uses first: `ui.rs:587, 1022, 1141`).
