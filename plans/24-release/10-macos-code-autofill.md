@@ -1,7 +1,7 @@
 # 10 — Research and remove the macOS "Fill code … From Messages" popup in the desktop app
 
-**Independent:** can run any time, in parallel with every other step (no shared files with 02–05 until the fix
-lands; the fix itself is a dependency bump in `nexus-rune/Cargo.toml`, coordinate with whoever is merging then).
+**After:** 11 (rune on its latest build), so the research and fix happen on current rune. Research items 1–2 can
+start before 11 lands.
 
 ## User report (2026-12-20)
 
@@ -24,7 +24,15 @@ not in other apps. Find out why, and get rid of it.
   `autocomplete` attribute; a custom `NSView` implementing `NSTextInputClient` without declaring a content type may
   be treated as eligible. The accessibility tree rune publishes for the composer (role, subrole, placeholder,
   label) may also feed the heuristic.
-
+- **Upstream as of 2026-12-20** (checked on `anomalyco/rune` HEAD `0e5f8f964`, 4 583 commits after our pin): rune
+  has `El::autofill(Autofill)` (`crates/rune-el/src/el/input/types.rs`, variants mirror HTML `autocomplete`,
+  incl. `Off` and `OneTimeCode`). Commit `6087558db` (#4234, 2026-12-07, *after* our pin) wires it to iOS
+  `UITextContentType` and Android autofill, and the web export maps it to `autocomplete`. The macOS host
+  (`crates/rune-host/src/platform/ime/macos.rs`) still has **no** content-type/AutoFill mapping. So updating rune
+  (step 11) alone probably does not remove the banner, but it gives us the API: the fix is (1) Nexus sets
+  `.autofill(Autofill::Off)` on the composer and other free-text inputs, and (2) rune's macOS host maps
+  `Autofill` to the AppKit content type (`NSTextContent.contentType`) on its text-input view, `Off` → a type that
+  AppKit does not offer codes for. Verify after 11 whether the banner persists before writing (2).
 ## Research (answer each with evidence)
 
 1. Reproduce: send yourself (or ask the user for) a verification-code SMS / Mail, focus the composer in

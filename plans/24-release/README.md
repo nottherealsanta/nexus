@@ -34,11 +34,12 @@ run at the same time**. Update the status table when a step lands.
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
-| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 10 | Not started |
+| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 10, 11 | Not started |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
-| 10 | [10-macos-code-autofill.md](10-macos-code-autofill.md) | Research and remove the macOS "Fill code … From Messages" banner over the composer (Nexus app only) | — | Not started |
+| 10 | [10-macos-code-autofill.md](10-macos-code-autofill.md) | Research and remove the macOS "Fill code … From Messages" banner over the composer (Nexus app only) | 11 | Not started |
+| 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Not started |
 
 ```mermaid
 flowchart LR
@@ -46,7 +47,8 @@ flowchart LR
   S00 --> S03[03 resource popovers] --> S04[04 kernel details]
   S00 --> S05[05 phone revamp]
   S01[01 remove lfm-voice]
-  S10[10 macOS code autofill] --> S06
+  S11[11 rune latest] --> S10[10 macOS code autofill] --> S06
+  S11 --> S06
   S02 --> S06[06 integration]
   S04 --> S06
   S05 --> S06
@@ -59,14 +61,16 @@ flowchart LR
 
 ## What can run at the same time
 
-- **Wave A, now:** 00 and 01 together. 01 touches only Core/Prime files (`nexus-core/nexus/manager/lfm/`,
+- **Wave A, now:** 00, 01 and 11 together. 11 owns `nexus-rune/Cargo.toml`/`Cargo.lock` and whatever the bump
+  breaks; wave-B nexus-rune branches rebase onto it before merging (start them anyway).
+  00 and 01: 01 touches only Core/Prime files (`nexus-core/nexus/manager/lfm/`,
   `config.py`, docs, plans), 00 only fixes what fails; if 00's fixes land in Core, 01 rebases.
   (02, 03 and 05 can also start right away if you accept that 00 may later ask them to rebase onto a fix; they
   must not be merged before 00 is green.)
 - **Wave B, after 00:** 02, 03 and 05 in parallel, each in its own worktrees and branches. 04 follows 03 (same
   files: `nexus-rune/src/resources_ui.rs`, `resources.rs` and the TUI resource popover); it may be given to the
   same agent as 03 as a second task.
-- **Any time:** 10 (research is independent; the fix needs the user's choice of route because it lands in the
+- **After 11:** 10 (research items 1–2 can start earlier; the fix needs the user's choice of route because it lands in the
   upstream rune framework, and must be merged before 06).
 - **Wave C:** 06 alone (one integration owner) once 01–05 and 10 are merged.
 - **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
