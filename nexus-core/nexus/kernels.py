@@ -129,6 +129,7 @@ class Kernel:
     closed: bool = False
     snapshot: bytes | None = None
     last_used: float = field(default_factory=time.monotonic)
+    last_used_at: float = field(default_factory=time.time)  # wall clock, for clients' relative times
     holds_slot: bool = False  # counted against MAX_WORKERS while it has a worker
     gather_ready: bool = False
     kept_outputs_chars: int = 0
@@ -140,7 +141,8 @@ class Kernel:
     def json(self, *, summary: bool = False) -> dict[str, Any]:
         """Kernel metadata; `summary` omits retained cell bodies for compact listings."""
         data = {"id": self.id, "created_by": self.created_by, "created": self.created,
-                "cell_count": self.counter, "last_used": self.last_used, "busy": self.lock.locked(), "users": sorted(self.users),
+                "cell_count": self.counter, "last_used": self.last_used, "last_used_at": self.last_used_at,
+                "busy": self.lock.locked(), "users": sorted(self.users),
                 "variables": self.variables,
                 "cells_clipped": max(0, self.counter - len(self.cells))}
         if not summary:
@@ -195,6 +197,7 @@ class Kernels:
                 self.get(self.main[root]) if root in self.main else None)
             if existing is not None:
                 existing.last_used = time.monotonic()
+                existing.last_used_at = time.time()
                 return existing
             if len(self.items) >= MAX_KERNELS:
                 await self._evict()
@@ -348,6 +351,7 @@ class Kernels:
                     if kernel.id not in self.items:
                         raise ToolError(self.missing(kernel.id))
                     kernel.last_used = time.monotonic()
+                    kernel.last_used_at = time.time()
                     kernel.task = asyncio.current_task()
                     try:
                         # Waiting for a free worker slot and spawning the worker are not the cell's time:
@@ -377,6 +381,7 @@ class Kernels:
                     finally:
                         kernel.task = None
                         kernel.last_used = time.monotonic()
+                        kernel.last_used_at = time.time()
         except TimeoutError as exc:
             state = "kernel discarded" if kernel.id not in self.items else "queued cell did not run; kernel preserved"
             raise ToolError(f"kernel {kernel.id} · cell timed out after {timeout:g} s (including queue and tool calls); {state}") from exc
@@ -425,6 +430,7 @@ class Kernels:
             ref = await self._store(kernel, key, text)
             await self._checkpoint(kernel)
             kernel.last_used = time.monotonic()
+            kernel.last_used_at = time.time()
             return ref
         except (MontyError, OSError, ValueError, RuntimeError, ToolError) as exc:
             error = (str(exc).strip().splitlines() or [type(exc).__name__])[-1]

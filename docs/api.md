@@ -172,7 +172,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/bash` | | Background bash jobs (metadata: status, command, exit code, counts, optional `turn_id` and `tool_call_id` of the recorded call that started it; jobs are pipe processes, never terminal resources) |
 | GET | `/api/bash/{id}` | | One job with its retained output (404 if missing) |
 | DELETE | `/api/bash/{id}` | | 204; kills it (a finished job is unchanged) |
-| GET | `/api/kernel` | `?summary=1` | Live kernels, metadata, retained cells and variable previews; `summary` omits the retained cell bodies |
+| GET | `/api/kernel` | `?summary=1` | Live kernels, metadata, retained cells and variable previews; `summary` omits the retained cell bodies. `last_used` is monotonic (`time.monotonic()`), `last_used_at` is wall-clock Unix time (`time.time()`) of the same use |
 | GET | `/api/kernel/{id}` | | One kernel (404 if missing) |
 | DELETE | `/api/kernel/{id}` | | 204; 409 while busy |
 | GET | `/api/config` | | `{revision, values, defaults, schema, errors, workers_unavailable}` for the initial settings; `workers_unavailable` is why external workers cannot run on this machine (non-POSIX), else null. `zmx_unavailable` is the older key with the same value |

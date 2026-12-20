@@ -48,11 +48,17 @@ async def test_shell_capture_is_data_and_survives_cells(kernels, tmp_path):
 
 
 async def test_persistence_shared_tree_and_inspection(kernels, tmp_path):
+    import time
+    before = time.time()
     first = await run(kernels, tmp_path, "x = 41\nprint('hello')\nx")
     assert "hello" in first and "Out [1]: 41" in first
-    assert "Out [2]: 82" in await run(kernels, tmp_path, "x * 2", caller="child")
     k = next(iter(kernels.items.values()))
+    assert abs(k.json()["last_used_at"] - before) < 5, "wall-clock last use"
+    first_used = k.json()["last_used_at"]
+    assert "Out [2]: 82" in await run(kernels, tmp_path, "x * 2", caller="child")
     assert k.json()["users"] == ["child", "parent"]
+    assert k.json(summary=True)["last_used_at"] >= first_used
+    assert k.json()["last_used_at"] - before < 5
     assert {v["name"]: v["repr"] for v in k.variables}["x"] == "41"
     await run(kernels, tmp_path, "x += 1", kernel_id=k.id)
     await kernels.delete(k.id)

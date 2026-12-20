@@ -31,10 +31,10 @@ while a terminal screen owns the keys; **`Ctrl+~`** and the Shift spellings (**`
 are the same physical key. It is never forwarded to the shell. Legacy terminals that collapse ``Ctrl+` `` and `Ctrl+~`
 into NUL look like Ctrl+Space, which Nexus deliberately leaves to the shell instead of hijacking.
 The agent's running background bash jobs have their own **N shell** indicator, which
-opens the Shells list as a popover anchored above the chip (kernel and tab chips do the same; clicking the chip again or
+opens the Shells list as a popover anchored above the chip (kernel, browser-tab and Subagents chips open the same popover; clicking the chip again or
 Esc closes it, another chip switches to its list; `/resources` and the palette still open the centred list of all
 kinds). Titles show the chip's count with a muted `· N done` suffix for finished items. The user can stop a running job there (↑/↓ select, Enter details, `s` or **Stop**); see [tools.md](tools.md#background-bash-jobs). The distinct
-**kernel** indicator has no number (there is exactly one kernel). A session with child sessions also shows **N subagent** (or **N subagents**) beside those indicators; it is hidden at zero and opens the read-only Subagents list with each child's title, status and agent, where choosing one opens that child. In Rune the chips sit vertically centred on the location line; the TUI lists the same children in its resources modal.
+**kernel** indicator has no number (there is exactly one kernel); opening it or its single kernel row fetches and shows its details (created and wall-clock last used, creator and user sessions, variables, recent cells) with a confirmed Delete (`d` or **Delete**). A session with child sessions also shows **N subagents** beside those indicators; it is hidden at zero and opens the Subagents popover listing the whole tree (a parent/back row, then nested children with status, agent, model and last activity), where choosing a row opens that session. Rune and the TUI share these popovers and the wider two-line rows; in Rune the chips sit vertically centred on the location line. Slash-command and file suggestions appear and filter instantly, without motion.
 Each terminal tab shows a running/exited status dot, its name and a close **×**. A new terminal opens from the group
 menu or the palette (**New terminal**); splitting a terminal tab creates a new terminal in the new group, not a second
 view of the same PTY. Double-click the tab or use its pencil control to rename. A terminal tab's toolbar orders

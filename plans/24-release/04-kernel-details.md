@@ -1,5 +1,7 @@
 # 04 — Kernel information on click (Rune + TUI)
 
+**Status:** Done (2026-12-20): nexus-rune `7ca4c08`, nexus-tui `acfd446`; Core adds wall-clock `last_used_at` to kernel metadata (this Prime change).
+
 **After:** 03 (same files). User request (2026-12-20): "show some information when clicked on kernel."
 
 ## Current state (scout)

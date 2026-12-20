@@ -25,7 +25,7 @@ remains available, including its richer kernel detail views.
 
 ### Docked Inspector panel (TUI and Rune)
 
-The right sidebar has a third section, **Inspector** (beside Context and Subagents), for the selected session:
+The right sidebar has a second section, **Inspector** (beside Context), for the selected session:
 model, context and input tokens, cache hit, turn time, the current (or last) request and the recent steps (tool
 and model lanes, newest first). It reads the same `/inspect` Timing page the modal uses; each row opens the full
 modal on that record (click or Enter). `inspector.toggle_panel` (**Toggle inspector panel**, `alt+i` in the TUI,

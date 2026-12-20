@@ -272,8 +272,9 @@ Sidebar token figures have no `~` prefix: an estimated window is labeled **Estim
 and the breakdown has a single estimate note for all its figures.
 In Rune, the copy icon beside the session ID copies it to the clipboard.
 
-**Subagents** lists the descendants of the viewed session with live state, agent and model, the last measured
-context, retained tool-call count, and estimated USD cost per child. The numbers refresh when a child finishes
-a turn; missing context measurements or cost are not shown as zero. Select an entry to open it.
-The composer’s subagent count and `/subagents` open that tab directly. In the TUI,
-Left/Right switch tabs when the sidebar is focused; Up/Down scroll or select a subagent, and Enter opens it.
+**Subagents** and the other session resources (live kernels, background shells, agent browser tabs) open from
+the location line's chips as anchored popovers above the chip, or from `/resources` / the palette as one
+centred dialog. Clicking the same chip again or Esc closes it; another chip switches to its list. Choosing a
+subagent row opens that session; opening a kernel (its row, or the kernel chip when there is one kernel) fetches
+`GET /api/kernel/{id}` and shows its created and wall-clock last-used times, creator and user sessions,
+variables and recent cells, with a confirmed Delete. Both clients show the same popovers.

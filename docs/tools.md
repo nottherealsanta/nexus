@@ -1339,7 +1339,9 @@ claiming a successful call or recreating variables.
 `GET /api/kernel`, `GET /api/kernel/{id}` and `DELETE /api/kernel/{id}` inspect
 and delete kernels; deleting a busy kernel returns 409. `GET /api/kernel?summary=1`
 keeps the metadata and variable previews but omits retained cell bodies, for
-compact client lists. Metadata retains the
+compact client lists. Kernel metadata carries `last_used` (monotonic, for the
+daemon's eviction order) and `last_used_at` (wall-clock Unix time, for clients'
+relative times). Metadata retains the
 last 100 cells and announces omitted cells. Variable inspection tracks assigned
 names (up to 200) and returns type and repr previews (200 characters); Monty
 has no `globals()`/`dir()`. This is an approximate listing, not a full Python

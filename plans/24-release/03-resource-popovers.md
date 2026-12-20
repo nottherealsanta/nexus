@@ -1,5 +1,7 @@
 # 03 — Subagents as a resource chip; wider, more readable resource popovers (Rune + TUI)
 
+**Status:** Done (2026-12-20): nexus-interface `6c50ed5`, nexus-rune `7ca4c08`, nexus-tui `acfd446`.
+
 **After:** 00. **Parallel with:** 02, 05, 01. **Then:** 04 (same files; same agent is fine).
 
 ## User request (2026-12-20)
