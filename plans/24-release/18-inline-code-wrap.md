@@ -37,3 +37,14 @@ the paragraph. Everything else in the reply wraps correctly.
 - Screenshots at both widths show the long code span wrapped inside the column; copying it yields the original
   single-line string; test added.
 - `cargo test` green; merged/pinned (and the rune route agreed with the user if needed).
+
+## Landed (2026-12-20)
+
+- Latest rune-kit already has `Markdown::wrap_anywhere(bool)`, so no rune-kit change was needed (the user decided
+  not to pursue an upstream patch). Turned it on in every Markdown builder in nexus-rune (assistant replies, phone
+  replies, context detail dialog, btw, manager, entry list, editor preview).
+- Tests: `timeline_smoke::long_inline_code_wraps_inside_the_column_at_both_widths` (1440 px and 700 px snapshots) and
+  `copy_selection::one_long_inline_code_span_wraps_inside_the_column_and_copies_unbroken` (wrapped code copies the
+  original single-line string). Copies of the before/after shots were kept under `/private/tmp/t18-shots`.
+- TUI checked with a 120x36 frame dump of the same message: it already hard-wraps inside the column, no change.
+- Landed in nexus-rune `a1eb9443b0eaaa63055c3ae34cb4511252ce10f7`.
