@@ -51,8 +51,62 @@ def test_opendesign_models_from_models_endpoint():
         return httpx.Response(200, json={"data": [{"id": "opendesign-pro"}, {"id": "text-embedding-3"}]})
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    models = asyncio.run(catalog.discover_opendesign("od-key", client=client))
+    models = asyncio.run(catalog.discover_opendesign("od-key", client=client, catalog_data={}))
     assert [m.ref for m in models] == ["opendesign/opendesign-pro"]
+
+
+def test_opendesign_metadata_prefers_api_and_inherits_from_catalog():
+    catalog_data = {
+        "opencode-go": {"models": {
+            "deepseek-v4.1-flash": {
+                "reasoning": True,
+                "reasoning_options": [{"type": "effort", "values": ["low", "high", "max", "xhigh"]}],
+                "limit": {"context": 1_000_000, "output": 384_000},
+                "cost": {"input": 0.12, "output": 0.48, "cache_read": 0.0024},
+                "modalities": {"input": ["text", "image"], "output": ["text"]},
+                "release_date": "2026-12-14",
+            },
+            "gpt-6-luna": {
+                "reasoning": True,
+                "reasoning_options": [{"type": "effort", "values": ["none", "low", "medium", "high", "xhigh", "max"]}],
+                "limit": {"context": 1_050_000, "output": 128_000},
+                "cost": {"input": 1.0, "output": 4.0},
+                "modalities": {"input": ["text", "image"], "output": ["text"]},
+            },
+        }},
+    }
+    entries = [
+        {"id": "deepseek-v4.1-flash-eco-1214", "context_length": 1_048_000,
+         "max_completion_tokens": 32_000, "supports_reasoning": True,
+         "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]}},
+        {"id": "gpt-6-luna-1214", "supports_reasoning": True},
+        {"id": "text-embedding-3"},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"data": entries})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    models = asyncio.run(catalog.discover_opendesign("od-key", client=client, catalog_data=catalog_data))
+    deepseek, luna = models
+    assert deepseek.id == "deepseek-v4.1-flash-eco-1214"
+    assert (deepseek.context, deepseek.max_output, deepseek.reasoning) == (1_048_000, 32_000, True)
+    assert deepseek.efforts == ("low", "high", "max")
+    assert deepseek.image_input is False  # the API modality wins over the catalog's image input
+    assert (deepseek.input_cost, deepseek.output_cost, deepseek.cache_read_cost) == (0.12, 0.48, 0.0024)
+    assert deepseek.released == "2026-12-14"
+
+    assert luna.id == "gpt-6-luna-1214"
+    assert (luna.context, luna.max_output, luna.reasoning, luna.image_input) == (1_050_000, 128_000, True, True)
+    assert luna.efforts == ("low", "medium", "high", "max")  # only effort values the endpoint accepts
+
+
+def test_opendesign_chat_sends_reasoning_effort():
+    from nexus.llmhub.types import Request
+
+    provider = make("opendesign", SIGN_INS["opendesign"](), "deepseek-v4.1-flash-1214")
+    body = provider.body(Request("deepseek-v4.1-flash-1214", "system", (), reasoning_effort="high"))
+    assert body["reasoning_effort"] == "high"
 
 
 def test_opendesign_down_lists_nothing():
@@ -60,7 +114,7 @@ def test_opendesign_down_lists_nothing():
         raise httpx.ConnectError("refused")
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    assert asyncio.run(catalog.discover_opendesign("od-key", client=client)) == []
+    assert asyncio.run(catalog.discover_opendesign("od-key", client=client, catalog_data={})) == []
 
 
 def test_opendesign_list_models_only_when_connected(monkeypatch):
