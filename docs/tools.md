@@ -1462,6 +1462,7 @@ row (inline skill names open the list with that skill open): full description, c
 `SKILL.md` and immediate supporting file/folder names (including resources outside the
 tool's readable paths). This is discovery, not permission to read arbitrary resources
 through the skill tool. Space toggles the selected skill; Esc closes the list.
+The Skills modal also has **Open location** (local desktop only), which reveals the skill's `SKILL.md` in the system file manager on the machine Core runs on.
 
 ```markdown
 ---

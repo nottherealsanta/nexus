@@ -1,6 +1,7 @@
 """Skills: lenient frontmatter, fail-closed resources, discovery, the `skill` tool, switches and notices."""
 import asyncio
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -190,6 +191,43 @@ async def test_skill_details_without_supporting_resources(env):
     assert one["children"] == []
     assert one["files"] == []
     assert one["content"] == (folder / "SKILL.md").read_text()
+    await rt.shutdown()
+
+
+async def test_skill_reveal_opens_the_skill_in_the_file_manager(env, monkeypatch):
+    rt, client, _, workspace, root = env
+    project_folder = write_skill(workspace / ".agents" / "skills", "deploy")
+    global_folder = write_skill(root, "shared")
+    calls = []
+
+    def fake_reveal(reveal_root, name):
+        calls.append((Path(reveal_root), name))
+        return str(Path(reveal_root) / name)
+
+    monkeypatch.setattr("nexus.files.reveal_in_file_manager", fake_reveal)
+    project = (await client.post("/api/project", json={"path": str(workspace)})).json()
+
+    missing = await client.post("/api/skill/nope/reveal", params={"project": project["id"]})
+    assert missing.status_code == 404 and missing.json() == {"error": "no skill nope"}
+
+    proxied = await client.post("/api/skill/deploy/reveal", params={"project": project["id"]},
+                                headers={"x-forwarded-for": "1.2.3.4"})
+    assert proxied.status_code == 403
+    with monkeypatch.context() as scoped:
+        scoped.setattr("nexus.server._loopback", lambda host: False)
+        remote = await client.post("/api/skill/deploy/reveal", params={"project": project["id"]})
+    assert remote.status_code == 403
+    assert calls == []
+
+    done = await client.post("/api/skill/deploy/reveal", params={"project": project["id"]})
+    assert done.status_code == 200
+    assert done.json() == {"path": str(project_folder / "SKILL.md")}
+    assert calls == [(project_folder, "SKILL.md")]
+
+    global_done = await client.post("/api/skill/shared/reveal")
+    assert global_done.status_code == 200
+    assert global_done.json() == {"path": str(global_folder / "SKILL.md")}
+    assert calls[-1] == (global_folder, "SKILL.md")
     await rt.shutdown()
 
 

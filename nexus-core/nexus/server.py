@@ -31,6 +31,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/skill/preview | `{source, scope, project?}`: fetch a source and list its skills (`{fetch_id, found: [{name, description, installed}], problems}`); the fetch is kept 10 minutes |
 | POST | /api/skill/install | `{source, scope: project or global, project?\|directory?, overwrite?}`: copy skills from a Git repo or folder (`/learn`); returns `{installed, skipped, problems, available}` |
 | GET | /api/skill/{name} | one skill: frontmatter facts, body and bundled files |
+| POST | /api/skill/{name}/reveal | show a skill's `SKILL.md` in the system file manager on the machine Core runs on (loopback only); `?project=` as for GET |
 | GET | /api/mcp | MCP servers: state, tool count, error and (no secret) settings |
 | GET | /api/mcp/{name} | one server: the same, plus its tool names once connected; never connects |
 | POST | /api/mcp/{name}/restart | close and reconnect one server |
@@ -1077,6 +1078,19 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                          for entry in sorted(Path(skill.directory).iterdir(), key=lambda entry: entry.name)
                          if entry.name != "SKILL.md"],
             "files": skills_module.resources.listing(skill.directory)})
+
+    async def skill_reveal(request: Request) -> Response:
+        """Show a skill's SKILL.md in the system file manager on the machine Core runs on (loopback only)."""
+        from nexus import files
+        peer = request.client
+        if peer is None or not _loopback(peer.host) or _proxied(request.headers):
+            return _error(403, "Open location only works from the machine Core runs on")
+        found = runtime.skills(agent_project_path(request))
+        skill = found.skills.get(p(request, "name"))
+        if skill is None:
+            raise NotFound(f"no skill {p(request, 'name')}")
+        path = await asyncio.to_thread(files.reveal_in_file_manager, Path(skill.directory), Path(skill.path).name)
+        return JSONResponse({"path": path})
 
     async def voice_status(request: Request) -> Response:
         from .voice import status as voice_status_module
@@ -3316,6 +3330,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/skill/preview", route(skill_preview), methods=["POST"]),
         Route("/api/skill/install", route(skill_install), methods=["POST"]),
         Route("/api/skill/{name}", route(skill_one)),
+        Route("/api/skill/{name}/reveal", route(skill_reveal), methods=["POST"]),
         Route("/api/project", route(projects), methods=["GET", "POST"]),
         Route("/api/project/pick", route(project_pick), methods=["POST"]),
         Route("/api/project/{id}", route(project), methods=["GET", "PATCH", "DELETE"]),
