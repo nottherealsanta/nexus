@@ -48,3 +48,21 @@ sure nothing changes them during a running session (they are fixed per session, 
   definitions and built-in agent prompts contain none of those words (whole-word, case-insensitive).
 - Core tests (`uv run pytest -q`) and ruff green; snapshot/golden tests updated deliberately.
 - `docs/` pages that quote these prompts updated; merged.
+
+## Landed (2026-12-20, Prime `p24-14`)
+
+State: **Done**.
+
+- Model-facing text now says root agent / sub agent / "the agent that launched you": built-in prompts
+  (`orchestrate.md`, `build.md`, `quick.md`, `scout.md` and their catalog descriptions), all control-tool
+  definitions (`session`, `fork`, `message_session`, `list_session`, `inspect_session`, `escalate`, `code`,
+  `automation`, `notify`, workspace tools, skill/MCP), the attention notice, control-tool `ToolError`/`Conflict`
+  texts, external-worker refusals, and the fork marker ("You are a fork of session <id>"). Docs quoting changed
+  strings updated (`docs/agents.md`, `docs/tools.md`, `docs/external-workers.md`).
+- `tests/test_agents.py::test_model_facing_text_never_says_child_or_parent` asserts every rendered tool
+  definition and all built-in prompts/descriptions contain no whole-word child/children/parent. Existing
+  assertions on changed texts updated deliberately (`test_agents.py`, `test_children.py`, `test_fork.py`).
+  Identifiers, API fields, comments, developer docs and client UI text are unchanged.
+- Possible follow-up (not changed): user-facing text still says child/parent in `nexus-core/nexus/config.py`
+  descriptions, `nexus-core/nexus/export.py` markdown headers ("Parent:", "Children:"), and
+  `nexus-core/nexus/cli.py` ("back to the parent session").

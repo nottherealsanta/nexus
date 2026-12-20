@@ -59,3 +59,21 @@ same agent may do 14 then 15).
   `message_session(mode="interrupt")` — sub agent stops and follows the new message; screenshot of the sub agent's
   timeline in Rune and the TUI.
 - `cd nexus-core && uv run pytest -q`, ruff clean; merged; client pins bumped if labels changed.
+
+## Landed (2026-12-20, Prime `p24-14`)
+
+State: **Done** (screenshots deferred to step 06 integration).
+
+- `message_session` takes optional `mode`: `steer` (default), `queue`, `interrupt`. `steer`/`queue` use the
+  pending-input queue (message origin `root agent`/`sub agent`, delivery `steer`/`queued`, so both clients already
+  label them); a queued follow-up turn keeps reporting to the same launcher. `interrupt` calls
+  `interrupt_prompt(..., suppress_report=True)`, which cancels the turn and its running tool (bash kills its
+  process group), suppresses the interrupted turn's report so the root agent gets one answer from the new turn,
+  and runs before any pending steer/queue. Idle starts a new turn for every mode. External-worker sub agents
+  refuse `interrupt` with a tool error naming `queue`; `steer` keeps the queue fallback. No client label change was
+  needed and no client pins were bumped.
+- Core tests in `tests/test_children.py` cover steer/queue/interrupt, the long-`bash` kill under 1 s, ordering
+  before pending queue/steer, idle modes, worker refusal, launcher origin, and exactly one report. Prompt
+  (`orchestrate.md`) and `docs/daemon.md`/`docs/agents.md` updated.
+- Not done here: the live scratch `NEXUS10_HOME` check and the Rune/TUI timeline screenshots need the client
+  submodules and builds; deferred to step 06 integration.
