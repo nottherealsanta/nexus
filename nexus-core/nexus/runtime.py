@@ -3798,6 +3798,7 @@ class Runtime:
             # A fork keys its prompt cache like its parent, whose prefix it repeats.
             conversation_id=((session.fork_info().get("cache_key") or session.fork_info()["parent_id"])
                              if session.fork else session.id),
+            thread_id=session.id,
             approve=lambda call, args: self._approve(session.id, call, args),
             inbox=lambda: self.inboxes.pop(session.id, []),
             steering=lambda: [(iid, message_from_json({"role": "user", "parts": json.loads(parts)}))

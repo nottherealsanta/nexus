@@ -46,8 +46,8 @@ PROVIDERS: dict[str, ProviderInfo] = {
         "responses",
         "https://chatgpt.com/backend-api/codex",
         "openai",
-        ResponsesQuirks(encrypted_reasoning=True, replay_raw=True, prompt_cache_key=True, session_header="session_id",
-                        instructions_in_input=True),
+        ResponsesQuirks(encrypted_reasoning=True, replay_raw=True, prompt_cache_key=True, session_header="session-id",
+                        thread_headers=True, instructions_in_input=True),
         verified=True,
     ),
     "claude": ProviderInfo(

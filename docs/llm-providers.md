@@ -212,7 +212,7 @@ long contexts and future service compatibility remain unverified.
 
 | id | Quirks |
 | --- | --- |
-| `codex` | `encrypted_reasoning`, `replay_raw`, `prompt_cache_key`, `instructions_in_input`, session header `session_id` |
+| `codex` | `encrypted_reasoning`, `replay_raw`, `prompt_cache_key`, `instructions_in_input`, session header `session-id`, `thread_headers` (`thread-id`, `x-client-request-id`) |
 | `grok` | session header `x-grok-conv-id` |
 | `claude` | none (Agent SDK; no HTTP quirks) |
 | `copilot` | Chat: `initiator_header`, `vision_header`. Catalog models with `provider.npm = @ai-sdk/openai` (its GPT models) are sent to `{base}/responses` with those two headers and no encrypted-reasoning replay |
@@ -230,6 +230,7 @@ long contexts and future service compatibility remain unverified.
 | `replay_raw` | Own-origin text and function-call items are sent back verbatim (`raw`) instead of rebuilt |
 | `prompt_cache_key` | Sends `prompt_cache_key` = conversation id, cut to 64 characters, when the request has one |
 | `session_header` | Name of a header that carries the conversation id (cut to 64 characters) when the request has one |
+| `thread_headers` | Sends `thread-id` and `x-client-request-id` = the session's own id (`thread_id`, falling back to `conversation_id`; cut to 64 characters) when the request has a conversation id |
 | `initiator_header` | Sets `x-initiator` (as for Chat, below) |
 | `vision_header` | Copilot: sends `copilot-vision-request: true` when any message carries an image, a user's or a tool's (`types.has_images`) |
 | `instructions_in_input` | Codex: omits top-level `instructions` and prepends the non-empty base instructions as a developer message (`id` `msg_<uuid5>` derived from the text and `prompt_cache_key`, `internal_chat_message_metadata_passthrough` kind `model.base_instructions`) ahead of `input`, matching Codex CLI and omp; the backend then caches it |

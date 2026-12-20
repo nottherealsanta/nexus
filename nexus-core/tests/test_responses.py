@@ -1,9 +1,10 @@
+import asyncio
 from dataclasses import replace
 
 from nexus import payloads
 from nexus.counting import budget, estimate_tokens
 from nexus.llmhub.providers import PROVIDERS
-from nexus.llmhub.responses import ResponsesQuirks, _State, build_body, events_for, input_items
+from nexus.llmhub.responses import ResponsesProvider, ResponsesQuirks, _State, build_body, events_for, input_items
 from nexus.llmhub.types import (
     Done,
     Message,
@@ -200,3 +201,55 @@ def test_prepare_body_shares_the_codex_developer_item_blob():
     # The shared item is referenced by each request manifest, not re-embedded.
     assert first_shas <= {child for _sha, _raw, _tree, children in first.nodes for child in children}
     assert second_shas <= {child for _sha, _raw, _tree, children in second.nodes for child in children}
+
+
+def _headers(provider_id: str, req: Request) -> tuple[dict[str, str], dict]:
+    class Auth:
+        async def headers(self):
+            return {}
+
+    info = PROVIDERS[provider_id]
+    provider = ResponsesProvider(provider_id, info.base_url, Auth(), info.quirks)
+
+    async def first():
+        stream = provider.stream(req)
+        try:
+            return await anext(stream)
+        finally:
+            await stream.aclose()
+
+    wire = asyncio.run(first())
+    return wire.headers, wire.body
+
+
+def test_codex_headers_carry_session_and_thread_ids():
+    conversation = "a" * 64 + "tail"
+    headers, body = _headers("codex", replace(_request(()), conversation_id=conversation,
+                                             thread_id=conversation))
+    assert headers["session-id"] == conversation[:64]
+    assert headers["thread-id"] == conversation[:64]
+    assert headers["x-client-request-id"] == conversation[:64]
+    assert "session_id" not in headers
+    assert body["prompt_cache_key"] == conversation[:64]
+
+
+def test_codex_fork_headers_split_cache_key_from_own_session():
+    parent = "p" * 64 + "tail"
+    child = "c" * 64 + "tail"
+    headers, body = _headers("codex", replace(_request(()), conversation_id=parent, thread_id=child))
+    assert headers["session-id"] == parent[:64]
+    assert headers["thread-id"] == child[:64]
+    assert headers["x-client-request-id"] == child[:64]
+    assert body["prompt_cache_key"] == parent[:64]
+
+
+def test_codex_thread_headers_fall_back_to_conversation_id():
+    headers, _ = _headers("codex", replace(_request(()), conversation_id="conv"))
+    assert headers["thread-id"] == headers["x-client-request-id"] == "conv"
+
+
+def test_grok_headers_unchanged():
+    headers, _ = _headers("grok", replace(_request(()), conversation_id="conv", thread_id="own"))
+    assert headers["x-grok-conv-id"] == "conv"
+    assert "session-id" not in headers and "thread-id" not in headers
+    assert "x-client-request-id" not in headers

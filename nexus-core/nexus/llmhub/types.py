@@ -121,6 +121,7 @@ class Request:
     tools: tuple[ToolSpec, ...] = ()
     reasoning_effort: str | None = None
     conversation_id: str | None = None  # stable per conversation; used for prompt caching
+    thread_id: str | None = None  # the session's own id; falls back to conversation_id
 
 
 # -- Stream events ----------------------------------------------------------

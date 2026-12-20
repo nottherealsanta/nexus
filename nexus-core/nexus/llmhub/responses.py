@@ -67,6 +67,7 @@ class ResponsesQuirks:
     replay_raw: bool = False  # send this provider's own output items back verbatim
     prompt_cache_key: bool = False  # send the conversation id as `prompt_cache_key`
     session_header: str | None = None  # header that carries the conversation id
+    thread_headers: bool = False  # send `thread-id` and `x-client-request-id` for the session
     initiator_header: bool = False  # Copilot: `x-initiator: user|agent` per request
     vision_header: bool = False  # Copilot: `copilot-vision-request: true` when the request carries an image
     instructions_in_input: bool = False  # Codex: send base instructions as the first developer input item, not `instructions`
@@ -291,6 +292,10 @@ class ResponsesProvider:
         headers = {"content-type": "application/json", "accept": "text/event-stream"}
         if self._quirks.session_header and req.conversation_id:
             headers[self._quirks.session_header] = req.conversation_id[:CACHE_KEY_MAX]
+        if self._quirks.thread_headers and req.conversation_id:
+            thread_id = (req.thread_id or req.conversation_id)[:CACHE_KEY_MAX]
+            headers["thread-id"] = thread_id
+            headers["x-client-request-id"] = thread_id
         if self._quirks.initiator_header:
             last = req.messages[-1].role if req.messages else "user"
             headers["x-initiator"] = "user" if last == "user" else "agent"

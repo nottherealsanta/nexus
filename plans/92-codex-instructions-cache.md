@@ -21,7 +21,9 @@ The user runs out of Codex quota much faster than expected. We compared how we c
 | omp | `moveCodexInstructionsToInput` deletes `body.instructions` and prepends the same developer message, **unconditionally** (also outside "Responses Lite") | `request-transformer.ts` 381–394 and 519 |
 
 Everything else in our body already matches (`store:false`, stream, `include: reasoning.encrypted_content`,
-`prompt_cache_key`, `session_id` header, `parallel_tool_calls:false`, tools as a top-level array, `tool_choice:auto`).
+`prompt_cache_key`, `parallel_tool_calls:false`, tools as a top-level array, `tool_choice:auto`). The header part is
+done: Codex now sends `session-id` (the cache key), `thread-id` and `x-client-request-id` (the session's own id)
+instead of `session_id` (plan section 6).
 The cache key is stable per session (`runtime.py` 3799: session id, or the parent's key for a fork).
 
 ### Evidence in `~/.nexus/nexus.db` (`turn_request`, last 3 days, read-only)
@@ -232,7 +234,8 @@ Step 7 before/after numbers: to be filled after landing + measurement.
 ## 6. Not in this item (noticed while comparing, no evidence they matter yet)
 
 - Sticky routing and metadata Codex CLI and omp send and we do not: replaying `x-codex-turn-state` within a turn,
-  `x-client-request-id`, `x-codex-window-id`, an installation id, `client_metadata`. They may help cache routing; check
+  `x-codex-window-id`, an installation id, `client_metadata`. (`x-client-request-id` is now sent alongside `session-id`
+  and `thread-id`.) They may help cache routing; check
   the step 7 numbers first, and only then add them (an `openai-beta` WebSocket path is a much larger item).
 - `previous_response_id` incremental requests over WebSocket (Codex CLI, and omp on its WebSocket path): fewer bytes
   sent, not obviously fewer billed tokens.

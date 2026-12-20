@@ -147,6 +147,7 @@ async def test_fork_repeats_the_parents_request_prefix(env):
     assert forked.tools == calling.tools and "fork" in [t.name for t in forked.tools]
     assert (forked.model, forked.reasoning_effort) == (calling.model, calling.reasoning_effort) == ("main", "high")
     assert forked.conversation_id == calling.conversation_id == parent["id"]
+    assert calling.thread_id == parent["id"] and forked.thread_id == child["id"]
     codex = PROVIDERS["codex"].quirks
     parent_body = build_body(calling, origin="codex", quirks=codex)
     fork_body = build_body(forked, origin="codex", quirks=codex)

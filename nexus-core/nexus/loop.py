@@ -223,6 +223,7 @@ class Agent:
         max_steps: int = MAX_STEPS,
         messages: list[Message] | None = None,
         conversation_id: str | None = None,
+        thread_id: str | None = None,
         inbox: Inbox | None = None,
         steering: Callable[[], list[tuple[str, Message]]] | None = None,
         refresh: Callable[[Any], None] | None = None,
@@ -264,6 +265,7 @@ class Agent:
         self.approve = approve
         self.max_steps = max_steps
         self.conversation_id = conversation_id or uuid.uuid4().hex
+        self.thread_id = thread_id
         self.messages: list[Message] = list(messages or [])
         self.inbox = inbox
         self.steering = steering
@@ -299,6 +301,7 @@ class Agent:
             tools=tools if self.retain_tools_on_budget or not self._budget_error() else (),
             reasoning_effort=self.reasoning_effort,
             conversation_id=self.conversation_id,
+            thread_id=self.thread_id,
         )
 
     def _add(self, message: Message, notices: tuple[dict[str, Any], ...] = ()) -> MessageAdded:

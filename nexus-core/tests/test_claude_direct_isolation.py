@@ -28,7 +28,7 @@ def test_existing_provider_routes_are_independent(provider, kind, monkeypatch, t
 
 def test_claude_is_the_only_registered_direct_provider():
     assert [f.name for f in dataclasses.fields(Request)] == [
-        "model", "instructions", "messages", "tools", "reasoning_effort", "conversation_id"]
+        "model", "instructions", "messages", "tools", "reasoning_effort", "conversation_id", "thread_id"]
     assert SIGN_INS["claude"] is ClaudeDirectAuth
     assert "claude-direct" not in PROVIDERS and "claude-direct" not in SIGN_INS
     assert split_ref("claude-direct/model") == ("claude", "model")
