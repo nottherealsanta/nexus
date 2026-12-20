@@ -408,6 +408,7 @@ class Runtime:
             title_of=self._session_title)
         self.inboxes: dict[str, list[str | Notice]] = {}  # session id -> notices waiting for its next model call
         self.notify: dict[str, str] = {}  # child id -> parent id, for children started with wait: false
+        self.resume_waiting: dict[str, set[str]] = {}  # parent id -> resumed children whose report is still pending
         self.deferred_reports: dict[str, list[str]] = {}  # parent handing off -> child ids whose delivery waits
         self.report_lock = asyncio.Lock()  # serializes report-route delivery and handoff route moves
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
@@ -4557,6 +4558,31 @@ class Runtime:
             self.store.set_report_pending(child_id, None)
             if self.store.session(parent_id) is None:
                 return
+            pending = self.resume_waiting.get(parent_id)
+            if pending is not None and child_id in pending:
+                pending.discard(child_id)
+                resume = not pending
+                if resume:
+                    self.resume_waiting.pop(parent_id, None)
+                notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
+                meta = self._child_notice(child_id)
+                self.bus.publish("session.notified", {"from": child_id, "text": notice, "notice": meta},
+                                 session_id=parent_id)
+                stored = self.store.append_message(
+                    parent_id, Message("user", (Text(notice),)), notices=(meta,))
+                self._publish_message(parent_id, stored)
+                if resume:
+                    parent = self.store.session(parent_id)
+                    if parent is not None:
+                        try:
+                            if self._resume_marker(parent) is not None:
+                                self._resume_marked_session(parent)
+                            else:
+                                self._begin_continuation(parent)
+                        except Exception:
+                            logging.getLogger(__name__).exception(
+                                "resuming interrupted session %s failed", parent_id)
+                return
             await self._cache_waiting(parent_id)  # its last notifying child may be gone
             self._send_report(child_id, parent_id)
 
@@ -4653,6 +4679,8 @@ class Runtime:
         session_id = session.id
         self.errors.pop(session_id, None)
         self.error_details.pop(session_id, None)
+        if origin != "continuation":
+            self._clear_resume_state(session_id)
         data: dict[str, Any] = {"origin": origin}
         if continuation is not None:
             data["continuation"] = continuation
@@ -4789,14 +4817,35 @@ class Runtime:
         self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
         return self._start_input(session_id, items[0])
 
-    def continue_session(self, session_id: str, *, mutation: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Start a normal turn from the stored context, with no new user message.
+    @staticmethod
+    def _resume_marker(session: Session) -> dict[str, Any] | None:
+        if not session.resume_marker:
+            return None
+        try:
+            marker = json.loads(session.resume_marker)
+        except ValueError:
+            return None
+        if not isinstance(marker, dict) or not isinstance(marker.get("with"), str):
+            return None
+        return marker
 
-        This is an explicit client action. It refuses an empty conversation, an
-        archived tree, a running turn and a session a crash left unreconciled; it
-        never calls startup recovery for other sessions.
-        """
-        session = self.session(session_id)
+    def _clear_resume_state(self, session_id: str) -> None:
+        ids = self.store.tree_ids(session_id)
+        self.store.clear_resume_markers(session_id)
+        for sid in ids:
+            self.resume_waiting.pop(sid, None)
+
+    def _resume_marked_session(self, session: Session) -> dict[str, Any]:
+        marker = self._resume_marker(session)
+        if marker is not None:
+            route = marker.get("report_to") or session.parent_id
+            if route and self.store.session(route) is not None:
+                self._route_report(session.id, route)
+            self.store.clear_resume_marker(session.id)
+        return self._begin_continuation(self.session(session.id))
+
+    def _continuation_link(self, session: Session) -> dict[str, Any]:
+        session_id = session.id
         if self._worker_ref(session):
             raise Conflict("External workers cannot continue without a user message; send a follow-up instead")
         self._check_turn_start(session)
@@ -4824,6 +4873,12 @@ class Runtime:
             link["reconciliation"] = reconciliation.json()
         else:
             link["reconciliation"] = None
+        return link
+
+    def _begin_continuation(self, session: Session, *, mutation: dict[str, Any] | None = None,
+                            link: dict[str, Any] | None = None) -> dict[str, Any]:
+        if link is None:
+            link = self._continuation_link(session)
         response = {"status": "busy", "origin": "continuation", "continuation": link,
                     "reconciled": link.get("reconciliation")}
         if mutation is not None:
@@ -4831,6 +4886,66 @@ class Runtime:
         turn = self._begin_turn(session, user_text=NO_USER_MESSAGE, origin="continuation",
                                 continuation=link, mutation=mutation)
         return {**response, "turn_id": turn["id"]}
+
+    def _resume_interrupted_descendants(self, session: Session, marked: list[tuple[Session, dict[str, Any]]]) -> None:
+        marked_ids = {child.id for child, _ in marked}
+        waiting: dict[str, set[str]] = {}
+        for child, _ in marked:
+            if child.parent_id == session.id or child.parent_id in marked_ids:
+                waiting.setdefault(child.parent_id, set()).add(child.id)
+        for parent_id, child_ids in waiting.items():
+            self.resume_waiting[parent_id] = child_ids
+        for child, _ in marked:
+            if child.id not in waiting:
+                self._resume_marked_session(child)
+        if session.id not in waiting:
+            self._begin_continuation(session)
+
+    def continue_session(self, session_id: str, *, mutation: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Start a normal turn from the stored context, with no new user message.
+
+        This is an explicit client action. It refuses an empty conversation, an
+        archived tree, a running turn and a session a crash left unreconciled; it
+        never calls startup recovery for other sessions.
+        """
+        session = self.session(session_id)
+        if session_id in self.resume_waiting:
+            raise Conflict(f"session {session_id} is resuming its interrupted sub agents")
+        if self._worker_ref(session):
+            raise Conflict("External workers cannot continue without a user message; send a follow-up instead")
+        self._check_turn_start(session)
+        unfinished = next((turn for turn in self.store.turns_for_session(session_id)
+                           if turn["status"] == "running" or turn["recovery"] == "pending"), None)
+        if unfinished is not None:
+            raise Conflict(
+                f"session {session_id} has unfinished durable turn {unfinished['id']}; restart the daemon so "
+                "startup recovery reconciles it before continuing"
+            )
+        if not self.store.has_messages(session_id):
+            raise ValueError(
+                f"session {session_id} has no stored messages to continue; send a prompt first "
+                f"(POST /api/session/{session_id}/prompt or `nexus run --session {session_id} \"…\"`)"
+            )
+        link = self._continuation_link(session)
+        marked = [(child, marker) for child in self.store.descendants(session_id)
+                  if (marker := self._resume_marker(child)) is not None and marker["with"] == session_id]
+        if marked:
+            self._resume_interrupted_descendants(session, marked)
+            response = {"status": "busy", "origin": "continuation", "continuation": link,
+                        "reconciled": link.get("reconciliation")}
+            if mutation is not None:
+                self.record_mutation(mutation["key"], mutation["fingerprint"], mutation["operation"],
+                                     mutation["target"], status=202,
+                                     body={**response, "idempotency_key": mutation["key"]},
+                                     resource=session_id)
+            return response
+        marker = self._resume_marker(session)
+        if marker is not None:
+            route = marker.get("report_to") or session.parent_id
+            if route and self.store.session(route) is not None:
+                self._route_report(session_id, route)
+            self.store.clear_resume_marker(session_id)
+        return self._begin_continuation(session, mutation=mutation, link=link)
 
     def turn_summaries(self, session_id: str, **kwargs: Any) -> dict[str, Any]:
         page = self.store.turn_summaries(session_id, **kwargs)
@@ -5383,11 +5498,14 @@ class Runtime:
                     is_error=True,
                 ))
             elif call.id in started and call.name in ("session", agent_files.FORK_TOOL) and (child := self._child_for_call(session_id, call.id)):
-                stopped = ("the sub agent was not stopped and may still be working" if failure
-                           else "the sub agent was interrupted too and may have changed the workspace")
+                if failure:
+                    outcome = "the sub agent was not stopped and may still be working"
+                else:
+                    outcome = ("the sub agent was interrupted too and may have changed the workspace. "
+                               "On continue this session resumes it and its result will arrive as a sub agent report")
                 results.append(ToolResult(
                     call.id,
-                    f"{cause} while sub agent {child.id} ({self._child_label(child)}) was working; {stopped}."
+                    f"{cause} while sub agent {child.id} ({self._child_label(child)}) was working; {outcome}."
                     + self._resume_hint(session_id, child.id) + self._child_size(child.id),
                     is_error=True,
                 ))
@@ -5406,6 +5524,18 @@ class Runtime:
 
     async def interrupt(self, session_id: str, *, reason: str = "the turn was interrupted") -> bool:
         descendants = self.store.descendants(session_id)
+        if reason == "the turn was interrupted":
+            for child in descendants:
+                task = self.turns.get(child.id)
+                if task is None or task.done():
+                    continue
+                current = self.store.session(child.id)
+                if current is None or self._resume_marker(current) is not None:
+                    continue
+                route = (self.notify.get(child.id)
+                         or (current.report_to if current.report_pending or current.report_to is not None else None)
+                         or current.parent_id)
+                self.store.set_resume_marker(child.id, session_id, route)
         # Closing a pending question before cancelling its turn publishes one cancellation outcome,
         # so a reply racing with the interrupt cannot also resolve it.
         self.close_questions({session_id, *(child.id for child in descendants)}, reason)
