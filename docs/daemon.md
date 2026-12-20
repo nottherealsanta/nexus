@@ -651,13 +651,25 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   child ID and reach the chain head; the continuation's own children are
   carried by the same W4.1 rule as a root's.
 - **`message_session`.** New root sessions with `session` or `fork` include
-  `message_session {session, message}` in the starting snapshot unless disabled.
+  `message_session {session, message, mode?}` in the starting snapshot unless disabled.
   Creating a child never adds a tool to the prefix. Older snapshots retain
   their original tools. At execution time it messages only a direct
-  child of the calling session (any other id is a tool error). A working child gets the message before its next model call
-  (a steer); an idle child starts a new turn on its existing conversation. The
-  call returns at once and the child's answer comes back as a `session.notified`
-  notification, as for `wait: false`. It can be switched off in
+  child of the calling session (any other id is a tool error). `mode` is `steer`
+  (default), `queue` or `interrupt`. On a working child, `steer` adds a pending
+  steer (delivered before its next model call), `queue` adds a pending queue
+  input (starts a new turn after the current one finishes; the new turn reports
+  to the same route), and `interrupt` cancels the current turn — including a
+  running tool call, whose process group `bash` kills — and starts a turn with
+  this message first via `interrupt_prompt`, suppressing the interrupted turn's
+  report so the launch route gets one report, from the new turn. Pending steers
+  and queued messages stay and run after the new turn, as for the user's own
+  interrupt. Messages sent this way carry origin `root agent` or `sub agent`
+  (the launcher), plus delivery `steer`/`queued` when delivered from a pending
+  input, so clients label them in the child's timeline. An idle child starts a
+  new turn for every mode. External-worker
+  children refuse `interrupt` with a tool error and name `queue` instead; their
+  `steer` falls back to `queue`. The call returns at once and the child's answer
+  comes back as a `session.notified` notification, as for `wait: false`. It can be switched off in
   `disabled_tools`, and it is never bound inside `code`.
 - **Forks.** the `fork` tool starts a child that copies the parent's request
   prefix: its snapshot, resolved model and effort, permission, switches and

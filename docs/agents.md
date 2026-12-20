@@ -367,8 +367,14 @@ tools gets one line saying so. Keep agent bodies tool-agnostic: naming tools
 would leave stale advice when those tools are disabled.
 
 New root sessions with `session` or `fork` offer `message_session` from their
-first model request, unless disabled. It can steer a working child or send a
-follow-up to an idle one; calls are checked against the caller's direct children.
+first model request, unless disabled. `message_session {session, message, mode?}`
+can steer a working child (`steer`, the default: before its next model call),
+queue a follow-up turn (`queue`: after the current turn finishes) or interrupt
+and redirect it (`interrupt`: stop the current turn and any running tool call,
+then run this message first; external-worker children refuse it and take
+`queue`); an idle child starts a new turn for every mode. Calls are checked
+against the caller's direct children. A message from the launcher appears in the
+child's timeline with its delivery mode and origin (`root agent` or `sub agent`).
 Launching a child never changes the parent's tool definitions or their order.
 Existing snapshots retain their original roster: delegation does not retrofit a
 missing `message_session` into earlier context. See [session trees](daemon.md#session-trees-who-launched-whom).

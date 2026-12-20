@@ -1187,15 +1187,21 @@ class Runtime:
         return {
             "name": agent_files.MESSAGE_TOOL,
             "description": (
-                "Send a message to a sub agent you launched with `session` or `fork`. If the child is working, the message "
-                "reaches it before its next model call (a steer). If it is idle, the message starts a new turn on its "
-                "existing conversation. Returns at once; the child's answer arrives as a message when it finishes."
+                "Send a message to a sub agent you launched with `session` or `fork`. `mode` says when it arrives: "
+                "`steer` (default) adds information to work in progress and reaches it before its next model call; "
+                "`queue` starts a follow-up turn after the current turn finishes; `interrupt` stops its current turn, "
+                "including any running tool call, and starts a turn with this message first - use it to change "
+                "direction or when the sub agent is stuck in a long command. An idle sub agent starts a new turn for "
+                "every mode. Returns at once; the sub agent's answer arrives as a message when it finishes. External-"
+                "worker sub agents cannot be interrupted; use `queue`."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "session": {"type": "string", "description": "Id of a sub agent this session launched"},
-                    "message": {"type": "string", "description": "What to tell the child"},
+                    "message": {"type": "string", "description": "What to tell the sub agent"},
+                    "mode": {"type": "string", "enum": ["steer", "queue", "interrupt"], "default": "steer",
+                             "description": "steer: add to work in progress; queue: next turn; interrupt: stop the current turn and run this first"},
                 },
                 "required": ["session", "message"],
                 "additionalProperties": False,
@@ -3654,7 +3660,7 @@ class Runtime:
             return await self._launch(session.id, {**args, "agent": agent_files.FORK_AGENT}, ctx.call_id, wait_default=True)
 
         async def run_message(args: dict[str, Any], ctx: ToolContext) -> str:
-            return self._message_child(session.id, args)
+            return await self._message_child(session.id, args)
 
         async def run_list(args: dict[str, Any], ctx: ToolContext) -> str:
             return self._list_children(session.id)
@@ -4179,10 +4185,18 @@ class Runtime:
             self._publish_message(child.id, item)
         return child
 
-    def _message_child(self, parent_id: str, args: dict[str, Any]) -> str:
+    def _agent_origin(self, launcher_id: str) -> str:
+        """How a message from the agent that launched a sub agent is labelled in its timeline."""
+        launcher = self.session(launcher_id)
+        return "root agent" if launcher.parent_id is None else "sub agent"
+
+    async def _message_child(self, parent_id: str, args: dict[str, Any]) -> str:
         message = args.get("message")
         if not isinstance(message, str) or not message.strip():
             raise ToolError("message must be a non-empty string")
+        mode = args.get("mode", "steer")
+        if mode not in ("steer", "queue", "interrupt"):
+            raise ToolError('mode must be "steer", "queue" or "interrupt"')
         child_id = args.get("session")
         if not isinstance(child_id, str) or not child_id:
             raise ToolError("session must be the id of a sub agent you launched")
@@ -4194,21 +4208,39 @@ class Runtime:
         if child is None:
             raise ToolError(f"{child_id} is not a sub agent of this session; message only children you launched")
         child_id = child.id
+        origin = self._agent_origin(parent_id)
         # The answer comes back as a notification, as for `wait: false`.
         if child_id in self.turns:
+            if mode == "interrupt":
+                if self._worker_ref(child):
+                    raise ToolError(
+                        f"external-worker sub agent {child_id} cannot be interrupted mid-turn; use mode \"queue\" to "
+                        "send it as the next turn")
+                try:
+                    await self.interrupt_prompt(child_id, message, via=origin, suppress_report=True)
+                except Conflict as exc:
+                    raise ToolError(str(exc)) from exc
+                # The interrupted turn reports nothing; the new turn sends the one answer.
+                self._route_report(child_id, parent_id)
+                return (f"Interrupted sub agent {child_id} ({self._child_label(child)}); it started a new turn with "
+                        "your message. Its answer will arrive as a message when it finishes.")
             self._route_report(child_id, parent_id)
-            if self._worker_ref(child):
-                self.prompt(child_id, message, mode="queue")
-                return f"Message queued for external-worker subagent {child_id}; it will run in a follow-up turn, not steer the CLI mid-turn."
-            self.inboxes.setdefault(child_id, []).append(message)
-            return (f"Message queued for sub agent {child_id} ({self._child_label(child)}), which is working; it sees it "
+            if self._worker_ref(child) or mode == "queue":
+                self.prompt(child_id, message, mode="queue", via=origin)
+                if self._worker_ref(child):
+                    return f"Message queued for external-worker subagent {child_id}; it will run in a follow-up turn, not steer the CLI mid-turn."
+                return (f"Message queued for sub agent {child_id} ({self._child_label(child)}), which is working; it will "
+                        "run as a new turn after the current one finishes. Its answer will arrive as a message when it "
+                        "finishes.")
+            self.prompt(child_id, message, mode="steer", via=origin)
+            return (f"Message sent to sub agent {child_id} ({self._child_label(child)}), which is working; it will see it "
                     "before its next model call. Its answer will arrive as a message when it finishes.")
         try:
             self._check_turn_start(child)
         except (Conflict, Busy) as exc:
             raise ToolError(str(exc)) from exc
         self._route_report(child_id, parent_id)
-        self.prompt(child_id, message)
+        self.prompt(child_id, message, via=origin)
         return (f"Sub agent {child_id} ({self._child_label(child)}) was idle; started a new turn with your message. Its "
                 "answer will arrive as a message when it finishes.")
 
@@ -4765,11 +4797,14 @@ class Runtime:
 
     async def interrupt_prompt(self, session_id: str, text: str, *, images: list[dict[str, Any]] | None = None,
                                pastes: list[dict[str, Any]] | None = None, mutation: dict[str, Any] | None = None,
-                               typed: bool = False, via: str | None = None) -> dict[str, Any]:
+                               typed: bool = False, via: str | None = None,
+                               suppress_report: bool = False) -> dict[str, Any]:
         """Interrupt the running turn (as Esc does) and start a turn with this message, which runs first.
 
         Pending steers and queued messages stay and run after it. Idle, this is `send`. Checked before
-        anything is cancelled, so a refused message never costs the user their running turn."""
+        anything is cancelled, so a refused message never costs the user their running turn.
+        `suppress_report` clears the route so the interrupted turn sends no report to its launcher (the new
+        turn reports instead); the caller restores the route."""
         session = self.session(session_id)
         if session_id in self.closing_sessions:
             raise Conflict("session is being deleted")
@@ -4782,6 +4817,9 @@ class Runtime:
             raise ValueError("text or images must not be empty")
         if self._worker_ref(session):
             raise Conflict("External-worker turns cannot be interrupted and replaced; queue the message instead")
+        if suppress_report:
+            self.notify.pop(session_id, None)
+            self.store.set_report_pending(session_id, None)
         # Hold first: if the turn ends by itself while we cancel, the queue must not start before this message.
         self.inputs.hold(session_id, True)
         await self.interrupt(session_id)
@@ -5394,6 +5432,8 @@ class Runtime:
                 if leftover:
                     self.inboxes.setdefault(session_id, []).extend(leftover)
                 self._start_input(session_id, queued[0])
+                if watcher is not None and self.store.session(watcher) is not None:
+                    self._route_report(session_id, watcher)  # the queued follow-up reports too
             elif leftover and self.store.session(session_id) is not None:
                 if watcher is not None:
                     self._route_report(session_id, watcher)

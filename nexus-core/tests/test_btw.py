@@ -87,7 +87,7 @@ async def test_btw_cannot_launch_forks_or_message_sessions(env):
     with pytest.raises(ToolError, match="a fork cannot launch"):
         await rt._launch(child.id, {"agent": "quick", "prompt": "bad"}, None)
     with pytest.raises(ToolError, match="a fork cannot message"):
-        rt._message_child(child.id, {"session": "bad", "message": "bad"})
+        await rt._message_child(child.id, {"session": "bad", "message": "bad"})
 
 
 async def test_btw_nested_code_calls_share_the_budget(env):

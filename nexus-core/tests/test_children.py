@@ -1,5 +1,7 @@
 import asyncio
 import json
+import os
+import time
 
 import httpx
 import pytest
@@ -798,7 +800,7 @@ async def test_message_session_steers_a_working_child(env):
     [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
     assert child["status"] == "busy"
 
-    result = rt._message_child(parent["id"], {"session": child["id"], "message": "change course"})
+    result = await rt._message_child(parent["id"], {"session": child["id"], "message": "change course"})
     assert "which is working" in result
     providers["parent"].replies = [[Text("noted 1")], [Text("noted 2")]]
     gate.set()
@@ -807,8 +809,165 @@ async def test_message_session_steers_a_working_child(env):
     child_texts = await _texts(client, child["id"])
     assert ("user", "change course") in child_texts
     assert child_texts[-1] == ("assistant", "after steer")
+    steered = next(m for m in rt.store.messages(child["id"]) if m.message.role == "user" and
+                   any(isinstance(p, Text) and p.text == "change course" for p in m.message.parts))
+    assert (steered.delivery, steered.origin) == ("steer", "root agent")
     notices = [t for role, t in await _texts(client, parent["id"]) if role == "user" and t.startswith("[Notification")]
     assert notices and notices[-1].endswith("after steer")
+
+
+def _user_texts(request):
+    return ["\n".join(p.text for p in m.parts if isinstance(p, Text)) for m in request.messages if m.role == "user"]
+
+
+async def test_message_session_queues_a_follow_up_turn(env):
+    rt, client, providers, workspace = env
+    gate = asyncio.Event()
+    providers["child"] = StepGated([[Text("first turn done")], [Text("queued turn done")]], gates=[gate, None])
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False)], [Text("started")],
+                                   [Text("noted 1")], [Text("noted 2")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+
+    result = await rt._message_child(parent["id"], {"session": child["id"], "message": "next thing", "mode": "queue"})
+    assert "Message queued for sub agent" in result and "which is working" in result
+    gate.set()
+    await _idle(rt)
+
+    requests = providers["child"].requests
+    assert len(requests) == 2
+    assert "next thing" not in _user_texts(requests[0])
+    assert _user_texts(requests[1])[-1] == "next thing"
+    queued = next(m for m in rt.store.messages(child["id"]) if m.message.role == "user" and
+                  any(isinstance(p, Text) and p.text == "next thing" for p in m.message.parts))
+    assert (queued.delivery, queued.origin) == ("queued", "root agent")
+    child_texts = await _texts(client, child["id"])
+    assert ("assistant", "first turn done") in child_texts and ("assistant", "queued turn done") in child_texts
+    notices = [t for role, t in await _texts(client, parent["id"]) if role == "user" and t.startswith("[Notification")]
+    assert len(notices) == 2 and notices[-1].endswith("queued turn done")
+
+
+async def test_message_session_interrupt_kills_a_long_bash_and_runs_first(env):
+    rt, client, providers, workspace = env
+    pid_file = workspace / "sleep.pid"
+    providers["child"] = Scripted([
+        [_tool_call("b1", "bash", command=f"echo $$ > '{pid_file}'; exec sleep 600", timeout=600)],
+        [Text("changed course")],
+    ])
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False)], [Text("started")],
+                                   [Text("noted")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    await until(lambda: pid_file.exists() and pid_file.read_text().strip()
+                and rt.store.running_tool(child["id"]) is not None, "the child's sleep to be running")
+    pid = int(pid_file.read_text().strip())
+    os.kill(pid, 0)
+
+    started = time.monotonic()
+    result = await rt._message_child(parent["id"], {"session": child["id"], "message": "stop and do this",
+                                                     "mode": "interrupt"})
+    elapsed = time.monotonic() - started
+    assert "Interrupted sub agent" in result
+    assert elapsed < 1.0, f"interrupt took {elapsed:.2f}s"
+    for _ in range(100):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            break
+        await asyncio.sleep(0.02)
+    else:
+        pytest.fail(f"the child's bash process {pid} is still alive")
+
+    await _idle(rt)
+    turns = rt.store.turns_for_session(child["id"])
+    assert [t["status"] for t in turns] == ["interrupted", "completed"]
+    assert turns[0]["error"]["kind"] == "interrupted"
+    requests = providers["child"].requests
+    assert len(requests) == 2 and "stop and do this" in _user_texts(requests[1])[-1]
+    texts = await _texts(client, child["id"])
+    assert ("assistant", "changed course") in texts
+    tool_output = next(t for role, t in texts if role == "tool")
+    assert tool_output.startswith("interrupted by the user while this tool was running")
+    # The interrupted turn reports nothing; one report, from the new turn, reaches the root agent.
+    notices = [t for role, t in await _texts(client, parent["id"]) if role == "user" and t.startswith("[Notification")]
+    assert len(notices) == 1 and notices[0].endswith("changed course")
+    assert all("was interrupted" not in t for t in _request_texts(providers["parent"].requests[-1]))
+
+
+async def test_message_session_interrupt_runs_before_pending_queue_and_steer(env):
+    rt, client, providers, workspace = env
+    providers["child"] = Scripted([
+        [_tool_call("b1", "bash", command="exec sleep 600", timeout=600)],
+        [Text("answer now")], [Text("answer later")], [Text("answer steered")],
+    ])
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False)], [Text("started")],
+                                   [Text("n1")], [Text("n2")], [Text("n3")], [Text("n4")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    await until(lambda: (tool := rt.store.running_tool(child["id"])) is not None
+                and "sleep 600" in tool["arguments"], "the child's sleep to be running")
+
+    await rt._message_child(parent["id"], {"session": child["id"], "message": "later", "mode": "queue"})
+    await rt._message_child(parent["id"], {"session": child["id"], "message": "steered", "mode": "steer"})
+    await rt._message_child(parent["id"], {"session": child["id"], "message": "now", "mode": "interrupt"})
+    await _idle(rt)
+
+    requests = providers["child"].requests
+    assert len(requests) == 4
+    assert "now" in _user_texts(requests[1])[-1]
+    assert "later" not in _request_texts(requests[1]) and "steered" not in _request_texts(requests[1])
+    assert _user_texts(requests[2])[-1] == "later" and _user_texts(requests[3])[-1] == "steered"
+
+
+async def test_message_session_modes_start_a_new_turn_when_idle_and_label_the_launcher(env):
+    rt, client, providers, workspace = env
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="first")], [Text("done")]]
+    providers["child"].replies = [[Text("one")]]
+    await _prompt_and_wait(rt, client, parent["id"])
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    assert rt._agent_origin(parent["id"]) == "root agent" and rt._agent_origin(child["id"]) == "sub agent"
+    providers["parent"].replies.extend([[Text("noted")] for _ in range(6)])
+    for mode in ("steer", "queue", "interrupt"):
+        providers["child"].replies.append([Text(f"answer {mode}")])
+        args = {"session": child["id"], "message": f"ping {mode}"}
+        if mode != "steer":
+            args["mode"] = mode
+        result = await rt._message_child(parent["id"], args)
+        assert "was idle; started a new turn" in result
+        await _idle(rt)
+    texts = await _texts(client, child["id"])
+    for mode in ("steer", "queue", "interrupt"):
+        assert ("assistant", f"answer {mode}") in texts
+    assert f"{child['id']} (agent helper) idle" in rt._list_children(parent["id"])
+    with pytest.raises(runtime_module.ToolError, match="mode must be"):
+        await rt._message_child(parent["id"], {"session": child["id"], "message": "x", "mode": "later"})
+
+
+async def test_message_session_interrupt_refuses_external_workers_and_suggests_queue(env):
+    rt, client, providers, workspace = env
+    gate = asyncio.Event()
+    providers["child"] = Scripted([[Text("first")]], gate=gate)
+    parent = await _start_parent(client, workspace)
+    providers["parent"].replies = [[_call("c1", agent="helper", prompt="work", wait=False)], [Text("started")]]
+    await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
+    await until(lambda: parent["id"] not in rt.turns and rt.turns, "the parent turn to end with the child running")
+    [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
+    workers = {"ref": "agy/gemini"}
+    rt._worker_ref = lambda session: workers["ref"] if session.id == child["id"] else None
+    with pytest.raises(runtime_module.ToolError) as exc:
+        await rt._message_child(parent["id"], {"session": child["id"], "message": "stop", "mode": "interrupt"})
+    assert "external-worker sub agent" in str(exc.value) and "cannot be interrupted" in str(exc.value)
+    assert 'use mode "queue"' in str(exc.value)
+    assert child["id"] in rt.turns  # the refusal did not stop the worker
+    gate.set()
+    await _idle(rt)
 
 
 def _escalate(call_id, **args):
@@ -1373,7 +1532,7 @@ async def test_carried_child_reports_to_the_new_session_and_is_messageable(env):
     listing = rt._list_children(new["id"])
     assert child["id"] in listing and uncarried["id"] not in listing
     with pytest.raises(runtime_module.ToolError, match="not a sub agent"):
-        rt._message_child(new["id"], {"session": uncarried["id"], "message": "x"})
+        await rt._message_child(new["id"], {"session": uncarried["id"], "message": "x"})
     with pytest.raises(runtime_module.ToolError, match="not a child"):
         rt._inspect_child(new["id"], {"session": uncarried["id"]})
     gate.set()
@@ -1383,7 +1542,7 @@ async def test_carried_child_reports_to_the_new_session_and_is_messageable(env):
     assert len(notices) == 1 and notices[0].endswith("first")
     assert not [t for role, t in await _texts(client, parent["id"])
                 if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
-    assert "was idle; started a new turn" in rt._message_child(
+    assert "was idle; started a new turn" in await rt._message_child(
         new["id"], {"session": child["id"], "message": "change course"})
     await _idle(rt)
     notices = [t for role, t in await _texts(client, new["id"])
@@ -1601,7 +1760,7 @@ async def test_repeated_handoffs_carry_or_drop_owned_children(env):
     assert [child.id for child in rt._owned_children(c["id"])] == [keep["id"]]
     assert keep["id"] in rt._list_children(c["id"]) and drop["id"] not in rt._list_children(c["id"])
     with pytest.raises(runtime_module.ToolError, match="not a sub agent"):
-        rt._message_child(c["id"], {"session": drop["id"], "message": "x"})
+        await rt._message_child(c["id"], {"session": drop["id"], "message": "x"})
     c_text = (await client.get(f"/api/session/{c['id']}/message")).json()[0]["parts"][0]["text"]
     assert f'{drop["id"]} (helper, "Drop", running → interrupted)' in c_text
     providers["parent"].replies.append([Text("thank")])
@@ -1615,7 +1774,7 @@ async def test_repeated_handoffs_carry_or_drop_owned_children(env):
     assert not [t for role, t in await _texts(client, parent["id"])
                 if role == "user" and t and t.startswith("[Notification: sub agent finished]")]
     providers["parent"].replies.append([Text("thanks again")])
-    assert "was idle; started a new turn" in rt._message_child(
+    assert "was idle; started a new turn" in await rt._message_child(
         c["id"], {"session": keep["id"], "message": "next"})
     await _idle(rt)
     notices = [t for role, t in await _texts(client, c["id"])
@@ -1764,7 +1923,7 @@ async def test_message_session_with_the_old_child_id_reaches_the_continuation(en
     cont = next(c for c in children if c["continued_from"] == old["id"])
     providers["parent"].replies.append([Text("followed up")])
 
-    result = rt._message_child(parent["id"], {"session": old["id"], "message": "follow up"})
+    result = await rt._message_child(parent["id"], {"session": old["id"], "message": "follow up"})
     assert f"Sub agent {cont['id']}" in result and "was idle; started a new turn" in result
     assert old["id"] not in rt._list_children(parent["id"]) and cont["id"] in rt._list_children(parent["id"])
     inspected = rt._inspect_child(parent["id"], {"session": old["id"]})

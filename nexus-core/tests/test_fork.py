@@ -211,7 +211,7 @@ async def test_a_fork_cannot_start_or_message_sessions(env):
     refused = [p for m in rt.store.messages(child.id)[1:] if m.message.role == "tool" for p in m.message.parts]
     assert len(refused) == 2 and all(p.is_error and "a fork cannot launch subagents or forks" in p.output for p in refused)
     with pytest.raises(runtime_module.ToolError, match="a fork cannot message other sessions"):
-        rt._message_child(child.id, {"session": parent["id"], "message": "hi"})
+        await rt._message_child(child.id, {"session": parent["id"], "message": "hi"})
 
 
 async def test_fork_refused_when_the_parent_context_is_nearly_full(env):
