@@ -33,7 +33,7 @@ run at the same time**. Update the status table when a step lands.
 | 02 | [02-timeline-rail.md](02-timeline-rail.md) | Turn dots beside the scrollbar, hover-only line scrollbar; drop the tool-group `· ✕ N failed` badge (Rune + TUI) | 00 | Not started |
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation; drop the root-agent row from the left Subagents section (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
-| 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
+| 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Done (`0854bf5`, 2026-12-20; real-device check open: no provisioning profile) |
 | 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–20 | Not started |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |

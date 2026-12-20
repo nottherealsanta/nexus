@@ -28,6 +28,10 @@ feature still needs the user's yes (plan 57 holds the candidates) — list ideas
 which is macOS-only. Gate that use (and anything else the iOS target trips on) with the same `cfg` as the module,
 and get `nexus ios` building before the revamp. Commit it separately so it can merge on its own.
 
+**Fixed 2026-12-20 (nexus-rune `2ca06ce`):** `app.rs:885` gates `browser_window` behind its macOS cfg; the iOS
+simulator bundle builds and `cargo check --target aarch64-apple-ios-sim` is green. Real-device check remains open:
+no provisioning profile was available to sign/install.
+
 ## Do
 
 ### Audit (2026-12-20, before any edit)
