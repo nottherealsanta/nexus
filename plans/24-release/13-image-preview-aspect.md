@@ -48,3 +48,14 @@ browser screenshot preview) must not crop. TUI: same rule for its markup view.
 - Tests for wide, tall, tiny and large images pass in both clients; before/after screenshots of the wide image in
   the Mark up dialog (Rune) and the TUI equivalent; saving a stroke on the wide image lands where it was drawn.
 - `cargo test` both clients green; merged, pins bumped.
+
+## Done (2026-12-20)
+
+- Root cause: Rune's dialog drew the preview with `SurfaceFit::Fill` (cover), and `natural_dimensions` only read
+  PNG and GIF headers, so attached JPEG/WebP images fell back to a 400×300 box of the wrong aspect.
+- Rune `defbbf1`: contain-fit the preview (`SurfaceFit::Fit`), read JPEG/WebP headers and use the decoded preview
+  size as fallback; natural-pixel stroke saving covered by a pixel-checked 2000×249 test.
+- TUI `56c536a`: non-live Mark up view centres the contained picture and maps strokes to the centred image;
+  wide/tall/tiny/large fit and stroke mapping tests.
+- Full `cargo test` green for TUI; Rune green except the unrelated `wake_elsewhere_keeps_the_blinking_dark_blue_dot_grid`
+  flake in `headless_smoke`, which passes alone.
