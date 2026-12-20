@@ -21,6 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
 | 92 | [Codex: stop paying for the system prompt on every request](92-codex-instructions-cache.md) | Steps 1–3 and 5 landed; live smoke test and step 7 measurement open | Restart Core, run the smoke test, then measure Codex cache gaps (≥ 3 days) |
 | 91 | [Cascade Manager voice: Core STT/TTS with Loyal on hamming](91-cascade-manager-voice.md) | Core `cascade` mode, both clients and exact-prefix prefill landed | User's live call (restart Core, `manager.mode = "cascade"`); slow turns still 2.6–5 s to first audio; backchannel detector |
 | 90 | [Rune desktop UX overhaul](90-rune-ux-overhaul.md) | Slices 1–6 landed in both clients | Review paired screenshots and the leading/initials prototypes with the user |

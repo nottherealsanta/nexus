@@ -22,6 +22,8 @@ groups and shares one buffer or one live state. A file's identity is its project
 worktree) and path, so the same relative path in two worktrees is two files.
 While a session's history is loading and no content is available yet, its timeline says **Loading session…**.
 Tabs have square corners in both clients.
+Clicking outside a dismissible modal closes it using its normal cancel or close action, without activating the
+underlying surface. Blocking errors and confirmations already processing a request remain open.
 The viewed session keeps its full timeline and composer when focus moves to a terminal, file or diff group;
 its contents and colors do not change just because another group has focus.
 When the composer itself is unfocused, its fill is a darker gray in dark mode and a subtle light gray in light mode.
@@ -29,6 +31,7 @@ The desktop composer's draft, agent label and folder line share the same left ed
 When the draft fills the composer, inserting a newline keeps the caret and the new empty line visible.
 The context readout stays on the controls' row with less emphasis than the selectors: smaller type in Rune,
 muted text in the TUI's fixed-size cells.
+With a draft while the session is busy, the composer actions appear in the order Interrupt, Queue, Steer.
 Pending steer and queue cards take up space above the composer instead of covering the timeline. When following
 the latest output, the timeline ends above the dock; reading further up keeps its scroll position.
 The workspace header does not repeat the active session's name; session names remain in the group tabs. Open session
@@ -36,9 +39,10 @@ tabs update when a session's title changes, including changes from another clien
 When a parent has finished its own turn but a subagent is still running, its sidebar and tab keep the running
 spinner and its composer keeps the working row and animated activity bar. TUI uses four-row braille for running marks: a clockwise snake for ordinary activity, a back-and-forth snake for shell, and a separate sequence for session sidebar and tabs. NSH uses a small ring. Subagents retain the four-row session-mark sequence in both. Reduced motion holds the running mark still. Waiting for user input takes precedence;
 reduced motion keeps the indicators still.
-The Sessions sidebar sorts each of its active and archived sections by the time of the latest user message, newest
-first. Before the first user message it uses the session's creation time. Agent replies, structured notices, and
-metadata updates do not move rows.
+Within each project and archive section, the Sessions sidebar places working and waiting sessions above finished
+sessions. Within each group it sorts by the time of the latest user message, newest first; before the first user
+message it uses the session's creation time. Agent replies, structured notices, and metadata updates do not change
+that timestamp ordering.
 New session and Search sessions stay above the list; Show archived stays pinned to the bottom of the sidebar.
 Rune keeps only those two controls at the top: it has no inline title/message filter and no Project/All projects
 chips, and its scope stays reachable through the `sessions.scope_toggle` command and the `appearance.session_scope`

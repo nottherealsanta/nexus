@@ -13,6 +13,22 @@ Landed (Rune `8aee82c`, TUI `721de25`, interface `13be2a5`). The code-block Copy
 - **5 Fork:** `POST /api/session/{id}/fork`; Fork beside Copy and `f`; confirm opens one idle session with the message (text, pastes, images) as an unsent draft.
 - **6 Notices/inspector:** dedup with `×N`, sticky actionable notices, Core update wording, badge = unread drawer entries; docked Inspector section in the right sidebar (`inspector.toggle_panel`), remembered, auto-collapsing; Rune tool-row Open in inspector.
 
+Follow-up (2026-12-19): put desktop questions above the normal composer so typed or dictated details answer the
+current question, and sort working sessions above finished sessions in the sidebar. Focused question, dictation and
+ordering tests passed in both clients; Rune's existing `ask_child_is_visible_in_parent_and_child_on_desktop_and_phone`
+headless failure remains. `scripts/nexus check` stopped in Core tests (three failures: two TUI launcher tests and a
+background shell session-deletion test); the remaining gate did not run. Paired screenshots and microphone hardware
+verification remain open.
+
+Follow-up: removed the separate question-composer hint while keeping the composer and answer behavior unchanged in
+both clients. Focused TUI and Rune question tests pass; `scripts/nexus check` again stopped on the three Core
+failures listed above. Paired screenshots remain open.
+
+Follow-up: while a question is active, the desktop composer's placeholder says **Add more details here** in both clients.
+
+Follow-up: dismissible modal scrims close their topmost dialog in both clients using the existing cancel/close action;
+blocking errors and in-flight confirmations remain protected. Paired screenshots for this follow-up have not been captured.
+
 Open:
 
 - Paired light/dark screenshot review and keyboard journeys were captured per slice by the builders but not reviewed together after integration; the slice-0 focus-loss baseline was not recorded.

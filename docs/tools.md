@@ -1107,9 +1107,9 @@ carries 1-5 questions. In the TUI they are pages; questions, option labels and
 optional previews wrap without a line limit. Focus the card with `alt+w` and use
 Page Up/Page Down to scroll its content when it does not fit. NSH shows the
 questions in one scrollable card. The answer fields and submit controls can be
-reached by scrolling; drafts stay with their questions. In the TUI and NSH desktop a question replaces the
-composer: the composer's input is the answer's "add context" line, where you type to answer in
-your own words or to add context to a selected option. Options have the keys first: Up/Down
+reached by scrolling; drafts stay with their questions. In the TUI and Rune desktop, a question sits above the
+normal composer, whose placeholder says **Add more details here**. Type or dictate in the composer to answer in
+your own words or add context to a selected option. Options have the keys first: Up/Down
 move, and a single-choice answer follows the highlight (Left/Right also move it on a lone
 question); Space and Enter both lock the answer and go on, so Space sends a lone question at once
 and opens the review after the last page; a number or a click chooses a single choice and goes on
@@ -1123,8 +1123,9 @@ no options starts in the line. With several
 questions, Left/Right and `Alt+Left`/`Alt+Right` change pages in the TUI while the options have
 the keys (NSH has no page keys and uses its Back/Next buttons), and Left/Right move the caret in
 the line. The last page is a review listing every question and its answer, where Space does
-nothing and Enter sends the whole reply. The composer's own draft is left untouched and comes
-back afterwards. The question card does not show an elapsed timer.
+nothing and Enter sends the whole reply. The composer's own draft and attachments are kept separately and come
+back afterwards. Long pasted text is included in the answer; images cannot be attached to an answer. The question
+card does not show an elapsed timer.
 
 Rune shows questions from the viewed session and its descendants in the dock on desktop and phone,
 labelling a descendant's card `in child: …`. Each question has its own free-text draft, alongside
