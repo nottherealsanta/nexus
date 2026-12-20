@@ -72,7 +72,7 @@ flowchart LR
   same agent as 03 as a second task.
 - **After 11:** 10 (research items 1–2 can start earlier; the fix needs the user's choice of route because it lands in the
   upstream rune framework, and must be merged before 06).
-- **Wave C:** 06 alone (one integration owner) once 01–05 and 10 are merged.
+- **Wave C:** 06 alone (one integration owner) once 01–05, 10 and 11 are merged.
 - **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
 
 ## File ownership in wave B (avoid overlaps)
