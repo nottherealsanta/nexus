@@ -53,6 +53,18 @@ needs a placeholder, place it inside the list at the start. Check the TUI shows 
 Done when: a screenshot of an empty project (no sessions) shows the New session tab first on the left in both
 clients, with a test.
 
+## Also: the Show archived button belongs at the top of the session list (user report 2026-12-20)
+
+In a project with no sessions, the session list shows "No sessions yet" and the **Show archived** toggle (archive
+box icon) below it, floating in the list. It should be at the top. Cause (read 2026-12-20): in Rune's session list
+(`nexus-rune/src/ui.rs:744–782`) the toggle normally sits at the right of the first date header ("Today" …, l.773);
+when the list is empty there is no header, so it falls back to a row `"archived-only"` added **after** the empty
+message (l.781–782). Fix: when there is no date header, put the toggle in a top row at the same place the first
+header would have it (right-aligned, first row of the list, above "No sessions yet" / "No archived sessions"), so it
+never moves between the empty and non-empty states. Same in the TUI if it has the same fallback.
+Done when: screenshots of an empty project and of the archived-only view show the toggle at the top right in both
+clients, matching its position in a non-empty list; test updated.
+
 ## Do
 
 1. Rune: make `enter`/start-new create the tab (`add_draft(true)`) instead of waiting for `held`; keep the tab and
