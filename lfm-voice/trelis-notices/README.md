@@ -41,13 +41,13 @@ Supply a 16 kHz mono microphone WAV and the actual audible assistant-playback in
 
 ## Packaged FT8 voice isolation
 
-The repository includes the aggressive **FT8 epoch-20 voice isolator**, native runtime and streaming adapter in [`voice-isolation/`](voice-isolation/README.md). It suppresses background speech and noise before both the VAD guard and interruption classifier. The recommended command enables this packaged model without downloading a second Trelis repository:
+The repository includes the aggressive **FT8 epoch-20 voice isolator**, native runtime and streaming adapter in `voice-isolation/`. It suppresses background speech and noise before both the VAD guard and interruption classifier. The recommended command enables this packaged model without downloading a second Trelis repository:
 
 ```bash
 uv run --no-project python example.py microphone.wav --playback 0 3 --voice-isolator voice-isolation
 ```
 
-The loader verifies both the model and native-library hashes before loading native code. The native runtime requires x86-64 Linux with glibc. The model SHA-256 is `d4b2cdb7e9425120dc59ce50fb5413dda0f327e36895e44da9cd54500f2b6a71`; see the [package manifest](voice-isolation/manifest.json) for all file hashes. For reproducible installations, download this repository at a full commit hash.
+The loader verifies both the model and native-library hashes before loading native code. The native runtime requires x86-64 Linux with glibc. The model SHA-256 is `d4b2cdb7e9425120dc59ce50fb5413dda0f327e36895e44da9cd54500f2b6a71`; see the package manifest `voice-isolation/manifest.json` for all file hashes. For reproducible installations, download this repository at a full commit hash.
 
 For streaming use:
 
@@ -112,7 +112,7 @@ Historical [TurnBench](https://github.com/SesameAILabs/turnbench) replay, 26 Oct
 
 FT8 reduced charged negative spans by 29.9% while losing 12 interruption detections. Both classifier arms retained the one-second early-reply reflex. These were fixed pipelines at different operating points: Dialt used audio-derived playback arming and VAP ran continuously. Negative-span FPR is not false alarms per hour. This development set is not an independent held-out test or a live-latency measurement.
 
-These results come from the historical Dialt pipeline, rather than a new benchmark run of this standalone wrapper. The historical classifier serialization differs from the public file; the FT8 bundle and native-runtime hashes match this package. The standalone example runs enhancement throughout each playback interval and does not reproduce the broker's sleep gate. Do not treat package verification as new quality qualification. [Machine-readable counts, source pins and limitations](benchmarks/turnbench-2026-10-26.json).
+These results come from the historical Dialt pipeline, rather than a new benchmark run of this standalone wrapper. The historical classifier serialization differs from the public file; the FT8 bundle and native-runtime hashes match this package. The standalone example runs enhancement throughout each playback interval and does not reproduce the broker's sleep gate. Do not treat package verification as new quality qualification. Machine-readable counts, source pins and limitations are in `benchmarks/turnbench-2026-10-26.json`.
 
 ## Limitations
 
