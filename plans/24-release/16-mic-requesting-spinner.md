@@ -39,3 +39,10 @@
   Checking/Requesting and returns to the glyph afterwards.
 - Screenshots (dark + light): composer with typed text while permission is pending (no overlay, spinner on mic).
 - `cargo test` (both clients if the TUI changed) green; merged, pins bumped.
+
+## Status
+
+Done (nexus-rune `902df7c`, 2026-12-20). Rune drops the `dictation-requesting` overlay and shows a 1 s-delayed
+spinner on the mic button (label "Requesting microphone access…"). TUI unchanged: it has no mic indicator and no
+pending-permission overlay. The `Consent` overlay (`dictation-consent`) still sits over typed text; left as-is and
+flagged to the user.

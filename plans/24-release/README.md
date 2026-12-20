@@ -44,7 +44,7 @@ run at the same time**. Update the status table when a step lands.
 | 13 | [13-image-preview-aspect.md](13-image-preview-aspect.md) | Pasted-image Mark up preview never crops odd aspect ratios (Rune + TUI) | 00 | Not started |
 | 14 | [14-subagent-interrupt-queue.md](14-subagent-interrupt-queue.md) | `message_session` gets `mode`: steer / queue / interrupt (interrupt stops a sub agent mid-tool, e.g. long bash) | 00 | Done (`c861b66a`, 2026-12-20) |
 | 15 | [15-root-sub-agent-wording.md](15-root-sub-agent-wording.md) | Model-facing prompts and tool text say root agent / sub agent / sub-sub agent, never parent/child | 14 | Done (`7513b10c`, 2026-12-20) |
-| 16 | [16-mic-requesting-spinner.md](16-mic-requesting-spinner.md) | Drop the "Requesting microphone access…" overlay in the composer; spinner on the mic after 1 s (Rune + TUI) | 00 | Not started |
+| 16 | [16-mic-requesting-spinner.md](16-mic-requesting-spinner.md) | Drop the "Requesting microphone access…" overlay in the composer; spinner on the mic after 1 s (Rune + TUI) | 00 | Done (nexus-rune `902df7c`, 2026-12-20) |
 | 17 | [17-sidebar-selection-color.md](17-sidebar-selection-color.md) | Selected project tile / session row: a darker gray distinct from borders; user picks from candidates (interface + Rune + TUI) | 00 | Not started |
 | 18 | [18-inline-code-wrap.md](18-inline-code-wrap.md) | Long inline code in replies wraps inside the column instead of running off the edge (Rune; check TUI) | 11 | Not started |
 | 19 | [19-live-subagent-duration.md](19-live-subagent-duration.md) | Sub agent card duration counts up live while it works, instead of sticking (Rune + TUI) | 00 | Not started |
