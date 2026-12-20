@@ -6,9 +6,14 @@ scope and record `null`.
 
 ## Decisions
 
-- Metric: `output_tps = usage.output_tokens / seconds from first generated delta to Done` for the attempt that succeeded.
-  The first delta is any `TextDelta`, `ReasoningDelta`, `ToolCallStarted` or `ToolArgsDelta`; a retry resets the window.
+- Metric: `output_tps = usage.output_tokens / window seconds` for the attempt that succeeded. `output_tokens` already
+  includes reasoning tokens once (Responses/Chat details are subsets; Anthropic `output_tokens` includes thinking). The
+  first delta is any `TextDelta`, `ReasoningDelta`, `ToolCallStarted` or `ToolArgsDelta`; a retry resets the window.
   Missing usage output tokens or a window under 0.05 s gives `null`.
+- Window: first generated delta → `Done`, except it falls back to the request window (`wire_started` when set for the
+  succeeding attempt, else attempt/request start → `Done`) when (a) there is no first-output time, (b) usage reports
+  `reasoning_tokens > 0` and streamed reasoning delta chars / 4 < 0.5 × `reasoning_tokens` (hidden/summarized
+  reasoning), or (c) the first-output window implies > 3000 tok/s. `first_output_at` is still the actual first delta.
 - Persist `first_output_at` (wall-clock timestamp of the first generated delta) and `output_tps` (nullable REAL) on
   `turn_request`; both appear in request summaries / `turn.summary` alongside the existing request fields.
 - Live event: `request_speed` with data `{request_id, tokens_per_sec, estimated}`. While streaming, an estimate

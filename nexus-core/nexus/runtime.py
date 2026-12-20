@@ -4896,6 +4896,7 @@ class Runtime:
         clock = ReasoningClock()
         speed = SpeedMeter(WALL_CLOCK)
         attempt_output_tokens: int | None = None
+        attempt_reasoning_tokens: int | None = None
         partial: LivePartial | None = None
         last_partial_save = 0.0
         first_byte_recorded = False
@@ -4941,11 +4942,12 @@ class Runtime:
 
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
-                nonlocal last_partial_save, first_byte_recorded, step, input_id, via, attempt_output_tokens
+                nonlocal last_partial_save, first_byte_recorded, step, input_id, via
+                nonlocal attempt_output_tokens, attempt_reasoning_tokens
                 speed_event: dict[str, Any] | None = None
                 if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)):
                     chars = len(getattr(event, "text", "")) + len(getattr(event, "delta", ""))
-                    emit_at = speed.delta(chars)
+                    emit_at = speed.delta(chars, reasoning=isinstance(event, ReasoningDelta))
                     if emit_at is not None and active_request is not None:
                         speed_event = to_json(RequestSpeed(active_request, speed.estimate(emit_at), True))
                 if isinstance(event, MessageAdded):
@@ -4962,6 +4964,7 @@ class Runtime:
                         clock = ReasoningClock()
                         speed.reset()
                         attempt_output_tokens = None
+                        attempt_reasoning_tokens = None
                     elif event.message.role == "tool":
                         stored = await w.save_tool_message(session_id, event.message, turn_id=turn_id)
                     elif event.input_ids or input_id:
@@ -5005,8 +5008,9 @@ class Runtime:
                         active_attempt = f"{active_request}:1"
                         request_parts = []
                         clock = ReasoningClock()
-                        speed.reset()
+                        speed.start_request()
                         attempt_output_tokens = None
+                        attempt_reasoning_tokens = None
                     elif isinstance(event, ReasoningDelta):
                         clock.delta()
                     elif isinstance(event, (TextDelta, ToolCallStarted)):
@@ -5024,6 +5028,7 @@ class Runtime:
                             await w.record_usage(request_id, attempt_id, event)
                         if active_request is not None:
                             attempt_output_tokens = event.output_tokens
+                            attempt_reasoning_tokens = event.reasoning_tokens
                     elif isinstance(event, Done):
                         if active_request is not None:
                             last_request, last_attempt = active_request, active_attempt
@@ -5031,7 +5036,8 @@ class Runtime:
                                 await w.save_partial(active_request, partial.json())
                             now = WALL_CLOCK()
                             first_output_at = speed.first_output_at
-                            output_tps = speed.exact(attempt_output_tokens, now)
+                            output_tps = speed.exact(attempt_output_tokens, now,
+                                                     reasoning_tokens=attempt_reasoning_tokens or 0)
                             await w.finish_request(
                                 active_request, stop=event.stop, response_id=event.response_id,
                                 parts=list(request_parts), reasoning_seconds=clock.seconds(),
@@ -5039,6 +5045,7 @@ class Runtime:
                             speed_event = to_json(RequestSpeed(active_request, output_tps, False))
                             speed.reset()
                             attempt_output_tokens = None
+                            attempt_reasoning_tokens = None
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "completed")
                     elif isinstance(event, TurnEnd):
@@ -5057,12 +5064,14 @@ class Runtime:
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "failed", error=event.reason)
                         active_attempt = event.attempt_id
-                        speed.reset()
+                        speed.start_attempt()
                         attempt_output_tokens = None
+                        attempt_reasoning_tokens = None
                         await w.start_attempt(
                             turn_id, session_id, active_request, event.attempt_id, event.next_attempt,
                             delay=event.delay, error=event.reason)
                     elif isinstance(event, RetryStarted):
+                        speed.start_attempt()
                         await w.mark_attempt_started(event.attempt_id)
                     elif isinstance(event, RetryExhausted):
                         # The failed attempt is closed by the ProviderError handler;
@@ -5088,11 +5097,14 @@ class Runtime:
                         active_attempt = f"{active_request}:1"
                         request_parts = []
                         clock = ReasoningClock()
-                        speed.reset()
+                        speed.start_request()
                         attempt_output_tokens = None
+                        attempt_reasoning_tokens = None
                     data = to_json(event)
                     if data["type"] == "wire_request":
                         first_byte_recorded = False
+                        if active_request is not None:
+                            speed.note_wire_start()
                     if active_request is not None and (data["type"] in ("wire_request", "wire_response")
                                                        or (data["type"] == "wire_event" and not first_byte_recorded)):
                         await w.note_wire(active_request, data)
