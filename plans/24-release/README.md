@@ -40,7 +40,7 @@ run at the same time**. Update the status table when a step lands.
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
 | 10 | — | Dropped 2026-12-20: the macOS "Fill code … From Messages" banner is expected to go with the rune update; 11 checks it | — | Dropped |
 | 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Not started |
-| 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks (Rune + TUI) | 00 | Not started |
+| 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks; it sits on the left, not the right end, in an empty project (Rune + TUI) | 00 | Not started |
 | 13 | [13-image-preview-aspect.md](13-image-preview-aspect.md) | Pasted-image Mark up preview never crops odd aspect ratios (Rune + TUI) | 00 | Not started |
 | 14 | [14-subagent-interrupt-queue.md](14-subagent-interrupt-queue.md) | `message_session` gets `mode`: steer / queue / interrupt (interrupt stops a sub agent mid-tool, e.g. long bash) | 00 | Not started |
 | 15 | [15-root-sub-agent-wording.md](15-root-sub-agent-wording.md) | Model-facing prompts and tool text say root agent / sub agent / sub-sub agent, never parent/child | 14 | Not started |
