@@ -713,7 +713,11 @@ Responses quirks as codex. A model id may contain `/` (`groq/openai/gpt-oss-120b
 `opendesign` is OpenAI Chat Completions compatible at `https://amr-link.open-design.ai/v1`; its
 Cloud Key comes from `https://open-design.ai/cloud/dashboard` → API keys. OpenDesign is not on
 models.dev, so when connected it lists its models from `GET /v1/models` (OpenAI list format,
-embedding models left out); it reports no context window or prices, so those are unknown.
+embedding models left out). Context window, output limit, image input and reasoning come from
+the API entry when present; prices, release date and effort choices are inherited from the
+same base model on models.dev (stripping suffixes such as `-eco` and `-1214`) and limited to
+the effort values the endpoint accepts (`low`, `medium`, `high`, `max`), sent as OpenAI's
+`reasoning_effort` field.
 `groq` and `nvidia` ran a live read + bash turn (`verified`); `openai` and `opendesign` have not. NVIDIA's
 catalog lists end-of-life models that answer HTTP 410, and some (deepseek-v4.1-flash) queue for
 over a minute; the default is `openai/gpt-oss-20b`. Groq's free tier answers 429, which the retry handles.

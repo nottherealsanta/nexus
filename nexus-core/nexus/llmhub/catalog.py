@@ -9,7 +9,8 @@ not a realtime/audio/search variant (`NOT_AGENT_MODELS`).
 Codex has no models.dev entry of its own. It uses the `openai` list filtered to
 reasoning `gpt-*` models, and not every listed id is served by the Codex backend
 (not verified per id). OpenDesign is not on models.dev either: it lists its models
-live from `GET /v1/models` when connected.
+live from `GET /v1/models` when connected, and fills the gaps (prices, effort
+choices) from the same base model on models.dev.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -312,10 +314,69 @@ async def image_input(ref: str) -> bool:
     return result
 
 
+OPENDESIGN_EFFORTS = ("low", "medium", "high", "max")
+OPENDESIGN_CATALOG_PREFERENCE = ("deepseek", "opencode-go", "opencode")
+
+
+def _opendesign_base_ids(model_id: str) -> list[str]:
+    """OpenDesign ids without deployment suffixes (`-eco`, `-1214` date tags)."""
+    date_stripped = re.sub(r"-\d{4}$", "", model_id)
+    base = re.sub(r"-eco$", "", date_stripped)
+    out: list[str] = []
+    for candidate in (base, date_stripped, model_id):
+        if candidate and candidate not in out:
+            out.append(candidate)
+    return out
+
+
+def _catalog_rank(entry: dict[str, Any]) -> tuple[int, int, int, int, int]:
+    return (
+        int(bool(_efforts(entry))),
+        int(isinstance(entry.get("limit"), dict)),
+        int(isinstance(entry.get("cost"), dict)),
+        int(bool((entry.get("modalities") or {}).get("input"))),
+        int(bool(entry.get("tool_call"))),
+    )
+
+
+def _opendesign_catalog_entry(catalog_data: dict[str, Any], model_id: str) -> dict[str, Any] | None:
+    """The models.dev entry for an OpenDesign model, matched by its base id."""
+    for candidate in _opendesign_base_ids(model_id):
+        for provider_id in OPENDESIGN_CATALOG_PREFERENCE:
+            models = (catalog_data.get(provider_id) or {}).get("models") or {}
+            entry = models.get(candidate)
+            if isinstance(entry, dict):
+                return entry
+        matches: list[tuple[str, dict[str, Any]]] = []
+        for provider_id, provider in catalog_data.items():
+            if not isinstance(provider, dict):
+                continue
+            entry = (provider.get("models") or {}).get(candidate)
+            if isinstance(entry, dict):
+                matches.append((str(provider_id), entry))
+        if matches:
+            return max(matches, key=lambda item: (_catalog_rank(item[1]), item[0]))[1]
+    return None
+
+
+def _positive_int(value: Any) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
+
+
 async def discover_opendesign(api_key: str, base_url: str = "https://amr-link.open-design.ai/v1", *,
-                             client: httpx.AsyncClient | None = None) -> list[ModelInfo]:
-    """Models the OpenDesign API lists (`GET /v1/models`, OpenAI list format). OpenDesign is
-    not on models.dev and reports no context window, prices or reasoning efforts."""
+                             client: httpx.AsyncClient | None = None,
+                             catalog_data: dict[str, Any] | None = None) -> list[ModelInfo]:
+    """Models the OpenDesign API lists (`GET /v1/models`, OpenAI list format).
+
+    Context, output limit, image input and reasoning come from the API entry when
+    present, otherwise from the matching models.dev base model (also prices and
+    effort choices, limited to the values the endpoint accepts).
+    """
+    if catalog_data is None:
+        try:
+            catalog_data, _ = await load()
+        except (OSError, ValueError, TypeError, httpx.HTTPError):
+            catalog_data = {}
     own = client or httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=2.0))
     try:
         response = await own.get(f"{base_url.rstrip('/')}/models",
@@ -327,10 +388,44 @@ async def discover_opendesign(api_key: str, base_url: str = "https://amr-link.op
     finally:
         if client is None:
             await own.aclose()
-    out = [
-        ModelInfo("opendesign", str(e["id"]), str(e["id"]), None, None, False, (), None, None, None, None)
-        for e in entries if isinstance(e, dict) and e.get("id") and "embed" not in str(e["id"]).lower()
-    ]
+    out: list[ModelInfo] = []
+    for e in entries:
+        if not isinstance(e, dict) or not e.get("id") or "embed" in str(e["id"]).lower():
+            continue
+        model_id = str(e["id"])
+        match = _opendesign_catalog_entry(catalog_data, model_id) or {}
+        architecture = e.get("architecture") if isinstance(e.get("architecture"), dict) else {}
+        metadata = e.get("metadata") if isinstance(e.get("metadata"), dict) else {}
+        limit = match.get("limit") if isinstance(match.get("limit"), dict) else {}
+        cost = match.get("cost") if isinstance(match.get("cost"), dict) else {}
+        modalities = match.get("modalities") if isinstance(match.get("modalities"), dict) else {}
+        inputs = architecture.get("input_modalities")
+        direct_reasoning = e.get("supports_reasoning") if isinstance(e.get("supports_reasoning"), bool) else None
+        reasoning = direct_reasoning if direct_reasoning is not None else bool(match.get("reasoning"))
+        efforts = tuple(v for v in _efforts(match) if v in OPENDESIGN_EFFORTS)
+        if not reasoning or direct_reasoning is False:
+            efforts = ()
+        elif not efforts and direct_reasoning is True:
+            efforts = OPENDESIGN_EFFORTS
+        context = _positive_int(e.get("context_length")) or _positive_int(metadata.get("context_limit"))
+        max_output = _positive_int(e.get("max_completion_tokens")) or _positive_int(metadata.get("output_budget"))
+        image_input = ("image" in inputs if isinstance(inputs, list)
+                       else "image" in (modalities.get("input") or []))
+        out.append(ModelInfo(
+            "opendesign",
+            model_id,
+            model_id,
+            context if context is not None else limit.get("context"),
+            max_output if max_output is not None else limit.get("output"),
+            reasoning,
+            efforts,
+            cost.get("input"),
+            cost.get("output"),
+            cost.get("cache_read"),
+            match.get("release_date"),
+            _tiers(match) if match else (),
+            image_input,
+        ))
     out.sort(key=lambda m: m.id)
     return out
 
@@ -348,7 +443,7 @@ async def list_models(data: dict[str, Any], provider_id: str) -> list[ModelInfo]
         if not auth.logged_in():
             return []
         headers = await auth.headers()
-        return await discover_opendesign(headers["authorization"].removeprefix("Bearer "))
+        return await discover_opendesign(headers["authorization"].removeprefix("Bearer "), catalog_data=data)
     return models_for(data, provider_id)
 
 
