@@ -1,6 +1,6 @@
 # 06 — Integration and design review
 
-**After:** 01–05 and 11–18 merged. One owner; nothing runs in parallel with it.
+**After:** 01–05 and 11–19 merged. One owner; nothing runs in parallel with it.
 
 ## Do
 
@@ -12,7 +12,7 @@
    screens) in dark and light; review them together for consistency and fix small slips (or send back to the step's
    owner). Present them to the user before step 07.
 4. Restart Core / rebuild the clients the user runs so they test the merged build.
-5. `CHANGELOG.md` Unreleased: entries for 01–05 and 11–18.
+5. `CHANGELOG.md` Unreleased: entries for 01–05 and 11–19.
 
 ## Done when
 
