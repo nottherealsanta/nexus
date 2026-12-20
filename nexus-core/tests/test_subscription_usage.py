@@ -332,3 +332,118 @@ open({str(marker)!r}, "w").write(os.environ["CLAUDE_CONFIG_DIR"])
     cli.chmod(0o700)
     assert await interactive_usage(str(cli), {"HOME": str(tmp_path), "CLAUDE_CONFIG_DIR": "profile-dir"}, 2) is None
     assert marker.read_text() == str(tmp_path / "profile-dir")
+
+
+OPENDESIGN_PREFLIGHT = {
+    "balanceUsd": "1.1000",
+    "codingPlan": {
+        "eligible": True,
+        "tier": "go",
+        "windows": [
+            {"durationSeconds": 18000, "usedCredits": "32210", "limitCredits": "50000",
+             "remainingCredits": "17790", "resetsAt": "2026-11-12T02:18:32.000Z"},
+            {"durationSeconds": 604800, "usedCredits": "74282", "limitCredits": "150000",
+             "remainingCredits": "75718", "resetsAt": "2026-11-18T11:18:32.000Z"},
+        ],
+    },
+}
+
+
+def _opendesign_entry(tmp_path, monkeypatch, entry):
+    from nexus.llmhub.auth import CredentialStore
+
+    monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
+    store = CredentialStore(tmp_path / "home" / "auth.json")
+    with store.locked():
+        store.write("opendesign", entry)
+    return store
+
+
+@pytest.mark.parametrize("tier,plan", [("go", "Go"), ("plus", "Plus"), ("pro", "Pro"), ("max", "Max")])
+def test_opendesign_parser_maps_windows_and_tier(tier, plan):
+    result = usage.parse_opendesign({"codingPlan": OPENDESIGN_PREFLIGHT["codingPlan"] | {"tier": tier}})
+    assert result["plan"] == plan
+    assert result["notes"] == []
+    first, second = result["windows"]
+    assert (first["label"], first["kind"], first["period_seconds"]) == ("5-hour", "five_hour", 18000)
+    assert first["used_percent"] == 64.42
+    assert first["resets_at"] == int(usage.datetime.fromisoformat("2026-11-12T02:18:32+00:00").timestamp())
+    assert (second["label"], second["kind"], second["period_seconds"]) == ("Weekly", "weekly", 604800)
+    assert second["used_percent"] == 49.52
+    assert second["resets_at"] == int(usage.datetime.fromisoformat("2026-11-18T11:18:32+00:00").timestamp())
+
+
+def test_opendesign_parser_monthly_other_and_invalid_limits():
+    result = usage.parse_opendesign({"codingPlan": {"eligible": True, "tier": "pro", "windows": [
+        {"durationSeconds": 2592000, "usedCredits": "100", "limitCredits": "1000", "resetsAt": None},
+        {"durationSeconds": 3600, "usedCredits": "50", "limitCredits": "100"},
+        {"durationSeconds": 18000, "usedCredits": "10", "limitCredits": "0"},
+        {"durationSeconds": 18000, "usedCredits": "10", "limitCredits": "-5"},
+    ]}})
+    assert result["plan"] == "Pro"
+    monthly, hourly = result["windows"]
+    assert (monthly["label"], monthly["kind"], monthly["used_percent"], monthly["resets_at"]) == ("Monthly", "monthly", 10.0, None)
+    assert (hourly["label"], hourly["kind"]) == ("1-hour", "other")
+
+
+@pytest.mark.parametrize("plan", [
+    {"eligible": False, "tier": "go", "windows": OPENDESIGN_PREFLIGHT["codingPlan"]["windows"]},
+    {"eligible": True, "tier": "go", "windows": []},
+    None,
+])
+def test_opendesign_parser_no_plan_note(plan):
+    data = {} if plan is None else {"codingPlan": plan}
+    result = usage.parse_opendesign(data)
+    assert result["windows"] == []
+    assert result["notes"] == [usage.OPENDESIGN_NO_PLAN_NOTE]
+
+
+async def test_opendesign_missing_control_key_note(tmp_path, monkeypatch):
+    _opendesign_entry(tmp_path, monkeypatch, {"api_key": "sk-amr-only"})
+
+    def handler(request):
+        raise AssertionError("must not call amr-api without a control key")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        row = await usage._row("opendesign", client)
+    assert row["windows"] == []
+    assert row["notes"] == [usage.OPENDESIGN_NO_CONTROL_NOTE]
+    assert row["error"] is None
+    assert row["dashboard_url"] == "https://open-design.ai/cloud"
+    assert "sk-amr-only" not in json.dumps(row)
+
+
+async def test_opendesign_fetcher_reads_workspace_and_preflight(tmp_path, monkeypatch):
+    _opendesign_entry(tmp_path, monkeypatch, {"api_key": "sk-amr-chat", "control_key": "vela_ctrl_secret"})
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        assert request.headers["authorization"] == "Bearer vela_ctrl_secret"
+        assert request.headers["user-agent"] == "open-design-cli/1.0.0"
+        assert request.headers["content-type"] == "application/json"
+        assert "sk-amr-chat" not in str(request.headers)
+        if request.url.path == "/api/v1/workspaces/current":
+            return httpx.Response(200, json={"activeWorkspaceId": "ws-active"})
+        assert request.url.path == "/api/v1/workspaces/ws-active/billing/preflight"
+        return httpx.Response(200, json=OPENDESIGN_PREFLIGHT)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        row = await usage._row("opendesign", client)
+    assert len(seen) == 2
+    assert row["plan"] == "Go"
+    assert [w["kind"] for w in row["windows"]] == ["five_hour", "weekly"]
+    assert row["notes"] == [] and row["error"] is None
+    assert row["dashboard_url"] == "https://open-design.ai/cloud"
+    assert "vela_ctrl_secret" not in json.dumps(row)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+async def test_opendesign_auth_error_asks_to_sign_in_again(tmp_path, monkeypatch, status):
+    _opendesign_entry(tmp_path, monkeypatch, {"api_key": "sk-amr-chat", "control_key": "vela_ctrl_secret"})
+    handler = lambda request: httpx.Response(status, json={"error": "nope"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        row = await usage._row("opendesign", client)
+    assert row["windows"] == [] and row["notes"] == []
+    assert f"HTTP {status}" in row["error"]
+    assert "sign in with Open Design again" in row["error"]
