@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 
@@ -187,6 +188,48 @@ async def test_soul_and_memory_api_get_put(h):
     assert response.status_code == 200 and response.json()["text"] == "- Prefers metric units"
     assert (await h.client.get("/api/manager/memory")).json()["text"] == "- Prefers metric units"
     assert memory_mod.read_memory() == "- Prefers metric units"
+
+
+async def test_manager_files_revision_contract_and_missing_files(h):
+    assert not memory_mod.memory_path().exists()
+    memory = (await h.client.get("/api/manager/memory")).json()
+    assert memory == {"text": "", "revision": hashlib.sha256(b"").hexdigest(), "limit": 8000,
+                      "applies": "next_episode"}
+
+    assert not soul_mod.soul_path().exists()
+    soul = (await h.client.get("/api/manager/soul")).json()
+    assert "sassy" in soul["text"] and soul["limit"] == 8000 and soul["applies"] == "next_voice_call"
+    assert soul["revision"] == hashlib.sha256(soul_mod.soul_path().read_bytes()).hexdigest()
+
+    put = await h.client.put("/api/manager/memory", json={"text": "- Likes tea", "revision": memory["revision"]})
+    assert put.status_code == 200
+    saved = put.json()
+    assert saved == {"text": "- Likes tea", "revision": hashlib.sha256(b"- Likes tea\n").hexdigest(),
+                     "limit": 8000, "applies": "next_episode"}
+    stale = await h.client.put("/api/manager/memory", json={"text": "- Replaced", "revision": memory["revision"]})
+    assert stale.status_code == 409
+    assert stale.json() == {"error": "conflict", "text": "- Likes tea", "revision": saved["revision"]}
+    assert memory_mod.read_memory() == "- Likes tea"
+
+    soul_put = await h.client.put("/api/manager/soul", json={"text": "Calm.", "revision": soul["revision"]})
+    assert soul_put.status_code == 200
+    soul_saved = soul_put.json()
+    assert soul_saved == {"text": "Calm.", "revision": hashlib.sha256(b"Calm.\n").hexdigest(),
+                          "limit": 8000, "applies": "next_voice_call"}
+    soul_stale = await h.client.put("/api/manager/soul", json={"text": "Other.", "revision": soul["revision"]})
+    assert soul_stale.status_code == 409
+    assert soul_stale.json() == {"error": "conflict", "text": "Calm.", "revision": soul_saved["revision"]}
+    assert soul_mod.read_soul() == "Calm."
+
+    legacy = await h.client.put("/api/manager/memory", json={"text": "- Legacy"})
+    assert legacy.status_code == 200 and legacy.json()["text"] == "- Legacy"
+
+    over = await h.client.put("/api/manager/memory", json={"text": "x" * 8001, "revision": legacy.json()["revision"]})
+    assert over.status_code == 400 and "8000" in over.json()["error"]
+    assert memory_mod.read_memory() == "- Legacy"
+    over_soul = await h.client.put("/api/manager/soul", json={"text": "x" * 8001})
+    assert over_soul.status_code == 400 and "8000" in over_soul.json()["error"]
+    assert soul_mod.read_soul() == "Calm."
 
 
 async def test_transcript_handoff_block_and_carry_after_call_end(tmp_path, monkeypatch):

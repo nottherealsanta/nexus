@@ -524,6 +524,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return code_fingerprint
     config_lock = asyncio.Lock()
     picker_lock = asyncio.Lock()
+    manager_files_lock = asyncio.Lock()
     config_revision = config.read()["revision"]
     client_views = ClientViews()
     runtime.manager.attach_views(client_views)
@@ -3023,32 +3024,64 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def manager_soul(request: Request) -> Response:
         from .manager import soul as soul_mod
 
+        applies = "next_voice_call"
         if request.method == "PUT":
             body = await _body(request)
             text = body.get("text")
             if not isinstance(text, str):
                 raise TypeError("text must be a string")
-            try:
-                written = soul_mod.write_soul(text)
-            except ValueError as exc:
-                raise ValueError(str(exc)) from None
-            return JSONResponse({"text": written}, headers={"cache-control": "no-store"})
-        return JSONResponse({"text": soul_mod.read_soul()}, headers={"cache-control": "no-store"})
+            revision = body.get("revision")
+            if revision is not None and not isinstance(revision, str):
+                raise TypeError("revision must be a string")
+            async with manager_files_lock:
+                current = soul_mod.soul_revision()
+                if revision is not None and revision != current:
+                    return JSONResponse({"error": "conflict", "text": soul_mod.read_soul(),
+                                         "revision": current}, status_code=409,
+                                        headers={"cache-control": "no-store"})
+                try:
+                    written = soul_mod.write_soul(text)
+                except ValueError as exc:
+                    raise ValueError(str(exc)) from None
+                new_revision = soul_mod.soul_revision()
+            return JSONResponse({"text": written, "revision": new_revision, "limit": soul_mod.MAX_SOUL_CHARS,
+                                 "applies": applies}, headers={"cache-control": "no-store"})
+        async with manager_files_lock:
+            text = soul_mod.read_soul()
+            revision = soul_mod.soul_revision()
+        return JSONResponse({"text": text, "revision": revision, "limit": soul_mod.MAX_SOUL_CHARS,
+                             "applies": applies}, headers={"cache-control": "no-store"})
 
     async def manager_memory(request: Request) -> Response:
         from .manager import memory as memory_mod
 
+        applies = "next_episode"
         if request.method == "PUT":
             body = await _body(request)
             text = body.get("text")
             if not isinstance(text, str):
                 raise TypeError("text must be a string")
-            try:
-                written = memory_mod.write_memory(text)
-            except ValueError as exc:
-                raise ValueError(str(exc)) from None
-            return JSONResponse({"text": written}, headers={"cache-control": "no-store"})
-        return JSONResponse({"text": memory_mod.read_memory()}, headers={"cache-control": "no-store"})
+            revision = body.get("revision")
+            if revision is not None and not isinstance(revision, str):
+                raise TypeError("revision must be a string")
+            async with manager_files_lock:
+                current = memory_mod.memory_revision()
+                if revision is not None and revision != current:
+                    return JSONResponse({"error": "conflict", "text": memory_mod.read_memory(),
+                                         "revision": current}, status_code=409,
+                                        headers={"cache-control": "no-store"})
+                try:
+                    written = memory_mod.write_memory(text)
+                except ValueError as exc:
+                    raise ValueError(str(exc)) from None
+                new_revision = memory_mod.memory_revision()
+            return JSONResponse({"text": written, "revision": new_revision, "limit": memory_mod.MAX_MEMORY_CHARS,
+                                 "applies": applies}, headers={"cache-control": "no-store"})
+        async with manager_files_lock:
+            text = memory_mod.read_memory()
+            revision = memory_mod.memory_revision()
+        return JSONResponse({"text": text, "revision": revision, "limit": memory_mod.MAX_MEMORY_CHARS,
+                             "applies": applies}, headers={"cache-control": "no-store"})
 
     async def manager_session(request: Request) -> Response:
         if request.method == "POST":

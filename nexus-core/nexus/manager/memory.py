@@ -7,6 +7,9 @@ as they are unless the user's match names them.
 """
 from __future__ import annotations
 
+import hashlib
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -32,21 +35,44 @@ def read_memory(path: Path | None = None) -> str:
     return text
 
 
+def memory_revision(path: Path | None = None) -> str:
+    """sha256 hex of the file's bytes; a missing or unreadable file counts as empty."""
+    target = path or memory_path()
+    try:
+        data = target.read_bytes()
+    except (FileNotFoundError, IsADirectoryError, OSError):
+        data = b""
+    return hashlib.sha256(data).hexdigest()
+
+
+def _write_atomic(target: Path, text: str) -> None:
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(text.encode("utf-8"))
+        os.replace(tmp_name, target)
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def write_memory(text: str, path: Path | None = None) -> str:
     """Replace the memory file with ``text``; returns the written (stripped) text."""
     target = path or memory_path()
     clean = text.strip()
     if len(clean) > MAX_MEMORY_CHARS:
         raise ValueError(f"memory is {len(clean)} characters; the limit is {MAX_MEMORY_CHARS}")
-    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    target.write_text(clean + "\n" if clean else "", encoding="utf-8")
+    _write_atomic(target, clean + "\n" if clean else "")
     return clean
 
 
 def _write(path: Path, lines: list[str]) -> None:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     body = "\n".join(lines).rstrip()
-    path.write_text(body + "\n" if body else "", encoding="utf-8")
+    _write_atomic(path, body + "\n" if body else "")
 
 
 def format_line(text: str, *, episode_id: str, now: float) -> str:

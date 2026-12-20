@@ -20,12 +20,13 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
   `$NEXUS10_HOME/manager/memory.md` (default `~/.nexus/manager/memory.md`). The Manager reads it into the first turn
   of each episode and edits it only with `remember`/`forget` (the user's words, audited); every voice call also reads
   it at call open into its initial context as `<user_memory>` (not refreshed mid-call). `GET/PUT /api/manager/memory`
-  is the clients' free-text editor.
+  is the clients' free-text editor, opened from Settings > Manager > **Memory**.
 - **Soul is assistant-only.** `$NEXUS10_HOME/manager/soul.md` (created from Core's `default_soul.md` when absent)
   holds the voice assistant's personality and is injected at voice call open as `<soul>` into both Cascade and
   GPT-Live. It is never injected into the Manager's own context. The Manager sees it only through the frozen
   `read_soul` tool and changes it with `edit_soul(text)` (full new content, the user's words, audited; applies from
-  the next voice call). `GET/PUT /api/manager/soul` is the clients' free-text editor.
+  the next voice call). `GET/PUT /api/manager/soul` is the clients' free-text editor, opened from Settings >
+  Manager > **Soul**.
 - **Fresh voice context per call (user decision 2026-12-19).** Every new Cascade or GPT-Live call starts a fresh
   conversation with only its instructions/system prompt plus `<soul>` and `<user_memory>` injected at call open.
   Previous call messages, `<previous_calls>`, and persisted voice history are never resumed, and nothing is written
@@ -256,6 +257,22 @@ it changed, together with "The user closed the board card you showed" after a ca
 
 Session titles and words are always quoted or wrapped in `<session_data>` with tag-like text neutralised, and the
 prompt says they are data. A turn started with no user words says so in its `<user_view>` block.
+
+## Editing memory and soul from Settings
+
+Settings > Manager has a **Memory and personality** group with **Memory** (`manager.memory`) and **Soul**
+(`manager.soul`) rows, which open dedicated free-text editors for `$NEXUS10_HOME/manager/memory.md` and
+`$NEXUS10_HOME/manager/soul.md`. Both endpoints share one contract:
+
+- `GET /api/manager/memory` and `GET /api/manager/soul` return `{text, revision, limit, applies}`. `limit` is 8000
+  characters; `applies` is `"next_episode"` for memory and `"next_voice_call"` for soul. `revision` is the sha256
+  hex of the current file bytes (the empty string for a missing memory file; for soul, the effective text including
+  Core's default, which GET creates when the file is absent).
+- `PUT` accepts `{text, revision}`. When `revision` is present and does not match the current revision, Core writes
+  nothing and returns 409 `{error: "conflict", text, revision}` with the current text and revision. A missing
+  `revision` is accepted for older clients. Text over the 8000-character limit is refused with 400. Success returns
+  the new `{text, revision, limit, applies}`. Writes are atomic (temporary file beside the target, then rename), and
+  changes made by the Manager's `remember`/`forget`/`edit_soul` tools change the revision too.
 
 ## Tools
 
