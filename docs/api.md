@@ -449,7 +449,8 @@ policy; see [tools.md](tools.md#file-mutations). `status` is
 `GET /api/session/{id}/turn` (since `api_version` 1.2) returns what a client
 shows about each turn without reading the event log: status, steps, stop,
 error, recovery, every provider request with its `provider/model` ref, effort,
-token usage, reasoning time and attempts (retries), and each tool call's timing
+token usage, reasoning time, response speed (`output_tps`, with nullable
+`first_output_at`), and attempts (retries), and each tool call's timing
 and error flag. Tool arguments and output stay out; they are in the messages.
 
 - No cursor: the newest `limit` turns. `after=<turn id>`: the oldest `limit`
@@ -464,6 +465,10 @@ and error flag. Tool arguments and output stay out; they are in the messages.
 - `usage` on a request or attempt is `null` when unknown (no report, or a crash
   before the provider reported it), never zeros. A request's usage is the sum of
   its attempts'.
+- `output_tps` is the completed attempt's output tokens per second: usage
+  `output_tokens` divided by seconds from the first generated delta to `Done`.
+  It is `null` when usage is missing or the window is under 0.05 s; a retry
+  resets the window. `first_output_at` is that first delta's timestamp.
 - `stop` is the loop's `TurnEnd.stop` (`ended`), else the last request's stop.
   `ended` is `{stop, steps}` once the loop ended the turn, else `null`.
 - `message_id` ties a request to its assistant message; `start_seq` is the last
@@ -485,7 +490,7 @@ and error flag. Tool arguments and output stay out; they are in the messages.
       "id": "req_…", "step": 1, "status": "completed", "model": "openai/gpt-6.1-terra", "effort": "low",
       "started": 1793241740.78, "finished": 1793241747.71, "stop": "tool_calls", "error": null,
       "message_id": "msg_…", "usage": {"input": 48880, "cached": 48384, "output": 89, "reasoning": 0},
-      "reasoning_seconds": 2.1,
+      "reasoning_seconds": 2.1, "first_output_at": 1793241742.89, "output_tps": 12.97,
       "attempts": [{"n": 1, "status": "completed", "delay": null, "started": 1793241740.78,
                     "finished": 1793241747.71, "error": null,
                     "usage": {"input": 48880, "cached": 48384, "output": 89, "reasoning": 0}}]

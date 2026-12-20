@@ -387,7 +387,9 @@ create table if not exists turn_request (
   cached_input_tokens integer,
   output_tokens integer,
   reasoning_tokens integer,
-  reasoning_seconds real
+  reasoning_seconds real,
+  first_output_at real,
+  output_tps real
 );
 create index if not exists turn_request_turn on turn_request(turn_id, step);
 create index if not exists turn_request_session_time on turn_request(session_id, event_after);
@@ -841,7 +843,8 @@ class Store:
         self.db.executescript("drop trigger if exists event_body_ref_link; drop trigger if exists event_body_ref_unlink;")
         self.db.executescript(_migration_schema())
         request_columns = {row["name"] for row in self.db.execute("pragma table_info(turn_request)")}
-        for name, definition in {"partial": "text", "http_status": "integer", "ttfb": "real", "wire_started": "real"}.items():
+        for name, definition in {"partial": "text", "http_status": "integer", "ttfb": "real", "wire_started": "real",
+                                "first_output_at": "real", "output_tps": "real"}.items():
             if name not in request_columns:
                 self.db.execute(f"alter table turn_request add column {name} {definition}")
         if "version" not in {row["name"] for row in self.db.execute("pragma table_info(session_snapshot)")}:
@@ -3028,7 +3031,8 @@ class Store:
                    "status": "started", "started": now, "finished": None,
                    "event_after": self.log_head(), "message_id": None, "stop": None,
                    "response_id": None, "error": None, "parts": [], "data": {},
-                   "model": model, "effort": effort, "usage": None, "reasoning_seconds": None}
+                   "model": model, "effort": effort, "usage": None, "reasoning_seconds": None,
+                   "first_output_at": None, "output_tps": None}
         with self.db:
             self.db.execute(
                 "insert into turn_request (id, turn_id, session_id, step, status, started, event_after, model, effort)"
@@ -3150,6 +3154,7 @@ class Store:
             "parts": json.loads(row["parts"] or "[]"), "data": json.loads(row["data"] or "{}"),
             "model": row["model"], "effort": row["effort"], "usage": _usage_json(row),
             "reasoning_seconds": row["reasoning_seconds"],
+            "first_output_at": row["first_output_at"], "output_tps": row["output_tps"],
             "partial": json.loads(row["partial"]) if row["partial"] else None,
             "http_status": row["http_status"], "ttfb": row["ttfb"],
         }
@@ -3163,12 +3168,15 @@ class Store:
         return [self._request_row(row) for row in rows]
 
     def finish_request(self, request_id: str, *, stop: str | None, response_id: str | None,
-                       parts: list[dict[str, Any]], reasoning_seconds: float | None = None) -> None:
+                       parts: list[dict[str, Any]], reasoning_seconds: float | None = None,
+                       first_output_at: float | None = None, output_tps: float | None = None) -> None:
         with self.db:
             self.db.execute(
                 "update turn_request set status = 'completed', finished = ?, stop = ?, response_id = ?, parts = ?,"
-                " reasoning_seconds = coalesce(?, reasoning_seconds) where id = ? and status = 'started'",
-                (time.time(), stop, response_id, json.dumps(parts), reasoning_seconds, request_id),
+                " reasoning_seconds = coalesce(?, reasoning_seconds), first_output_at = ?, output_tps = ?"
+                " where id = ? and status = 'started'",
+                (time.time(), stop, response_id, json.dumps(parts), reasoning_seconds, first_output_at,
+                 output_tps, request_id),
             )
 
     def interrupt_request(self, request_id: str, error: dict[str, Any] | None = None,
@@ -3698,6 +3706,7 @@ class Store:
                 "error": json.loads(row["error"]) if row["error"] else None,
                 "message_id": row["message_id"], "usage": _usage_json(row),
                 "reasoning_seconds": row["reasoning_seconds"], "attempts": attempts,
+                "first_output_at": row["first_output_at"], "output_tps": row["output_tps"],
                 "partial": json.loads(row["partial"]) if row["partial"] else None,
                 "http_status": row["http_status"], "ttfb": row["ttfb"],
             })

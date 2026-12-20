@@ -27,6 +27,12 @@ A new request starts fresh scratch. Saving the assistant message clears it.
 Older clients may drop these deltas or repeatedly resync while streaming; update
 both clients. Saved messages remain canonical and available.
 
+`request_speed` is also live-only with `id: null` and data
+`{request_id, tokens_per_sec, estimated}`: while streaming, an estimate
+(delta characters / 4 over the window since the first generated delta) is
+emitted at most once per second (`estimated: true`); the final event on `Done`
+carries the exact value (`estimated: false`, or `null` when unavailable).
+
 `turn_request.partial` is a diagnostic checkpoint, persisted at one-second
 intervals and completed-part/terminal boundaries. `/turn` serves current memory
 while running. When the user interrupts, the text streamed so far is saved as an assistant
@@ -172,6 +178,7 @@ beside publishing every event:
 | `StepStart` | a `turn_request` row with the `provider/model` ref and reasoning effort this step runs with (read after the loop re-binds the agent, so a model change between steps shows per request) |
 | `ReasoningDelta` … reasoning `PartDone` | `reasoning_seconds`: from a reasoning part's first delta to its `PartDone`, or to the first `TextDelta`/`ToolCallStarted` when the dialect sends `PartDone` late; summed over the request |
 | `Usage` | the attempt's usage (the last report wins), the request's usage (the sum over its attempts) and the session's `session_usage` ledger row for its model |
+| first generated delta … `Done` | `first_output_at` (first text, reasoning or tool-call delta timestamp) and `output_tps`: the successful attempt's usage `output_tokens` divided by seconds from that delta to `Done`; `null` when usage is missing or the window is under 0.05 s. A retry resets the window. External workers and the Claude Agent SDK adapter report `null` |
 | `TurnEnd` | `turn.ended = {stop, steps}`, before the turn is closed |
 
 After the turn closes the daemon publishes `turn.summary`, a durable event whose
