@@ -41,6 +41,18 @@
   time, `closing()`), unchanged.
 - Phone: unchanged (no tabs on the phone; `sync` returns early there).
 
+## Also: the New session tab sits at the right end of the strip (bug, user report 2026-12-20)
+
+Opening a project with no sessions shows the "New session" tab at the far right of the tab strip, next to `+` and
+`⋯`, instead of first on the left. Cause (read 2026-12-20): `tab_strip` (`nexus-rune/src/ui.rs:1357–`) draws a
+placeholder `row().key("new-tab")…text("New session")` (l.1456–1459) when the group has no tabs (or nothing is
+selected and no tab is active), **after** the tabs viewport, and that viewport `.grow(1.0)` (l.1453–1455) pushes the
+placeholder to the right edge. With this step's design (a real `Tab::NewSession` created immediately) the placeholder
+is no longer needed: remove it so the New session tab is an ordinary first tab, left-aligned. If any path still
+needs a placeholder, place it inside the list at the start. Check the TUI shows its blank tab at the left as well.
+Done when: a screenshot of an empty project (no sessions) shows the New session tab first on the left in both
+clients, with a test.
+
 ## Do
 
 1. Rune: make `enter`/start-new create the tab (`add_draft(true)`) instead of waiting for `held`; keep the tab and
