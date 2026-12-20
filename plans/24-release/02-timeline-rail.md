@@ -1,5 +1,7 @@
 # 02 — Timeline turn dots and scrollbar (Rune + TUI)
 
+**Status:** Done (2026-12-20): nexus-interface `97ea704`, nexus-rune `adc38d4`, nexus-tui `2d662c2`.
+
 **After:** 00 (may start before, merge after). **Parallel with:** 03, 05, 01.
 
 ## User request (2026-12-20, voice)
