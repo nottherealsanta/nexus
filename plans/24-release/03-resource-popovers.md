@@ -37,6 +37,22 @@
   ~70 columns (clamped), two-line rows, consistent padding.
 - No new data from Core.
 
+## Also: remove the root agent's row from the left-sidebar Subagents section (user request 2026-12-20)
+
+The user struck out the first row of the left sidebar's **Subagents** section — `↑ <root agent's title>` (e.g.
+"↑ Create Parallelized Release Plan…") above the sub agent rows. Remove it.
+
+- Rune: `subagents_section` (`nexus-rune/src/ui.rs:844–` ; the row keyed `"subagents-parent"`, label "Back to
+  parent, …", `↑` glyph, `on_press` → `app::open_session(root)`), plus its keyboard-focus handling
+  (`focused_session_row == "subagents-parent"`, and the session-list navigation that steps into it, see the comment at
+  `ui.rs:803`). Update tests that expect the row.
+- TUI: remove the matching root/back row from its Subagents section (parity).
+- Getting back to the root agent stays possible via the session list (the root is its own row there) and the
+  sub agent header's back arrow (`subagent_heading`, `ui.rs:1207–1266`) — check both still work; do not add anything
+  new.
+- Done when: screenshots of the section in both clients show only the header (`Subagents · N active`) and sub agent
+  rows; keyboard navigation through the session list and Subagents section still works (test).
+
 ## Also: snappy slash-command and file suggestions (user request 2026-12-20)
 
 > When the suggestions come up as I type, the animation is very not good. Same for the file suggestions. Remove the

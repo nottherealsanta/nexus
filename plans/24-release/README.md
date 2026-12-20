@@ -31,7 +31,7 @@ run at the same time**. Update the status table when a step lands.
 | 00 | [00-baseline-check.md](00-baseline-check.md) | Green `nexus check` on main before UI work | — | Done (`bad3126d`, 2026-12-20) |
 | 01 | [01-remove-lfm-voice.md](01-remove-lfm-voice.md) | Delete `lfm-voice/` and Core's `lfm` Manager mode | — | Done (2026-12-20) |
 | 02 | [02-timeline-rail.md](02-timeline-rail.md) | Turn dots beside the scrollbar, hover-only line scrollbar; drop the tool-group `· ✕ N failed` badge (Rune + TUI) | 00 | Not started |
-| 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
+| 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation; drop the root-agent row from the left Subagents section (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
 | 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–15 | Not started |
