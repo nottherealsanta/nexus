@@ -124,5 +124,5 @@ async def test_code_kernel_reads_are_unaffected(env):
     rt, *_ = env
     code = "print(await read(path='README.md'))" if False else "print(read(path='README.md'))"
     parent = await _run(env, [[_read("c1")], [_call("c2", "code", code=code)], [Text("done")]])
-    first, second = _outputs(rt, parent["id"])
+    _, second = _outputs(rt, parent["id"])
     assert "unchanged" not in second

@@ -1,4 +1,5 @@
 import asyncio
+import itertools
 from dataclasses import replace
 
 from nexus import payloads
@@ -165,7 +166,7 @@ def test_codex_prefix_is_stable_while_the_conversation_grows():
         messages = (*base.messages, *(Message("user", (Text(f"step {i}"),)) for i in range(1, n + 1)))
         steps.append(build_body(replace(base, messages=messages),
                                 origin="codex", quirks=CODEX))
-    for prev, current in zip(steps, steps[1:]):
+    for prev, current in itertools.pairwise(steps):
         assert current["input"][:len(prev["input"])] == prev["input"]
 
 

@@ -6,7 +6,6 @@ import json
 import time
 
 import pytest
-from aiohttp import web
 from manager_seed import project, seed
 from manager_support import Harness, Pending, until
 from test_manager_live import FakePeer, FakeTransport, offer

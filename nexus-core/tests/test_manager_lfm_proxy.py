@@ -2,9 +2,7 @@ import asyncio
 import json
 
 import pytest
-from manager_support import Harness, until
 
-from nexus.manager import service as service_module
 from nexus.manager.lfm import proxy
 
 

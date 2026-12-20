@@ -89,7 +89,7 @@ async def test_a_start_that_cannot_run_is_422(env, monkeypatch):
 
 
 async def test_lifespan_schedules_search_start_in_the_background(env, monkeypatch):
-    rt, client = env
+    _rt, client = env
     app = client._transport.app
     started, release = threading.Event(), threading.Event()
 

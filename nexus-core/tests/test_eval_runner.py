@@ -72,7 +72,7 @@ def test_select_cases_matches_names_and_globs(tmp_path, monkeypatch):
     for name in ("cargo-test-fail", "real-python-bug", "repeat-read"):
         directory = cases / name
         (directory / "fixture").mkdir(parents=True)
-        (directory / "case.toml").write_text(f'prompt="p"\nmodel="m"\ngrader="g"\n')
+        (directory / "case.toml").write_text('prompt="p"\nmodel="m"\ngrader="g"\n')
     monkeypatch.setattr(runner, "CASES_DIR", cases)
     assert [c["name"] for c in runner.select_cases("real-*")] == ["real-python-bug"]
     assert [c["name"] for c in runner.select_cases("repeat-read,cargo-test-fail")] == ["cargo-test-fail", "repeat-read"]

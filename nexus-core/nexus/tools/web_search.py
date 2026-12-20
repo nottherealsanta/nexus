@@ -127,7 +127,7 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         from .. import searchservice
         try:
             found = await asyncio.to_thread(searchservice.status)
-        except Exception:
+        except Exception:  # noqa: BLE001 - status is best-effort; an unreachable server is reported below
             found = {}
         detail = found.get("detail")
         if urlsplit(url).hostname not in ("127.0.0.1", "localhost", "::1"):

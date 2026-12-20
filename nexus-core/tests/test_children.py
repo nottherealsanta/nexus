@@ -7,9 +7,9 @@ from conftest import remembering
 from waiting import until
 
 from nexus import runtime as runtime_module
+from nexus.bus import Bus
 from nexus.llmhub.types import Done, Message, PartDone, ProviderError, Text, TextDelta, ToolCall, ToolResult, Usage
 from nexus.server import build_app, make_runtime
-from nexus.bus import Bus
 from nexus.store import Store
 
 TOKEN = "t0ken"
@@ -1210,7 +1210,7 @@ async def test_busy_state_includes_a_running_grandchild_when_child_is_idle(env):
 
 
 async def test_child_size_footer_includes_sub_agents_tokens(env):
-    rt, client, providers, workspace = env
+    rt, _, providers, workspace = env
     providers["child"].replies = [[Text("child done")], [Text("quick done")]]
     project = rt.open_project(str(workspace))
     parent = rt.create_session(project, title=None, model=None, permission=None, agent="orchestrate")
@@ -1269,6 +1269,7 @@ async def test_restart_delivers_a_pending_grandchild_report_once(tmp_path, monke
 
 def test_report_route_columns_migrate_an_existing_database(tmp_path, monkeypatch):
     import sqlite3
+
     from nexus.store import Store as StoreCls
     monkeypatch.setenv("NEXUS10_HOME", str(tmp_path / "home"))
     path = tmp_path / "nexus.db"
@@ -1291,7 +1292,7 @@ def test_report_route_columns_migrate_an_existing_database(tmp_path, monkeypatch
 
 async def test_tree_and_inspector_include_grandchildren(env):
     from nexus.inspector_data import tree_rows
-    rt, client, providers, workspace = env
+    rt, _, _, workspace = env
     project = rt.open_project(str(workspace))
     root = rt.create_session(project, title="root", model=None, permission=None, agent="orchestrate")
     build = rt.create_session(project, title="build", model=None, permission=None, agent="helper", parent=root)
@@ -1304,7 +1305,7 @@ async def test_tree_and_inspector_include_grandchildren(env):
 
 
 async def test_archive_and_delete_cover_a_grandchild(env):
-    rt, client, providers, workspace = env
+    rt, _, _, workspace = env
     project = rt.open_project(str(workspace))
     root = rt.create_session(project, title="root", model=None, permission=None, agent="orchestrate")
     build = rt.create_session(project, title="build", model=None, permission=None, agent="helper", parent=root)

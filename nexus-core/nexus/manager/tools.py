@@ -28,6 +28,7 @@ audited.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import hashlib
 import ipaddress
 import json
@@ -391,10 +392,8 @@ class ManagerTools:
         mcp = self.svc.runtime.mcp
         approval = getattr(mcp, "approval", None)
         if callable(approval):
-            try:
+            with contextlib.suppress(Exception):
                 return bool(approval(target)[1])
-            except Exception:  # noqa: BLE001 - fall back to the frozen connection descriptors
-                pass
         from ..mcp import bridge
 
         server, _, tool = target.partition("/")
@@ -417,7 +416,7 @@ class ManagerTools:
         except ToolError as exc:
             self._audit("mcp_tool_search", label, False, str(exc))
             raise
-        except Exception as exc:  # noqa: BLE001 - returned to the model as a tool error and audited
+        except Exception as exc:
             message = str(exc) or type(exc).__name__
             self._audit("mcp_tool_search", label, False, message)
             raise ToolError(message) from exc
@@ -455,7 +454,7 @@ class ManagerTools:
         except ToolError as exc:
             self._audit("mcp_call", label, False, str(exc))
             raise
-        except Exception as exc:  # noqa: BLE001 - returned to the model as a tool error and audited
+        except Exception as exc:
             message = str(exc) or type(exc).__name__
             self._audit("mcp_call", label, False, message)
             raise ToolError(message) from exc

@@ -509,7 +509,7 @@ async def _chain(client, workspace):
 
 async def test_delegation_depth_and_allowlist(env):
     rt, client, provider, workspace, _ = env
-    root, build = await _chain(client, workspace)
+    _, build = await _chain(client, workspace)
     # Frozen at creation from depth: a depth-1 build has session, fork and messaging, never automation.
     assert {"session", "fork", "message_session"} <= set(build["tools"]) and "automation" not in build["tools"]
     enum = rt.snapshot_for(rt.session(build["id"]))["tool_definitions"]["session"]["parameters"]["properties"]["agent"]["enum"]
@@ -556,7 +556,7 @@ async def test_grandchildren_and_forks_launch_nothing(env):
 
 async def test_fork_launches_nothing_even_from_a_child_build(env):
     rt, client, provider, workspace, _ = env
-    root, build = await _chain(client, workspace)
+    _, build = await _chain(client, workspace)
     provider.replies = [[Text("r")]]
     await rt._launch(build["id"], {"agent": "fork", "prompt": "x", "wait": True}, "c1")
     fork = next(c for c in rt.store.children(build["id"]) if c.fork)
@@ -580,7 +580,7 @@ async def test_fork_max_steps_default_honored_and_validated(env):
     provider.replies = lambda req: ([Text("report")] if STEP_LIMIT_NOTICE in str(req.messages)
                                     else [_call(f"r{len(req.messages)}", "read", path=".")])
     out = await rt._launch(parent["id"], {"agent": "fork", "prompt": "loop", "wait": True}, "c1")
-    [child] = rt.store.children(parent["id"])
+    rt.store.children(parent["id"])
     assert "report" in out
     mine = [r for r in provider.requests if any(isinstance(p, Text) and p.text.startswith("[Nexus fork]")
                                                  for m in r.messages for p in m.parts)]
@@ -637,7 +637,7 @@ async def test_message_fork_restores_images_and_pastes_and_copies_no_pending_inp
 
 
 async def test_message_fork_unknown_message_and_running_source(env):
-    rt, client, _, workspace, _ = env
+    _, client, _, workspace, _ = env
     parent = await _parent(client, workspace)
     path = f"/api/session/{parent['id']}/fork"
     missing = await client.post(path, json={"message_id": "msg_nope"}, headers={"Idempotency-Key": "x"})

@@ -26,7 +26,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..redact import redact
-from .media import MAX_QUEUED_FRAMES, RATE
+from .media import RATE
 from .protocol import LiveError
 
 log = logging.getLogger(__name__)
@@ -99,9 +99,7 @@ def valid_duplex_url(value: Any) -> bool:
         return False
     if parts.fragment or not _HOST_RE.fullmatch(parts.hostname):
         return False
-    if port is not None and not 1 <= port <= 65535:
-        return False
-    return True
+    return port is None or 1 <= port <= 65535
 
 
 def _require_url(url: str) -> str:
@@ -164,7 +162,7 @@ class StreamResampler:
             if frac == 0.0:
                 value = a
             else:
-                value = int(round(a * (1.0 - frac) + b * frac))
+                value = round(a * (1.0 - frac) + b * frac)
             if value > 32767:
                 value = 32767
             elif value < -32768:
@@ -219,11 +217,10 @@ def detect_speech_spans(
             active.append(index)
         else:
             noise += (min(energy, VAD_NOISE_CAP * 1.5) - noise) * VAD_NOISE_UPDATE
-            if noise < 0.0:
-                noise = 0.0
+            noise = max(noise, 0.0)
     if not active:
         return []
-    hangover_frames = max(0, int(round(hangover_ms / frame_ms)))
+    hangover_frames = max(0, round(hangover_ms / frame_ms))
     groups: list[list[int]] = []
     for index in active:
         if groups and index - groups[-1][-1] <= hangover_frames + 1:
@@ -331,7 +328,7 @@ class DuplexVoice:
         except LiveError:
             await self._cleanup(notify=False)
             raise
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             await self._cleanup(notify=False)
             if self._ending:
                 raise LiveError("duplex_cancelled", "The Manager call ended while the duplex voice was starting") from None
@@ -523,48 +520,44 @@ class DuplexVoice:
         loop = asyncio.get_running_loop()
         interval = CHAR_MS
         next_at = loop.time()
-        try:
-            while not self._ending:
-                if self._muted or not self._accept_input:
-                    now = loop.time()
-                    if next_at > now:
-                        await asyncio.sleep(next_at - now)
-                    if self._ending:
-                        return
-                    if not (self._muted or not self._accept_input):
-                        continue
-                    await self._send_frame(bytes(INPUT_FRAME_BYTES))
-                    next_at += interval
-                    if next_at < loop.time():
-                        next_at = loop.time()
-                    continue
-                while (len(self._pcm) < INPUT_FRAME_BYTES and not self._ending
-                       and not self._muted and self._accept_input):
-                    self._frame_ready.clear()
-                    if (len(self._pcm) >= INPUT_FRAME_BYTES or self._ending
-                            or self._muted or not self._accept_input):
-                        break
-                    await self._frame_ready.wait()
-                if self._ending:
-                    return
-                if self._muted or not self._accept_input:
-                    continue
-                if len(self._pcm) < INPUT_FRAME_BYTES:
-                    continue
-                frame = bytes(self._pcm[:INPUT_FRAME_BYTES])
-                del self._pcm[:INPUT_FRAME_BYTES]
+        while not self._ending:
+            if self._muted or not self._accept_input:
                 now = loop.time()
                 if next_at > now:
                     await asyncio.sleep(next_at - now)
                 if self._ending:
                     return
-                if self._muted or not self._accept_input:
+                if not (self._muted or not self._accept_input):
                     continue
-                self._detect_uplink_speech(frame)
-                await self._send_frame(frame)
-                next_at = max(next_at + interval, loop.time())
-        except asyncio.CancelledError:
-            raise
+                await self._send_frame(bytes(INPUT_FRAME_BYTES))
+                next_at += interval
+                next_at = max(next_at, loop.time())
+                continue
+            while (len(self._pcm) < INPUT_FRAME_BYTES and not self._ending
+                   and not self._muted and self._accept_input):
+                self._frame_ready.clear()
+                if (len(self._pcm) >= INPUT_FRAME_BYTES or self._ending
+                        or self._muted or not self._accept_input):
+                    break
+                await self._frame_ready.wait()
+            if self._ending:
+                return
+            if self._muted or not self._accept_input:
+                continue
+            if len(self._pcm) < INPUT_FRAME_BYTES:
+                continue
+            frame = bytes(self._pcm[:INPUT_FRAME_BYTES])
+            del self._pcm[:INPUT_FRAME_BYTES]
+            now = loop.time()
+            if next_at > now:
+                await asyncio.sleep(next_at - now)
+            if self._ending:
+                return
+            if self._muted or not self._accept_input:
+                continue
+            self._detect_uplink_speech(frame)
+            await self._send_frame(frame)
+            next_at = max(next_at + interval, loop.time())
 
     # -- client socket --------------------------------------------------------
 
@@ -765,7 +758,7 @@ class DuplexVoice:
         # The current request is only the final merged utterance cluster; earlier clusters
         # separated by a >= 1.5 s gap are stale and must not be transcribed again.
         start, end = merged[-1]
-        padding = int(round(SPEECH_PADDING_S * SAMPLE_RATE))
+        padding = round(SPEECH_PADDING_S * SAMPLE_RATE)
         start = max(lower_sample, start - padding)
         end = end + padding
         max_samples = int(MAX_DELEGATE_AUDIO_S * SAMPLE_RATE)
@@ -845,7 +838,7 @@ class DuplexVoice:
 
     async def _transcribe_audio(self, wav: bytes) -> Any:
         function = self._transcribe
-        if inspect.iscoroutinefunction(function) or inspect.iscoroutinefunction(getattr(function, "__call__", None)):
+        if inspect.iscoroutinefunction(function) or inspect.iscoroutinefunction(function.__call__):
             return await function(wav)
         result = await asyncio.to_thread(function, wav)
         if inspect.isawaitable(result):

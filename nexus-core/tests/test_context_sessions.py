@@ -214,7 +214,7 @@ async def test_handoff_tail_tokens_zero_disables_the_tail(env):
 
 
 async def test_handoff_oversized_tail_is_not_carried_and_says_so(env):
-    rt, client, provider, workspace = env
+    rt, client, _, workspace = env
     sid = await _session(client, workspace)
     response = await client.get("/api/config")
     assert (await client.patch("/api/config", json={

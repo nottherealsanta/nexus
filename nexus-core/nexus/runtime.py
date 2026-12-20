@@ -3252,10 +3252,9 @@ class Runtime:
                 async with self.report_lock:
                     old = self.store.session(session_id)
                     route = self.notify.pop(session_id, None)
-                    if old is not None:
-                        if old.report_pending or old.report_to is not None:
-                            route = route or old.report_to
-                            self.store.set_report_pending(session_id, None)
+                    if old is not None and (old.report_pending or old.report_to is not None):
+                        route = route or old.report_to
+                        self.store.set_report_pending(session_id, None)
                     if route:
                         self._route_report(created.id, route)
             data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"]}

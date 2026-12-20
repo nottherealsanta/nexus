@@ -11,7 +11,8 @@ from manager_support import Harness
 from nexus.manager.turn import TurnState
 from nexus.mcp import bridge
 from nexus.mcp.manager import McpManager
-from nexus.mcp.search import Entry, Result as McpSearchResult
+from nexus.mcp.search import Entry
+from nexus.mcp.search import Result as McpSearchResult
 from nexus.tools.base import ToolError
 
 

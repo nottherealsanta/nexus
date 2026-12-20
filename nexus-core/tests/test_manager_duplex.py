@@ -386,7 +386,7 @@ async def test_stop_while_readiness_is_pending_tears_down_the_socket(h):
 
 
 async def test_typed_manager_turns_are_untouched_during_a_duplex_call(h):
-    service, _ = await start_duplex(h)
+    await start_duplex(h)
     socket = Socket()
     task = asyncio.ensure_future(h.manager.live.attach_client(socket))
     try:
