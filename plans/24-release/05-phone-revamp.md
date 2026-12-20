@@ -22,6 +22,12 @@ feature still needs the user's yes (plan 57 holds the candidates) — list ideas
 - Desktop has had design passes 1–2 and plan 90 (UX overhaul) and 93 (settings design); the phone has not.
 - Phone voice work is on branches `phonevoice` / `ios-voice-rune` and stopped by the user — do not merge or resume it.
 
+## First: the iOS build is broken (found in step 11, 2026-12-20)
+
+`nexus ios` does not build, before and after the rune bump: `nexus-rune/src/app.rs:885` uses `crate::browser_window`,
+which is macOS-only. Gate that use (and anything else the iOS target trips on) with the same `cfg` as the module,
+and get `nexus ios` building before the revamp. Commit it separately so it can merge on its own.
+
 ## Do
 
 1. **Audit.** Capture the phone at 390×844 and 430×932 (dark + light) for: session list, a session with tool groups
