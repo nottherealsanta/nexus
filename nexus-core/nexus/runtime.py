@@ -86,7 +86,7 @@ from .continuation import ContextInvalid, Reconciliation, predecessor, reconcile
 from .counting import budget, estimate_tokens, tool_history_tokens
 from .hooks import HookRunner, config_hooks
 from .kernels import Kernels
-from .live import EPHEMERAL, PART_EVENTS, LivePartial
+from .live import EPHEMERAL, PART_EVENTS, LivePartial, RequestSpeed, SpeedMeter
 from .llmhub import Provider, catalog
 from .llmhub.auth import AuthError, CredentialError
 from .llmhub.hub import connected, provider_for, split_ref
@@ -221,6 +221,7 @@ FORK_REFUSED = frozenset({"edit", "write", "patch", "bash_kill", *workspace_cont
 FORK_MIN_FREE = 0.10  # a fork needs this share of the model's context window left for its task
 TITLE_TIMEOUT_S = 20
 MAX_RESOLVED_QUESTIONS = 256  # tombstones so a late or duplicate reply gets 409, not a second event
+WALL_CLOCK = time.time
 
 
 class Busy(Exception):
@@ -4893,6 +4894,8 @@ class Runtime:
         last_attempt: str | None = None
         request_parts: list[dict[str, Any]] = []
         clock = ReasoningClock()
+        speed = SpeedMeter(WALL_CLOCK)
+        attempt_output_tokens: int | None = None
         partial: LivePartial | None = None
         last_partial_save = 0.0
         first_byte_recorded = False
@@ -4938,7 +4941,13 @@ class Runtime:
 
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
-                nonlocal last_partial_save, first_byte_recorded, step, input_id, via
+                nonlocal last_partial_save, first_byte_recorded, step, input_id, via, attempt_output_tokens
+                speed_event: dict[str, Any] | None = None
+                if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)):
+                    chars = len(getattr(event, "text", "")) + len(getattr(event, "delta", ""))
+                    emit_at = speed.delta(chars)
+                    if emit_at is not None and active_request is not None:
+                        speed_event = to_json(RequestSpeed(active_request, speed.estimate(emit_at), True))
                 if isinstance(event, MessageAdded):
                     if event.message.role == "assistant":
                         started.clear()
@@ -4951,6 +4960,8 @@ class Runtime:
                         active_attempt = None
                         request_parts = []
                         clock = ReasoningClock()
+                        speed.reset()
+                        attempt_output_tokens = None
                     elif event.message.role == "tool":
                         stored = await w.save_tool_message(session_id, event.message, turn_id=turn_id)
                     elif event.input_ids or input_id:
@@ -4994,6 +5005,8 @@ class Runtime:
                         active_attempt = f"{active_request}:1"
                         request_parts = []
                         clock = ReasoningClock()
+                        speed.reset()
+                        attempt_output_tokens = None
                     elif isinstance(event, ReasoningDelta):
                         clock.delta()
                     elif isinstance(event, (TextDelta, ToolCallStarted)):
@@ -5009,14 +5022,23 @@ class Runtime:
                         attempt_id = active_attempt if active_request is not None else last_attempt
                         if request_id is not None:
                             await w.record_usage(request_id, attempt_id, event)
+                        if active_request is not None:
+                            attempt_output_tokens = event.output_tokens
                     elif isinstance(event, Done):
                         if active_request is not None:
                             last_request, last_attempt = active_request, active_attempt
                             if partial is not None:
                                 await w.save_partial(active_request, partial.json())
+                            now = WALL_CLOCK()
+                            first_output_at = speed.first_output_at
+                            output_tps = speed.exact(attempt_output_tokens, now)
                             await w.finish_request(
                                 active_request, stop=event.stop, response_id=event.response_id,
-                                parts=list(request_parts), reasoning_seconds=clock.seconds())
+                                parts=list(request_parts), reasoning_seconds=clock.seconds(),
+                                first_output_at=first_output_at, output_tps=output_tps)
+                            speed_event = to_json(RequestSpeed(active_request, output_tps, False))
+                            speed.reset()
+                            attempt_output_tokens = None
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "completed")
                     elif isinstance(event, TurnEnd):
@@ -5035,6 +5057,8 @@ class Runtime:
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "failed", error=event.reason)
                         active_attempt = event.attempt_id
+                        speed.reset()
+                        attempt_output_tokens = None
                         await w.start_attempt(
                             turn_id, session_id, active_request, event.attempt_id, event.next_attempt,
                             delay=event.delay, error=event.reason)
@@ -5064,6 +5088,8 @@ class Runtime:
                         active_attempt = f"{active_request}:1"
                         request_parts = []
                         clock = ReasoningClock()
+                        speed.reset()
+                        attempt_output_tokens = None
                     data = to_json(event)
                     if data["type"] == "wire_request":
                         first_byte_recorded = False
@@ -5085,6 +5111,9 @@ class Runtime:
                         # the loop and stalled every session and client for up to seconds per step. The write is
                         # shielded: an interrupt during it still records the event.
                         await self.bus.apublish(data["type"], data, session_id=session_id, turn_id=turn_id)
+                    if speed_event is not None:
+                        self.bus.publish(speed_event["type"], speed_event, session_id=session_id, turn_id=turn_id,
+                                         durable=False)
 
             stream = agent.turn(user_text, notices=notices)
             async for event in stream:

@@ -2,10 +2,62 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
-EPHEMERAL = frozenset({"text_delta", "reasoning_delta", "tool_call_started", "tool_args_delta"})
-PART_EVENTS = EPHEMERAL | {"part_done"}
+EPHEMERAL = frozenset({"text_delta", "reasoning_delta", "tool_call_started", "tool_args_delta", "request_speed"})
+PART_EVENTS = (EPHEMERAL - {"request_speed"}) | {"part_done"}
+LIVE_SPEED_INTERVAL = 1.0
+MIN_SPEED_WINDOW = 0.05
+
+
+@dataclass(frozen=True, slots=True)
+class RequestSpeed:
+    request_id: str
+    tokens_per_sec: float | None
+    estimated: bool
+
+
+class SpeedMeter:
+    """One attempt's output-speed window: first generated delta to Done."""
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self.clock = clock
+        self.reset()
+
+    def reset(self) -> None:
+        self.first_output_at: float | None = None
+        self._last_emit_at: float | None = None
+        self._chars = 0
+
+    def delta(self, chars: int) -> float | None:
+        """Record a generated delta; return `now` when a live estimate is due."""
+        now = self.clock()
+        if self.first_output_at is None:
+            self.first_output_at = now
+            self._last_emit_at = now
+        self._chars += chars
+        if self._last_emit_at is not None and now - self._last_emit_at >= LIVE_SPEED_INTERVAL:
+            self._last_emit_at = now
+            return now
+        return None
+
+    def estimate(self, now: float) -> float | None:
+        if self.first_output_at is None:
+            return None
+        elapsed = now - self.first_output_at
+        if elapsed <= 0:
+            return None
+        return self._chars / 4 / elapsed
+
+    def exact(self, output_tokens: int | None, now: float) -> float | None:
+        if self.first_output_at is None or output_tokens is None:
+            return None
+        elapsed = now - self.first_output_at
+        if elapsed < MIN_SPEED_WINDOW:
+            return None
+        return output_tokens / elapsed
 
 
 class LivePartial:

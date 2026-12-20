@@ -597,6 +597,21 @@ with the finish reason as `detail`. Usage maps `prompt_tokens`,
 `prompt_tokens_details.cached_tokens`, `completion_tokens`,
 `completion_tokens_details.reasoning_tokens`.
 
+## Response speed metrics
+
+Core measures output tokens/sec once, in the central runtime path over the
+normalized stream events, for every standard provider request. The window
+starts at the first generated delta (`TextDelta`, `ReasoningDelta`,
+`ToolCallStarted` or `ToolArgsDelta`) and ends at `Done` for the attempt that
+succeeded; a retry resets the window. `output_tps` is the attempt's usage
+`output_tokens` (including reasoning tokens as reported) divided by that
+window, or `null` when usage is missing or the window is under 0.05 s. The
+first delta timestamp is stored as `first_output_at`. While streaming, a
+live-only `request_speed` event publishes an estimate at most once per second
+and a final exact value on `Done` ([stream-events.md](stream-events.md)).
+External workers (`claude-code`, `agy`) and the Claude Agent SDK adapter are
+out of scope and record `null`.
+
 ## Redaction
 
 `redact_headers` (in `responses.py`, used by both dialects) replaces the value
