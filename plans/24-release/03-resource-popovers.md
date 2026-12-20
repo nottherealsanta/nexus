@@ -1,0 +1,46 @@
+# 03 — Subagents as a resource chip; wider, more readable resource popovers (Rune + TUI)
+
+**After:** 00. **Parallel with:** 02, 05, 01. **Then:** 04 (same files; same agent is fine).
+
+## User request (2026-12-20)
+
+> Instead of the sub-agents being on the right sidebar, give it the same view as tabs and shells. But change how all
+> of them work: make them wider and more readable.
+
+## Current state (scout)
+
+- Tabs/shells/kernels: location-line **chips** (`nexus-rune/src/resources_ui.rs` `chip` l.22, `indicators*` l.69–
+  126) open an anchored popover **420 px wide** (`.width(420.0)` l.96, l.119) titled by `Kind::title()`
+  (`resources.rs:50`); the full dialog is 680 px (`resources_ui.rs:532`). Rows: `entry` l.221 (compact), `details`
+  l.268, `rows` l.307, sections l.205.
+- `Kind::Subagents` already exists in `resources.rs:39-56` (`subagents()`), and on the phone `session.subagents` opens
+  resources — so the resources view already knows how to list children.
+- Subagents today: right sidebar section (`RIGHT_W` 300 px, `nexus-rune/src/ui.rs:47–59`; selection in `app.rs:160,
+  1226–1258`, `settings.rs:97–120`), plus a Subagents section under the left session list (`ui.rs:844–902`). TUI:
+  right-sidebar section, `right_subagents` (`nexus-tui/src/app.rs:1338, 10307–10362`; `render.rs:4471, 4821+`).
+- Manifest: `session.subagents` = "Open Subagents in the right sidebar"; `session.resources`. Scenarios:
+  `grandchild-subagent.json`, `subagent-done.json`, `terminal-dock.json`.
+
+## Design (decided)
+
+- Add a **Subagents chip** to the location line next to the kernel/shell/browser chips, shown when the viewed root
+  has children; label `N subagents` with a live dot while any child works. It opens the same anchored popover as the
+  other chips, listing the tree (parent/back row, nested children with status, model, last activity); pressing a row
+  opens that session; keyboard navigation as for the other kinds.
+- Remove the **right-sidebar** Subagents section in both clients; `session.subagents` now opens the Subagents
+  popover (update manifest text). Keep the left-sidebar Subagents list under the session list (not part of the
+  request) — report if it looks redundant, do not remove it.
+- **All resource popovers (kernels, shells, browser tabs, subagents):** wider — anchored popover ≈ 560 px (clamped to
+  the window minus margins), dialog ≈ 760 px; more readable — body font size instead of META for row titles, one
+  title line + one muted detail line per row, more row height/padding, monospace only for ids/commands, aligned state
+  marks, clearer section headers with counts, details panel with label/value rows. Same in the TUI: popover width to
+  ~70 columns (clamped), two-line rows, consistent padding.
+- No new data from Core.
+
+## Done when
+
+- Paired Rune/TUI screenshots (dark + light): location line with the Subagents chip; each popover kind open
+  (kernels, shells, browser tabs, subagents) at the new width; right sidebar no longer has a Subagents section.
+- `session.subagents` opens the popover in both clients (test); phone behaviour unchanged (still resources view).
+- `cargo test` both clients, `interface/check_manifest.py` green; docs (`docs/` page for the sidebar/resources)
+  updated. Merged, pins bumped in one Prime commit.

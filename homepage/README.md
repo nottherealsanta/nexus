@@ -33,13 +33,7 @@ This folder holds two things:
 
 ## 2. The demo video
 
-What remains from the previous demo (v7 final):
-
-- **Code**: `video/audio/scripts/`, `video/film/` (C++ renderer `src/render.cpp`, scripts, configs, fonts,
-  `vendor/stb_truetype.h`), `video/footage/scripts/` (including `webterm/`), `video/logo_crt/`, `video/options/`.
-- **Final video**: `video/final/nexus-demo-1080p60.mp4` (local, gitignored — not committed). This is the published
-  v7 final, https://youtu.be/0js2PR8X6_I.
-
-Everything else from the previous demo was deleted (SCRIPT.md, footage clips, audio stems/voice/music, mixes,
-intermediate renders/previews, node_modules, caches, compiled binary, and the working copies on `hamming`).
-The **new video is in progress** in `~/nexus-film-v2` (not touched).
+Nothing from the previous demo is kept in this repository (user decision 2026-12-20: the video is redone from
+scratch; code, renderer and final render were all deleted). The page still embeds the published old video,
+https://youtu.be/0js2PR8X6_I, until the new one replaces it. The new video is planned in
+[plans/24-release/](../plans/24-release/README.md).

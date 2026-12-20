@@ -1,7 +1,0 @@
-{
- "script": "../SCRIPT.md",
- "slots": "../audio/vo/jon_cheerful_v30/slots_v7e.json",
- "durations": "../audio/vo/jon_cheerful_v30/durations.json",
- "beats": "../audio/mix/beats_v7e_outrun.json",
- "captionStyle": "kinetic"
-}

@@ -1,7 +1,0 @@
-*
-!.gitignore
-!README.md
-!scripts/
-!scripts/**
-scripts/webterm/node_modules/
-scripts/__pycache__/

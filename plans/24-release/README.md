@@ -1,0 +1,90 @@
+# 24 — Release 0.24.0: UI fixes, phone revamp, README, new video
+
+Replaces the old single file `plans/24_release_and_video.md` (rewritten 2026-12-20 from the user's voice request).
+Each numbered file is one task an agent can take on its own. This README says **what order they go in and which can
+run at the same time**. Update the status table when a step lands.
+
+## State at the rewrite (2026-12-20)
+
+- Design passes 1 and 2 are done and pinned (Prime `3ee4b7a8`, `0bc7ba39`, `9e233148`).
+- Every submodule pin equals its `origin/main`, except `nexus-voice` (pinned at `1faf106` on purpose to match the
+  clients' Cargo revs, `3160a3c0`; origin is `200d0e5`, the iOS audio work). Leave it.
+- Worktrees: all deleted. The last one, `~/repos/wt/rune-pv-check` (clean, its commit `5623871` is on nexus-rune
+  branch `phonevoice`), was removed with the scratch dirs `~/repos/wt/{p90-shots,p90-tasks,splash-captures}`.
+  No Prime or component worktree remains. Unrelated repos (`~/repos/nexus-full-duplex` and its two worktrees,
+  `nexus-wake`, `nexus-browser-engine`) were not touched.
+- Unmerged branches kept, not deleted (branches are never deleted by agents): Prime `lfm-livekit-turn`; nexus-rune
+  `phonevoice`, `ios-voice-rune` (phone voice, stopped by the user — do not resume unless asked), `audio-gap-probe`,
+  `popups-overlay`; many old nexus-tui branches that `git cherry` still lists (rebased/squashed duplicates of work
+  already on main). Ask the user before deleting any of them.
+- Old homepage video: everything removed (`homepage/video/` code and the local final render). The homepage still
+  embeds the published YouTube video until the new one replaces it. `~/nexus-film-v2` (script + VO round 1 from
+  earlier today, outside the repo) is left on disk; step 09 starts from scratch unless the user says to reuse it.
+- `lfm-voice/` is still there: deleting it needs the Core `manager.mode = "lfm"` code removed in the same change
+  (step 01).
+- A full green `scripts/nexus check` has **not** been confirmed since the last fixes (step 00).
+
+## Steps
+
+| # | File | What | Depends on | State |
+| --- | --- | --- | --- | --- |
+| 00 | [00-baseline-check.md](00-baseline-check.md) | Green `nexus check` on main before UI work | — | Not started |
+| 01 | [01-remove-lfm-voice.md](01-remove-lfm-voice.md) | Delete `lfm-voice/` and Core's `lfm` Manager mode | — | Not started |
+| 02 | [02-timeline-rail.md](02-timeline-rail.md) | Turn dots beside the scrollbar, hover-only line scrollbar (Rune + TUI) | 00 | Not started |
+| 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable (Rune + TUI) | 00 | Not started |
+| 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
+| 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
+| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05 | Not started |
+| 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
+| 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |
+| 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
+
+```mermaid
+flowchart LR
+  S00[00 baseline check] --> S02[02 timeline rail]
+  S00 --> S03[03 resource popovers] --> S04[04 kernel details]
+  S00 --> S05[05 phone revamp]
+  S01[01 remove lfm-voice]
+  S02 --> S06[06 integration]
+  S04 --> S06
+  S05 --> S06
+  S01 --> S06
+  S06 --> S07[07 release 0.24.0]
+  S06 --> S08[08 GitHub README]
+  S06 --> S09[09 video]
+  S09 -. video link .-> S08
+```
+
+## What can run at the same time
+
+- **Wave A, now:** 00 and 01 together. 01 touches only Core/Prime files (`nexus-core/nexus/manager/lfm/`,
+  `config.py`, docs, plans), 00 only fixes what fails; if 00's fixes land in Core, 01 rebases.
+  (02, 03 and 05 can also start right away if you accept that 00 may later ask them to rebase onto a fix; they
+  must not be merged before 00 is green.)
+- **Wave B, after 00:** 02, 03 and 05 in parallel, each in its own worktrees and branches. 04 follows 03 (same
+  files: `nexus-rune/src/resources_ui.rs`, `resources.rs` and the TUI resource popover); it may be given to the
+  same agent as 03 as a second task.
+- **Wave C:** 06 alone (one integration owner) once 01–05 are merged.
+- **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
+
+## File ownership in wave B (avoid overlaps)
+
+| Step | Owns | Must not touch |
+| --- | --- | --- |
+| 02 | `nexus-rune/src/timeline_rail.rs` and its call site / scrollbar drawing; `nexus-tui/src/render.rs` rail block (~6443–6480) and TUI rail tests; manifest `appearance.turn_rail` / `appearance.scrollbar` rows | resource popovers, phone files |
+| 03 / 04 | `nexus-rune/src/resources.rs`, `resources_ui.rs`, the right-sidebar Subagents section in `ui.rs`/`app.rs`/`settings.rs`; TUI right-sidebar subagents and location-line resource popovers (`nexus-tui/src/app.rs`, `render.rs` sidebar/popover blocks); manifest `session.subagents`, `session.resources` | rail, phone files |
+| 05 | `nexus-rune/src/phone.rs`, `phone_ui.rs`, phone-only code paths; may extract the dot field out of `manager_ui.rs` into a shared function without changing desktop behaviour; `plans/05-mobile-and-design.md`, `plans/57-phone-overhaul.md` | desktop layout, rail, resources, TUI |
+
+`interface/manifest.toml` is shared: each step commits its own rows in `nexus-interface` and rebases on conflict.
+TUI `render.rs` is shared by 02 and 03 in different regions; whoever merges second rebases.
+
+## Rules for every step
+
+- TUI and Rune change together (AGENTS.md, `.agents/skills/nexus-ui-parity/SKILL.md`). Phone (05) is Rune only.
+  A client-specific difference needs the user's approval and a porting-ledger row.
+- Components first: commit and push in the component repo (`origin/main`), then bump the pin in Prime. Never leave
+  finished work on a branch; delete your worktree when merged.
+- Verify with the screenshot skills (`nexus-tui-screenshots`, Rune `--snap`, `nexus-nsh-web-screenshots` is NSH
+  only), never ad-hoc Playwright. Scratch `NEXUS10_HOME` under `/private/tmp`, never `~/.nexus`.
+- Return proof: commit hashes, diff stat, exact commands with output, before/after screenshots per acceptance item.
+- Update this table and the step file when a step lands.
