@@ -6,16 +6,15 @@ adapters a header source; adapters never see stored credentials
 
 | File | Role |
 | --- | --- |
-| `auth/__init__.py` | `SIGN_INS`: `codex`, `claude`, `copilot`, `grok`, `opencode`, `openai`, `groq`, `nvidia`, `ollama` |
+| `auth/__init__.py` | `SIGN_INS`: `codex`, `claude`, `copilot`, `grok`, `opencode`, `openai`, `groq`, `nvidia`, `opendesign` |
 | `auth/store.py` | `CredentialStore`: `~/.nexus/auth.json` |
 | `auth/device.py` | RFC 8628 device flow (copilot, grok) |
-| `auth/api_key.py` | Pasted keys: `opencode`, `openai`, `groq`, `nvidia` |
+| `auth/api_key.py` | Pasted keys: `opencode`, `openai`, `groq`, `nvidia`, `opendesign` |
 | `auth/codex.py` | ChatGPT OAuth: browser PKCE and device code |
 | `auth/copilot.py` | GitHub.com device sign-in |
 | `auth/grok.py` | SuperGrok device sign-in and Grok CLI proxy headers |
 | `auth/opencode.py` | OpenCode Go API key (`api_key_auth`) |
 | `auth/claude_direct.py` | Claude subscription OAuth and optional read-only CLI profile access |
-| `auth/ollama.py` | Records the local server; no key |
 | `auth/errors.py` | `AuthError`: short messages, never token material |
 
 ## Sign-in from clients
@@ -30,8 +29,8 @@ device flows, the code arrive through `provider.login` events
 (`verification_uri`, `user_code`) and `GET` on the same path reports progress.
 A `browser` flow runs on the daemon's loopback listener and hands its URL to the
 client to open, so it works when the client and daemon share a machine; a remote
-client should use the device code. API-key providers get masked key entry;
-Ollama uses its local connection method. `DELETE` cancels a pending flow and
+client should use the device code. API-key providers get masked key entry.
+`DELETE` cancels a pending flow and
 signs out. Keys are never included in progress events. See
 [Configuration](config.md).
 
@@ -43,7 +42,7 @@ Every sign-in class takes an optional `CredentialStore` and has:
 | --- | --- |
 | `methods` | Tuple of sign-in methods. First is the default |
 | `async login(method, notify=print)` | Run the flow; `notify(str)` shows a URL or code to the user |
-| `logged_in() -> bool` | Credentials exist. An API-key provider also counts its `$<ENV>` when nothing is stored. Claude asks the CLI. Ollama is signed in once a server address is stored |
+| `logged_in() -> bool` | Credentials exist. An API-key provider also counts its `$<ENV>` when nothing is stored. Claude asks the CLI |
 | `logout()` | Delete the stored entry (under the lock) |
 | `async headers() -> dict[str, str]` | Auth headers for one request; refreshes tokens when needed |
 
@@ -53,8 +52,7 @@ Every sign-in class takes an optional `CredentialStore` and has:
 | `claude` | `("browser", "browser-long", "cli-profile")` | Nexus-owned OAuth, or an explicitly selected read-only CLI profile |
 | `copilot` | `("device",)` | GitHub device code (RFC 8628) |
 | `grok` | `("device",)` | auth.x.ai device code (RFC 8628) |
-| `opencode`, `openai`, `groq`, `nvidia` | `("api_key",)` | Paste a key, or set `$OPENCODE_API_KEY`, `$OPENAI_API_KEY`, `$GROQ_API_KEY`, `$NVIDIA_API_KEY` |
-| `ollama` | `("local",)` | Record `$OLLAMA_HOST`, or `http://localhost:11434` |
+| `opencode`, `openai`, `groq`, `nvidia`, `opendesign` | `("api_key",)` | Paste a key, or set `$OPENCODE_API_KEY`, `$OPENAI_API_KEY`, `$GROQ_API_KEY`, `$NVIDIA_API_KEY`, `$OPENDESIGN_API_KEY` |
 
 CLI: `nexus login <provider> [--method M | --device]`, `nexus logout <provider>`,
 `nexus status`. An unknown method for a provider raises `AuthError`.
@@ -212,8 +210,7 @@ entry per provider id.
 | `codex` | `refresh_token`, `account_id`, `residency` | access token, id token |
 | `copilot` | `github_token` | n/a |
 | `grok` | `refresh_token` | access token |
-| `opencode`, `openai`, `groq`, `nvidia` | `api_key` | an env key is not stored; a stored key wins over `$<ENV>` |
-| `ollama` | `base_url` | n/a |
+| `opencode`, `openai`, `groq`, `nvidia`, `opendesign` | `api_key` | an env key is not stored; a stored key wins over `$<ENV>` |
 | `claude` | nothing | the CLI owns the credential store |
 | `claude-direct` | **separate** `claude-direct/auth.json`: owned browser tokens/expiry/identity or token-free CLI opt-in | environment and CLI-profile tokens are never copied; long-lived grants retain no refresh token |
 

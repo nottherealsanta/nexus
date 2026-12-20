@@ -20,7 +20,7 @@ class Auth:
 
 @pytest.mark.parametrize("provider,kind", [("claude", AnthropicProvider), ("codex", ResponsesProvider),
     ("openai", ResponsesProvider), ("grok", ResponsesProvider), ("copilot", ChatProvider),
-    ("opencode", ChatProvider), ("groq", ChatProvider), ("nvidia", ChatProvider), ("ollama", ChatProvider)])
+    ("opencode", ChatProvider), ("groq", ChatProvider), ("nvidia", ChatProvider), ("opendesign", ChatProvider)])
 def test_existing_provider_routes_are_independent(provider, kind, monkeypatch, tmp_path):
     monkeypatch.setattr("nexus.llmhub.catalog.cache_path", lambda: tmp_path / "none.json")
     assert type(make(provider, Auth(), "claude-haiku-4-5")) is kind

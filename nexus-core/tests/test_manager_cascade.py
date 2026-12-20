@@ -307,7 +307,7 @@ def test_config_accepts_cascade_mode_and_keys(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         config.patch(revision, {"manager.cascade_model": ""}, [])
     with pytest.raises(ValueError):
-        config.patch(revision, {"manager.cascade_backend": "ollama"}, [])
+        config.patch(revision, {"manager.cascade_backend": "vllm"}, [])
     with pytest.raises(ValueError):
         config.patch(revision, {"manager.cascade_reasoning_effort": "extreme"}, [])
 

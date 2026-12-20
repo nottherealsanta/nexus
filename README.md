@@ -44,7 +44,7 @@ never deletes it. Old Nexus (0.7.x) is on the `nexus01` branch and the `v0.7.2` 
 ## Quick start
 
 ```sh
-nexus login codex          # or: claude, copilot, grok, opencode, openai, groq, nvidia, ollama
+nexus login codex          # or: claude, copilot, grok, opencode, openai, groq, nvidia, opendesign
 nexus                      # the terminal client
 nexus web                  # the browser client
 nexus doctor               # check the install

@@ -11,7 +11,7 @@ quirks as data (PLAN.md step 3).
 | openai   | responses | api.openai.com/v1 (API key)           | openai         |
 | groq     | chat      | api.groq.com/openai/v1 (API key)      | groq           |
 | nvidia   | chat      | integrate.api.nvidia.com/v1 (API key) | nvidia         |
-| ollama   | chat      | localhost:11434/v1 (no key)           | none (`/api/tags`) |
+| opendesign | chat    | amr-link.open-design.ai/v1 (API key)  | none (`/v1/models`) |
 
 Credentials are not here: `make()` takes a header source from `nexus.llmhub.auth`.
 """
@@ -98,8 +98,8 @@ PROVIDERS: dict[str, ProviderInfo] = {
         "nvidia", "NVIDIA", "chat", "https://integrate.api.nvidia.com/v1", "nvidia", ChatQuirks(),
         verified=True,
     ),
-    "ollama": ProviderInfo(
-        "ollama", "Ollama (local)", "chat", "http://localhost:11434", "ollama", ChatQuirks(),
+    "opendesign": ProviderInfo(
+        "opendesign", "OpenDesign", "chat", "https://amr-link.open-design.ai/v1", "opendesign", ChatQuirks(),
         verified=False,
     ),
 }
@@ -144,6 +144,4 @@ def make(provider_id: str, auth: HeaderSource, model: str | None = None) -> Prov
     if isinstance(info.quirks, ResponsesQuirks):
         return ResponsesProvider(info.id, info.base_url, auth, info.quirks)
     base_url = getattr(auth, "base_url", None) or info.base_url
-    if provider_id == "ollama":
-        base_url = f"{base_url.rstrip('/')}/v1"
     return ChatProvider(info.id, base_url, auth, info.quirks)

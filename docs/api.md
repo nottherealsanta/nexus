@@ -2430,7 +2430,7 @@ refreshes on startup when due and every `[usage] refresh_minutes` minutes (defau
 `/api/usage` refreshes on demand. The snapshot survives daemon restarts. Each snapshot has one row per connected
 provider. Codex, Copilot, OpenCode, Grok and Claude are asked for their plan windows; a
 window is `{label, used_percent, resets_at, period_seconds, kind, detail}`. Providers that expose no plan limits
-(OpenAI, Groq, NVIDIA, Ollama) still get a row with a note saying so and no windows. A provider that fails has an
+(OpenAI, Groq, NVIDIA, OpenDesign) still get a row with a note saying so and no windows. A provider that fails has an
 `error` in its row and the others still answer. Nothing in the response is a credential. Both clients open the
 usage modal immediately via `/usage` or Ctrl+U, show the snapshot age, and offer `r` to refresh; closing it does not wait for the response. Rune also accepts Cmd+Shift+U.
 The clients hide xAI prepaid credits and Copilot chat, completions and AI-credit details, including in older saved
