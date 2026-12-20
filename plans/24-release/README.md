@@ -34,10 +34,11 @@ run at the same time**. Update the status table when a step lands.
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
-| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05 | Not started |
+| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 10 | Not started |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
+| 10 | [10-macos-code-autofill.md](10-macos-code-autofill.md) | Research and remove the macOS "Fill code … From Messages" banner over the composer (Nexus app only) | — | Not started |
 
 ```mermaid
 flowchart LR
@@ -45,6 +46,7 @@ flowchart LR
   S00 --> S03[03 resource popovers] --> S04[04 kernel details]
   S00 --> S05[05 phone revamp]
   S01[01 remove lfm-voice]
+  S10[10 macOS code autofill] --> S06
   S02 --> S06[06 integration]
   S04 --> S06
   S05 --> S06
@@ -64,7 +66,9 @@ flowchart LR
 - **Wave B, after 00:** 02, 03 and 05 in parallel, each in its own worktrees and branches. 04 follows 03 (same
   files: `nexus-rune/src/resources_ui.rs`, `resources.rs` and the TUI resource popover); it may be given to the
   same agent as 03 as a second task.
-- **Wave C:** 06 alone (one integration owner) once 01–05 are merged.
+- **Any time:** 10 (research is independent; the fix needs the user's choice of route because it lands in the
+  upstream rune framework, and must be merged before 06).
+- **Wave C:** 06 alone (one integration owner) once 01–05 and 10 are merged.
 - **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
 
 ## File ownership in wave B (avoid overlaps)
