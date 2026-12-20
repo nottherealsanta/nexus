@@ -1,7 +1,7 @@
 # 11 — Move nexus-rune onto the latest rune framework build
 
 **Wave A** (with 00 and 01). Wave-B branches in `nexus-rune` (02, 03/04, 05) rebase onto it before they merge.
-Unblocks 10. User request (2026-12-20): "maybe we need to be on their latest build".
+User request (2026-12-20): "maybe we need to be on their latest build".
 
 ## Current state
 
@@ -26,7 +26,12 @@ Unblocks 10. User request (2026-12-20): "maybe we need to be on their latest bui
 4. Smoke the real builds: `nexus macos` and `nexus web` (scratch `NEXUS10_HOME` under `/private/tmp`): typing, IME,
    paste, scrolling, the Manager dot field, terminal dock, browser tab. `nexus ios` and the PWA build must still
    build.
-5. Note in this file whether the macOS "Fill code … From Messages" banner (step 10) still appears after the bump.
+5. Check the macOS "Fill code … From Messages" AutoFill banner (macOS offers an SMS one-time code over the
+   focused composer; seen only in the Nexus app). The user expects the update to remove it (step 10 was dropped for
+   this reason). With a code SMS received, focus the composer in `nexus macos` and record here whether it still
+   appears. Note: upstream's `El::autofill(Autofill::Off)` exists but its macOS host had no AutoFill mapping on
+   2026-12-20 — if the banner persists, set `.autofill(Autofill::Off)` on the composer anyway and report to the user
+   rather than starting an upstream fix.
 6. Merge to nexus-rune `origin/main`, bump the Prime pin, tell the owners of open nexus-rune branches to rebase.
 
 If the newest upstream needs more than a contained migration (e.g. a large API redesign of `El`/layout used across

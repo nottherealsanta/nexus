@@ -34,11 +34,11 @@ run at the same time**. Update the status table when a step lands.
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
-| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 10–13 | Not started |
+| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–13 | Not started |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
-| 10 | [10-macos-code-autofill.md](10-macos-code-autofill.md) | Research and remove the macOS "Fill code … From Messages" banner over the composer (Nexus app only) | 11 | Not started |
+| 10 | — | Dropped 2026-12-20: the macOS "Fill code … From Messages" banner is expected to go with the rune update; 11 checks it | — | Dropped |
 | 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Not started |
 | 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks (Rune + TUI) | 00 | Not started |
 | 13 | [13-image-preview-aspect.md](13-image-preview-aspect.md) | Pasted-image Mark up preview never crops odd aspect ratios (Rune + TUI) | 00 | Not started |
@@ -51,7 +51,6 @@ flowchart LR
   S00 --> S12[12 new-session tab stays] --> S06
   S00 --> S13[13 image preview aspect] --> S06
   S01[01 remove lfm-voice]
-  S11[11 rune latest] --> S10[10 macOS code autofill] --> S06
   S11 --> S06
   S02 --> S06[06 integration]
   S04 --> S06
@@ -74,9 +73,7 @@ flowchart LR
 - **Wave B, after 00:** 02, 03, 05, 12 and 13 in parallel, each in its own worktrees and branches. 04 follows 03 (same
   files: `nexus-rune/src/resources_ui.rs`, `resources.rs` and the TUI resource popover); it may be given to the
   same agent as 03 as a second task.
-- **After 11:** 10 (research items 1–2 can start earlier; the fix needs the user's choice of route because it lands in the
-  upstream rune framework, and must be merged before 06).
-- **Wave C:** 06 alone (one integration owner) once 01–05 and 10–13 are merged.
+- **Wave C:** 06 alone (one integration owner) once 01–05 and 11–13 are merged.
 - **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
 
 ## File ownership in wave B (avoid overlaps)
