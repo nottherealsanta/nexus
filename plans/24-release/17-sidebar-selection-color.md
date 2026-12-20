@@ -44,3 +44,11 @@ Ports To Subdo…") are filled with a light gray that reads like the dividers/bo
   theme validator); both clients use it for project tiles and session rows; per-client palette-count tests updated.
 - Screenshots dark + light, both clients; `cargo test` both green; merged; interface, TUI, Rune pins bumped in one
   Prime commit.
+
+## Landed (2026-12-20)
+
+- User picked **dark `interactive.sidebar_selected = #222222`** with **`interactive.hover = #181818`**, and
+  **light `interactive.sidebar_selected = #e5e5e0`** with **`interactive.hover = #f0f0ed`**. Fallback256 maps the
+  selections to 235 (dark) and 254 (light); the hover fallbacks are 234 (dark) and 255 (light), distinct from the
+  selections; fallback16 and monochrome keep selection and hover on separate tiers.
+- Interface `9a5a9ad` (`nexus-interface` main), Rune `1a60c8a`, TUI `db638bb`; pins bumped in Prime.
