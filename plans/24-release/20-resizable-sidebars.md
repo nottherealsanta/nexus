@@ -8,13 +8,10 @@
 > In the Rune client, make the left and the right sidebar draggable to resize, and the resized size should be
 > remembered.
 
-## Open decision (ask the user before merging)
+## Decision (2026-12-20)
 
-The user named Rune only. AGENTS.md: a client-specific difference needs the user's approval and a porting-ledger row.
-Default for this step: **Rune only**, and ask the user whether the TUI should get mouse-drag resizing of its
-sidebars too (the TUI computes `left_width` itself, `nexus-tui/src/app.rs:1326, 10243`; terminals support mouse
-drags, in whole columns). If the user says Rune only, add the porting-ledger row; if both, the TUI part is a follow-up
-task in this step.
+**Rune only, user-approved 2026-12-20.** The TUI does not get mouse-drag resize of its sidebars; the porting-ledger
+row is recorded in `docs/porting-ledger.md`.
 
 ## Current code (read 2026-12-20)
 
@@ -46,3 +43,5 @@ task in this step.
   and restored across restart (scratch home); `right_docked()` uses the live width.
 - Screenshots: default, narrow and wide left/right sidebars (dark + light); macOS and web smoke check.
 - The user's TUI decision recorded here (and a ledger row if Rune only). `cargo test` green; merged, pin bumped.
+
+Landed 2026-12-20: Rune only (user-approved), nexus-rune `12f01b9`, ledger row recorded.
