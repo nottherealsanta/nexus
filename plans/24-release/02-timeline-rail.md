@@ -56,11 +56,27 @@
 3. TUI rail in `render.rs` and its tests.
 4. Scenario + paired screenshots (dark and light, desktop width, with one dot hovered).
 
+## Also: remove the "· ✕ N failed" tool-group badge (user request 2026-12-20)
+
+The user marked the red `· ✕ 1 failed` after a tool group's title (`▾ Working · ✕ 1 failed`) for removal.
+
+- Rune: `nexus-rune/src/ui.rs:2365–2367`, in the tool-group header:
+  `if failed > 0 { head = head.child(text(format!(" · ✕ {failed} failed")).font(META).color(t.error)); }`.
+- TUI: find the matching group-header suffix (search `nexus-tui/src/render.rs` / `app.rs` for where the group
+  header adds `denied`/`failed` counts) and remove it too (parity).
+- Decision: remove only the failed-count suffix from the group header. Keep the per-row failure mark (the `✕` icon on
+  the failed `Edit` row, and the `failed` state on expanded rows, `ui.rs:2659`), so a failure stays visible on its own
+  row. Leave the `· N denied` suffix as is. Drop the `failed` counter computation if nothing else uses it; update
+  tests that assert the badge.
+- Done when: Rune and TUI screenshots of a group containing a failed tool show `Working` with no failed badge and
+  the failed row still marked; tests updated and green.
+
 ## Done when
 
 - Screenshots (Rune dark + light, TUI dark + light) show the centred dots column, the current turn white/largest,
   no numbers, no markers on the scrollbar, and the scrollbar hidden when not hovered; a hover shot shows the larger
   dot, tooltip and the line scrollbar.
+- Tool-group headers no longer show `· ✕ N failed` (section above).
 - A steer, a `via Manager` and a delivered queued message each have a dot (test in both clients).
 - `cargo test` in both clients green; `interface/check_manifest.py` passes.
 - Merged to both clients' `origin/main` (and interface), pins bumped in one Prime commit.
