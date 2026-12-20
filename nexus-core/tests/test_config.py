@@ -346,7 +346,10 @@ async def test_provider_list_says_how_to_sign_in(tmp_path: Path, monkeypatch) ->
     assert "note" not in providers["codex"]
     assert providers["codex"]["methods"] == ["browser", "device"] and "key_hint" not in providers["codex"]
     assert providers["copilot"]["methods"] == ["device"]
-    assert providers["ollama"]["methods"] == ["local"]
+    assert providers["opendesign"]["methods"] == ["api_key"]
+    assert providers["opendesign"]["key_env"] == "OPENDESIGN_API_KEY"
+    assert providers["opendesign"]["key_hint"].startswith("Cloud Key from https://open-design.ai/cloud/dashboard")
+    assert providers["opendesign"]["key_source"] is None and providers["opendesign"]["connected"] is False
     groq = providers["groq"]
     assert (groq["methods"], groq["key_env"], groq["key_source"], groq["connected"]) == (["api_key"], "GROQ_API_KEY", "env", True)
     assert providers["openai"]["key_source"] is None and providers["openai"]["key_hint"].startswith("from ")

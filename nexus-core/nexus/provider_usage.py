@@ -20,7 +20,7 @@ already holds:
 * `claude`: the Claude Code account's OAuth usage endpoint, with an interactive CLI `/usage` fallback.
 
 Only signed-in providers are asked, each bounded in time and size. A failure is that row's `error` (a short reason,
-never a credential). Providers with no plan-limit source (OpenAI, Groq, NVIDIA, Ollama) get a row with no windows
+never a credential). Providers with no plan-limit source (OpenAI, Groq, NVIDIA, OpenDesign) get a row with no windows
 and a note; their per-request token usage is in the session ledger.
 """
 from __future__ import annotations

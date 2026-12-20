@@ -47,7 +47,7 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     ("cascade_url", "http://100.96.162.55:8081/v1", True), ("cascade_url", "https://llm.example.test/v1", True),
     ("cascade_url", "ws://127.0.0.1:8081/v1", False), ("cascade_url", "http://user:pass@host/v1", False),
     ("cascade_model", "loyal", True), ("cascade_model", "", False),
-    ("cascade_backend", "mlx", True), ("cascade_backend", "llamacpp", True), ("cascade_backend", "ollama", False),
+    ("cascade_backend", "mlx", True), ("cascade_backend", "llamacpp", True), ("cascade_backend", "vllm", False),
     ("cascade_reasoning_effort", "", True), ("cascade_reasoning_effort", "none", True),
     ("cascade_reasoning_effort", "max", True), ("cascade_reasoning_effort", "invalid", False),
     ("cascade_extra_body", {"temperature": 0.7}, True), ("cascade_extra_body", "bad", False),

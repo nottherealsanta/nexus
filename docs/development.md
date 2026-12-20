@@ -98,7 +98,7 @@ Inside `nexus-core/` (a uv project: `pyproject.toml`, `uv.lock`, `.python-versio
 ```
 nexus/
   llmhub/            types, sse, responses, chat, claude, providers, catalog, hub
-  llmhub/auth/       store, device, api_key, codex, copilot, grok, opencode, claude, ollama, errors
+  llmhub/auth/       store, device, api_key, codex, copilot, grok, opencode, claude, errors
   mock/              dev-only scripted provider (NEXUS10_DEV)
   tools/             base, read, grep, glob, bash, edit, patch, write, web_search, web_fetch, firecrawl, ask, code
   mcp/               MCP client, global manager, project MCP files (.mcp.json, .agents/mcp.json)

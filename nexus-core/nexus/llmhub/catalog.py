@@ -8,7 +8,8 @@ not a realtime/audio/search variant (`NOT_AGENT_MODELS`).
 
 Codex has no models.dev entry of its own. It uses the `openai` list filtered to
 reasoning `gpt-*` models, and not every listed id is served by the Codex backend
-(not verified per id).
+(not verified per id). OpenDesign is not on models.dev either: it lists its models
+live from `GET /v1/models` when connected.
 """
 
 from __future__ import annotations
@@ -311,25 +312,26 @@ async def image_input(ref: str) -> bool:
     return result
 
 
-async def discover_ollama(base_url: str, *, client: httpx.AsyncClient | None = None) -> list[ModelInfo]:
-    """Models the local Ollama server has pulled (`GET /api/tags`). The server reports no
-    context window, prices or reasoning efforts, so those are unknown."""
+async def discover_opendesign(api_key: str, base_url: str = "https://amr-link.open-design.ai/v1", *,
+                             client: httpx.AsyncClient | None = None) -> list[ModelInfo]:
+    """Models the OpenDesign API lists (`GET /v1/models`, OpenAI list format). OpenDesign is
+    not on models.dev and reports no context window, prices or reasoning efforts."""
     own = client or httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=2.0))
     try:
-        response = await own.get(f"{base_url.rstrip('/')}/api/tags")
+        response = await own.get(f"{base_url.rstrip('/')}/models",
+                                 headers={"authorization": f"Bearer {api_key}"})
         response.raise_for_status()
-        entries = response.json().get("models") or []
+        entries = response.json().get("data") or []
     except (httpx.HTTPError, ValueError, AttributeError):
         return []
     finally:
         if client is None:
             await own.aclose()
     out = [
-        ModelInfo("ollama", str(e["name"]), str(e["name"]), None, None, False, (), None, None, None,
-                  str(e.get("modified_at") or "")[:10] or None)
-        for e in entries if isinstance(e, dict) and e.get("name") and "embed" not in str(e["name"])
+        ModelInfo("opendesign", str(e["id"]), str(e["id"]), None, None, False, (), None, None, None, None)
+        for e in entries if isinstance(e, dict) and e.get("id") and "embed" not in str(e["id"]).lower()
     ]
-    out.sort(key=lambda m: (m.released or "", m.id), reverse=True)
+    out.sort(key=lambda m: m.id)
     return out
 
 
@@ -339,10 +341,14 @@ async def list_models(data: dict[str, Any], provider_id: str) -> list[ModelInfo]
         from ..workers.registry import agy_models
         return [ModelInfo("agy", mid, "ACP · " + mid, None, None, True, (), None, None, None, None)
                 for mid in await agy_models()]
-    if provider_id == "ollama":
+    if provider_id == "opendesign":
         from .hub import sign_in
 
-        return await discover_ollama(sign_in("ollama").base_url)
+        auth = sign_in("opendesign")
+        if not auth.logged_in():
+            return []
+        headers = await auth.headers()
+        return await discover_opendesign(headers["authorization"].removeprefix("Bearer "))
     return models_for(data, provider_id)
 
 

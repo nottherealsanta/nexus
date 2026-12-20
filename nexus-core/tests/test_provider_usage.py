@@ -75,7 +75,7 @@ def test_plan_windows_parse_from_each_provider():
 
 async def test_every_connected_provider_gets_a_row(monkeypatch):
     monkeypatch.setattr(provider_usage, "connected_providers",
-                        lambda: ["codex", "openai", "groq", "nvidia", "ollama"])
+                        lambda: ["codex", "openai", "groq", "nvidia", "opendesign"])
 
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.headers["authorization"] == "Bearer codex-token"
@@ -88,9 +88,9 @@ async def test_every_connected_provider_gets_a_row(monkeypatch):
         result = await providers_usage(client)
 
     rows = {row["id"]: row for row in result["providers"]}
-    assert list(rows) == ["codex", "openai", "groq", "nvidia", "ollama"]
+    assert list(rows) == ["codex", "openai", "groq", "nvidia", "opendesign"]
     assert rows["codex"]["windows"][0]["used_percent"] == 42
-    for provider in ("openai", "groq", "nvidia", "ollama"):
+    for provider in ("openai", "groq", "nvidia", "opendesign"):
         assert rows[provider]["windows"] == []
         assert rows[provider]["notes"] == [NO_LIMITS_NOTE]
         assert rows[provider]["error"] is None
