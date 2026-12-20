@@ -4,7 +4,7 @@ Inspired by the public affectUI settings previews, adapt their calm grouped rows
 
 ## Work in progress
 
-- Appearance rows are grouped as **Display**, **Workspace and timeline**, and **Sessions**, with shared group boundaries in interface `57b628f`; the first slice is not a complete settings redesign. Focused tests and the Rune headless Settings test passed on the integrated client commits. Manifest and theme checks pass. The post-integration TUI suite stops on the two previously recorded `zmx_*` scenario failures; the last `scripts/nexus check` stopped on three Core tests (two TUI launcher tests and one background-shell deletion test). Matched screenshot review remains open.
+- Appearance rows are grouped as **Display**, **Workspace and timeline**, and **Sessions**, with shared group boundaries in interface `57b628f`; the first slice is not a complete settings redesign. Focused tests, the Rune headless Settings test and the Rune library suite (602 passed, 5 ignored) passed on the integrated client commits. Manifest and theme checks pass. The post-integration TUI suite stops on the two previously recorded `zmx_*` scenario failures; the last `scripts/nexus check` stopped on three Core tests (two TUI launcher tests and one background-shell deletion test). Matched screenshot review remains open.
 - Reference: [affectUI Preferences](https://www.affectui.com/screens/settings-preferences). Its demo uses a settings rail, a centered page, muted notes and grouped rows. The reference and dark Appearance screenshots were captured and inspected for both clients; they use different viewport sizes, so matched light/dark and narrow/wide comparisons remain open.
 
 ## Remaining work
