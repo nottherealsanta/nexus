@@ -35,18 +35,20 @@ run at the same time**. Update the status table when a step lands.
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
-| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 10, 11 | Not started |
+| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 10–12 | Not started |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
 | 10 | [10-macos-code-autofill.md](10-macos-code-autofill.md) | Research and remove the macOS "Fill code … From Messages" banner over the composer (Nexus app only) | 11 | Not started |
 | 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Not started |
+| 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks (Rune + TUI) | 00 | Not started |
 
 ```mermaid
 flowchart LR
   S00[00 baseline check] --> S02[02 timeline rail]
   S00 --> S03[03 resource popovers] --> S04[04 kernel details]
   S00 --> S05[05 phone revamp]
+  S00 --> S12[12 new-session tab stays] --> S06
   S01[01 remove lfm-voice]
   S11[11 rune latest] --> S10[10 macOS code autofill] --> S06
   S11 --> S06
@@ -68,12 +70,12 @@ flowchart LR
   `config.py`, docs, plans), 00 only fixes what fails; if 00's fixes land in Core, 01 rebases.
   (02, 03 and 05 can also start right away if you accept that 00 may later ask them to rebase onto a fix; they
   must not be merged before 00 is green.)
-- **Wave B, after 00:** 02, 03 and 05 in parallel, each in its own worktrees and branches. 04 follows 03 (same
+- **Wave B, after 00:** 02, 03, 05 and 12 in parallel, each in its own worktrees and branches. 04 follows 03 (same
   files: `nexus-rune/src/resources_ui.rs`, `resources.rs` and the TUI resource popover); it may be given to the
   same agent as 03 as a second task.
 - **After 11:** 10 (research items 1–2 can start earlier; the fix needs the user's choice of route because it lands in the
   upstream rune framework, and must be merged before 06).
-- **Wave C:** 06 alone (one integration owner) once 01–05, 10 and 11 are merged.
+- **Wave C:** 06 alone (one integration owner) once 01–05 and 10–12 are merged.
 - **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
 
 ## File ownership in wave B (avoid overlaps)
@@ -83,6 +85,7 @@ flowchart LR
 | 02 | `nexus-rune/src/timeline_rail.rs` and its call site / scrollbar drawing; the tool-group header in `ui.rs` (~2340–2370) and its TUI counterpart; `nexus-tui/src/render.rs` rail block (~6443–6480) and TUI rail tests; manifest `appearance.turn_rail` / `appearance.scrollbar` rows | resource popovers, phone files |
 | 03 / 04 | `nexus-rune/src/resources.rs`, `resources_ui.rs`, the right-sidebar Subagents section in `ui.rs`/`app.rs`/`settings.rs`; composer completion popups (`completion_popup`/`completion_overlay` in `ui.rs`); TUI right-sidebar subagents and location-line resource popovers (`nexus-tui/src/app.rs`, `render.rs` sidebar/popover blocks); manifest `session.subagents`, `session.resources` | rail, phone files |
 | 05 | `nexus-rune/src/phone.rs`, `phone_ui.rs`, phone-only code paths; may extract the dot field out of `manager_ui.rs` into a shared function without changing desktop behaviour; `plans/05-mobile-and-design.md`, `plans/57-phone-overhaul.md` | desktop layout, rail, resources, TUI |
+| 12 | `nexus-rune/src/new_draft.rs`, draft-tab parts of `layout.rs`/`layout_store.rs`, new-session entry points in `app.rs`; TUI `show_new_session` (`app.rs`) and `app/tabs.rs`/`groups.rs` draft handling | rail, resources, phone, composer popups |
 
 `interface/manifest.toml` is shared: each step commits its own rows in `nexus-interface` and rebases on conflict.
 TUI `render.rs` is shared by 02 and 03 in different regions; whoever merges second rebases.

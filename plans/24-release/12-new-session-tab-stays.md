@@ -1,0 +1,58 @@
+# 12 — A new-session tab stays open until the user closes it (Rune + TUI)
+
+**Wave B** (after 00; nexus-rune branch rebases onto 11 before merging). Parallel with 02, 03, 05.
+
+## User report (2026-12-20)
+
+> When a new tab is opened by the user, it should never be closed even if nothing is in the composer. It should act
+> like another tab; the user closes it when they want. I opened a new tab, changed the model to start talking, a
+> notification came, I moved to the previous tab, and my new tab closed. That's not okay.
+
+## Current behaviour (read 2026-12-20)
+
+- Rune: `nexus-rune/src/new_draft.rs`. The new-session view only becomes a tab **once the composer holds text or an
+  image**: `sync()` (l.33–51) sets `held = !s.draft.text.is_empty() || !s.images.is_empty()` and only then
+  `s.draft_tabs.insert(scope)` + `s.layout.add_draft(true)`. With an empty composer there is no `Tab::NewSession`, so
+  switching to another tab (e.g. from a notification) leaves nothing to come back to; choices made in the view (model,
+  effort, agent) are not kept with it. The draft tab is "in memory only; the saved layout leaves it out"
+  (`layout.rs:156–161` `without_draft`). Entry points: `app.rs:815, 1384, 1421, 1433, 1666`; `layout.rs:710–714`
+  (activating the tab), `:777` (`close_tab` → `new_draft::closing`); `schedule.rs:357`; composer `on_change`
+  `ui.rs:3451`. Tests in `new_draft.rs` (`typing_in_the_new_session_view_creates_one_draft_tab`, …) and
+  `layout.rs:1015` (`new_session_survives_snapshot_prune_and_tab_reconciliation`).
+- TUI: `nexus-tui/src/app.rs:8572–8595` `show_new_session` — opens/focuses a blank `Tab::session("")` only if it is
+  already in the layout or a draft has text (`has_draft`); otherwise it just shows the view without a tab
+  (`draft_seen`, `app/tabs.rs:97, 226–231`). Same gap.
+
+## Design (decided)
+
+- Opening a new session (button, shortcut, `session.new` command, project with no sessions) **creates the
+  `New session` tab immediately**, focused, whether or not anything is typed.
+- The tab stays until the user closes it (close button, close-tab shortcut/command) or sends the first message
+  (then it becomes the session's tab, as today). Switching tabs, groups or projects, opening a notification, or the
+  composer becoming empty never closes it.
+- The tab keeps everything set in it: composer text, images/pastes, **model, effort, agent/mode and worktree
+  choices** — whatever the new-session view lets you pick — and restores them when you return.
+- It is saved with the layout like any tab, so it also survives an app restart (drop the `without_draft` exclusion;
+  persist its draft text and picks with the layout store; images may stay in memory only — say so in the tab if
+  they are lost).
+- One `New session` tab per project, as today: invoking New session again focuses the existing one. (Several
+  new-session tabs at once is a separate change — not in scope; note it if the code makes it trivial.)
+- Closing an empty `New session` tab asks nothing; closing one with text keeps today's behaviour (text kept for next
+  time, `closing()`), unchanged.
+- Phone: unchanged (no tabs on the phone; `sync` returns early there).
+
+## Do
+
+1. Rune: make `enter`/start-new create the tab (`add_draft(true)`) instead of waiting for `held`; keep the tab and
+   the scope's draft (text + picks) across `leave`/`leaving`/`restore`; store the picks with the draft; include the
+   tab in the saved layout. Update tests and add: open New session → change model → switch to another tab via a
+   notification → the New session tab is still there with the model kept.
+2. TUI: same behaviour in `show_new_session` / groups, same test.
+3. Update `docs/` page for tabs/new session (find it via `docs/README.md`).
+
+## Done when
+
+- The user's scenario passes in both clients (test + a short screenshot sequence: new tab open, model changed, other
+  tab focused with the New session tab still in the strip, back to it with the model kept).
+- Restart keeps the tab (test with a scratch `NEXUS10_HOME`).
+- `cargo test` both clients green; merged, pins bumped in one Prime commit.
