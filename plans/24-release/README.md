@@ -34,7 +34,7 @@ run at the same time**. Update the status table when a step lands.
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation; drop the root-agent row from the left Subagents section (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
-| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–19 | Not started |
+| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–20 | Not started |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
@@ -48,6 +48,7 @@ run at the same time**. Update the status table when a step lands.
 | 17 | [17-sidebar-selection-color.md](17-sidebar-selection-color.md) | Selected project tile / session row: a darker gray distinct from borders; user picks from candidates (interface + Rune + TUI) | 00 | Not started |
 | 18 | [18-inline-code-wrap.md](18-inline-code-wrap.md) | Long inline code in replies wraps inside the column instead of running off the edge (Rune; check TUI) | 11 | Not started |
 | 19 | [19-live-subagent-duration.md](19-live-subagent-duration.md) | Sub agent card duration counts up live while it works, instead of sticking (Rune + TUI) | 00 | Not started |
+| 20 | [20-resizable-sidebars.md](20-resizable-sidebars.md) | Drag to resize the left and right sidebars, widths remembered (Rune; TUI pending the user's decision) | 00 | Not started |
 
 ```mermaid
 flowchart LR
@@ -60,6 +61,7 @@ flowchart LR
   S00 --> S17[17 selection colour] --> S06
   S11 --> S18[18 inline code wrap] --> S06
   S00 --> S19[19 live sub agent duration] --> S06
+  S00 --> S20[20 resizable sidebars] --> S06
   S00 --> S14[14 sub agent interrupt/queue] --> S15[15 root/sub agent wording] --> S06
   S01[01 remove lfm-voice]
   S11 --> S06
@@ -81,11 +83,11 @@ flowchart LR
   `config.py`, docs, plans), 00 only fixes what fails; if 00's fixes land in Core, 01 rebases.
   (02, 03 and 05 can also start right away if you accept that 00 may later ask them to rebase onto a fix; they
   must not be merged before 00 is green.)
-- **Wave B, after 00:** 02, 03, 05, 12, 13, 14, 16, 17 and 19 in parallel (15 after 14, same Core file — same agent is fine), each in its own worktrees and branches. 04 follows 03 (same
+- **Wave B, after 00:** 02, 03, 05, 12, 13, 14, 16, 17, 19 and 20 in parallel (15 after 14, same Core file — same agent is fine), each in its own worktrees and branches. 04 follows 03 (same
   files: `nexus-rune/src/resources_ui.rs`, `resources.rs` and the TUI resource popover); it may be given to the
   same agent as 03 as a second task.
 - **After 11:** 18 (inline code wrapping; it may need a rune-kit change — the user picks the route).
-- **Wave C:** 06 alone (one integration owner) once 01–05 and 11–19 are merged.
+- **Wave C:** 06 alone (one integration owner) once 01–05 and 11–20 are merged.
 - **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
 
 ## File ownership in wave B (avoid overlaps)
@@ -100,6 +102,7 @@ flowchart LR
 | 16 | `nexus-rune/src/compose.rs` `dictation_status`, the mic button in `ui.rs` (~3507–3514) and their tests; TUI mic indicator if needed | composer popups (03), everything else |
 | 17 | new `interactive.sidebar_selected` token in `interface/theme.toml` (+ fallback256); the selected fill of the project tile (`ui.rs` ~587) and session/subagent rows (~886, ~1019–1034) and their TUI counterparts | other `row_selected` uses |
 | 19 | sub agent card meta in `nexus-rune/src/rows.rs` (~740–760) and its view/tick (`ui.rs` ~2090–2130, `phone_ui.rs` ~744); TUI sub agent card duration | 05's phone layout work (touch only the duration value there) |
+| 20 | `LEFT_W`/`RIGHT_W` and `right_docked()` in `nexus-rune/src/ui.rs` (~47–59) and their uses, new sidebar drag handles, width persistence in the layout store | sidebar contents (03 owns the Subagents section) |
 | 14 → 15 | `nexus-core/nexus/runtime.py` (`message_session` definition and `_message_child`, interrupt path; then model-facing strings), `nexus-core/nexus/builtin_agents/*.md`, Core tests, `docs/` subagent pages; client label tweaks only if 14 needs them | client layout, rail, resources, phone |
 
 `interface/manifest.toml` is shared: each step commits its own rows in `nexus-interface` and rebases on conflict.
