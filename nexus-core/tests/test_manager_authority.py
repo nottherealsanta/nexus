@@ -406,8 +406,9 @@ async def test_the_manager_has_no_tool_for_files_shell_settings_or_deletion(h):
                      "current_view", "report_progress", "start_session", "send_to_session", "answer_question", "decide_approval",
                      "interrupt_session", "archive_session", "unarchive_session", "navigate", "show", "clear_stage",
                      "web_search", "web_fetch", "open_website", "start_recording", "open_project", "open_session",
-                     "remember", "forget", "read_soul", "edit_soul"}
-    assert all(d["parameters"]["additionalProperties"] is False for d in definitions())
+                     "remember", "forget", "read_soul", "edit_soul", "browser_exec", "browser_screenshot"}
+    assert all(d["parameters"]["additionalProperties"] is False for d in definitions()
+               if d["name"] not in ("browser_exec", "browser_screenshot"))
     # The catalog and prompt are code: no agent file, extension, skill or MCP server can add to them.
     agent = h.manager.build_agent(h.manager._new_episode("mock/manager_demo"))
     assert set(agent.tools) == names

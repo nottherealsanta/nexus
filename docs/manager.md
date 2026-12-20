@@ -12,8 +12,10 @@ coding agent: its only project-file read is the bounded `project_brief` tool, an
   state snapshot keep it short and current.
 - **Authority comes from the user's words only.** A spoken "yes" may answer an approval, but only with the
   code-enforced presentation/fingerprint/allow checks below; a delegation never grants authority.
-- **One call, one holder, no screenshots.** Starting on another client moves the call, so two clients never talk to
-  the Manager at once. The Manager gets ids and structured state, not screen images.
+- **One call, one holder.** Starting on another client moves the call, so two clients never talk to the Manager at
+  once. The Manager gets ids, structured state, and browser tools: it can read, scroll, click and type in pages and
+  see screenshots in Nexus's browser and in the user's own browser (user decision 2026-12-20: using the user's
+  browser needs no approval for the Manager).
 - **Navigation is conservative.** It may move the user's screen only on a user utterance, never to Settings, and
   "go back" always works. A new session starts in a worktree only when the user asks.
 - **Memory is about the user.** Lasting user facts live in one user-editable Markdown file,
@@ -286,6 +288,7 @@ refused.
 | Group | Tools |
 | --- | --- |
 | read | `overview`, `project_brief`, `find_sessions`, `session_status`, `read_session` (`last_answer`, `last_user`, `recent`, `question`, `changes`), `search_conversations`, `current_view`, `web_search`, `web_fetch` |
+| browser | `browser_exec`, `browser_screenshot` (the ordinary session tools and schemas; `browser: "user"` needs `reason` and is always allowed for the Manager without an approval prompt; screenshots return image parts to the model and are stored in the episode's messages) |
 | act | `start_session` (`worktree=true` creates the session with Core's worktree notice, plan 48), `send_to_session` (un-archives as needed), `answer_question`, `decide_approval`, `interrupt_session`, `archive_session`, `unarchive_session`, `open_website`, `start_recording`, `open_project`, `open_session`, `remember`, `forget` |
 | see and show | `navigate`, `show`, `clear_stage` |
 | speak progress | `report_progress` |

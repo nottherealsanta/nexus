@@ -102,3 +102,7 @@ One assistant to the user; short, relevant context for the model underneath.
       content on screen (declared up front, frozen prefix), which content types (image, Mermaid, Markdown, links),
       how the overlay is dismissed, how it appears in the timeline (one timeline rule: what is shown is also in the
       model's context), and mobile scope. Do not implement before the user decides.
+- [x] 8. Browser tools for the Manager (user decision 2026-12-20): `browser_exec` and `browser_screenshot` reuse
+      the ordinary tools and schemas in new episodes' frozen catalogs; screenshots reach the model as image parts
+      and stay in the episode timeline; `browser: "user"` needs `reason` but is always allowed for Manager
+      episodes with no approval prompt. Existing episodes keep their frozen tool catalog.
