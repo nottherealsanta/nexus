@@ -85,7 +85,7 @@ The Manager is a general assistant, not only a session manager: it uses web sear
 
 ## Choose a voice backend
 
-In **Settings → Manager → Mode** (TUI and Rune), choose `duplex` for self-hosted [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex), `live` for GPT-Live, or `cascade` for the Core-side cascade below. Nexus Full Duplex is the local-first default. Explicit `live` selections stay in place; legacy `lfm` and `pipeline` selections now resolve to `duplex`. Dictation and general speech synthesis remain separate.
+In **Settings → Manager → Mode** (TUI and Rune), choose `duplex` for self-hosted [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex), `live` for GPT-Live, or `cascade` for the Core-side cascade below. Nexus Full Duplex is the local-first default. Explicit `live` selections stay in place; legacy `lfm` and `pipeline` selections now resolve to `duplex`. Dictation and general speech synthesis remain separate. Starting dictation (shortcut, `/voice` or the composer mic) while a Manager call is active or starting ends the call first (`POST /api/manager/stop`, so the microphone is free; sessions and `manager.enabled` are untouched), in both the TUI and Rune. Core also ends an idle call by itself, through the same stop path: after 30 s in which the user has not spoken, the voice has not spoken and no Manager work (turn or pending delegation) is running. The countdown pauses while work runs and restarts when it finishes; silence on the microphone is not activity.
 
 ```toml
 [manager]
