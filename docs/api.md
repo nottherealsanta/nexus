@@ -660,6 +660,20 @@ directory, records the new provider request, response and any subsequent tool
 calls like an ordinary prompt, and supports interruption, approvals and
 questions.
 
+When a session was interrupted while sub agents (including deeper descendants)
+were running, `/continue` resumes them instead of running the parent immediately.
+Each deepest interrupted descendant starts its own continuation turn (still with
+no user message) and its report route to its parent is restored, so its result
+is delivered as a normal sub agent report. An interrupted parent runs its
+continuation once all of its resumed children have reported; in this case the
+202 response has no parent `turn_id` yet. The parent's synthetic result for the
+interrupted `session` call says the sub agent was interrupted and that on
+continue it will resume and report its result as a sub agent report. Interruption
+markers are stored on the descendant session rows (`resume_marker`). A new user
+message or any other non-continuation turn on a parent clears its descendants'
+markers, so they are no longer resumed automatically. Continuing a marked child
+directly continues that child and restores its report route to its parent.
+
 ```jsonc
 // 202 from POST /api/session/ses_…/continue
 {

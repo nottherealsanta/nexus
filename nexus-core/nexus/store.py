@@ -99,7 +99,8 @@ create table if not exists session (
   fork text,
   report_to text,
   report_pending integer not null default 0,
-  carried_to text
+  carried_to text,
+  resume_marker text
 );
 create table if not exists event (
   id integer primary key autoincrement,
@@ -707,6 +708,7 @@ class Session:
     report_to: str | None = None  # parent waiting for this child's finished report (wait: false)
     report_pending: int = 0  # 1 until that report is delivered
     carried_to: str | None = None  # continuation session this child was carried into across a handoff
+    resume_marker: str | None = None  # JSON {"with", "report_to"} for a child interrupted with an ancestor
     last_user_message_at: float | None = None  # latest persisted user message timestamp (excluding structured notices)
 
     def disabled(self) -> set[str]:
@@ -899,7 +901,7 @@ class Store:
             "session": {"kind": "text not null default 'user'", "topic": "text",
                         "topic_seq": "integer not null default 0", "fork": "text",
                         "report_to": "text", "report_pending": "integer not null default 0",
-                        "carried_to": "text"},
+                        "carried_to": "text", "resume_marker": "text"},
             "message": {"origin": "text", "notices": "text"},
             "turn_tool": {"diff": "text", "shell": "text"},
         }
@@ -1533,6 +1535,25 @@ class Store:
         rows = self.db.execute(
             "select id, report_to from session where report_pending = 1 and report_to is not null order by created, rowid")
         return [(row["id"], row["report_to"]) for row in rows]
+
+    def set_resume_marker(self, session_id: str, with_id: str, report_to: str | None) -> None:
+        """Record that `session_id` was interrupted with ancestor `with_id` and should report to `report_to`."""
+        marker = json.dumps({"with": with_id, "report_to": report_to})
+        with self.db:
+            self.db.execute("update session set resume_marker = ? where id = ?", (marker, session_id))
+
+    def clear_resume_marker(self, session_id: str) -> None:
+        with self.db:
+            self.db.execute("update session set resume_marker = null where id = ?", (session_id,))
+
+    def clear_resume_markers(self, session_id: str) -> None:
+        """Clear resume markers on `session_id` and its descendants."""
+        with self.db:
+            self.db.execute(
+                "with recursive tree(id) as (select id from session where id = ?"
+                " union all select s.id from session s join tree on s.parent_id = tree.id)"
+                " update session set resume_marker = null where id in (select id from tree)",
+                (session_id,))
 
     def update_session(self, session_id: str, **fields: Any) -> Session | None:
         expected_revision = fields.pop("expected_revision", None)

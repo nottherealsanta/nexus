@@ -53,6 +53,24 @@ class DeltaScripted(Scripted):
         yield Done("tool_calls" if any(isinstance(p, ToolCall) for p in parts) else "end_turn")
 
 
+class StepGated(Scripted):
+    """Scripted replies where chosen steps wait on their own gate before answering."""
+
+    def __init__(self, replies, gates=None):
+        super().__init__(replies)
+        self.step_gates = list(gates or [])
+
+    async def stream(self, req):
+        self.requests.append(req)
+        gate = self.step_gates.pop(0) if self.step_gates else None
+        if gate is not None:
+            await gate.wait()
+        parts = self.replies.pop(0)
+        for part in parts:
+            yield PartDone(part)
+        yield Done("tool_calls" if any(isinstance(p, ToolCall) for p in parts) else "end_turn")
+
+
 
 class UsageScripted(Scripted):
     """Scripted replies with per-request input token usage, for automatic handoff tests."""
@@ -108,6 +126,38 @@ async def _idle(rt):
 async def _texts(client, session_id):
     messages = (await client.get(f"/api/session/{session_id}/message")).json()
     return [(m["role"], p.get("text") or p.get("output")) for m in messages for p in m["parts"]]
+
+
+def _assert_calls_answered(request):
+    pending = set()
+    for message in request.messages:
+        if message.role == "assistant":
+            assert not pending, f"tool calls without results before the next assistant message: {pending}"
+            pending = {part.id for part in message.parts if isinstance(part, ToolCall)}
+        elif message.role == "tool":
+            pending -= {part.call_id for part in message.parts if isinstance(part, ToolResult)}
+        else:
+            assert not pending, f"tool calls without results before a {message.role} message: {pending}"
+    assert not pending, f"tool calls without results at the end of the request: {pending}"
+
+
+def _assert_no_user_continue(request):
+    for message in request.messages:
+        if message.role == "user":
+            text = " ".join(part.text for part in message.parts if isinstance(part, Text))
+            assert "continue" not in text.lower(), f"unexpected user continuation text: {text!r}"
+
+
+def _request_texts(request):
+    return [part.text for message in request.messages for part in message.parts if isinstance(part, Text)]
+
+
+def _has_text(rt, session_id, text):
+    return any(
+        message.message.role == "assistant"
+        and any(isinstance(part, Text) and part.text == text for part in message.message.parts)
+        for message in rt.store.messages(session_id)
+    )
 
 
 async def test_share_kernel_gives_a_waited_child_the_parents_variables(env):
@@ -944,6 +994,197 @@ async def test_root_interrupt_cancels_grandchildren(env):
     await _idle(rt)
     assert not rt.turns and rt.store.session(quick.id).report_pending == 0
     gate.set()
+
+
+async def test_continue_resumes_interrupted_waiting_child_and_grandchild(env):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    gate = asyncio.Event()
+    providers["parent"].replies = [[_call("c1", agent="build", prompt="mid task", wait=True)]]
+    providers["mid"].replies = [[_call("g1", agent="quick", prompt="deep task", wait=True)]]
+    providers["deep"] = Scripted([[Text("never")]], gate=gate)
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await until(lambda: len(rt.turns) == 3, "root, build and quick turns")
+    [mid] = rt.store.children(root["id"])
+    [deep] = rt.store.children(mid.id)
+
+    await client.post(f"/api/session/{root['id']}/interrupt")
+    await _idle(rt)
+    assert rt.store.session(mid.id).resume_marker is not None
+    assert rt.store.session(deep.id).resume_marker is not None
+    root_tool = next(t for role, t in await _texts(client, root["id"]) if role == "tool")
+    assert "sub agent was interrupted too" in root_tool
+    assert "result will arrive as a sub agent report" in root_tool
+    mid_tool = next(t for role, t in await _texts(client, mid.id) if role == "tool")
+    assert "result will arrive as a sub agent report" in mid_tool
+    mid_before = rt.store.messages(mid.id)
+    deep_before = rt.store.messages(deep.id)
+
+    providers["deep"].gate = None
+    providers["deep"].replies = [[Text("deep answer")]]
+    providers["mid"].replies = [[Text("mid answer")]]
+    providers["parent"].replies = [[Text("root answer")]]
+    seen = {name: len(provider.requests) for name, provider in providers.items()}
+    response = await client.post(f"/api/session/{root['id']}/continue", json={})
+    assert response.status_code == 202, response.text
+    assert response.json()["origin"] == "continuation"
+    await until(lambda: not rt.turns and _has_text(rt, root["id"], "root answer")
+                and _has_text(rt, mid.id, "mid answer") and _has_text(rt, deep.id, "deep answer"),
+                "the resumed tree to finish")
+
+    for sid in (root["id"], mid.id, deep.id):
+        turns = rt.store.turns_for_session(sid)
+        assert turns[-1]["status"] == "completed"
+        assert turns[-1]["data"]["origin"] == "continuation"
+        assert rt.store.session(sid).resume_marker is None
+        assert rt.store.session(sid).report_pending == 0
+
+    deep_request = providers["deep"].requests[seen["deep"]]
+    assert [m.role for m in deep_request.messages] == [m.message.role for m in deep_before]
+    assert "deep task" in _request_texts(deep_request)
+    mid_request = providers["mid"].requests[seen["mid"]]
+    assert [m.role for m in mid_request.messages] == [m.message.role for m in mid_before] + ["user"]
+    assert any(text.startswith("[Notification: sub agent finished]") and "deep answer" in text
+               for text in _request_texts(mid_request))
+    assert any("result will arrive as a sub agent report" in part.output
+               for message in mid_request.messages for part in message.parts if isinstance(part, ToolResult))
+    root_request = providers["parent"].requests[seen["parent"]]
+    assert any(text.startswith("[Notification: sub agent finished]") and "mid answer" in text
+               for text in _request_texts(root_request))
+    for provider in providers.values():
+        for request in provider.requests:
+            _assert_calls_answered(request)
+            _assert_no_user_continue(request)
+    for sid in (root["id"], mid.id, deep.id):
+        for stored in rt.store.messages(sid):
+            if stored.message.role == "user":
+                text = " ".join(part.text for part in stored.message.parts if isinstance(part, Text))
+                assert "continue" not in text.lower()
+
+
+async def test_continue_resumes_interrupted_background_child_and_grandchild(env):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    mid_gate, deep_gate = asyncio.Event(), asyncio.Event()
+    providers["parent"].replies = [
+        [_call("c1", agent="build", prompt="mid task", wait=False)], [Text("root started")]]
+    providers["mid"] = StepGated(
+        [[_call("g1", agent="quick", prompt="deep task", wait=False)], [Text("never")]],
+        gates=[None, mid_gate])
+    providers["deep"] = Scripted([[Text("never")]], gate=deep_gate)
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await until(lambda: root["id"] not in rt.turns and len(providers["mid"].requests) == 2
+                and len(providers["deep"].requests) == 1, "the background tree to be running")
+    [mid] = rt.store.children(root["id"])
+    [deep] = rt.store.children(mid.id)
+    assert set(rt.turns) == {mid.id, deep.id}
+
+    await client.post(f"/api/session/{root['id']}/interrupt")
+    await _idle(rt)
+    assert rt.store.session(mid.id).resume_marker is not None
+    assert rt.store.session(deep.id).resume_marker is not None
+    providers["deep"].gate = None
+    providers["deep"].replies = [[Text("deep answer")]]
+    providers["mid"].replies = [[Text("mid answer")]]
+    providers["parent"].replies = [[Text("root answer")]]
+    seen = {name: len(provider.requests) for name, provider in providers.items()}
+    response = await client.post(f"/api/session/{root['id']}/continue", json={})
+    assert response.status_code == 202, response.text
+    await until(lambda: not rt.turns and _has_text(rt, root["id"], "root answer")
+                and _has_text(rt, mid.id, "mid answer") and _has_text(rt, deep.id, "deep answer"),
+                "the resumed background tree to finish")
+    for sid in (root["id"], mid.id, deep.id):
+        turns = rt.store.turns_for_session(sid)
+        assert turns[-1]["status"] == "completed"
+        assert turns[-1]["data"]["origin"] == "continuation"
+        assert rt.store.session(sid).resume_marker is None
+        assert rt.store.session(sid).report_pending == 0
+    mid_request = providers["mid"].requests[seen["mid"]]
+    assert any(text.startswith("[Notification: sub agent finished]") and "deep answer" in text
+               for text in _request_texts(mid_request))
+    root_request = providers["parent"].requests[seen["parent"]]
+    assert any(text.startswith("[Notification: sub agent finished]") and "mid answer" in text
+               for text in _request_texts(root_request))
+    for provider in providers.values():
+        for request in provider.requests:
+            _assert_calls_answered(request)
+            _assert_no_user_continue(request)
+
+
+async def test_new_user_message_clears_resume_markers_and_does_not_resume_children(env):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    gate = asyncio.Event()
+    providers["parent"].replies = [[_call("c1", agent="build", prompt="mid task", wait=True)]]
+    providers["mid"].replies = [[_call("g1", agent="quick", prompt="deep task", wait=True)]]
+    providers["deep"] = Scripted([[Text("never")]], gate=gate)
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await until(lambda: len(rt.turns) == 3, "root, build and quick turns")
+    [mid] = rt.store.children(root["id"])
+    [deep] = rt.store.children(mid.id)
+    await client.post(f"/api/session/{root['id']}/interrupt")
+    await _idle(rt)
+    assert rt.store.session(mid.id).resume_marker is not None
+    assert rt.store.session(deep.id).resume_marker is not None
+    seen = {name: len(provider.requests) for name, provider in providers.items()}
+
+    providers["parent"].replies = [[Text("fresh answer")]]
+    providers["mid"].replies = [[Text("should not run")]]
+    providers["deep"].gate = None
+    providers["deep"].replies = [[Text("should not run")]]
+    assert (await client.post(f"/api/session/{root['id']}/prompt", json={"text": "a new task"})).status_code == 202
+    await until(lambda: not rt.turns and _has_text(rt, root["id"], "fresh answer"), "the new prompt to finish")
+    assert rt.store.session(mid.id).resume_marker is None
+    assert rt.store.session(deep.id).resume_marker is None
+    assert len(providers["mid"].requests) == seen["mid"]
+    assert len(providers["deep"].requests) == seen["deep"]
+
+    providers["parent"].replies = [[Text("continued alone")]]
+    assert (await client.post(f"/api/session/{root['id']}/continue", json={})).status_code == 202
+    await until(lambda: not rt.turns and _has_text(rt, root["id"], "continued alone"),
+                "the root continuation to finish")
+    assert len(providers["mid"].requests) == seen["mid"]
+    assert len(providers["deep"].requests) == seen["deep"]
+    assert len(rt.store.turns_for_session(mid.id)) == 1
+    assert len(rt.store.turns_for_session(deep.id)) == 1
+
+
+async def test_continue_on_a_marked_child_restores_its_report_route(env):
+    rt, client, providers, workspace = env
+    await _depth_workspace(workspace, providers)
+    gate = asyncio.Event()
+    providers["parent"].replies = [[_call("c1", agent="build", prompt="mid task", wait=True)]]
+    providers["mid"].replies = [[_call("g1", agent="quick", prompt="deep task", wait=True)]]
+    providers["deep"] = Scripted([[Text("never")]], gate=gate)
+    root = (await client.post("/api/session", json={"directory": str(workspace), "agent": "orchestrate"})).json()
+    await client.post(f"/api/session/{root['id']}/prompt", json={"text": "go"})
+    await until(lambda: len(rt.turns) == 3, "root, build and quick turns")
+    [mid] = rt.store.children(root["id"])
+    [deep] = rt.store.children(mid.id)
+    await client.post(f"/api/session/{root['id']}/interrupt")
+    await _idle(rt)
+    assert rt.store.session(mid.id).resume_marker is not None
+    assert rt.store.session(deep.id).resume_marker is not None
+    providers["mid"].replies = [[Text("mid direct")]]
+    providers["parent"].replies = [[Text("root noted")]]
+    providers["deep"].gate = None
+    providers["deep"].replies = [[Text("should not run")]]
+    seen_deep = len(providers["deep"].requests)
+    response = await client.post(f"/api/session/{mid.id}/continue", json={})
+    assert response.status_code == 202, response.text
+    await until(lambda: not rt.turns and _has_text(rt, mid.id, "mid direct")
+                and _has_text(rt, root["id"], "root noted"), "the child continuation and parent report turn")
+    assert rt.store.session(mid.id).resume_marker is None
+    assert len(providers["deep"].requests) == seen_deep
+    root_request = providers["parent"].requests[-1]
+    assert any(text.startswith("[Notification: sub agent finished]") and "mid direct" in text
+               for text in _request_texts(root_request))
+    for provider in providers.values():
+        for request in provider.requests:
+            _assert_calls_answered(request)
 
 
 async def test_busy_state_includes_a_running_grandchild_when_child_is_idle(env):
