@@ -10,7 +10,7 @@ file updated as steps land.
 | --- | --- |
 | 1. Design pass 1 (audit + 6 fixes + test repair) | **Done**: Prime `3ee4b7a8` (tui `37e11c2`, rune `7c02d4e`, interface `8d7032d`); both client suites green with `--no-fail-fast` |
 | 2. Design pass 2 (re-audit + fixes A/B/C) | **Done** (pins not yet bumped): B tui `4b1823a`; C interface `878f353`, tui `ec8bb40`, rune `0b1a218` (palettes 233/233, light row `#deded9`, image results under collapsed groups); A rune `38e6511` (tabs, usage, voice verbs, terminal dock) |
-| 2b. Phone voice (user decision below) | Running: PWA/phone dictation + Manager voice; iOS native audio |
+| 2b. Phone voice (user decision below) | **Stopped by user** ("I will test it on my side"). Work kept on branches, not on main: nexus-rune `phonevoice` (`5623871`, PWA composer dictation + Manager voice) and `ios-voice-rune` (`1c5520a`, iOS native audio); Prime `scripts/nexus` Info.plist mic text in `/tmp/ios-voice-scripts-nexus.patch`. Already on main before the stop: nexus-voice `200d0e5` (iOS audio support), Prime docs `63821bce` (mobile scope says phone dictation/Manager voice) |
 | 3. Core tests / `nexus check` | Core tests + ruff fixed (`ff6cd31d`, `976817b9`); `nexus check` still stops on TUI clippy (Rust 1.100 lints) + Rune flake `scheduled_smoke::the_event_stream_keeps_a_newly_failed_send…` — "green check" builder running (also bumps all pins) |
 | 4. Worktrees merged + deleted | **Done** for all Prime and component worktrees (all were merged). Core now allows deleting worktrees used only by archived sessions (`7e961640`). Unmerged branch kept: `lfm-livekit-turn` (opt-in LiveKit turn detector experiment, no worktree) |
 | 5. Release 0.24.0 | Not started |
