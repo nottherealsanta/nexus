@@ -80,3 +80,18 @@ clients, matching its position in a non-empty list; test updated.
   tab focused with the New session tab still in the strip, back to it with the model kept).
 - Restart keeps the tab (test with a scratch `NEXUS10_HOME`).
 - `cargo test` both clients green; merged, pins bumped in one Prime commit.
+
+## Result (2026-12-20)
+
+- **Done.** nexus-rune `ca98cc2`, nexus-tui `6b33688`: New session creates its tab immediately, keeps its text,
+  pastes/images, model, effort, agent/mode and worktree picks across tabs, groups, projects and notifications, is
+  saved with the layout and restored on restart (images memory-only, with a notice when lost). Closing an empty tab
+  asks nothing; closing one with text keeps the text and resets picks. One per project. Phone unchanged. The tab is
+  first on the left in an empty project strip; Show archived is at the top right of the session list in empty,
+  archived-only and non-empty views. `docs/layout.md` and `docs/porting-ledger.md` updated.
+- Tests: nexus-rune `cargo test --lib` 632 passed; nexus-tui `cargo test` green (lib 654, `layout_tabs` 39,
+  `behaviour` 143, `shell` 237).
+- Screenshots: `/private/tmp/p24-12-shots/out/` — empty, empty-archived, archived-only, non-empty and new-session
+  scenario sequences in both clients, plus a Rune restart with a scratch `NEXUS10_HOME`. Scripted Core's empty
+  `/api/model` catalog meant screenshots showed text/agent/effort picks kept; model persistence is covered by
+  tests.

@@ -43,7 +43,8 @@ Within each project and archive section, the Sessions sidebar places working and
 sessions. Within each group it sorts by the time of the latest user message, newest first; before the first user
 message it uses the session's creation time. Agent replies, structured notices, and metadata updates do not change
 that timestamp ordering.
-New session and Search sessions stay above the list; Show archived stays pinned to the bottom of the sidebar.
+New session and Search sessions stay above the list; Show archived sits at the top right of the session list (on the
+first date header, or its own top row above the empty message), so it never moves between empty and non-empty lists.
 Rune keeps only those two controls at the top: it has no inline title/message filter and no Project/All projects
 chips, and its scope stays reachable through the `sessions.scope_toggle` command and the `appearance.session_scope`
 setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps its scope control and inline filter.
@@ -103,12 +104,15 @@ its own terminal list arrives (the previous project's list never prunes them; bo
 viewed session is not added to the layout being restored. A tab closed by the user stays closed after a restart.
 A new-session draft has no worktree of its own, so it stays in the layout it was opened from; it never loads the main
 checkout's layout, whose focused session would otherwise replace the draft at once (both clients).
-**New session** (**+** or another New session action) shows the new-session composer without adding a tab. As soon as
-the composer holds anything, it becomes a **New session** tab of that project and worktree (at most one), kept like any
-other tab when switching tabs or projects, with its draft restored on return; a later New session action focuses it.
-Clearing the text keeps the tab. Close it with **×** or the usual close-tab command; the draft is kept, and the next New
-session restores it. When a session is created from the draft, its session tab takes over in place. The New session
-tab is in memory only: it is not saved with the layout and does not survive a restart (both clients, 2026-12-12).
+**New session** (**+**, a shortcut, the `session.new` command, or a project with no sessions) creates the **New
+session** tab at once, focused and first on the left in an empty project, whether or not anything is typed. It is one
+per project and worktree, kept like any other tab when switching tabs, groups, projects or notifications, or when the
+composer becomes empty; a later New session action focuses it. It keeps its composer text, attached images/pastes and
+its model, effort, agent/mode and worktree choices, restored on return, and it is saved with the layout like any tab,
+draft text and picks included, so it survives a restart (images stay in memory and the tab says how many were lost if
+any). Close it with **×** or the usual close-tab command: closing an empty one asks nothing, closing one with text
+keeps that text for the next New session (its picks reset); when a session is created from the draft, its session tab
+takes over in place (both clients, 2026-12-20; supersedes the in-memory-only draft tab of 2026-12-12).
 The viewed session chose the worktree, so a restored layout brings that session's tab forward rather than opening
 its own saved focused tab: a session of another worktree would swap the layout back, and the two would alternate
 (both clients).
