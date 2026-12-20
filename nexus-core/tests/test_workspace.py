@@ -929,6 +929,20 @@ async def test_worktree_delete_protects_subdirectories_and_background_jobs(env):
     await env.rt.shutdown()
 
 
+async def test_worktree_delete_allows_archived_session_directory(env):
+    sid = (await _create(env.client, env.workspace))["id"]
+    worker = (await _create(env.client, env.workspace))["id"]
+    target = env.tmp_path / "archived-wt"
+    await env.rt.create_worktree(sid, str(target), "archived")
+    await env.rt.change_directory(worker, str(target), source="api")
+    with pytest.raises(ToolError, match="directory of session"):
+        await env.rt.delete_worktree(sid, str(target))
+    assert (await env.client.post(f"/api/session/{worker}/archive")).status_code == 200
+    await env.rt.delete_worktree(sid, str(target))
+    assert not target.exists()
+    await env.rt.shutdown()
+
+
 async def test_delete_reservation_blocks_new_directory_users(env, monkeypatch):
     sid = (await _create(env.client, env.workspace))["id"]
     target = env.tmp_path / "deleting-wt"

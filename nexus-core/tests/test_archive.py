@@ -201,7 +201,7 @@ async def test_archiving_does_not_touch_worktrees_or_branches(archive_repo):
     assert (await client.post(f"/api/session/{root['id']}/unarchive")).status_code == 200
 
 
-async def test_archived_session_still_protects_its_worktree(archive_repo):
+async def test_archived_session_does_not_protect_its_worktree(archive_repo):
     _, client, _, workspace = archive_repo
     root = await _create(client, workspace)
     path = archive_repo.tmp_path / "wt-kept"
@@ -209,14 +209,19 @@ async def test_archived_session_still_protects_its_worktree(archive_repo):
                                  json={"action": "create", "path": str(path), "branch": "kept"})).json()
     moved = await client.post(f"/api/session/{root['id']}/directory", json={"directory": created["path"]})
     assert moved.status_code == 200, moved.text
-    assert (await client.post(f"/api/session/{root['id']}/archive")).status_code == 200
 
     other = await _create(client, workspace)
+    active = await client.post(f"/api/session/{other['id']}/worktrees",
+                               json={"action": "delete", "path": created["path"]})
+    assert active.status_code == 400
+    assert root["id"] in active.json()["error"] and "directory of session" in active.json()["error"]
+
+    assert (await client.post(f"/api/session/{root['id']}/archive")).status_code == 200
+
     response = await client.post(f"/api/session/{other['id']}/worktrees",
                                  json={"action": "delete", "path": created["path"]})
-    assert response.status_code == 400
-    assert root["id"] in response.json()["error"] and "directory of session" in response.json()["error"]
-    assert path.is_dir()
+    assert response.status_code == 200, response.text
+    assert not path.exists()
 
 
 async def test_child_only_archive_is_rejected_with_the_root(env):

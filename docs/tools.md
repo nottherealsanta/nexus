@@ -622,9 +622,10 @@ selects `../<main-directory>-<branch>` with branch slashes replaced by hyphens. 
   or replaced, and the parent directory must exist. Emits `worktree.created`.
 - **`delete`** removes a registered worktree with `git worktree remove` (no
   `--force`). It refuses the main checkout, a bare, locked, missing/prunable or
-  dirty worktree, and a path used by any session (all projects), a project, or
-  targeted by a pending directory change. Change those sessions' directories or
-  remove those projects first. Branches are never deleted. Emits
+  dirty worktree, and a path used by any non-archived session (all projects), a
+  project, or targeted by a pending directory change. Change those sessions'
+  directories or remove those projects first; archived sessions do not block
+  deletion and keep their recorded directory. Branches are never deleted. Emits
   `worktree.deleted`.
 - Create and delete run under one daemon lock, so conflicting operations are
   serialized and delete revalidates the real state after waiting.
@@ -1393,7 +1394,8 @@ passing the kernel id explicitly; forks always keep their own default kernel.
 
 Workspace-control delivery details: activation describes enabled tools only and
 labels switched-off tools unavailable. Worktree deletion includes users in
-subdirectories and daemon-owned background jobs; a deletion reservation blocks
+subdirectories and daemon-owned background jobs, and ignores archived sessions;
+a deletion reservation blocks
 new session/project users and directory moves until removal finishes. An
 unavailable working-tree status is a refusal, not evidence of a clean tree.
 Git subprocess cancellation kills and reaps the process group before releasing

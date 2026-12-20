@@ -2326,8 +2326,8 @@ class Runtime:
             return data
 
     def worktree_removal_blocker(self, target: Path) -> str | None:
-        """Why Nexus itself must not remove this worktree (a session, project, pending move or job uses it), or None."""
-        users = sorted(item.id for item in self.store.sessions()
+        """Why Nexus itself must not remove this worktree (an active session, project, pending move or job uses it), or None."""
+        users = sorted(item.id for item in self.store.sessions(archived="exclude")
                        if Path(item.directory).resolve().is_relative_to(target))
         if users:
             return (f"refusing to delete worktree {target}: it is the directory of session(s) "
