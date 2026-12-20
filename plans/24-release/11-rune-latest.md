@@ -43,3 +43,20 @@ rest would cost. The user decides whether to go all the way.
 - nexus-rune builds and `cargo test` is green on the new rev; before/after screenshot pairs reviewed with no
   unexplained differences; macOS/web smoke checked; iOS/PWA build.
 - Merged and pinned; the rev and date recorded here.
+
+## Result (2026-12-20)
+
+- **Rev:** all rune crates at upstream `ef4ab7b` (2026-12-20). nexus-rune `32c66a8` (bump: `rune-media` →
+  `rune-media-av`, `on_press_tx` → `on_press`, `El::key` `IntoMemoKey`, a11y role path, sticky-header `pinned`
+  check now `y <= top + 0.5` since upstream includes the sticky offset in layout rects) and `ae9ae45` (Quick Context
+  popover: fixed width 336 instead of min 296 / max 352, because upstream adds ~64 px to an anchored Popover surface
+  that has min/max width; workaround until upstream fixes it). Merged to nexus-rune `origin/main`, pinned in Prime.
+- **Tests:** `cargo test --locked` green; wasm check green with the repo's 1.99.1 toolchain.
+- **Screenshots:** 32 before/after pairs (session, settings, failed, approval, palette, usage, skills, browser; dark +
+  light; 1440×900 + 390×844) from a fresh seeded home per run: only sub-pixel text anti-aliasing, time-dependent seed
+  text and a 1/255 light scrim rounding differ. No layout or style regressions. Sticky header correct in both themes.
+- **Smoke:** web (boot, typing, paste, scrolling, Manager dot field, terminal dock, browser tab) and macOS release
+  (typing, image paste, scrolling, dot field, terminal dock) pass. IME not tested; browser tab not driven on macOS.
+- **Builds:** macOS release, web and PWA build. **iOS does not build**, before or after the bump: `src/app.rs:885`
+  uses `crate::browser_window`, which is macOS-only (fails identically on `71caa66`). Open.
+- **AutoFill banner (step 5):** not yet checked; needs a real SMS code on the user's Mac.
