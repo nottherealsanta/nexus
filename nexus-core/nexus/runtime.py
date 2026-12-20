@@ -207,7 +207,7 @@ BTW_MARKER = (
     "and be very much to the point.\n\nQuestion: "
 )
 FORK_MARKER = (
-    "[Nexus fork] You are in a forked session of {parent}. It is read-only: `edit`, `write`, `patch`, MCP tools "
+    "[Nexus fork] You are a fork of session {parent}. It is read-only: `edit`, `write`, `patch`, MCP tools "
     "that may change state, and workspace changes are refused, and you may run only shell commands that change "
     f"no files. Your Python kernel is private; do not borrow other kernels. Do only the task below, in at most "
     "{steps} steps (the last one is your report, without tools), "
@@ -1120,13 +1120,13 @@ class Runtime:
             name="session",
             description=(
                 "Launch a subagent: another agent works on a prompt in this directory, in a sub agent the user can "
-                "open. A fresh child does not see your context, so write a complete, short task. By default "
-                "(wait=false), the tool returns after launch and the answer arrives as a message when the child "
+                "open. A fresh sub agent does not see your context, so write a complete, short task. By default "
+                "(wait=false), the tool returns after launch and the answer arrives as a message when the sub agent "
                 "finishes. Launch independent tasks this way so they can run concurrently. Continue other work or end "
                 "your turn; do not sleep or poll. Set wait=true when you need the answer before proceeding. "
-                "Set share_kernel=true with wait=true to give the child your `code` kernel, so it works on your "
+                "Set share_kernel=true with wait=true to give the sub agent your `code` kernel, so it works on your "
                 "variables; refused when wait is false or you have no `code` tool. "
-                "Use `message_session`, if available, to steer a child you launched or follow up after "
+                "Use `message_session`, if available, to steer a sub agent you launched or follow up after "
                 "it has answered. "
                 "Agents:\n"
                 + "\n".join(f"  - `{a['name']}`: {a['description']}" for a in child_agents)
@@ -1135,12 +1135,12 @@ class Runtime:
                 "type": "object",
                 "properties": {
                     "agent": {"type": "string", "enum": [a["name"] for a in child_agents],
-                              "description": "Which agent runs the child"},
-                    "prompt": {"type": "string", "description": "The complete task for the child"},
+                              "description": "Which agent runs the sub agent"},
+                    "prompt": {"type": "string", "description": "The complete task for the sub agent"},
                     "wait": {"type": "boolean", "default": False,
-                             "description": "Block until the child answers. Defaults to false (run in background)."},
+                             "description": "Block until the sub agent answers. Defaults to false (run in background)."},
                     "share_kernel": {"type": "boolean", "default": False,
-                                     "description": "Give the child the caller's code kernel (requires wait=true and a code tool)."},
+                                     "description": "Give the sub agent the caller's code kernel (requires wait=true and a code tool)."},
                     "title": {"type": "string", "description": "Short title for the sub agent"},
                 },
                 "required": ["agent", "prompt"],
@@ -1214,7 +1214,7 @@ class Runtime:
             "name": agent_files.LIST_TOOL,
             "description": (
                 "List the sub agents you launched with `session` or `fork`: id, agent, status (working or idle), title "
-                "and last update. Use it to find a child's id for `message_session` or to check what is still running."
+                "and last update. Use it to find a sub agent's id for `message_session` or to check what is still running."
             ),
             "parameters": {"type": "object", "properties": {}, "additionalProperties": False},
         }
@@ -1225,7 +1225,7 @@ class Runtime:
             "name": agent_files.INSPECT_TOOL,
             "description": (
                 "Inspect a sub agent you launched with `session` or `fork`: whether it is working or idle, its "
-                "current turn and running tool, recent tool calls and its latest answer. Use it to see what a child "
+                "current turn and running tool, recent tool calls and its latest answer. Use it to see what a sub agent "
                 "is doing while it runs."
             ),
             "parameters": {
@@ -1846,9 +1846,9 @@ class Runtime:
             locked = {"model": worker_ref, "agent": current.agent, "directory": current.directory,
                       "permission": current.permission, "effort": current.effort, "disabled_tools": sorted(current.disabled())}
             if any(k in fields and fields[k] != value for k, value in locked.items()):
-                raise Conflict("An external worker keeps its backend, model, agent, cwd and permission policy for resume; start a new child to change them")
+                raise Conflict("An external worker keeps its backend, model, agent, cwd and permission policy for resume; start a new sub agent to change them")
         elif (fields.get("model") or "").partition("/")[0] in ("claude-code", "agy"):
-            raise Conflict("Cannot switch between Nexus and external-worker context; start a new child instead")
+            raise Conflict("Cannot switch between Nexus and external-worker context; start a new sub agent instead")
         expected_revision = fields.pop("expected_revision", None)
         if fields.get("permission") not in (None, "ask", "allow"):
             raise ValueError("permission must be 'ask' or 'allow'")
@@ -1866,13 +1866,13 @@ class Runtime:
         new_agent: agent_files.AgentDef | None = None
         found: agent_files.AgentSet | None = None
         if fields.get("agent") and current.fork and fields["agent"] != current.agent:
-            raise ValueError("a fork keeps its parent's agent; it cannot switch agents")
+            raise ValueError("a fork keeps the agent it was forked from; it cannot switch agents")
         if fields.get("agent"):
             found = self.agents(self.project(current.project_id).path)
             candidate = found.get(fields["agent"], child=current.parent_id is not None)
             self._guard_worker_model(fields.get("model") or current.model or candidate.model or "", child=current.parent_id is not None)
             if candidate.model and candidate.model.partition("/")[0] in ("claude-code", "agy") and not current.model:
-                raise Conflict("Cannot switch a Nexus session to an external-worker agent model; start a new child")
+                raise Conflict("Cannot switch a Nexus session to an external-worker agent model; start a new sub agent")
             if candidate.name != current.agent:
                 new_agent = candidate
         if fields.get("model") == "":
@@ -2183,7 +2183,7 @@ class Runtime:
             raise ValueError("source must be 'tool' or 'api'")
         session = self.session(session_id)
         if self._worker_ref(session):
-            raise Conflict("External workers cannot change directory; start a new child in the target directory")
+            raise Conflict("External workers cannot change directory; start a new sub agent in the target directory")
         change = await self._describe_directory_change(session, directory, source)
         if change is None:
             return {"status": "unchanged", "directory": session.directory,
@@ -3069,7 +3069,7 @@ class Runtime:
     def _oneshot_request(self, session: Session, instruction: str, *, messages: list[Message] | None = None,
                          system: str | None = None) -> tuple[Any, Any]:
         if self._worker_ref(session):
-            raise Conflict("External workers do not support one-shots; send a follow-up to the child")
+            raise Conflict("External workers do not support one-shots; send a follow-up to the sub agent")
         agent = self._agent(session, refresh=False)
         base = agent.request()
         history = oneshot.settled(messages if messages is not None else base.messages)
@@ -3187,11 +3187,11 @@ class Runtime:
         """
         session = self.session(session_id)
         if self._worker_ref(session):
-            raise Conflict("External workers cannot hand off CLI-owned context; start a new child instead")
+            raise Conflict("External workers cannot hand off CLI-owned context; start a new sub agent instead")
         if session.fork:
             raise ValueError("a fork cannot be handed off")
         if session.parent_id is not None and self._depth(session) > 2:
-            raise ValueError("only a root session or a named child up to depth 2 can be handed off")
+            raise ValueError("only a root session or a named sub agent up to depth 2 can be handed off")
         if session_id in self.handoffs:
             raise Busy(f"session {session_id} is already being handed off")
         self._check_turn_start(session)
@@ -3586,7 +3586,7 @@ class Runtime:
         if ref.partition("/")[0] in ("claude-code", "agy"):
             from .workers.agent import ExternalAgent
             if session.parent_id is None or session.fork:
-                raise ValueError("External workers are only available to ordinary child sessions, never roots or read-only forks")
+                raise ValueError("External workers are only available to ordinary sub agent sessions, never roots or read-only forks")
             return ExternalAgent(ref=ref, workspace=Path(session.directory), messages=[m.message for m in self.store.messages(session.id)],
                                  permission=session.permission,
                                  effort=self.resolve_effort(session, snapshot, ref)[0], worker=snapshot.get("worker"),
@@ -4068,7 +4068,7 @@ class Runtime:
             raise ToolError("prompt must be a non-empty string")
         agent = args.get("agent")
         if not isinstance(agent, str) or not agent:
-            raise ToolError("agent must be a non-empty string; choose one of the child agents in the tool schema")
+            raise ToolError("agent must be a non-empty string; choose one of the sub agent names in the tool schema")
         allowed = found.launchable(parent_spec) if parent_spec else []
         if agent != agent_files.FORK_AGENT and agent in found.agents and agent not in allowed:
             raise ToolError(f"refused: {parent.agent} may launch {' or '.join(allowed) or 'no agents'}, not {agent!r}")
@@ -4080,7 +4080,7 @@ class Runtime:
             if agent == agent_files.FORK_AGENT:
                 raise ToolError("`fork` does not take share_kernel; a fork has a private kernel")
             if not wait:
-                raise ToolError("share_kernel requires wait=true; a background child cannot share your kernel")
+                raise ToolError("share_kernel requires wait=true; a background sub agent cannot share your kernel")
             if "code" not in self.effective_tool_names(self.snapshot_for(parent), parent):
                 raise ToolError("refused: this session has no `code` tool, so it has no kernel to share")
         try:
@@ -4206,7 +4206,7 @@ class Runtime:
                 "session that forked you.")
         child = self._owned_child(parent_id, child_id)
         if child is None:
-            raise ToolError(f"{child_id} is not a sub agent of this session; message only children you launched")
+            raise ToolError(f"{child_id} is not a sub agent of this session; message only sub agents you launched")
         child_id = child.id
         origin = self._agent_origin(parent_id)
         # The answer comes back as a notification, as for `wait: false`.
@@ -4318,7 +4318,7 @@ class Runtime:
         last = max(1, min(20, last))
         child = self._owned_child(parent_id, child_id)
         if child is None:
-            raise ToolError(f"{child_id} is not a child of this session; inspect only sessions you launched")
+            raise ToolError(f"{child_id} is not a sub agent of this session; inspect only sub agents you launched")
         child_id = child.id
         now = time.time()
         working = child_id in self.turns
@@ -4406,9 +4406,9 @@ class Runtime:
         blocks = self.escalations.pop(child_id, [])
         if not blocks:
             return ""
-        return ("\n\nAttention: the child reported it is blocked. You are the escalation point: resolve what you can "
-                "(then send the child a follow-up with `message_session`), and ask the user for anything only they "
-                "can decide. The child does not wait for an answer.\n" + "\n".join(f"- {b}" for b in blocks))
+        return ("\n\nAttention: a sub agent reported it is blocked. You are the escalation point: resolve what you can "
+                "(then send that sub agent a follow-up with `message_session`), and ask the user for anything only they "
+                "can decide. The sub agent does not wait for an answer.\n" + "\n".join(f"- {b}" for b in blocks))
 
     @staticmethod
     def _child_label(child: Session) -> str:

@@ -140,11 +140,11 @@ max_steps?}` is read-only, defaults to 16 steps in total (the final no-tool repo
 included), rejects `max_steps` outside 1-16, and clips its report at 4,000 characters
 with a notice; named children keep the 30,000-character limit.
 `session {agent, prompt, wait?, share_kernel?, title?}` accepts `share_kernel: true` with
-`wait: true` to give the child the caller's `code` kernel so it works on the caller's variables;
+`wait: true` to give the sub agent the caller's `code` kernel so it works on the caller's variables;
 it is refused when `wait` is false or the caller has no `code` tool. The descriptions tell the
 model to read files with `read` and search with `grep`/`glob` (not `cat`/`head`/`tail`/`sed -n`),
 start git review with `git diff --stat`, use quiet test/build flags and search stored output in
-`outputs`, read `fork` as a short read-only task with the caller's context, and give a fresh child
+`outputs`, read `fork` as a short read-only task with the caller's context, and give a fresh sub agent
 a complete short task.
 
 **Approval.** Tools do not ask for permission. The loop calls an `approve` callback before each
@@ -1232,7 +1232,7 @@ See [agents.md](agents.md#choosing-code-mode) for rollout and evaluation.
 `code {code, kernel_id?, timeout_s?}` runs Python in a persistent Monty 1.1.0
 sandbox, not full CPython. Omit `kernel_id` for a session-private kernel (created on
 first use); pass a live `krn_…` to share with a sub agent you wait on (it is told the id and one variable name to
-use, e.g. `scout_results`; never share with a background child), or launch that child with
+use, e.g. `scout_results`; never share with a background sub agent), or launch that sub agent with
 `session(..., wait=true, share_kernel=true)`. Forks cannot borrow another session's kernel.
 The kernel id is in every result's first line (`kernel krn_… · In [N] …`), which is how a session learns its own. Variables persist between cells. Kernels survive session deletion,
 but archiving their owning session tree releases them, as does daemon shutdown.

@@ -424,7 +424,7 @@ parent's child lookup resolve an old ID through `continued_to` to the newest
 session. The continuation's own sub agents are offered and carried like a
 root's, and nothing new enters the parent's context.
 
-The `session` tool's description (which lists the child agents) and `agent` enum are part of the snapshot: they
+The `session` tool's description (which lists the sub agent names) and `agent` enum are part of the snapshot: they
 come from the child-capable agents loaded when that parent session was created.
 A new parent picks up added agents, description changes and mode changes; an
 existing parent keeps its catalog. If an existing parent names a child agent

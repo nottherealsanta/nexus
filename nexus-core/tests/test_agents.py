@@ -156,7 +156,7 @@ def test_builtin_bodies_do_not_describe_tools():
         "the deliverable is the change",
         "inspect the current edit targets",
         "Do not edit another worker's files",
-        "report it to the parent early",
+        "report it to the agent that launched you early",
         "Suggested checks are not completed checks",
     )),
 ])
@@ -164,6 +164,31 @@ def test_builtin_workflow_contracts(name, fragments):
     agent = agents.parse(agents.BUILTIN_DIR / f"{name}.md", "builtin")
     for fragment in fragments:
         assert fragment in agent.prompt
+
+
+def test_model_facing_text_never_says_child_or_parent():
+    import json
+    import re
+
+    from nexus import browser as browser_control
+    from nexus import runtime as runtime_module
+    from nexus import workspace as workspace_control
+    from nexus.tools import BASH_JOB_TOOLS, DEFAULT_TOOLS
+
+    word = re.compile(r"\b(child|children|parent)\b", re.IGNORECASE)
+    found = agents.load(None)
+    texts = {f"agent:{agent.name}": agent.prompt + "\n" + agent.description for agent in found.agents.values()}
+    registry = {t.spec.name: t for t in (*DEFAULT_TOOLS, *BASH_JOB_TOOLS, *browser_control.TOOLS)}
+    runtime = object.__new__(runtime_module.Runtime)
+    child_agents = [{"name": a.name, "description": a.description} for a in found.allowed(child=True)]
+    names = [*registry, "session", "fork", "message_session", "list_session", "inspect_session", "escalate",
+             "automation", "notify", "skill", "mcp_tool_search", "mcp_call", *workspace_control.CONTROL_NAMES]
+    for name in names:
+        definition = runtime_module.Runtime._definition(runtime, name, registry, child_agents, {}, {})
+        texts[f"tool:{name}"] = json.dumps(definition, ensure_ascii=False)
+    offenders = {key: word.findall(text) for key, text in texts.items() if word.search(text)}
+    assert offenders == {}, offenders
+    assert {"tool:session", "tool:message_session", "tool:code", "agent:orchestrate", "agent:build"} <= set(texts)
 
 
 def test_delegates_key_parse_default_and_unknown(tmp_path, monkeypatch):

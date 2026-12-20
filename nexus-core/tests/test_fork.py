@@ -163,7 +163,7 @@ async def test_fork_repeats_the_parents_request_prefix(env):
     parent_messages = (await client.get(f"/api/session/{parent['id']}/message")).json()
     fork_messages = (await client.get(f"/api/session/{child['id']}/message")).json()
     assert [m["parts"] for m in fork_messages[:3]] == [m["parts"] for m in parent_messages[:3]]
-    assert fork_messages[3]["parts"][0]["text"].startswith("[Nexus fork] You are in a forked session of ")
+    assert fork_messages[3]["parts"][0]["text"].startswith("[Nexus fork] You are a fork of session ")
     assert fork_messages[-1]["parts"][0]["text"] == "fork report"
 
     output = next(o for o in _outputs(rt, parent["id"]) if o.startswith("Sub agent"))
@@ -237,7 +237,7 @@ async def test_a_fork_keeps_its_agent(env):
     await client.post(f"/api/session/{parent['id']}/prompt", json={"text": "go"})
     await _idle(rt)
     [child] = rt.store.children(parent["id"])
-    with pytest.raises(ValueError, match="a fork keeps its parent's agent"):
+    with pytest.raises(ValueError, match="a fork keeps the agent it was forked from"):
         rt.update_session(child.id, agent="orchestrate")
 
 

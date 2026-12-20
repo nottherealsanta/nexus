@@ -785,7 +785,7 @@ async def test_inspect_session_clamps_last_and_rejects_other_sessions(env):
     assert sum(line.startswith("- ") for line in one.splitlines()) == 1
     grandchild = (await client.post("/api/session", json={"parent": child["id"], "agent": "helper"})).json()
     for bad in (stranger["id"], grandchild["id"], "ses_missing"):
-        with pytest.raises(runtime_module.ToolError, match="inspect only sessions you launched"):
+        with pytest.raises(runtime_module.ToolError, match="inspect only sub agents you launched"):
             rt._inspect_child(parent["id"], {"session": bad})
 
 
@@ -1004,7 +1004,7 @@ async def test_blocking_parent_reads_the_childs_escalation(env):
     [child] = (await client.get(f"/api/session/{parent['id']}/children")).json()
     tool_output = next(t for role, t in await _texts(client, parent["id"]) if role == "tool")
     assert "finished.\n\nBuilt it; could not deploy." in tool_output
-    assert "Attention: the child reported it is blocked." in tool_output
+    assert "Attention: a sub agent reported it is blocked." in tool_output
     assert "- the deploy key (why: the tool was denied)" in tool_output and "message_session" in tool_output
     # The child's own timeline shows the call and its result, and an event says it escalated.
     child_texts = await _texts(client, child["id"])
@@ -1533,7 +1533,7 @@ async def test_carried_child_reports_to_the_new_session_and_is_messageable(env):
     assert child["id"] in listing and uncarried["id"] not in listing
     with pytest.raises(runtime_module.ToolError, match="not a sub agent"):
         await rt._message_child(new["id"], {"session": uncarried["id"], "message": "x"})
-    with pytest.raises(runtime_module.ToolError, match="not a child"):
+    with pytest.raises(runtime_module.ToolError, match="not a sub agent"):
         rt._inspect_child(new["id"], {"session": uncarried["id"]})
     gate.set()
     await _idle(rt)

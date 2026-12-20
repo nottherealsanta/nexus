@@ -827,10 +827,10 @@ class AntigravityAcpWorker:
         if resume is not None:
             if previous_transport != ACP_TRANSPORT:
                 raise LegacyAntigravitySession("this Antigravity session was created by the legacy stream-json "
-                                               "transport and cannot be continued; start a new child session")
+                                               "transport and cannot be continued; start a new sub agent session")
             if not policy.resumes(previous_fingerprint, model, workspace):
                 raise WorkerError("this Antigravity ACP session was created with a different model, mode, effort "
-                                  "or directory; start a new child session")
+                                  "or directory; start a new sub agent session")
         version = await self.preflight()
 
         updates = _AcpUpdates()
@@ -966,7 +966,7 @@ class AntigravityAcpWorker:
 
             if resume is not None:
                 if "resume" not in session_caps:
-                    raise _AcpSetupError("the ACP agent does not advertise session/resume; this child cannot be continued")
+                    raise _AcpSetupError("the ACP agent does not advertise session/resume; this sub agent cannot be continued")
                 result = await client.request("session/resume", {"sessionId": resume, "cwd": str(workspace),
                                                                  "mcpServers": []})
                 session_id = resume
@@ -1163,7 +1163,7 @@ class AntigravityAcpWorker:
             status = "needs_attention"
             if policy.permission_mode == "auto":
                 error = ("Nexus declined Antigravity's permission request without prompting in Auto mode. "
-                         "To review requests, start a new child with the Ask permission policy.")
+                         "To review requests, start a new sub agent with the Ask permission policy.")
             else:
                 error = ("Antigravity's permission request was declined; the CLI may have continued without the tool. "
                          "Nexus approved nothing.")

@@ -24,7 +24,7 @@ SPEC = ToolSpec(
         "Start long jobs with bash(background=true) outside a cell, rather than polling in a cell. "
         "Images cannot be viewed inside a cell; call read directly for those. "
         "Omit kernel_id for your private kernel. A sub agent you wait on may share yours (give it your kernel_id, or set `share_kernel` on `session`); "
-        "keep its variables under one name it is told, e.g. scout_results. Never share with a background child. Forks cannot borrow."
+        "keep its variables under one name it is told, e.g. scout_results. Never share with a background sub agent. Forks cannot borrow."
     ),
     parameters={"type": "object", "properties": {
         "code": {"type": "string"}, "kernel_id": {"type": "string"},

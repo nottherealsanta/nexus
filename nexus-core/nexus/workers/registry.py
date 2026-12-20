@@ -98,7 +98,7 @@ class ExternalProvider:
                 "instructions_appended": req.instructions, "messages_observed": len(req.messages), "tools": "CLI owned"}
 
     async def stream(self, req):
-        raise ValueError("External workers can only run as a guarded child session, never as a provider stream or one-shot")
+        raise ValueError("External workers can only run as a guarded sub agent session, never as a provider stream or one-shot")
         yield  # pragma: no cover
 
 

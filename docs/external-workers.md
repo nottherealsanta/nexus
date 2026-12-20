@@ -138,14 +138,14 @@ sees the assignment.
    the user text alone: the child's Nexus agent prompt (for example the `plan` agent's) is never sent to an external CLI.
 
 The policy fingerprint covers the transport, model, mode, effort, resolved directory, empty MCP server list and the
-absent system prompt. A resume with a different fingerprint is refused with "start a new child session".
+absent system prompt. A resume with a different fingerprint is refused with "start a new sub agent session".
 
 ### Legacy Antigravity transport
 
 Older Antigravity children ran the headless stream-json CLI (`--input-format stream-json --output-format stream-json`,
 `init`/`step_update`/`result`, `--conversation` for follow-ups). Their messages, tool rows and worker card remain readable,
 including after a restart. They **cannot be continued**: a prompt fails before anything is committed, the worker row
-becomes `failed` with "created by the legacy transport", and the user is told to start a new child. A row with no
+becomes `failed` with "created by the legacy transport", and the user is told to start a new sub agent. A row with no
 transport marker and existing history is treated the same way; a brand-new Antigravity child uses ACP.
 
 Claude Code is unchanged in this migration: it still uses the interactive PTY, hooks and transcript.
@@ -253,7 +253,7 @@ on `session.updated`, and as its own `session.worker` event (see [api.md](api.md
 ## Refused on an external worker child
 
 Each returns 409 (or a tool error) with a reason and changes nothing (`test_guards_change_nothing`): switching backend,
-model, agent or permission policy (start a new child); changing directory; one-shots and `/btw`; handoff; forking;
+model, agent or permission policy (start a new sub agent); changing directory; one-shots and `/btw`; handoff; forking;
 continuing without a user message; prompts with images. A prompt on a legacy or unknown-transport Antigravity child also
 fails before a message is committed. Steering while busy queues the input for the next turn.
 

@@ -102,19 +102,19 @@ class ExternalAgent:
             existing = bool(self.messages) or bool(resume) or self.worker.get("status") not in (None, "not_started")
             if marker == ACP_TRANSPORT:
                 if resume is None and existing:
-                    refusal = ("This Antigravity ACP child has no saved CLI session id from its previous turn. "
+                    refusal = ("This Antigravity ACP sub agent has no saved CLI session id from its previous turn. "
                                "Continuing would start a new CLI context and diverge from the visible timeline. "
-                               "Its history remains readable; start a new child session.")
+                               "Its history remains readable; start a new sub agent session.")
             elif marker is None and not existing:
                 pass  # a new Antigravity child uses ACP from this turn on
             elif marker in (None, LEGACY_TRANSPORT):
                 if marker is None:
                     self.worker["transport"] = LEGACY_TRANSPORT
                 refusal = ("This Antigravity session was created by the legacy transport and cannot be continued. "
-                           "Its history remains readable; start a new child session.")
+                           "Its history remains readable; start a new sub agent session.")
             else:
                 refusal = (f"This Antigravity session uses an unknown transport {marker!r} and cannot be continued. "
-                           "Its history remains readable; start a new child session.")
+                           "Its history remains readable; start a new sub agent session.")
             if refusal is None:
                 effort = None if re.search(r"-(low|medium|high)$", self.model) else self.reasoning_effort
                 # The session policy picks the mode on every turn, so a child created in the prompting mode
@@ -123,11 +123,11 @@ class ExternalAgent:
                 acp_fingerprint = acp_policy.fingerprint(self.model, self.workspace.resolve(strict=True))
                 if resume is not None and not acp_resumable(self.worker):
                     refusal = ("This Antigravity ACP session's transport or policy could not be verified, so it "
-                               "cannot be continued. Its history remains readable; start a new child session.")
+                               "cannot be continued. Its history remains readable; start a new sub agent session.")
                 elif resume is not None and not acp_policy.resumes(self.worker.get("policy_fingerprint"), self.model,
                                                                    self.workspace.resolve(strict=True)):
                     refusal = ("This Antigravity ACP session was created with a different model, mode, effort or "
-                               "directory; start a new child session. Its history remains readable.")
+                               "directory; start a new sub agent session. Its history remains readable.")
         if refusal is not None:
             self.worker.update(status="failed", error=refusal)
             yield WorkerState(dict(self.worker))
