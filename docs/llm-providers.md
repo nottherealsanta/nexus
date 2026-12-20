@@ -719,7 +719,17 @@ Responses quirks as codex. A model id may contain `/` (`groq/openai/gpt-oss-120b
 `/` separates the provider.
 
 `opendesign` is OpenAI Chat Completions compatible at `https://amr-link.open-design.ai/v1`; its
-Cloud Key comes from `https://open-design.ai/cloud/dashboard` → API keys. OpenDesign is not on
+Cloud Key comes from `https://open-design.ai/cloud/dashboard` → API keys, or it signs in through
+**Sign in with Open Design** (`method: "device"`): a JSON device flow against
+`https://amr-api.open-design.ai/api/v1/cli/device-authorizations` (start, then poll the token endpoint with
+`deviceSecret`; the link and code are shown through the usual login notification). Approval stores the
+runtime key (`sk-amr-…`, used for chat like a pasted key), the control key (`vela_ctrl_…`), its id, the
+user email and optional `apiUrl` in `auth.json`; the device secret is never stored or logged. Pasting a
+key keeps an existing control key. `/api/usage` uses the control key for
+`GET /api/v1/workspaces/current` then `GET /api/v1/workspaces/{id}/billing/preflight` and shows the
+Coding Plan's 5-hour, weekly and monthly windows (tier as the plan, dashboard
+`https://open-design.ai/cloud`). Without a control key the row says to sign in with Open Design; a
+workspace with no Coding Plan says so. OpenDesign is not on
 models.dev, so when connected it lists its models from `GET /v1/models` (OpenAI list format,
 embedding models left out). Context window, output limit, image input and reasoning come from
 the API entry when present; prices, release date and effort choices are inherited from the

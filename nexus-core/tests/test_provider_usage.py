@@ -7,6 +7,7 @@ import httpx
 from nexus import provider_usage
 from nexus.provider_usage import (
     NO_LIMITS_NOTE,
+    OPENDESIGN_NO_CONTROL_NOTE,
     parse_claude,
     parse_codex,
     parse_copilot,
@@ -84,16 +85,20 @@ async def test_every_connected_provider_gets_a_row(monkeypatch):
             "primary_window": {"used_percent": 42, "reset_at": 1_700_000_000, "limit_window_seconds": 18_000}}})
 
     monkeypatch.setitem(provider_usage.SIGN_INS, "codex", lambda: FakeAuth({"authorization": "Bearer codex-token"}))
+    monkeypatch.setitem(provider_usage.SIGN_INS, "opendesign", lambda: FakeAuth())
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         result = await providers_usage(client)
 
     rows = {row["id"]: row for row in result["providers"]}
     assert list(rows) == ["codex", "openai", "groq", "nvidia", "opendesign"]
     assert rows["codex"]["windows"][0]["used_percent"] == 42
-    for provider in ("openai", "groq", "nvidia", "opendesign"):
+    for provider in ("openai", "groq", "nvidia"):
         assert rows[provider]["windows"] == []
         assert rows[provider]["notes"] == [NO_LIMITS_NOTE]
         assert rows[provider]["error"] is None
+    assert rows["opendesign"]["windows"] == []
+    assert rows["opendesign"]["notes"] == [OPENDESIGN_NO_CONTROL_NOTE]
+    assert rows["opendesign"]["error"] is None
     assert "codex-token" not in json.dumps(result)
 
 

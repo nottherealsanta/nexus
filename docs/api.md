@@ -2434,9 +2434,12 @@ Per-session totals are the `session_usage` ledger (`GET /api/session/{id}/usage`
 returns the last saved snapshot without contacting providers (`fetched` is null before the first snapshot). Core
 refreshes on startup when due and every `[usage] refresh_minutes` minutes (default 10, range 1–1440); POST
 `/api/usage` refreshes on demand. The snapshot survives daemon restarts. Each snapshot has one row per connected
-provider. Codex, Copilot, OpenCode, Grok and Claude are asked for their plan windows; a
+provider. Codex, Copilot, OpenCode, Grok, Claude and OpenDesign are asked for their plan windows; a
 window is `{label, used_percent, resets_at, period_seconds, kind, detail}`. Providers that expose no plan limits
-(OpenAI, Groq, NVIDIA, OpenDesign) still get a row with a note saying so and no windows. A provider that fails has an
+(OpenAI, Groq, NVIDIA) still get a row with a note saying so and no windows. OpenDesign without a stored
+`control_key` (for example after only pasting an API key) gets a row saying to sign in with Open Design; with one it
+shows the Coding Plan's 5-hour, weekly and monthly windows from the control-key preflight endpoint, and a workspace
+without a Coding Plan says so. A provider that fails has an
 `error` in its row and the others still answer. Nothing in the response is a credential. Both clients open the
 usage modal immediately via `/usage` or Ctrl+U, show the snapshot age, and offer `r` to refresh; closing it does not wait for the response. Rune also accepts Cmd+Shift+U.
 The clients hide xAI prepaid credits and Copilot chat, completions and AI-credit details, including in older saved
@@ -2448,7 +2451,8 @@ percentage, calculated by the client only for periods of at least seven days wit
 
 Every row also has `dashboard_url` (string, `""` when unknown): the provider's own usage page (codex
 `https://chatgpt.com/settings/usage?tab=overview`, claude `https://claude.ai/settings/usage`, copilot
-`https://github.com/settings/copilot`, opencode `https://opencode.ai/auth`; others `""`), and `reset_credits`:
+`https://github.com/settings/copilot`, opencode `https://opencode.ai/auth`, opendesign
+`https://open-design.ai/cloud`; others `""`), and `reset_credits`:
 `{"available": int, "expires_at": [epoch, ...ascending]}` for granted early resets of usage limits, or `null` when the
 provider has none, the lookup failed, or it is not eligible. Both are present even on error rows; snapshots saved
 before they existed lack them, so clients treat a missing key as `""` / `null`. Claude requests

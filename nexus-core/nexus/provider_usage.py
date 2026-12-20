@@ -18,9 +18,12 @@ already holds:
 * `grok`: `GET cli-chat-proxy.grok.com/v1/billing?format=credits` and `GET …/v1/settings` with the proxy headers.
   The billing config gives the credit percent and period; settings give the subscription name when it can be read.
 * `claude`: the Claude Code account's OAuth usage endpoint, with an interactive CLI `/usage` fallback.
+* `opendesign`: `GET amr-api.open-design.ai/api/v1/workspaces/current` and then
+  `GET …/workspaces/{id}/billing/preflight` with the stored control key. `codingPlan.windows[]` carry used/limit
+  credits, duration and reset time. Without a control key the row asks the user to sign in with Open Design.
 
 Only signed-in providers are asked, each bounded in time and size. A failure is that row's `error` (a short reason,
-never a credential). Providers with no plan-limit source (OpenAI, Groq, NVIDIA, OpenDesign) get a row with no windows
+never a credential). Providers with no plan-limit source (OpenAI, Groq, NVIDIA) get a row with no windows
 and a note; their per-request token usage is in the session ledger.
 """
 from __future__ import annotations
@@ -36,6 +39,7 @@ import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import quote
@@ -58,10 +62,17 @@ DASHBOARD_URLS = {
     "claude": "https://claude.ai/settings/usage",
     "copilot": "https://github.com/settings/copilot",
     "opencode": "https://opencode.ai/auth",
+    "opendesign": "https://open-design.ai/cloud",
 }
 MAX_RESET_EXPIRIES = 8
 COPILOT_URL = "https://api.github.com/copilot_internal/user"
 OPENCODE_URL = "https://opencode.ai/zen/go/v1/usage"
+OPENDESIGN_API_BASE = "https://amr-api.open-design.ai"
+OPENDESIGN_USER_AGENT = "open-design-cli/1.0.0"
+OPENDESIGN_NO_CONTROL_NOTE = (
+    "Sign in with Open Design (Providers → OpenDesign) to see plan limits; an API key alone cannot read them."
+)
+OPENDESIGN_NO_PLAN_NOTE = "No Coding Plan on this workspace."
 XAI_BILLING_URL = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
 XAI_SETTINGS_URL = "https://cli-chat-proxy.grok.com/v1/settings"
 LABELS = {pid: info.label for pid, info in PROVIDERS.items() if pid != "mock"} | {"agy": "ACP · Antigravity"}
@@ -71,6 +82,7 @@ SOURCES = {
     "grok": "cli-chat-proxy.grok.com · v1/billing",
     "copilot": "api.github.com · copilot_internal/user",
     "opencode": "opencode.ai · zen/go/v1/usage",
+    "opendesign": "amr-api.open-design.ai · billing/preflight",
     "agy": "agy · /usage (external worker, off by default)",
 }
 NO_LIMITS_NOTE = "Plan limits are not exposed here; token usage is in the session totals."
@@ -337,6 +349,56 @@ def parse_opencode(data: Mapping[str, Any], now: float | None = None) -> dict[st
     return {"plan": "", "windows": windows, "notes": []}
 
 
+def _opendesign_decimal(value: Any) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        return None
+    return number if number.is_finite() else None
+
+
+def _opendesign_kind(seconds: int | None) -> str:
+    if seconds == FIVE_HOURS:
+        return "five_hour"
+    if seconds == WEEK:
+        return "weekly"
+    if seconds is not None and 28 * 86_400 <= seconds <= 31 * 86_400:
+        return "monthly"
+    return "other"
+
+
+def _opendesign_label(seconds: int | None) -> str:
+    return {"five_hour": "5-hour", "weekly": "Weekly", "monthly": "Monthly"}.get(
+        _opendesign_kind(seconds)) or window_label(seconds)
+
+
+def parse_opendesign(data: Mapping[str, Any]) -> dict[str, Any]:
+    plan = data.get("codingPlan")
+    if not isinstance(plan, Mapping):
+        return {"plan": "", "windows": [], "notes": [OPENDESIGN_NO_PLAN_NOTE]}
+    tier = plan.get("tier")
+    title = _text(tier, 40).title() if isinstance(tier, str) else ""
+    windows: list[dict[str, Any]] = []
+    raw = plan.get("windows")
+    if plan.get("eligible") is not False and isinstance(raw, list):
+        for item in raw[:MAX_WINDOWS]:
+            if not isinstance(item, Mapping):
+                continue
+            limit = _opendesign_decimal(item.get("limitCredits"))
+            if limit is None or limit <= 0:
+                continue
+            used = _opendesign_decimal(item.get("usedCredits"))
+            percent = None if used is None else _percent(round(float(used / limit * 100), 2))
+            duration = _number(item.get("durationSeconds"))
+            seconds = int(duration) if duration is not None and duration > 0 else None
+            windows.append(_window(_opendesign_label(seconds), percent, _epoch(item.get("resetsAt")),
+                                   period=seconds, kind=_opendesign_kind(seconds)))
+    notes = [] if windows else [OPENDESIGN_NO_PLAN_NOTE]
+    return {"plan": title, "windows": windows[:MAX_WINDOWS], "notes": notes}
+
+
 def _period_label(seconds: int | None) -> str:
     if seconds is None:
         return "Credits"
@@ -546,6 +608,48 @@ async def _opencode(client: httpx.AsyncClient) -> dict[str, Any]:
     return parse_opencode(await _get(client, OPENCODE_URL, {**headers, "accept": "application/json"}))
 
 
+async def _opendesign_get(client: httpx.AsyncClient, url: str, control_key: str) -> Mapping[str, Any]:
+    headers = {"authorization": f"Bearer {control_key}", "user-agent": OPENDESIGN_USER_AGENT,
+               "content-type": "application/json", "accept": "application/json"}
+    response = await client.get(url, headers=headers, follow_redirects=False)
+    if response.status_code in (401, 403):
+        raise UsageError(
+            f"OpenDesign rejected the control key (HTTP {response.status_code}); sign in with Open Design again")
+    if response.status_code != 200:
+        raise UsageError(f"HTTP {response.status_code} from the OpenDesign usage endpoint")
+    if len(response.content) > MAX_BODY:
+        raise UsageError("the OpenDesign usage response was too large")
+    try:
+        value = response.json()
+    except ValueError:
+        raise UsageError("the OpenDesign usage response was not JSON") from None
+    if not isinstance(value, Mapping):
+        raise UsageError("the OpenDesign usage response had an unexpected shape")
+    return value
+
+
+async def _opendesign(client: httpx.AsyncClient) -> dict[str, Any]:
+    auth = SIGN_INS["opendesign"]()
+    getter = getattr(auth, "control_key", None)
+    if callable(getter):
+        control_key = getter()
+    else:
+        store = getattr(auth, "store", None)
+        provider = getattr(auth, "provider", "opendesign")
+        entry = store.read(provider) if store is not None else None
+        control_key = (entry or {}).get("control_key")
+    if not isinstance(control_key, str) or not control_key:
+        return {"plan": "", "windows": [], "notes": [OPENDESIGN_NO_CONTROL_NOTE]}
+    workspace = await _opendesign_get(client, f"{OPENDESIGN_API_BASE}/api/v1/workspaces/current", control_key)
+    workspace_id = workspace.get("workspaceId") or workspace.get("activeWorkspaceId")
+    if not isinstance(workspace_id, str) or not workspace_id:
+        raise UsageError("the OpenDesign workspace response had no workspace id")
+    preflight = await _opendesign_get(
+        client, f"{OPENDESIGN_API_BASE}/api/v1/workspaces/{quote(workspace_id, safe='')}/billing/preflight",
+        control_key)
+    return parse_opendesign(preflight)
+
+
 async def _xai_plan(client: httpx.AsyncClient, headers: Mapping[str, str]) -> str:
     """`SuperGrok`/`SuperGrok Lite`/`SuperGrok Heavy` from settings; `""` on any failure."""
     try:
@@ -748,6 +852,7 @@ _LIMIT_SOURCES = {
     "grok": _grok,
     "copilot": _copilot,
     "opencode": _opencode,
+    "opendesign": _opendesign,
 }
 
 
