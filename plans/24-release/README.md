@@ -34,7 +34,7 @@ run at the same time**. Update the status table when a step lands.
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation (Rune + TUI) | 00 | Not started |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Not started |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Not started |
-| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–13 | Not started |
+| 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–15 | Not started |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Not started |
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
@@ -42,6 +42,8 @@ run at the same time**. Update the status table when a step lands.
 | 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Not started |
 | 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks (Rune + TUI) | 00 | Not started |
 | 13 | [13-image-preview-aspect.md](13-image-preview-aspect.md) | Pasted-image Mark up preview never crops odd aspect ratios (Rune + TUI) | 00 | Not started |
+| 14 | [14-subagent-interrupt-queue.md](14-subagent-interrupt-queue.md) | `message_session` gets `mode`: steer / queue / interrupt (interrupt stops a sub agent mid-tool, e.g. long bash) | 00 | Not started |
+| 15 | [15-root-sub-agent-wording.md](15-root-sub-agent-wording.md) | Model-facing prompts and tool text say root agent / sub agent / sub-sub agent, never parent/child | 14 | Not started |
 
 ```mermaid
 flowchart LR
@@ -50,6 +52,7 @@ flowchart LR
   S00 --> S05[05 phone revamp]
   S00 --> S12[12 new-session tab stays] --> S06
   S00 --> S13[13 image preview aspect] --> S06
+  S00 --> S14[14 sub agent interrupt/queue] --> S15[15 root/sub agent wording] --> S06
   S01[01 remove lfm-voice]
   S11 --> S06
   S02 --> S06[06 integration]
@@ -70,10 +73,10 @@ flowchart LR
   `config.py`, docs, plans), 00 only fixes what fails; if 00's fixes land in Core, 01 rebases.
   (02, 03 and 05 can also start right away if you accept that 00 may later ask them to rebase onto a fix; they
   must not be merged before 00 is green.)
-- **Wave B, after 00:** 02, 03, 05, 12 and 13 in parallel, each in its own worktrees and branches. 04 follows 03 (same
+- **Wave B, after 00:** 02, 03, 05, 12, 13 and 14 in parallel (15 after 14, same Core file — same agent is fine), each in its own worktrees and branches. 04 follows 03 (same
   files: `nexus-rune/src/resources_ui.rs`, `resources.rs` and the TUI resource popover); it may be given to the
   same agent as 03 as a second task.
-- **Wave C:** 06 alone (one integration owner) once 01–05 and 11–13 are merged.
+- **Wave C:** 06 alone (one integration owner) once 01–05 and 11–15 are merged.
 - **Wave D:** 07, then 08 and 09 in parallel (08's screenshots/GIFs need only 06; its video embed waits for 09).
 
 ## File ownership in wave B (avoid overlaps)
@@ -85,6 +88,7 @@ flowchart LR
 | 05 | `nexus-rune/src/phone.rs`, `phone_ui.rs`, phone-only code paths; may extract the dot field out of `manager_ui.rs` into a shared function without changing desktop behaviour; `plans/05-mobile-and-design.md`, `plans/57-phone-overhaul.md` | desktop layout, rail, resources, TUI |
 | 12 | `nexus-rune/src/new_draft.rs`, draft-tab parts of `layout.rs`/`layout_store.rs`, new-session entry points in `app.rs`; TUI `show_new_session` (`app.rs`) and `app/tabs.rs`/`groups.rs` draft handling | rail, resources, phone, composer popups |
 | 13 | `nexus-rune/src/image_edit.rs` (and other full-image preview code it finds); TUI markup view (`render.rs` ~14437) | everything else |
+| 14 → 15 | `nexus-core/nexus/runtime.py` (`message_session` definition and `_message_child`, interrupt path; then model-facing strings), `nexus-core/nexus/builtin_agents/*.md`, Core tests, `docs/` subagent pages; client label tweaks only if 14 needs them | client layout, rail, resources, phone |
 
 `interface/manifest.toml` is shared: each step commits its own rows in `nexus-interface` and rebases on conflict.
 TUI `render.rs` is shared by 02 and 03 in different regions; whoever merges second rebases.
