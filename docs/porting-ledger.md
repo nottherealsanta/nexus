@@ -8,6 +8,7 @@ A client-specific UI difference between the TUI and NSH also needs a row, statin
 
 | Old | New | Why |
 | --- | --- | --- |
+| The Manager had no browser tools and could not see screenshots | The Manager has the ordinary `browser_exec` and `browser_screenshot` tools (same names and schemas), returning screenshots as image parts stored in the episode timeline; for Manager episodes `browser: "user"` needs `reason` but no approval prompt (2026-12-20) | User decision 2026-12-20: the Manager may use the user's browser without approval |
 | Ollama provider (`ollama`, local server sign-in, `/api/tags` discovery) | Ollama provider removed; OpenDesign API-key provider added (`opendesign`, `OPENDESIGN_API_KEY`, `/v1/models` discovery) (2026-12-20) | User decision 2026-12-20 |
 | OpenDesign had only a pasted API key and reported no plan limits | OpenDesign adds **Sign in with Open Design** device sign-in storing both the runtime key (chat) and control key (usage), and `/api/usage` shows Coding Plan 5-hour, weekly and monthly windows (2026-12-20) | User decision 2026-12-20 |
 | Question cards displayed a separate **Add details here** hint above the composer | Both desktop clients omit that extra hint; the composer remains available for typed or dictated answers (2026-12-19). | User requested removal of the strip above the composer. |

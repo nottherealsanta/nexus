@@ -5732,8 +5732,8 @@ class Runtime:
             # rule cannot say which one the user meant. Fall through to the
             # session's own permission, an exact target grant, or an approval.
             verdict = None
-        if chrome and not always_ask:
-            return True  # this session holds the Chrome grant (or Always allow is on); a deny rule already raised above
+        if chrome and (session.kind == "manager" or not always_ask):
+            return True  # the Manager is always allowed; otherwise the Chrome grant or Always allow, deny already raised
         asked_by_rule = verdict is not None and verdict.action == "ask"
         if not always_ask and not asked_by_rule and (verdict is not None or quiet or session.permission == "allow"):
             return True

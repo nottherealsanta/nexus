@@ -3,8 +3,9 @@
 Three groups:
 
 * **read**: ``overview``, ``find_sessions``, ``session_status``, ``read_session``,
-  ``search_conversations``, ``current_view``, ``web_search``, ``web_fetch``. Short, ranked, bounded, and every
-  clip is stated. Session words come back wrapped as data (``context.data_block``).
+  ``search_conversations``, ``current_view``, ``web_search``, ``web_fetch``, ``browser_exec``,
+  ``browser_screenshot``. Short, ranked, bounded, and every clip is stated. Session words come back wrapped as
+  data (``context.data_block``). Browser calls reuse the Core browser tools and may return images.
 * **act**: ``start_session``, ``send_to_session``, ``answer_question``,
   ``decide_approval``, ``interrupt_session``, ``archive_session``,
   ``unarchive_session``. Each one is refused unless the current turn began with the
@@ -40,10 +41,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from ..llmhub.types import Text, ToolSpec
+from .. import browser as browser_control
+from ..llmhub.types import Text, ToolCall, ToolSpec
 from ..questions import QuestionError
 from ..tools import web_fetch, web_search
-from ..tools.base import Tool, ToolContext, ToolError
+from ..tools.base import Tool, ToolContext, ToolError, ToolOutput
 from . import context as ctx
 from . import stage as cards
 from .redact import redact
@@ -197,6 +199,7 @@ def definitions() -> list[dict[str, Any]]:
                           "description": "choices: 2 to 6 option labels"}},
              ["type"]),
         _def("clear_stage", "Close the card and leave only the orb."),
+        *[browser_control.definition(name) for name in browser_control.BROWSER_TOOLS],
     ]
 
 
@@ -333,6 +336,15 @@ class ManagerTools:
                 tools.append(Tool(ToolSpec(definition["name"], definition["description"], definition["parameters"]),
                                   runner))
                 continue
+            if definition["name"] in browser_control.BROWSER_TOOLS:
+                name = definition["name"]
+
+                async def run_browser(args: dict[str, Any], context: ToolContext,
+                                       name: str = name) -> str | ToolOutput:
+                    return await self._browser(name, args, context.call_id)
+
+                tools.append(Tool(ToolSpec(name, definition["description"], definition["parameters"]), run_browser))
+                continue
             handler = self._handlers[definition["name"]]
 
             async def run(args: dict[str, Any], context: ToolContext, handler: Callable[..., Awaitable[str]] = handler) -> str:
@@ -353,6 +365,19 @@ class ManagerTools:
 
                 tools.append(Tool(ToolSpec(name, definition["description"], definition["parameters"]), run))
         return tools
+
+    async def _browser(self, tool: str, args: dict[str, Any], call_id: str | None = None) -> str | ToolOutput:
+        svc = self.svc
+        episode_id = self._episode_id()
+        if episode_id is None:
+            raise ToolError("there is no Manager episode for this call")
+        call = ToolCall(call_id or f"manager_{tool}", tool, json.dumps(args))
+        if not await svc.runtime._approve(episode_id, call, args):
+            raise ToolError("the user declined this tool call")
+        if tool == browser_control.SCREENSHOT and "max_dim" not in args:
+            prop = browser_control.definition(tool)["parameters"]["properties"]["max_dim"]
+            args = {**args, "max_dim": prop.get("default", browser_control.SCREENSHOT_MAX_DIM)}
+        return await svc.runtime._browser_call(episode_id, tool, args, call_id)
 
     def _episode_id(self) -> str | None:
         turn = self.turn
