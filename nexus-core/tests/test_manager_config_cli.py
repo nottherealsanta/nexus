@@ -55,7 +55,7 @@ def test_the_defaults_are_the_plans_and_the_manager_is_off(tmp_path, monkeypatch
     ("duplex_url", "wss://duplex.example.test/voice", True), ("duplex_url", "ws://user:pass@host/voice", False),
     ("duplex_url", "http://127.0.0.1:8765/voice", False), ("duplex_url", "ssh://host/voice", False),
     ("duplex_url", "ws://bad host/voice", False),
-    ("lfm_warm", True, False), ("live_warm", True, True), ("live_warm", 1, False),
+    ("live_warm", True, True), ("live_warm", 1, False),
     ("effort", "medium", True), ("effort", "invalid", False),
     ("idle_episode_minutes", 5, True),
     ("idle_episode_minutes", 0, False), ("idle_episode_minutes", True, False), ("max_episode_tokens", 1999, False),

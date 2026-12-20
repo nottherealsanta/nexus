@@ -171,19 +171,17 @@ async def test_bad_url_fails_before_connecting():
     assert "secret" not in caught.value.message and not called
 
 
-@pytest.mark.parametrize("legacy", ["lfm", "pipeline"])
-def test_legacy_modes_migrate_on_read_only_and_writes_accept_duplex_and_live(tmp_path, monkeypatch, legacy):
+def test_legacy_pipeline_mode_migrates_on_read_only_and_writes_accept_duplex_and_live(tmp_path, monkeypatch):
     home = tmp_path / "home"
     home.mkdir(mode=0o700)
     monkeypatch.setenv("NEXUS10_HOME", str(home))
     path = home / "config.toml"
-    original = f'[manager]\nenabled = true\nmode = "{legacy}"\nlfm_warm = true\n'
+    original = '[manager]\nenabled = true\nmode = "pipeline"\n'
     path.write_text(original)
     config = ConfigFile()
     read = config.read()
     assert read["errors"] == [] and read["values"]["manager"]["mode"] == "duplex"
     assert read["values"]["manager"]["duplex_url"] == "ws://127.0.0.1:8765/voice"
-    assert "lfm_warm" not in read["values"]["manager"]
     assert path.read_text() == original  # migrated on read, not rewritten
     for bad in ("lfm", "pipeline"):
         with pytest.raises(ValueError):
@@ -192,6 +190,20 @@ def test_legacy_modes_migrate_on_read_only_and_writes_accept_duplex_and_live(tmp
     assert live["values"]["manager"]["mode"] == "live"
     duplex = config.patch(live["revision"], {"manager.mode": "duplex"}, [])
     assert duplex["values"]["manager"]["mode"] == "duplex"
+
+
+def test_legacy_lfm_mode_falls_back_with_warning(tmp_path, monkeypatch, caplog):
+    home = tmp_path / "home"
+    home.mkdir(mode=0o700)
+    monkeypatch.setenv("NEXUS10_HOME", str(home))
+    (home / "config.toml").write_text('[manager]\nenabled = true\nmode = "lfm"\nlfm_warm = true\n')
+    with caplog.at_level("WARNING", logger="nexus.config"):
+        read = ConfigFile().read()
+    assert read["errors"] == []
+    assert read["values"]["manager"]["mode"] == "duplex"
+    assert "lfm_warm" not in read["values"]["manager"]
+    warnings = [r for r in caplog.records if r.levelname == "WARNING" and "lfm" in r.message]
+    assert len(warnings) == 1
 
 
 async def test_duplex_starts_by_default_without_codex_consent_and_uses_configured_url(h):

@@ -9,6 +9,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -34,6 +35,8 @@ CASCADE_EXTRA_BODY_DEFAULT = {
     "top_k": 20,
     "presence_penalty": 1.5,
 }
+
+log = logging.getLogger(__name__)
 
 # Only settings whose semantics are already defined here are exposed. Later
 # increments can extend this inventory without changing the file format.
@@ -332,7 +335,7 @@ def _valid(section: str, key: str, value: Any) -> bool:
             low, high = {"idle_episode_minutes": (1, 1440), "max_episode_tokens": (2000, 200000),
                          "proactive_interval_seconds": (1, 600)}[key]
             return isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
-        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("lfm", "pipeline", "live", "duplex", "cascade"),
+        allowed = {"effort": ("low", "medium", "high", "xhigh"), "mode": ("pipeline", "live", "duplex", "cascade"),
                    "proactive": ("off", "attention", "all"), "approvals": ("spoken",), "talk": ("tap",)}[key]
         return isinstance(value, str) and value in allowed
     if section == "speech" and key == "voice":
@@ -457,6 +460,9 @@ class ConfigFile:
                             values[section][key] = normalized
                         else:
                             errors.append(f"{section}.{key}: invalid value")
+                    elif (section, key) == ("manager", "mode") and value == "lfm":
+                        log.warning('manager.mode = "lfm" is no longer supported; using %s', DEFAULTS["manager"]["mode"])
+                        values[section][key] = DEFAULTS["manager"]["mode"]
                     elif _valid(section, key, value):
                         values[section][key] = value.unwrap() if hasattr(value, "unwrap") else value
                     else:
@@ -496,7 +502,7 @@ class ConfigFile:
             errors.extend(parse_hooks(plain_hooks)[1])
         else:
             errors.append("hooks: expected a table")
-        if values["manager"]["mode"] in ("lfm", "pipeline"):
+        if values["manager"]["mode"] == "pipeline":
             values["manager"]["mode"] = "duplex"
         return {"revision": hashlib.sha256(raw).hexdigest(), "values": values,
                 "defaults": copy.deepcopy(DEFAULTS), "schema": copy.deepcopy(SCHEMA), "errors": errors}

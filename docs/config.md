@@ -218,7 +218,7 @@ The Manager ([manager.md](manager.md)) is off until its soak passes.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `enabled` | `false` | allow the Manager call; `POST /api/manager/start` is `409 manager_disabled` while off |
-| `mode` | `"pipeline"` | the voice front end: `pipeline` (typed text, or speech to text and back) or `live` (GPT-Live over the ChatGPT sign-in; experimental, Core only so far, see [manager.md](manager.md)) |
+| `mode` | `"duplex"` | the voice front end: `duplex` (self-hosted Nexus Full Duplex), `live` (GPT-Live over the ChatGPT sign-in) or `cascade` (Core's local STT/TTS); legacy `pipeline` resolves to `duplex` (see [manager.md](manager.md)) |
 | `cascade_url`, `cascade_model` | `http://100.96.162.55:8081/v1` / `/Users/santa/repos/voice-cascade-bench/minicpm5-mlx` | OpenAI-compatible base URL and model id for Core's cascade voice. The default is MiniCPM5-15B-A2.5B on mlx-vlm, the only model kept on hamming (Loyal, Inkling 2 Mini and the DSpark drafter were tried and removed, plan 91) |
 | `cascade_backend` | `"mlx"` | cascade LLM backend: `mlx` (mlx-vlm MiniCPM5-15B-A2.5B: extra-body params, optional `reasoning_effort`, result prefetch via `/chat/completions`) or `llamacpp` (any llama-server model: `chat_template_kwargs`/`cache_prompt`, `/apply-template` + `/completion` prefills) |
 | `cascade_reasoning_effort` | `""` | top-level `reasoning_effort` sent to the mlx cascade backend; empty string omits it (default). Values: `none`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max` |

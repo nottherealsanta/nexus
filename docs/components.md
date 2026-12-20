@@ -27,7 +27,7 @@ is the component's own repository.
 | `nexus-mermaid/` | [nexus-mermaid](https://github.com/nottherealsanta/nexus-mermaid) | Mermaid rendering: text rows, SVG (Ondine), PNG raster | submodule; crate dependency of the TUI and NSH native |
 | `nexus-annotate/` | [nexus-annotate](https://github.com/nottherealsanta/nexus-annotate) | image markup: stroke geometry, live tiles, flattening | submodule; crate dependency of the TUI, Rune and NSH native |
 | `nexus-recorder-spool/` | [nexus-recorder-spool](https://github.com/nottherealsanta/nexus-recorder-spool) | durable, bounded recorder spool and recovery planning | submodule; crate dependency of the TUI and Rune |
-| `nexus-voice/` | [nexus-voice](https://github.com/nottherealsanta/nexus-voice) | local voice client for the Manager's LFM mode: VoiceProcessingIO AEC engine, turn detection, barge-in frames, earcons, metrics | submodule; crate dependency of the TUI and Rune |
+| `nexus-voice/` | [nexus-voice](https://github.com/nottherealsanta/nexus-voice) | local voice client for the Manager's full-duplex voice modes: VoiceProcessingIO AEC engine, turn detection, barge-in frames, earcons, metrics | submodule; crate dependency of the TUI and Rune |
 | `nexus-search/` | [nexus-search](https://github.com/nottherealsanta/nexus-search) | local SearXNG deployment: Compose file and `searxng/settings.yml` | submodule; Core vendors the same `settings.yml` and the container is started from either copy |
 | `eval/`, `scripts/`, `docs/`, `plans/`, `references/` | in Prime | evaluation notes, the dev launcher and installer helpers, docs, plans, reference checkouts | used directly by Prime |
 

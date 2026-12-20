@@ -33,7 +33,7 @@ def world(h, finished=("LFM server",), running=3, waiting=True):
 
 @pytest.fixture
 async def h(tmp_path, monkeypatch):
-    harness = Harness(tmp_path, monkeypatch, mode="lfm")
+    harness = Harness(tmp_path, monkeypatch, mode="duplex")
     yield harness
     await harness.close()
 

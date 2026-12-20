@@ -31,7 +31,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 88 | [A full-duplex voice front with its own tools, and the Manager behind it](88-duplex-voice-front.md) | AmphionLive audio integration; two backends chosen | Bind local STT transcripts to delegated voice turns, then verify spoken Manager work and barge-in |
 | 87 | [The Manager as one assistant: relevant context, memory, works for anything](87-manager-one-assistant.md) | Planning, decisions taken; starts after 86 | Step 1 (Manager episodes in the idle archive, recap) |
 | 86 | [Manager voice: text pipeline or LFM3-Audio, natural interruptions](86-manager-voice-choice.md) | Landed 2026-12-18: T + combo end of turn (TurnSense + Smart Turn) + Trelis | User restarts Core and checks it live (step 7, with 84 step 6); 10d (MaAI + noise classifier) not started |
-| 84 | [LFM3 Audio as the Manager's local voice; General rail entry](84-lfm-manager-voice.md) | Steps 1–5 merged; step 6 (live acceptance) open | Live check with 86 step 7 after the user restarts Core |
+| 84 | [LFM3 Audio as the Manager's local voice; General rail entry](84-lfm-manager-voice.md) | Superseded (LFM mode removed 2026-12-20) | — |
 | 83 | [`nexus-wake`: offline wake word on Core ML](83-wake-word.md) | Phase 6 (wake word in the TUI and Rune) live-tested; gates 1–5 passed | User checks listener handover and no wake during speech; parity screenshots, lint, manifest and CPU checks |
 | 82 | [Attach a terminal to a session](82-terminal-session-attach.md) | Planning, open questions | User answers Q1–Q5 |
 | 81 | [Where real sessions stop or lose time](81-session-outcomes.md) | Research and planning | Add three synthetic cases to 75; prioritize stream diagnosis and 74's wait/cursor work |
