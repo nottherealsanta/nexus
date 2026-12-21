@@ -2201,9 +2201,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def project_worktrees(request: Request) -> Response:
         return JSONResponse(await runtime.list_project_worktrees(p(request, "id")))
 
-    def file_root(request: Request) -> Path:
+    def file_root(request: Request, session_id: str | None = None) -> Path:
         project = runtime.project(p(request, "id"))
-        session_id = request.query_params.get("session")
+        if session_id is None:
+            session_id = request.query_params.get("session")
         if session_id:
             session = runtime.session(session_id)
             if session.project_id != project.id:
@@ -2249,6 +2250,21 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                                  "size": exc.size, "reason": exc.reason}, status_code=415)
         except ValueError as exc:
             raise (_missing(exc) or exc) from exc
+
+    async def project_files_exists(request: Request) -> Response:
+        """Report whether each workspace path is a file, a directory or missing."""
+        from nexus import files
+        body = await _body(request)
+        paths = body.get("paths")
+        if not isinstance(paths, list) or not all(isinstance(path, str) for path in paths):
+            raise ValueError("paths must be an array of strings")
+        if len(paths) > files.MAX_PATHS_EXIST:
+            raise ValueError(f"at most {files.MAX_PATHS_EXIST} paths are allowed")
+        session_id = body.get("session")
+        if session_id is not None and not isinstance(session_id, str):
+            raise TypeError("session must be a string")
+        root = file_root(request, session_id)
+        return JSONResponse({"paths": await asyncio.to_thread(files.paths_exist, root, paths)})
 
     async def project_file_raw(request: Request) -> Response:
         """Serve a workspace file's raw bytes, streaming it and honouring one HTTP byte range."""
@@ -3385,6 +3401,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/file", route(project_file), methods=["GET", "PUT"]),
         Route("/api/project/{id}/file/raw", route(project_file_raw)),
         Route("/api/project/{id}/file/open", route(project_file_open), methods=["POST"]),
+        Route("/api/project/{id}/files/exists", route(project_files_exists), methods=["POST"]),
         Route("/api/project/{id}/files/search", route(project_file_search)),
         Route("/api/project/{id}/prompts", route(project_prompts)),
         Route("/api/search", route(search)),

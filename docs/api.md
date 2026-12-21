@@ -1996,6 +1996,17 @@ into memory: the content type comes from the path (falling back to
 `accept-ranges: bytes`. Paths are relative to the selected root; the session
 must belong to the project. Writes are `PUT /api/project/{id}/file` and publish `files.changed` ([File writes](#file-writes-k10)).
 
+`POST /api/project/{id}/files/exists` reports in one request whether workspace
+paths exist, so clients only turn inline-code paths into links when the target
+does. The JSON body is `{"paths": ["plans/25-release", "src/ui.rs"], "session":
+"<optional session id>"}`. The response is `{"paths": {"plans/25-release":
+"dir", "src/ui.rs": "file", "/btw": "missing"}}`: every input path is a key and
+the value is `file`, `dir` or `missing`. Root resolution, path confinement and
+symlink handling match the file endpoints above, and any path that a read would
+refuse is `missing` rather than an error. Requests with more than 500 paths are
+400; an empty list returns `{"paths": {}}`. Only metadata is stat'ed, never file
+contents.
+
 ### Session images
 
 `GET /api/session/{id}/image?src=` serves the image behind a markdown `![alt](src)` in a session's messages, even

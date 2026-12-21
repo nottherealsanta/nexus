@@ -18,6 +18,7 @@ from pathlib import Path
 from nexus import worktrees
 
 MAX_FILE_BYTES = 1024 * 1024
+MAX_PATHS_EXIST = 500
 
 
 class NotText(ValueError):
@@ -186,6 +187,27 @@ def open_raw(root: Path, name: str) -> tuple[int, int, float]:
     except BaseException:
         os.close(fd)
         raise
+
+
+def path_exists(root: Path, name: str) -> str:
+    """Report whether a confined workspace path is a file, a directory or missing, without following symlinks."""
+    try:
+        fd = _open(root, name, directory=False)
+    except ValueError:
+        return "missing"
+    try:
+        mode = os.fstat(fd).st_mode
+    finally:
+        os.close(fd)
+    if stat.S_ISREG(mode):
+        return "file"
+    if stat.S_ISDIR(mode):
+        return "dir"
+    return "missing"
+
+
+def paths_exist(root: Path, names: list[str]) -> dict[str, str]:
+    return {name: path_exists(root, name) for name in names}
 
 
 def read_file(root: Path, name: str) -> dict:
