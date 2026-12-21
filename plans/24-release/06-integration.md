@@ -17,3 +17,22 @@
 ## Done when
 
 Green check output recorded here; screenshots reviewed by the user; changelog updated.
+
+## Result (2026-12-21)
+
+- Clean pins/worktrees: `scripts/nexus components status` clean and one worktree per repo; `nexus-voice` is the
+  deliberate pin mismatch from the README (`1faf106` pin; restored to that checkout after it was found moved to
+  `200d0e5` during the final run).
+- Suites before the gate: `cargo test` in `nexus-tui` and `nexus-rune` passed; `python3 interface/check_manifest.py`
+  ok (266 commands, 45 slash names, 13 settings sections, 68 rows).
+- **Green gate on Prime `9e071a42`:** `scripts/nexus check`, 2026-12-21 13:20:27–13:33:54 (807 s), exit 0.
+- Fixes landed to reach green:
+  - `nexus-tui` `21cd9b9`: clippy `single_match` at `src/app.rs:21471` and rustfmt drift in 9 files (Prime pin
+    `4736a5f2`).
+  - `nexus-rune` `d0defe9`: the wake-elsewhere smoke test now snapshots at 4.4 s instead of 2.2 s after it failed
+    under parallel load in two full runs while passing standalone (Prime pin `9e071a42`).
+- Flakes and environment: one check run failed only at `check_md_links.py` because local git config lacked
+  `submodule.*` entries for `nexus-tui`, `nexus-rune` and `interface` (`git submodule init` fixed it; no repo
+  change).
+- `CHANGELOG.md` Unreleased has user-facing entries for steps 01–05 and 11–20.
+- Still open: paired screenshots and design review, then Core/client restart.
