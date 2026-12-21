@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
+
 - Improve TUI rendering performance with coalesced updates, cached Markdown/layout, and shared timeline rows; render streaming Markdown and bound live thought previews.
 - Add paged, multi-question `ask` interactions, clearer activity counts, session status, and completion/needs-input notification sounds in both clients.
 - Replace Bark speech recognition with pinned Parakeet Redux in an offline worker, with verified caching, cancellation, timeout handling, and updated voice documentation.
@@ -30,11 +32,9 @@
 - Wrap long inline code inside the reply column instead of running off the edge (Rune).
 - Count a sub agent card's duration up live while it is working (Rune and TUI).
 - Drag the left and right sidebars in Rune to resize them, with the widths remembered.
-
-## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
-
-
-* bump nexus-tui (rustfmt) and release 0.24.0 ([304e1d9](https://github.com/nottherealsanta/nexus/commit/304e1d99009291cdb69ca990a903572a42d546bf))
+- Tell the model to keep `/btw` side answers short, and redesign the `/btw` window: full question on top, a status chip with spinner, elapsed time and call count, the answer as the main body with Copy answer, tool rows folded once finished, and context folds shown as timeline rows instead of JSON (Rune, TUI and phone).
+- Link file paths written as inline code in replies when the file exists, backed by a batch path-existence endpoint (Rune and TUI).
+- New GitHub README with screenshots and GIFs of the desktop, terminal and phone apps.
 
 ## [0.22.1](https://github.com/nottherealsanta/nexus/compare/v0.22.0...v0.22.1) (2026-12-04)
 
