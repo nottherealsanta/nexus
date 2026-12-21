@@ -35,4 +35,12 @@ Green check output recorded here; screenshots reviewed by the user; changelog up
   `submodule.*` entries for `nexus-tui`, `nexus-rune` and `interface` (`git submodule init` fixed it; no repo
   change).
 - `CHANGELOG.md` Unreleased has user-facing entries for steps 01–05 and 11–20.
-- Still open: paired screenshots and design review, then Core/client restart.
+- Follow-up fixes after the green gate (2026-12-21):
+  - `nexus-tui` `e697cae`: remove the root agent's row from the left-sidebar Subagents section (`render.rs`,
+    `app.rs`, `ui.rs`), drop its keyboard cursor slot and update the behaviour tests.
+  - `nexus-rune` `3029bf6`: phone light mode — user message band uses `panel` with a `secondary` rule, and the
+    approval "Open" button gets a `border` like desktop secondary buttons.
+- Screenshot review waived by the user: the surfaces were already checked in wave B; verification shots are in
+  `/private/tmp/p24-shots/final/` (`tui-subagents.png`, `phone-conversation-390-light.png`,
+  `phone-sessions-390-light.png`).
+- Still open: Core/client restart.
