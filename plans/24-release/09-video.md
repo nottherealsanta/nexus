@@ -18,8 +18,10 @@ script before starting — default: start fresh.
 - Music: ACE Music V1 Flash CLI `/Applications/ACE Music.app/Contents/MacOS/acemusic` (`acemusic service start`; may
   run here). CC0 fallback via Cinetic `sound.py`.
 - "One more thing" Manager segment: real Core + real model in a scratch `NEXUS10_HOME` (never `~/.nexus`); user lines
-  via `POST /api/manager/say` voiced by Caramel female; Manager answers re-voiced by Caramel male from the real
-  `manager.speech` text; the Manager really runs `start_session`, first message shows `via Manager`.
+  via `POST /api/manager/say` voiced by Caramel female; the Manager's answers use Nexus's own built-in text-to-speech
+  from that real run, not Caramel (user, 2026-12-21); the Manager really runs `start_session`, first message shows
+  `via Manager`. On-screen text only (not narrated): GPT live/realtime, local full-duplex model and cascade mode
+  are supported.
 
 ## Do
 
