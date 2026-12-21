@@ -45,7 +45,7 @@ switch between them.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/desktop-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/desktop-light.png">
-  <img src="docs/images/readme/desktop-dark.png" alt="Nexus desktop app: sessions sidebar, conversation timeline with diffs and Mermaid diagrams, and the composer" width="100%">
+  <img src="docs/images/readme/desktop-dark.png" alt="Nexus desktop app: sessions sidebar, conversation timeline with a rendered code diff and turn dots beside the scrollbar, and the composer with the model selected" width="100%">
 </picture>
 
 The desktop app (macOS) and the web app are the same workspace in a window. Turn dots beside the scrollbar mark where
@@ -60,7 +60,7 @@ history as every other client, and the same commands and shortcuts.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/terminal-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/terminal-light.png">
-  <img src="docs/images/readme/terminal-dark.png" alt="Nexus terminal client showing a session with tool calls, a Mermaid diagram, turn dots beside the scrollbar and the composer" width="100%">
+  <img src="docs/images/readme/terminal-dark.png" alt="Nexus terminal client showing a session with a subagent, a concise answer, turn dots beside the scrollbar and the composer" width="100%">
 </picture>
 
 ## Phone app
@@ -71,7 +71,7 @@ desk. It has the same sessions, approvals, questions and Manager as the other cl
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/phone-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/phone-light.png">
-  <img src="docs/images/readme/phone-dark.png" alt="Nexus phone app showing a conversation with a code block, a rendered Mermaid diagram, a finished subagent and the composer" width="220">
+  <img src="docs/images/readme/phone-dark.png" alt="Nexus phone app showing a conversation with a finished subagent, a concise answer and the composer with the model selected" width="220">
 </picture>
 
 ## Manager voice
@@ -93,14 +93,18 @@ it, queue a follow-up, or interrupt it mid-tool; its timeline stays part of the 
 collects every live resource behind a chip — subagents, background shells, browser tabs and code kernels — with a
 popover for each.
 
-<img src="docs/images/readme/subagents.gif" alt="Opening the subagents popover from the location line in the desktop app" width="100%">
+<img src="docs/images/readme/subagents.gif" alt="Opening the subagents popover from the location line in the desktop app, listing the finished scout subagent" width="100%">
 
 ## Browser with comments
 
 Give the agent a real browser tab to test its work. Turn on **Comment** and click anything on the page; your note
 becomes a pin pointing at that element, and the agent reads your comments and comes back with the fix.
 
-<img src="docs/images/readme/browser-comments.png" alt="Nexus desktop app with a web page open in the browser side by side with the conversation and a code diff; numbered comment pins sit on the page" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/browser-comments-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/browser-comments-light.png">
+  <img src="docs/images/readme/browser-comments-dark.png" alt="Nexus desktop app with a web page open in the browser pane and a numbered comment pin on the Pro plan card" width="100%">
+</picture>
 
 ## Code kernels
 
@@ -108,7 +112,11 @@ The `code` tool runs Python in persistent kernels. Variables and imported module
 agent can explore data, test an idea and keep the results in the same kernel. Click a kernel to see its details:
 cells, variables, who created it and who else is using it — and delete it when it is no longer needed.
 
-<img src="docs/images/readme/kernel-details.png" alt="Kernel details popover in the desktop app listing kernel cells, variables, creator, recent cells and users" width="100%">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/kernel-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/readme/kernel-light.png">
+  <img src="docs/images/readme/kernel-dark.png" alt="Kernel details popover in the desktop app listing kernel cells, variables, creator, recent cells and users" width="100%">
+</picture>
 
 ## Any provider, real approvals
 
