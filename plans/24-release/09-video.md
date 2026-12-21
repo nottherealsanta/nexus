@@ -23,8 +23,9 @@ script before starting — default: start fresh.
 
 ## Do
 
-Four rounds, each reviewed by the user: script + storyboard (show the 0.24 features: new turn dots, resource
-popovers, kernel details, phone app) → capture + rough cut → review → refine and final mix. Work dir outside the repo
+Four rounds, each reviewed by the user: script + storyboard → capture + rough cut → review → refine and final mix.
+The video is about Nexus in general, what it is and why you would use it, not a tour of the 0.24 release (user,
+2026-12-21): release features may appear on screen but are not headline scenes. Work dir outside the repo
 (e.g. `~/nexus-film-v3`); final render into `homepage/video/final/` (gitignored) and published by the user. No deploy.
 
 ## Done when
