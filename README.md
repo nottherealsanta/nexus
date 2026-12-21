@@ -33,8 +33,8 @@ nexus                    # the terminal client
 nexus web                # the web app in your browser
 ```
 
-Your sessions and projects live on your machine. Nexus Core runs as a local server, and every client connects to it;
-closing a client does not stop the agent working.
+Your sessions and projects live on your machine. Nexus Core runs in the background on your machine, and every client
+connects to it; closing a client does not stop the agent working.
 
 ## One Core, every client
 
