@@ -27,3 +27,14 @@ all the features are ready."
 
 README renders well on GitHub (check the pushed page in the browser, dark and light GitHub themes), all images load,
 links work (`scripts/nexus check` link check), and the video link is in after 09.
+
+## Status (2026-12-21)
+
+In review on branch `readme-24` (not merged): README rewritten with logo, one-line pitch, dark/light `<picture>` hero
+GIFs, the `<!-- video: added after step 09 -->` placeholder, install, feature sections with dark/light screenshots
+(desktop/web app, terminal, phone app, Manager voice, subagents, browser, code kernel, plus 0.24 turn dots, resource
+popovers and kernel details), how-it-works Mermaid diagram, docs links and licence note. Images live under
+`docs/images/readme/` (about 4.9 MB total; GIFs 0.6–1.2 MB, 1280 px wide, ≤ 6.8 s). Captures used scratch cores under
+`/private/tmp/readme24` (`nexus-demo` seed for desktop/terminal/phone/subagents/dots; the scripted Manager core for
+Manager voice; the step-04 kernel-details capture and the promo browser-comments capture for the two surfaces the demo
+seed has no live data for). The video embed waits for step 09.
