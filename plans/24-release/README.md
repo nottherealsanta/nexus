@@ -35,7 +35,7 @@ run at the same time**. Update the status table when a step lands.
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Done (`7ca4c08`, `acfd446`, Core `last_used_at`, 2026-12-20) |
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Done (`0854bf5`, 2026-12-20; real-device check open: no provisioning profile) |
 | 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–20 | Done for 01–05, 11–20 (2026-12-21; gate `9e071a42`; fixes nexus-tui `e697cae`, `a9a6c97`, nexus-rune `3029bf6`, `98088f9`; screenshot review waived). Re-run the gate once 21 lands |
-| 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
+| 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Done (2026-12-21): `v0.24.0` at `5d9f4720` (PR #115), all 11 assets, sums verified, Core restarted; includes plan-25 inline-code path links |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Merged (`60aacc50`, 2026-12-21); video link waits for 09 |
 | 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | On hold (user, 2026-12-21) |
 | 10 | — | Dropped 2026-12-20: the macOS "Fill code … From Messages" banner is expected to go with the rune update; 11 checks it | — | Dropped |

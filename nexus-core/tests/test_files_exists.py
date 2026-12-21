@@ -38,7 +38,7 @@ async def test_project_files_exists_reports_file_dir_and_missing(setup, tmp_path
 
     bad = await client.post(base, content=b"{", headers={"content-type": "application/json"})
     assert bad.status_code == 400
-    assert (await client.post(f"/api/project/nope/files/exists", json={"paths": []})).status_code == 404
+    assert (await client.post("/api/project/nope/files/exists", json={"paths": []})).status_code == 404
 
 
 async def test_project_files_exists_uses_session_directory(setup, tmp_path):
