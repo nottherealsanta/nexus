@@ -44,7 +44,8 @@ quality should be good enough for the homepage. No deploy. Clean up scratch file
 ## Status (2026-12-22, overnight)
 
 Final cut v2, 1:39: `homepage/video/final/nexus-promo-master.mp4` (98 MB, gitignored) and
-`~/nexus-film-v3/final/` (master, `nexus-promo-web.mp4` 5.3 MB, `preview.gif`, `poster.png`, `contact-sheet-v2.png`).
+`~/nexus-film-v3/final/` (`nexus-promo-web.mp4` 5.3 MB, `preview.gif`, `poster.png`, `contact-sheet-v2.png`; the master
+lives only in `homepage/video/final/`). Scratch dirs and the v1 rough cut were deleted.
 The README shows `docs/images/readme/video-preview.gif` linking to `docs/images/readme/nexus-promo.mp4` (GitHub
 strips `<video>` for repo files; an inline player needs a `user-attachments` upload through github.com).
 
@@ -58,7 +59,9 @@ strips `<video>` for repo files; an inline player needs a `user-attachments` upl
 - Open for the user: review the cut (nits: some scene 8 zooms crop text mid-line; the terminal in the three-apps shot
   is small); publish (YouTube/R2) and swap the homepage embed; optionally an inline README player via a
   `user-attachments` upload. Re-edit: edit pipeline `edit.py`/`mix.sh` was in `/private/tmp/film3/scripts`, copied
-  to `~/nexus-film-v3/pipeline/`.
+  to `~/nexus-film-v3/pipeline/`. Those scripts still point at the deleted `/private/tmp/film3` scratch (Nexus Core
+  home, fake HOME, intermediate renders): a re-edit means re-seeding (`seed_extra.py`) and re-capturing, or pointing
+  the paths at `~/nexus-film-v3/cap/`, which holds the captured clips.
 
 ## Done when
 

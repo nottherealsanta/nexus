@@ -41,7 +41,7 @@ swaps the embed (no deploys for now).
 | `video/final/nexus-promo-master.mp4` | Master, 1920×1080, H.264 ~7.7 Mb/s, AAC 256k, 98 MB. **Not in git** (gitignored). Upload this one (YouTube or R2). |
 | `../docs/images/readme/nexus-promo.mp4` | Web version for the GitHub README, 1280×720, 5.3 MB |
 | `../docs/images/readme/video-preview.gif` | 8.9 s silent trailer shown in the README, links to the mp4 |
-| `~/nexus-film-v3/` (outside the repo) | Source: `script.md`, `storyboard.md`, `progress.md`, narration `vo/`, music `music/`, captures `cap/`, finals `final/` (incl. `poster.png`) |
+| `~/nexus-film-v3/` (outside the repo) | Source: `script.md`, `storyboard.md`, `progress.md`, narration `vo/`, music `music/`, captures `cap/`, edit pipeline `pipeline/` (`edit_v2.py`, `mix.sh`), finals `final/` (web mp4, GIF, `poster.png`, contact sheet) |
 
 GitHub does not play a repo-hosted mp4 inline (it strips `<video>` and serves the file as a download). For an
 inline player in the README, drag the mp4 into the README editor on github.com (it becomes a `user-attachments`
