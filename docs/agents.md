@@ -440,7 +440,8 @@ tool definitions, settled history, model, effort and effective cache key, includ
 It runs under the fork's machinery and rules (read-only gate, shell, MCP, extensions, hooks and the honest-partial-report
 budget fallback with tool schemas retained). Two things differ: a smaller budget of 10 tool calls (outer and nested)
 and 120 seconds per turn instead of 100 and 180, and a fixed marker that tells the model this is a quick read-only
-side question to answer fast and to the point; the user's question follows it. The only extra refusal is `ask`: a
+side question to answer fast, to the point, and with a short reply (a few sentences or a short list, no headings,
+no preamble, no recap); the user's question follows it. The only extra refusal is `ask`: a
 hidden modal cannot answer questions. A call that would need a user approval is refused rather than asked (the modal has no approval card); allow rules, grants and permission `allow` pass as usual. The fork's 20-model-step ceiling still applies.
 
 Both clients expose the side run's inherited prefix and full ordered context through folds in its live modal;

@@ -204,7 +204,8 @@ BTW_MARKER = (
     "[Nexus side question] This is a quick side question from the user, answered in a hidden side view that is not "
     "part of the main conversation. Only read: make no edits and run no long-running or heavy commands (no builds or "
     f"full test suites). You have at most {BTW_MAX_CALLS} tool calls and about two minutes, so be quick, answer fast "
-    "and be very much to the point.\n\nQuestion: "
+    "and be very much to the point. Keep the reply short: answer in a few sentences or a short list, no headings, "
+    "no preamble, no recap of what you looked at. Give more detail only if the question asks for it.\n\nQuestion: "
 )
 FORK_MARKER = (
     "[Nexus fork] You are a fork of session {parent}. It is read-only: `edit`, `write`, `patch`, MCP tools "
