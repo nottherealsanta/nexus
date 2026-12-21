@@ -41,7 +41,26 @@ attention-grabbing. Outputs: a high-quality master (~100 MB) on disk only in `ho
 not in git); a small web version (a few MB) committed for the GitHub README so it shows on the repo home page; the
 quality should be good enough for the homepage. No deploy. Clean up scratch files and worktrees when done.
 
+## Status (2026-12-22, overnight)
+
+Final cut v2, 1:39: `homepage/video/final/nexus-promo-master.mp4` (98 MB, gitignored) and
+`~/nexus-film-v3/final/` (master, `nexus-promo-web.mp4` 5.3 MB, `preview.gif`, `poster.png`, `contact-sheet-v2.png`).
+The README shows `docs/images/readme/video-preview.gif` linking to `docs/images/readme/nexus-promo.mp4` (GitHub
+strips `<video>` for repo files; an inline player needs a `user-attachments` upload through github.com).
+
+- Narration: Caramel-2 male (`vo/s01–s08.wav`); user lines Caramel-2 female; music ACE (seed 512), -16 LUFS, true
+  peak -3.7 dBTP; lift at 1:10 on "And one more thing".
+- Footage: real headless desktop-app recordings against scratch Nexus Cores (`/private/tmp/film3`, deleted after).
+  Scene 8 is a real Manager run (cascade, `codex/gpt-6.1-terra`, real `start_session`, `via Manager`, built-in Phonon
+  TTS). Composited: scene 5 comment pin (headless browser pane has no live comment layer), scene 6 close/reopen
+  beat and terminal still, scene 7 tiles.
+- Checks: OCR of every second found no scratch paths, no context dump, no "Rune".
+- Open for the user: review the cut (nits: some scene 8 zooms crop text mid-line; the terminal in the three-apps shot
+  is small); publish (YouTube/R2) and swap the homepage embed; optionally an inline README player via a
+  `user-attachments` upload. Re-edit: edit pipeline `edit.py`/`mix.sh` was in `/private/tmp/film3/scripts`, copied
+  to `~/nexus-film-v3/pipeline/`.
+
 ## Done when
 
-The README on GitHub shows the video; the master is in `homepage/video/final/`; the user approves the final cut
-(changes possible in the morning); `homepage/index.html` embed updated only when the user publishes it.
+The README on GitHub shows the video (done); the master is in `homepage/video/final/` (done); the user approves the
+final cut; `homepage/index.html` embed updated only when the user publishes it.
