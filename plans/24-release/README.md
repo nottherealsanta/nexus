@@ -36,8 +36,8 @@ run at the same time**. Update the status table when a step lands.
 | 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Done (`0854bf5`, 2026-12-20; real-device check open: no provisioning profile) |
 | 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–20 | Done for 01–05, 11–20 (2026-12-21; gate `9e071a42`; fixes nexus-tui `e697cae`, `a9a6c97`, nexus-rune `3029bf6`, `98088f9`; screenshot review waived). Re-run the gate once 21 lands |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Not started |
-| 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | In review (branch `readme-24`, 2026-12-21; video placeholder for step 09) |
-| 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Not started |
+| 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Merged (`60aacc50`, 2026-12-21); video link waits for 09 |
+| 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | On hold (user, 2026-12-21) |
 | 10 | — | Dropped 2026-12-20: the macOS "Fill code … From Messages" banner is expected to go with the rune update; 11 checks it | — | Dropped |
 | 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Merged (`ef4ab7b`, nexus-rune `ae9ae45`); iOS build (pre-existing) and AutoFill check open |
 | 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks; it sits on the left, not the right end, in an empty project; Show archived toggle at the top of an empty list (Rune + TUI) | 00 | Done (nexus-rune `ca98cc2`, nexus-tui `6b33688`, 2026-12-20) |
@@ -49,7 +49,7 @@ run at the same time**. Update the status table when a step lands.
 | 18 | [18-inline-code-wrap.md](18-inline-code-wrap.md) | Long inline code in replies wraps inside the column instead of running off the edge (Rune; check TUI) | 11 | Done (nexus-rune `a1eb944`, 2026-12-20) |
 | 19 | [19-live-subagent-duration.md](19-live-subagent-duration.md) | Sub agent card duration counts up live while it works, instead of sticking (Rune + TUI) | 00 | Done (2026-12-20; nexus-rune `0855671`, nexus-tui `cccc638`) |
 | 20 | [20-resizable-sidebars.md](20-resizable-sidebars.md) | Drag to resize the left and right sidebars, widths remembered (Rune only, user-approved 2026-12-20) | 00 | Done (2026-12-20) |
-| 21 | [21-btw-interface.md](21-btw-interface.md) | `/btw`: marker tells the model to keep the reply short (Core); better side-question modal, user picks from candidate layouts (Rune + TUI + phone) | 00 | 21a done (`70542637`), 21b in progress (added 2026-12-21) |
+| 21 | [21-btw-interface.md](21-btw-interface.md) | `/btw`: marker tells the model to keep the reply short (Core); better side-question modal, user picks from candidate layouts (Rune + TUI + phone) | 00 | Done (2026-12-21; 21a `70542637`; 21b candidate A, nexus-rune `b123782`, nexus-tui `3b5d08d`, nexus-interface `8016692`) |
 
 ```mermaid
 flowchart LR

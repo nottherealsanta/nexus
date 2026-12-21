@@ -1,7 +1,11 @@
 # 21 — Better `/btw` side-question interface, short replies (Core + Rune + TUI)
 
-**Status:** 21a done (`70542637`), 21b in progress (added 2026-12-21 from the user's request: "better interface for
-/btw" and "instruction to keep the reply short for btw").
+**Status:** Done (2026-12-21). 21a `70542637`; 21b: the user picked candidate A "Focus" (full question on top, status
+chip with spinner/elapsed and `N/10`, answer as main body with Copy answer, tool rows folded once finished, context
+folds as timeline rows, quiet footer); nexus-rune `b123782`, nexus-tui `3b5d08d`, nexus-interface `8016692`
+(`scenarios/btw-modal.json`). Candidates B "Structured card" and C "Timeline-native" stay on the `btw-candidates`
+branches, not merged. (Added 2026-12-21 from the user's request: "better interface for /btw" and "instruction to keep
+the reply short for btw".)
 
 Two parts. They can land separately; 21a is small and can go first.
 

@@ -2353,10 +2353,14 @@ btw-only refusal is `ask`, since the hidden modal cannot answer questions. The m
 user's question and asks for a short reply (a few sentences or a short list, no headings, no preamble, no recap of
 what was looked at) unless the question asks for more detail. Tool definitions remain identical to the parent's for caching, not as an execution grant. A call that would need a user approval under the session's permissions is refused rather than asked, because the modal has no approval card; allow rules, grants and permission `allow` pass as usual and deny rules still refuse.
 
-The modal folds the inherited request prefix (`i`) and full ordered side-run context (`c`); expanding context
-shows the marker, canonical tool arguments/results, model-visible notices and replies. Compact tool progress,
-the `N/10` counter and streamed Markdown answer stay visible when folded. Closing/Esc cancels only the side run
-with `POST …/interrupt`. A request token prevents late responses attaching to a different modal; periodic child
+The modal shows the full question at the top, a small status chip (spinner and elapsed time while running, then
+Finished or Failed, with the `N/10` call count), and the streamed Markdown answer as its main body. `y` or **Copy
+answer** copies the answer. Tool calls appear as compact muted one-line rows while running and fold to a single
+finished row once the answer arrives (`t` expands them). The inherited request prefix (`i`) and full ordered side-run
+context (`c`) expand as timeline-style message and tool rows (the marker, canonical tool arguments/results,
+model-visible notices and replies), not JSON. A quiet footer says `Not added to the session's context`; on the phone
+the folds stack and the footer keeps only the Esc hint. Closing/Esc cancels only the side run with
+`POST …/interrupt`. A request token prevents late responses attaching to a different modal; periodic child
 checkpoints recover missed SSE events and an idle outcome after reconnect. Past-answer navigation remains deferred.
 The parent's messages and timeline never change. Real-provider cache reuse for this new path has not been measured.
 
