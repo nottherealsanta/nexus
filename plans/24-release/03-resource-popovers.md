@@ -26,9 +26,11 @@
 ## Design (decided)
 
 - Add a **Subagents chip** to the location line next to the kernel/shell/browser chips, shown when the viewed root
-  has children; label `N subagents` with a live dot while any child works. It opens the same anchored popover as the
-  other chips, listing the tree (parent/back row, nested children with status, model, last activity); pressing a row
-  opens that session; keyboard navigation as for the other kinds.
+  has children; label `working/total subagents` (for example `1/17 subagents`) with a live dot while any child works
+  (working means status working or busy, the same count as the popover's `N working`; `0/17` when none work). It opens
+  the same anchored popover as the other chips, listing the tree (nested children with status, model, last activity;
+  no parent/back row — going back to the root stays possible from the session list); pressing a row opens that
+  session; keyboard navigation as for the other kinds. The popover header shows `Subagents · working/total`.
 - Remove the **right-sidebar** Subagents section in both clients; `session.subagents` now opens the Subagents
   popover (update manifest text). Keep the left-sidebar Subagents list under the session list (not part of the
   request) — report if it looks redundant, do not remove it.
@@ -54,6 +56,18 @@ The user struck out the first row of the left sidebar's **Subagents** section �
   new.
 - Done when: screenshots of the section in both clients show only the header (`Subagents · N active`) and sub agent
   rows; keyboard navigation through the session list and Subagents section still works (test).
+
+## Follow-up (user decision 2026-12-21)
+
+- Remove the parent/back row from the Subagents popover in both clients (it listed the root agent first), including
+  its hit target and keyboard cursor slot, so selection starts on the first subagent. Going back to the root agent
+  stays possible from the session list.
+- Show the chip as `working/total subagents` and the popover header as `Subagents · working/total`, where working is
+  the popover's existing `working` count (status working or busy); `0/N` when none work. Keep the live dot on the
+  chip.
+- Tests: TUI `the_strip_counts_child_sessions_and_the_list_opens_one` (plus `the_subagents_chip_and_header_show_zero_working`);
+  Rune `the_subagents_chip_counts_children_and_opens_the_list`, `subagent_rows_name_the_working_agent_first`,
+  `subagents_popover_lists_the_viewed_sessions_children`.
 
 ## Also: snappy slash-command and file suggestions (user request 2026-12-20)
 

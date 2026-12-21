@@ -43,4 +43,5 @@ Green check output recorded here; screenshots reviewed by the user; changelog up
 - Screenshot review waived by the user: the surfaces were already checked in wave B; verification shots are in
   `/private/tmp/p24-shots/final/` (`tui-subagents.png`, `phone-conversation-390-light.png`,
   `phone-sessions-390-light.png`).
+- Subagent popover follow-up (2026-12-21): no parent/back row in the Subagents popover; chip and header show `working/total` (`1/17`) in both clients, tested and screenshotted in `/private/tmp/p24-shots/final/popover-*.png`.
 - Still open: Core/client restart.
