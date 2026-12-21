@@ -21,3 +21,6 @@ node_modules/
 
 # Outcomes-trial outputs (plan 89 W5; eval/README.md)
 /eval/runs/
+
+# Promo video master renders (plan 24/09): kept on disk, not in git
+/homepage/video/final/
