@@ -15,6 +15,21 @@
 - Archive idle session trees automatically after a configurable inactivity period, while skipping sessions with active turns or pending user input.
 - Let users provide custom free-text answers to every `ask` question in the Core API, TUI, and NSH.
 - Running `nexus` or `nexus tui` opens the terminal client directly, passing through command-line flags.
+- Remove the unused `lfm-voice` folder and Core's `lfm` Manager mode; a config that still sets it falls back to the default mode with a warning.
+- Move timeline turn dots beside the scrollbar, show the line scrollbar only on hover, and drop the failed tool-group badge (Rune and TUI).
+- Show sub agents as a location-line chip like tabs and shells, widen resource popovers for readability, and drop the root-agent row from the sidebar Subagents list (Rune and TUI).
+- Click a kernel to see its details, including its wall-clock last-used time (Rune and TUI).
+- Revamp the phone UI to match desktop Rune, including the Manager dot-field animation (Rune phone, PWA and iOS).
+- Update `nexus-rune` to the latest Rune framework build.
+- Open New session tabs immediately and keep them until closed, preserving their model and picks; add a Show archived toggle at the top of the empty session list (Rune and TUI).
+- Make the pasted-image Mark up preview fit the whole image instead of cropping odd aspect ratios (Rune and TUI).
+- Add a `mode` to `message_session` (steer, queue or interrupt) so the root agent can interrupt a sub agent mid-tool or queue a message for it.
+- Say root agent, sub agent and sub-sub agent in model-facing prompts and tool text instead of parent and child.
+- Replace the "Requesting microphone access…" composer overlay with a spinner on the mic after one second (Rune and TUI).
+- Give the selected project tile and session rows a distinct sidebar selection colour (darker in dark mode, lighter in light mode), separate from borders (Rune and TUI).
+- Wrap long inline code inside the reply column instead of running off the edge (Rune).
+- Count a sub agent card's duration up live while it is working (Rune and TUI).
+- Drag the left and right sidebars in Rune to resize them, with the widths remembered.
 
 ## [0.22.1](https://github.com/nottherealsanta/nexus/compare/v0.22.0...v0.22.1) (2026-12-04)
 
