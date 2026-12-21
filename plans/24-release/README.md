@@ -49,7 +49,7 @@ run at the same time**. Update the status table when a step lands.
 | 18 | [18-inline-code-wrap.md](18-inline-code-wrap.md) | Long inline code in replies wraps inside the column instead of running off the edge (Rune; check TUI) | 11 | Done (nexus-rune `a1eb944`, 2026-12-20) |
 | 19 | [19-live-subagent-duration.md](19-live-subagent-duration.md) | Sub agent card duration counts up live while it works, instead of sticking (Rune + TUI) | 00 | Done (2026-12-20; nexus-rune `0855671`, nexus-tui `cccc638`) |
 | 20 | [20-resizable-sidebars.md](20-resizable-sidebars.md) | Drag to resize the left and right sidebars, widths remembered (Rune only, user-approved 2026-12-20) | 00 | Done (2026-12-20) |
-| 21 | [21-btw-interface.md](21-btw-interface.md) | `/btw`: marker tells the model to keep the reply short (Core); better side-question modal, user picks from candidate layouts (Rune + TUI + phone) | 00 | Not started (added 2026-12-21) |
+| 21 | [21-btw-interface.md](21-btw-interface.md) | `/btw`: marker tells the model to keep the reply short (Core); better side-question modal, user picks from candidate layouts (Rune + TUI + phone) | 00 | 21a done (`70542637`), 21b in progress (added 2026-12-21) |
 
 ```mermaid
 flowchart LR

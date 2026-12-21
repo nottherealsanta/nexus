@@ -1,7 +1,7 @@
 # 21 — Better `/btw` side-question interface, short replies (Core + Rune + TUI)
 
-**Status:** Not started (added 2026-12-21 from the user's request: "better interface for /btw" and "instruction to
-keep the reply short for btw").
+**Status:** 21a done (`70542637`), 21b in progress (added 2026-12-21 from the user's request: "better interface for
+/btw" and "instruction to keep the reply short for btw").
 
 Two parts. They can land separately; 21a is small and can go first.
 
