@@ -43,5 +43,12 @@ Green check output recorded here; screenshots reviewed by the user; changelog up
 - Screenshot review waived by the user: the surfaces were already checked in wave B; verification shots are in
   `/private/tmp/p24-shots/final/` (`tui-subagents.png`, `phone-conversation-390-light.png`,
   `phone-sessions-390-light.png`).
-- Subagent popover follow-up (2026-12-21): no parent/back row in the Subagents popover; chip and header show `working/total` (`1/17`) in both clients, tested and screenshotted in `/private/tmp/p24-shots/final/popover-*.png`.
-- Still open: Core/client restart.
+- Subagent popover follow-up (2026-12-21, user decision): no parent/back row in the Subagents popover; chip and
+  header show `working/total` (`1/17`) in both clients (nexus-rune `98088f9`, nexus-tui `a9a6c97`, Prime
+  `1b61a2e5`), tested and screenshotted in `/private/tmp/p24-shots/final/popover-*.png`.
+- Clients rebuilt with `scripts/nexus build --no-update` (TUI release + Rune web; plain `nexus build` moves
+  `nexus-voice` off its pin). Core restart left to the user (`scripts/nexus restart`; it interrupts running turns).
+- Known gaps: the full nexus-rune `cargo test` exceeded the 600 s tool limit (phone, popover and smoke suites rerun
+  green); nexus-rune `cargo clippy -D warnings` / `cargo fmt --check` fail on untouched files at baseline and are
+  not part of `nexus check`.
+- Step 21 (added 2026-12-21) is not merged yet: when it lands, 06 re-runs the gate for it before 07.
