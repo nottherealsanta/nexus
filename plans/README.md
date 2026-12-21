@@ -21,6 +21,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
+| 25 | [Release 0.25.0: Nexus as an IDE — Quick Open, any-file viewing, link routing, editor, diffs, VS Code-like Git](25-release/README.md) | Planning (2026-12-21); 3 open questions in the README | After 24 ships: Wave A (00 baseline + 01 Core any-path API) |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Design passes done and pinned; rewritten 2026-12-20 into steps 00–09 | Wave A: 00 baseline check + 01 remove lfm-voice; then 02, 03→04, 05 in parallel |
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
