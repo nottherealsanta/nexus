@@ -31,6 +31,11 @@
 - Count a sub agent card's duration up live while it is working (Rune and TUI).
 - Drag the left and right sidebars in Rune to resize them, with the widths remembered.
 
+## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
+
+
+* bump nexus-tui (rustfmt) and release 0.24.0 ([304e1d9](https://github.com/nottherealsanta/nexus/commit/304e1d99009291cdb69ca990a903572a42d546bf))
+
 ## [0.22.1](https://github.com/nottherealsanta/nexus/compare/v0.22.0...v0.22.1) (2026-12-04)
 
 
