@@ -85,6 +85,7 @@ flowchart LR
   `markdown_links.rs`), 05 (owns `editor.rs` / TUI editor), 06 (owns diff rendering).
 - **Wave C:** 07 after 06 (reuses the diff view and gutter markers); 08 after 05 (same editor/tab files).
 - **Wave D:** 09, then 10.
+- **Before 09:** 14 (TUI only; shares `manifest.toml` with 02 and 05–08, so merge one at a time).
 - **Any time:** 11 (started, paused; it records the app as it is now, and its README swap waits for the user's approval of
   the final cut), 12 (with the user), 13 (live check after a Core restart).
 - Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08 — each step adds its own command block;
