@@ -58,7 +58,8 @@ setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps i
 | `browser` | Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved), live where available and screenshot otherwise; placeholder in NSH |
 
 Rune Markdown tabs offer **Source**, **Live** (click a rendered block to edit its source) and **Rich**
-(edit rendered paragraphs and `#` headings directly). **Editor settings** remembers Live or Rich as the
+(edit rendered paragraphs and `#` headings directly, the initial default). Hover over the toolbar icons for
+their names. **Editor settings** remembers Live or Rich as the
 default on this client. Use Live or Source for structures that Rich displays read-only, including lists,
 tables and fenced code. ⌘F and ⌥⌘F search and replace in source. Local macOS tabs require a fresh picker
 selection after restarting Rune. If a save conflicts with a disk change, copy your edits before closing
