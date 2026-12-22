@@ -1,7 +1,7 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** Not started. **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows. 16.0
-and 16.1 can start at once.
+**Status:** Planned; 16.0 (measurements, no product code) done. The user has not approved implementation yet
+(2026-12-22). **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
 unified way covers most languages and works with any model.
@@ -59,12 +59,16 @@ print(r["status"], len(r["items"]))
    MIT, but the Serena application is GPL: do not copy from Serena.
 5. **One server per language and project root**, shared by all sessions and sub agents working there. Worktrees have
    their own root and so their own server.
-6. **Limits:** start on first use; stop after 10 idle minutes; at most 4 servers, stopping the least recently used idle
-   one first. If all are busy, return `unavailable`. 16.0 may change these numbers.
+6. **Limits are about memory, not only a count.** ty and TypeScript use 100–200 MB; one Rust workspace uses 2.4–2.9 GB
+   (16.0). Start on first use; stop after 10 idle minutes (Rust 5). Before a start, stop the least recently used idle
+   servers while the total measured memory is above `max_memory_mb` (default: a quarter of the machine's memory) or
+   there are `max_servers` (6). If everything left is busy, return `unavailable`. One server larger than the budget may
+   still run, alone.
 7. **Only the user's own config names commands.** Project files cannot, and Nexus does not run a server found inside
    the project folder: otherwise opening a repository could run its code.
-8. **Rust does not run project code by default:** build scripts, proc macros and check-on-save are off. Generated code
-   and macro results may be missing, and `note` says so. A user can turn them on.
+8. **Rust does not run project code by default:** build scripts, proc macros and check-on-save are off. Generated code,
+   proc-macro symbols and `cargo check` errors are missing, and `note` says so. A user can turn them on. `cargo metadata`
+   still runs; it must never change the user's `Cargo.lock` (16.2).
 9. **Permissions:** the call is checked as `lsp` and also as `read` on `path`, so `"read(*.env)" = "deny"` holds. Every
    result file is checked against the read rules too: denied files are dropped and counted in `note`; files that would
    ask are returned without `text`. A lookup never opens a prompt for each result.
@@ -76,45 +80,72 @@ print(r["status"], len(r["items"]))
 [lsp]
 enabled = true
 idle_minutes = 10
-max_servers = 4
+max_servers = 6
+# max_memory_mb: default is a quarter of the machine's memory
 
 [lsp.servers.python]
 enabled = true
-command = ["pyright-langserver", "--stdio"]
+command = ["ty", "server"]
 extensions = [".py", ".pyi"]
-root_markers = ["pyrightconfig.json", "pyproject.toml"]
+root_markers = ["ty.toml", "pyproject.toml"]
 initialization_options = {}
 settings = {}
 env = {}
+ready = "immediate"        # or "server_status" (rust-analyzer), "progress"
 ```
 
-| Language | Candidate | Order |
+| Language | Server | Order |
 | --- | --- | --- |
-| Python | Pyright or ty; 16.0 picks | First |
-| Rust | rust-analyzer | First |
-| TypeScript, JavaScript | typescript-language-server or vtsls; 16.0 picks | Second |
+| Python | `ty server` (user, 2026-12-22) | First |
+| Rust | `rust-analyzer`, options in decision 8 | First |
+| TypeScript, JavaScript | `tsc --lsp --stdio` from a global TypeScript 7 or later | Second |
 | Go, C/C++, Swift | gopls, clangd, sourcekit-lsp | Third |
 | Anything else | The user's own entry | Works once 16.2 lands |
 
+vtsls is the documented alternative for projects that TypeScript 7 cannot load.
+
 ## Steps
 
-### 16.0 Probe the servers (no product code)
+### 16.0 Probe the servers (no product code) — done 2026-12-22
 
-A throwaway script runs each first- and second-order candidate on this repository and one small fixture. Record in this
-file: version; supported actions; time to first correct answer, cold and warm; peak memory; how "finished indexing" is
-reported; push or pull diagnostics; which root works. For Rust also: does `cargo metadata` use the network or change
-`Cargo.lock`; does it write to or lock the user's `target/`; one server for several Cargo workspaces or one each (this
-repository has several); what is lost with decision 8.
+Measured on a copy of this repository on a 32 GB Mac with a throwaway client. One widely used symbol per language, with
+every expected location checked by text search; ty was also compared with Pyright 1.1.414 (15 of 15 the same). The disk
+cache was not cleared, so a first run after a reboot will be slower. Times are from process start.
 
-**Done when:** the table above names one server per language, with measured numbers. Installing the candidates needs the
-user's approval.
+| Server | First answer | Complete answer | Later lookups | Memory | Diagnostics |
+| --- | --- | --- | --- | --- | --- |
+| ty 1.5.0 | 15 of 15 | 0.15 s | 9 ms | 167 MB | pull |
+| TypeScript 7.1.2 `--lsp` | 17 of 17 | 0.12 s | 3 ms | 116 MB | pull |
+| vtsls 0.3.0 (TypeScript 5.9.3) | 4 of 17 | 0.58 s | 3 ms | 697 MB | push |
+| typescript-language-server 6.1.0 | 4 of 17 | 0.96 s | 2 ms | 697 MB | push |
+| rust-analyzer 1.100.0, `nexus-tui` | 0 of 12 | 3.7 s | 2 ms | 2.4 GB | pull |
+
+What it means for the build:
+
+- **An early answer can be empty or partial with no error** (rust-analyzer, vtsls). rust-analyzer reports readiness
+  as `experimental/serverStatus` with `quiescent: true`, but only if the client declares
+  `experimental.serverStatusNotification`. Before that it can also fail with `-32801 content modified`: retry.
+- **typescript-language-server does not start** with TypeScript 7, which no longer ships `tsserver.js`.
+- **rust-analyzer may be on no `PATH`:** with Homebrew's rustup only `rustup which rust-analyzer` finds it.
+- **Rust with project code on:** 34 s, 4.9 GB peak and 862 MB written to `target/`. With decision 8: no `target/` use and
+  no network with a warm cache.
+- **One Rust server per Cargo workspace.** One server for all eight used about 5 GB, and neither setup found the callers
+  in `nexus-tui` and `nexus-rune` of a function in a shared crate, because they are separate workspaces.
+- **File changes:** ty and rust-analyzer give old answers for changed, unopened files until they get
+  `didChangeWatchedFiles`. Open files need changes sent as ranges; vtsls crashed on one without.
+- **`implementations` in ty includes the declaration itself:** drop it in `lookup.py`.
+- ty and rust-analyzer choose UTF-8 positions if offered; vtsls stays on UTF-16. Support both.
+
+**Not measured:** other operating systems, very large repositories, more than a few symbols per language, and TypeScript
+7's handling of changed files. The tests in 16.2 cover the last one. TypeScript 7 left with exit code 1 on shutdown, with
+no process left over.
 
 ### 16.1 Client — `nexus/lsp/client.py`
 
 `Content-Length` framing in bytes, requests and responses, cancellation, timeouts, position encoding (UTF-16 unless
-negotiated), and answers to server requests (`workspace/configuration`, `client/registerCapability`,
-`window/workDoneProgress/create`). Unknown requests get a proper error so that no server hangs. stderr goes to a bounded
-log.
+negotiated), ranged document changes, push and pull diagnostics, and answers to server requests
+(`workspace/configuration`, `client/registerCapability`, `window/workDoneProgress/create`,
+`workspace/diagnostic/refresh`). Unknown requests get a proper error so that no server hangs. stderr goes to a bounded log.
 
 **Done when:** tests against a scripted fake server cover split and joined messages, non-ASCII and emoji positions,
 cancellation, a crash mid-request, malformed output and an unanswered request.
@@ -125,16 +156,21 @@ cancellation, a crash mid-request, malformed output and an unanswered request.
   the next call restarts it, with growing waits after repeated failures. Servers get their own process group, killed
   after a polite shutdown, and always with Core. Precedents: MCP (`mcp/manager.py`) for single start and waits,
   `bash_jobs.py` for process groups.
-- **Finding the server:** the lookup from 15, then a `--version` check. `~/.cargo/bin/rust-analyzer` can exist as a
-  rustup proxy without the component installed.
+- **Finding the server:** the lookup from 15, then a `--version` check. For Rust also ask `rustup which rust-analyzer`; a
+  proxy in `~/.cargo/bin` can exist without the component. For TypeScript require version 7 or later.
+- **Roots:** the nearest marker above the file; for Rust, the Cargo workspace that owns it. A Python worktree without its
+  own `.venv` uses the main checkout's, or third-party imports would not resolve.
+- **`Cargo.lock`:** `cargo metadata` rewrote it in the probe when local crate patches were linked
+  (`nexus components link`). Find a way to prevent that first; if there is none, Rust is `unavailable` for such a workspace.
 - **Fresh files:** before each lookup, compare open documents with the disk and send changes. While a server runs, hold
   a `file_watch.py` lease and forward changes as `workspace/didChangeWatchedFiles`; this covers `bash` and Git. `edit`,
   `patch` and `write` also notify the manager directly, because the watcher is delayed.
-- **Readiness:** follow the server's progress messages. Wait up to 20 s by default within the cell's own time limit,
-  then return `indexing`.
+- **Readiness:** as the table's `ready` says. Wait up to 20 s by default within the cell's own time limit, then return
+  `indexing`.
 
 **Done when:** tests cover shared start, idle stop, the server limit, crash and restart, two worktrees, Core shutdown
 leaving no processes, and a lookup straight after an `edit` and after a `git checkout` returning the new line.
+Real-server tests, skipped when missing: no `ok` with an empty list during a cold Rust start, and `Cargo.lock` unchanged.
 
 ### 16.3 Kernel function — `nexus/lsp/lookup.py`, `kernels.py`, `runtime.py`, `tools/code.py`
 
@@ -171,22 +207,26 @@ skipped when the server is missing. Any quirk that needs code is recorded here.
 
 ## Order and ownership
 
-16.0 and 16.1 run in parallel; then 16.2, 16.3 and 16.4 in order; then 16.5 and 16.6. One builder at a time owns
+16.1 can start at once; then 16.2, 16.3 and 16.4 in order; then 16.5 and 16.6. One builder at a time owns
 `kernels.py`, `runtime.py` and `config.py`. 16.4 edits the same Settings files as 15, so it starts after 15 merges.
-0.25.0 needs 16.0–16.5; 16.6 can follow in a later release.
+0.25.0 needs 16.1–16.5; 16.6 can follow in a later release.
 
 **Docs:** `docs/tools.md` (function, permissions), `docs/config.md`, `docs/daemon.md` (processes), `docs/agents.md`
 (shared kernels), `docs/api.md` (routes).
 
 ## Risks
 
-- **Memory:** servers can be large and each worktree needs its own. The limits, idle stop, and memory shown in Settings
-  are the controls; 16.0 gives real numbers.
+- **Rust memory:** 2.4–2.9 GB for each client here, again for each worktree. Several sub agents in Rust worktrees will
+  reach the budget, and some lookups will return `unavailable`. The budget, idle stop and Settings are the controls.
+- **Callers in another workspace are not found.** For Rust results `note` says which workspace was searched, so an agent
+  uses `grep` for the rest.
 - **Models may ignore it.** They reach for `bash` first today, and kernel-only is one more step away. 16.5 measures this.
 - **Wrong answers that look complete:** partial indexing, missing build output, dynamic Python. `status` and `note`
   must say so.
 
-## Questions for the user
+## Answered by the user (2026-12-22)
 
-1. Rust: keep project build scripts off by default (decision 8)? Assumed **yes**.
-2. Install: copy the command rather than have Nexus install servers (decision 10)? Assumed **yes**.
+1. Rust build scripts stay off by default (decision 8).
+2. Settings copies the install command; Nexus does not install servers (decision 10).
+3. The candidate Python, Rust and TypeScript servers may be installed on this machine for 16.0.
+4. Python uses ty rather than Pyright. A user can still configure Pyright in the language table.

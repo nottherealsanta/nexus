@@ -108,7 +108,8 @@ flowchart LR
 - **Before 09:** 14 (TUI only; shares `manifest.toml` with 02 and 05–08, so merge one at a time).
 - **Any time:** 11 (started, paused; it records the app as it is now, and its README swap waits for the user's approval of
   the final cut), 12 (with the user), 13 (live check after a Core restart).
-- **Alongside A–C, before 09:** 15, then 16 (its probe and client, 16.0 and 16.1, need nothing and can start at once).
+- **Alongside A–C, before 09:** 15, then 16 (its client, 16.1, needs nothing and can start at once). Both are planned
+  only: the user has not approved implementation yet (2026-12-22).
   17 (Rune only) needs nothing and can start at once.
 - Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08, 15, 16, 17 — each step adds its own block;
   rebase before merging, and the orchestrator merges one at a time.

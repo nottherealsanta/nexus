@@ -1,6 +1,7 @@
 # 15 — ripgrep in Settings > Tools
 
-**Status:** Not started. **After:** nothing; land before [16](16-lsp-kernel.md) (shared Settings and lookup code).
+**Status:** Planned; implementation not approved yet (2026-12-22). **After:** nothing; land before
+[16](16-lsp-kernel.md) (shared Settings and lookup code).
 
 User request (2026-12-22): `grep` should use ripgrep when the user's system has it; Settings > Tools should say Nexus
 prefers it and show how to install it (`brew install ripgrep`).
