@@ -81,6 +81,12 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
   Hammerspoon just before filming, because it manages windows, and start it again afterwards.
 - **Double-launch bug:** fix it and add it to 0.25 ([13](13-double-launch-fix.md)).
 - **Stopped on 2026-12-22**; the user continues later with a new agent.
+- **Resumed on 2026-12-22 (second session):**
+  - Browser scenes are recorded by the headless 4K recorder: it is the real app, browser and comment pin, with no macOS
+    permission. The user saw the proof clip and is happy with it. This replaces "film the real app window".
+  - ch07-02 is now "In the desktop app it opens in a split, right below the session." (terminals have no dock).
+  - ch04-02 keeps its wording; the app is changed to match: the Subagents popover shows running time in both clients, and
+    steering a running sub agent no longer restarts its duration (Core `run_started_at`).
 
 ## Where the work stands
 
@@ -123,15 +129,12 @@ build script has not been test-run).
 4. Film the browser parts (6 and the end of 12) in the real window, see below.
 5. Edit, then rounds 4 and 5 under [Do](#do). Show the user a first cut before replacing anything in the README.
 
-### The browser scene
+### The browser scene (solved: see Decisions, "Resumed")
 
-The headless recorder cannot show the live browser or its comment pin: `nexus-rune/src/browser_pane.rs` needs the
-native live viewer, which exists only in a real app window with the Nexus Browser (CEF) engine. macOS gave neither
-Screen Recording nor Accessibility on 2026-12-22. Nexus Core runs under a general `python3.14` binary, so granting
-it there would let anything using that Python record the screen, and could need a Core restart. Preferred: a recording
-script started from Ghostty, so only Ghostty needs Screen Recording, without Accessibility if the app's own input
-replay (`--window-script`) is enough. Test that first, then tell the user what to switch on, and remind them to switch it
-off afterwards.
+The headless recorder does show the live browser and the real comment pin at 4K: give the scratch Core
+`NEXUS_BROWSER_ENGINE` and run the app with `RUNE_CPU_FIRST=off`. Proof: `cap/browser-proof/`. The rig includes it, and runs
+several scratch copies at once (`NXF_ROOT`, `NXF_CORE_PORT`, `NXF_WEB_PORT`; see `HANDOFF-capture.md`). No macOS permission
+is needed.
 
 ### Pitfalls found
 
