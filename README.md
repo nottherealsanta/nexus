@@ -14,13 +14,14 @@ Run agents in parallel, inspect their changes and test the result in a browser, 
   <img src="docs/images/readme/hero-dark.gif" alt="The Nexus desktop app showing a coding session, scrolling the timeline and opening the subagents popover" width="100%">
 </picture>
 
-### Watch the video (1:39)
+### Watch the walk-through (5 minutes)
 
-<a href="docs/images/readme/nexus-promo.mp4">
-  <img src="docs/images/readme/video-preview.gif" alt="Nexus in 1:39: agents, the built-in browser, desktop, terminal and phone apps on one Nexus Core, and the Manager. Click to watch with sound." width="100%">
+<a href="docs/images/readme/nexus-walkthrough.mp4">
+  <img src="docs/images/readme/video-preview.gif" alt="A walk through Nexus: several sessions at once, speech to text, sub agents, switching models, the built-in browser, the terminal, the Manager and the phone app. Click to watch with sound." width="100%">
 </a>
 
-[Download the video with sound (MP4, 5 MB)](docs/images/readme/nexus-promo.mp4)
+[Download the video with sound (MP4, 16 MB)](docs/images/readme/nexus-walkthrough.mp4) ·
+[Captions (SRT)](docs/images/readme/nexus-walkthrough.srt)
 
 ## Install
 

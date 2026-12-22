@@ -1,7 +1,7 @@
 # 11 — Demo video (3–5 min): a person walks through Nexus
 
-**Status (2026-12-22):** In progress, paused for a relaunch with a new agent. App, voice, music, edit tools and the
-scripted capture rig exist; no chapter is finished. **Start at [Where the work stands](#where-the-work-stands).**
+**Status (2026-12-23):** Done. The user approved the film (4:59.7) and it is in the README; the homepage embed and
+YouTube wait for the user. [Where the work stands](#where-the-work-stands) is the old handoff, kept for reference.
 **After:** nothing. It records the app as it is now; 0.25's IDE features (Quick Open, diffs, Source Control) are left out
 unless they land before the final capture. The README swap goes out when the user approves the final cut.
 
@@ -100,8 +100,8 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
     finished sentence with about 1 s of silence and its own on-screen name (narration round 4, 4:57.8). The end card's word
     and logo are set in **OpenMono**, the app's mono font.
   - **State (2026-12-22, night):** all chapters are final; the finished film is `cut/v4/nexus-film-v4.mp4` (4:59.7, 1080p60,
-    timeline `pipeline/edit/timeline_v4.json`, built by `build_v4.py`), waiting for the user's approval. Then: round 5
-    outputs (master, web version, GIF, poster, captions, README). Chapter 6 was shot again after a Rune fix found in the
+    timeline `pipeline/edit/timeline_v4.json`, built by `build_v4.py`), approved by the user on 2026-12-23. Outputs:
+    master, captions and poster in `homepage/video/final/`; web version, captions and GIF in `docs/images/readme/`. Chapter 6 was shot again after a Rune fix found in the
     first cut (`f6bd6c6`: user messages wrap before their label).
   - Found while filming, not fixed: the wake listener can stay off after launch, because its first request can reach Core
     before the client is bound (409), and Rune treats every 409 as "another client holds it" (`nexus-rune/src/wake.rs`).

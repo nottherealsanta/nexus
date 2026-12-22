@@ -32,16 +32,16 @@ This folder holds two things:
 
 ## 2. The demo video
 
-The new promo (1:39, made 2026-12-21/22; plan [24/09](../plans/24-release/09-video.md)) replaces the old one; the
-page still embeds the published old video, https://youtu.be/0js2PR8X6_I, until the user publishes the new one and
+The narrated walk-through (4:59.7, made 2026-12-22; plan [25/11](../plans/25-release/11-demo-video.md)) replaces the
+1:39 promo; the page still embeds the published old video, https://youtu.be/0js2PR8X6_I, until the user publishes the new one and
 swaps the embed (no deploys for now).
 
 | File | What |
 |---|---|
-| `video/final/nexus-promo-master.mp4` | Master, 1920×1080, H.264 ~7.7 Mb/s, AAC 256k, 98 MB. **Not in git** (gitignored). Upload this one (YouTube or R2). |
-| `../docs/images/readme/nexus-promo.mp4` | Web version for the GitHub README, 1280×720, 5.3 MB |
-| `../docs/images/readme/video-preview.gif` | 8.9 s silent trailer shown in the README, links to the mp4 |
-| `~/nexus-film-v3/` (outside the repo) | Source: `script.md`, `storyboard.md`, `progress.md`, narration `vo/`, music `music/`, captures `cap/`, edit pipeline `pipeline/` (`edit_v2.py`, `mix.sh`), finals `final/` (web mp4, GIF, `poster.png`, contact sheet) |
+| `video/final/nexus-walkthrough-master.mp4` | Master, 1920×1080, 60 fps, H.264, 45 MB, with `nexus-walkthrough.srt` and `nexus-walkthrough-poster.png`. **Not in git** (gitignored). Upload this one (YouTube or R2). |
+| `../docs/images/readme/nexus-walkthrough.mp4` | Web version for the GitHub README, 1920×1080, 30 fps, 16 MB; captions in `nexus-walkthrough.srt` |
+| `../docs/images/readme/video-preview.gif` | 11.4 s silent trailer shown in the README, links to the mp4 |
+| `~/nexus-film-demo/` (outside the repo) | Source: `script.md`, narration `vo/`, music `music/`, captures `cap/`, edit pipeline `pipeline/edit/` (`build_v4.py`, `timeline_v4.json`, `edit.py`), capture guide `HANDOFF-capture.md`, finals `cut/v4/` |
 
 GitHub does not play a repo-hosted mp4 inline (it strips `<video>` and serves the file as a download). For an
 inline player in the README, drag the mp4 into the README editor on github.com (it becomes a `user-attachments`
