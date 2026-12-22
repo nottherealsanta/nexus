@@ -96,6 +96,9 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
   - **Better music** (user): lo-fi, chosen from five styles (`music/options/2-lofi-downtempo-full.wav`, now
     `music/bed.wav`). Mix it with `pipeline/audio/fullmix.py` (about 17 dB under speech, up in pauses), not `mix.sh`,
     which buries it.
+  - **After the first full cut** (`cut/v1/`, user): the features in chapters 11 and 10 ran together, so each one is its own
+    finished sentence with about 1 s of silence and its own on-screen name (narration round 4, 4:57.8). The end card's word
+    and logo are set in **OpenMono**, the app's mono font.
   - ch04-02 keeps its wording; the app is changed to match: the Subagents popover shows running time in both clients, and
     steering a running sub agent no longer restarts its duration (Core `run_started_at`).
 
