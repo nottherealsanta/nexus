@@ -85,6 +85,10 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
   - Browser scenes are recorded by the headless 4K recorder: it is the real app, browser and comment pin, with no macOS
     permission. The user saw the proof clip and is happy with it. This replaces "film the real app window".
   - ch07-02 is now "In the desktop app it opens in a split, right below the session." (terminals have no dock).
+  - **Show the splash screen and its animation when the app opens** (user): the film opens on the desktop app's launch
+    splash (about 1.5 s: mark, flash, curtain) and the voice starts as the curtain reveals the app, so everything shifts
+    by about 1.2 s; the splash also plays in chapter 7 when the app is reopened and when the terminal client starts.
+    Record these with `preroll_s: 0`; every other clip still trims it.
   - ch04-02 keeps its wording; the app is changed to match: the Subagents popover shows running time in both clients, and
     steering a running sub agent no longer restarts its duration (Core `run_started_at`).
 
