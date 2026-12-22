@@ -93,7 +93,9 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
     the call, no click); the Manager's own built-in voice is heard (its reply to the wake word and its answer); the line on
     its voice being local or live in the cloud moves from chapter 10 to chapter 8; a gap before build and orchestrate;
     pauses at the right moments throughout; **no `/btw`** in chapter 11 or anywhere else.
-  - **Better music** (user): the piano bed is rejected; five styles are being made for the user to choose from.
+  - **Better music** (user): lo-fi, chosen from five styles (`music/options/2-lofi-downtempo-full.wav`, now
+    `music/bed.wav`). Mix it with `pipeline/audio/fullmix.py` (about 17 dB under speech, up in pauses), not `mix.sh`,
+    which buries it.
   - ch04-02 keeps its wording; the app is changed to match: the Subagents popover shows running time in both clients, and
     steering a running sub agent no longer restarts its duration (Core `run_started_at`).
 
