@@ -192,3 +192,36 @@ async def test_sibling_child_launches_start_together_and_each_waits_for_its_own_
     outputs = [r.output for r in provider.requests[1].messages[-1].parts]
     assert outputs[0] == "answer a" and outputs[1].startswith("created x.txt") and outputs[2] == "answer b"
     assert [e.call.id for e in events if isinstance(e, ToolEnd)].count("c1") == 1
+
+
+async def test_child_launches_that_finish_during_an_earlier_tool_run_once(tmp_path):
+    import asyncio
+
+    from nexus.llmhub.types import ToolSpec
+    from nexus.loop import ToolStart
+    from nexus.tools import Tool
+
+    launched: list[str] = []
+
+    async def launch(args, ctx):
+        launched.append(args["name"])
+        return f"started {args['name']}"
+
+    async def slow(args, ctx):
+        await asyncio.sleep(0.05)  # both launches settle while this call, first in the message, still runs
+        return "slow done"
+
+    schema = {"type": "object", "properties": {}}
+    provider = Scripted([
+        [ToolCall("c1", "slow", "{}"), ToolCall("c2", "session", '{"name": "a"}'),
+         ToolCall("c3", "session", '{"name": "b"}')],
+        [Text("done")],
+    ])
+    agent = Agent(provider, model="m", workspace=tmp_path,
+                  tools=(Tool(ToolSpec("slow", "wait", schema), slow), Tool(ToolSpec("session", "launch", schema), launch)))
+    events = [e async for e in agent.turn("go")]
+
+    assert sorted(launched) == ["a", "b"]
+    assert [r.output for r in provider.requests[1].messages[-1].parts] == ["slow done", "started a", "started b"]
+    for kind in (ToolStart, ToolEnd):
+        assert sorted(e.call.id for e in events if isinstance(e, kind)) == ["c1", "c2", "c3"]

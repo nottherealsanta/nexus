@@ -435,7 +435,7 @@ class Agent:
                             pending.add(call.id)
                             tasks.append(asyncio.create_task(self._run_concurrent(call, args, queue)))
                 for call in calls:
-                    if call.id in pending:
+                    if call.id in pending or call.id in done:  # launched above; it may already have finished
                         continue
                     if self.refresh is not None:
                         self.refresh(self)

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fix sub agents being launched twice when an agent started several in the same message as another tool call.
+
 ## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
 
 - Improve TUI rendering performance with coalesced updates, cached Markdown/layout, and shared timeline rows; render streaming Markdown and bound live thought previews.
