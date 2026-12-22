@@ -16,9 +16,11 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
 
 ## Style
 
-- **One narrator, talking like a person** showing a colleague their setup: first person ("I'll start three
-  sessions…"), conversational, explains *why* as well as *what*. Not ad copy, no music-video montage. Light music bed
-  under the voice only, if any.
+- **A person walking through Nexus** (user, 2026-12-22): one narrator showing a colleague their setup, moving
+  through the app and every feature on screen in one continuous walk-through. First person ("I'll start three
+  sessions…"), conversational, explains *why* as well as *what*. Not ad copy, no montage.
+- **Subtle music** in the background the whole way through, well under the voice (ducked under narration; the voice
+  always clear).
 - Real screen recordings of real Nexus against scratch Cores; the cursor and typing are visible; cuts follow the
   narration. Zooms only where text would otherwise be unreadable (never crop text mid-line — a nit from the promo).
 - 3–5 minutes, chapters with on-screen titles (also usable as YouTube chapters).
@@ -51,19 +53,31 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
 | 10 | More, quickly | Short beats with narration: worktrees, code mode, Quick Open / diffs / Source Control (0.25), `/btw`, usage, providers, recorder, phone app | 0:30 |
 | 11 | Built with Nexus | Switch to the Nexus project: its sessions and plans; open Nexus web in the built-in browser — Nexus inside Nexus; closing line | 0:25 |
 
+## Decisions (user, 2026-12-22)
+
+- Tidewatch as the example project is fine.
+- The user reviews the script (round 1) before anything is recorded.
+- Real model calls are approved, **but only one real run**: everything is rehearsed and reviewed beforehand so the
+  real capture happens once. No re-runs against a real provider without asking.
+
 ## Do
 
 1. **Round 1 — script + storyboard** in `~/nexus-film-demo/` (outside the repo): `script.md` (the full narration,
-   word for word, with chapter timings), `storyboard.md` (one row per shot: what is on screen, how it is captured),
-   `tidewatch-plan.md` (the app, its bugs, the prompts used on camera). **Stop for the user's review before
-   recording.**
-2. **Round 2 — set up and capture:** build Tidewatch; scratch Cores (`NEXUS10_HOME` scratch, never `~/.nexus`);
-   headless/real desktop-app recordings per shot; real Manager run (cascade mode, Nexus's built-in TTS for the
-   Manager's voice, user lines via `POST /api/manager/say` voiced by Caramel female, as in 24/09). Real-provider
-   model calls spend money: get the user's approval on the model and rough budget before the capture runs.
-3. **Round 3 — voice and edit:** narration with Caramel-2 (one voice, natural pacing; best-of takes), mix
-   (-16 LUFS, true peak ≤ -1 dBTP), chapter titles, captions file (`.srt`).
-4. **Round 4 — checks and outputs:** OCR every second (no scratch/personal paths, no "Rune", no "demo", no secrets);
+   word for word, with chapter timings), `storyboard.md` (one row per shot: what is on screen, how it is captured,
+   which parts need a real model), `tidewatch-plan.md` (the app, its bugs, the exact prompts used on camera, what each
+   agent is expected to do). **Stop for the user's review before recording.**
+2. **Round 2 — build and rehearse (no real calls):** build Tidewatch and check its bugs reproduce; scratch Cores
+   (`NEXUS10_HOME` scratch, never `~/.nexus`); a capture script per shot. Rehearse the whole capture end to end with a
+   scripted/fake provider, review the rehearsal footage (framing, timing, readability, nothing private on screen) and
+   fix everything before the real run. Tell the user the real run's model and expected cost before starting it.
+3. **Round 3 — the one real run:** record every real-model shot in a single pass from the rehearsed scripts: real
+   sessions, sub agents, browser fixes, model switch, Manager (cascade mode, Nexus's built-in TTS for the Manager's
+   voice, user lines via `POST /api/manager/say` voiced by Caramel female, as in 24/09). Keep all raw footage so the
+   edit never needs a re-run. UI-only shots (pickers, archive toggle, terminal) may be re-captured freely.
+4. **Round 4 — voice and edit:** narration with Caramel-2 (one voice, natural pacing; best-of takes); subtle
+   background music bed (ACE, ducked under the voice), mix -16 LUFS, true peak ≤ -1 dBTP; chapter titles; captions
+   file (`.srt`).
+5. **Round 5 — checks and outputs:** OCR every second (no scratch/personal paths, no "Rune", no "demo", no secrets);
    master in `homepage/video/final/` (gitignored); a small web version, preview GIF and poster for the README,
    replacing the promo's (`docs/images/readme/`); update the README video section (24/08). The homepage embed and
    any YouTube/R2 publish wait for the user.
