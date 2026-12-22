@@ -1,6 +1,6 @@
 # 09 — Integration
 
-**Status:** Not started. **After:** 01–08.
+**Status:** Not started. **After:** 01–08, 14–17.
 
 - Merge each step's branches (one at a time; rebase manifest conflicts), push components to `origin/main`, bump all
   pins in one Prime commit per client pair.

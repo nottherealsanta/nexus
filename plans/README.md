@@ -7,9 +7,10 @@ Nexus are in the [porting ledger](../docs/porting-ledger.md). Older plan history
 
 - Keep the visible, ordered context timeline (rules and the external worker exception are in
   `AGENTS.md`); deletion and clipping are announced.
-- The TUI is the reference and Rune mimics every TUI function; a UI change lands in both in the same change
-  ([parity skill](../.agents/skills/nexus-ui-parity/SKILL.md)). A difference needs the user's approval and a ledger
-  row. NSH is frozen.
+- Rune is the preferred client and the TUI keeps its current capabilities (user, 2026-12-22). New capabilities are Rune
+  only, with a ledger row; a change to something the TUI already does lands in both in the same change
+  ([client rule](25-release/README.md#client-rule-user-2026-12-22),
+  [parity skill](../.agents/skills/nexus-ui-parity/SKILL.md)). NSH is frozen.
 - Mobile is a cut-down client ([05](05-mobile-and-design.md)); desktop surfaces never ship there.
 - Real-provider calls and anything that spends money need the user's approval first.
 - CI is deferred (user, 2026-11-04). Do not work on it unless asked.
@@ -21,7 +22,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 25 | [Release 0.25.0: Nexus as an IDE — Quick Open, any-file viewing, link routing, editor, diffs, VS Code-like Git; demo video](25-release/README.md) | IDE steps: see the status table; 11 demo video in progress, paused for a relaunch (2026-12-22); 13 double-launched sub agents fixed; 12 device checks open; 15 ripgrep setting and 16 LSP through the kernel planned | Continue 11 from its "Where the work stands"; Wave A (00 baseline + 01 Core any-path API) |
+| 25 | [Release 0.25.0: Nexus as an IDE — Quick Open, any-file viewing, link routing, editor, diffs, VS Code-like Git; demo video](25-release/README.md) | IDE steps: see the status table; 11 demo video in progress, paused for a relaunch (2026-12-22); 13 double-launched sub agents fixed; 12 device checks open; 15 ripgrep setting, 16 LSP through the kernel and 17 quote selected text (Rune only) planned | Continue 11 from its "Where the work stands"; Wave A (00 baseline + 01 Core any-path API) |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |

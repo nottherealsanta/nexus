@@ -8,9 +8,25 @@ Created 2026-12-21 from the user's request:
 > other IDE-like aspects; better git version control (more like VS Code).
 
 Each numbered file is one task an agent can take on its own. This README says **what order they go in and which can
-run at the same time**. Update the status table when a step lands. Every UI step lands in **Rune and the TUI** in the
-same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)); mobile is out of scope
-([05](../05-mobile-and-design.md#mobile-scope)) unless the user adds it.
+run at the same time**. Update the status table when a step lands. Which client a UI step lands in follows the client
+rule below; mobile is out of scope ([05](../05-mobile-and-design.md#mobile-scope)) unless the user adds it.
+
+## Client rule (user, 2026-12-22)
+
+**Rune is the preferred client. The TUI keeps its current capabilities.** Expect the two to differ a lot from now on.
+
+- **New capability:** Rune only. It needs no separate approval for leaving the TUI out; add a porting ledger row.
+- **Change to something the TUI already does:** lands in both, in the same change, with paired screenshots
+  ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)).
+- **The TUI loses nothing** unless the user says so (as in 14).
+
+Steps 02–08 and 15 were written before this rule and still name both clients. The rule wins. Before one of them starts,
+split its work into "new" (Rune only) and "changes what the TUI does today" (both), and correct its file. In
+particular, the TUI keeps its current keys where a new key only opens something it does not have (02: `ctrl+p` stays
+the command palette).
+
+`AGENTS.md`, the parity skill and `docs/components.md` still state the old rule (every UI change in both). Update them
+before the first Rune-only step lands.
 
 ## State at creation (scout, 2026-12-21)
 
@@ -66,13 +82,14 @@ same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)); mob
 | 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter change markers, open tool-edit diffs as tabs, compare files | 00 | Not started |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Not started |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, reopen closed tab; LSP follow-up written up, not built | 05 | Not started |
-| 09 | [09-integration.md](09-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, docs | 01–08, 14–16 | Not started |
+| 09 | [09-integration.md](09-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, docs | 01–08, 14–17 | Not started |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
 | 11 | [11-demo-video.md](11-demo-video.md) | 3–5 min narrated demo video replacing the 0.24 promo: Tidewatch web app, multiple sessions, sub agents, live speech to text, model-switch warning, browser, terminal, Manager, auto-archiving; "Nexus is built with Nexus" with Nexus web in the built-in browser | — (moved from 24/09, 2026-12-22) | In progress, paused for a relaunch (2026-12-22): app, voice, edit tools and capture rig built; chapters still to film; handoff in the file |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
 | 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Settings > Tools: ripgrep status and install command; Core finds `rg` outside its `PATH` | — | Not started |
 | 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agents look up definitions, references and types through language servers run by Core, from the `code` kernel only | 15 | Not started |
+| 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
 
 ## Waves
 
@@ -92,5 +109,6 @@ flowchart LR
 - **Any time:** 11 (started, paused; it records the app as it is now, and its README swap waits for the user's approval of
   the final cut), 12 (with the user), 13 (live check after a Core restart).
 - **Alongside A–C, before 09:** 15, then 16 (its probe and client, 16.0 and 16.1, need nothing and can start at once).
-- Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08, 15, 16 — each step adds its own block;
+  17 (Rune only) needs nothing and can start at once.
+- Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08, 15, 16, 17 — each step adds its own block;
   rebase before merging, and the orchestrator merges one at a time.
