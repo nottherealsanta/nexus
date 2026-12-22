@@ -8,7 +8,9 @@ TUI editor tab code.
 Rune's existing FindBar, case toggle, replace one/all, line numbers and source line-jump machinery now have
 visible footer controls, ⌥⌘F, ⌃G (`line[:column]`), and a position/selection display. Native ⌘O uses picker grants
 and conflict-checked local saves; it does not require step 01. Markdown offers Source, Live and Rich, with a
-client-local default under Editor settings. Rich supports paragraphs and ATX headings with common inline
+client-local default under Editor settings. Rich is the initial default and uses the rendered prose typography.
+The header uses labelled icon controls for modes, settings, changes, reload and save.
+Rich supports paragraphs and ATX headings with common inline
 marks. Use Live or Source for other structures. Undo depth still needs comparison.
 
 **2026-12-22 decision (Rune only, TUI unchanged):** macOS ⌘O uses the native picker and allows saving selected
