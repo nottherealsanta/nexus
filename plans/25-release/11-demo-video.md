@@ -1,7 +1,8 @@
 # 11 — Demo video (3–5 min): a person walks through Nexus
 
-**Status:** Not started. **After:** 09 (features final, so the 0.25 IDE features can appear). Parallel with 10; the
-README/homepage swap goes out with or after 10.
+**Status:** In progress (2026-12-22): script approved; building the app, scripted models, voice and edit tools.
+**After:** nothing. It records the app as it is now; 0.25's IDE features (Quick Open, diffs, Source Control) are left out
+unless they land before the final capture. The README swap goes out when the user approves the final cut.
 
 Moved from 0.24 on 2026-12-22 and changed by the user: the ~1:39 promo cut from
 [24-release/09-video.md](../24-release/09-video.md) is **replaced by a demo video**. Its tools, voice and rules still
@@ -21,8 +22,10 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
   sessions…"), conversational, explains *why* as well as *what*. Not ad copy, no montage.
 - **Subtle music** in the background the whole way through, well under the voice (ducked under narration; the voice
   always clear).
-- Real screen recordings of real Nexus against scratch Cores; the cursor and typing are visible; cuts follow the
-  narration. Zooms only where text would otherwise be unreadable (never crop text mid-line — a nit from the promo).
+- Real screen recordings of real Nexus against scratch Cores, as realistic as possible; the cursor and typing are
+  visible; cuts follow the narration.
+- **Zoom and highlight** (user, 2026-12-22): when something small or intricate is shown, the camera eases into it and
+  the item is highlighted by dimming everything else. Never crop text mid-line. Capture at 2x so zooms stay sharp.
 - 3–5 minutes, chapters with on-screen titles (also usable as YouTube chapters).
 - Wording rules (from 24/09): never say "Rune" (say desktop app, web app, terminal, phone app); say "Nexus Core",
   never "server"; Nexus runs on your own machine.
@@ -37,7 +40,7 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
    then **Nexus web opened inside Nexus's built-in browser** (Nexus showing Nexus). Use a copy/checkout of the repo
    in the scratch setup and a scratch `NEXUS10_HOME`; no real sessions, personal paths or secrets on screen.
 
-## Chapters (target ~4:00; timings are a guide)
+## Chapters (target ~4:45, hard limit 5:00; the recorded voice sets the timings)
 
 | # | Chapter | Shows | ~ |
 | --- | --- | --- | --- |
@@ -50,33 +53,30 @@ apply (read that file's "Tools" section); its script, scenes and edit are not re
 | 7 | Terminal | Shell/terminal dock in the desktop app; then the terminal client on the same Nexus Core showing the same sessions; close the app, work keeps going, reopen | 0:25 |
 | 8 | The Manager | Talk to the Manager by voice; it starts a session (`via Manager` in that session's timeline) and answers aloud | 0:30 |
 | 9 | Auto-archiving | Finished, idle session trees archive themselves after an hour (configurable, `0` disables); Show archived; nothing is lost | 0:15 |
-| 10 | More, quickly | Short beats with narration: worktrees, code mode, Quick Open / diffs / Source Control (0.25), `/btw`, usage, providers, recorder, phone app | 0:30 |
-| 11 | Built with Nexus | Switch to the Nexus project: its sessions and plans; open Nexus web in the built-in browser — Nexus inside Nexus; closing line | 0:25 |
+| 10 | What it connects to, and how it runs | Providers and models, MCP servers, build/orchestrate agents, allow/ask permission with an approval card, the Manager's voice modes | 0:35 |
+| 11 | More, quickly | Short beats: worktrees, code mode, `/btw`, phone app | 0:15 |
+| 12 | Built with Nexus | Switch to the Nexus project: its sessions and plans; open Nexus web in the built-in browser — Nexus inside Nexus; closing line | 0:22 |
 
 ## Decisions (user, 2026-12-22)
 
-- Tidewatch as the example project is fine.
-- The user reviews the script (round 1) before anything is recorded.
-- Real model calls are approved, **but only one real run**: everything is rehearsed and reviewed beforehand so the
-  real capture happens once. No re-runs against a real provider without asking.
+- Tidewatch as the example project is fine. The script is approved; chapter 10 was added after approval because the
+  user asked to show what Nexus connects to and its modes of operation.
+- **No real model calls: scripted replies under real model names** (replaces "one real run"). Core, tools, file edits,
+  tests, browser and clients are real; only the model's replies are scripted. The masking lives in the film pipeline,
+  never in the product. The narration makes no claim about a model's speed or quality.
+- The narrator is the user, voiced by Caramel-2; the same voice speaks the dictated prompt and the Manager request.
 
 ## Do
 
-1. **Round 1 — script + storyboard** in `~/nexus-film-demo/` (outside the repo): `script.md` (the full narration,
-   word for word, with chapter timings), `storyboard.md` (one row per shot: what is on screen, how it is captured,
-   which parts need a real model), `tidewatch-plan.md` (the app, its bugs, the exact prompts used on camera, what each
-   agent is expected to do). **Stop for the user's review before recording.**
-2. **Round 2 — build and rehearse (no real calls):** build Tidewatch and check its bugs reproduce; scratch Cores
-   (`NEXUS10_HOME` scratch, never `~/.nexus`); a capture script per shot. Rehearse the whole capture end to end with a
-   scripted/fake provider, review the rehearsal footage (framing, timing, readability, nothing private on screen) and
-   fix everything before the real run. Tell the user the real run's model and expected cost before starting it.
-3. **Round 3 — the one real run:** record every real-model shot in a single pass from the rehearsed scripts: real
-   sessions, sub agents, browser fixes, model switch, Manager (cascade mode, Nexus's built-in TTS for the Manager's
-   voice, user lines via `POST /api/manager/say` voiced by Caramel female, as in 24/09). Keep all raw footage so the
-   edit never needs a re-run. UI-only shots (pickers, archive toggle, terminal) may be re-captured freely.
-4. **Round 4 — voice and edit:** narration with Caramel-2 (one voice, natural pacing; best-of takes); subtle
-   background music bed (ACE, ducked under the voice), mix -16 LUFS, true peak ≤ -1 dBTP; chapter titles; captions
-   file (`.srt`).
+1. **Round 1 — script + storyboard** (done) in `~/nexus-film-demo/`: `script.md`, `storyboard.md`,
+   `tidewatch-plan.md`.
+2. **Round 2 — build, in parallel:** Tidewatch with its bugs and a tested solution for each; the scripted-model Core and
+   capture rig; narration (Caramel-2) and music (ACE); the zoom/highlight edit tools. Scratch Cores only
+   (scratch `NEXUS10_HOME`, never `~/.nexus`).
+3. **Round 3 — capture:** every shot against the scripted Core, timed to the recorded narration, reviewed for framing,
+   readability and privacy, and re-shot as needed. The Manager answers in Nexus's built-in voice.
+4. **Round 4 — edit:** zooms and highlights, chapter titles, very soft music ducked under the voice, mix -16 LUFS, true
+   peak ≤ -1 dBTP, captions file (`.srt`).
 5. **Round 5 — checks and outputs:** OCR every second (no scratch/personal paths, no "Rune", no "demo", no secrets);
    master in `homepage/video/final/` (gitignored); a small web version, preview GIF and poster for the README,
    replacing the promo's (`docs/images/readme/`); update the README video section (24/08). The homepage embed and
