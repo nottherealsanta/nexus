@@ -21,8 +21,8 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 25 | [Release 0.25.0: Nexus as an IDE — Quick Open, any-file viewing, link routing, editor, diffs, VS Code-like Git](25-release/README.md) | Planning (2026-12-21); 3 open questions in the README | After 24 ships: Wave A (00 baseline + 01 Core any-path API) |
-| 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Design passes done and pinned; rewritten 2026-12-20 into steps 00–09 | Wave A: 00 baseline check + 01 remove lfm-voice; then 02, 03→04, 05 in parallel |
+| 25 | [Release 0.25.0: Nexus as an IDE — Quick Open, any-file viewing, link routing, editor, diffs, VS Code-like Git; demo video](25-release/README.md) | Planning (2026-12-21); 0.24's remaining work moved in 2026-12-22 (11 demo video, 12 device checks) | Wave A (00 baseline + 01 Core any-path API); 11 round 1 (demo script) can start now |
+| 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
 | 92 | [Codex: stop paying for the system prompt on every request](92-codex-instructions-cache.md) | Steps 1–3 and 5 landed; live smoke test and step 7 measurement open | Restart Core, run the smoke test, then measure Codex cache gaps (≥ 3 days) |

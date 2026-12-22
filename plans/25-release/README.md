@@ -47,7 +47,7 @@ same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)); mob
 
 ## Open questions for the user
 
-1. Does 24's release (`24-release/07`) ship first as 0.24.0, with this as 0.25.0? (Assumed yes.)
+1. ~~Does 24's release ship first as 0.24.0, with this as 0.25.0?~~ Yes: `v0.24.0` shipped 2026-12-21.
 2. Outside-workspace files: editable and savable, or read-only? (Assumed **editable**, with the same stale-save guard,
    and a header showing the absolute path.)
 3. Is `⌘K V` acceptable for Markdown preview?
@@ -67,6 +67,8 @@ same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)); mob
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, reopen closed tab; LSP follow-up written up, not built | 05 | Not started |
 | 09 | [09-integration.md](09-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, docs | 01–08 | Not started |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
+| 11 | [11-demo-video.md](11-demo-video.md) | 3–5 min narrated demo video replacing the 0.24 promo: Tidewatch web app, multiple sessions, sub agents, live speech to text, model-switch warning, browser, terminal, Manager, auto-archiving; "Nexus is built with Nexus" with Nexus web in the built-in browser | 09 (moved from 24/09, 2026-12-22) | Not started; round 1 (script) needs the user's review |
+| 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 
 ## Waves
 
@@ -81,6 +83,8 @@ flowchart LR
 - **Wave B (parallel, own worktrees):** 02, 03, 04 (all use 01's API; 02 owns `manifest.toml` key changes, 04 owns
   `markdown_links.rs`), 05 (owns `editor.rs` / TUI editor), 06 (owns diff rendering).
 - **Wave C:** 07 after 06 (reuses the diff view and gutter markers); 08 after 05 (same editor/tab files).
-- **Wave D:** 09, 10.
+- **Wave D:** 09, then 10 and 11 in parallel (11 records the final features; its README/homepage swap goes out
+  with or after 10). 11's round 1 (script + storyboard) and the Tidewatch app may start any time.
+- **Any time:** 12 (with the user).
 - Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08 — each step adds its own command block;
   rebase before merging, and the orchestrator merges one at a time.

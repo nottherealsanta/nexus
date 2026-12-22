@@ -1,5 +1,9 @@
 # 24 — Release 0.24.0: UI fixes, phone revamp, README, new video
 
+**Released** as `v0.24.0` (2026-12-21). Remaining work moved to 0.25 on 2026-12-22: the video (now a demo video,
+[25/11](../25-release/11-demo-video.md)) and the open device checks from 05 and 11
+([25/12](../25-release/12-carried-checks.md)).
+
 Replaces the old single file `plans/24_release_and_video.md` (rewritten 2026-12-20 from the user's voice request).
 Each numbered file is one task an agent can take on its own. This README says **what order they go in and which can
 run at the same time**. Update the status table when a step lands.
@@ -33,13 +37,13 @@ run at the same time**. Update the status table when a step lands.
 | 02 | [02-timeline-rail.md](02-timeline-rail.md) | Turn dots beside the scrollbar, hover-only line scrollbar; drop the tool-group `· ✕ N failed` badge (Rune + TUI) | 00 | Done (`97ea704`, `adc38d4`, `2d662c2`, 2026-12-20) |
 | 03 | [03-resource-popovers.md](03-resource-popovers.md) | Subagents move from the right sidebar to a location-line chip like tabs/shells; all resource popovers wider and more readable; slash/file suggestions without animation; drop the root-agent row from the left Subagents section (Rune + TUI) | 00 | Done (`6c50ed5`, `7ca4c08`, `acfd446`, 2026-12-20); follow-up 2026-12-21: TUI root row really removed (`e697cae`), popover without parent row and `working/total` count (`98088f9`, `a9a6c97`) |
 | 04 | [04-kernel-details.md](04-kernel-details.md) | Clicking a kernel shows its information (Rune + TUI) | 03 | Done (`7ca4c08`, `acfd446`, Core `last_used_at`, 2026-12-20) |
-| 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Done (`0854bf5`, 2026-12-20; real-device check open: no provisioning profile) |
+| 05 | [05-phone-revamp.md](05-phone-revamp.md) | Phone UI catches up with desktop Rune; Manager dot-field animation on phone | 00 | Done (`0854bf5`, 2026-12-20); real-device check moved to 25/12 |
 | 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–20 | Done for 01–05, 11–20 (2026-12-21; gate `9e071a42`; fixes nexus-tui `e697cae`, `a9a6c97`, nexus-rune `3029bf6`, `98088f9`; screenshot review waived). Re-run the gate once 21 lands |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Done (2026-12-21): `v0.24.0` at `5d9f4720` (PR #115), all 11 assets, sums verified, Core restarted; includes plan-25 inline-code path links |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Done (`60aacc50`; video section 2026-12-22) |
-| 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Final cut v2 made overnight 2026-12-22 (1:39); in the README; awaiting the user's review, publish and homepage swap |
+| 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Superseded 2026-12-22: moved to 25/11 as a 3–5 min demo video; promo cut v2 (1:39) stays in the README until then, unpublished |
 | 10 | — | Dropped 2026-12-20: the macOS "Fill code … From Messages" banner is expected to go with the rune update; 11 checks it | — | Dropped |
-| 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Merged (`ef4ab7b`, nexus-rune `ae9ae45`); iOS build (pre-existing) and AutoFill check open |
+| 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Merged (`ef4ab7b`, nexus-rune `ae9ae45`); iOS build fixed in 05 (`2ca06ce`); AutoFill check moved to 25/12 |
 | 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks; it sits on the left, not the right end, in an empty project; Show archived toggle at the top of an empty list (Rune + TUI) | 00 | Done (nexus-rune `ca98cc2`, nexus-tui `6b33688`, 2026-12-20) |
 | 13 | [13-image-preview-aspect.md](13-image-preview-aspect.md) | Pasted-image Mark up preview never crops odd aspect ratios (Rune + TUI) | 00 | Done (2026-12-20) |
 | 14 | [14-subagent-interrupt-queue.md](14-subagent-interrupt-queue.md) | `message_session` gets `mode`: steer / queue / interrupt (interrupt stops a sub agent mid-tool, e.g. long bash) | 00 | Done (`c861b66a`, 2026-12-20) |
