@@ -1,13 +1,20 @@
 # 05 — Make the code editor good (Rune + TUI)
 
-**Status:** Not started. **After:** 00. **Parallel with:** 02, 03, 04, 06. **Owns:** `nexus-rune/src/editor.rs`, the
+**Status:** Partial — Rune-only local Open, navigation and Markdown modes landed; broader baseline below remains open. **After:** 00. **Parallel with:** 02, 03, 04, 06. **Owns:** `nexus-rune/src/editor.rs`, the
 TUI editor tab code.
 
 ## Today
 
-Highlighted, editable tabs with revisioned save and dirty guard in both clients; TUI has find/replace and undo/redo;
-Rune's parity on find/replace, undo depth and line numbers to be confirmed first (write the gap list here before
-building).
+Rune's existing FindBar, case toggle, replace one/all, line numbers and source line-jump machinery now have
+visible footer controls, ⌥⌘F, ⌃G (`line[:column]`), and a position/selection display. Native ⌘O uses picker grants
+and conflict-checked local saves; it does not require step 01. Markdown offers Source, Live and Rich, with a
+client-local default under Editor settings. Rich supports paragraphs and ATX headings with common inline
+marks. Use Live or Source for other structures. Undo depth still needs comparison.
+
+**2026-12-22 decision (Rune only, TUI unchanged):** macOS ⌘O uses the native picker and allows saving selected
+text files anywhere. This is separate from step 02 Quick Open and does not rebind ⌘P or widen Core access.
+Keep source editing; offer a setting for live Markdown (active block exposes syntax) or rich editing directly
+in formatted text, not a split preview. Include find/replace, line numbers, position and go-to-line.
 
 ## Scope (VS Code baseline)
 

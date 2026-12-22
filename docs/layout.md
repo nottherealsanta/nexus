@@ -52,10 +52,17 @@ setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps i
 | Kind | Shows |
 | --- | --- |
 | `session` | The timeline and its composer |
-| `file` | The editor, with today's Markdown / Mermaid preview toggle |
+| `file` | The editor with Markdown / Mermaid rendering. Rune's source footer offers find/replace and a clickable line/column position (⌃G). Native macOS Rune can also open picker-selected local files (⌘O) outside a workspace without granting Core filesystem access. |
 | `diff` | A Git change |
 | `terminal` | A user terminal ([terminals.md](terminals.md)) |
 | `browser` | Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved), live where available and screenshot otherwise; placeholder in NSH |
+
+Rune Markdown tabs offer **Source**, **Live** (click a rendered block to edit its source) and **Rich**
+(edit rendered paragraphs and `#` headings directly). **Editor settings** remembers Live or Rich as the
+default on this client. Use Live or Source for structures that Rich displays read-only, including lists,
+tables and fenced code. ⌘F and ⌥⌘F search and replace in source. Local macOS tabs require a fresh picker
+selection after restarting Rune. If a save conflicts with a disk change, copy your edits before closing
+the tab and reopening the file.
 
 The Rune browser pane has one toolbar strip above the page in both modes. It never wraps, scrolls or clips: refresh,
 title / URL (the URL ellipsizes first) with loading, error and agent-driving status, a Live / Screenshot chip, icon
