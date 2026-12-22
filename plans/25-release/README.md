@@ -67,8 +67,9 @@ same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)); mob
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, reopen closed tab; LSP follow-up written up, not built | 05 | Not started |
 | 09 | [09-integration.md](09-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, docs | 01–08 | Not started |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
-| 11 | [11-demo-video.md](11-demo-video.md) | 3–5 min narrated demo video replacing the 0.24 promo: Tidewatch web app, multiple sessions, sub agents, live speech to text, model-switch warning, browser, terminal, Manager, auto-archiving; "Nexus is built with Nexus" with Nexus web in the built-in browser | 09 (moved from 24/09, 2026-12-22) | Not started; round 1 (script) needs the user's review |
+| 11 | [11-demo-video.md](11-demo-video.md) | 3–5 min narrated demo video replacing the 0.24 promo: Tidewatch web app, multiple sessions, sub agents, live speech to text, model-switch warning, browser, terminal, Manager, auto-archiving; "Nexus is built with Nexus" with Nexus web in the built-in browser | — (moved from 24/09, 2026-12-22) | In progress, paused for a relaunch (2026-12-22): app, voice, edit tools and capture rig built; chapters still to film; handoff in the file |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
+| 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
 
 ## Waves
 
@@ -83,8 +84,8 @@ flowchart LR
 - **Wave B (parallel, own worktrees):** 02, 03, 04 (all use 01's API; 02 owns `manifest.toml` key changes, 04 owns
   `markdown_links.rs`), 05 (owns `editor.rs` / TUI editor), 06 (owns diff rendering).
 - **Wave C:** 07 after 06 (reuses the diff view and gutter markers); 08 after 05 (same editor/tab files).
-- **Wave D:** 09, then 10 and 11 in parallel (11 records the final features; its README/homepage swap goes out
-  with or after 10). 11's round 1 (script + storyboard) and the Tidewatch app may start any time.
-- **Any time:** 12 (with the user).
+- **Wave D:** 09, then 10.
+- **Any time:** 11 (started, paused; it records the app as it is now, and its README swap waits for the user's approval of
+  the final cut), 12 (with the user), 13 (live check after a Core restart).
 - Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08 — each step adds its own command block;
   rebase before merging, and the orchestrator merges one at a time.
