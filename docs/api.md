@@ -380,6 +380,7 @@ pid. Without `force`, a running turn is a 409 rather than a silent interruption.
  "permission": "ask", "status": "idle", "revision": 1,  // revision increments on mutation
  "created": 1793…, "updated": 1793…,
  "last_user_message_at": 1793…,                    // latest persisted user message timestamp (null when none; excludes structured notices)
+ "run_started_at": 1793…,                          // latest prompt-started turn's start (null when none; excludes notice-only turns; a steer leaves it unchanged)
  "archived": false,                                // archive is separate from busy/idle status
  "snapshot": {"version": 2, "origin": "created", "created": 1793…, "directory": "/abs/path",
               "agent": {"name": "build", "source": "project", "path": "…/build.md", "fingerprint": "sha256:…"},
@@ -879,7 +880,7 @@ watermark:
 ```jsonc
 {
   "watermark": {"generation": "log_…", "head": 4200, "floor": 0, "head_cursor": "log_…:4200"},
-  "projects": [Project], "sessions": [raw session rows],  // each also carries `status`, `worker` and `last_user_message_at`
+  "projects": [Project], "sessions": [raw session rows],  // each also carries `status`, `worker`, `last_user_message_at` and `run_started_at`
   "running": [turn], "approvals": [pending approval], "questions": [pending question],
   "selected": {"session_id": "ses_…", "messages": [Message], "messages_limit": 200,
                "messages_more": false, "oldest_seq": 1}

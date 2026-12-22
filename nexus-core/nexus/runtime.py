@@ -776,6 +776,7 @@ class Runtime:
             "carried_to": s.carried_to,
             "created": s.created, "updated": s.updated,
             "last_user_message_at": s.last_user_message_at,
+            "run_started_at": s.run_started_at,
             # A child's spend, for its card in the parent; no ledger query for root sessions.
             **({"tokens": None if worker and worker.get("usage") is None else self._spent_tokens(s.id)} if s.parent_id else {}),
         }
@@ -2030,7 +2031,7 @@ class Runtime:
         elif session_id in self.turns:
             self.inboxes.setdefault(session_id, []).append(Notice(text, notices[0]) if notices else text)
         else:
-            self.prompt(session_id, text, notices=notices)
+            self.prompt(session_id, text, notices=notices, notice=True)
 
     def activate_workspace_tools(self, session_id: str, *, source: str = "tool") -> str:
         """Make `change_session_directory` and `worktree` available; idempotent per session."""
@@ -4700,7 +4701,7 @@ class Runtime:
                     continuation: dict[str, Any] | None = None,
                     mutation: dict[str, Any] | None = None, input_id: str | None = None,
                     via: str | None = None,
-                    notices: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+                    notices: tuple[dict[str, Any], ...] = (), notice: bool = False) -> dict[str, Any]:
         """Record one turn durably, announce it, and start its task.
 
         Prompting and manual continuation share this path; the only difference is
@@ -4714,6 +4715,8 @@ class Runtime:
         if origin != "continuation":
             self._clear_resume_state(session_id)
         data: dict[str, Any] = {"origin": origin}
+        if notice:
+            data["notice"] = True
         if continuation is not None:
             data["continuation"] = continuation
         turn = self.store.start_turn(session_id, data=data, mutation=mutation, input_id=input_id)  # durable before the task exists
@@ -4724,6 +4727,8 @@ class Runtime:
                 status["reconciled"] = continuation["reconciliation"]
         # Published here, not in the task, so a session is never seen idle between being prompted and running.
         self.bus.publish("session.status", status, session_id=session_id)
+        # Carry the new turn's `run_started_at` to connected clients without a reload.
+        self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
         self.turns[session_id] = asyncio.create_task(
             self._run(session_id, user_text, turn["id"], origin=origin, continuation=continuation, input_id=input_id,
                       via=via, notices=notices))
@@ -4732,7 +4737,7 @@ class Runtime:
         return turn
 
     def prompt(self, session_id: str, text: str, *, images: list[dict[str, Any]] | None = None, pastes: list[dict[str, Any]] | None = None, parts: list[Text] | None = None, mutation: dict[str, Any] | None = None, mode: str = "send", typed: bool = False,
-               via: str | None = None, notices: tuple[dict[str, Any], ...] = ()) -> dict[str, Any]:
+               via: str | None = None, notices: tuple[dict[str, Any], ...] = (), notice: bool = False) -> dict[str, Any]:
         """Start a turn with `text`, or queue/steer it. `via` is who typed it when that was not the user at a client
         (`"manager"`, `"browser"`, `"automation"`, `"scheduled"`); it is stored on the message so clients can label it.
         `parts` supplies ready-made text parts
@@ -4791,7 +4796,7 @@ class Runtime:
         ))
         structured = parts is not None or bool(image_part_list) or any(part.collapsed for part in text_parts)
         turn = self._begin_turn(session, user_text=Message("user", (*text_parts, *labelled_parts)) if structured else text,
-                                origin="prompt", mutation=mutation, via=via, notices=notices)
+                                origin="prompt", mutation=mutation, via=via, notices=notices, notice=notice)
         if typed:
             self.store.record_prompt(session_id, Message("user", (*text_parts, *labelled_parts)))
         return {"status": "busy", "turn_id": turn["id"], "origin": "prompt"}
@@ -5442,6 +5447,7 @@ class Runtime:
                     session_id,
                     "\n\n".join(n.text if isinstance(n, Notice) else n for n in leftover),
                     notices=tuple(n.metadata for n in leftover if isinstance(n, Notice)),
+                    notice=True,
                 )
             else:
                 session = self.store.session(session_id)

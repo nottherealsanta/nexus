@@ -710,6 +710,7 @@ class Session:
     carried_to: str | None = None  # continuation session this child was carried into across a handoff
     resume_marker: str | None = None  # JSON {"with", "report_to"} for a child interrupted with an ancestor
     last_user_message_at: float | None = None  # latest persisted user message timestamp (excluding structured notices)
+    run_started_at: float | None = None  # start of the latest non-notice turn; a steer does not change it
 
     def disabled(self) -> set[str]:
         return set(json.loads(self.disabled_tools or "[]"))
@@ -735,6 +736,14 @@ _LAST_USER_MESSAGE_AT_SQL = (
     "(select max(m.created) from message m"
     " where m.session_id = session.id and m.role = 'user' and m.notices is null)"
     " as last_user_message_at"
+)
+_RUN_STARTED_AT_SQL = (
+    "(select max(t.started) from turn t"
+    " where t.session_id = session.id and coalesce(json_extract(t.data, '$.notice'), 0) = 0"
+    " and coalesce((select m.notices from message m"
+    "  where m.session_id = t.session_id and m.seq > t.start_seq and m.role = 'user'"
+    "  order by m.seq limit 1), '') = '')"
+    " as run_started_at"
 )
 
 
@@ -1409,22 +1418,23 @@ class Store:
             clause += f" and kind = '{kind}'"
         if project_id:
             rows = self.db.execute(
-                f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session"
+                f"select session.*, {_LAST_USER_MESSAGE_AT_SQL}, {_RUN_STARTED_AT_SQL} from session"
                 f" where project_id = ?{clause} order by updated desc", (project_id,))
         else:
             rows = self.db.execute(
-                f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session where 1{clause} order by updated desc")
+                f"select session.*, {_LAST_USER_MESSAGE_AT_SQL}, {_RUN_STARTED_AT_SQL} from session where 1{clause} order by updated desc")
         return [Session(**r) for r in rows]
 
     def session(self, session_id: str) -> Session | None:
         row = self.db.execute(
-            f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session where id = ?", (session_id,)).fetchone()
+            f"select session.*, {_LAST_USER_MESSAGE_AT_SQL}, {_RUN_STARTED_AT_SQL} from session where id = ?",
+            (session_id,)).fetchone()
         return Session(**row) if row else None
 
     def children(self, session_id: str, *, archived: str = "include") -> list[Session]:
         clause = _archive_clause(archived)
         rows = self.db.execute(
-            f"select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session"
+            f"select session.*, {_LAST_USER_MESSAGE_AT_SQL}, {_RUN_STARTED_AT_SQL} from session"
             f" where parent_id = ?{clause} order by created", (session_id,))
         return [Session(**r) for r in rows]
 
@@ -1518,7 +1528,7 @@ class Store:
         rows = self.db.execute(
             "with recursive down(id) as (select id from session where parent_id = ?"
             " union all select s.id from session s join down on s.parent_id = down.id)"
-            f" select session.*, {_LAST_USER_MESSAGE_AT_SQL} from session join down using (id) order by created",
+            f" select session.*, {_LAST_USER_MESSAGE_AT_SQL}, {_RUN_STARTED_AT_SQL} from session join down using (id) order by created",
             (session_id,),
         )
         return [Session(**r) for r in rows]
@@ -3542,7 +3552,13 @@ class Store:
                     "select s.*, json_extract(ss.data, '$.worker') as worker,"
                     " (select max(m.created) from message m"
                     "  where m.session_id = s.id and m.role = 'user' and m.notices is null)"
-                    " as last_user_message_at"
+                    " as last_user_message_at,"
+                    " (select max(t.started) from turn t"
+                    "  where t.session_id = s.id and coalesce(json_extract(t.data, '$.notice'), 0) = 0"
+                    "  and coalesce((select m.notices from message m"
+                    "   where m.session_id = t.session_id and m.seq > t.start_seq and m.role = 'user'"
+                    "   order by m.seq limit 1), '') = '')"
+                    " as run_started_at"
                     " from session s"
                     " left join session_snapshot ss on ss.session_id = s.id"
                     " where s.kind in ('user', 'manager') order by s.updated desc"):

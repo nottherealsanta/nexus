@@ -22,12 +22,18 @@ class Scripted:
     def __init__(self) -> None:
         self.replies = []
         self.requests = []
+        self.entered = asyncio.Event()
+        self.gate: asyncio.Event | None = None
 
     def body(self, req):
         return {"model": req.model, "messages": len(req.messages)}
 
     async def stream(self, req):
         self.requests.append(req)
+        self.entered.set()
+        gate, self.gate = self.gate, None
+        if gate is not None:
+            await gate.wait()
         for part in self.replies.pop(0):
             yield PartDone(part)
         yield Done("end_turn")
@@ -350,3 +356,65 @@ async def test_last_user_message_at_tracks_user_messages_and_ignores_notices_and
     reopened_snap = reopened.state_snapshot()
     assert reopened_snap["sessions"][0]["last_user_message_at"] == pytest.approx(u.created)
     reopened.close()
+
+
+async def test_run_started_at_tracks_prompt_turns_not_steers_notices_or_metadata(daemon):
+    rt, client, provider, workspace = daemon
+    project = await client.call("POST", "/api/project", {"path": str(workspace)})
+    session = await client.call("POST", "/api/session", {"project": project["id"], "title": "Timed"})
+    sid = session["id"]
+    assert session["run_started_at"] is None
+    snap_row = lambda snap: next(s for s in snap["sessions"] if s["id"] == sid)
+    assert snap_row(await client.snapshot())["run_started_at"] is None
+    assert (await client.call("GET", f"/api/session/{sid}"))["run_started_at"] is None
+
+    # A notice-started turn is not a prompt: there is still no run start.
+    provider.replies = [[Text("noted")]]
+    rt._notify(sid, "notice only", notices=({"kind": "test"},))
+    await _idle(rt, sid)
+    assert (await client.call("GET", f"/api/session/{sid}"))["run_started_at"] is None
+
+    # A prompt starts a run, present in the session, the snapshot and a live session.updated event.
+    gate = asyncio.Event()
+    provider.gate = gate
+    provider.replies = [[Text("first")]]
+    await client.call("POST", f"/api/session/{sid}/prompt", {"text": "start"})
+    await asyncio.wait_for(provider.entered.wait(), 3)
+    turn_one = rt.store.turns_for_session(sid)[-1]
+    running = await client.call("GET", f"/api/session/{sid}")
+    assert running["run_started_at"] == pytest.approx(turn_one["started"])
+    assert snap_row(await client.snapshot())["run_started_at"] == pytest.approx(turn_one["started"])
+    events = (await client.call("GET", f"/api/session/{sid}/event", params={"limit": 5000}))["events"]
+    live = [e["data"] for e in events if e["type"] == "session.updated" and e.get("session_id") == sid
+            and e["data"].get("run_started_at") is not None]
+    assert live and live[-1]["run_started_at"] == pytest.approx(turn_one["started"])
+
+    # Steering into the running turn does not restart the displayed run.
+    steered = await client.call("POST", f"/api/session/{sid}/prompt", {"text": "steer", "mode": "steer"})
+    assert steered["mode"] == "steer"
+    assert (await client.call("GET", f"/api/session/{sid}"))["run_started_at"] == pytest.approx(turn_one["started"])
+    assert snap_row(await client.snapshot())["run_started_at"] == pytest.approx(turn_one["started"])
+    gate.set()
+    await _idle(rt, sid)
+    assert (await client.call("GET", f"/api/session/{sid}"))["run_started_at"] == pytest.approx(turn_one["started"])
+
+    # A follow-up after the run restarts it.
+    provider.replies = [[Text("second")]]
+    await client.call("POST", f"/api/session/{sid}/prompt", {"text": "follow up"})
+    await _idle(rt, sid)
+    turn_two = rt.store.turns_for_session(sid)[-1]
+    assert turn_two["id"] != turn_one["id"]
+    assert turn_two["started"] > turn_one["started"]
+    after = await client.call("GET", f"/api/session/{sid}")
+    assert after["run_started_at"] == pytest.approx(turn_two["started"])
+    assert snap_row(await client.snapshot())["run_started_at"] == pytest.approx(turn_two["started"])
+    assert after["last_user_message_at"] is not None
+
+    # A child's notice waking the session does not reset the run; a rename does not either.
+    provider.replies = [[Text("resumed")]]
+    rt._notify(sid, "child finished", notices=({"kind": "subagent", "state": "finished", "session_id": "ses_child"},))
+    await _idle(rt, sid)
+    assert len(rt.store.turns_for_session(sid)) == 4
+    patched = await client.call("PATCH", f"/api/session/{sid}", {"title": "Renamed"})
+    assert patched["run_started_at"] == pytest.approx(turn_two["started"])
+    assert snap_row(await client.snapshot())["run_started_at"] == pytest.approx(turn_two["started"])

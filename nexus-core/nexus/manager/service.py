@@ -1333,7 +1333,8 @@ class ManagerService:
                 "disabled_tools": [], "status": "busy" if session.id in self.runtime.turns else "idle",
                 "archived": bool(session.archived), "revision": session.revision, "continued_from": session.continued_from,
                 "created": session.created, "updated": session.updated,
-                "last_user_message_at": session.last_user_message_at, "children": []}
+                "last_user_message_at": session.last_user_message_at,
+                "run_started_at": session.run_started_at, "children": []}
 
     def _tool_names(self) -> list[str]:
         from .tools import definitions
