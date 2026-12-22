@@ -43,7 +43,8 @@ same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)); mob
   access.
 - Link routing: workspace file → tab; workspace folder → reveal in left Files sidebar; outside-workspace **file** →
   Nexus tab (viewer/editor through the new API); outside-workspace **folder** → system file manager (Finder `open`).
-- No LSP in this release (completion, go-to-definition, diagnostics) — listed as a follow-up in 08.
+- Editor LSP (completion, go-to-definition, a Problems panel) is not in this release; it stays a follow-up in 08. Agents
+  do get code lookups from language servers, through the `code` kernel only (user, 2026-12-22): step 16.
 
 ## Open questions for the user
 
@@ -65,11 +66,13 @@ same change ([parity skill](../../.agents/skills/nexus-ui-parity/SKILL.md)); mob
 | 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter change markers, open tool-edit diffs as tabs, compare files | 00 | Not started |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Not started |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, reopen closed tab; LSP follow-up written up, not built | 05 | Not started |
-| 09 | [09-integration.md](09-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, docs | 01–08 | Not started |
+| 09 | [09-integration.md](09-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, docs | 01–08, 14–16 | Not started |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
 | 11 | [11-demo-video.md](11-demo-video.md) | 3–5 min narrated demo video replacing the 0.24 promo: Tidewatch web app, multiple sessions, sub agents, live speech to text, model-switch warning, browser, terminal, Manager, auto-archiving; "Nexus is built with Nexus" with Nexus web in the built-in browser | — (moved from 24/09, 2026-12-22) | In progress, paused for a relaunch (2026-12-22): app, voice, edit tools and capture rig built; chapters still to film; handoff in the file |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
+| 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Settings > Tools: ripgrep status and install command; Core finds `rg` outside its `PATH` | — | Not started |
+| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agents look up definitions, references and types through language servers run by Core, from the `code` kernel only | 15 | Not started |
 
 ## Waves
 
@@ -88,5 +91,6 @@ flowchart LR
 - **Before 09:** 14 (TUI only; shares `manifest.toml` with 02 and 05–08, so merge one at a time).
 - **Any time:** 11 (started, paused; it records the app as it is now, and its README swap waits for the user's approval of
   the final cut), 12 (with the user), 13 (live check after a Core restart).
-- Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08 — each step adds its own command block;
+- **Alongside A–C, before 09:** 15, then 16 (its probe and client, 16.0 and 16.1, need nothing and can start at once).
+- Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08, 15, 16 — each step adds its own block;
   rebase before merging, and the orchestrator merges one at a time.

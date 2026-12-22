@@ -12,8 +12,8 @@
 - **Outside-workspace folders as roots:** "Open Folder…" adds a read/write browse root to the Files sidebar for the
   session (trusted client only, through 01), without making it a project.
 - **Zen / maximize editor** toggle that hides the timeline and sidebars.
-- **Follow-up written, not built:** LSP (completion, hover, go to definition, diagnostics/Problems panel, format on
+- **Follow-up written, not built:** editor LSP (completion, hover, go to definition, diagnostics/Problems panel, format on
   save). Write a short design note in this file: which server manager, where it runs (Core), how results reach both
-  clients, and the cost. Ask the user before starting it.
+  clients, and the cost. Build on the Core server manager from [16](16-lsp-kernel.md). Ask the user before starting it.
 
 **Done when:** paired screenshots of explorer inline create/rename, breadcrumbs, a split editor; LSP note written.
