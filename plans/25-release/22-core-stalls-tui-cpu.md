@@ -60,7 +60,7 @@ loop, which another language would not fix.
 | 22.8 | Core: no history reload per step; turn summary, provider usage, WAL setting and project watch off the store lock | Merged 2026-12-23 (`8ff44353`) |
 | 22.9 | Core: cache the parsed config; encode wire payloads with orjson. 4.7 MiB history: 58.2 → 49.5 ms CPU per step | Merged 2026-12-23 (`cf61a6cb`, `dc5da466`) |
 | 22.6 | Core: `_job_finished` publishes without blocking the loop | Merged 2026-12-23 (`8ff44353`) |
-| 22.10 | Core: store each step's wire request without rewriting links to the whole history | In progress |
+| 22.10 | Core: store each step's wire request without rewriting links to the whole history (shared groups of 32 messages) | Merged 2026-12-23 (`3e051380`, `19cca8ec`) |
 | 22.11 | Core: a second interrupt during the later waits of a turn's cleanup can leave the session busy (exists on main before this work) | Not started |
 | 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | Built and checked; merge waits for the interface push |
 | 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | In progress |
@@ -116,6 +116,9 @@ Full Core suite on the combined branch with every component and the voice extra:
 components in the test worktree and passes once they are there. The later logging commit (`eee30393`) was checked with 159
 focused tests, not a second full run. `nexus check` has not been run yet; it is the last step, after the TUI work.
 
+**Going back to an older Core:** it cannot read long requests stored after 22.10. It raises `unknown request manifest node
+'chunks'` for those diagnostic payloads instead of returning wrong data; conversations are stored separately and unaffected.
+
 ## Scoreboard
 
 A step is done only when its "after" is measured in the same setup as its "before". Deletion and index rows are measured
@@ -132,8 +135,9 @@ the first version of 22.1 passed on seeded data (longest batch 8 ms) and failed 
 | Benchmark, 4.7 MiB history: request end → tool / tool end → request, median | 7.1 / 8.3 ms | ≤ 4 ms each | 1.1 / 1.6 ms (combined) |
 | Benchmark, 4.7 MiB history: 84 steps, wall time | 5.7 s | | 3.2 s (combined) |
 | Benchmark, new session: worst loop stall | 419 ms | < 100 ms | 29 ms (combined) |
-| Store one step's wire request, 360 messages | 37 ms | ≤ 10 ms | |
-| Benchmark, 4.7 MiB history: Core CPU per step | 60 ms | ≤ 25 ms | 34.4 ms with 22.1–22.9 combined (59.5 ms before, same runs); part of the rest is the mock provider |
+| Store one step's wire request, 360 messages | 33.6 ms | ≤ 10 ms | 7.7 ms |
+| WAL written per step, 360 / 800 messages | 3.2 / 4.6 MB | at least 5x less | 0.5 / 0.6 MB |
+| Benchmark, 4.7 MiB history: Core CPU per step | 60 ms | ≤ 25 ms | 34.4 ms with 22.1–22.9 (59.5 ms before, same runs); 31.1 ms with 22.10 (32.8 ms before it, same runs). Target not met; the profile puts about 9 ms of it in a frame that includes the mock provider |
 | Config read, per call | 1.61 ms | < 0.1 ms | 0.06 ms (`cf61a6cb`) |
 | Prepare a 4.8 MiB wire request, before compression | 11.8 ms | < 5 ms | 3.2 ms (`dc5da466`) |
 | Real use: Core overhead per step, median (both gaps) | 59 ms | ≤ 15 ms after a Core restart | |
