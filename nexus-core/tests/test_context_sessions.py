@@ -1020,3 +1020,37 @@ async def test_restart_mid_run_records_an_auto_handoff_as_failed(env):
         assert types == ["session.handoff_started", "session.handoff_failed"]
     finally:
         restarted.store.close()
+
+
+async def test_listing_sessions_does_not_query_handoffs_per_session(env):
+    rt, client, _provider, workspace = env
+
+    async def add_sessions(count):
+        for index in range(count):
+            sid = await _session(client, workspace)
+            hid = f"hnd_list_{sid}"
+            rt.store.start_handoff(hid, sid, "user", 1.0)
+            if index % 2:
+                rt.store.update_handoff(hid, "stopped", stopped_at=2.0, finished_at=2.0)
+
+    async def measure():
+        sessions = rt.store.sessions(rt.project(rt.session(first).project_id).id)
+        statements: list[str] = []
+        rt.store.db.set_trace_callback(statements.append)
+        try:
+            listed = rt.sessions_json(sessions)
+        finally:
+            rt.store.db.set_trace_callback(None)
+        handoff_queries = [s for s in statements if "from handoff" in s.lower()]
+        return len(statements), handoff_queries, listed
+
+    await add_sessions(2)
+    first = rt.store.sessions()[0].id
+    small_count, small_handoff, _ = await measure()
+    await add_sessions(6)
+    large_count, large_handoff, listed = await measure()
+    assert len(large_handoff) == 1 and len(small_handoff) == 1
+    assert large_count == small_count
+    assert len(listed) == 8
+    assert sum(1 for item in listed if item["handoff"] is not None) == 4
+    assert sum(len(item["stopped_handoffs"]) for item in listed) == 4

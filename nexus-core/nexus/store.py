@@ -319,6 +319,7 @@ create table if not exists handoff (
   error text
 );
 create index if not exists handoff_session on handoff(session_id, started_at);
+create index if not exists handoff_session_status on handoff(session_id, status, started_at);
 create table if not exists message (
   id text primary key,
   session_id text not null references session(id) on delete cascade,
@@ -2649,6 +2650,26 @@ class Store:
             "select * from handoff where session_id = ? and status in ('running', 'stopping')"
             " order by started_at desc, rowid desc limit 1", (session_id,)).fetchone()
         return dict(row) if row else None
+
+    def handoffs_shared(self, session_ids: list[str]) -> tuple[dict[str, dict[str, Any]],
+                                                              dict[str, list[dict[str, Any]]]]:
+        """Running/stopping attempts and non-removed stopped ones for many sessions, in one query per chunk."""
+        active: dict[str, dict[str, Any]] = {}
+        stopped: dict[str, list[dict[str, Any]]] = {}
+        for i in range(0, len(session_ids), 500):
+            chunk = session_ids[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self.db.execute(
+                f"select id, session_id, reason, status, started_at, stopped_at from handoff"
+                f" where session_id in ({marks}) and status in ('running', 'stopping', 'stopped')"
+                " order by started_at, rowid", chunk)
+            for r in rows:
+                if r["status"] == "stopped":
+                    stopped.setdefault(r["session_id"], []).append(
+                        {"id": r["id"], "started_at": r["started_at"], "stopped_at": r["stopped_at"]})
+                else:
+                    active[r["session_id"]] = dict(r)
+        return active, stopped
 
     def stopped_handoffs(self, session_id: str) -> list[dict[str, Any]]:
         rows = self.db.execute(

@@ -762,8 +762,11 @@ class Runtime:
     def sessions_json(self, sessions: list[Session]) -> list[dict[str, Any]]:
         """`session_json` for many sessions with the per-session lookups batched; same output."""
         children, continued = self.store.session_links()
-        snapshots_by_id = self.store.snapshots_shared([s.id for s in sessions if s.kind != "manager"])
-        batch = {"children": children, "continued": continued, "snapshots": snapshots_by_id, "resolved": {}}
+        handoff_sessions = [s.id for s in sessions if s.kind != "manager"]
+        snapshots_by_id = self.store.snapshots_shared(handoff_sessions)
+        active_handoffs, stopped_handoffs = self.store.handoffs_shared(handoff_sessions)
+        batch = {"children": children, "continued": continued, "snapshots": snapshots_by_id, "resolved": {},
+                 "handoffs": active_handoffs, "stopped_handoffs": stopped_handoffs}
         return [self.session_json(s, batch) for s in sessions]
 
     def session_json(self, s: Session, batch: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -800,7 +803,12 @@ class Runtime:
         if worker:
             tools, skills, servers = [], [], []
         continued_to = batch["continued"].get(s.id) if batch else self.store.continuation_of(s.id)
-        active_handoff = self.store.active_handoff(s.id)
+        if batch is not None:
+            active_handoff = batch["handoffs"].get(s.id)
+            stopped = batch["stopped_handoffs"].get(s.id, [])
+        else:
+            active_handoff = self.store.active_handoff(s.id)
+            stopped = self.store.stopped_handoffs(s.id)
         return {
             "id": s.id, "project_id": s.project_id, "directory": s.directory, "title": s.title, "agent": s.agent,
             "kind": s.kind,
@@ -823,7 +831,7 @@ class Runtime:
             "handoff": ({"id": active_handoff["id"], "reason": active_handoff["reason"],
                          "status": active_handoff["status"], "started_at": active_handoff["started_at"]}
                         if active_handoff is not None else None),
-            "stopped_handoffs": self.store.stopped_handoffs(s.id),
+            "stopped_handoffs": stopped,
             "archived": bool(s.archived), "revision": s.revision,
             "state": "handed_off" if continued_to is not None else None,
             "continued_from": s.continued_from, "continued_to": continued_to,
