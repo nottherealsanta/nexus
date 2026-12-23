@@ -48,6 +48,29 @@ MiB). `revision` is the SHA-256 revision a read returned, or `"new"` to create. 
 `current_revision`. The write replaces the resolved target atomically (temporary file plus rename), so a symlink
 stays a symlink and the target keeps its mode.
 
+## Link routing (Rune)
+
+Rune routes timeline file and folder links through `nexus-rune/src/open_path.rs`; the TUI keeps its own link handling
+and rejects out-of-root links. Rune parses absolute paths, `~/…`, `file://` URLs and relative paths (relative to the
+focused workspace) in assistant Markdown links, inline-code paths, plain user text and tool output, with `:line[:col]`
+and percent decoding (a malformed escape keeps the literal text). Hover shows the resolved path and action without
+statting; the right-click menu offers Open, Open to the side, Reveal in sidebar / Reveal in Finder, and Copy path (web
+links: Open, Open to the side, Copy link).
+
+- A file inside the focused workspace opens as a normal tab at the line and column; a folder reveals and expands in
+  the left Files sidebar (opening it if hidden). Open to the side reuses the right split group.
+- A file in another known project or in a session-less worktree Core cannot address, and any file outside every
+  workspace, opens as a **Core-host tab** by resolved absolute path: text files are editable through `/api/fs/file`
+  (revisioned saves, 409 `stale_file`), images, audio and video use the `media_view` viewers over `/api/fs/raw`, and
+  PDFs and binary or oversized files show the info card. Core-host tabs show the absolute path and **Reveal in
+  Finder**; their info card **Open in default app** uses `/api/fs/open`.
+- A folder outside every workspace opens in the system file manager through `/api/fs/open` (falling back to `reveal`
+  when Core refuses `open` on a non-regular file). A missing path shows "File not found" and opens no tab.
+- Untrusted (remote/phone) clients get the local-only notice for outside paths and stay workspace-only.
+- Symlinks resolve on Core (`/api/fs/stat` returns the resolved path, `requested` the input); Rune displays the resolved
+  path. A symlink whose root differs lexically still opens in the project tab selected by Core's `project` field.
+- `/api/fs/open` is the trusted local client only; a 403 `local_only` stays a short notice in the client.
+
 ## Routes
 
 | Method | Path | Body / query | Returns |
