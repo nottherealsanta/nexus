@@ -1,6 +1,6 @@
 # 03 — Images, video and other media from any folder (Rune only)
 
-**Status:** In progress (Rune viewer; TUI stays as today). **After:** 01. **Parallel with:** 02, 04, 05, 06.
+**Status:** Done 2026-12-23 (Rune; TUI stays as today). **After:** 01. **Parallel with:** 02, 04, 05, 06.
 
 ## Today
 
