@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import logging
 import os
 import secrets
 import shutil
@@ -40,6 +41,12 @@ DEFAULT_HOST = "0.0.0.0"
 START_TIMEOUT_S = 15.0
 STOP_TIMEOUT_S = 10.0
 KILL_TIMEOUT_S = 2.0
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s: %(message)s"
+
+
+def configure_logging() -> None:
+    """The daemon process's one logging setup: warnings and errors go to stderr (daemon.log) with a timestamp."""
+    logging.basicConfig(level=logging.WARNING, format=LOG_FORMAT, stream=sys.stderr)
 
 
 def info_path() -> Path:
@@ -164,6 +171,7 @@ def serve(port: int | None = None, host: str | None = None) -> None:
 
     from .server import build_app, make_runtime
 
+    configure_logging()
     if not shutil.which("rg"):
         print("ripgrep (rg) missing; grep will use the slower Python fallback", file=sys.stderr)
     host = _host(host)

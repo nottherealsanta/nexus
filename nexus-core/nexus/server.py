@@ -192,7 +192,6 @@ from .manager.service import LIVE_CONSENT_REF, Forbidden
 from .mcp import manager as mcp_manager
 from .oneshot import OneshotError
 from .paths import home
-from .perf import Perf
 from .push import PushService, SessionInfo
 from .pwa_host import PwaHost
 from .recorder.host import RecorderHost
@@ -745,7 +744,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return JSONResponse(dict(state), status_code=202)
 
     runtime.browser.ext.core_url = url
-    perf = Perf()
+    perf = runtime.perf
     perf.watch_lock("store lock", runtime._store._lock)
 
     def route(handler: Handler) -> Handler:

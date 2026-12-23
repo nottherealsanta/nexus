@@ -131,6 +131,7 @@ from .loop import (
 )
 from .mcp.project import ProjectMcp
 from .mcp.search import Result as McpSearchResult
+from .perf import TURN_START_PHASES, Perf
 from .questions import PendingQuestion, QuestionError
 from .recovery import Recovery, open_approvals
 from .retention import Retention
@@ -390,6 +391,7 @@ class Runtime:
         self.kernels = Kernels(is_active=lambda sid: sid in self.turns)
         self.jobs = Jobs()
         self._store = store
+        self.perf = Perf()
         self.live_partials: dict[str, LivePartial] = {}
         from .inputs import Inputs
         self.inputs = Inputs(store)
@@ -3629,7 +3631,8 @@ class Runtime:
             await self._store.w.record_cache_refresh_usage(session_id, model_ref, usage)
         return bool(usage is not None and usage.cached_input_tokens > 0)
 
-    def _agent(self, session: Session, *, refresh: bool = True) -> Agent:
+    def _agent(self, session: Session, *, refresh: bool = True,
+               phase_timing: Callable[[str, float], None] | None = None) -> Agent:
         if session.kind == "manager":
             return self.manager.build_agent(session, refresh=refresh)
         snapshot = self.snapshot_for(session)
@@ -3875,6 +3878,7 @@ class Runtime:
             hooks=self._hook_runner(session, workspace),
             render=lambda message: self.render_media(message, model),
             should_stop_for_handoff=should_stop_for_handoff,
+            phase_timing=phase_timing,
         )
         live.append(agent)
         return agent
@@ -4763,6 +4767,7 @@ class Runtime:
         durable `turn.data`. A keyed request is written in the same transaction as
         the turn, so a crash leaves either both or neither.
         """
+        turn_started = time.monotonic()
         session_id = session.id
         self.errors.pop(session_id, None)
         self.error_details.pop(session_id, None)
@@ -4785,7 +4790,7 @@ class Runtime:
         self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
         self.turns[session_id] = asyncio.create_task(
             self._run(session_id, user_text, turn["id"], origin=origin, continuation=continuation, input_id=input_id,
-                      via=via, notices=notices))
+                      via=via, notices=notices, started_at=turn_started))
         if session.parent_id and session.parent_id not in self.turns:
             self.bus.publish("session.status", {"status": "busy"}, session_id=session.parent_id)
         return turn
@@ -5097,7 +5102,19 @@ class Runtime:
 
     async def _run(self, session_id: str, user_text: str | Message | NoUserMessage, turn_id: str, *,
                    origin: str = "prompt", continuation: dict[str, Any] | None = None, input_id: str | None = None,
-                   via: str | None = None, notices: tuple[dict[str, Any], ...] = ()) -> None:
+                   via: str | None = None, notices: tuple[dict[str, Any], ...] = (),
+                   started_at: float | None = None) -> None:
+        run_started = time.monotonic()
+        start_phases = {name: 0.0 for name in TURN_START_PHASES}
+        start_diag_done = False
+        begin_exec_started: float | None = None
+        if started_at is not None:
+            start_phases["scheduling"] = max(0.0, (run_started - started_at) * 1000)
+
+        def note_phase(name: str, seconds: float) -> None:
+            if not start_diag_done:
+                start_phases[name] += seconds * 1000
+
         started: set[str] = set()
         finished: dict[str, ToolResult] = {}
         active_request: str | None = None
@@ -5137,25 +5154,38 @@ class Runtime:
                                                     turn_id, current.exception())
 
         def begin_request(store: Store, step: int, model: str | None, effort: str | None) -> str:
+            nonlocal begin_exec_started
+            if not start_diag_done and begin_exec_started is None:
+                begin_exec_started = time.monotonic()
             request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort)["id"]
             attempt_id = f"{request_id}:1"
             store.start_attempt(turn_id, session_id, request_id, attempt_id, 1)
             store.mark_attempt_started(attempt_id)
             return request_id
 
+        async def image_capability(ref: str) -> bool:
+            if start_diag_done:
+                return await self.image_input(ref)
+            phase_started = time.monotonic()
+            result = await self.image_input(ref)
+            note_phase("image_lookup", time.monotonic() - phase_started)
+            return result
+
         try:
-            agent = self._agent(self.session(session_id))
+            build_started = time.monotonic()
+            agent = self._agent(self.session(session_id), phase_timing=note_phase)
             agent.turn_id = turn_id
             model_ref = self.session_json(self.session(session_id))["model"]
+            note_phase("agent_build", time.monotonic() - build_started)
             vision_ready = False
             if isinstance(user_text, NoUserMessage):
-                self.vision[agent.model] = await self.image_input(model_ref)
+                self.vision[agent.model] = await image_capability(model_ref)
                 vision_ready = True
 
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
                 nonlocal last_partial_save, first_byte_recorded, step, input_id, via
-                nonlocal attempt_output_tokens, attempt_reasoning_tokens
+                nonlocal attempt_output_tokens, attempt_reasoning_tokens, start_diag_done
                 speed_event: dict[str, Any] | None = None
                 if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)):
                     chars = len(getattr(event, "text", "")) + len(getattr(event, "delta", ""))
@@ -5187,7 +5217,10 @@ class Runtime:
                             stored = self.inputs.deliver_many(session_id, iids, turn_id, event.message)
                             return items, stored
 
+                        phase_started = time.monotonic() if not start_diag_done else None
                         items, stored = await w.run(deliver_inputs)
+                        if phase_started is not None:
+                            note_phase("prompt_persist", time.monotonic() - phase_started)
                         agent.messages[-1] = stored.message
                         for iid, item in zip(iids, items):
                             published = await self.bus.apublish(
@@ -5198,8 +5231,11 @@ class Runtime:
                         input_id = None
                     else:
                         # The turn's own prompt is the first user message; later ones are notices.
+                        phase_started = time.monotonic() if not start_diag_done else None
                         stored = await w.append_message(session_id, event.message, origin=via,
                                                         notices=event.notices)
+                        if phase_started is not None:
+                            note_phase("prompt_persist", time.monotonic() - phase_started)
                         via = None
                     await self._apublish_message(session_id, stored)
                 else:
@@ -5212,8 +5248,21 @@ class Runtime:
                     if isinstance(event, StepStart):
                         step = event.step
                         # `refresh` has re-bound the agent: record what this step runs with.
-                        active_request = await w.run(begin_request, event.step, self._model_ref(session_id),
+                        model_ref_now = self._model_ref(session_id)
+                        submit_at = time.monotonic()
+                        active_request = await w.run(begin_request, event.step, model_ref_now,
                                                      agent.reasoning_effort)
+                        if not start_diag_done:
+                            request_done = time.monotonic()
+                            exec_started = begin_exec_started if begin_exec_started is not None else submit_at
+                            note_phase("writer_wait", exec_started - submit_at)
+                            note_phase("begin_request", request_done - exec_started)
+                            start_diag_done = True
+                            total_ms = (request_done - (started_at if started_at is not None else run_started)) * 1000
+                            phases = dict(start_phases)
+                            phases["other"] = max(0.0, total_ms - sum(
+                                value for name, value in phases.items() if name != "other"))
+                            self.perf.record_turn_start(turn_id, total_ms, phases)
                         partial = LivePartial(active_request)
                         self.live_partials[session_id] = partial
                         last_partial_save = 0.0
@@ -5300,7 +5349,7 @@ class Runtime:
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "failed", error=event.reason)
                         # The fallback lasts this turn only (plan 34, D6): the session row keeps its model.
-                        self.vision[agent.model] = await self.image_input(event.model)
+                        self.vision[agent.model] = await image_capability(event.model)
                         agent.render = lambda message: self.render_media(message, agent.model)
                         active_request = await w.run(begin_request, step, event.model, agent.reasoning_effort)
                         partial = LivePartial(active_request)
@@ -5351,7 +5400,7 @@ class Runtime:
                     current = asyncio.ensure_future(handle(event))
                     await asyncio.shield(current)
                 if not vision_ready and isinstance(event, MessageAdded) and event.message.role == "user":
-                    self.vision[agent.model] = await self.image_input(model_ref)
+                    self.vision[agent.model] = await image_capability(model_ref)
                     vision_ready = True
             self.store.finish_turn(turn_id, "completed", steps=step)
             completed = True

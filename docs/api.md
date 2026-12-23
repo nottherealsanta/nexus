@@ -1750,7 +1750,8 @@ time (auth, the idempotency lock, the handler and JSON encoding), `cpu` the CPU
 the event-loop thread used while it was open. A request may carry
 `x-nexus-trace: <id>` (up to 64 characters); Core echoes it and keeps it with
 the timing. Requests at least `NEXUS_PERF_SLOW_MS` (default 250) are logged to
-`logs/daemon.log` as `slow request …`.
+`logs/daemon.log` as `slow request …`. The daemon configures one logging format with a timestamp
+(`%(asctime)s %(levelname)s %(name)s: %(message)s`), so its log lines start with the local date and time.
 
 The sessions list reads each stored snapshot's `version` (not its text) and re-parses only snapshots whose version
 changed (`Store.snapshots_shared`). `/session/{id}/children` stays per-session: a few children cost ~0.4 ms, the
@@ -1768,13 +1769,22 @@ the log line and `nexus perf` show them. If another thread holds the store's wri
 is waiting for it), the stall also keeps `holders: [{lock, thread, stack}]`, the holder thread's name and stack,
 so a lock wait names what it waited for. The hot read routes run on reader threads ([Storage threading](daemon.md#storage-threading-nexusstoreiopy-plan-50-phase-1a)), so a slow query holds only its own request.
 
+The first request of each turn is timed from the start of `_begin_turn` until `begin_request` (the first
+`turn_request`) completes. Its phases, with a monotonic clock, are `scheduling` (task scheduling delay from
+`_begin_turn` to `_run` starting), `agent_build`, `hooks`, `prompt_persist`, `image_lookup`, `refresh`,
+`writer_wait` (waiting for the writer thread) and `begin_request` (executing the request write), with the
+remainder `other`. A total of 500 ms or more logs one `slow turn start <turn id> <total> ms: …` line and keeps
+the newest 200 as `slow_turn_starts: [{at, turn_id, total_ms, phases}]`; faster turns record nothing. Only the
+turn id and timings are kept, never message text, paths, headers or other values.
+
 `GET /api/debug/perf` returns, since the daemon started: `{since, pid, slow_ms,
-cpu_percent, loop: {ticks, max_late_ms, late: {100ms, 250ms, 1s}, tasks},
+turn_start_slow_ms, cpu_percent, loop: {ticks, max_late_ms, late: {100ms, 250ms, 1s}, tasks},
 routes: [{route, count, errors, mean_ms, p50_ms, p95_ms, max_ms, mean_bytes}],
 slow: [{at, route, status, ms, cpu_ms, bytes, trace}], stalls: [{at, late_ms,
-inflight: [{route, open_ms, trace}], stacks?: [[frame]]}], inflight}`. Routes are named
+inflight: [{route, open_ms, trace}], stacks?: [[frame]]}],
+slow_turn_starts: [{at, turn_id, total_ms, phases}], inflight}`. Routes are named
 `<METHOD> <handler>` (`GET turns`); percentiles cover the last 512 requests of a
-route; `slow` and `stalls` keep the newest 200. Only route names, sizes and
+route; `slow`, `stalls` and `slow_turn_starts` keep the newest 200. Only route names, sizes and
 timings and code locations are kept, never bodies, query strings, headers or values.
 
 The TUI sends a trace id (`tui-<pid>-<n>`) with every request and appends JSON
