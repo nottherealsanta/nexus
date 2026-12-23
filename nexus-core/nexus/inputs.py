@@ -131,6 +131,19 @@ class Inputs:
                 self.store.db.execute("delete from input_hold where session_id = ?", (sid,))
         return item
 
+    def transfer(self, sid: str, to: str) -> None:
+        """Move every pending input to the end of another session's queue, in order (a handoff)."""
+        with self.store.db:
+            last = self.store.db.execute(
+                "select coalesce(max(position), 0) from pending_input where session_id = ?", (to,)).fetchone()[0]
+            rows = self.store.db.execute(
+                "select id from pending_input where session_id = ? and state = 'pending' order by position", (sid,)).fetchall()
+            for offset, row in enumerate(rows, start=1):
+                self.store.db.execute(
+                    "update pending_input set session_id = ?, position = ?, turn_id = null, mode = 'queue' where id = ?",
+                    (to, last + offset, row["id"]))
+            self.store.db.execute("delete from input_hold where session_id = ?", (sid,))
+
     def move(self, sid: str, iid: str, before: str) -> dict[str, Any]:
         items = self.list(sid)
         order = [item["id"] for item in items]

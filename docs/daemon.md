@@ -680,7 +680,11 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
   old child and `parent_call_id` null, and begins with the summary plus the
   carry block before Core's `Continue the task from the handoff above.` turn.
   The old child ends with session JSON `state: "handed_off"` and produces no
-  report; its parent route (memory `notify` and durable `report_to`) moves to
+  report. A background shell it started keeps running, and its finish notice goes to
+  the newest continuation, as do notices and queued messages that arrive during the
+  handoff: waking the old session would run the task twice. The continuation can read
+  and stop those shells. This holds for root handoffs too. A shell started in an old
+  session after its handoff reports there. The old child's parent route (memory `notify` and durable `report_to`) moves to
   the continuation, so background and waited launches resolve to the newest
   session in the `continued_to` chain exactly once. `message_session`,
   `inspect_session`, `list_session` and the parent's child lookup accept an old

@@ -437,6 +437,7 @@ class Runtime:
         self.notify: dict[str, str] = {}  # child id -> parent id, for children started with wait: false
         self.resume_waiting: dict[str, set[str]] = {}  # parent id -> resumed children whose report is still pending
         self.deferred_reports: dict[str, list[str]] = {}  # parent handing off -> child ids whose delivery waits
+        self.deferred_jobs: dict[str, list[Job]] = {}  # session handing off -> finished shells whose notice waits
         self.report_lock = asyncio.Lock()  # serializes report-route delivery and handoff route moves
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
         self.errors: dict[str, str] = {}  # session id -> how its last turn failed
@@ -3814,9 +3815,68 @@ class Runtime:
     async def _job_finished(self, job: Job) -> None:
         data = job.json() | {"output": clip(job.output, 30_000)}
         await self.bus.apublish("bash.finished", data, session_id=job.session_id)
-        if self.store.session(job.session_id) is None:
+        self._deliver_job_notice(job)
+
+    def _deliver_job_notice(self, job: Job) -> None:
+        """Tell the session that continues this job's work, never the one that handed it off.
+
+        Waking the old session starts a second copy of the task beside its continuation.
+        """
+        target = self._job_session(job)
+        if target is None:
             return
-        self._notify(job.session_id, self._job_notice(job), wake=not job.user_stopped)
+        if target in self.handoffs and target not in self.turns:
+            self.deferred_jobs.setdefault(target, []).append(job)  # nothing can start until the handoff settles
+            return
+        self._notify(target, self._job_notice(job), wake=not job.user_stopped)
+
+    def _job_session(self, job: Job) -> str | None:
+        """Where a job's notice belongs: its session, or the continuation of a handoff made after it started.
+
+        A job started in an old session the user went back to stays there.
+        """
+        session = self.store.session(job.session_id)
+        seen: set[str] = set()
+        while session is not None and session.id not in seen:
+            seen.add(session.id)
+            newer_id = self.store.continuation_of(session.id)
+            newer = self.store.session(newer_id) if newer_id else None
+            if newer is None or newer.created < job.started:
+                break
+            session = newer
+        return session.id if session is not None else None
+
+    def _job_root(self, job_id: str, root_id: str) -> str:
+        """The tree a job is filed under: this one, or one this root continues after a handoff."""
+        job = self.jobs.items.get(job_id)
+        current: str | None = root_id
+        seen: set[str] = set()
+        while job is not None and current and current not in seen:
+            if job.root == current:
+                return current
+            seen.add(current)
+            session = self.store.session(current)
+            current = session.continued_from if session is not None else None
+        return root_id
+
+    def _move_to_continuation(self, session_id: str, leftover: list[str | Notice]) -> None:
+        """Give the continuation what reached a session as it handed off: notices and queued messages."""
+        head = self._continuation_head(session_id)
+        if head is None or head.id == session_id:
+            return
+        for item in leftover:
+            text, notices = (item.text, (item.metadata,)) if isinstance(item, Notice) else (item, ())
+            self._notify(head.id, text, notices=notices)
+        moved = self.inputs.list(session_id)
+        if not moved:
+            return
+        self.inputs.transfer(session_id, head.id)
+        for item in moved:
+            self.bus.publish("input.removed", item, session_id=session_id)
+            self.bus.publish("input.added", self.inputs.get(head.id, item["id"]), session_id=head.id)
+        queued = self.inputs.queued(head.id)
+        if queued and head.id not in self.turns:
+            self._start_input(head.id, queued[0])
 
     @staticmethod
     def _job_notice(job: Job) -> str:
@@ -3972,7 +4032,7 @@ class Runtime:
             job_id = args.get("job_id")
             if not isinstance(job_id, str) or not job_id:
                 raise ToolError("job_id must be a non-empty string")
-            job = self.jobs.get(job_id, root=root.id)
+            job = self.jobs.get(job_id, root=self._job_root(job_id, root.id))
             incremental = "wait" in definitions["bash_output"]["parameters"]["properties"]
             return await bash_tool.read_job(job, args, ctx, reader=session.id if incremental else None,
                                             steering=self.inputs.has_pending(session.id, "steer"))
@@ -3981,7 +4041,7 @@ class Runtime:
             job_id = args.get("job_id")
             if not isinstance(job_id, str) or not job_id:
                 raise ToolError("job_id must be a non-empty string")
-            return bash_tool.killed(await self.jobs.kill(job_id, root=root.id))
+            return bash_tool.killed(await self.jobs.kill(job_id, root=self._job_root(job_id, root.id)))
 
         async def run_session(args: dict[str, Any], ctx: ToolContext) -> str:
             if args.get("agent") == agent_files.FORK_AGENT:
@@ -4981,6 +5041,11 @@ class Runtime:
                 await self._deliver(child_id)
             except Exception:
                 logging.getLogger(__name__).exception("deferred report for %s failed to deliver", child_id)
+        for job in self.deferred_jobs.pop(parent_id, []):
+            try:
+                self._deliver_job_notice(job)
+            except Exception:
+                logging.getLogger(__name__).exception("deferred notice for job %s failed to deliver", job.id)
 
     def _deliver_pending_reports(self) -> None:
         """Deliver routes a restart recovered: finished children whose parents have not been notified."""
@@ -5842,6 +5907,9 @@ class Runtime:
             watcher = self.notify.get(session_id)  # a message sent as the turn ended starts another turn
             if not handed_off:
                 await self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
+            if handed_off:
+                self._move_to_continuation(session_id, leftover)
+                leftover = []
             queued = self.inputs.queued(session_id)
             if queued and self.store.session(session_id) is not None:
                 if leftover:
