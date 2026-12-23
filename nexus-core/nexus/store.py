@@ -301,6 +301,8 @@ create table if not exists turn_attempt (
   reasoning_tokens integer
 );
 create index if not exists turn_attempt_request on turn_attempt(request_id, attempt);
+create index if not exists turn_attempt_session on turn_attempt(session_id);
+create index if not exists turn_attempt_turn on turn_attempt(turn_id);
 create table if not exists session_snapshot (
   session_id text primary key references session(id) on delete cascade,
   data text not null,
@@ -1613,6 +1615,58 @@ class Store:
         """Those of `shas` that no artifact record names any more."""
         return {sha for sha in shas
                 if not self.db.execute("select 1 from artifact where sha = ? limit 1", (sha,)).fetchone()}
+
+    def delete_session_rows(self, session_ids: list[str], limit: int) -> bool:
+        """Delete one bounded batch of a session set's heavy rows; return whether any are left.
+
+        Each call is one writer job, so `delete_project` and `delete_session` can loop over it and let other
+        sessions' writes run between batches; the session rows stay until the final cascade. Children go before
+        their parents and a parent is skipped while any child remains, so no foreign-key cascade can delete more
+        than `limit` rows of a table in one batch. Per-session tables (`event`, `message`, `turn_*`, search index
+        rows, prompt history, artifacts and snapshots) are covered; the rest is small enough for the cascade.
+        """
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        ids = sorted(set(session_ids))
+        if not ids:
+            return False
+        marks = ",".join("?" * len(ids))
+        params = (*ids, limit)
+        hit: list[tuple[str, str, tuple[str, ...]]] = []
+        with self.db:
+            for table in ("turn_attempt", "turn_tool"):
+                deleted = self.db.execute(
+                    f"delete from {table} where rowid in"
+                    f" (select rowid from {table} where session_id in ({marks}) limit ?)", params).rowcount
+                if deleted >= limit:
+                    hit.append((table, f"session_id in ({marks})", ids))
+            deleted = self.db.execute(
+                f"delete from turn_request where rowid in"
+                f" (select r.rowid from turn_request r where r.session_id in ({marks})"
+                " and not exists (select 1 from turn_attempt a where a.request_id = r.id) limit ?)", params).rowcount
+            if deleted >= limit:
+                hit.append(("turn_request", f"session_id in ({marks})", ids))
+            deleted = self.db.execute(
+                f"delete from turn where rowid in"
+                f" (select t.rowid from turn t where t.session_id in ({marks})"
+                " and not exists (select 1 from turn_attempt a where a.turn_id = t.id)"
+                " and not exists (select 1 from turn_request r where r.turn_id = t.id)"
+                " and not exists (select 1 from turn_tool o where o.turn_id = t.id) limit ?)", params).rowcount
+            if deleted >= limit:
+                hit.append(("turn", f"session_id in ({marks})", ids))
+            for table in ("message", "event", "search_final_answer", "prompt_history", "artifact", "session_snapshot"):
+                deleted = self.db.execute(
+                    f"delete from {table} where rowid in"
+                    f" (select rowid from {table} where session_id in ({marks}) limit ?)", params).rowcount
+                if deleted >= limit:
+                    hit.append((table, f"session_id in ({marks})", ids))
+            deleted = self.db.execute(
+                f"delete from search_index where rowid in"
+                f" (select rowid from search_index where session_id in ({marks}) limit ?)", params).rowcount
+            if deleted >= limit:
+                hit.append(("search_index", f"session_id in ({marks})", ids))
+        return any(self.db.execute(f"select 1 from {table} where {where} limit 1", keys).fetchone()
+                   for table, where, keys in hit)
 
     def delete_session(self, session_id: str) -> bool:
         with self.db:

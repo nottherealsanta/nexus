@@ -1,5 +1,6 @@
 import asyncio
 import io
+import threading
 
 import pytest
 from PIL import Image
@@ -239,6 +240,28 @@ def _version(text: str) -> str:
 
 def _ranges(*items):
     return [{"start": s, "end": e, "text": t} for s, e, t in items]
+
+
+async def test_read_file_and_directory_work_runs_off_the_loop_thread(ctx, monkeypatch):
+    import nexus.tools.read as read_module
+
+    (ctx.workspace / "a.txt").write_text("one\ntwo\n")
+    (ctx.workspace / "d").mkdir()
+    (ctx.workspace / "d" / "x").write_text("x")
+    original = read_module._load
+    threads: list[int] = []
+
+    def recording(*args, **kwargs):
+        threads.append(threading.get_ident())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(read_module, "_load", recording)
+    loop_thread = threading.get_ident()
+    text = await read({"path": "a.txt"}, ctx)
+    listing = await read({"path": "d"}, ctx)
+    assert text.startswith("[version ") and "     1\tone" in text
+    assert "is a directory" in listing and "x" in listing
+    assert len(threads) == 2 and all(tid != loop_thread for tid in threads)
 
 
 async def test_read_starts_with_the_file_version_also_when_partial(ctx):

@@ -344,6 +344,12 @@ def _config_stamp() -> tuple[int, str] | None:
     return len(raw), hashlib.sha256(raw).hexdigest()
 
 
+# Rows deleted per table in one writer job while a project or session tree is deleted; chosen so one job holds
+# the store lock well under 50 ms on a large history (events are the costly rows: their delete triggers update
+# storage_metrics and event_body refcounts).
+DELETE_BATCH = 1000
+
+
 class Runtime:
     @property
     def store(self) -> Store:
@@ -418,6 +424,7 @@ class Runtime:
         self._parents: dict[str, str | None] = {}  # session id -> parent id (never changes)
         self.removing_worktrees: set[Path] = set()
         self.closing_sessions: set[str] = set()
+        self.closing_projects: set[str] = set()
         self.handoffs: set[str] = set()  # sessions whose handoff summary is being written
         self.background: set[asyncio.Future[None]] = set()  # titles and automatic handoffs
         self.vision: dict[str, bool] = {}  # model id -> takes image input; set when a turn starts, absent means yes
@@ -657,32 +664,63 @@ class Runtime:
         self.bus.publish("project.deleted", {"id": project_id, "removed": True})
         return detached
 
+    async def _delete_sessions_batched(self, ids: set[str], final: Callable[[Store], bool]) -> bool:
+        """Delete `ids`'s heavy rows in bounded writer jobs, then run `final(store)` as the last one."""
+        keys = sorted(ids)
+        while await self._store.w.delete_session_rows(keys, DELETE_BATCH):
+            pass
+        return await self._store.w.run(final)
+
+    async def _complete_delete(self, delete: Callable[[], Awaitable[None]]) -> None:
+        """Run a delete to the end even if its caller is cancelled, releasing its closing sets only after it finishes."""
+        task = asyncio.create_task(delete())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
+
     async def delete_project(self, project_id: str) -> None:
+        if project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         sessions = self.store.sessions(project_id, kind=None)
         if any(self.inputs.list(session.id) for session in sessions):
             raise Conflict("project has pending inputs; remove them before deleting it")
         closing_ids = {session.id for session in sessions}
         self.closing_sessions.update(closing_ids)
-        try:
-            for session in sessions:
-                await self.interrupt(session.id, reason="the session's project was deleted")
-            ids = {session.id for session in sessions}
-            self.close_questions(ids, "the session's project was deleted")
-            for sid in ids:
-                self.pending_directories.pop(sid, None)
-            await self.jobs.cancel_for(ids)
-            sessions = self.store.sessions(project_id, kind=None)  # anything created while awaiting is deleted too
-            if any(self.inputs.list(session.id) for session in sessions):
-                raise Conflict("project has pending inputs; remove them before deleting it")
-            if not self.store.delete_project(project_id):
-                raise NotFound(f"no project {project_id}")
-            self._publish_tombstones(sessions)
-            manager = self.project_mcps.pop(project_id, None)
-            if manager is not None:
-                await manager.close()
-            self.bus.publish("project.deleted", {"id": project_id})
-        finally:
-            self.closing_sessions.difference_update(closing_ids)
+        self.closing_projects.add(project_id)
+
+        async def work() -> None:
+            nonlocal closing_ids
+            try:
+                for session in sessions:
+                    await self.interrupt(session.id, reason="the session's project was deleted")
+                ids = {session.id for session in sessions}
+                self.close_questions(ids, "the session's project was deleted")
+                for sid in ids:
+                    self.pending_directories.pop(sid, None)
+                await self.jobs.cancel_for(ids)
+                # Anything created while awaiting is deleted too (new sessions in this project are refused now).
+                sessions_now = self.store.sessions(project_id, kind=None)
+                found = {session.id for session in sessions_now} - closing_ids
+                if found:
+                    closing_ids |= found
+                    self.closing_sessions.update(found)
+                if any(self.inputs.list(session.id) for session in sessions_now):
+                    raise Conflict("project has pending inputs; remove them before deleting it")
+                if not await self._delete_sessions_batched(
+                        {session.id for session in sessions_now}, lambda store: store.delete_project(project_id)):
+                    raise NotFound(f"no project {project_id}")
+                self._publish_tombstones(sessions_now)
+                manager = self.project_mcps.pop(project_id, None)
+                if manager is not None:
+                    await manager.close()
+                self.bus.publish("project.deleted", {"id": project_id})
+            finally:
+                self.closing_sessions.difference_update(closing_ids)
+                self.closing_projects.discard(project_id)
+
+        await self._complete_delete(work)
 
     # -- sessions ------------------------------------------------------------
 
@@ -1500,6 +1538,8 @@ class Runtime:
     def fork_message(self, session_id: str, message_id: str) -> dict[str, Any]:
         """Create an idle branch before a user message and return that message as an unsent draft."""
         source = self.session(session_id)
+        if source.project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if source.archived:
             raise Conflict("unarchive the session before forking a message")
         if source.kind != "user" or self._worker_ref(source):
@@ -1677,6 +1717,8 @@ class Runtime:
                        continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
                        connected_providers: set[str] | None = None) -> Session:
         """`start_in_worktree`: a `worktrees.start_offer` result; the session gets the worktree nudge (plan 48)."""
+        if project.id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if start_in_worktree is not None and not start_in_worktree.get("available"):
             raise ValueError("a worktree needs a Git repository with at least one commit")
         plan = self._plan_session(project, model=model, permission=permission, effort=effort, agent=agent, parent=parent,
@@ -2476,40 +2518,50 @@ class Runtime:
         pending = [item for sid in ids for item in self.inputs.list(sid)]
         if pending and not drop_inputs:
             raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
-        self.closing_sessions.update(ids)
-        try:
-            for side in self.store.sessions(kind="btw"):
-                if side.fork_info()["parent_id"] in ids:
-                    await self.delete_session(side.id, drop_inputs=True)
-            await self.interrupt(session_id, reason="the session was deleted")  # also interrupts descendants
-            descendants = self.store.descendants(session_id)
-            ids = {session_id, *(child.id for child in descendants)}
-            for sid in ids:
-                self.warmers.pop(sid, None)
-                self.cache_blocked.pop(sid, None)
-            pending = [item for sid in ids for item in self.inputs.list(sid)]
-            if pending and not drop_inputs:
-                raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
-            for item in pending:
-                removed = self.inputs.remove(item["session_id"], item["id"])
-                self.bus.publish("input.removed", removed, session_id=item["session_id"])
-            self.close_questions(ids, "the session was deleted")
-            root = self.session(session_id)
-            runner = self._hook_runner(root, Path(root.directory))
-            if runner is not None and runner.has("SessionEnd"):
-                await runner.fire("SessionEnd", reason="deleted")  # side effects only: the session's log is about to go
-            for sid in ids:
-                self.pending_directories.pop(sid, None)  # a queued move must not apply to a deleted session
-            await self.browser.release(list(ids))  # its tabs must not outlive it
-            await self.jobs.cancel_for(ids)  # a background command must not outlive the session that started it
-            shas = {a["sha"] for sid in ids for a in self.store.artifacts(sid)}
-            if not self.store.delete_session(session_id):
-                raise NotFound(f"no session {session_id}")
-            for sha in self.store.orphan_blobs(shas):  # the descendants went with it (on delete cascade)
-                artifacts.remove_blob(sha)
-            self._publish_tombstones(descendants, session_id)
-        finally:
-            self.closing_sessions.difference_update(ids)
+        closing_ids = set(ids)
+        self.closing_sessions.update(closing_ids)
+
+        async def work() -> None:
+            nonlocal ids, closing_ids
+            try:
+                for side in self.store.sessions(kind="btw"):
+                    if side.fork_info()["parent_id"] in ids:
+                        await self.delete_session(side.id, drop_inputs=True)
+                await self.interrupt(session_id, reason="the session was deleted")  # also interrupts descendants
+                descendants = self.store.descendants(session_id)
+                ids = {session_id, *(child.id for child in descendants)}
+                found = ids - closing_ids
+                if found:
+                    closing_ids |= found
+                    self.closing_sessions.update(found)
+                for sid in ids:
+                    self.warmers.pop(sid, None)
+                    self.cache_blocked.pop(sid, None)
+                pending = [item for sid in ids for item in self.inputs.list(sid)]
+                if pending and not drop_inputs:
+                    raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
+                for item in pending:
+                    removed = self.inputs.remove(item["session_id"], item["id"])
+                    self.bus.publish("input.removed", removed, session_id=item["session_id"])
+                self.close_questions(ids, "the session was deleted")
+                root = self.session(session_id)
+                runner = self._hook_runner(root, Path(root.directory))
+                if runner is not None and runner.has("SessionEnd"):
+                    await runner.fire("SessionEnd", reason="deleted")  # side effects only: the session's log is about to go
+                for sid in ids:
+                    self.pending_directories.pop(sid, None)  # a queued move must not apply to a deleted session
+                await self.browser.release(list(ids))  # its tabs must not outlive it
+                await self.jobs.cancel_for(ids)  # a background command must not outlive the session that started it
+                shas = {a["sha"] for sid in ids for a in self.store.artifacts(sid)}
+                if not await self._delete_sessions_batched(ids, lambda store: store.delete_session(session_id)):
+                    raise NotFound(f"no session {session_id}")
+                for sha in self.store.orphan_blobs(shas):  # the descendants went with it (on delete cascade)
+                    artifacts.remove_blob(sha)
+                self._publish_tombstones(descendants, session_id)
+            finally:
+                self.closing_sessions.difference_update(closing_ids)
+
+        await self._complete_delete(work)
 
     def _publish_tombstones(self, sessions: list[Session], root_id: str | None = None) -> None:
         """Publish one minimal, global deletion record per deleted session.
@@ -4149,6 +4201,8 @@ class Runtime:
             raise Conflict("External workers cannot be forked: CLI context and tools cannot be made into a Nexus read-only fork")
         if parent.id in self.closing_sessions:
             raise Conflict("session is being deleted")
+        if parent.project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if parent.archived:
             raise Conflict(f"session {parent.id} is archived; unarchive it before creating a sub agent")
         snapshot = copy.deepcopy(self.snapshot_for(parent))

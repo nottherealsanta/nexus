@@ -141,7 +141,7 @@ class Topics:
                     self._on_error(session, exc)
                 return session.topic
             if topic and self.store.session(session_id) is not None:
-                self.store.set_topic(session_id, topic, seq)
+                await self.store.w.set_topic(session_id, topic, seq)
                 return topic
             return session.topic
         finally:

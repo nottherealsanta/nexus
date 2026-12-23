@@ -289,6 +289,20 @@ SQLite work must not run on the event loop. The store has **one write connection
   takes the bus lock before the store lock, as `publish` does. `await store.r.<method>(...)` (read methods only, `store.READ_METHODS`) and
   `await store.r.run(fn)` run on one of four reader threads, inside one read snapshot (`begin` ... `commit`), so a
   multi-query read is consistent. A write on a reader raises `OperationalError` (readonly).
+- **Project and session deletion.** `Runtime.delete_project` and `Runtime.delete_session` do not cascade a large
+  history in one synchronous call or one writer job. `Store.delete_session_rows` deletes one bounded batch of the
+  heavy per-session rows (`event`, `message`, `turn`, `turn_request`, `turn_attempt`, `turn_tool`, `search_index`,
+  `search_final_answer`, `prompt_history`, `artifact`, `session_snapshot`; `DELETE_BATCH` rows per table per call) and
+  the runtime awaits it in a loop, one `store.w` job per batch, so other sessions' writes run between batches; the
+  existing cascade then removes the small remainder in a final `store.w` job. Pending inputs are checked before the
+  first batch; `closing_sessions` holds every deleted id and `closing_projects` refuses new sessions in a project
+  being deleted until the final job finishes. A cancelled caller waits for the deletion to finish before those sets
+  are released, and a crash part-way leaves the project and sessions listed for a retry. The `turn_attempt`
+  `session_id`/`turn_id` indexes keep the batched deletes and the final cascade indexed; FTS5 has no index on
+  `search_index.session_id`, so its batch scans the FTS table (measured under the bound at 50k rows).
+- **Other off-loop writes and file work.** `Topics.ensure` awaits `store.w.set_topic` on the writer thread (keeping
+  its return value). The `read` tool does directory listing, `is_file`, `read_bytes`, hashing, decoding, splitting
+  and paging on a worker thread via `asyncio.to_thread`, with identical output and errors.
 - **Durability and order.** A store method commits before it returns, so an awaited write is durable when the await
   completes; commits are not batched (`synchronous = normal` in WAL does not sync per commit, so there is nothing to
   gain without weakening that). The writer queue is FIFO. A write queued from a task that is then cancelled still
