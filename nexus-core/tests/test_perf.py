@@ -1,10 +1,16 @@
 import asyncio
+import logging
+import re
+import subprocess
+import sys
 import time
 
 import pytest
 from test_server import setup  # noqa: F401 - the shared server fixture
+from waiting import until
 
-from nexus.perf import Perf, render
+from nexus.llmhub.types import Text
+from nexus.perf import TURN_START_PHASES, Perf, render
 
 
 async def test_requests_carry_server_timing_and_echo_the_trace(setup):  # noqa: F811
@@ -91,6 +97,138 @@ async def test_a_stall_waiting_for_a_lock_names_its_holder():
     assert any(h["lock"] == "store lock" and h["thread"] == "store-writer_0" and h["stack"]
                for h in stall["holders"])
     assert "store lock held by store-writer_0" in render(perf.json(), [])
+
+
+def _empty_phases() -> dict[str, float]:
+    return {name: 0.0 for name in TURN_START_PHASES}
+
+
+async def _prompt_and_finish(rt, client, sid, text="hello"):
+    response = await client.post(f"/api/session/{sid}/prompt", json={"text": text})
+    assert response.status_code == 202, response.text
+    await until(lambda: sid not in rt.turns, "the turn to finish")
+
+
+async def test_a_slow_hook_names_the_hook_phase(setup, caplog):  # noqa: F811
+    rt, client, provider, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+
+    class SlowHook:
+        def has(self, event):
+            return event == "UserPromptSubmit"
+
+        async def fire(self, event, **kwargs):
+            await asyncio.sleep(0.6)
+            return []
+
+    rt._hook_runner = lambda *args, **kwargs: SlowHook()
+    rt.perf.slow_turn_starts.clear()
+    caplog.set_level(logging.WARNING, logger="nexus.perf")
+    provider.replies = [[Text("done")]]
+    await _prompt_and_finish(rt, client, sid, text="private prompt words")
+
+    report = (await client.get("/api/debug/perf")).json()
+    assert len(report["slow_turn_starts"]) == 1
+    entry = report["slow_turn_starts"][0]
+    assert entry["turn_id"].startswith("trn_") and entry["total_ms"] >= 500
+    assert entry["phases"]["hooks"] >= 500
+    assert set(entry["phases"]) == set(TURN_START_PHASES)
+    assert abs(sum(entry["phases"].values()) - entry["total_ms"]) <= 0.1 * len(entry["phases"])
+    lines = [r.getMessage() for r in caplog.records if r.name == "nexus.perf" and "slow turn start" in r.getMessage()]
+    assert len(lines) == 1 and entry["turn_id"] in lines[0] and "hooks " in lines[0]
+    assert "private prompt words" not in lines[0]
+    assert "trn_" in render(report, [])
+
+
+async def test_a_slow_image_lookup_names_the_image_lookup_phase(setup):  # noqa: F811
+    rt, client, provider, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    original = rt.image_input
+
+    async def slow_image(ref):
+        await asyncio.sleep(0.6)
+        return await original(ref)
+
+    rt.image_input = slow_image
+    rt.perf.slow_turn_starts.clear()
+    provider.replies = [[Text("done")]]
+    await _prompt_and_finish(rt, client, sid)
+
+    report = (await client.get("/api/debug/perf")).json()
+    entry = report["slow_turn_starts"][-1]
+    assert entry["phases"]["image_lookup"] >= 500
+    assert abs(sum(entry["phases"].values()) - entry["total_ms"]) <= 0.1 * len(entry["phases"])
+
+
+async def test_a_fast_turn_records_no_slow_turn_start(setup):  # noqa: F811
+    rt, client, provider, workspace = setup
+    sid = (await client.post("/api/session", json={"directory": str(workspace)})).json()["id"]
+    rt.perf.slow_turn_starts.clear()
+    provider.replies = [[Text("done")]]
+    await _prompt_and_finish(rt, client, sid)
+    report = (await client.get("/api/debug/perf")).json()
+    assert report["slow_turn_starts"] == [] and report["turn_start_slow_ms"] == 500.0
+
+
+def test_slow_turn_start_entry_phases_sum_to_total_and_render(caplog):
+    caplog.set_level(logging.WARNING, logger="nexus.perf")
+    perf = Perf()
+    phases = _empty_phases()
+    phases["hooks"] = 600.0
+    phases["agent_build"] = 12.34
+    perf.record_turn_start("trn_slow", 620.5, phases)
+    perf.record_turn_start("trn_fast", 499.0, phases)
+    entries = perf.json()["slow_turn_starts"]
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry["turn_id"] == "trn_slow" and entry["total_ms"] == 620.5
+    assert abs(sum(entry["phases"].values()) - entry["total_ms"]) <= 0.1 * len(entry["phases"])
+    assert entry["phases"]["hooks"] == 600.0 and entry["phases"]["agent_build"] == 12.3
+    assert entry["phases"]["other"] == pytest.approx(8.2, abs=0.1)
+    assert len([r for r in caplog.records if "slow turn start" in r.getMessage()]) == 1
+    text = render(perf.json(), [], top=5)
+    assert "Slow turn starts ≥500 ms" in text and "trn_slow" in text and "hooks 600.0 ms" in text
+
+
+def test_a_measured_phase_is_not_adjusted_when_other_is_zero(caplog):
+    caplog.set_level(logging.WARNING, logger="nexus.perf")
+    perf = Perf()
+    phases = _empty_phases()
+    phases["hooks"] = 600.0
+    phases["agent_build"] = 30.0
+    perf.record_turn_start("trn_over", 620.5, phases)
+    entry = perf.json()["slow_turn_starts"][0]
+    assert entry["phases"]["agent_build"] == 30.0
+    assert entry["phases"]["hooks"] == 600.0
+    assert entry["phases"]["other"] == 0.0
+
+
+def test_daemon_logging_configuration_adds_a_timestamp():
+    script = (
+        "from nexus.daemon import configure_logging\n"
+        "import logging\n"
+        "configure_logging()\n"
+        "logging.getLogger('nexus.perf').warning('slow request GET turns 1 ms')\n"
+    )
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    line = result.stderr.strip()
+    assert re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} WARNING nexus\.perf: slow request GET turns 1 ms$", line)
+
+
+def test_uvicorn_log_lines_have_a_timestamp_and_appear_once():
+    script = (
+        "import logging\n"
+        "import uvicorn\n"
+        "from nexus.daemon import configure_logging, _uvicorn_log_config\n"
+        "configure_logging()\n"
+        "config = uvicorn.Config(None, log_config=_uvicorn_log_config())\n"
+        "config.configure_logging()\n"
+        "logging.getLogger('uvicorn.error').warning('Application startup complete.')\n"
+    )
+    result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    lines = result.stderr.strip().splitlines()
+    assert len(lines) == 1
+    assert re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} WARNING:\s+Application startup complete\.$", lines[0])
 
 
 def test_short_lateness_is_not_a_stall():

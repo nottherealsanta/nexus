@@ -48,22 +48,48 @@ first date header, or its own top row above the empty message), so it never move
 Rune keeps only those two controls at the top: it has no inline title/message filter and no Project/All projects
 chips, and its scope stays reachable through the `sessions.scope_toggle` command and the `appearance.session_scope`
 setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps its scope control and inline filter.
+On Rune desktop the left sidebar has a fourth **Search** view beside Sessions, Files and Git, opened by ⌘⇧F or its
+icon. It runs a content search over the same project or session worktree as Files, groups results by collapsible
+file, highlights each match on its trimmed line, and clicking a row (or entering it with the arrow keys) opens the
+file tab at that line and column while the panel stays open. The query has case, whole-word and regex toggles plus
+collapsed include/exclude globs; typed queries debounce 200 ms and stale replies are dropped. An editor selection
+seeds the query. The query and results persist while switching sidebar tabs, and Esc returns focus to the editor.
+The TUI and the phone keep their existing sidebar.
 
 | Kind | Shows |
 | --- | --- |
 | `session` | The timeline and its composer |
-| `file` | The editor with Markdown / Mermaid rendering. Rune's source footer offers find/replace and a clickable line/column position (⌃G). Native macOS Rune can also open picker-selected local files (⌘O) outside a workspace without granting Core filesystem access. |
+| `file` | The editor with Markdown / Mermaid rendering. Rune's source footer shows line/column (⌃G), selection and caret counts, language, indentation, encoding and line endings, with clickable language and indentation pickers; find/replace has case, regex and whole-word options. In a project or worktree source tab, the gutter marks the current buffer's added (green), modified (amber) and deleted (red wedge) lines against `HEAD`; clicking a marker opens an anchored peek with that change's old/new lines, `N of M`, previous/next, close (Esc) and **Revert this change** (one undo step, not saved), and `F7`/`⇧F7` step between changes. Untracked files, non-Git folders, local picker files and files whose `HEAD` text is loading or unavailable show no markers. The TUI keeps its current file view and keys. Native macOS Rune can also open picker-selected local files (⌘O) outside a workspace without granting Core filesystem access. |
 | `diff` | A Git change |
+| `tool diff` | Rune's tool-edit or changed-files diff (`Tab::DiffDoc`, kept in `s.diff.docs` for the session; restored layouts drop it as unavailable) |
 | `terminal` | A user terminal ([terminals.md](terminals.md)) |
 | `browser` | Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved), live where available and screenshot otherwise; placeholder in NSH |
 
 Rune Markdown tabs offer **Source**, **Live** (click a rendered block to edit its source) and **Rich**
 (edit rendered paragraphs and `#` headings directly, the initial default). Hover over the toolbar icons for
-their names. **Editor settings** remembers Live or Rich as the
-default on this client. Use Live or Source for structures that Rich displays read-only, including lists,
+their names. A Live block's gutter numbers the current buffer's physical source lines (matching Source and
+⌃G), and its height follows the wrapped text at the available width; prose uses reading typography while code
+and tables stay monospace. **Settings › Editor → Default Markdown view** (also in the editor's gear strip)
+remembers Live or Rich as the default on this client. Use Live or Source for structures that Rich displays read-only, including lists,
 tables and fenced code. ⌘F and ⌥⌘F search and replace in source. Local macOS tabs require a fresh picker
 selection after restarting Rune. If a save conflicts with a disk change, copy your edits before closing
 the tab and reopening the file.
+
+Rune's source editor adds multi-cursor (Alt-click, ⌘D next occurrence, ⌥⌘↑/↓, Esc collapse), line
+move/duplicate (⌥↑/↓, ⇧⌥↑/↓), per-language comment toggle (⌘/, scoped to the focused editor),
+Tab / ⇧Tab (VS Code semantics: Tab inserts to the next tab stop at each caret when the caret or
+selection is on one line, replacing a same-line selection, and only a multi-line selection indents
+lines; ⇧Tab outdents each caret's line; the palette's Indent selection / Outdent selection commands
+stay line-based), auto-indent and bracket auto-close/matching, current-line highlight, a
+word-wrap toggle (⌥Z), a whitespace background toggle (⇧⌥Z), leading-whitespace indentation guides
+(on by default, **Settings › Editor → Indentation guides**), and **Settings › Editor** rows for
+trim-trailing-whitespace / final-newline on save (both off by default) and the default Markdown view.
+These settings are saved per Rune client; the editor's gear strip is a shortcut to the same values and
+stays in sync with Settings. Language detection covers the
+toolkit's top languages plus common shell dotfiles; indentation is detected from content and can be
+overridden from the footer. Files over Core's 1 MiB text cap stay on the info card, which now says
+they open in the system editor. Sticky scroll is not drawn; the whitespace toggle uses subtle
+background marks rather than glyph substitution.
 
 The Rune browser pane has one toolbar strip above the page in both modes. It never wraps, scrolls or clips: refresh,
 title / URL (the URL ellipsizes first) with loading, error and agent-driving status, a Live / Screenshot chip, icon
@@ -99,8 +125,21 @@ The inspector stays its own web page.
 
 Terminal tabs keep the [terminals](terminals.md) contract (control, read-only banner, detach versus terminate). There
 is no hiding: closing a terminal tab terminates it, asking first while it runs. A file tab with unsaved changes shows a
-dot; closing it, or a group holding it, asks Save, Discard or Cancel. One buffer serves every tab of the file. There are
-no preview (italic) tabs.
+dot; closing it, or a group holding it, asks Save, Discard or Cancel. One buffer serves every tab of the file.
+
+**Rune desktop tabs (Rune only; TUI unchanged):** a single click on a Files-tree file or a Git/search row opens an
+italic **preview** tab that the next single click in the same group replaces (one preview per group). Editing,
+saving, or double-clicking the file or its tab pins it; a dirty tab is never replaced. Session, terminal, browser and
+other non-file tabs are unchanged, and timeline links open pinned tabs. The dirty dot is a separate mark that the
+hover close × replaces. Right-clicking a tab (or the palette) offers **Close others** and **Close to the right**,
+which guard dirty files once for the batch with their list and close nothing until confirmed. **⌘⇧T** reopens the
+most recently closed file, diff or session tab at its old group and position (up to 20, repeated presses walk back;
+restored pinned). **⌃Tab / ⌃⇧Tab** walks the focused group's most-recently-used tabs; Rune reports no Tab key-up, so
+each press activates immediately over a frozen order and the MRU history commits when the walk settles. **⌥⌘S** saves
+every dirty file through the revisioned save, leaving stale conflicts unsaved and reported. The Editor setting
+**Auto-save** is off (default), after delay (1 s after the last edit) or on focus change (tab, group or window blur);
+a file without a path is never auto-saved, and a stale-save conflict stops auto-save for that file until resolved. The
+preview flag is not persisted: a restored layout pins its preview.
 
 ## Restore and narrow widths
 
@@ -224,6 +263,22 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   Scroll bar switch the rail and bar. Rune's other `rune-kit` scroll views (sidebar, Settings, file editor, usage)
   keep their fully rounded 6 pt thumb widening to 10 pt over 120 ms and a hover-only track (2026-12-20 for both
   clients' rail and scroll bar; Rune-only scroll-view polish from 2026-12-06; [porting-ledger](porting-ledger.md)).
+- **Diff tabs (Rune):** Git changes, file-buffer diffs and tool-edit/changed-files tabs share one component
+  (`src/diff.rs` pure model and `src/diff_view.rs` view). Side-by-side and inline toggle, remembered client-locally
+  (`rune-diff-style.json` / `nexus.rune.diff`); below 1100 px the view is inline and the toggle says why.
+  Changed line pairs get word-level highlights, with a similarity cut-off; the current change keeps its red/green
+  lines and carries a thin accent bar at the left edge instead of recolouring them. Full-text diffs use a bounded
+  Myers diff (common prefix/suffix trimmed), collapse unchanged regions ("Expand N lines", plus ±20 steps for
+  larger regions), and fall back to a stated region block when texts differ too much (a Git diff falls back to its
+  stored hunks); patch-only tool hunks never collapse and say so. Git diff loads are generation-tagged, keep the
+  previous document while reloading and drop stale replies; buffer diffs are cached on load/edit, not computed per
+  frame. Header shows path, `+N −M`, the change position ("3 of 12") and previous/next buttons; `F7`/`⇧F7` navigate
+  changes (`diff.next_change` / `diff.prev_change`, clients nsh only; the same commands also step gutter changes in
+  a Source editor tab, while the TUI keeps F7 for `@path`). Draws at most 2,000 visible rows after collapsing and
+  states how many rows are hidden. A timeline edit/write/patch row has
+  **Open diff** (its stored hunks, or an honest synthesized write/old-new patch) and an activity row with edit
+  counts has **Open changes** for its multi-file, collapsible, per-file `+N −M` view; repeated edits to one file
+  keep `Edit 1`, `Edit 2` in order.
 - **Persistence:** `src/layout_store.rs` saves desktop trees by project and worktree in `rune-layouts.json` under
   `NEXUS10_HOME` (browser: `nexus.rune.layouts` in localStorage). It restores the tree and focus, drops missing or
   archived sessions, re-reads files and drops failed reads, and checks terminal IDs against Core before pruning

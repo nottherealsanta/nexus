@@ -8,6 +8,7 @@ import pytest
 
 from nexus import storeio
 from nexus.inputs import Inputs
+from nexus.llmhub.types import Done, PartDone, Text
 from nexus.store import Store
 
 LOGGER = "nexus.storeio"
@@ -145,3 +146,220 @@ def test_input_queued_on_the_loop_is_seen_by_a_contended_read(store):
     item, queued, holder = asyncio.run(go())
     holder.join()
     assert [i["id"] for i in queued] == [item["id"]]
+
+
+def _runtime_with_turn(store, tmp_path):
+    from nexus.bus import Bus
+    from nexus.runtime import Runtime
+
+    runtime = Runtime(store, Bus())
+    runtime.bus.attach(store)
+    project, _ = store.project_for_path(str(tmp_path))
+    session = store.create_session(project, title="stall", agent="build", model="")
+    turn = store.start_turn(session.id)
+    store.finish_turn(turn["id"], "completed")
+    return runtime, session.id, turn["id"]
+
+
+def test_turn_summary_publish_does_not_wait_on_the_loop(store, tmp_path):
+    runtime, session_id, turn_id = _runtime_with_turn(store, tmp_path)
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        task = asyncio.create_task(runtime.publish_turn_summary(session_id, turn_id))
+        started = time.perf_counter()
+        await asyncio.sleep(0.05)
+        assert time.perf_counter() - started < 0.2
+        assert not task.done()
+        await task
+        return time.perf_counter() - started
+
+    elapsed = asyncio.run(go())
+    holder.join()
+    assert elapsed >= 0.25
+    assert any(e["type"] == "turn.summary" for e in store.events(session_id))
+
+
+def test_job_finished_publish_does_not_wait_on_the_loop(store, tmp_path):
+    from nexus.bash_jobs import Job
+
+    runtime, session_id, _ = _runtime_with_turn(store, tmp_path)
+    runtime.turns[session_id] = object()  # an active turn: the notice goes to its inbox without a write
+    job = Job("job_1", session_id, session_id, "true", str(tmp_path), None, time.time(),
+              finished=time.time(), exit_code=0)
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        task = asyncio.create_task(runtime._job_finished(job))
+        started = time.perf_counter()
+        await asyncio.sleep(0.05)
+        assert time.perf_counter() - started < 0.2
+        assert not task.done()
+        await task
+        return time.perf_counter() - started
+
+    elapsed = asyncio.run(go())
+    holder.join()
+    assert elapsed >= 0.25
+    assert any(e["type"] == "bash.finished" for e in store.events(session_id))
+    assert len(runtime.inboxes[session_id]) == 1
+
+
+def test_set_wal_truncate_does_not_wait_for_the_writer(store):
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        started = time.perf_counter()
+        store.set_wal_truncate(10_000)
+        elapsed = time.perf_counter() - started
+        await asyncio.sleep(0.05)
+        return elapsed
+
+    elapsed = asyncio.run(go())
+    holder.join()
+    assert elapsed < 0.1
+    assert store._threads.checkpointer.truncate_above == 10_000
+
+
+def test_usage_refresh_write_does_not_wait_on_the_loop(tmp_path, monkeypatch):
+    from nexus import provider_usage
+
+    store = Store(tmp_path / "usage.db")
+    try:
+        async def fetch():
+            return {"fetched": 123, "providers": []}
+
+        monkeypatch.setattr(provider_usage, "providers_usage", fetch)
+        cache = provider_usage.UsageCache(store, lambda: 10)
+        holder = hold_in_thread(store._lock, 0.35)
+
+        async def go():
+            task = asyncio.create_task(cache.refresh())
+            started = time.perf_counter()
+            await asyncio.sleep(0.05)
+            assert time.perf_counter() - started < 0.2
+            assert not task.done()
+            await task
+            return time.perf_counter() - started
+
+        elapsed = asyncio.run(go())
+        holder.join()
+        assert elapsed >= 0.25
+        assert cache.snapshot()["fetched"] == 123
+    finally:
+        store.close()
+
+
+def test_config_watcher_project_paths_does_not_wait_for_the_writer(store, tmp_path):
+    from nexus.bus import Bus
+    from nexus.runtime import Runtime
+    from nexus.server import project_paths
+
+    project, _ = store.project_for_path(str(tmp_path))
+    runtime = Runtime(store, Bus())
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        started = time.perf_counter()
+        paths = await project_paths(runtime)
+        elapsed = time.perf_counter() - started
+        await asyncio.sleep(0.05)
+        return paths, elapsed
+
+    paths, elapsed = asyncio.run(go())
+    holder.join()
+    assert paths == [project.path]
+    assert elapsed < 0.1
+
+
+class _TurnProvider:
+    name = "scripted"
+
+    async def stream(self, req):
+        yield PartDone(Text("ok"))
+        yield Done("end_turn")
+
+
+def _turn_runtime(store, tmp_path, monkeypatch):
+    from conftest import remembering
+
+    from nexus.server import make_runtime
+
+    monkeypatch.setattr("nexus.runtime.provider_for", lambda ref: (_TurnProvider(), ref.partition("/")[2]))
+    runtime = make_runtime(remembering(store, "scripted/m"))
+    workspace = tmp_path / "proj"
+    workspace.mkdir(exist_ok=True)
+    project = runtime.open_project(str(workspace))
+    session = runtime.create_session(project, title=None, model=None, permission=None)
+    return runtime, session
+
+
+async def test_double_interrupt_during_summary_publish_still_ends_idle(store, tmp_path, monkeypatch):
+    runtime, session = _turn_runtime(store, tmp_path, monkeypatch)
+    started, release = asyncio.Event(), asyncio.Event()
+    original = runtime.publish_turn_summary
+
+    async def paused(session_id, turn_id, **kwargs):
+        started.set()
+        await release.wait()
+        await original(session_id, turn_id, **kwargs)
+
+    monkeypatch.setattr(runtime, "publish_turn_summary", paused)
+    runtime.prompt(session.id, "hello")
+    turn_task = runtime.turns[session.id]
+    await asyncio.wait_for(started.wait(), timeout=3)
+    holder = hold_in_thread(store._lock, 1.0)
+    release.set()
+    await asyncio.sleep(0.05)
+    first = asyncio.create_task(runtime.interrupt(session.id))
+    await asyncio.sleep(0.05)
+    second = asyncio.create_task(runtime.interrupt(session.id))
+    while holder.is_alive() or not first.done() or not second.done():
+        await asyncio.sleep(0.05)
+    await first
+    await second
+    assert turn_task.done()
+    assert session.id not in runtime.turns
+    assert not runtime._session_busy(runtime.session(session.id))
+    runtime.prompt(session.id, "again")
+    next_task = runtime.turns[session.id]
+    await asyncio.wait_for(next_task, timeout=3)
+    assert session.id not in runtime.turns
+
+
+async def test_summary_failure_still_ends_idle(store, tmp_path, monkeypatch):
+    runtime, session = _turn_runtime(store, tmp_path, monkeypatch)
+
+    async def fail(*args, **kwargs):
+        raise RuntimeError("summary failed")
+
+    monkeypatch.setattr(runtime, "publish_turn_summary", fail)
+    runtime.prompt(session.id, "hello")
+    task = runtime.turns[session.id]
+    await asyncio.wait_for(task, timeout=3)
+    assert session.id not in runtime.turns
+    assert not runtime._session_busy(runtime.session(session.id))
+    statuses = [e for e in store.events(session.id, limit=200) if e["type"] == "session.status"]
+    assert statuses and statuses[-1]["data"]["status"] == "idle"
+
+
+async def test_killing_job_under_lock_keeps_finish_event_and_notice(store, tmp_path):
+    runtime, session_id, _ = _runtime_with_turn(store, tmp_path)
+    runtime.turns[session_id] = object()
+    job = await runtime.jobs.start(session_id=session_id, root=session_id, command="sleep 30",
+                                   directory=tmp_path, timeout=None, on_finish=runtime._job_finished)
+    holder = hold_in_thread(store._lock, 1.6)
+    started = time.perf_counter()
+    await runtime.jobs.kill(job.id)
+    assert time.perf_counter() - started >= 0.9
+    assert runtime.jobs.finish_tasks
+    while holder.is_alive():
+        await asyncio.sleep(0.05)
+    if runtime.jobs.finish_tasks:
+        await asyncio.gather(*list(runtime.jobs.finish_tasks), return_exceptions=True)
+    assert not runtime.jobs.finish_tasks
+    events = [e for e in store.events(session_id, limit=500) if e["type"] == "bash.finished"]
+    assert len(events) == 1 and events[0]["data"]["id"] == job.id
+    assert len(runtime.inboxes[session_id]) == 1
+    runtime.turns.pop(session_id, None)
+    await runtime.jobs.shutdown()

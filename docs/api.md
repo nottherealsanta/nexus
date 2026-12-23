@@ -262,6 +262,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git |
 | GET | `/api/project/{id}/git` | `?worktree=` | registered checkout status and changed paths |
 | GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each; an untracked file's synthesized new-file patch is in `unstaged` |
+| GET | `/api/project/{id}/git/file` | `?path=`, `?ref=`, `?worktree=` | one file's text at `HEAD`, `:index`, a branch, tag or commit: `{path, ref, commit, exists, text, size, reason}`; `text` is null with a reason for binary or over 1 MiB text |
 | GET | `/api/project/{id}/git/live` | `?worktree=` | working and idle sessions associated with the registered checkout |
 | POST | `/api/project/{id}/git/action` | keyed; `{action, worktree?, paths?, value?, confirmed_live?}` | stage, unstage, commit, fetch, pull, push, switch or branch action |
 | POST | `/api/project/{id}/files` | `?session=` | create, rename or delete a workspace entry |
@@ -271,7 +272,14 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/image` | `?src=` (the markdown src as written, URL-encoded) | a local image a session message references, streamed with an image `content-type`, `nosniff`, `sandbox` and `cache-control: private, max-age=60` ([Session images](#session-images)) |
 | PUT | `/api/project/{id}/file` | `?path=`, `?session=`; `{content, expected_revision}` | writes only if the revision still matches; `"new"` creates; 409 `stale_file` ([File writes](#file-writes-k10)) |
 | POST | `/api/project/{id}/file/open` | `?path=`, `?session=` | hands a regular workspace file to the OS default application (`open`, `xdg-open`, `startfile`) on Core's machine; refused unless the request comes straight from loopback; with `?reveal=1` it instead shows a file, a folder, or (empty `path`) the workspace root in the file manager (`open -R`, `xdg-open` on the folder or the file's parent, `explorer /select,`; the root itself opens as a folder) and returns `{revealed}` |
-| GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths containing `q` |
+| GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths ranked by exact basename, basename prefix, basename substring, path substring, then fuzzy subsequence ([files.md](files.md#search)) |
+| GET | `/api/fs/stat` | `?path=` absolute, `~` expanded | stat facts `{path, requested, kind, size, mtime, mime, editable, too_large, project}`; `project` is `{project_id, directory, path}` inside a known root/worktree ([files.md](files.md)) |
+| GET | `/api/fs/list` | `?path=` absolute | one directory level `{path, requested, entries}` |
+| GET/PUT | `/api/fs/file` | GET `?path=`; PUT `{path, content, revision}` | text `{path, requested, content, revision, language}` or 415 `not_text`; write is revisioned (409 `stale_file`, `"new"` creates), atomic on the resolved target |
+| GET | `/api/fs/raw` | `?path=` absolute | raw bytes streamed with the same headers and single-range 206/416 behavior as the project raw route |
+| POST | `/api/fs/open` | `{path, action: "open" \| "reveal"}` | open a regular file with the system app or reveal a file/folder on Core's machine; trusted local client only |
+| GET/POST | `/api/recent-files` | POST `{project_id, directory?, path}` or `{path}` absolute | last 50 opened paths, most recent first in `{files}`; untrusted GET omits absolute entries, untrusted absolute POST is 403 |
+| GET | `/api/project/{id}/files/grep` | `?q=`, `?limit=`, `?regex=`, `?case=`, `?word=`, `?include=`, `?exclude=`, `?session=`, `?worktree=` | `{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}], file_count, match_count, truncated, engine}`: content matches grouped by file ([Content search](#content-search)) |
 | GET | `/api/project/{id}/prompts` | `?q=`, `?limit=`, `?before=` | prompt history for Up-arrow recall, newest first |
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
@@ -315,7 +323,9 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/tree` | | the whole tree containing it, from its root: `Session` + nested `children` |
 | POST | `/api/session/{id}/btw` | `{question, request_id?}` | 200 `{session, request_id, inherited, inherited_context}` immediately starts a hidden read-only fork, even while the parent is busy. `inherited_context` is the frozen inherited request prefix as JSON text. Follow the child's ordinary SSE events; nothing enters the parent. 400 empty/invalid question, 409 archived |
 | GET | `/api/session/{id}/btw` | child session id | `{session, head, inherited, calls, running, error, messages, partial, events}`: reconnect checkpoint for a side run. Messages exclude the inherited prefix; events are compact tool/nested-call progress. 400 for a non-btw session |
-| POST | `/api/session/{id}/handoff` | `{}` | 201 `{from, to, reason, session, summary}`. Writes a summary with one tool-free request, then starts a new root session of the same agent, model, directory and switches whose first message (`delivery: "handoff"`) is that summary; `continued_from` links back. Like any new root session it reloads the global and project MCP configuration and connects enabled project servers; explicit MCP switches carry over, but servers that were only automatically switched off after a failed connect are retried. The new session then starts a turn at once, as `/continue` does, so the agent works from the summary without waiting for a message (`session.handoff_failed` on the new session if that start was refused). The old session is not changed, but takes no new messages while the summary is written (`handing_off`; both clients show a braille-wave "Compacting · a new session opens soon" row and lock the composer). 409 busy/archived/already handing off, 400 child or empty session |
+| POST | `/api/session/{id}/handoff` | `{}` | 201 `{from, to, reason, session, summary}`. Writes a summary with one tool-free request, then starts a new root session of the same agent, model, directory and switches whose first message (`delivery: "handoff"`) is that summary; `continued_from` links back. Like any new root session it reloads the global and project MCP configuration and connects enabled project servers; explicit MCP switches carry over, but servers that were only automatically switched off after a failed connect are retried. The new session then starts a turn at once, as `/continue` does, so the agent works from the summary without waiting for a message (`session.handoff_failed` on the new session if that start was refused). The old session is not changed, but takes no new messages while the summary is written (`handing_off`; both clients show a braille-wave "Compacting · a new session opens soon" row and lock the composer). Each attempt has a `handoff_id`; session JSON carries `handoff` (`{id, reason, status: "running"|"stopping", started_at}` or null) and `stopped_handoffs` (`[{id, started_at, stopped_at}]`, oldest first, removed ones omitted), stored in a table so they survive reopening, a Core restart and event pruning. A client disconnect of this POST does not itself stop or orphan the run: it continues in the request task as before stop controls existed. 409 busy/archived/already handing off/handoff_stopped, 400 child or empty session |
+| POST | `/api/session/{id}/handoff/{hid}/stop` | `{}` | 200 `{id, status}` with the final truth: cancels a user-started handoff's provider request and replies once settled — `stopped`, or `completed` with `session`, or `failed`, if that won the race. Repeated calls are idempotent and join the same stop. After the commit point (just before the new session is created) a stop waits and reports `completed`. Unknown or another session's id is 404; an automatic handoff is 409 `handoff_auto`. A stopped handoff's original `POST …/handoff` answers 409 `handoff_stopped`. |
+| POST | `/api/session/{id}/handoff/{hid}/remove` | `{}` | 200 `{id, status: "removed"}`; idempotent. A stopped handoff is forgotten from session JSON (`stopped_handoffs`) and its events remain; anything else is 409 `handoff_not_stopped` (automatic: `handoff_auto`), unknown is 404 |
 | POST | `/api/draft/context` | session-creation fields | the first request a new session would send, with nothing stored ([Configuration](#configuration-provider-login-and-context-budget)) |
 | GET | `/api/session/{id}/context` | `?summary=1&breakdown=1` | the provider request body plus `used`, `window`, `exact` context budget; with `summary` only `{used, window, exact, totals}` (and `context_complete` for an external worker child); `totals` is the session's whole-lifetime `{input, cached, output, reasoning, requests, cost}` from the spend ledger, `cost` being `{input, cached, output, total}` in USD at the models.dev base rates, or `null` when a model used has no price. A few bytes instead of the whole request (about 500 KB on a long session). When the newest request's measured input applies (`exact`), `used` is that number and the request body is not built at all; only the character estimate (no measurement yet) builds it. With `breakdown` it also returns `parts`, `parts_exact` and `stats` for the context popover (below); without the flag nothing changes |
 | GET | `/api/session/{id}/subagent-usage` | — | descendant session IDs mapped to `{used, window, tool_calls, cost}`; no parent totals or request bodies (below) |
@@ -1286,8 +1296,11 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `oneshot` | `{kind: "handoff" or "title", request, text, usage, model?}`: a tool-free request and reply, stored, never model context. Historical `btw` events remain readable |
 | `btw.started` | On the parent: `{session, request_id, question, inherited}` correlates a modal with its hidden child, without adding a message |
 | `btw.budget` | On the child: `{calls}` includes outer and nested code calls, up to 10, emitted after each counted attempt. The 11th is not executed |
-| `session.handoff_started` | `{session_id, reason}` on the session whose summary is being written. Until `session.handoff` or `session.handoff_failed`, session JSON has `handing_off: true` and every turn start, prompt, queue or second handoff is refused with 409 |
-| `session.handoff` / `session.handoff_failed` | `{from, to, reason}` on the old session, or `{session_id, reason, error}` when a handoff (manual or automatic) failed |
+| `session.handoff_started` | `{session_id, handoff_id, reason, started_at}` on the session whose summary is being written. Until `session.handoff`, `session.handoff_stopped` or `session.handoff_failed`, session JSON has `handing_off: true`; while running it also has `handoff: {id, reason, status, started_at}` and every turn start, prompt, queue or second handoff is refused with 409 |
+| `session.handoff` / `session.handoff_failed` | `{from, to, reason, usage, handoff_id}` on the old session, or `{session_id, reason, error, handoff_id}` in the old session or (when the new session's first turn was refused) the new session |
+| `session.handoff_stopping` | `{handoff_id}` on the old session when a user-started handoff's stop begins; session JSON `handoff.status` is `stopping` and the provider request is cancelled |
+| `session.handoff_stopped` | `{handoff_id, started_at, stopped_at}` on the old session once a stopped handoff settles: no continuation session exists and the old session is unchanged. Also published by startup recovery for a user-started run a restart interrupted |
+| `session.handoff_removed` | `{handoff_id}` on the old session when a stopped handoff is removed from `stopped_handoffs` |
 | loop and stream events | from [stream-events.md](stream-events.md): `wire_request`, `wire_response`, `wire_event`, `text_delta`, `reasoning_delta`, `tool_call_started`, `tool_args_delta`, `part_done`, `usage`, `done`, `step_start`, `tool_start`, `tool_end`, `turn_end`, `hook_fired` |
 
 `wire_request` carries the exact request body and headers, with credentials
@@ -1750,7 +1763,8 @@ time (auth, the idempotency lock, the handler and JSON encoding), `cpu` the CPU
 the event-loop thread used while it was open. A request may carry
 `x-nexus-trace: <id>` (up to 64 characters); Core echoes it and keeps it with
 the timing. Requests at least `NEXUS_PERF_SLOW_MS` (default 250) are logged to
-`logs/daemon.log` as `slow request …`.
+`logs/daemon.log` as `slow request …`. The daemon configures one logging format with a timestamp
+(`%(asctime)s %(levelname)s %(name)s: %(message)s`), so its log lines start with the local date and time.
 
 The sessions list reads each stored snapshot's `version` (not its text) and re-parses only snapshots whose version
 changed (`Store.snapshots_shared`). `/session/{id}/children` stays per-session: a few children cost ~0.4 ms, the
@@ -1768,13 +1782,24 @@ the log line and `nexus perf` show them. If another thread holds the store's wri
 is waiting for it), the stall also keeps `holders: [{lock, thread, stack}]`, the holder thread's name and stack,
 so a lock wait names what it waited for. The hot read routes run on reader threads ([Storage threading](daemon.md#storage-threading-nexusstoreiopy-plan-50-phase-1a)), so a slow query holds only its own request.
 
+The first request of each turn is timed from the start of `_begin_turn` until `begin_request` (the first
+`turn_request`) completes. Its phases, with a monotonic clock, are `scheduling` (task scheduling delay from
+`_begin_turn` to `_run` starting), `agent_build`, `hooks`, `prompt_persist`, `image_lookup`, `refresh`,
+`writer_wait` (waiting for the writer thread) and `begin_request` (executing the request write), with the
+non-negative remainder `other = max(0, total - sum(phases))`. Each phase is reported as measured, rounded to
+0.1 ms, without adjusting one to make the sum fit. A total of 500 ms or more logs one
+`slow turn start <turn id> <total> ms: …` line and keeps
+the newest 200 as `slow_turn_starts: [{at, turn_id, total_ms, phases}]`; faster turns record nothing. Only the
+turn id and timings are kept, never message text, paths, headers or other values.
+
 `GET /api/debug/perf` returns, since the daemon started: `{since, pid, slow_ms,
-cpu_percent, loop: {ticks, max_late_ms, late: {100ms, 250ms, 1s}, tasks},
+turn_start_slow_ms, cpu_percent, loop: {ticks, max_late_ms, late: {100ms, 250ms, 1s}, tasks},
 routes: [{route, count, errors, mean_ms, p50_ms, p95_ms, max_ms, mean_bytes}],
 slow: [{at, route, status, ms, cpu_ms, bytes, trace}], stalls: [{at, late_ms,
-inflight: [{route, open_ms, trace}], stacks?: [[frame]]}], inflight}`. Routes are named
+inflight: [{route, open_ms, trace}], stacks?: [[frame]]}],
+slow_turn_starts: [{at, turn_id, total_ms, phases}], inflight}`. Routes are named
 `<METHOD> <handler>` (`GET turns`); percentiles cover the last 512 requests of a
-route; `slow` and `stalls` keep the newest 200. Only route names, sizes and
+route; `slow`, `stalls` and `slow_turn_starts` keep the newest 200. Only route names, sizes and
 timings and code locations are kept, never bodies, query strings, headers or values.
 
 The TUI sends a trace id (`tui-<pid>-<n>`) with every request and appends JSON
@@ -2028,20 +2053,66 @@ are followed. There is no `Range` support. Ordinary Bearer authentication applie
 
 `GET /api/project/{id}/files/search?q=&limit=&directories=&session=` returns
 `{"query", "paths"}`: visible file paths under the selected root (relative,
-POSIX, with a trailing `/` for directories when `directories=1` or `true`) whose
-path contains `q`, case-insensitively. `q` defaults to `""`, which lists the first
-visible paths. Results rank basename prefix matches, then basename matches, then
-path matches; shallower paths come first, and directories rank ahead of files of
-equal rank. `limit` defaults to 30 and is capped at 100. The walk never opens
+POSIX, with a trailing `/` for directories when `directories=1` or `true`)
+matched case-insensitively, with fuzzy subsequence support. `q` defaults to `""`,
+which lists the first visible paths. Results rank exact basename, basename prefix,
+basename substring, path substring, then fuzzy subsequence (word-boundary and
+contiguity bonuses); ties order by depth, directories ahead of files, then path.
+`limit` defaults to 30 and is capped at 100. The walk never opens
 files, skips hidden entries and all symlinks, and stops after 50,000 entries.
 Inside a Git work tree only paths Git would not ignore are listed. The result of
 the walk is kept per root as an in-memory index (at most 8 roots): queries filter
 it and never touch the disk. The index is built off the event loop on the first
-query, rebuilt before answering after a file mutation or a watcher
-`files.changed`/`git.changed`, and refreshed in the background once it is 3
-seconds old (that query is answered from the older index). Invalid input returns 400: `q` must be at most 256
-characters, contain no NUL or backslash, and not start with `/` or contain a `..`
-segment; `limit` must be a non-negative integer.
+query, queries run off the event loop, and it is rebuilt before answering after a
+file mutation or a watcher `files.changed`/`git.changed` (editor writes through
+either file route also invalidate it), and refreshed in the background once it is
+3 seconds old (that query is answered from the older index). Invalid input returns
+400: `q` must be at most 256 characters, contain no NUL or backslash, and not
+start with `/` or contain a `..` segment; `limit` must be a non-negative integer.
+
+### Host files
+
+`/api/fs/stat`, `/api/fs/list`, `/api/fs/file`, `/api/fs/raw` and `/api/fs/open` take absolute host paths on Core's
+machine, expanding a leading `~` or `~/`; relative paths get 400 `path_not_absolute`. They are for the trusted local
+client only (loopback peer, no proxy identity header, and a loopback same-origin `Origin` when sent), else 403
+`local_only`. Symlinks are followed and `path` is the resolved realpath with `requested` beside it. Operations open
+with `O_NONBLOCK` then `fstat`, so FIFOs and devices never hang and are refused with 400 `not_regular_file` (directories
+too for file reads; listing a non-directory is `not_directory`). Text stays capped at 1 MiB with the same 415 `not_text`
+facts body as project reads. Writes replace the resolved target atomically, keep the target's mode and leave a symlink
+a symlink; writing inside a known project publishes `files.changed`. `stat` reports `kind`, `size`, `mtime`, `mime`,
+`editable`, `too_large` and `project` (deepest known project root or worktree). See [files.md](files.md).
+
+`GET/POST /api/recent-files` keeps the last 50 opened paths in `$NEXUS10_HOME/recent-files.json`, most recent first,
+deduplicated, written atomically and tolerant of a corrupt file. Untrusted clients can list workspace-relative entries
+but see no absolute ones, and their absolute POST is 403 `local_only`.
+
+### Content search
+
+`GET /api/project/{id}/files/grep?q=&limit=&regex=&case=&word=&include=&exclude=&session=&worktree=`
+searches file contents under the selected root: the project checkout, a named
+session's directory (`session=`), or a registered checkout/session worktree
+(`worktree=`, a path or session id). It replies
+`{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}],
+file_count, match_count, truncated, engine}` grouped by file in path order. Lines
+and columns are 1-based characters and `length` is the match length in characters;
+long lines are clipped around the first match within 300 characters and
+`text_offset` states the clipped window's 0-based character offset in the full
+line. Every match is returned as its own entry, including several matches on one
+line; entries on the same line share the window clipped around the first match.
+`regex=1` treats `q` as a regular
+expression and an invalid expression is 400 with a readable message; `case=1`
+matches case (the default ignores case); `word=1` requires whole words.
+`include=`/`exclude=` are comma-separated shell globs (`**` spans directories);
+`limit` defaults to 200 and is capped at 2,000 matches in total, with at most 200
+matches per file; `truncated` reports either cap being reached. Visibility matches
+the name search: Git tracked plus untracked minus ignored, hidden files and `.git`
+skipped, symlinks never followed, binary files and files over 1 MiB skipped. `rg`
+is used when it is on PATH (same lookup as the `grep` tool); otherwise a killable
+Python scan produces the same result and `engine` reports `rg` or `python`. Either
+engine runs in a subprocess off the event loop, takes at most 10 seconds, and is
+killed after the match budget, when the client disconnects or when a newer search
+for the same root supersedes it. Query text is always passed as the pattern value
+(`-e` and `--`), never as a flag.
 
 `GET /api/project/{id}/prompts?q=&limit=&before=` is the prompt history for Up-arrow
 recall: `{"prompts": [{"id", "text", "image_count", "session_id", "created"}]}`,
@@ -2077,6 +2148,17 @@ For an untracked file, `unstaged` carries Git's synthesized new-file patch
 (equivalent to `git diff --no-index /dev/null <path>`, with `a/<path>` and
 `b/<path>` headers); a binary file yields `Binary files /dev/null and b/<path>
 differ`. `staged` stays empty.
+
+`GET /api/project/{id}/git/file?path=&ref=&worktree=` returns `path`, `ref`,
+`commit`, `exists`, `text`, `size` and `reason`. `ref` is `HEAD`, `:index`, a
+branch, tag or commit, validated with `rev-parse --verify --end-of-options`
+(never an option); `:index` reads stage 0 from the worktree's index. The path is
+confined like `/git/diff`. `text` is null with `reason` `binary` or `too_large`
+for binary/non-UTF-8 or over-1-MiB files, and `exists` is false for a path
+absent from that ref. Rune uses this plus the working file for full two-sided
+Git diffs: staged is HEAD vs `:index`, unstaged is `:index` vs the working file,
+untracked is empty vs the file; stored hunks are the honest fallback when a
+side is binary, large, renamed or unavailable.
 
 `POST /api/project/{id}/git/action` requires `Idempotency-Key`. Its `action` is
 `stage` or `unstage` with a nonempty `paths` array, or `commit`, `fetch`,
@@ -2325,10 +2407,23 @@ the session's cache, and a tool call in the reply is ignored. Each request and r
   after the summary (then the child's `Continue the task from the handoff above.` prompt, where applicable), so the
   timeline still equals model context. When a non-empty tail will be carried the handoff instruction tells the model
   the last turns follow verbatim and need not be repeated. Events:
-  `session.handoff {from, to, reason}` on the old session (reason `user` or `auto`), `session.created` and the
-  message on the new one, and `session.handoff_failed {error}` when an automatic attempt failed (the session is
+  `session.handoff_started {handoff_id, reason, started_at}` when the attempt begins,
+  `session.handoff {from, to, reason, usage, handoff_id}` on the old session (reason `user` or `auto`), `session.created`
+  and the message on the new one, and `session.handoff_failed {error, handoff_id}` when an attempt failed (the session is
   unchanged and the next completed turn tries again). The new session reloads the MCP configuration and connects
-  enabled servers like any new root session; see [mcp.md](mcp.md#lifecycle). Session JSON carries `continued_from` (the session whose summary this one starts from; stored on the session row and cleared if that session is deleted), `continued_to` (the newest session started from this one), `carried_to` (the continuation session this child was carried into, or null) and `state` (`"handed_off"` when `continued_to` is set, otherwise null). The handoff card names the original and `/origin` opens it. `/continuation` has been removed from both clients; manual `/continue` is unchanged.
+  enabled servers like any new root session; see [mcp.md](mcp.md#lifecycle). Session JSON carries `continued_from` (the session whose summary this one starts from; stored on the session row and cleared if that session is deleted), `continued_to` (the newest session started from this one), `carried_to` (the continuation session this child was carried into, or null), `state` (`"handed_off"` when `continued_to` is set, otherwise null), `handoff` (`{id, reason, status: "running"|"stopping", started_at}` or null) and `stopped_handoffs` (`[{id, started_at, stopped_at}]`, oldest first, removed ones omitted). The handoff card names the original and `/origin` opens it. `/continuation` has been removed from both clients; manual `/continue` is unchanged.
+
+  **Stopping a manual handoff.** A user-started handoff (`reason: "user"`) can be stopped with
+  `POST …/handoff/{hid}/stop` before the commit point, which cancels the provider's summary request and emits
+  `session.handoff_stopping {handoff_id}` then `session.handoff_stopped {handoff_id, started_at, stopped_at}`; the
+  original POST answers 409 `handoff_stopped`, no continuation session is created, and the old session's messages,
+  snapshot and next request prefix are unchanged. The commit point is just before the new session is created: a stop
+  after it waits for the run and reports `completed` (with `session`) or `failed`. Automatic handoffs (`reason: "auto"`)
+  never accept stop or remove (409 `handoff_auto`). `POST …/handoff/{hid}/remove` forgets a stopped handoff (emits
+  `session.handoff_removed {handoff_id}`); it is idempotent and 409 `handoff_not_stopped` for any other status. A Core
+  restart mid-run leaves no continuation session and no running state: recovery records a user-started run as
+  stopped (`session.handoff_stopped`) and an automatic one as failed. Queued prompts and blocked sends behave after a
+  stop exactly as after a failed handoff, and a client disconnect of the original POST does not itself stop the run.
 
   **Children across a handoff.** When the old session has candidate owned sub agents (its direct children plus
   children carried into it; running, with an undelivered

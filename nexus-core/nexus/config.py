@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -411,23 +412,99 @@ class ConfigConflict(ValueError):
     """The file no longer matches the revision supplied by the caller."""
 
 
+class _ConfigEntry:
+    """One parsed config file for a path and its on-disk identity."""
+
+    __slots__ = ("computed", "doc", "errors", "key", "lock", "raw")
+
+    def __init__(self, key: tuple[int, int, int, int] | None, raw: bytes, doc: Any, errors: list[str]) -> None:
+        self.key = key
+        self.raw = raw
+        self.doc = doc
+        self.errors = errors
+        self.computed: tuple[str, dict[str, Any], list[str]] | None = None
+        self.lock = threading.Lock()
+
+
+_CACHE_LOCK = threading.Lock()
+_CACHE: dict[str, _ConfigEntry] = {}
+
+
+def _stat_key(path: Path) -> tuple[int, int, int, int] | None:
+    try:
+        st = os.stat(path)
+    except FileNotFoundError:
+        return None
+    # ctime catches a rewrite that restored mtime and kept the same size and inode.
+    return st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns
+
+
+def _parse_config(raw: bytes) -> tuple[Any, list[str]]:
+    try:
+        return tomlkit.parse(raw.decode("utf-8")), []
+    except (UnicodeDecodeError, ParseError):
+        return tomlkit.document(), ["config file is not valid UTF-8 TOML"]
+
+
 class ConfigFile:
     def __init__(self, path: Path | None = None) -> None:
         self.path = path if path is not None else home() / "config.toml"
 
-    def _read(self) -> tuple[bytes, Any, list[str]]:
+    def _cache_key(self) -> str:
+        return os.path.abspath(os.fspath(self.path))
+
+    def _entry(self) -> _ConfigEntry:
+        cache_key = self._cache_key()
+        key = _stat_key(self.path)
+        with _CACHE_LOCK:
+            entry = _CACHE.get(cache_key)
+        if entry is not None and entry.key == key:
+            return entry
+        try:
+            with open(self.path, "rb") as handle:
+                raw = handle.read()
+                st = os.fstat(handle.fileno())
+            key = (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns)
+        except FileNotFoundError:
+            raw, key = b"", None
+        doc, errors = _parse_config(raw)
+        entry = _ConfigEntry(key, raw, doc, errors)
+        with _CACHE_LOCK:
+            _CACHE[cache_key] = entry
+        return entry
+
+    def _invalidate(self) -> None:
+        with _CACHE_LOCK:
+            _CACHE.pop(self._cache_key(), None)
+
+    def _fresh(self) -> tuple[bytes, Any, list[str]]:
         try:
             raw = self.path.read_bytes()
         except FileNotFoundError:
             raw = b""
-        try:
-            doc = tomlkit.parse(raw.decode("utf-8"))
-        except (UnicodeDecodeError, ParseError):
-            return raw, tomlkit.document(), ["config file is not valid UTF-8 TOML"]
-        return raw, doc, []
+        doc, errors = _parse_config(raw)
+        return raw, doc, errors
+
+    def _read(self) -> tuple[bytes, Any, list[str]]:
+        entry = self._entry()
+        # Read-only callers get a copy so a cached document is never mutated.
+        return entry.raw, copy.deepcopy(entry.doc), list(entry.errors)
 
     def read(self) -> dict[str, Any]:
-        raw, doc, errors = self._read()
+        entry = self._entry()
+        if entry.computed is not None:
+            revision, values, errors = entry.computed
+        else:
+            with entry.lock:
+                if entry.computed is None:
+                    entry.computed = self._compute(entry)
+            revision, values, errors = entry.computed
+        return {"revision": revision, "values": copy.deepcopy(values),
+                "defaults": copy.deepcopy(DEFAULTS), "schema": copy.deepcopy(SCHEMA), "errors": list(errors)}
+
+    def _compute(self, entry: _ConfigEntry) -> tuple[str, dict[str, Any], list[str]]:
+        raw, doc, parse_errors = entry.raw, entry.doc, entry.errors
+        errors = list(parse_errors)
         values = copy.deepcopy(DEFAULTS)
         for section, keys in DEFAULTS.items():
             table = doc.get(section, {})
@@ -504,8 +581,7 @@ class ConfigFile:
             errors.append("hooks: expected a table")
         if values["manager"]["mode"] == "pipeline":
             values["manager"]["mode"] = "duplex"
-        return {"revision": hashlib.sha256(raw).hexdigest(), "values": values,
-                "defaults": copy.deepcopy(DEFAULTS), "schema": copy.deepcopy(SCHEMA), "errors": errors}
+        return hashlib.sha256(raw).hexdigest(), values, errors
 
     def mcp_modes(self) -> tuple[bool, int]:
         """`(full_definitions, max_listed_tools)`; a wrong value falls back to its default."""
@@ -528,6 +604,7 @@ class ConfigFile:
             with os.fdopen(fd, "w", encoding="utf-8") as handle:
                 handle.write(tomlkit.dumps(doc))
             os.replace(temp, self.path)
+            self._invalidate()
         finally:
             temp.unlink(missing_ok=True)
 
@@ -537,7 +614,7 @@ class ConfigFile:
         A `********` in a replacement keeps the stored secret, as in a PATCH. Raises KeyError when the
         server is missing and ValueError when an add names an existing one. The caller holds the config lock.
         """
-        _, doc, errors = self._read()
+        _, doc, errors = self._fresh()
         if errors:
             raise ValueError("cannot edit invalid TOML")
         mcp = doc.get("mcp")
@@ -565,7 +642,7 @@ class ConfigFile:
         self._write_doc(doc)
 
     def patch(self, revision: str, set_values: dict[str, Any], unset: list[str]) -> dict[str, Any]:
-        raw, doc, errors = self._read()
+        raw, doc, errors = self._fresh()
         if hashlib.sha256(raw).hexdigest() != revision:
             raise ConfigConflict("config revision changed")
         if errors:
@@ -614,15 +691,7 @@ class ConfigFile:
             if "mcp" not in doc:
                 doc["mcp"] = tomlkit.table()
             doc["mcp"]["servers"] = mcp_value
-        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        temp = self.path.parent / f".config-{secrets.token_hex(6)}.tmp"
-        fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(tomlkit.dumps(doc))
-            os.replace(temp, self.path)
-        finally:
-            temp.unlink(missing_ok=True)
+        self._write_doc(doc)
         return self.read()
 
     @staticmethod
@@ -650,7 +719,7 @@ def import_mcp(path: Path, config: ConfigFile | None = None) -> list[str]:
     if not entries:
         raise ValueError("no MCP servers found")
     config = config or ConfigFile()
-    raw, doc, errors = config._read()
+    raw, doc, errors = config._fresh()
     if errors:
         raise ValueError("cannot edit invalid TOML")
     if "mcp" not in doc:
@@ -671,7 +740,7 @@ def import_mcp(path: Path, config: ConfigFile | None = None) -> list[str]:
         except (TypeError, ValueError) as exc:
             raise ValueError(f"MCP server {name} cannot be represented in TOML") from exc
     rendered = tomlkit.dumps(doc)
-    if config._read()[0] != raw:
+    if config._fresh()[0] != raw:
         raise ConfigConflict("config revision changed")
     config.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     temp = config.path.parent / f".config-{secrets.token_hex(6)}.tmp"
@@ -680,6 +749,7 @@ def import_mcp(path: Path, config: ConfigFile | None = None) -> list[str]:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.write(rendered)
         os.replace(temp, config.path)
+        config._invalidate()
     finally:
         temp.unlink(missing_ok=True)
     return list(entries)

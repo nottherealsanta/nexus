@@ -26,12 +26,14 @@ file per item); [docs/porting-ledger.md](docs/porting-ledger.md) lists deliberat
 - Preserve the request prefix during normal session progress: do not add, remove, reorder or rewrite tool
   definitions or the frozen system prompt as a side effect of a tool call. Declare tools up front and check changing
   eligibility at execution time; Claude caches the prefix and can reject signed thinking if it changes.
-- TUI and Rune (`nexus-rune`) are peers: every UI change lands in both in the same change, including layout,
-  styling, wording, pickers, modals, sidebars, shortcuts and interactions
+- **Rune (`nexus-rune`) is the preferred client; the TUI keeps its current capabilities** (user decision
+  2026-12-22, [client rule](plans/25-release/README.md#client-rule-user-2026-12-22)). A new capability lands in Rune
+  only: no separate approval, but add a porting ledger row. A change to something the TUI already does (layout,
+  styling, wording, pickers, modals, sidebars, shortcuts, interactions) lands in both in the same change
   ([.agents/skills/nexus-ui-parity/SKILL.md](.agents/skills/nexus-ui-parity/SKILL.md); commands and settings are
-  checked by `interface/check_manifest.py`). The clients are separate repositories: land both client commits, then
-  bump both pins in one Prime commit. A client-specific difference needs the user's approval first and a porting
-  ledger row.
+  checked by `interface/check_manifest.py`). The TUI loses nothing unless the user says so. The clients are separate
+  repositories: land both client commits, then bump both pins in one Prime commit. Any other client-specific
+  difference needs the user's approval first and a porting ledger row.
 - **Nexus uses Rune as its client** (user decision 2026-12-05): `nexus web|macos|build|pwa|ios` in `scripts/nexus`
   launch Rune; the frozen `nexus-nsh` (no new features; keep it building) is reachable as
   `nexus nsh web|macos|pwa|ios` for reference. Port NSH features to `nexus-rune`, phone and iOS included. NSH pins

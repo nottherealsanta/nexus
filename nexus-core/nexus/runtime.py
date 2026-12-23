@@ -131,6 +131,7 @@ from .loop import (
 )
 from .mcp.project import ProjectMcp
 from .mcp.search import Result as McpSearchResult
+from .perf import TURN_START_PHASES, Perf
 from .questions import PendingQuestion, QuestionError
 from .recovery import Recovery, open_approvals
 from .retention import Retention
@@ -250,6 +251,25 @@ class NotFound(Exception):
     pass
 
 
+class _HandoffStop(Exception):
+    """A stop won before the handoff's commit point; no session may be created."""
+
+
+class _HandoffRun:
+    """The live control for one handoff attempt; the durable row is the truth after restart."""
+
+    def __init__(self, handoff_id: str, session_id: str, reason: str, started_at: float) -> None:
+        self.id = handoff_id
+        self.session_id = session_id
+        self.reason = reason
+        self.started_at = started_at
+        self.status = "running"
+        self.stop_requested = False
+        self.provider_task: asyncio.Task[dict[str, Any]] | None = None
+        self.done = asyncio.Event()
+        self.final: dict[str, Any] | None = None
+
+
 # HTTP statuses where the provider refused the request itself: resending the same request to the same
 # model fails the same way (408 and 429 are transient and excluded).
 _REJECTED = {400, 401, 402, 403, 404, 413, 422}
@@ -344,6 +364,11 @@ def _config_stamp() -> tuple[int, str] | None:
     return len(raw), hashlib.sha256(raw).hexdigest()
 
 
+# Time one writer job may spend deleting rows while a project or session tree is deleted; chosen so one job
+# holds the store lock well under 50 ms on a large history.
+DELETE_BUDGET_MS = 15.0
+
+
 class Runtime:
     @property
     def store(self) -> Store:
@@ -384,6 +409,7 @@ class Runtime:
         self.kernels = Kernels(is_active=lambda sid: sid in self.turns)
         self.jobs = Jobs()
         self._store = store
+        self.perf = Perf()
         self.live_partials: dict[str, LivePartial] = {}
         from .inputs import Inputs
         self.inputs = Inputs(store)
@@ -418,7 +444,9 @@ class Runtime:
         self._parents: dict[str, str | None] = {}  # session id -> parent id (never changes)
         self.removing_worktrees: set[Path] = set()
         self.closing_sessions: set[str] = set()
+        self.closing_projects: set[str] = set()
         self.handoffs: set[str] = set()  # sessions whose handoff summary is being written
+        self._handoff_runs: dict[str, _HandoffRun] = {}  # handoff id -> live control
         self.background: set[asyncio.Future[None]] = set()  # titles and automatic handoffs
         self.vision: dict[str, bool] = {}  # model id -> takes image input; set when a turn starts, absent means yes
         self._data_urls: dict[tuple[str, str], str] = {}  # (blob sha, mime) -> data URL, least recently used first
@@ -452,6 +480,7 @@ class Runtime:
                 if item["mode"] == "steer":
                     self.store.db.execute("update pending_input set mode = 'queue' where id = ?", (item["id"],))
                 self.store.db.execute("insert or ignore into input_hold values (?)", (item["session_id"],))
+        self._recover_handoffs()
         self.recovered = Recovery(self).run()
         self._deliver_pending_reports()
         for row in self.store.db.execute("select * from pending_input where state = 'delivered' and event_id is null").fetchall():
@@ -466,6 +495,34 @@ class Runtime:
                 self.store.db.execute("update pending_input set event_id = ? where id = ?", (event_id, iid))
         self.store.resolve_pending_mutations(lifetime=self.mutation_lifetime)
         return self.recovered
+
+    def _recover_handoffs(self) -> None:
+        """Finish handoff attempts a restart interrupted: no running state survives in memory."""
+        now = time.time()
+        for row in self.store.unfinished_handoffs():
+            session_id = row["session_id"]
+            if self.store.session(session_id) is None:
+                continue
+            continuation = self.store.continuation_of(session_id)
+            created = self.store.session(continuation) if continuation else None
+            if created is not None and created.created >= row["started_at"]:
+                # The crash landed after the commit point: the continuation session exists.
+                self.store.update_handoff(row["id"], "completed", finished_at=now, to_session_id=created.id)
+                continue
+            if row["reason"] == "auto":
+                error = "the daemon restarted while the handoff was running"
+                if not self.store.has_event("session.handoff_failed", {"handoff_id": row["id"]}, session_id=session_id):
+                    self.bus.publish("session.handoff_failed", {
+                        "session_id": session_id, "reason": "auto", "error": error, "handoff_id": row["id"],
+                    }, session_id=session_id)
+                self.store.update_handoff(row["id"], "failed", finished_at=now, error=error)
+                continue
+            stopped_at = now
+            if not self.store.has_event("session.handoff_stopped", {"handoff_id": row["id"]}, session_id=session_id):
+                self.bus.publish("session.handoff_stopped", {
+                    "handoff_id": row["id"], "started_at": row["started_at"], "stopped_at": stopped_at,
+                }, session_id=session_id)
+            self.store.update_handoff(row["id"], "stopped", stopped_at=stopped_at, finished_at=stopped_at)
 
     async def start_maintenance(self) -> None:
         """Start bounded maintenance without doing a startup database scan."""
@@ -657,32 +714,63 @@ class Runtime:
         self.bus.publish("project.deleted", {"id": project_id, "removed": True})
         return detached
 
+    async def _delete_sessions_batched(self, ids: set[str], final: Callable[[Store], bool]) -> bool:
+        """Delete `ids`'s heavy rows in bounded writer jobs, then run `final(store)` as the last one."""
+        keys = sorted(ids)
+        while await self._store.w.delete_session_rows(keys, DELETE_BUDGET_MS):
+            pass
+        return await self._store.w.run(final)
+
+    async def _complete_delete(self, delete: Callable[[], Awaitable[None]]) -> None:
+        """Run a delete to the end even if its caller is cancelled, releasing its closing sets only after it finishes."""
+        task = asyncio.create_task(delete())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
+
     async def delete_project(self, project_id: str) -> None:
+        if project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         sessions = self.store.sessions(project_id, kind=None)
         if any(self.inputs.list(session.id) for session in sessions):
             raise Conflict("project has pending inputs; remove them before deleting it")
         closing_ids = {session.id for session in sessions}
         self.closing_sessions.update(closing_ids)
-        try:
-            for session in sessions:
-                await self.interrupt(session.id, reason="the session's project was deleted")
-            ids = {session.id for session in sessions}
-            self.close_questions(ids, "the session's project was deleted")
-            for sid in ids:
-                self.pending_directories.pop(sid, None)
-            await self.jobs.cancel_for(ids)
-            sessions = self.store.sessions(project_id, kind=None)  # anything created while awaiting is deleted too
-            if any(self.inputs.list(session.id) for session in sessions):
-                raise Conflict("project has pending inputs; remove them before deleting it")
-            if not self.store.delete_project(project_id):
-                raise NotFound(f"no project {project_id}")
-            self._publish_tombstones(sessions)
-            manager = self.project_mcps.pop(project_id, None)
-            if manager is not None:
-                await manager.close()
-            self.bus.publish("project.deleted", {"id": project_id})
-        finally:
-            self.closing_sessions.difference_update(closing_ids)
+        self.closing_projects.add(project_id)
+
+        async def work() -> None:
+            nonlocal closing_ids
+            try:
+                for session in sessions:
+                    await self.interrupt(session.id, reason="the session's project was deleted")
+                ids = {session.id for session in sessions}
+                self.close_questions(ids, "the session's project was deleted")
+                for sid in ids:
+                    self.pending_directories.pop(sid, None)
+                await self.jobs.cancel_for(ids)
+                # Anything created while awaiting is deleted too (new sessions in this project are refused now).
+                sessions_now = self.store.sessions(project_id, kind=None)
+                found = {session.id for session in sessions_now} - closing_ids
+                if found:
+                    closing_ids |= found
+                    self.closing_sessions.update(found)
+                if any(self.inputs.list(session.id) for session in sessions_now):
+                    raise Conflict("project has pending inputs; remove them before deleting it")
+                if not await self._delete_sessions_batched(
+                        {session.id for session in sessions_now}, lambda store: store.delete_project(project_id)):
+                    raise NotFound(f"no project {project_id}")
+                self._publish_tombstones(sessions_now)
+                manager = self.project_mcps.pop(project_id, None)
+                if manager is not None:
+                    await manager.close()
+                self.bus.publish("project.deleted", {"id": project_id})
+            finally:
+                self.closing_sessions.difference_update(closing_ids)
+                self.closing_projects.discard(project_id)
+
+        await self._complete_delete(work)
 
     # -- sessions ------------------------------------------------------------
 
@@ -713,8 +801,11 @@ class Runtime:
     def sessions_json(self, sessions: list[Session]) -> list[dict[str, Any]]:
         """`session_json` for many sessions with the per-session lookups batched; same output."""
         children, continued = self.store.session_links()
-        snapshots_by_id = self.store.snapshots_shared([s.id for s in sessions if s.kind != "manager"])
-        batch = {"children": children, "continued": continued, "snapshots": snapshots_by_id, "resolved": {}}
+        handoff_sessions = [s.id for s in sessions if s.kind != "manager"]
+        snapshots_by_id = self.store.snapshots_shared(handoff_sessions)
+        active_handoffs, stopped_handoffs = self.store.handoffs_shared(handoff_sessions)
+        batch = {"children": children, "continued": continued, "snapshots": snapshots_by_id, "resolved": {},
+                 "handoffs": active_handoffs, "stopped_handoffs": stopped_handoffs}
         return [self.session_json(s, batch) for s in sessions]
 
     def session_json(self, s: Session, batch: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -751,6 +842,12 @@ class Runtime:
         if worker:
             tools, skills, servers = [], [], []
         continued_to = batch["continued"].get(s.id) if batch else self.store.continuation_of(s.id)
+        if batch is not None:
+            active_handoff = batch["handoffs"].get(s.id)
+            stopped = batch["stopped_handoffs"].get(s.id, [])
+        else:
+            active_handoff = self.store.active_handoff(s.id)
+            stopped = self.store.stopped_handoffs(s.id)
         return {
             "id": s.id, "project_id": s.project_id, "directory": s.directory, "title": s.title, "agent": s.agent,
             "kind": s.kind,
@@ -770,6 +867,10 @@ class Runtime:
                                   "source": pending["source"]} if pending else None),
             "permission": s.permission, "status": "busy" if self._session_busy(s, batch) else "idle",
             "handing_off": s.id in self.handoffs,
+            "handoff": ({"id": active_handoff["id"], "reason": active_handoff["reason"],
+                         "status": active_handoff["status"], "started_at": active_handoff["started_at"]}
+                        if active_handoff is not None else None),
+            "stopped_handoffs": stopped,
             "archived": bool(s.archived), "revision": s.revision,
             "state": "handed_off" if continued_to is not None else None,
             "continued_from": s.continued_from, "continued_to": continued_to,
@@ -1500,6 +1601,8 @@ class Runtime:
     def fork_message(self, session_id: str, message_id: str) -> dict[str, Any]:
         """Create an idle branch before a user message and return that message as an unsent draft."""
         source = self.session(session_id)
+        if source.project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if source.archived:
             raise Conflict("unarchive the session before forking a message")
         if source.kind != "user" or self._worker_ref(source):
@@ -1677,6 +1780,8 @@ class Runtime:
                        continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
                        connected_providers: set[str] | None = None) -> Session:
         """`start_in_worktree`: a `worktrees.start_offer` result; the session gets the worktree nudge (plan 48)."""
+        if project.id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if start_in_worktree is not None and not start_in_worktree.get("available"):
             raise ValueError("a worktree needs a Git repository with at least one commit")
         plan = self._plan_session(project, model=model, permission=permission, effort=effort, agent=agent, parent=parent,
@@ -1775,7 +1880,8 @@ class Runtime:
                 out.append(json.dumps({"mcp_available": {"server": name}}))
         return out
 
-    async def create_session_ready(self, project: Project, **fields: Any) -> Session:
+    async def create_session_ready(self, project: Project, *, before_create: Callable[[], None] | None = None,
+                                   **fields: Any) -> Session:
         """`create_session` after every enabled, switched-on MCP server is online (a failure does not block the session)."""
         worktree = fields.pop("worktree", False)
         if not isinstance(worktree, bool):
@@ -1794,6 +1900,8 @@ class Runtime:
             await self.connect_mcp(project, set(disabled))
         if fields.get("parent") is not None and fields.get("model") is None:
             fields["connected_providers"] = set(await asyncio.to_thread(connected))
+        if before_create is not None:
+            before_create()
         return self.create_session(project, **fields)
 
     async def connect_mcp(self, project: Project, disabled: set[str] | frozenset[str]) -> None:
@@ -2476,40 +2584,50 @@ class Runtime:
         pending = [item for sid in ids for item in self.inputs.list(sid)]
         if pending and not drop_inputs:
             raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
-        self.closing_sessions.update(ids)
-        try:
-            for side in self.store.sessions(kind="btw"):
-                if side.fork_info()["parent_id"] in ids:
-                    await self.delete_session(side.id, drop_inputs=True)
-            await self.interrupt(session_id, reason="the session was deleted")  # also interrupts descendants
-            descendants = self.store.descendants(session_id)
-            ids = {session_id, *(child.id for child in descendants)}
-            for sid in ids:
-                self.warmers.pop(sid, None)
-                self.cache_blocked.pop(sid, None)
-            pending = [item for sid in ids for item in self.inputs.list(sid)]
-            if pending and not drop_inputs:
-                raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
-            for item in pending:
-                removed = self.inputs.remove(item["session_id"], item["id"])
-                self.bus.publish("input.removed", removed, session_id=item["session_id"])
-            self.close_questions(ids, "the session was deleted")
-            root = self.session(session_id)
-            runner = self._hook_runner(root, Path(root.directory))
-            if runner is not None and runner.has("SessionEnd"):
-                await runner.fire("SessionEnd", reason="deleted")  # side effects only: the session's log is about to go
-            for sid in ids:
-                self.pending_directories.pop(sid, None)  # a queued move must not apply to a deleted session
-            await self.browser.release(list(ids))  # its tabs must not outlive it
-            await self.jobs.cancel_for(ids)  # a background command must not outlive the session that started it
-            shas = {a["sha"] for sid in ids for a in self.store.artifacts(sid)}
-            if not self.store.delete_session(session_id):
-                raise NotFound(f"no session {session_id}")
-            for sha in self.store.orphan_blobs(shas):  # the descendants went with it (on delete cascade)
-                artifacts.remove_blob(sha)
-            self._publish_tombstones(descendants, session_id)
-        finally:
-            self.closing_sessions.difference_update(ids)
+        closing_ids = set(ids)
+        self.closing_sessions.update(closing_ids)
+
+        async def work() -> None:
+            nonlocal ids, closing_ids
+            try:
+                for side in self.store.sessions(kind="btw"):
+                    if side.fork_info()["parent_id"] in ids:
+                        await self.delete_session(side.id, drop_inputs=True)
+                await self.interrupt(session_id, reason="the session was deleted")  # also interrupts descendants
+                descendants = self.store.descendants(session_id)
+                ids = {session_id, *(child.id for child in descendants)}
+                found = ids - closing_ids
+                if found:
+                    closing_ids |= found
+                    self.closing_sessions.update(found)
+                for sid in ids:
+                    self.warmers.pop(sid, None)
+                    self.cache_blocked.pop(sid, None)
+                pending = [item for sid in ids for item in self.inputs.list(sid)]
+                if pending and not drop_inputs:
+                    raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
+                for item in pending:
+                    removed = self.inputs.remove(item["session_id"], item["id"])
+                    self.bus.publish("input.removed", removed, session_id=item["session_id"])
+                self.close_questions(ids, "the session was deleted")
+                root = self.session(session_id)
+                runner = self._hook_runner(root, Path(root.directory))
+                if runner is not None and runner.has("SessionEnd"):
+                    await runner.fire("SessionEnd", reason="deleted")  # side effects only: the session's log is about to go
+                for sid in ids:
+                    self.pending_directories.pop(sid, None)  # a queued move must not apply to a deleted session
+                await self.browser.release(list(ids))  # its tabs must not outlive it
+                await self.jobs.cancel_for(ids)  # a background command must not outlive the session that started it
+                shas = {a["sha"] for sid in ids for a in self.store.artifacts(sid)}
+                if not await self._delete_sessions_batched(ids, lambda store: store.delete_session(session_id)):
+                    raise NotFound(f"no session {session_id}")
+                for sha in self.store.orphan_blobs(shas):  # the descendants went with it (on delete cascade)
+                    artifacts.remove_blob(sha)
+                self._publish_tombstones(descendants, session_id)
+            finally:
+                self.closing_sessions.difference_update(closing_ids)
+
+        await self._complete_delete(work)
 
     def _publish_tombstones(self, sessions: list[Session], root_id: str | None = None) -> None:
         """Publish one minimal, global deletion record per deleted session.
@@ -3201,94 +3319,257 @@ class Runtime:
             raise ValueError("this session has no context to hand off")
         is_child = session.parent_id is not None
         parent = self.session(session.parent_id) if is_child else None
+        handoff_id = new_id("hnd")
+        started_at = time.time()
+        controller = _HandoffRun(handoff_id, session_id, reason, started_at)
+        self._handoff_runs[handoff_id] = controller
         self.handoffs.add(session_id)
-        self.bus.publish("session.handoff_started", {"session_id": session_id, "reason": reason}, session_id=session_id)
+        self.store.start_handoff(handoff_id, session_id, reason, started_at)
+        self.bus.publish("session.handoff_started", {
+            "session_id": session_id, "handoff_id": handoff_id, "reason": reason, "started_at": started_at,
+        }, session_id=session_id)
+        created: Session | None = None
+        stopped_conflict: Conflict | None = None
         try:
-            settings = ConfigFile().read()["values"]["context"]
-            old_messages = [stored.message for stored in self.store.messages(session_id)]
-            tail = handoff_tail.select_tail(
-                old_messages,
-                max_turns=settings["handoff_tail_turns"],
-                max_tokens=settings["handoff_tail_tokens"],
-            )
-            candidates = self._handoff_candidates(session)
-            listed = candidates[:30]
-            provider, request = self._oneshot_request(
-                session, oneshot.handoff_instruction(
-                    [{k: v for k, v in item.items() if k != "child"} for item in listed],
-                    tail_turns=tail.turns if tail.messages else 0))
-            result = await oneshot.ask(provider, request)
-            self._record_oneshot(session_id, "handoff", result)
-            self._check_turn_start(self.session(session_id), handing_off=True)  # a turn may have started while the model wrote
-            if candidates:
-                parsed = oneshot.parse_handoff(result["text"], [item["id"] for item in listed])
-                summary_text = parsed["summary"]
-            else:
-                parsed = {"selected": [], "ignored": [], "explicit": True}
-                summary_text = result["text"].strip()
-            project = self.project(session.project_id)
-            created = await self.create_session_ready(
-                project, title=session.title, model=session.model or None, permission=session.permission,
-                effort=session.effort, agent=session.agent,
-                disabled_tools=self._handoff_disabled(project, session),
-                directory=session.directory, continued_from=session_id,
-                parent=parent, launched_by=session.launched_by if is_child else "user")
-            if is_child and session.carried_to is not None:
-                with self.store.db:
-                    self.store.db.execute(
-                        "update session set carried_to = ? where id = ?", (session.carried_to, created.id))
-            block, interrupts = await self._apply_handoff_carry(session_id, created.id, listed, parsed, bool(candidates))
-            text = f"[Handoff from session {session_id}]\n\n{summary_text}"
-            if block:
-                text += f"\n\n{block}"
-            summary_marker: tuple[dict[str, Any], ...] = ()
-            if not tail.messages and tail.omitted == "oversized":
-                summary_marker = ({"kind": "handoff_tail", "from": session_id, "turns": 0,
-                                   "omitted": "oversized", "tokens": tail.tokens,
-                                   "limit": settings["handoff_tail_tokens"]},)
-            stored = self.store.append_handoff(created.id, Message("user", (Text(text),)), notices=summary_marker)
-            self._publish_message(created.id, stored)
-            for index, message in enumerate(tail.messages):
-                marker: dict[str, Any] = {"kind": "handoff_tail", "from": session_id,
-                                          "turns": tail.turns, "steps": tail.steps}
-                if tail.partial:
-                    marker["partial"] = True
-                notices = ((marker,) if index == 0 else ())
-                copied = self.store.append_message(created.id, message, origin="handoff_tail", notices=notices)
-                self._publish_message(created.id, copied)
-            if is_child:
-                async with self.report_lock:
-                    old = self.store.session(session_id)
-                    route = self.notify.pop(session_id, None)
-                    if old is not None and (old.report_pending or old.report_to is not None):
-                        route = route or old.report_to
-                        self.store.set_report_pending(session_id, None)
-                    if route:
-                        self._route_report(created.id, route)
-            data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"]}
-            self.bus.publish("session.handoff", data, session_id=session_id)
-            for child_id in interrupts:
-                await self.interrupt(child_id, reason="not carried across handoff")
             try:
-                if is_child:
-                    self.prompt(created.id, "Continue the task from the handoff above.")
+                settings = ConfigFile().read()["values"]["context"]
+                old_messages = [stored.message for stored in self.store.messages(session_id)]
+                tail = handoff_tail.select_tail(
+                    old_messages,
+                    max_turns=settings["handoff_tail_turns"],
+                    max_tokens=settings["handoff_tail_tokens"],
+                )
+                candidates = self._handoff_candidates(session)
+                listed = candidates[:30]
+                provider, request = self._oneshot_request(
+                    session, oneshot.handoff_instruction(
+                        [{k: v for k, v in item.items() if k != "child"} for item in listed],
+                        tail_turns=tail.turns if tail.messages else 0))
+                provider_task = asyncio.ensure_future(oneshot.ask(provider, request))
+                controller.provider_task = provider_task
+                try:
+                    result = await provider_task
+                except asyncio.CancelledError:
+                    current = asyncio.current_task()
+                    if current is not None and current.cancelling():
+                        raise
+                    if controller.stop_requested and controller.status == "stopping":
+                        await self._settle_handoff_stopped(controller)
+                        stopped_conflict = Conflict("handoff was stopped", code="handoff_stopped")
+                        raise stopped_conflict from None
+                    raise
+                self._record_oneshot(session_id, "handoff", result)
+                if controller.stop_requested:
+                    await self._settle_handoff_stopped(controller)
+                    stopped_conflict = Conflict("handoff was stopped", code="handoff_stopped")
+                    raise stopped_conflict from None
+                self._check_turn_start(self.session(session_id), handing_off=True)  # a turn may have started while the model wrote
+                if controller.stop_requested:
+                    await self._settle_handoff_stopped(controller)
+                    stopped_conflict = Conflict("handoff was stopped", code="handoff_stopped")
+                    raise stopped_conflict from None
+                if candidates:
+                    parsed = oneshot.parse_handoff(result["text"], [item["id"] for item in listed])
+                    summary_text = parsed["summary"]
                 else:
-                    self.continue_session(created.id)  # the new session starts working from the summary at once
-            except (Busy, Conflict, ValueError) as exc:
-                self.bus.publish("session.handoff_failed", {"session_id": created.id, "reason": reason,
-                                                            "error": f"the new session did not start: {exc}"},
-                                 session_id=created.id)
-            self.handoffs.discard(session_id)
-            await self._flush_deferred_reports(session_id)
-            return {**data, "session": self.session_json(created), "summary": result["text"]}
-        except BaseException as exc:
-            self.handoffs.discard(session_id)
-            await self._flush_deferred_reports(session_id)
-            self.bus.publish("session.handoff_failed", {"session_id": session_id, "reason": reason, "error": str(exc)},
-                             session_id=session_id)
-            raise
+                    parsed = {"selected": [], "ignored": [], "explicit": True}
+                    summary_text = result["text"].strip()
+                project = self.project(session.project_id)
+
+                def before_create() -> None:
+                    if controller.stop_requested:
+                        raise _HandoffStop()
+                    controller.status = "committing"
+
+                try:
+                    created = await self.create_session_ready(
+                        project, before_create=before_create,
+                        title=session.title, model=session.model or None, permission=session.permission,
+                        effort=session.effort, agent=session.agent,
+                        disabled_tools=self._handoff_disabled(project, session),
+                        directory=session.directory, continued_from=session_id,
+                        parent=parent, launched_by=session.launched_by if is_child else "user")
+                except _HandoffStop:
+                    await self._settle_handoff_stopped(controller)
+                    stopped_conflict = Conflict("handoff was stopped", code="handoff_stopped")
+                    raise stopped_conflict from None
+                if is_child and session.carried_to is not None:
+                    with self.store.db:
+                        self.store.db.execute(
+                            "update session set carried_to = ? where id = ?", (session.carried_to, created.id))
+                block, interrupts = await self._apply_handoff_carry(session_id, created.id, listed, parsed, bool(candidates))
+                text = f"[Handoff from session {session_id}]\n\n{summary_text}"
+                if block:
+                    text += f"\n\n{block}"
+                summary_marker: tuple[dict[str, Any], ...] = ()
+                if not tail.messages and tail.omitted == "oversized":
+                    summary_marker = ({"kind": "handoff_tail", "from": session_id, "turns": 0,
+                                       "omitted": "oversized", "tokens": tail.tokens,
+                                       "limit": settings["handoff_tail_tokens"]},)
+                stored = self.store.append_handoff(created.id, Message("user", (Text(text),)), notices=summary_marker)
+                self._publish_message(created.id, stored)
+                for index, message in enumerate(tail.messages):
+                    marker: dict[str, Any] = {"kind": "handoff_tail", "from": session_id,
+                                              "turns": tail.turns, "steps": tail.steps}
+                    if tail.partial:
+                        marker["partial"] = True
+                    notices = ((marker,) if index == 0 else ())
+                    copied = self.store.append_message(created.id, message, origin="handoff_tail", notices=notices)
+                    self._publish_message(created.id, copied)
+                if is_child:
+                    async with self.report_lock:
+                        old = self.store.session(session_id)
+                        route = self.notify.pop(session_id, None)
+                        if old is not None and (old.report_pending or old.report_to is not None):
+                            route = route or old.report_to
+                            self.store.set_report_pending(session_id, None)
+                        if route:
+                            self._route_report(created.id, route)
+                data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"],
+                        "handoff_id": handoff_id}
+                self.bus.publish("session.handoff", data, session_id=session_id)
+                for child_id in interrupts:
+                    await self.interrupt(child_id, reason="not carried across handoff")
+                try:
+                    if is_child:
+                        self.prompt(created.id, "Continue the task from the handoff above.")
+                    else:
+                        self.continue_session(created.id)  # the new session starts working from the summary at once
+                except (Busy, Conflict, ValueError) as exc:
+                    self.bus.publish("session.handoff_failed", {"session_id": created.id, "reason": reason,
+                                                                "handoff_id": handoff_id,
+                                                                "error": f"the new session did not start: {exc}"},
+                                     session_id=created.id)
+                self.handoffs.discard(session_id)
+                await self._flush_deferred_reports(session_id)
+                now = time.time()
+                self.store.update_handoff(handoff_id, "completed", finished_at=now, to_session_id=created.id)
+                controller.status = "completed"
+                controller.final = {"id": handoff_id, "status": "completed", "session_id": created.id}
+                controller.done.set()
+                return {**data, "session": self.session_json(created), "summary": result["text"]}
+            except Conflict as exc:
+                if exc is stopped_conflict or exc.code == "handoff_stopped":
+                    raise
+                await self._fail_handoff(controller, exc, created)
+                raise
+            except asyncio.CancelledError:
+                current = asyncio.current_task()
+                if (controller.stop_requested and controller.status == "stopping"
+                        and not (current is not None and current.cancelling())):
+                    await self._settle_handoff_stopped(controller)
+                    raise Conflict("handoff was stopped", code="handoff_stopped") from None
+                await self._fail_handoff(controller, asyncio.CancelledError(), created)
+                raise
+            except BaseException as exc:
+                await self._fail_handoff(controller, exc, created)
+                raise
         finally:
             self.handoffs.discard(session_id)
+            self._handoff_runs.pop(handoff_id, None)
+
+    async def _settle_handoff_stopped(self, controller: _HandoffRun) -> None:
+        if controller.final is not None:
+            return
+        stopped_at = time.time()
+        self.handoffs.discard(controller.session_id)
+        self.store.update_handoff(controller.id, "stopped", stopped_at=stopped_at, finished_at=stopped_at)
+        self.bus.publish("session.handoff_stopped", {
+            "handoff_id": controller.id, "started_at": controller.started_at, "stopped_at": stopped_at,
+        }, session_id=controller.session_id)
+        await self._flush_deferred_reports(controller.session_id)
+        controller.status = "stopped"
+        controller.final = {"id": controller.id, "status": "stopped"}
+        controller.done.set()
+
+    async def _fail_handoff(self, controller: _HandoffRun, exc: BaseException,
+                            created: Session | None) -> None:
+        if controller.final is not None:
+            return
+        error = str(exc) or type(exc).__name__
+        self.handoffs.discard(controller.session_id)
+        self.store.update_handoff(controller.id, "failed", finished_at=time.time(), error=error,
+                                  to_session_id=created.id if created is not None else None)
+        self.bus.publish("session.handoff_failed", {
+            "session_id": controller.session_id, "reason": controller.reason,
+            "error": error, "handoff_id": controller.id,
+        }, session_id=controller.session_id)
+        await self._flush_deferred_reports(controller.session_id)
+        controller.status = "failed"
+        controller.final = {"id": controller.id, "status": "failed", "error": error}
+        controller.done.set()
+
+    def _handoff_truth(self, row: dict[str, Any]) -> dict[str, Any]:
+        status = row["status"]
+        if status == "completed":
+            payload: dict[str, Any] = {"id": row["id"], "status": "completed"}
+            to_session = row.get("to_session_id")
+            if to_session:
+                session = self.store.session(to_session)
+                if session is not None:
+                    payload["session"] = self.session_json(session)
+            return payload
+        if status == "failed":
+            payload = {"id": row["id"], "status": "failed"}
+            if row.get("error"):
+                payload["error"] = row["error"]
+            return payload
+        return {"id": row["id"], "status": "stopped"}
+
+    async def stop_handoff(self, session_id: str, handoff_id: str) -> dict[str, Any]:
+        """Cancel one user-started handoff before it commits, or report how it already ended."""
+        self.session(session_id)
+        row = self.store.handoff(handoff_id)
+        if row is None or row["session_id"] != session_id:
+            raise NotFound(f"no handoff {handoff_id} on session {session_id}")
+        if row["reason"] != "user":
+            raise Conflict("automatic handoffs cannot be stopped", code="handoff_auto")
+        if row["status"] == "removed":
+            return {"id": handoff_id, "status": "stopped"}
+        if row["status"] in ("stopped", "completed", "failed"):
+            return self._handoff_truth(row)
+        controller = self._handoff_runs.get(handoff_id)
+        if controller is None:
+            now = time.time()
+            if not self.store.has_event("session.handoff_stopped", {"handoff_id": handoff_id}, session_id=session_id):
+                self.bus.publish("session.handoff_stopped", {
+                    "handoff_id": handoff_id, "started_at": row["started_at"], "stopped_at": now,
+                }, session_id=session_id)
+            self.store.update_handoff(handoff_id, "stopped", stopped_at=now, finished_at=now)
+            self.handoffs.discard(session_id)
+            return {"id": handoff_id, "status": "stopped"}
+        if controller.status == "running":
+            controller.stop_requested = True
+            controller.status = "stopping"
+            self.store.update_handoff(handoff_id, "stopping")
+            self.bus.publish("session.handoff_stopping", {"handoff_id": handoff_id}, session_id=session_id)
+            task = controller.provider_task
+            if task is not None and not task.done():
+                task.cancel()
+        elif controller.status == "stopping":
+            controller.stop_requested = True
+        await controller.done.wait()
+        final_row = self.store.handoff(handoff_id)
+        if final_row is None:
+            return {"id": handoff_id, "status": "stopped"}
+        return self._handoff_truth(final_row)
+
+    def remove_handoff(self, session_id: str, handoff_id: str) -> dict[str, Any]:
+        """Forget a stopped handoff; completed/failed/running ones cannot be removed."""
+        self.session(session_id)
+        row = self.store.handoff(handoff_id)
+        if row is None or row["session_id"] != session_id:
+            raise NotFound(f"no handoff {handoff_id} on session {session_id}")
+        if row["reason"] != "user":
+            raise Conflict("automatic handoffs cannot be removed", code="handoff_auto")
+        if row["status"] == "removed":
+            return {"id": handoff_id, "status": "removed"}
+        if row["status"] != "stopped":
+            raise Conflict("only a stopped handoff can be removed", code="handoff_not_stopped")
+        if not self.store.has_event("session.handoff_removed", {"handoff_id": handoff_id}, session_id=session_id):
+            self.bus.publish("session.handoff_removed", {"handoff_id": handoff_id}, session_id=session_id)
+        self.store.update_handoff(handoff_id, "removed", finished_at=time.time())
+        return {"id": handoff_id, "status": "removed"}
 
     def _handoff_candidates(self, session: Session) -> list[dict[str, Any]]:
         """Owned children worth offering the model at a handoff, most important first."""
@@ -3481,9 +3762,9 @@ class Runtime:
         self.bus.publish("bash.started", job.json(), session_id=session.id)
         return bash_tool.started(job)
 
-    def _job_finished(self, job: Job) -> None:
+    async def _job_finished(self, job: Job) -> None:
         data = job.json() | {"output": clip(job.output, 30_000)}
-        self.bus.publish("bash.finished", data, session_id=job.session_id)
+        await self.bus.apublish("bash.finished", data, session_id=job.session_id)
         if self.store.session(job.session_id) is None:
             return
         self._notify(job.session_id, self._job_notice(job), wake=not job.user_stopped)
@@ -3503,7 +3784,7 @@ class Runtime:
     def _refresh_call(self, active: Agent, session_id: str) -> None:
         """Rebind explicit changes at dispatch boundaries, never within a running call."""
         self._apply_pending_directory(session_id)  # a queued move lands between calls, not inside one
-        updated = self._agent(self.session(session_id), refresh=False)
+        updated = self._agent(self.session(session_id), refresh=False, history_from=active)
         # While a fallback runs the turn, keep it unless the user changed the session's model.
         held = ("provider", "model", "model_ref", "fallback_models", "reasoning_effort", "model_efforts", "render") \
             if active.fallback_from is not None and updated.model_ref == active.fallback_from else ()
@@ -3577,7 +3858,9 @@ class Runtime:
             await self._store.w.record_cache_refresh_usage(session_id, model_ref, usage)
         return bool(usage is not None and usage.cached_input_tokens > 0)
 
-    def _agent(self, session: Session, *, refresh: bool = True) -> Agent:
+    def _agent(self, session: Session, *, refresh: bool = True,
+               phase_timing: Callable[[str, float], None] | None = None,
+               history_from: Agent | None = None) -> Agent:
         if session.kind == "manager":
             return self.manager.build_agent(session, refresh=refresh)
         snapshot = self.snapshot_for(session)
@@ -3749,12 +4032,17 @@ class Runtime:
 
         live: list[Agent] = []  # the agent built below; its messages are the session's live context
 
+        def live_messages() -> list[Message]:
+            if history_from is not None:
+                return history_from.messages
+            return live[0].messages if live else []
+
         def stored_tool(name: str) -> Tool:
             definition = definitions[name]
             runner = bound.get(name) or (user_runner(frozen[name]) if name in frozen
                                          else None if name == "code" else registry[name].run)
             if name == "read" and name not in bound and name not in frozen:
-                runner = read_repeat.guard(runner, lambda: live[0].messages if live else [])
+                runner = read_repeat.guard(runner, live_messages)
             return Tool(ToolSpec(name, definition["description"], definition["parameters"]), runner)  # type: ignore[arg-type]
 
         tools = [stored_tool(name) for name in names if name != "code"]
@@ -3803,7 +4091,8 @@ class Runtime:
             on_tool_attempt=(lambda calls: self._btw_budget(session.id, calls)) if session.kind == "btw" else None,
             publish_hook=lambda event: self.bus.publish(to_json(event)["type"], to_json(event), session_id=session.id),
             model_efforts={item: self.resolve_effort(session, snapshot, item)[0] for item, *_ in fallback_models},
-            messages=[m.message for m in self.store.messages(session.id)],
+            messages=history_from.messages if history_from is not None
+            else [m.message for m in self.store.messages(session.id)],
             # A fork keys its prompt cache like its parent, whose prefix it repeats.
             conversation_id=((session.fork_info().get("cache_key") or session.fork_info()["parent_id"])
                              if session.fork else session.id),
@@ -3823,7 +4112,10 @@ class Runtime:
             hooks=self._hook_runner(session, workspace),
             render=lambda message: self.render_media(message, model),
             should_stop_for_handoff=should_stop_for_handoff,
+            phase_timing=phase_timing,
         )
+        if history_from is not None:
+            agent.messages = history_from.messages
         live.append(agent)
         return agent
 
@@ -4149,6 +4441,8 @@ class Runtime:
             raise Conflict("External workers cannot be forked: CLI context and tools cannot be made into a Nexus read-only fork")
         if parent.id in self.closing_sessions:
             raise Conflict("session is being deleted")
+        if parent.project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if parent.archived:
             raise Conflict(f"session {parent.id} is archived; unarchive it before creating a sub agent")
         snapshot = copy.deepcopy(self.snapshot_for(parent))
@@ -4709,6 +5003,7 @@ class Runtime:
         durable `turn.data`. A keyed request is written in the same transaction as
         the turn, so a crash leaves either both or neither.
         """
+        turn_started = time.monotonic()
         session_id = session.id
         self.errors.pop(session_id, None)
         self.error_details.pop(session_id, None)
@@ -4731,7 +5026,7 @@ class Runtime:
         self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
         self.turns[session_id] = asyncio.create_task(
             self._run(session_id, user_text, turn["id"], origin=origin, continuation=continuation, input_id=input_id,
-                      via=via, notices=notices))
+                      via=via, notices=notices, started_at=turn_started))
         if session.parent_id and session.parent_id not in self.turns:
             self.bus.publish("session.status", {"status": "busy"}, session_id=session.parent_id)
         return turn
@@ -5043,7 +5338,19 @@ class Runtime:
 
     async def _run(self, session_id: str, user_text: str | Message | NoUserMessage, turn_id: str, *,
                    origin: str = "prompt", continuation: dict[str, Any] | None = None, input_id: str | None = None,
-                   via: str | None = None, notices: tuple[dict[str, Any], ...] = ()) -> None:
+                   via: str | None = None, notices: tuple[dict[str, Any], ...] = (),
+                   started_at: float | None = None) -> None:
+        run_started = time.monotonic()
+        start_phases = {name: 0.0 for name in TURN_START_PHASES}
+        start_diag_done = False
+        begin_exec_started: float | None = None
+        if started_at is not None:
+            start_phases["scheduling"] = max(0.0, (run_started - started_at) * 1000)
+
+        def note_phase(name: str, seconds: float) -> None:
+            if not start_diag_done:
+                start_phases[name] += seconds * 1000
+
         started: set[str] = set()
         finished: dict[str, ToolResult] = {}
         active_request: str | None = None
@@ -5083,25 +5390,40 @@ class Runtime:
                                                     turn_id, current.exception())
 
         def begin_request(store: Store, step: int, model: str | None, effort: str | None) -> str:
-            request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort)["id"]
-            attempt_id = f"{request_id}:1"
-            store.start_attempt(turn_id, session_id, request_id, attempt_id, 1)
-            store.mark_attempt_started(attempt_id)
+            nonlocal begin_exec_started
+            if not start_diag_done and begin_exec_started is None:
+                begin_exec_started = time.monotonic()
+            with store.db:
+                request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort,
+                                                 commit=False)["id"]
+                attempt_id = f"{request_id}:1"
+                store.start_attempt(turn_id, session_id, request_id, attempt_id, 1, commit=False)
+                store.mark_attempt_started(attempt_id, commit=False)
             return request_id
 
+        async def image_capability(ref: str) -> bool:
+            if start_diag_done:
+                return await self.image_input(ref)
+            phase_started = time.monotonic()
+            result = await self.image_input(ref)
+            note_phase("image_lookup", time.monotonic() - phase_started)
+            return result
+
         try:
-            agent = self._agent(self.session(session_id))
+            build_started = time.monotonic()
+            agent = self._agent(self.session(session_id), phase_timing=note_phase)
             agent.turn_id = turn_id
             model_ref = self.session_json(self.session(session_id))["model"]
+            note_phase("agent_build", time.monotonic() - build_started)
             vision_ready = False
             if isinstance(user_text, NoUserMessage):
-                self.vision[agent.model] = await self.image_input(model_ref)
+                self.vision[agent.model] = await image_capability(model_ref)
                 vision_ready = True
 
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
                 nonlocal last_partial_save, first_byte_recorded, step, input_id, via
-                nonlocal attempt_output_tokens, attempt_reasoning_tokens
+                nonlocal attempt_output_tokens, attempt_reasoning_tokens, start_diag_done
                 speed_event: dict[str, Any] | None = None
                 if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)):
                     chars = len(getattr(event, "text", "")) + len(getattr(event, "delta", ""))
@@ -5133,7 +5455,10 @@ class Runtime:
                             stored = self.inputs.deliver_many(session_id, iids, turn_id, event.message)
                             return items, stored
 
+                        phase_started = time.monotonic() if not start_diag_done else None
                         items, stored = await w.run(deliver_inputs)
+                        if phase_started is not None:
+                            note_phase("prompt_persist", time.monotonic() - phase_started)
                         agent.messages[-1] = stored.message
                         for iid, item in zip(iids, items):
                             published = await self.bus.apublish(
@@ -5144,8 +5469,11 @@ class Runtime:
                         input_id = None
                     else:
                         # The turn's own prompt is the first user message; later ones are notices.
+                        phase_started = time.monotonic() if not start_diag_done else None
                         stored = await w.append_message(session_id, event.message, origin=via,
                                                         notices=event.notices)
+                        if phase_started is not None:
+                            note_phase("prompt_persist", time.monotonic() - phase_started)
                         via = None
                     await self._apublish_message(session_id, stored)
                 else:
@@ -5158,8 +5486,21 @@ class Runtime:
                     if isinstance(event, StepStart):
                         step = event.step
                         # `refresh` has re-bound the agent: record what this step runs with.
-                        active_request = await w.run(begin_request, event.step, self._model_ref(session_id),
+                        model_ref_now = self._model_ref(session_id)
+                        submit_at = time.monotonic()
+                        active_request = await w.run(begin_request, event.step, model_ref_now,
                                                      agent.reasoning_effort)
+                        if not start_diag_done:
+                            request_done = time.monotonic()
+                            exec_started = begin_exec_started if begin_exec_started is not None else submit_at
+                            note_phase("writer_wait", exec_started - submit_at)
+                            note_phase("begin_request", request_done - exec_started)
+                            start_diag_done = True
+                            total_ms = (request_done - (started_at if started_at is not None else run_started)) * 1000
+                            phases = dict(start_phases)
+                            phases["other"] = max(0.0, total_ms - sum(
+                                value for name, value in phases.items() if name != "other"))
+                            self.perf.record_turn_start(turn_id, total_ms, phases)
                         partial = LivePartial(active_request)
                         self.live_partials[session_id] = partial
                         last_partial_save = 0.0
@@ -5246,7 +5587,7 @@ class Runtime:
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "failed", error=event.reason)
                         # The fallback lasts this turn only (plan 34, D6): the session row keeps its model.
-                        self.vision[agent.model] = await self.image_input(event.model)
+                        self.vision[agent.model] = await image_capability(event.model)
                         agent.render = lambda message: self.render_media(message, agent.model)
                         active_request = await w.run(begin_request, step, event.model, agent.reasoning_effort)
                         partial = LivePartial(active_request)
@@ -5297,7 +5638,7 @@ class Runtime:
                     current = asyncio.ensure_future(handle(event))
                     await asyncio.shield(current)
                 if not vision_ready and isinstance(event, MessageAdded) and event.message.role == "user":
-                    self.vision[agent.model] = await self.image_input(model_ref)
+                    self.vision[agent.model] = await image_capability(model_ref)
                     vision_ready = True
             self.store.finish_turn(turn_id, "completed", steps=step)
             completed = True
@@ -5387,7 +5728,16 @@ class Runtime:
             # Before idle, so a client has the closed turn when it sees the session idle.
             # A clean close's bookkeeping (`recovery` back to none) lands below; a crash
             # before it leaves the turn to startup recovery, which publishes again.
-            self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None)
+            summary_task = asyncio.ensure_future(
+                self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None))
+            while not summary_task.done():
+                try:
+                    await asyncio.wait({summary_task})
+                except asyncio.CancelledError:
+                    continue
+            if not summary_task.cancelled() and (summary_error := summary_task.exception()) is not None:
+                logging.getLogger(__name__).warning("turn %s: publishing the turn summary failed: %r",
+                                                    turn_id, summary_error)
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
             await self.browser.turn_ended(session_id)
@@ -5479,19 +5829,32 @@ class Runtime:
             self.store.resolve_mutations_for_turn(turn_id, lifetime=self.mutation_lifetime)
             self.retention.note_terminal()
 
-    def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+    @staticmethod
+    def _turn_summary(store: Store, session_id: str, turn_id: str,
+                      recovery: str | None) -> dict[str, Any] | None:
+        if store.session(session_id) is None:
+            return None
+        summary = store.turn_summary(turn_id)
+        if summary is not None and recovery is not None:
+            summary["recovery"] = recovery
+        return summary
+
+    def publish_turn_summary_sync(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+        """Startup recovery's synchronous form of `publish_turn_summary` (before the loop serves requests)."""
+        summary = self._turn_summary(self.store, session_id, turn_id, recovery)
+        if summary is not None:
+            self.bus.publish("turn.summary", summary, session_id=session_id)
+
+    async def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
         """Announce a closed turn's summary: the same entry `GET /api/session/{id}/turn` returns.
 
         `recovery` is the state the caller is about to record, when it publishes
-        before that last bookkeeping write.
+        before that last bookkeeping write. Reads the committed turn on a reader
+        thread and publishes on the writer thread.
         """
-        if self.store.session(session_id) is None:
-            return
-        summary = self.store.turn_summary(turn_id)
+        summary = await self.store.r.run(lambda store: self._turn_summary(store, session_id, turn_id, recovery))
         if summary is not None:
-            if recovery is not None:
-                summary["recovery"] = recovery
-            self.bus.publish("turn.summary", summary, session_id=session_id)
+            await self.bus.apublish("turn.summary", summary, session_id=session_id)
 
     def _model_ref(self, session_id: str) -> str | None:
         """The `provider/model` ref the session runs with now, as `_agent` resolves it."""

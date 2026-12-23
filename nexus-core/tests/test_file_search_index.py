@@ -29,11 +29,11 @@ async def test_index_results_equal_the_rank_function_over_a_full_listing(tmp_pat
     _tree(tmp_path, rng)
     index = await files._index_for(tmp_path.resolve())
     for include_dirs in (False, True):
-        listing = [p for p, _, _ in (index.everything if include_dirs else index.only_files)]
+        listing = [row[0] for row in (index.everything if include_dirs else index.only_files)]
         for query in ("", "m", "ma", "main", "MAIN1", "src/ma", "comp2/", "index.ts", ".py", "zzz", "a/"):
             needle = query.casefold()
             expected = sorted(
-                (p for p in listing if needle in p.rstrip("/").casefold()), key=lambda p: files._rank(p, needle)
+                (p for p in listing if files._score(p, needle) is not None), key=lambda p: files._rank(p, needle)
             )
             for limit in (1, 7, 30, 100):
                 got = await files.search_files(tmp_path, query, limit, include_directories=include_dirs)

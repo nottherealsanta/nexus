@@ -16,11 +16,12 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
+import inspect
 import os
 import signal
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ MAX_JOBS = 64  # running + retained for output
 MAX_OUTPUT = 1_000_000  # characters kept per job
 NOTICE_CHARS = 4_000  # output tail in the finish notice
 
-OnFinish = Callable[["Job"], None]
+OnFinish = Callable[["Job"], Awaitable[None] | None]
 
 
 def kill_process(process: Any) -> None:
@@ -176,6 +177,7 @@ class Jobs:
         self.items: dict[str, Job] = {}
         self.closing = False
         self.start_lock = asyncio.Lock()
+        self.finish_tasks: set[asyncio.Task[None]] = set()
 
     def get(self, job_id: str, *, root: str | None = None) -> Job:
         job = self.items.get(job_id)
@@ -288,8 +290,17 @@ class Jobs:
             job.finished = time.time()
             job.wake()
             if not job.silent and not self.closing:
-                with contextlib.suppress(Exception):
-                    on_finish(job)
+                task = asyncio.create_task(self._finish(job, on_finish))
+                self.finish_tasks.add(task)
+                task.add_done_callback(self.finish_tasks.discard)
+                await asyncio.shield(task)
+
+    @staticmethod
+    async def _finish(job: Job, on_finish: OnFinish) -> None:
+        with contextlib.suppress(Exception):
+            result = on_finish(job)
+            if inspect.isawaitable(result):
+                await result
 
     @staticmethod
     async def _read_pipestatus(job: Job) -> None:
@@ -358,4 +369,10 @@ class Jobs:
                     running.append(job)
         if running:
             await self._settle(running)
+        if self.finish_tasks:
+            tasks = list(self.finish_tasks)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self.finish_tasks.difference_update(tasks)
         self.items.clear()

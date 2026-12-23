@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 
 import pytest
@@ -52,6 +53,24 @@ async def test_a_missing_topic_is_written_once_by_the_injected_writer(world):
     assert "Title: Rail tooltips" in seen[0] and "Latest answer: clamped them" in seen[0]
     assert await t.ensure(session.id) == "Fixing clipped rail tooltips." and len(seen) == 1  # not moved: no second call
     assert store.search("clipped", kind="user")
+
+
+async def test_the_topic_write_runs_on_the_writer_thread(world, monkeypatch):
+    store, proj = world
+    session = seed(store, proj, title="Rail tooltips", user="the rail tooltips clip", answer="clamped them", now=NOW)
+    original = store.set_topic
+    threads: list[int] = []
+
+    def recording(*args, **kwargs):
+        threads.append(threading.get_ident())
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(store, "set_topic", recording)
+    loop_thread = threading.get_ident()
+    t = topics.Topics(store, lambda sess, body: _async("Fixing clipped rail tooltips."))
+    assert await t.ensure(session.id) == "Fixing clipped rail tooltips."
+    assert threads and threads[0] != loop_thread
+    assert store.session(session.id).topic == "Fixing clipped rail tooltips."
 
 
 async def test_a_moved_topic_is_rewritten_and_a_force_always_is(world):

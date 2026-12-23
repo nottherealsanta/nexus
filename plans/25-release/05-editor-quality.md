@@ -1,7 +1,6 @@
 # 05 — Make the code editor good (Rune + TUI)
 
-**Status:** Partial — Rune-only local Open, navigation and Markdown modes landed; broader baseline below remains open. **After:** 00. **Parallel with:** 02, 03, 04, 06. **Owns:** `nexus-rune/src/editor.rs`, the
-TUI editor tab code.
+**Status:** Done 2026-12-23 (Rune only); see [Result](#result-2026-12-23). **After:** 00. **Then:** 08.
 
 ## Today
 
@@ -24,17 +23,21 @@ in formatted text, not a split preview. Include find/replace, line numbers, posi
 the paragraph beginning “The current screenshots”. At `3007ce40` this is source line **11**, but the gutter
 shows **1**. The active block also has two orange outlines and a large blank area below the text.
 
-- [ ] Show the current buffer’s one-based source line numbers, counting blank lines and Markdown syntax above
+- [x] Show the current buffer’s one-based source line numbers, counting blank lines and Markdown syntax above
   the block. Number each physical line once, not each wrapped row. The gutter, cursor position and Source mode
   must agree after inserting or deleting lines, including unsaved edits above the block.
-- [ ] Keep the edit area in the flow of the page. Fit its height to the text as it wraps, grows or shrinks.
+- [x] Keep the edit area in the flow of the page. Fit its height to the text as it wraps, grows or shrinks.
   Align the text with surrounding prose, use a quiet gutter and one clear focus cue instead of nested borders.
   Keep Markdown syntax legible without highlighting ordinary prose as code.
-- [ ] Add a regression test for a wrapped paragraph and a multiline block away from line 1. Compare Live and
+- [x] Add a regression test for a wrapped paragraph and a multiline block away from line 1. Compare Live and
   Source before and after edits. Review before/after screenshots with [18](18-rune-visual-polish.md) on web
   and macOS at narrow and wide widths, including the transition into and out of editing.
 
 ## Scope (VS Code baseline)
+
+**Client split (2026-12-23, client rule):** all of this is **Rune only**. The TUI keeps its current file view, editor,
+find/replace and keys; none of its behavior changes. Rune-only rows use the manifest's existing convention
+(`clients = "nsh"`, `keys.nsh`) and get one porting ledger row. This replaces "keys for both clients" below.
 
 1. **Navigation:** go to line (`⌃G`), find in file with match count, regex/case/word toggles, replace; **find in
    files** (`⌘⇧F`) as a sidebar panel using Core search with results grouped by file, click → line.
@@ -56,3 +59,19 @@ Every new command goes in the manifest with keys for both clients; TUI keys may 
 the chord (list them; that is a key difference, not a feature difference).
 
 **Done when:** each item has a test or a screenshot pair; manifest check green; the gap list from "Today" is closed.
+
+## Result (2026-12-23)
+
+Behavior: `docs/layout.md` and `nexus-rune/README.md`. Stills: `reports/25-wave1/05-live`, `05-editor`, `05-tabs` and
+`05-search`; `web/` has the same checks in a real web build (1200 and 760 px wide).
+
+- **Live Markdown:** the active block shows real source lines, is measured at its actual width and has one thin accent
+  rule. Prose keeps the prose font; code fences and tables stay monospace.
+- **Navigation, editing, view, status bar, highlighting:** as scoped. Settings are together in Settings › Editor.
+- **Tabs:** as scoped. The framework reports no key-up for `⌃Tab`, so each press switches at once and the recent order
+  settles after 1.5 s. Browsers reserve `⌃Tab` and `⌘⇧T`, so on the web those two are palette-only.
+- **Find in files:** Core `GET /api/project/{id}/files/grep`, `rg` or an equivalent Python scan. `⌘⇧F` searched
+  sessions in Rune before; session search keeps `⌘K`, the palette and `/search`.
+- **Limits:** whitespace shows as background marks, not dots, and indentation guides are left out above 256 KiB,
+  because the toolkit's editor has no API for either. Sticky scroll (optional) is not built. Files over 1 MiB keep
+  the info card, which now says why.

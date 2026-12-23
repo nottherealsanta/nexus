@@ -35,7 +35,6 @@ import hashlib
 import json
 import math
 import re
-import sqlite3
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -917,8 +916,9 @@ async def providers_usage(client: httpx.AsyncClient | None = None) -> dict[str, 
 class UsageCache:
     """One durable snapshot shared by clients and the daemon's periodic refresh."""
 
-    def __init__(self, db: sqlite3.Connection, interval: Callable[[], int]) -> None:
-        self.db = db
+    def __init__(self, store: Any, interval: Callable[[], int]) -> None:
+        self.store = store
+        self.db = store.db
         self.interval = interval
         self.lock = asyncio.Lock()
         self.db.execute("create table if not exists provider_usage_cache (id integer primary key, snapshot text not null)")
@@ -935,9 +935,11 @@ class UsageCache:
             if self.value is not previous:
                 return self.value
             value = await providers_usage()
-            self.db.execute("insert or replace into provider_usage_cache (id, snapshot) values (1, ?)",
-                            (json.dumps(value),))
-            self.db.commit()
+            def save(target: Any) -> None:
+                with target.db:
+                    target.db.execute("insert or replace into provider_usage_cache (id, snapshot) values (1, ?)",
+                                      (json.dumps(value),))
+            await self.store.w.run(save)
             self.value = value
             return value
 

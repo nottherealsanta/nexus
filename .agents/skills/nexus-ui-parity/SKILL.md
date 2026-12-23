@@ -5,6 +5,11 @@ description: Land a Nexus UI change in both the TUI and NSH, verify it with shar
 
 # Nexus UI parity
 
+**Client rule since 2026-12-22 (AGENTS.md; it wins over older wording below):** Rune is the preferred client and the
+TUI keeps its current capabilities. A **new capability** lands in Rune only: no approval needed, add a porting ledger
+row. This skill applies to **changes to something the TUI already does**, which still land in both clients. Split a
+mixed request into those two parts first. Removing something from the TUI needs the user's word.
+
 **Since 2026-12-05 the peers are the TUI and Rune (`nexus-rune`); NSH is frozen** (AGENTS.md, plan 64). Read "NSH"
 below as Rune: change `nexus-rune`, test it with `cargo test` there, and capture it with
 `./target/debug/nexus-rune --realtime --at 4 --size 1440x900 --theme light --snap out.png` (`NEXUS_RUNE_SESSION=<id>`

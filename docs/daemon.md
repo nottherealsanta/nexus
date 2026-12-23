@@ -289,6 +289,29 @@ SQLite work must not run on the event loop. The store has **one write connection
   takes the bus lock before the store lock, as `publish` does. `await store.r.<method>(...)` (read methods only, `store.READ_METHODS`) and
   `await store.r.run(fn)` run on one of four reader threads, inside one read snapshot (`begin` ... `commit`), so a
   multi-query read is consistent. A write on a reader raises `OperationalError` (readonly).
+- **Project and session deletion.** `Runtime.delete_project` and `Runtime.delete_session` do not cascade a large
+  history in one synchronous call or one writer job. `Store.delete_session_rows` walks one session at a time and
+  one table at a time, children before parents (`turn_attempt`, `turn_tool`, `turn_request`, `turn`, `message`,
+  `event`, `search_index`, `search_final_answer`, `prompt_history`, `session_snapshot`, `wait_record`, `bash_job`,
+  `session_diagnostics`, `session_compaction`, `session_usage`, `manager_handle`), deleting small row sub-batches
+  (large `event` and `message` rows over a byte threshold one at a time) and stopping after `DELETE_BUDGET_MS`
+  (15 ms used, `Runtime.DELETE_BUDGET_MS`). It returns whether anything is left and keeps its session/table cursor
+  only across committed jobs. The runtime awaits it in a loop, one `store.w` job per batch, so other sessions'
+  writes run between batches; the existing cascade then removes the rest, including `artifact` rows left to it on
+  purpose so a crash cannot lose blob hashes, in a final `store.w` job. Pending inputs are checked before the first
+  batch; `closing_sessions` holds every deleted id and `closing_projects` refuses new sessions in a project being
+  deleted until the final job finishes. A cancelled caller waits for the deletion to finish before those sets are
+  released, and a crash part-way leaves the project and sessions listed for a retry. The WAL checkpointer defers
+  checkpoints for a couple of seconds after each delete job so its page copies do not stall the bounded commits.
+  The writer connection keeps a 64 MB page cache so small sub-batches over cold rows do not re-read pages for
+  every job. The `turn_attempt` `session_id`/`turn_id` indexes keep child deletes and the final cascade indexed.
+  Because FTS5 has no index on `search_index.session_id`, search rows are located through the ordinary `search_index_row`
+  table (`rowid`, `session_id`, `kind`, `message_id`; index on `(session_id, kind)`), written and deleted with
+  `search_index` by one helper pair in the same transaction; an existing database backfills it once at startup
+  behind the `search_row_ready` metric, so topic, title, final-answer and delete lookups do not scan the FTS table.
+- **Other off-loop writes and file work.** `Topics.ensure` awaits `store.w.set_topic` on the writer thread (keeping
+  its return value). The `read` tool does directory listing, `is_file`, `read_bytes`, hashing, decoding, splitting
+  and paging on a worker thread via `asyncio.to_thread`, with identical output and errors.
 - **Durability and order.** A store method commits before it returns, so an awaited write is durable when the await
   completes; commits are not batched (`synchronous = normal` in WAL does not sync per commit, so there is nothing to
   gain without weakening that). The writer queue is FIFO. A write queued from a task that is then cancelled still
@@ -315,7 +338,8 @@ SQLite work must not run on the event loop. The store has **one write connection
   capped at 10 rows per call because individual updates can perform expensive body cleanup under the writer lock.
   Reclaiming free pages counts as
   work only when the freelist actually shrank, so once the backlog is gone a pass reports `worked: false` and the loop
-  sleeps for the normal interval. While idle it tells the checkpointer (`Store.set_wal_truncate`) to run
+  sleeps for the normal interval. While idle it tells the checkpointer (`Store.set_wal_truncate`, which assigns the
+  threshold without taking the writer lock) to run
   `wal_checkpoint(truncate)` when the WAL exceeds `wal_truncate_bytes` (32 MiB); it waits at most ~50 ms for
   readers/writers and otherwise skips. The checkpointer also truncates at clean shutdown. The deferred indexes
   (`DEFERRED_INDEXES`, including the `event_body_child.child` foreign-key index) are built by maintenance, one per pass, and are re-checked
@@ -329,8 +353,11 @@ SQLite work must not run on the event loop. The store has **one write connection
   One event's bookkeeping is a shielded task, so an interrupt lands between
   events as it did when all of it was synchronous: the cancel handler first waits for that task (and closes the
   provider stream), then runs its synchronous cleanup, so cleanup never overtakes a queued write and the timeline
-  order is unchanged. The turn's opening (`_agent`) and closing bookkeeping (status, summary, inputs) are still
-  synchronous. For a new user prompt, `message.added` is committed and delivered before waiting for the model's
+  order is unchanged. The turn's opening (`_agent`, which reuses the active agent's live history when refreshing)
+  and closing bookkeeping (status, inputs) are still synchronous; the closed turn's summary is read on a reader
+  thread and published with `apublish`. Background job completion publishes `bash.finished` with `apublish` before
+  its notice, the provider-usage snapshot is written with `store.w.run`, and the config watcher reads project
+  paths through `runtime.read`. For a new user prompt, `message.added` is committed and delivered before waiting for the model's
   image-capability catalog lookup; the lookup still finishes before request construction.
 - **Request bodies.** `GET /api/session/{id}/context` builds the next request body (`Runtime.context`: the agent, the
   history, images prepared for the provider) on a reader thread; Manager sessions build theirs on the loop.
@@ -374,14 +401,23 @@ requests without checkpoints still use their retained events during transition.
 
 Wire payloads remain content-addressed in `event_body`. A versioned request
 manifest shares `input`, `messages`, `contents` and tool-schema items, instructions,
-and exact inline data-URI strings across requests. Inline media uses independent
+and exact inline data-URI strings across requests. Lists under `input`, `messages`,
+`tools` and `contents` of 32 or more items are split into fixed groups of 32 by
+position: each full group is its own content-addressed manifest node and the
+partial tail stays inline, so a later request reuses every full group and writes
+only its tail and group-reference edges (a newly completed group writes its own
+edges once). Lists shorter than 32 keep the earlier `["list", ...]` manifest
+format, and that older format stays readable. Inline media uses independent
 SHA references in the same store, so reassembly does not depend on an artifact
 file surviving; exact URI spelling is preserved. Reference edges keep components
-alive until the last owning envelope expires. Whole-body raw/zlib encodings stay
+alive until the last owning envelope expires; expiry and session deletion release
+nested group and item components recursively. Whole-body raw/zlib encodings stay
 readable; maintenance upgrades retained requests in batches of 50. A component
 already in `event_body` is skipped before compression (it was written with its
 child edges in one transaction). Body counters
-measure actual compressed component bytes separately from envelope bytes.
+measure actual compressed component bytes separately from envelope bytes. An
+older Core reading a database with chunked manifests fails that payload with
+`unknown request manifest node 'chunks'` instead of returning wrong data.
 
 Wire expiry keeps each envelope/id/type and returns an explicit expired marker.
 Successful terminal requests retain wire for one hour; failed/interrupted ones

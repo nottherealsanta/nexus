@@ -26,6 +26,8 @@ import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
+from .jsonenc import dumps
+
 WIRE_TYPES = frozenset({"wire_request", "wire_response", "wire_event"})
 STORED_MARKER = "$nexus_payload"
 EXPIRED = "expired"
@@ -39,7 +41,7 @@ ZLIB = "zlib"
 
 
 def payload_bytes(data: Any) -> int:
-    return len(json.dumps(data, separators=(",", ":")).encode("utf-8"))
+    return len(dumps(data))
 
 
 def encode_body(raw: bytes) -> tuple[str, bytes]:
@@ -149,7 +151,7 @@ def prepare_body(data: Any, *, request: bool = False) -> PreparedBody:
     nodes: list[tuple[str, bytes, bool, tuple[str, ...]]] = []
 
     def put(value: Any, *, tree: bool = False, children: set[str] | None = None) -> str:
-        raw = json.dumps(value, separators=(",", ":")).encode()
+        raw = dumps(value)
         # Distinguish a manifest from an ordinary wire JSON value with equal bytes.
         sha = body_sha((b"request-tree-v1\0" if tree else b"") + raw)
         nodes.append((sha, raw, tree, tuple(sorted(children or ()))))
@@ -169,6 +171,30 @@ def prepare_body(data: Any, *, request: bool = False) -> PreparedBody:
             if isinstance(item, dict):
                 return ["dict", [[k, walk(v, k)] for k, v in item.items()]]
             if isinstance(item, list):
+                if key in ("input", "messages", "tools", "contents") and len(item) >= 32:
+                    # Fixed groups by position: a full group is one content-addressed
+                    # node, so the next request shares it and writes only its edges.
+                    groups: list[list[Any]] = []
+                    tail: list[list[Any]] = []
+                    for start in range(0, len(item), 32):
+                        group = item[start:start + 32]
+                        if len(group) == 32:
+                            refs = []
+                            group_children: set[str] = set()
+                            for element in group:
+                                sha = tree(element)
+                                group_children.add(sha)
+                                refs.append(["ref", sha])
+                            gsha = put(["list", refs], tree=True,
+                                       children=group_children)
+                            children.add(gsha)
+                            groups.append(["ref", gsha])
+                        else:
+                            for element in group:
+                                sha = tree(element)
+                                children.add(sha)
+                                tail.append(["ref", sha])
+                    return ["chunks", [groups, tail]]
                 out = []
                 for element in item:
                     if key in ("input", "messages", "tools", "contents"):
@@ -186,8 +212,15 @@ def prepare_body(data: Any, *, request: bool = False) -> PreparedBody:
 
         return put(walk(value), tree=True, children=children)
 
-    sha = tree(data) if request else put(data)
-    return PreparedBody(sha, tuple(nodes), payload_bytes(data))
+    if request:
+        sha = tree(data)
+        # A manifest references its items instead of containing them, so the original
+        # payload size comes from one fast encode of the whole request.
+        raw_bytes = len(dumps(data))
+    else:
+        sha = put(data)
+        raw_bytes = len(nodes[-1][1])
+    return PreparedBody(sha, tuple(nodes), raw_bytes)
 
 
 def compress_missing(db: Any, prepared: PreparedBody) -> PreparedBody:
@@ -252,6 +285,14 @@ def read_body(db: sqlite3.Connection, sha: str) -> Any:
 
     def walk(node: list[Any]) -> Any:
         kind, value = node
+        if kind == "chunks":
+            groups, tail = value
+            out = []
+            for ref in groups:
+                out.extend(walk(ref))
+            for ref in tail:
+                out.append(walk(ref))
+            return out
         if kind == "ref":
             return read_body(db, value)
         if kind == "dict":

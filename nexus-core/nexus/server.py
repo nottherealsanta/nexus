@@ -95,6 +95,8 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
 | POST | /api/session/{id}/handoff | summarise, then start a continued root session → 201 |
+| POST | /api/session/{id}/handoff/{hid}/stop | cancel a user-started handoff before its commit point → 200 `{id, status}` |
+| POST | /api/session/{id}/handoff/{hid}/remove | forget a stopped handoff → 200 `{id, status: "removed"}` |
 | GET/POST | /api/scheduled-sends | pending plus failed-and-not-dismissed scheduled sends (earliest due first), or schedule one for a new session (a model is required); `?all=1` adds finished ones from the last 7 days, dismissed included |
 | DELETE | /api/scheduled-sends/{id} | cancel a pending scheduled send, or dismiss a failed one (409 otherwise) |
 | POST | /api/scheduled-sends/{id}/send-now | fire a pending scheduled send immediately (409 when it is no longer pending) |
@@ -168,7 +170,7 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
-from . import agent_overrides, export
+from . import agent_overrides, export, fs_api
 from . import agents as agents_module
 from . import extensions as extensions_module
 from . import mcp as mcp_module
@@ -192,7 +194,6 @@ from .manager.service import LIVE_CONSENT_REF, Forbidden
 from .mcp import manager as mcp_manager
 from .oneshot import OneshotError
 from .paths import home
-from .perf import Perf
 from .push import PushService, SessionInfo
 from .pwa_host import PwaHost
 from .recorder.host import RecorderHost
@@ -507,12 +508,17 @@ class ClientViews:
             self._views.values(), key=lambda view: view["_sequence"])]
 
 
+async def project_paths(runtime: Runtime) -> list[str]:
+    """Registered project paths from a reader snapshot, for the config watcher."""
+    return await runtime.read(lambda: [x.path for x in runtime.store.projects()])
+
+
 def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceManager | None = None) -> Starlette:
     runtime.browser.core_env = lambda: (url, token)
     config = ConfigFile()
     from .provider_usage import UsageCache
 
-    usage_cache = UsageCache(runtime.store.db, lambda: config.read()["values"]["usage"]["refresh_minutes"])
+    usage_cache = UsageCache(runtime.store, lambda: config.read()["values"]["usage"]["refresh_minutes"])
     code_fingerprint = source_fingerprint()  # the code this process runs; `nexus doctor` compares it with the checkout
 
     def code_on_disk() -> str:
@@ -612,12 +618,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
             return JSONResponse({**result, "workers_unavailable": reason, "zmx_unavailable": reason})
 
-    def project_paths() -> list[str]:
-        return [x.path for x in runtime.store.projects()]
-
-    def publish_extension_problems() -> None:
+    async def publish_extension_problems() -> None:
         seen: set[str] = set()
-        for path in [None, *project_paths()]:
+        for path in [None, *(await project_paths(runtime))]:
             for problem in runtime.extensions(path).problems:
                 if problem["path"] not in seen:
                     seen.add(problem["path"])
@@ -630,13 +633,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def watch_config() -> None:
         nonlocal config_revision
-        agent_stamp = agents_module.fingerprint(project_paths())
-        tool_stamp = extensions_module.fingerprint(project_paths())
-        skill_stamp = skills_module.fingerprint([None, *project_paths()])
+        paths = await project_paths(runtime)
+        agent_stamp = agents_module.fingerprint(paths)
+        tool_stamp = extensions_module.fingerprint(paths)
+        skill_stamp = skills_module.fingerprint([None, *paths])
         mcp_stamp = mcp_signature()
         while True:
             await asyncio.sleep(2)
-            paths = project_paths()
+            paths = await project_paths(runtime)
             stamp = agents_module.fingerprint(paths)
             if stamp != agent_stamp:
                 agent_stamp = stamp
@@ -645,8 +649,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if stamp != tool_stamp:
                 tool_stamp = stamp
                 runtime.bus.publish("extensions.changed", {})
-                publish_extension_problems()
-            stamp = skills_module.fingerprint([None, *project_paths()])
+                await publish_extension_problems()
+            stamp = skills_module.fingerprint([None, *paths])
             if stamp != skill_stamp:
                 skill_stamp = stamp
                 runtime.bus.publish("skills.changed", {})
@@ -745,7 +749,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return JSONResponse(dict(state), status_code=202)
 
     runtime.browser.ext.core_url = url
-    perf = Perf()
+    perf = runtime.perf
     perf.watch_lock("store lock", runtime._store._lock)
 
     def route(handler: Handler) -> Handler:
@@ -2124,6 +2128,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
         return JSONResponse(await git_ops.diff(project.path, target, request.query_params.get("path", "")))
 
+    async def project_git_file(request: Request) -> Response:
+        from . import git_ops
+
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_ops.file(project.path, target, request.query_params.get("path", ""),
+                                              request.query_params.get("ref", "HEAD")))
+
     async def project_git_live(request: Request) -> Response:
         from . import git_ops
 
@@ -2363,6 +2375,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise Conflict(str(exc), code="stale_file", payload={"path": path, "current_revision": exc.revision}) from exc
         except ValueError as exc:
             raise (_missing(exc) or exc) from exc
+        files.invalidate_index(root)
         runtime.bus.publish("files.changed", {"project_id": project.id, "path": path, "revision": done["revision"],
                                               "source": "editor", "workspace": str(root)})
         return JSONResponse(done)
@@ -2378,6 +2391,60 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         paths = await files.search_files(
             file_root(request), query, limit, include_directories=directories)
         return JSONResponse({"query": query, "paths": paths})
+
+    async def project_file_grep(request: Request) -> Response:
+        from nexus import content_search
+        params = request.query_params
+        project = runtime.project(p(request, "id"))
+        root = file_root(request)
+        worktree = params.get("worktree")
+        if worktree and not params.get("session"):
+            if runtime.store.session(worktree) is not None:
+                root = file_root(request, worktree)
+            else:
+                target = Path(worktree).expanduser().resolve()
+                allowed = {Path(project.path).resolve()}
+                from nexus import worktrees
+                try:
+                    listed = await runtime.list_project_worktrees(project.id)
+                    allowed |= {Path(item["path"]).resolve() for item in listed.get("worktrees", [])}
+                except worktrees.WorktreeError:
+                    pass
+                allowed |= {Path(session.directory).resolve()
+                            for session in runtime.store.sessions(project_id=project.id, archived="include")}
+                if target not in allowed:
+                    raise ValueError("worktree is not a checkout or session worktree of this project")
+                root = target
+        try:
+            limit = int(params.get("limit", str(content_search.DEFAULT_LIMIT)))
+        except ValueError:
+            raise ValueError("limit must be an integer") from None
+        flag = lambda name: params.get(name, "0").lower() in ("1", "true")
+        key = (project.id, params.get("session") or worktree or "", str(root))
+        task = asyncio.create_task(content_search.search(
+            root, params.get("q", ""), regex=flag("regex"), case=flag("case"), word=flag("word"),
+            include=params.get("include"), exclude=params.get("exclude"), limit=limit))
+        previous = _file_greps.get(key)
+        if previous is not None and not previous.done():
+            previous.cancel()
+        _file_greps[key] = task
+        try:
+            while not task.done():
+                if await request.is_disconnected():
+                    task.cancel()
+                    break
+                await asyncio.wait({task}, timeout=0.05)
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        finally:
+            if _file_greps.get(key) is task:
+                _file_greps.pop(key, None)
+        try:
+            result = await task
+        except asyncio.CancelledError:
+            raise ValueError("search was cancelled by a newer request or a dropped client") from None
+        return JSONResponse(result)
 
     async def project_prompts(request: Request) -> Response:
         project = runtime.project(p(request, "id"))
@@ -2905,6 +2972,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def handoff(request: Request) -> Response:
         return JSONResponse(await runtime.handoff(p(request, "id")), status_code=201)
 
+    async def handoff_stop(request: Request) -> Response:
+        return JSONResponse(await runtime.stop_handoff(p(request, "id"), p(request, "hid")))
+
+    async def handoff_remove(request: Request) -> Response:
+        return JSONResponse(runtime.remove_handoff(p(request, "id"), p(request, "hid")))
+
     async def session_snapshot_json(request: Request) -> Response:
         return await ajson(runtime.snapshot_json(p(request, "id")))
 
@@ -3292,6 +3365,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return HTMLResponse(INSPECTOR.read_text(), headers={"content-security-policy": INSPECTOR_CSP, "cache-control": "no-store",
                                                             "referrer-policy": "no-referrer"})
 
+    _file_greps: dict[tuple[str, str, str], asyncio.Task[dict[str, Any]]] = {}
     routes = [
         Route("/inspector", inspector),
         Route("/api/info", route(info)),
@@ -3390,6 +3464,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/worktree/integrate", route(project_worktree_integrate), methods=["POST"]),
         Route("/api/project/{id}/git", route(project_git)),
         Route("/api/project/{id}/git/diff", route(project_git_diff)),
+        Route("/api/project/{id}/git/file", route(project_git_file)),
         Route("/api/project/{id}/git/live", route(project_git_live)),
         Route("/api/project/{id}/git/action", route(project_git_action), methods=["POST"]),
         Route("/api/project/{id}/mcp", route(project_mcp_list)),
@@ -3403,6 +3478,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/file/open", route(project_file_open), methods=["POST"]),
         Route("/api/project/{id}/files/exists", route(project_files_exists), methods=["POST"]),
         Route("/api/project/{id}/files/search", route(project_file_search)),
+        Route("/api/project/{id}/files/grep", route(project_file_grep)),
         Route("/api/project/{id}/prompts", route(project_prompts)),
         Route("/api/search", route(search)),
         Route("/api/artifact/{id}", route(artifact_one)),
@@ -3444,6 +3520,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/session/{id}/subagent-usage", route(subagent_usage)),
         Route("/api/session/{id}/btw", route(btw), methods=["GET", "POST"]),
         Route("/api/session/{id}/handoff", route(handoff), methods=["POST"]),
+        Route("/api/session/{id}/handoff/{hid}/stop", route(handoff_stop), methods=["POST"]),
+        Route("/api/session/{id}/handoff/{hid}/remove", route(handoff_remove), methods=["POST"]),
         Route("/api/session/{id}/snapshot", route(session_snapshot_json)),
         Route("/api/session/{id}/export", route(session_export)),
         Route("/api/session/{id}/permission", route(permissions)),
@@ -3475,6 +3553,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/manager/navigate/result", route(manager_navigate_result), methods=["POST"]),
         Route("/api/event", route(events)),
     ]
+    routes.extend(fs_api.routes(runtime, route, body=_body, url=url))
     routes.extend(terminal_routes(terminal_service, runtime, route, token=token, url=url))
     routes.extend(recorder_routes(recorder, route, titler=runtime.recording_title))
     routes.extend(wake_routes(wake, route, wake_acknowledge))

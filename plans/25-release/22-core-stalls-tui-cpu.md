@@ -28,6 +28,18 @@ Source: `~/.nexus/nexus.db`, 14 days to 2026-12-23: 2,999 completed turns, 62,77
 - **TUI (pid 72449):** about 19% of one core over 78 minutes. In a 5 s `sample`, drawing was 20% of main-thread samples
   and the wake-word detector 7% of its own thread. Removing the wake word alone may therefore not be enough.
 
+- **Longer view (`daemon.log`, last 24 Core runs):** 1,965 stalls, 636 s in total. The 67-minute sample was unusually
+  calm. By sampled stack:
+
+| Stall time | Count | Longest | Site |
+| --- | --- | --- | --- |
+| about 301 s | 715 | 4,186 ms | `llmhub/providers.py copilot_uses_responses`: parsed the 8 MB models.dev file on every call (22.0) |
+| 58 s | 442 | 590 ms | no stack sampled |
+| 21 s | 6 | 10,126 ms | `runtime._job_finished` → sync `bus.publish` |
+| 21 s | 48 | 1,620 ms | `Store.turn_summary` ([71](../71-core-loop-stalls.md), rank 1) |
+| 20 s | 60 | 1,682 ms | `Store.set_topic` (22.2) |
+| 5 s | 2 | 3,515 ms | `Store.delete_project` (22.1) |
+
 **Decision:** Core stays in Python, as decided 2026-11-17 ([decisions](../decisions.md)). The stalls are SQL on the event
 loop, which another language would not fix.
 
@@ -40,11 +52,18 @@ loop, which another language would not fix.
 
 | # | What | State |
 | --- | --- | --- |
-| 22.1 | Core: project and session deletion off the event loop, in bounded writes | In progress |
-| 22.2 | Core: topic write on the writer thread; `read` loads and splits files in a thread | In progress |
-| 22.3 | Trace turn starts of 1 s or more to a cause; fix only what the evidence names | In progress |
-| 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | In progress |
-| 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | After 14 |
+| 22.0 | Core: Copilot routing reads the cached catalog. `provider_for` runs for the model and each fallback at every step: 34.6 ms → 0.02 ms per call | Merged 2026-12-23 (`47420bb0`) |
+| 22.1 | Core: project and session deletion off the event loop, in bounded writes | Merged 2026-12-23 (`8ff44353`) |
+| 22.2 | Core: topic write on the writer thread; `read` loads and splits files in a thread; search index rows looked up by session | Merged 2026-12-23 (`8ff44353`) |
+| 22.3 | Record the phases of slow turn starts, and timestamps in `daemon.log`. The 48 past turns of 1 s or more cannot be explained: their events have expired and the log has no times | Merged 2026-12-23 (`8ff44353`) |
+| 22.7 | Benchmark and profile a model step on real-size data (`nexus-core/tools/step_bench.py`) | Merged 2026-12-23 (`f2e21fb6`) |
+| 22.8 | Core: no history reload per step; turn summary, provider usage, WAL setting and project watch off the store lock | Merged 2026-12-23 (`8ff44353`) |
+| 22.9 | Core: cache the parsed config; encode wire payloads with orjson. 4.7 MiB history: 58.2 → 49.5 ms CPU per step | Merged 2026-12-23 (`cf61a6cb`, `dc5da466`) |
+| 22.6 | Core: `_job_finished` publishes without blocking the loop | Merged 2026-12-23 (`8ff44353`) |
+| 22.10 | Core: store each step's wire request without rewriting links to the whole history (shared groups of 32 messages) | Merged 2026-12-23 (`3e051380`, `19cca8ec`) |
+| 22.11 | Core: a second interrupt during the later waits of a turn's cleanup can leave the session busy (exists on main before this work) | Not started |
+| 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | Built and checked; merge waits for the interface push |
+| 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | In progress |
 | 22.5 | Measure the TUI before 14, after 14 and after 22.4, in the same setup | After 22.4 |
 
 ### 22.1 Deletion
@@ -53,6 +72,9 @@ loop, which another language would not fix.
   the single writer thread (every other session's events wait).
 - Delete the sessions' heavy rows first, in batches, each its own writer job (`store.w`), so other writes run in between.
   The existing cascade then removes the small remainder in one last job.
+- `search_index` (FTS5) has no index on `session_id`, so each topic, title and session delete scans all of it. A plain
+  `search_index_row` table maps sessions to row ids, kept in the same transaction.
+- Batches are bounded by time (about 15 ms), not only by row count: real rows vary too much in size.
 - Check pending inputs before the first batch. Sessions being deleted stay in `closing_sessions` throughout, and new
   sessions in a project being deleted are refused, so the extra awaits do not open a race.
 - The same path serves `delete_session`, which has the same cascade on the loop.
@@ -66,19 +88,68 @@ loop, which another language would not fix.
 
 ### 22.4 TUI redraws
 
+**Measured 2026-12-23 (200x60 terminal, 60 s, median of 3), before → Manager removed:** idle 0.50 → 0.57%; new-session page
+1.59 → 1.51%; new-session page while another project's session runs 20.80 → 20.73%; visible session streaming 24.74 →
+24.99%. Removing the Manager does not lower these; the benchmark cannot arm the wake word, so its own cost is not in them. In
+the third case the TUI draws about 72 frames a second for a session that is not on screen: incoming sync messages cause
+the redraws, not the 125 ms tick. The fix is therefore to ignore hidden sessions' stream events when deciding to redraw,
+and to cap message-driven redraws at 30 a second.
+
+The scout's earlier findings, from the code: with the wake word armed, the Manager indicator redraws
+the whole frame every 33 ms while idle, which 14 removes. What it expected to remain after 14:
+
+1. `App::tick` redraws every 125 ms while any session runs, including ones not visible. Redraw only for a visible
+   running mark.
+2. `rail_counts` scans every session for every project tile on each draw. Count once per frame.
+3. Every sync message invalidates the new-session page's context rows. Key them on their own data.
+
 Runs after 14 because both edit the main loop and `render.rs`. Scope comes from the redraw scout's evidence. Visible
 output and animation that shows real activity stay the same.
 
 ## Done when
 
-- [ ] Deleting a project with a large event history causes no loop stall of 100 ms or more, and another session's durable
+- [x] Deleting a project with a large event history causes no loop stall of 100 ms or more, and another session's durable
   event commits during the deletion (test).
-- [ ] Topic write and `read` do no SQLite or file work on the loop (tests).
-- [ ] Slow turn starts have a named cause, fixed or recorded here.
+- [x] Topic write and `read` do no SQLite or file work on the loop (tests).
+- [x] A slow turn start records which phase held it.
 - [ ] 14's own checks pass.
 - [ ] TUI CPU recorded here for all three builds: idle, new-session page, and a session streaming.
 - [ ] `nexus check` passes; merged to `main`; pins bumped.
 
-## Results
+## Checks on the merged Core work
 
-To be filled in as steps land.
+Full Core suite on the combined branch with every component and the voice extra: 3,447 passed, 4 failed. Three are the
+`test_subscription_usage` PTY cases, which fail at random on `main` too. The fourth, `test_nsh_launcher`, tried to download
+components in the test worktree and passes once they are there. The later logging commit (`eee30393`) was checked with 159
+focused tests, not a second full run. `nexus check` has not been run yet; it is the last step, after the TUI work.
+
+**Going back to an older Core:** it cannot read long requests stored after 22.10. It raises `unknown request manifest node
+'chunks'` for those diagnostic payloads instead of returning wrong data; conversations are stored separately and unaffected.
+
+## Scoreboard
+
+A step is done only when its "after" is measured in the same setup as its "before". Deletion and index rows are measured
+on a private clone of the real database (1,628 sessions and 484,000 events in the largest project), not a small seeded one:
+the first version of 22.1 passed on seeded data (longest batch 8 ms) and failed on the clone (1,698 ms).
+
+| Measure | Before | Target | After |
+| --- | --- | --- | --- |
+| Copilot routing, per call | 34.6 ms | < 1 ms | 0.02 ms (`47420bb0`) |
+| Delete the largest project: longest block | 16,593 ms | ≤ 50 ms | p50 17 ms; longest 76 and 83 ms in two runs, up to 757 ms with other jobs loading the disk. Target missed; accepted because it runs off the event loop. The whole delete takes 25–35 s in the background |
+| Delete a 2-session project: total | 18 ms | ≤ 30 ms | 24 ms |
+| Search index delete for one session (topic, title, session delete), uncached | 706 ms | ≤ 5 ms | 2.1 ms (whole topic write) |
+| Benchmark, new session with Copilot routing: request end → tool / tool end → request, median | 44.6 / 47.8 ms | < 5 ms each | 1.9 / 2.9 ms (`47420bb0`) |
+| Benchmark, 4.7 MiB history: request end → tool / tool end → request, median | 7.1 / 8.3 ms | ≤ 4 ms each | 1.1 / 1.6 ms (combined) |
+| Benchmark, 4.7 MiB history: 84 steps, wall time | 5.7 s | | 3.2 s (combined) |
+| Benchmark, new session: worst loop stall | 419 ms | < 100 ms | 29 ms (combined) |
+| Store one step's wire request, 360 messages | 33.6 ms | ≤ 10 ms | 7.7 ms |
+| WAL written per step, 360 / 800 messages | 3.2 / 4.6 MB | at least 5x less | 0.5 / 0.6 MB |
+| Benchmark, 4.7 MiB history: Core CPU per step | 60 ms | ≤ 25 ms | 34.4 ms with 22.1–22.9 (59.5 ms before, same runs); 31.1 ms with 22.10 (32.8 ms before it, same runs). Target not met; the profile puts about 9 ms of it in a frame that includes the mock provider |
+| Config read, per call | 1.61 ms | < 0.1 ms | 0.06 ms (`cf61a6cb`) |
+| Prepare a 4.8 MiB wire request, before compression | 11.8 ms | < 5 ms | 3.2 ms (`dc5da466`) |
+| Real use: Core overhead per step, median (both gaps) | 59 ms | ≤ 15 ms after a Core restart | |
+| Loop stalls per hour of real use, ≥ 100 ms and ≥ 1 s | taken from `daemon.log` once it has timestamps | ≥ 1 s: none | |
+| TUI CPU, new-session page while another project's session runs | 20.8% | ≤ 3% | |
+| TUI CPU, visible session streaming | 24.7% | ≤ 12% | |
+| TUI CPU, idle | 0.5% | no worse | |
+| TUI CPU, real use | about 19% of a core (wake word on) | measure after the update | |
