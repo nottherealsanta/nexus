@@ -51,7 +51,7 @@ the command palette).
 ## Decisions taken in this plan (change them here if the user disagrees)
 
 - Rune: `⌘P` becomes **Quick Open** (files); `⌘⇧P` becomes the **command palette** (commands and settings).
-  Proposed Markdown preview shortcut: `⌘K V`. TUI `ctrl+p` stays the command palette.
+  Markdown preview is `⌘⇧V` in Rune (user, 2026-12-23). TUI keys stay: `ctrl+p` palette, `ctrl+shift+p` preview.
 - "Any file" means any path on **the machine Core runs on**, reached through a new Core API that only serves
   **loopback / desktop-owner clients** (same rule as `files.open_system`). Remote and phone clients keep workspace-only
   access.
@@ -65,7 +65,7 @@ the command palette).
 1. ~~Does 24's release ship first as 0.24.0, with this as 0.25.0?~~ Yes: `v0.24.0` shipped 2026-12-21.
 2. ~~Outside-workspace files: editable and savable, or read-only?~~ Editable (user, 2026-12-23), with the same
    stale-save guard and a header showing the absolute path.
-3. Is `⌘K V` acceptable for Markdown preview?
+3. ~~Is `⌘K V` acceptable for Markdown preview?~~ No: `⌘⇧V` (user, 2026-12-23).
 
 ## Steps
 
@@ -73,7 +73,7 @@ the command palette).
 | --- | --- | --- | --- | --- |
 | 00 | [00-baseline.md](00-baseline.md) | Green `nexus check`; capture "before" paired screenshots of editor, Files, Git | 24 released | Done 2026-12-23 |
 | 01 | [01-core-any-path.md](01-core-any-path.md) | Core: read/list/raw/write any absolute path for trusted clients; fuzzy file search; recent files | 00 | Done 2026-12-23 |
-| 02 | [02-quick-open.md](02-quick-open.md) | `⌘P` Quick Open (workspace fuzzy, absolute/`~` paths, recent); `⌘⇧P` command palette; rebind Markdown preview | 01 | Not started |
+| 02 | [02-quick-open.md](02-quick-open.md) | `⌘P` Quick Open (workspace fuzzy, absolute/`~` paths, recent); `⌘⇧P` command palette; rebind Markdown preview | 01 | In progress 2026-12-23: preview is `⌘⇧V` |
 | 03 | [03-media-any-folder.md](03-media-any-folder.md) | Images, video, audio, PDF from any folder; image zoom/pan; TUI video via system app | 01 | Not started |
 | 04 | [04-link-routing.md](04-link-routing.md) | Timeline file/folder link routing (sidebar vs. system), absolute paths, `:line:col` | 01 | Not started |
 | 05 | [05-editor-quality.md](05-editor-quality.md) | Editor: fix Live Markdown block layout and source line numbers; find in files, multi-cursor, bracket/indent, tabs, status bar, highlighting | 00 for remaining work | Done 2026-12-23 (Rune); optional sticky scroll left out |
@@ -85,18 +85,18 @@ the command palette).
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
 | 14 | [14-tui-remove-manager.md](14-tui-remove-manager.md) | Remove TUI Manager controls, calls and cards; keep Settings, dictation and timeline labels | — | In progress 2026-12-23 in the session doing 22; user-approved TUI exception |
-| 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Core finds `rg` outside `PATH`; Settings shows status and install command | Approval | Awaiting implementation approval |
-| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | Approval; 15 for shared lookup and Settings | 16.0 measured; 16.1–16.5 awaiting implementation approval |
+| 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Core finds `rg` outside `PATH`; Settings shows status and install command | — | In progress; approved by the user 2026-12-23 |
+| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | 15 for shared lookup and Settings | 16.0 measured; approved by the user 2026-12-23, 16.1 in progress. 16.5 still needs models and run counts agreed |
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune UI: visual hierarchy, controls and motion on web, macOS and existing phone screens | 21 | Required; review matched stills first |
 | 19 | [19-rune-ux.md](19-rune-ux.md) | Rune UX: draft isolation, approvals, navigation and recovery on desktop and phone | 21 | Required; replay the cross-session draft case first |
 | 20 | [20-stop-manual-compaction.md](20-stop-manual-compaction.md) | User-triggered compaction only: `Esc` or **Stop** in the context timeline, then **Remove** the stopped entry | 00 | Done 2026-12-23 |
-| 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | Planned; required before 18/19 |
+| 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | In progress 2026-12-23; required before 18/19 |
 | 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | In progress 2026-12-23 |
 
 ## Execution order
 
-**Planning only (2026-12-23).** This is the queue, not permission to start. Rune UI and UX are part of 0.25.
+**Started 2026-12-23** on the user's go: 02–04, 15, 16 and 21. Rune UI and UX are part of 0.25.
 **09 waits for 01–08 and 14–22** (through 16.5). **10 waits for 09.** Only 12–13 are tracked separately.
 
 ### Before dispatch
