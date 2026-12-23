@@ -247,3 +247,25 @@ def test_usage_refresh_write_does_not_wait_on_the_loop(tmp_path, monkeypatch):
         assert cache.snapshot()["fetched"] == 123
     finally:
         store.close()
+
+
+def test_config_watcher_project_paths_does_not_wait_for_the_writer(store, tmp_path):
+    from nexus.bus import Bus
+    from nexus.runtime import Runtime
+    from nexus.server import project_paths
+
+    project, _ = store.project_for_path(str(tmp_path))
+    runtime = Runtime(store, Bus())
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        started = time.perf_counter()
+        paths = await project_paths(runtime)
+        elapsed = time.perf_counter() - started
+        await asyncio.sleep(0.05)
+        return paths, elapsed
+
+    paths, elapsed = asyncio.run(go())
+    holder.join()
+    assert paths == [project.path]
+    assert elapsed < 0.1
