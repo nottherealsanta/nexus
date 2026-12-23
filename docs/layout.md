@@ -52,7 +52,7 @@ setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps i
 | Kind | Shows |
 | --- | --- |
 | `session` | The timeline and its composer |
-| `file` | The editor with Markdown / Mermaid rendering. Rune's source footer offers find/replace and a clickable line/column position (⌃G). Native macOS Rune can also open picker-selected local files (⌘O) outside a workspace without granting Core filesystem access. |
+| `file` | The editor with Markdown / Mermaid rendering. Rune's source footer shows line/column (⌃G), selection and caret counts, language, indentation, encoding and line endings, with clickable language and indentation pickers; find/replace has case, regex and whole-word options. The TUI keeps its current file view and keys. Native macOS Rune can also open picker-selected local files (⌘O) outside a workspace without granting Core filesystem access. |
 | `diff` | A Git change |
 | `terminal` | A user terminal ([terminals.md](terminals.md)) |
 | `browser` | Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved), live where available and screenshot otherwise; placeholder in NSH |
@@ -64,6 +64,16 @@ default on this client. Use Live or Source for structures that Rich displays rea
 tables and fenced code. ⌘F and ⌥⌘F search and replace in source. Local macOS tabs require a fresh picker
 selection after restarting Rune. If a save conflicts with a disk change, copy your edits before closing
 the tab and reopening the file.
+
+Rune's source editor adds multi-cursor (Alt-click, ⌘D next occurrence, ⌥⌘↑/↓, Esc collapse), line
+move/duplicate (⌥↑/↓, ⇧⌥↑/↓), per-language comment toggle (⌘/, scoped to the focused editor),
+Tab/⇧Tab indent/outdent, auto-indent and bracket auto-close/matching, current-line highlight, a
+word-wrap toggle (⌥Z), a whitespace background toggle (⇧⌥Z), and opt-in trim-trailing-whitespace /
+final-newline settings on save (off by default, saved per Rune client). Language detection covers the
+toolkit's top languages plus common shell dotfiles; indentation is detected from content and can be
+overridden from the footer. Files over Core's 1 MiB text cap stay on the info card, which now says
+they open in the system editor. Indentation guides and sticky scroll are not drawn; the whitespace
+toggle uses subtle background marks rather than glyph substitution.
 
 The Rune browser pane has one toolbar strip above the page in both modes. It never wraps, scrolls or clips: refresh,
 title / URL (the URL ellipsizes first) with loading, error and agent-driving status, a Live / Screenshot chip, icon
