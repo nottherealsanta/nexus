@@ -69,21 +69,27 @@ Rune Markdown tabs offer **Source**, **Live** (click a rendered block to edit it
 (edit rendered paragraphs and `#` headings directly, the initial default). Hover over the toolbar icons for
 their names. A Live block's gutter numbers the current buffer's physical source lines (matching Source and
 ⌃G), and its height follows the wrapped text at the available width; prose uses reading typography while code
-and tables stay monospace. **Editor settings** remembers Live or Rich as the
-default on this client. Use Live or Source for structures that Rich displays read-only, including lists,
+and tables stay monospace. **Settings › Editor → Default Markdown view** (also in the editor's gear strip)
+remembers Live or Rich as the default on this client. Use Live or Source for structures that Rich displays read-only, including lists,
 tables and fenced code. ⌘F and ⌥⌘F search and replace in source. Local macOS tabs require a fresh picker
 selection after restarting Rune. If a save conflicts with a disk change, copy your edits before closing
 the tab and reopening the file.
 
 Rune's source editor adds multi-cursor (Alt-click, ⌘D next occurrence, ⌥⌘↑/↓, Esc collapse), line
 move/duplicate (⌥↑/↓, ⇧⌥↑/↓), per-language comment toggle (⌘/, scoped to the focused editor),
-Tab/⇧Tab indent/outdent, auto-indent and bracket auto-close/matching, current-line highlight, a
-word-wrap toggle (⌥Z), a whitespace background toggle (⇧⌥Z), and opt-in trim-trailing-whitespace /
-final-newline settings on save (off by default, saved per Rune client). Language detection covers the
+Tab / ⇧Tab (VS Code semantics: Tab inserts to the next tab stop at each caret when the caret or
+selection is on one line, replacing a same-line selection, and only a multi-line selection indents
+lines; ⇧Tab outdents each caret's line; the palette's Indent selection / Outdent selection commands
+stay line-based), auto-indent and bracket auto-close/matching, current-line highlight, a
+word-wrap toggle (⌥Z), a whitespace background toggle (⇧⌥Z), leading-whitespace indentation guides
+(on by default, **Settings › Editor → Indentation guides**), and **Settings › Editor** rows for
+trim-trailing-whitespace / final-newline on save (both off by default) and the default Markdown view.
+These settings are saved per Rune client; the editor's gear strip is a shortcut to the same values and
+stays in sync with Settings. Language detection covers the
 toolkit's top languages plus common shell dotfiles; indentation is detected from content and can be
 overridden from the footer. Files over Core's 1 MiB text cap stay on the info card, which now says
-they open in the system editor. Indentation guides and sticky scroll are not drawn; the whitespace
-toggle uses subtle background marks rather than glyph substitution.
+they open in the system editor. Sticky scroll is not drawn; the whitespace toggle uses subtle
+background marks rather than glyph substitution.
 
 The Rune browser pane has one toolbar strip above the page in both modes. It never wraps, scrolls or clips: refresh,
 title / URL (the URL ellipsizes first) with loading, error and agent-driving status, a Live / Screenshot chip, icon
