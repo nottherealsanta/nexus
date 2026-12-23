@@ -77,7 +77,7 @@ before the first Rune-only step lands.
 | 02 | [02-quick-open.md](02-quick-open.md) | `⌘P` Quick Open (workspace fuzzy, absolute/`~` paths, recent); `⌘⇧P` command palette; rebind Markdown preview | 01 | Not started |
 | 03 | [03-media-any-folder.md](03-media-any-folder.md) | Images, video, audio, PDF from any folder; image zoom/pan; TUI video via system app | 01 | Not started |
 | 04 | [04-link-routing.md](04-link-routing.md) | Timeline file/folder link routing (sidebar vs. system), absolute paths, `:line:col` | 01 | Not started |
-| 05 | [05-editor-quality.md](05-editor-quality.md) | Editor: find in files, multi-cursor, bracket/indent, tabs, status bar, highlighting | 00 for remaining work | Partial: Rune native Open, navigation and Markdown modes landed |
+| 05 | [05-editor-quality.md](05-editor-quality.md) | Editor: fix Live Markdown block layout and source line numbers; find in files, multi-cursor, bracket/indent, tabs, status bar, highlighting | 00 for remaining work | Partial: Rune native Open, navigation and Markdown modes landed |
 | 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Not started |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Not started |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, folder roots; editor LSP design only | 05; 01 for external roots | Not started |

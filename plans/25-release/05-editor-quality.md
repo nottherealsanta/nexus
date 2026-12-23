@@ -18,6 +18,22 @@ text files anywhere. This is separate from step 02 Quick Open and does not rebin
 Keep source editing; offer a setting for live Markdown (active block exposes syntax) or rich editing directly
 in formatted text, not a split preview. Include find/replace, line numbers, position and go-to-line.
 
+## Rune Live Markdown: active block and source line numbers
+
+**Required for 0.25 (Image A, 2026-12-23).** Open [19-rune-ux.md](19-rune-ux.md) in Live mode and click
+the paragraph beginning “The current screenshots”. At `3007ce40` this is source line **11**, but the gutter
+shows **1**. The active block also has two orange outlines and a large blank area below the text.
+
+- [ ] Show the current buffer’s one-based source line numbers, counting blank lines and Markdown syntax above
+  the block. Number each physical line once, not each wrapped row. The gutter, cursor position and Source mode
+  must agree after inserting or deleting lines, including unsaved edits above the block.
+- [ ] Keep the edit area in the flow of the page. Fit its height to the text as it wraps, grows or shrinks.
+  Align the text with surrounding prose, use a quiet gutter and one clear focus cue instead of nested borders.
+  Keep Markdown syntax legible without highlighting ordinary prose as code.
+- [ ] Add a regression test for a wrapped paragraph and a multiline block away from line 1. Compare Live and
+  Source before and after edits. Review before/after screenshots with [18](18-rune-visual-polish.md) on web
+  and macOS at narrow and wide widths, including the transition into and out of editing.
+
 ## Scope (VS Code baseline)
 
 1. **Navigation:** go to line (`⌃G`), find in file with match count, regex/case/word toggles, replace; **find in
