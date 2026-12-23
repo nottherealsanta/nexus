@@ -1,6 +1,6 @@
 # 14 — Remove the Manager assistant from the TUI
 
-**Status:** In progress (2026-12-23), in the session doing [22](22-core-stalls-tui-cpu.md). **Depends on:** none. **Blocks:** 09.
+**Status:** Done (2026-12-23), merged with [22](22-core-stalls-tui-cpu.md). Not tried: dictation with a real microphone, and a live Rune call beside the TUI (remote events are covered by tests). **Depends on:** none. **Blocks:** 09.
 
 User decision (2026-12-22): remove the Manager assistant from the TUI completely, including the wave, voice calls and
 cards. It stays in Settings.
@@ -39,7 +39,7 @@ pins.
 
 ## Done when
 
-- [ ] The TUI shows no Manager control, wave, call or card, including while Rune holds a call.
-- [ ] Settings → Manager still loads and saves in the TUI; dictation still works.
-- [ ] TUI tests, `check_manifest.py` and `nexus check` pass.
-- [ ] TUI screenshots of the header and Settings → Manager.
+- [x] The TUI shows no Manager control, wave, call or card, including while Rune holds a call.
+- [x] Settings → Manager still loads and saves in the TUI; dictation still works.
+- [x] TUI tests, `check_manifest.py` and `nexus check` pass.
+- [x] TUI screenshots of the header and Settings → Manager.
