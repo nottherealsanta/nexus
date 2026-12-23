@@ -135,11 +135,38 @@ async def test_flag_injection_and_invalid_regex(workspace, engine):
 async def test_rg_and_python_produce_the_same_result(workspace, monkeypatch):
     if not shutil.which("rg"):
         pytest.skip("rg is not installed")
-    a = await content_search.search(workspace, "needle", regex=False)
-    monkeypatch.setattr(shutil, "which", lambda name: None)
-    b = await content_search.search(workspace, "needle", regex=False)
-    a.pop("engine"), b.pop("engine")
-    assert a == b
+    rg_path = shutil.which("rg")
+    (workspace / "src" / "many.txt").write_text("needle needle\nxx needle, needle, needle\n", encoding="utf-8")
+    for query, kwargs in [("needle", {"regex": False}), ("needle", {"regex": False, "word": True}),
+                          ("n..dle", {"regex": True, "case": True, "word": True})]:
+        a = await content_search.search(workspace, query, **kwargs)
+        monkeypatch.setattr(shutil, "which", lambda name: None)
+        b = await content_search.search(workspace, query, **kwargs)
+        monkeypatch.setattr(shutil, "which", lambda name, path=rg_path: path)
+        a.pop("engine"), b.pop("engine")
+        assert a == b, (query, kwargs)
+    first = await content_search.search(workspace, "needle", regex=False, include="many.txt")
+    assert [(m["line"], m["column"], m["length"]) for m in first["files"][0]["matches"]] == [
+        (1, 1, 6), (1, 8, 6), (2, 4, 6), (2, 12, 6), (2, 20, 6)]
+    assert first["match_count"] == 5
+    word = await content_search.search(workspace, "needle", regex=False, word=True, include="many.txt")
+    assert word["match_count"] == 5
+
+
+async def test_long_single_line_file_match_is_found_and_clipped(tmp_path, engine):
+    long_line = "a" * 250_000 + " needle " + "b" * 250_000
+    (tmp_path / "long.js").write_text(long_line + "\n", encoding="utf-8")
+    (tmp_path / "other.txt").write_text("other needle here\n", encoding="utf-8")
+    result = await content_search.search(tmp_path, "needle", regex=False)
+    assert _paths(result) == ["long.js", "other.txt"]
+    assert result["match_count"] == 2
+    match = result["files"][0]["matches"][0]
+    assert match["line"] == 1 and match["column"] == 250_002 and match["length"] == 6
+    assert len(match["text"]) == content_search.MAX_LINE_TEXT
+    offset = match["text_offset"]
+    assert match["text"] == long_line[offset:offset + len(match["text"])]
+    assert "needle" in match["text"]
+    assert result["files"][1]["matches"][0]["text"] == "other needle here"
 
 
 async def test_grep_route_reply_errors_and_session_root(cli, workspace):

@@ -31,6 +31,8 @@ MAX_PATTERN_CHARS = 4096
 MAX_LINE_TEXT = 300
 CONTEXT_BEFORE = 80
 TIMEOUT = 10.0
+# rg emits one JSON line per matching line, so a near-1 MiB source line can be larger once escaped.
+STREAM_LIMIT = 16 * 1024 * 1024
 
 
 def _parse_globs(value: str | None) -> list[str]:
@@ -66,8 +68,12 @@ def clip_line(line: str, column0: int) -> tuple[str, int]:
 
 def _response(query: str, entries: list[tuple[str, int, int, int, str]], *, truncated: bool, engine: str) -> dict[str, Any]:
     files: dict[str, list[dict[str, Any]]] = {}
+    clipped: dict[tuple[str, int], tuple[str, int]] = {}
     for path, line_no, column, length, line in entries:
-        text, offset = clip_line(line, column - 1)
+        key = (path, line_no)
+        if key not in clipped:
+            clipped[key] = clip_line(line, column - 1)
+        text, offset = clipped[key]
         item: dict[str, Any] = {"line": line_no, "column": column, "length": length, "text": text}
         if offset:
             item["text_offset"] = offset
@@ -105,11 +111,12 @@ async def _rg_search(root: Path, query: str, *, regex: bool, case: bool, word: b
     process = await asyncio.create_subprocess_exec(
         *_rg_command(query, regex=regex, case=case, word=word, include=include, exclude=exclude),
         cwd=root, stdin=asyncio.subprocess.DEVNULL,
-        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=STREAM_LIMIT)
     assert process.stdout is not None and process.stderr is not None
     matches: list[tuple[str, int, int, int, str]] = []
     per_file: dict[str, int] = {}
     truncated = False
+    stop = False
     try:
         async for raw in process.stdout:
             try:
@@ -126,22 +133,25 @@ async def _rg_search(root: Path, query: str, *, regex: bool, case: bool, word: b
             if not isinstance(path_obj, str) or not isinstance(line_text, str) or not line_no or not submatches:
                 continue
             path = path_obj.removeprefix("./")
-            if per_file.get(path, 0) >= PER_FILE_MATCHES:
-                truncated = True
-                continue
-            if len(matches) >= limit:
-                truncated = True
-                break
             line = line_text.rstrip("\n").rstrip("\r")
-            first = submatches[0]
-            start, end = int(first.get("start", 0)), int(first.get("end", 0))
             raw_bytes = line_text.encode("utf-8", "replace")
-            prefix = raw_bytes[:start].decode("utf-8", "replace")
-            matched = raw_bytes[start:end].decode("utf-8", "replace")
-            column = len(prefix) + 1
-            length = max(1, len(matched))
-            matches.append((path, int(line_no), column, length, line))
-            per_file[path] = per_file.get(path, 0) + 1
+            for submatch in submatches:
+                if per_file.get(path, 0) >= PER_FILE_MATCHES:
+                    truncated = True
+                    continue
+                if len(matches) >= limit:
+                    truncated = True
+                    stop = True
+                    break
+                start, end = int(submatch.get("start", 0)), int(submatch.get("end", 0))
+                prefix = raw_bytes[:start].decode("utf-8", "replace")
+                matched = raw_bytes[start:end].decode("utf-8", "replace")
+                column = len(prefix) + 1
+                length = max(0, len(matched))
+                matches.append((path, int(line_no), column, length, line))
+                per_file[path] = per_file.get(path, 0) + 1
+            if stop:
+                break
         if truncated:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
@@ -236,23 +246,17 @@ def _is_word(ch: str) -> bool:
     return ch.isalnum() or ch == "_"
 
 
-def _first_match(compiled: re.Pattern[str], line: str, word: bool) -> re.Match[str] | None:
-    position = 0
-    while position <= len(line):
-        match = compiled.search(line, position)
-        if match is None:
-            return None
+def _line_matches(compiled: re.Pattern[str], line: str, word: bool) -> list[tuple[int, int]]:
+    found: list[tuple[int, int]] = []
+    for match in compiled.finditer(line):
         if not word:
-            return match
+            found.append((match.start(), match.end()))
+            continue
         before = line[match.start() - 1] if match.start() > 0 else ""
         after = line[match.end()] if match.end() < len(line) else ""
         if not (before and _is_word(before)) and not (after and _is_word(after)):
-            return match
-        if match.end() > match.start():
-            position = match.end()
-        else:
-            position = match.start() + 1
-    return None
+            found.append((match.start(), match.end()))
+    return found
 
 
 def _scan(request: dict[str, Any]) -> dict[str, Any]:
@@ -274,18 +278,20 @@ def _scan(request: dict[str, Any]) -> dict[str, Any]:
             continue
         found = 0
         text = data.decode("utf-8", "replace")
+        capped = False
         for number, line in enumerate(text.splitlines(), 1):
-            match = _first_match(compiled, line, bool(request.get("word")))
-            if match is None:
-                continue
-            if found >= per_file:
-                truncated = True
+            for start, end in _line_matches(compiled, line, bool(request.get("word"))):
+                if found >= per_file:
+                    truncated = True
+                    capped = True
+                    break
+                if len(matches) >= limit:
+                    truncated = True
+                    return {"matches": matches, "truncated": True}
+                matches.append([rel, number, start + 1, end - start, line])
+                found += 1
+            if capped:
                 break
-            if len(matches) >= limit:
-                truncated = True
-                return {"matches": matches, "truncated": True}
-            matches.append([rel, number, match.start() + 1, max(1, match.end() - match.start()), line])
-            found += 1
     return {"matches": matches, "truncated": truncated}
 
 

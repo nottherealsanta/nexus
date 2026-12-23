@@ -2055,7 +2055,9 @@ file_count, match_count, truncated, engine}` grouped by file in path order. Line
 and columns are 1-based characters and `length` is the match length in characters;
 long lines are clipped around the first match within 300 characters and
 `text_offset` states the clipped window's 0-based character offset in the full
-line. One match per matching line is returned. `regex=1` treats `q` as a regular
+line. Every match is returned as its own entry, including several matches on one
+line; entries on the same line share the window clipped around the first match.
+`regex=1` treats `q` as a regular
 expression and an invalid expression is 400 with a readable message; `case=1`
 matches case (the default ignores case); `word=1` requires whole words.
 `include=`/`exclude=` are comma-separated shell globs (`**` spans directories);
