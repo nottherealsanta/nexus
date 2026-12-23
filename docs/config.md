@@ -329,3 +329,41 @@ short phrases Core speaks right after a wake detection, one picked at random and
 immediate repeat. Settings shows it as a comma-separated line in both clients. Entries are
 trimmed, empty entries dropped, and the list is capped at 10 phrases of 40 characters each; an
 empty list turns the acknowledgement off ([voice.md](voice.md#wake-word)).
+
+## Language servers (`[lsp]`)
+
+Code lookups through language servers ([plan 16](../plans/25-release/16-lsp-kernel.md)) are **off by default**
+(`enabled = false`) until the 0.25 trial. While off, Core starts no language server and no file watcher. Only the
+user's own `$NEXUS10_HOME/config.toml` may name a server command; `[lsp]` in project files is ignored, and an
+executable located inside the project root is refused even when it is on `PATH`. Nexus never installs a server.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `enabled` | `false` | run language servers for `code`-kernel lookups |
+| `idle_minutes` | `10` | stop a server after this many idle minutes (Rust defaults to 5 when the key is unchanged) |
+| `max_servers` | `6` | most server processes at once; starting another stops the least recently used idle one |
+| `max_memory_mb` | a quarter of the machine's memory | before a start, stop LRU idle servers while the whole process groups' RSS is above this; a busy server is never evicted, and one server larger than the budget may still run alone |
+
+Built-in languages are Python (`ty server`, markers `ty.toml`/`pyproject.toml`, `.py`/`.pyi`) and Rust
+(`rust-analyzer`, Cargo workspace root, `.rs`). A user entry adds a language or overrides a built-in one:
+
+```toml
+[lsp.servers.python]
+enabled = true
+command = ["ty", "server"]
+extensions = [".py", ".pyi"]
+root_markers = ["ty.toml", "pyproject.toml"]
+initialization_options = {}
+settings = {}
+env = {}
+ready = "immediate"        # or "server_status" (rust-analyzer), "progress"
+```
+
+Commands are looked up through the same paths as ripgrep, then `--version` is checked. Rust asks
+`rustup which rust-analyzer` and treats failure as not installed. Rust runs with build scripts, proc macros and
+check-on-save off; `cargo.extraArgs = ["--locked"]` keeps `cargo metadata` from rewriting `Cargo.lock` (a stale
+lockfile is left unchanged).
+A Python Git worktree without its own `.venv` uses the main checkout's `.venv` (`VIRTUAL_ENV` and `PATH`).
+`ready` chooses when a server counts as ready: immediately, on rust-analyzer's `experimental/serverStatus`
+quiescent `ok`, or when a `$/progress` cycle ends; after 20 seconds (or the caller's wait) a still-starting server
+reports `indexing` instead of `ok`.

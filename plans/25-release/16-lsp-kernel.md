@@ -1,6 +1,6 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** In progress; 16.0 (measurements) and 16.1 (client) done; the user approved implementation on 2026-12-23.
+**Status:** In progress; 16.0 (measurements), 16.1 (client) and 16.2 (manager) done; the user approved implementation on 2026-12-23.
 **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
@@ -150,7 +150,7 @@ negotiated), ranged document changes, push and pull diagnostics, and answers to 
 **Done when:** tests against a scripted fake server cover split and joined messages, non-ASCII and emoji positions,
 cancellation, a crash mid-request, malformed output and an unanswered request.
 
-### 16.2 Manager — `nexus/lsp/manager.py`, `servers.py`, `config.py`
+### 16.2 Manager — `nexus/lsp/manager.py`, `servers.py`, `config.py` — done 2026-12-23
 
 - **Lifecycle:** decisions 5 and 6. Concurrent first calls start one server. A crash fails the current calls clearly;
   the next call restarts it, with growing waits after repeated failures. Servers get their own process group, killed
@@ -161,7 +161,9 @@ cancellation, a crash mid-request, malformed output and an unanswered request.
 - **Roots:** the nearest marker above the file; for Rust, the Cargo workspace that owns it. A Python worktree without its
   own `.venv` uses the main checkout's, or third-party imports would not resolve.
 - **`Cargo.lock`:** `cargo metadata` rewrote it in the probe when local crate patches were linked
-  (`nexus components link`). Find a way to prevent that first; if there is none, Rust is `unavailable` for such a workspace.
+  (`nexus components link`). Solved in 16.2: rust-analyzer runs with `cargo.extraArgs = ["--locked"]` (with build scripts
+  off), so metadata cannot rewrite the lockfile; a stale lockfile stays unchanged and the workspace still loads. A server
+  status that reports the `--locked` refusal becomes `unavailable` with the reason.
 - **Fresh files:** before each lookup, compare open documents with the disk and send changes. While a server runs, hold
   a `file_watch.py` lease and forward changes as `workspace/didChangeWatchedFiles`; this covers `bash` and Git. `edit`,
   `patch` and `write` also notify the manager directly, because the watcher is delayed.

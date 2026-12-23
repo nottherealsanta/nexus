@@ -1141,6 +1141,18 @@ stashes, `branch -d` local only), refuses them while the checkout has a live ses
 `confirmed_live`, and treats an action as an external effect (an unknown outcome after a crash is
 `mutation_outcome_unknown`, never replayed).
 
+Language servers (`nexus/lsp/manager.py`) are off unless `[lsp] enabled = true`. Each server runs in its own
+process group, started lazily on the first lookup for one language and project root and shared by all sessions and
+sub agents working in that root; worktrees have their own root and server. Concurrent first calls start one process.
+A crash fails current calls clearly and the next call restarts it with growing waits after repeated failures; a start
+that cannot run (disabled, not installed, refused inside the project root, busy limit, missing lockfile allowance)
+returns a typed `unavailable` result with a reason. Servers stop after their idle time, before a new start evicts
+least-recently-used idle servers while `max_servers`/`max_memory_mb` are exceeded (busy servers are never evicted),
+or on `stop`; Core shutdown politely shuts every server down and kills whatever remains in its process group.
+While a server runs it holds a `file_watch.py` lease on its root and forwards watched-file changes as
+`workspace/didChangeWatchedFiles`; open documents are brought up to date from disk before each lookup and on
+`edit`/`patch`/`write` notifications.
+
 `nexus/file_watch.py` watches a workspace only while a client holds a lease (60 s, renewed every 20 s by a visible
 Files tab or editor; 32 workspaces, 256 leases). It debounces 250 ms, skips Git-ignored paths, also watches a linked
 worktree's Git directory, and falls back to a 3 s poll when `watchfiles` cannot start. The events it publishes are global
