@@ -22,7 +22,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 25 | [Release 0.25.0: Nexus as an IDE and Rune UI/UX](25-release/README.md) | [Release inventory](25-release/README.md#steps): 05 partial, 12–13 checks open, 15–16 await approval, 18–19 Rune UI/UX and 20 manual compaction controls required | [Execution order](25-release/README.md#execution-order): decisions and 00 baseline, parallel tracks, 09 integration → 10 release |
+| 25 | [Release 0.25.0: Nexus as an IDE and Rune UI/UX](25-release/README.md) | [Release inventory](25-release/README.md#steps): 05 partial, 12–13 checks open, 15–16 await approval, 21 Rune upgrade before 18–19 UI/UX, 20 manual compaction controls required | [Execution order](25-release/README.md#execution-order): decisions and 00 baseline, parallel tracks, 09 integration → 10 release |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |

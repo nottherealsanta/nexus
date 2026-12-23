@@ -1,6 +1,6 @@
 # 19 — Rune UX: leave a task and come back without losing your place
 
-**Required for 0.25 · 2026-12-23 · not started.** After 00, record baseline journeys on web, macOS and phone alongside [18](18-rune-visual-polish.md). Complete before 09. Step 18 covers what the screens look like. This plan covers what happens between them: what the user expects, what Rune does, and how to recover when something changes.
+**Required for 0.25 · 2026-12-23 · not started.** [21](21-rune-framework.md) compares these journeys across the Rune upgrade first. Use its accepted B build as the design baseline on web, macOS and phone alongside [18](18-rune-visual-polish.md). Complete before 09. Step 18 covers what the screens look like. This plan covers what happens between them: what the user expects, what Rune does, and how to recover when something changes.
 
 ## What the research changed
 
@@ -29,7 +29,7 @@ This is preliminary research on Rune `f6bd6c6`, not completion of the post-00 ba
 
 **Likely mechanism to verify:** [select_session](../../nexus-rune/src/app.rs) 1383–1388 restores A's draft, while [question synchronization](../../nexus-rune/src/ask.rs) 492–526 can collect the current composer for the previous question and then restore a parked composer. Inspect the ordering and owner IDs at that boundary. A normal draft belongs to a session; an answer belongs to its question. Preserve both without transferring text, pastes or images between owners.
 
-**Acceptance:** add the above A → B → A → B journey as a regression case before changing the client. Assert the field contents at every step, not just focus or final destination. Repeat with a distinct partial answer in B, then with B resolved elsewhere. A's marker must only appear in A, B's answer must never appear in A, and switching alone must not submit either. Include the no-question control and repeat on actual clients after 00.
+**Acceptance:** add the above A → B → A → B journey as a regression case before changing the client. Assert the field contents at every step, not just focus or final destination. Repeat with a distinct partial answer in B, then with B resolved elsewhere. A's marker must only appear in A, B's answer must never appear in A, and switching alone must not submit either. Include the no-question control and repeat on actual clients at both checkpoints in 21 and after the fix.
 
 ## 1. What exactly am I approving?
 
@@ -82,6 +82,33 @@ Give a tester two pending messages and a new draft. Ask them to predict what wil
 - State survives but the user can't identify A → test whether existing project or parent context is sufficient.
 - State and destination are clear but the route is hard to retrace → only then compare a shorter return path.
 
+## Rune interaction checks
+
+Use the [Rune examples](https://github.com/anomalyco/rune/blob/dev/examples/README.md) as test patterns, not evidence that Nexus passes. Source links use the client dependency revision `ef4ab7b`. Pair each interaction trace with the matching [visual comparison in 18](18-rune-visual-polish.md#prototype-with-runes-own-examples). Run the first case **before** changing the composer. A visually identical empty field can still belong to the wrong session.
+
+### 1. Assert what a user can read and activate
+
+Borrow the assertions from [react-port's end-to-end test](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/react-port/tests/port.rs), not its selectors. It specifies focus, selection, validation announcements and focus return through `Runtime::accessibility_json()`. In the existing Nexus headless harness use the element and accessibility trees plus the fake server log, not just an internal draft map.
+
+**Upstream check at `ef4ab7b`:** `cargo test --locked --offline -p react-port --test port` compiled but **both tests failed** looking for `item-1` after load or retry. Rune warned that `memo("row-1", …)` replaced the root key `item-1` ([two keys in the example](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/react-port/src/lib.rs#L289-L304)). This is not a passing reference or a diagnosis of the Nexus draft bug. Before replaying any journey, check the emitted keys, roles and labels. If a target is missing, stop and report a fixture failure rather than passing an absence check on a nonexistent node.
+
+- **Draft isolation:** sample the four stops above. Identify the selected session, question ID if present, accessible field name, actual input value and enabled action together. Expected sequence: `A / draft α → B:q2 / empty → A / draft α → B:q2 / empty`. With `β` typed into B, the last field must contain only `β`. Check the accessible representation for misplaced text as well as the drawn field. Assert zero prompt and answer posts while navigating. A focus-return call cannot fix data ownership.
+- **Picker dismissal:** open the model picker by keyboard, navigate and cancel. The choice stays unchanged and focus returns to the initiating control. Explicitly focus the composer and type a character; it must not filter the closed picker or edit another field. Test selection and cancellation separately. If the trigger vanished while open, verify a visible fallback in the same session. Don't turn a nonmodal picker into a modal just to reuse the example.
+- **Reply failure:** follow [react-port's live-region pattern](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/react-port/src/lib.rs) to test that a failed decision is discoverable without moving focus or rereading the whole timeline. Compare one announcement per failure against repeated frames. Verify with a real screen reader; a JSON assertion alone is insufficient.
+
+### 2. Measure a passage, not just a scroll offset
+
+The upstream Playground scroll and hover tests in sections 2–3 passed at `ef4ab7b`. Replay them in 21. Their scope is the example runtime, not the Nexus timeline or phone.
+
+[Playground's scroll-anchor test](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/playground/src/scroll_anchor_story.rs#L157-L175) measures a keyed row through a prepend, then a passage **inside** a tall row when content above it collapses. Nexus already excludes the older-history placeholder from anchoring in [ui.rs](../../nexus-rune/src/ui.rs). Keep that behavior. Pick a visible paragraph below an expanded tool group; record its key and viewport y, prepend history, then collapse the group. Measure after each layout settles. At fixed size and scale target less than one logical pixel of drift, as in the example. When keyboard or width changes cause reflow, check that the same passage remains readable instead of requiring identical coordinates. Separately verify live follow at the bottom.
+
+### 3. Try to activate the wrong target
+
+[Playground's popup test](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/playground/src/hover_press.rs#L107-L130) counts hover callbacks under a cover. Extend it: open a picker over a live timeline, press inside it, move outside and release over an underlying action. Repeat with a long-press menu on phone and a reordered waiting list. Check both the UI and request log: no covered control fires, no permission is granted and no message is sent. Hover blocking alone doesn't prove release or touch behavior.
+
+### 4. Separate stale reads from uncertain writes
+
+[Fetch](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/fetch/src/lib.rs#L69-L98) uses a sequence check with `update_if` on web and `Latest` on native. Use that pattern as a control for replaceable **reads**: delay A's search results, switch to B, deliver B first and A last. A must not replace B's list or focus. Test the reverse order too. **Do not discard older write results this way.** A permission, prompt or note may already have taken effect. Reconcile each against its original session/request and check that a late error cannot populate the currently visible session's composer. Never drop ordered timeline events.
 ## Research behind the tests
 
 - [Parnin & Rugaber, *Resumption strategies for interrupted programming tasks*](https://chrisparnin.me/pdf/parnin-sqj11.pdf) analyzed 10,000 sessions from 86 programmers and surveyed 414. Navigation commonly preceded editing. Measure whether someone resumes the right task, not just whether they reopened a tab. This was not a Rune study and gives no Rune time target.
@@ -99,4 +126,4 @@ cargo test --locked --test headless_smoke -- waiting_go_to_opens_the_other_sessi
 
 The [headless assertions](../../nexus-rune/tests/headless_smoke.rs) check that the command palette opens B, approval keys post the expected bodies, failed question text survives, a phone child question can be answered, opening Manager doesn't start it, streaming respects a scrolled reader, desktop selection focuses input, Escape restores queued content and a lone answer isn't submitted twice. None alone checks a complete interruption round trip.
 
-**Before 09:** pair with [18](18-rune-visual-polish.md) after 00. Use the same synthetic data before and after, on web, macOS and an actual iPhone. Capture short traces or recordings with build, input method, expected and observed outcome, user hesitation and recovery. Include voice permission refusal, disconnect and resume, and desktop file → diff → original turn as separate checks; no observed defect is claimed there. Keep [device checks](12-carried-checks.md) open until run. For each verified failure, add a focused regression test and repeat the journey. Require no wrong-target action, duplicate send, unintentional recording or discarded draft in those cases. Review changes under the [client rule](README.md#client-rule-user-2026-12-22); don't add phone capabilities or change delivery or authorization semantics without agreement.
+**Before 09:** pair with [18](18-rune-visual-polish.md) on the framework revision accepted in 21. Use the same synthetic data before and after, on web, macOS and an actual iPhone. Capture short traces or recordings with build, input method, expected and observed outcome, user hesitation and recovery. Include voice permission refusal, disconnect and resume, and desktop file → diff → original turn as separate checks; no observed defect is claimed there. Keep [device checks](12-carried-checks.md) open until run. For each verified failure, add a focused regression test and repeat the journey. Require no wrong-target action, duplicate send, unintentional recording or discarded draft in those cases. Review changes under the [client rule](README.md#client-rule-user-2026-12-22); don't add phone capabilities or change delivery or authorization semantics without agreement.
