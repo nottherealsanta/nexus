@@ -91,11 +91,12 @@ before the first Rune-only step lands.
 | 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | Approval; 15 for shared lookup and Settings | 16.0 measured; 16.1–16.5 awaiting implementation approval |
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune visual review: web/macOS and the existing phone screens | — | Proposal only; review before implementation |
+| 19 | [19-rune-ux.md](19-rune-ux.md) | Rune UX: interruptions, approvals, draft safety, navigation and recovery on desktop and phone | — | Proposal only; baseline journeys before scheduling |
 
 ## Execution order
 
-**Planning only (2026-12-23).** This is the queue, not permission to start. The table above covers all 19 items.
-**09 waits for 01–08 and 14–17** (through 16.5). **10 waits for 09.** Items 11–13 and 18 are tracked separately.
+**Planning only (2026-12-23).** This is the queue, not permission to start. The table above covers all 20 items.
+**09 waits for 01–08 and 14–17** (through 16.5). **10 waits for 09.** Items 11–13 and 18–19 are tracked separately.
 
 ### Before dispatch
 
@@ -164,3 +165,4 @@ flowchart LR
   produce exactly two children. Record the result in 13.
 - **18** is a visual proposal. Review matched desktop, phone and Manager stills before deciding whether to schedule
   implementation. Do not fold it into 08 or expand mobile scope by default.
+- **19** is a UX proposal. Test interruption and return journeys on the current clients before scheduling changes.
