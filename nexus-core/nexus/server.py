@@ -511,7 +511,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     config = ConfigFile()
     from .provider_usage import UsageCache
 
-    usage_cache = UsageCache(runtime.store.db, lambda: config.read()["values"]["usage"]["refresh_minutes"])
+    usage_cache = UsageCache(runtime.store, lambda: config.read()["values"]["usage"]["refresh_minutes"])
     code_fingerprint = source_fingerprint()  # the code this process runs; `nexus doctor` compares it with the checkout
 
     def code_on_disk() -> str:

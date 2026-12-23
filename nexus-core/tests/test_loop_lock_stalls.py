@@ -218,3 +218,32 @@ def test_set_wal_truncate_does_not_wait_for_the_writer(store):
     holder.join()
     assert elapsed < 0.1
     assert store._threads.checkpointer.truncate_above == 10_000
+
+
+def test_usage_refresh_write_does_not_wait_on_the_loop(tmp_path, monkeypatch):
+    from nexus import provider_usage
+
+    store = Store(tmp_path / "usage.db")
+    try:
+        async def fetch():
+            return {"fetched": 123, "providers": []}
+
+        monkeypatch.setattr(provider_usage, "providers_usage", fetch)
+        cache = provider_usage.UsageCache(store, lambda: 10)
+        holder = hold_in_thread(store._lock, 0.35)
+
+        async def go():
+            task = asyncio.create_task(cache.refresh())
+            started = time.perf_counter()
+            await asyncio.sleep(0.05)
+            assert time.perf_counter() - started < 0.2
+            assert not task.done()
+            await task
+            return time.perf_counter() - started
+
+        elapsed = asyncio.run(go())
+        holder.join()
+        assert elapsed >= 0.25
+        assert cache.snapshot()["fetched"] == 123
+    finally:
+        store.close()
