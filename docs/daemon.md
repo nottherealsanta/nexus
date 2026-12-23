@@ -329,7 +329,8 @@ SQLite work must not run on the event loop. The store has **one write connection
   capped at 10 rows per call because individual updates can perform expensive body cleanup under the writer lock.
   Reclaiming free pages counts as
   work only when the freelist actually shrank, so once the backlog is gone a pass reports `worked: false` and the loop
-  sleeps for the normal interval. While idle it tells the checkpointer (`Store.set_wal_truncate`) to run
+  sleeps for the normal interval. While idle it tells the checkpointer (`Store.set_wal_truncate`, which assigns the
+  threshold without taking the writer lock) to run
   `wal_checkpoint(truncate)` when the WAL exceeds `wal_truncate_bytes` (32 MiB); it waits at most ~50 ms for
   readers/writers and otherwise skips. The checkpointer also truncates at clean shutdown. The deferred indexes
   (`DEFERRED_INDEXES`, including the `event_body_child.child` foreign-key index) are built by maintenance, one per pass, and are re-checked
@@ -343,8 +344,11 @@ SQLite work must not run on the event loop. The store has **one write connection
   One event's bookkeeping is a shielded task, so an interrupt lands between
   events as it did when all of it was synchronous: the cancel handler first waits for that task (and closes the
   provider stream), then runs its synchronous cleanup, so cleanup never overtakes a queued write and the timeline
-  order is unchanged. The turn's opening (`_agent`) and closing bookkeeping (status, summary, inputs) are still
-  synchronous. For a new user prompt, `message.added` is committed and delivered before waiting for the model's
+  order is unchanged. The turn's opening (`_agent`, which reuses the active agent's live history when refreshing)
+  and closing bookkeeping (status, inputs) are still synchronous; the closed turn's summary is read on a reader
+  thread and published with `apublish`. Background job completion publishes `bash.finished` with `apublish` before
+  its notice, the provider-usage snapshot is written with `store.w.run`, and the config watcher reads project
+  paths through `runtime.read`. For a new user prompt, `message.added` is committed and delivered before waiting for the model's
   image-capability catalog lookup; the lookup still finishes before request construction.
 - **Request bodies.** `GET /api/session/{id}/context` builds the next request body (`Runtime.context`: the agent, the
   history, images prepared for the provider) on a reader thread; Manager sessions build theirs on the loop.
