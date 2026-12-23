@@ -54,6 +54,7 @@ setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps i
 | `session` | The timeline and its composer |
 | `file` | The editor with Markdown / Mermaid rendering. Rune's source footer offers find/replace and a clickable line/column position (⌃G). Native macOS Rune can also open picker-selected local files (⌘O) outside a workspace without granting Core filesystem access. |
 | `diff` | A Git change |
+| `tool diff` | Rune's tool-edit or changed-files diff (`Tab::DiffDoc`, kept in `s.diff.docs` for the session; restored layouts drop it as unavailable) |
 | `terminal` | A user terminal ([terminals.md](terminals.md)) |
 | `browser` | Core browser tab pane in Rune (`browser_pane.rs`; Rune-only, user-approved), live where available and screenshot otherwise; placeholder in NSH |
 
@@ -224,6 +225,16 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   Scroll bar switch the rail and bar. Rune's other `rune-kit` scroll views (sidebar, Settings, file editor, usage)
   keep their fully rounded 6 pt thumb widening to 10 pt over 120 ms and a hover-only track (2026-12-20 for both
   clients' rail and scroll bar; Rune-only scroll-view polish from 2026-12-06; [porting-ledger](porting-ledger.md)).
+- **Diff tabs (Rune):** Git changes, file-buffer diffs and tool-edit/changed-files tabs share one component
+  (`src/diff.rs` pure model and `src/diff_view.rs` view). Side-by-side and inline toggle, remembered client-locally
+  (`rune-diff-style.json` / `nexus.rune.diff`); below 1100 px the view is inline and the toggle says why.
+  Changed line pairs get word-level highlights, with a similarity cut-off; full-text diffs collapse unchanged regions
+  ("Expand N lines", plus ±20 steps for larger regions); patch-only tool hunks never collapse and say so. Header
+  shows path, `+N −M`, the change position ("3 of 12") and previous/next buttons; `F7`/`⇧F7` navigate changes
+  (`diff.next_change` / `diff.prev_change`, clients nsh only; the TUI keeps F7 for `@path`). Draws at most 2,000
+  rows with a stated cap. A timeline edit/write/patch row has **Open diff** (its stored hunks, or an honest
+  synthesized write/old-new patch) and an activity row with edit counts has **Open changes** for its multi-file,
+  collapsible, per-file `+N −M` view; repeated edits to one file keep `Edit 1`, `Edit 2` in order.
 - **Persistence:** `src/layout_store.rs` saves desktop trees by project and worktree in `rune-layouts.json` under
   `NEXUS10_HOME` (browser: `nexus.rune.layouts` in localStorage). It restores the tree and focus, drops missing or
   archived sessions, re-reads files and drops failed reads, and checks terminal IDs against Core before pruning

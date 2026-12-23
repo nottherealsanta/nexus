@@ -262,6 +262,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git |
 | GET | `/api/project/{id}/git` | `?worktree=` | registered checkout status and changed paths |
 | GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each; an untracked file's synthesized new-file patch is in `unstaged` |
+| GET | `/api/project/{id}/git/file` | `?path=`, `?ref=`, `?worktree=` | one file's text at `HEAD`, `:index`, a branch, tag or commit: `{path, ref, commit, exists, text, size, reason}`; `text` is null with a reason for binary or over 1 MiB text |
 | GET | `/api/project/{id}/git/live` | `?worktree=` | working and idle sessions associated with the registered checkout |
 | POST | `/api/project/{id}/git/action` | keyed; `{action, worktree?, paths?, value?, confirmed_live?}` | stage, unstage, commit, fetch, pull, push, switch or branch action |
 | POST | `/api/project/{id}/files` | `?session=` | create, rename or delete a workspace entry |
@@ -2077,6 +2078,17 @@ For an untracked file, `unstaged` carries Git's synthesized new-file patch
 (equivalent to `git diff --no-index /dev/null <path>`, with `a/<path>` and
 `b/<path>` headers); a binary file yields `Binary files /dev/null and b/<path>
 differ`. `staged` stays empty.
+
+`GET /api/project/{id}/git/file?path=&ref=&worktree=` returns `path`, `ref`,
+`commit`, `exists`, `text`, `size` and `reason`. `ref` is `HEAD`, `:index`, a
+branch, tag or commit, validated with `rev-parse --verify --end-of-options`
+(never an option); `:index` reads stage 0 from the worktree's index. The path is
+confined like `/git/diff`. `text` is null with `reason` `binary` or `too_large`
+for binary/non-UTF-8 or over-1-MiB files, and `exists` is false for a path
+absent from that ref. Rune uses this plus the working file for full two-sided
+Git diffs: staged is HEAD vs `:index`, unstaged is `:index` vs the working file,
+untracked is empty vs the file; stored hunks are the honest fallback when a
+side is binary, large, renamed or unavailable.
 
 `POST /api/project/{id}/git/action` requires `Idempotency-Key`. Its `action` is
 `stage` or `unstage` with a nonempty `paths` array, or `commit`, `fetch`,

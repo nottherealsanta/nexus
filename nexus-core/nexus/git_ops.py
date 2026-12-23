@@ -253,3 +253,78 @@ async def diff(project: str | Path, target: str | Path, path: str) -> dict[str, 
             unstaged, unstaged_clipped = await _untracked_diff(root, name)
     return {"path": name, "staged": staged, "unstaged": unstaged,
             "staged_clipped": staged_clipped, "unstaged_clipped": unstaged_clipped}
+
+
+FILE_LIMIT = 1024 * 1024
+
+
+def _ref(value: str) -> str:
+    """A ref that is HEAD, :index, a branch, tag or commit: never an option or rev-path magic."""
+    if not isinstance(value, str) or not value or len(value) > 256:
+        raise worktrees.WorktreeError("ref must be HEAD, :index, a branch, tag or commit")
+    if value == ":index":
+        return value
+    if value.startswith(("-", ":")) or any(ch.isspace() or ord(ch) < 32 for ch in value):
+        raise worktrees.WorktreeError("ref must be HEAD, :index, a branch, tag or commit")
+    return value
+
+
+async def _cat_blob(root: Path, spec: str, limit: int) -> bytes | None:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", "cat-file", "blob", spec, cwd=root, env=worktrees.ENV,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        raise worktrees.WorktreeError(f"git is not available: {exc}") from exc
+    assert proc.stdout is not None
+    chunks: list[bytes] = []
+    size = 0
+    try:
+        while chunk := await proc.stdout.read(65536):
+            size += len(chunk)
+            if size > limit:
+                proc.kill()
+                await proc.wait()
+                return None
+            chunks.append(chunk)
+        await proc.wait()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+    return b"".join(chunks) if proc.returncode == 0 else None
+
+
+async def file(project: str | Path, target: str | Path, path: str, ref: str = "HEAD") -> dict[str, Any]:
+    """One file's text at HEAD, :index, or a branch, tag or commit: bounded and read-only."""
+    root = await registered(project, target)
+    name = _path(path)
+    ref = _ref(ref)
+    if ref == ":index":
+        ok, head = await worktrees._git_ok("rev-parse", "--verify", "--end-of-options", "HEAD^{commit}", cwd=root)
+        commit = head.strip() or None if ok else None
+        spec = f":0:{name}"
+    else:
+        ok, resolved = await worktrees._git_ok("rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}", cwd=root)
+        if not ok or not resolved.strip():
+            raise worktrees.WorktreeError(f"unknown ref: {ref}")
+        commit = resolved.strip().splitlines()[0]
+        spec = f"{commit}:{name}"
+    ok, size_text = await worktrees._git_ok("cat-file", "-s", spec, cwd=root)
+    if not ok:
+        return {"path": name, "ref": ref, "commit": commit, "exists": False, "text": None, "size": None, "reason": "not_found"}
+    size = int(size_text.strip())
+    base = {"path": name, "ref": ref, "commit": commit, "exists": True, "size": size}
+    if size > FILE_LIMIT:
+        return {**base, "text": None, "reason": "too_large"}
+    data = await _cat_blob(root, spec, FILE_LIMIT)
+    if data is None:
+        return {**base, "text": None, "reason": "unreadable"}
+    if b"\0" in data:
+        return {**base, "text": None, "reason": "binary"}
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return {**base, "text": None, "reason": "binary"}
+    return {**base, "text": text, "reason": None}
