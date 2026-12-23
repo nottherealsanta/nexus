@@ -8,6 +8,7 @@ import hashlib
 import itertools
 import mimetypes
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -30,6 +31,15 @@ class NotText(ValueError):
         self.mime = mime
         self.size = size
         self.reason = reason
+
+
+class FsError(ValueError):
+    """A host-scoped file operation failed with an HTTP status and stable error code."""
+
+    def __init__(self, message: str, *, code: str = "fs_error", status: int = 400) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status = status
 MAX_FILE_SEARCH_QUERY = 256
 MAX_FILE_SEARCH_LIMIT = 100
 MAX_FILE_SEARCH_ENTRIES = 50_000
@@ -461,12 +471,266 @@ async def git_diff(root: Path, path: str) -> dict:
             "staged_clipped": staged_clipped, "unstaged_clipped": unstaged_clipped}
 
 
+def _requested_path(path: str) -> tuple[str, str]:
+    """Check a host-scoped path: absolute after expanding a leading `~` or `~/`. Returns requested, resolved."""
+    if not isinstance(path, str) or not path:
+        raise FsError("path is required", code="invalid_path")
+    if "\x00" in path:
+        raise FsError("path contains a NUL byte", code="invalid_path")
+    requested = path
+    if path == "~" or path.startswith("~/"):
+        path = os.path.expanduser(path)
+    if not os.path.isabs(path):
+        raise FsError("path must be absolute", code="path_not_absolute")
+    return requested, os.path.realpath(path)
+
+
+def _kind(mode: int) -> str:
+    if stat.S_ISREG(mode):
+        return "file"
+    if stat.S_ISDIR(mode):
+        return "directory"
+    if stat.S_ISFIFO(mode):
+        return "fifo"
+    if stat.S_ISSOCK(mode):
+        return "socket"
+    if stat.S_ISCHR(mode) or stat.S_ISBLK(mode):
+        return "device"
+    return "other"
+
+
+def _open_any(resolved: str, *, directory: bool = False) -> int:
+    flags = os.O_RDONLY | os.O_NONBLOCK | (os.O_DIRECTORY if directory else 0)
+    try:
+        return os.open(resolved, flags)
+    except FileNotFoundError as exc:
+        raise FsError("path does not exist", code="not_found", status=404) from exc
+    except NotADirectoryError as exc:
+        raise FsError("path is not a directory", code="not_directory") from exc
+    except PermissionError as exc:
+        raise FsError("permission denied", code="permission_denied", status=403) from exc
+    except OSError as exc:
+        if exc.errno in (errno.ENXIO, errno.ENODEV, errno.EOPNOTSUPP):
+            raise FsError("path is not a regular file", code="not_regular_file") from exc
+        raise FsError(str(exc), code="unreadable") from exc
+
+
+def _read_fd(fd: int, limit: int) -> bytes:
+    chunks = []
+    remaining = limit
+    while remaining > 0:
+        chunk = os.read(fd, min(65536, remaining))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        remaining -= len(chunk)
+    return b"".join(chunks)
+
+
+def _is_utf8_text(data: bytes) -> bool:
+    if b"\0" in data:
+        return False
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def stat_any(path: str) -> dict:
+    """Stat any absolute path after following symlinks; opens first so FIFOs never block."""
+    requested, resolved = _requested_path(path)
+    fd = _open_any(resolved)
+    try:
+        info = os.fstat(fd)
+        mode = info.st_mode
+        kind = _kind(mode)
+        mime = mimetypes.guess_type(resolved)[0]
+        too_large = False
+        editable = False
+        if kind == "file":
+            too_large = info.st_size > MAX_FILE_BYTES
+            if not too_large:
+                data = _read_fd(fd, MAX_FILE_BYTES + 1)
+                too_large = len(data) > MAX_FILE_BYTES
+                editable = not too_large and _is_utf8_text(data)
+        return {"path": resolved, "requested": requested, "kind": kind, "size": info.st_size,
+                "mtime": info.st_mtime, "mime": mime, "editable": editable, "too_large": too_large}
+    finally:
+        os.close(fd)
+
+
+def list_any(path: str) -> dict:
+    """List one directory level at any absolute path, with the same entry fields as a project listing."""
+    requested, resolved = _requested_path(path)
+    fd = _open_any(resolved, directory=True)
+    try:
+        entries = []
+        with os.scandir(fd) as iterator:
+            items = sorted(iterator, key=lambda entry: (not entry.is_dir(follow_symlinks=False), entry.name.casefold()))
+        for entry in items:
+            info = entry.stat(follow_symlinks=False)
+            if entry.is_symlink():
+                kind = "symlink"
+            elif entry.is_dir(follow_symlinks=False):
+                kind = "directory"
+            elif entry.is_file(follow_symlinks=False):
+                kind = "file"
+            else:
+                kind = "other"
+            entries.append({"name": entry.name, "kind": kind, "size": info.st_size, "mtime": info.st_mtime,
+                            "git_status": None, "ignored": entry.name == ".git"})
+        return {"path": resolved, "requested": requested, "entries": entries}
+    except OSError as exc:
+        raise FsError(str(exc), code="unreadable") from exc
+    finally:
+        os.close(fd)
+
+
+def read_any(path: str) -> dict:
+    """Read UTF-8 text at any absolute path; binary or oversized files raise NotText with the same facts."""
+    requested, resolved = _requested_path(path)
+    fd = _open_any(resolved)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise FsError("path is not a regular file", code="not_regular_file")
+        mime = mimetypes.guess_type(resolved)[0]
+        data = _read_fd(fd, MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            raise NotText(f"file exceeds {MAX_FILE_BYTES} bytes", mime=mime, size=info.st_size, reason="too_large")
+        if b"\0" in data:
+            raise NotText("file is binary", mime=mime, size=info.st_size)
+        try:
+            content = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise NotText("file is not UTF-8 text", mime=mime, size=info.st_size) from exc
+        return {"path": resolved, "requested": requested, "content": content,
+                "revision": "sha256:" + hashlib.sha256(data).hexdigest(), "language": mime}
+    finally:
+        os.close(fd)
+
+
+def write_any(path: str, content: str, expected_revision: str) -> dict:
+    """Replace the resolved target of any absolute path atomically, keeping a symlink a symlink."""
+    requested, resolved = _requested_path(path)
+    if not isinstance(content, str) or not isinstance(expected_revision, str) or not expected_revision:
+        raise FsError("content and revision are required", code="invalid_request")
+    data = content.encode("utf-8")
+    if len(data) > MAX_FILE_BYTES:
+        raise FsError(f"file exceeds {MAX_FILE_BYTES} bytes", code="too_large")
+    if b"\0" in data:
+        raise FsError("content must be text", code="invalid_content")
+    target = Path(resolved)
+    leaf = target.name
+    if not leaf:
+        raise FsError("path must name a file", code="invalid_path")
+    try:
+        parent = os.open(str(target.parent), os.O_RDONLY | os.O_DIRECTORY | os.O_NONBLOCK)
+    except FileNotFoundError as exc:
+        raise FsError("parent directory does not exist", code="not_found", status=404) from exc
+    except OSError as exc:
+        raise FsError(str(exc), code="unwritable") from exc
+    tmp = f".{leaf}.nexus-{os.getpid()}.tmp"
+    try:
+        try:
+            fd = os.open(leaf, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+        except FileNotFoundError:
+            current, mode = None, 0o644
+        except OSError as exc:
+            raise FsError(str(exc), code="not_regular_file") from exc
+        else:
+            try:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode):
+                    raise FsError("path is not a regular file", code="not_regular_file")
+                old = _read_fd(fd, MAX_FILE_BYTES + 1)
+                if len(old) > MAX_FILE_BYTES or b"\0" in old:
+                    raise FsError("file is too large or binary to edit here", code="not_text")
+                current, mode = "sha256:" + hashlib.sha256(old).hexdigest(), stat.S_IMODE(info.st_mode)
+            finally:
+                os.close(fd)
+        if current != (None if expected_revision == "new" else expected_revision):
+            raise StaleFile("the file changed since it was read" if current else "the file does not exist", current)
+        try:
+            out = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode, dir_fd=parent)
+        except OSError as exc:
+            raise FsError(str(exc), code="unwritable") from exc
+        try:
+            with os.fdopen(out, "wb", closefd=False) as handle:
+                handle.write(data)
+        finally:
+            os.close(out)
+        os.replace(tmp, leaf, src_dir_fd=parent, dst_dir_fd=parent)
+    except OSError as exc:
+        raise FsError(str(exc), code="unwritable") from exc
+    finally:
+        try:
+            os.unlink(tmp, dir_fd=parent)
+        except OSError:
+            pass
+        os.close(parent)
+    return {"path": resolved, "requested": requested,
+            "revision": "sha256:" + hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+
+
+def open_any_raw(path: str) -> tuple[int, int, float, str, str]:
+    """Open a regular file at any absolute path for raw streaming; returns fd, size, mtime, resolved, requested."""
+    requested, resolved = _requested_path(path)
+    fd = _open_any(resolved)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise FsError("path is not a regular file", code="not_regular_file")
+        return fd, info.st_size, info.st_mtime, resolved, requested
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def system_open_any(path: str, action: str) -> tuple[str, str]:
+    """Open a path with the system app or reveal it in the file manager; returns resolved and requested."""
+    requested, resolved = _requested_path(path)
+    fd = _open_any(resolved)
+    try:
+        info = os.fstat(fd)
+        is_file, is_dir = stat.S_ISREG(info.st_mode), stat.S_ISDIR(info.st_mode)
+        if action == "open" and not is_file:
+            raise FsError("path is not a regular file", code="not_regular_file")
+        if action == "reveal" and not (is_file or is_dir):
+            raise FsError("path is not a file or folder", code="not_regular_file")
+    finally:
+        os.close(fd)
+    try:
+        if action == "open":
+            if sys.platform == "win32":
+                os.startfile(resolved)  # type: ignore[attr-defined]
+            else:
+                command = "open" if sys.platform == "darwin" else "xdg-open"
+                subprocess.Popen([command, resolved], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+        elif sys.platform == "win32":
+            command = ["explorer", resolved] if is_dir else ["explorer", f"/select,{resolved}"]
+            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=False)
+        elif sys.platform == "darwin":
+            command = ["open", resolved] if is_dir else ["open", "-R", resolved]
+            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        else:
+            command = ["xdg-open", resolved if is_dir else str(Path(resolved).parent)]
+            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as exc:
+        raise FsError(f"cannot open with the system: {exc}", code="open_failed") from exc
+    return resolved, requested
+
+
 class _Index:
     """The visible entries under one root, in the order `search_files` ranks them.
 
-    ``everything`` and ``only_files`` are ``(output path, casefolded relative path, casefolded name)`` tuples, each
-    pre-sorted by the rank's tie-break (depth, directories first, path), so a query is a few filtered passes that
-    stop at ``limit`` and never sort.
+    Rows are ``(path, casefolded path, casefolded basename, depth, is_dir)``, pre-sorted by the rank's
+    tie-break (depth, directories first, path), so a query is a few filtered passes plus a scored fuzzy pass.
     """
 
     __slots__ = ("built", "dirty", "everything", "only_files")
@@ -476,10 +740,11 @@ class _Index:
             (relative.count("/"), 0 if is_dir else 1, relative + "/" if is_dir else relative, relative, is_dir)
             for relative, is_dir in entries
         )
-        self.everything = [(path, full.casefold(), full.rsplit("/", 1)[-1].casefold()) for _, _, path, full, _ in rows]
-        self.only_files = [
-            (path, full.casefold(), full.rsplit("/", 1)[-1].casefold()) for _, _, path, full, is_dir in rows if not is_dir
+        self.everything = [
+            (path, path.casefold(), path.rstrip("/").rsplit("/", 1)[-1].casefold() or path.casefold(), depth, is_dir)
+            for depth, _, path, _, is_dir in rows
         ]
+        self.only_files = [row for row in self.everything if not row[4]]
         self.built = built
         self.dirty = False
 
@@ -588,6 +853,82 @@ def _start_build(key: str, workspace: Path) -> asyncio.Task[_Index]:
     return task
 
 
+_WORD_SEPARATORS = frozenset("/._- ")
+
+
+def _fuzzy_score(full: str, needle: str) -> int | None:
+    """Score a subsequence match: word-boundary starts and contiguous runs earn bonuses; None if no match."""
+    position, previous, score = 0, -2, 0
+    for char in needle:
+        index = full.find(char, position)
+        if index < 0:
+            return None
+        if index == 0 or full[index - 1] in _WORD_SEPARATORS:
+            score += 4
+        if index == previous + 1:
+            score += 3
+        position = index + 1
+        previous = index
+    return score
+
+
+def _score(path: str, needle: str) -> tuple[int, int] | None:
+    """The (tier, score) a path earns for a casefolded query: exact, prefix, name, path, then fuzzy."""
+    full = path.casefold()
+    bare = full.rstrip("/")
+    name = bare.rsplit("/", 1)[-1]
+    if not needle or name == needle:
+        return 0, 0
+    if name.startswith(needle):
+        return 1, 0
+    if needle in name:
+        return 2, 0
+    if needle in full:
+        return 3, 0
+    score = _fuzzy_score(full, needle)
+    return None if score is None else (4, score)
+
+
+def _rank(path: str, needle: str) -> tuple[int, int, int, int, str]:
+    """Sort key for a path against a casefolded query; non-matches sort after every match."""
+    matched = _score(path, needle)
+    tier, score = matched if matched is not None else (5, 0)
+    bare = path.rstrip("/")
+    return tier, -score, bare.count("/"), 0 if path.endswith("/") else 1, path
+
+
+def _query_index(index: _Index, query: str, limit: int, include_directories: bool) -> list[str]:
+    rows = index.everything if include_directories else index.only_files
+    needle = query.casefold()
+    if not needle:
+        return [row[0] for row in itertools.islice(rows, limit)]
+    out: list[str] = []
+    passes = (
+        lambda row: row[2] == needle,
+        lambda row: row[2].startswith(needle) and row[2] != needle,
+        lambda row: needle in row[2] and not row[2].startswith(needle),
+        lambda row: needle in row[1] and needle not in row[2],
+    )
+    for matches in passes:
+        remaining = limit - len(out)
+        if remaining <= 0:
+            return out
+        out += [row[0] for row in itertools.islice((row for row in rows if matches(row)), remaining)]
+    remaining = limit - len(out)
+    if remaining > 0:
+        pattern = re.compile(".*".join(re.escape(char) for char in needle))
+        found = []
+        for row in rows:
+            if needle in row[1] or not pattern.search(row[1]):
+                continue
+            score = _fuzzy_score(row[1], needle)
+            if score is not None:
+                found.append((-score, row[3], 0 if row[4] else 1, row[0]))
+        found.sort()
+        out += [path for _, _, _, path in found[:remaining]]
+    return out
+
+
 async def search_files(
     root: Path,
     query: str,
@@ -595,14 +936,15 @@ async def search_files(
     *,
     include_directories: bool = False,
 ) -> list[str]:
-    """Bounded, visible POSIX paths under ``root`` whose relative path contains ``query``.
+    """Bounded, visible POSIX paths under ``root`` ranked against ``query``.
 
-    The walk never opens files. It skips hidden entries, all symlinks and anything
-    that resolves outside ``root``; in a Git work tree it also keeps only paths Git
-    would not ignore. With ``include_directories`` matching visible directories are
-    returned too, with a trailing ``/``. Results are ranked by ``_rank``. The walk
-    result is kept per root as an in-memory index (see ``_Index``), refreshed after
-    ``_GIT_LIST_TTL`` seconds or when ``invalidate_index`` is called.
+    Matching and ranking are: exact basename, basename prefix, basename substring, path substring, then a
+    fuzzy subsequence with word-boundary and contiguity bonuses; ties order by depth, directories first, then
+    path. The walk never opens files. It skips hidden entries, all symlinks and anything that resolves outside
+    ``root``; in a Git work tree it also keeps only paths Git would not ignore. With ``include_directories``
+    matching visible directories are returned too, with a trailing ``/``. The walk result is kept per root as
+    an in-memory index (see ``_Index``), refreshed after ``_GIT_LIST_TTL`` seconds or when ``invalidate_index``
+    is called; queries run off the event loop.
     """
     if not isinstance(query, str) or len(query) > MAX_FILE_SEARCH_QUERY:
         raise ValueError("file search query must be a string of at most 256 characters")
@@ -620,24 +962,7 @@ async def search_files(
         return []
 
     index = await _index_for(root.resolve())
-    needle = query.casefold()
-    rows = index.everything if include_directories else index.only_files
-    # `_rank`'s tiers as three passes, each already in tie-break order and cut at `limit`.
-    out = [p for p, _, n in itertools.islice((r for r in rows if r[2].startswith(needle)), limit)]
-    if len(out) < limit:
-        out += [p for p, _, n in itertools.islice(
-            (r for r in rows if needle in r[2] and not r[2].startswith(needle)), limit - len(out))]
-    if len(out) < limit:
-        out += [p for p, _, n in itertools.islice(
-            (r for r in rows if needle in r[1] and needle not in r[2]), limit - len(out))]
-    return out
-
-
-def _rank(path: str, needle: str) -> tuple[int, int, int, str]:
-    bare = path.rstrip("/")
-    name = bare.rsplit("/", 1)[-1].casefold()
-    tier = 0 if name.startswith(needle) else 1 if needle in name else 2
-    return tier, bare.count("/"), 0 if path.endswith("/") else 1, path
+    return await asyncio.to_thread(_query_index, index, query, limit, include_directories)
 
 
 async def _git_visible(root: Path) -> tuple[frozenset[str], frozenset[str]] | None:
