@@ -1,6 +1,6 @@
 # 22 — Core stalls and TUI CPU
 
-**Status:** In progress (2026-12-23). **Depends on:** none; 22.4 follows [14](14-tui-remove-manager.md). **Blocks:** 09.
+**Status:** Done (2026-12-23), merged and pushed (`9247290f`). Open follow-ups: 22.11, and the two real-use rows below. **Depends on:** none; 22.4 follows [14](14-tui-remove-manager.md). **Blocks:** 09.
 
 User request (2026-12-23): find out whether Python slows Nexus down, fix what does, remove the wake word and the Manager
 from the TUI, and measure the TUI's CPU again.
@@ -62,9 +62,9 @@ loop, which another language would not fix.
 | 22.6 | Core: `_job_finished` publishes without blocking the loop | Merged 2026-12-23 (`8ff44353`) |
 | 22.10 | Core: store each step's wire request without rewriting links to the whole history (shared groups of 32 messages) | Merged 2026-12-23 (`3e051380`, `19cca8ec`) |
 | 22.11 | Core: a second interrupt during the later waits of a turn's cleanup can leave the session busy (exists on main before this work) | Not started |
-| 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | Built and checked; merge waits for the interface push |
-| 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | In progress |
-| 22.5 | Measure the TUI before 14, after 14 and after 22.4, in the same setup | After 22.4 |
+| 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | Merged 2026-12-23 (TUI `5c3fc6d`, interface `e2140df`) |
+| 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | Merged 2026-12-23 (TUI `5c3fc6d`) |
+| 22.5 | Measure the TUI before 14, after 14 and after 22.4, in the same setup (`nexus-tui/tools/cpu_bench.py`) | Done 2026-12-23 |
 
 ### 22.1 Deletion
 
@@ -112,19 +112,24 @@ output and animation that shows real activity stay the same.
   event commits during the deletion (test).
 - [x] Topic write and `read` do no SQLite or file work on the loop (tests).
 - [x] A slow turn start records which phase held it.
-- [ ] 14's own checks pass.
-- [ ] TUI CPU recorded here for all three builds: idle, new-session page, and a session streaming.
-- [ ] `nexus check` passes; merged to `main`; pins bumped.
+- [x] 14's own checks pass.
+- [x] TUI CPU recorded here for all three builds: idle, new-session page, and a session streaming.
+- [x] `nexus check` passes (exit 0 in 1,050 s on `9247290f`); merged to `main`; pins bumped.
 
 ## Checks on the merged Core work
 
 Full Core suite on the combined branch with every component and the voice extra: 3,447 passed, 4 failed. Three are the
 `test_subscription_usage` PTY cases, which fail at random on `main` too. The fourth, `test_nsh_launcher`, tried to download
 components in the test worktree and passes once they are there. The later logging commit (`eee30393`) was checked with 159
-focused tests, not a second full run. `nexus check` has not been run yet; it is the last step, after the TUI work.
+focused tests, not a second full run. `nexus check` then passed on the merged `main`.
 
 **Going back to an older Core:** it cannot read long requests stored after 22.10. It raises `unknown request manifest node
 'chunks'` for those diagnostic payloads instead of returning wrong data; conversations are stored separately and unaffected.
+
+**Final TUI run:** 60 s, median of 3, old and shipped builds interleaved while other sessions were building (load up to 8.7).
+Its "before" is lower than the 20.8% and 24.7% measured earlier because the benchmark now turns completion sounds off, so
+compare only within a run. Redraws fell from 5,374 to 1,528 a minute with a hidden session running, and from 6,566 to 1,828
+while streaming.
 
 ## Scoreboard
 
@@ -149,7 +154,7 @@ the first version of 22.1 passed on seeded data (longest batch 8 ms) and failed 
 | Prepare a 4.8 MiB wire request, before compression | 11.8 ms | < 5 ms | 3.2 ms (`dc5da466`) |
 | Real use: Core overhead per step, median (both gaps) | 59 ms | ≤ 15 ms after a Core restart | |
 | Loop stalls per hour of real use, ≥ 100 ms and ≥ 1 s | taken from `daemon.log` once it has timestamps | ≥ 1 s: none | |
-| TUI CPU, new-session page while another project's session runs | 20.8% | ≤ 3% | |
-| TUI CPU, visible session streaming | 24.7% | ≤ 12% | |
-| TUI CPU, idle | 0.5% | no worse | |
+| TUI CPU, new-session page while another project's session runs | 13.7% | ≤ 3% | 3.3% (range 2.3–3.4); just over the target |
+| TUI CPU, visible session streaming | 19.2% | ≤ 12% | 6.7% (range 6.4–9.9) |
+| TUI CPU, idle session / idle new-session page | 0.55 / 0.66% | no worse | 0.77 / 0.59%; within the spread of the runs (0.40–0.97%) |
 | TUI CPU, real use | about 19% of a core (wake word on) | measure after the update | |

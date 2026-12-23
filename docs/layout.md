@@ -277,8 +277,8 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   changes (`diff.next_change` / `diff.prev_change`, clients nsh only; the same commands also step gutter changes in
   a Source editor tab, while the TUI keeps F7 for `@path`). Draws at most 2,000 visible rows after collapsing and
   states how many rows are hidden. A timeline edit/write/patch row has
-  **Open diff** (its stored hunks, or an honest synthesized write/old-new patch) and an activity row with edit
-  counts has **Open changes** for its multi-file, collapsible, per-file `+N −M` view; repeated edits to one file
+  **Open diff** (its stored hunks, or an honest synthesized write/old-new patch). Clicking a desktop activity row's
+  `+N −M` counts opens its collapsible multi-file diff; repeated edits to one file
   keep `Edit 1`, `Edit 2` in order.
 - **Persistence:** `src/layout_store.rs` saves desktop trees by project and worktree in `rune-layouts.json` under
   `NEXUS10_HOME` (browser: `nexus.rune.layouts` in localStorage). It restores the tree and focus, drops missing or

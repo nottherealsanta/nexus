@@ -36,7 +36,7 @@ Behavior: `docs/layout.md` and `nexus-rune/README.md`. Stills: `reports/25-wave1
 - **One component** (`diff.rs`, `diff_view.rs`) draws Git, buffer, tool-edit and compare diffs. Core's new
   `GET /api/project/{id}/git/file?ref=` supplies whole files, so unchanged regions can expand.
 - **Tool edits:** Core stores only an edit's hunks, so its diff shows those and says so. Rune had no per-turn
-  "Changed files" summary; **Open changes** sits on the activity row that shows the `+N −M` counts.
+  "Changed files" summary; click the activity row's `+N −M` counts to open its multi-file diff.
 - **Editing in a diff:** the toolkit cannot align a wrapping editor with diff rows, so one change block at a time
   becomes an editor over the file's shared buffer.
 - **Peek:** a panel anchored at the line, because the toolkit's editor cannot insert a block between lines.

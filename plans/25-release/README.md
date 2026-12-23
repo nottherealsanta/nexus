@@ -84,15 +84,15 @@ the command palette).
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
-| 14 | [14-tui-remove-manager.md](14-tui-remove-manager.md) | Remove TUI Manager controls, calls and cards; keep Settings, dictation and timeline labels | — | In progress 2026-12-23 in the session doing 22; user-approved TUI exception |
+| 14 | [14-tui-remove-manager.md](14-tui-remove-manager.md) | Remove TUI Manager controls, calls and cards; keep Settings, dictation and timeline labels | — | Done 2026-12-23; user-approved TUI exception |
 | 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Core finds `rg` outside `PATH`; Settings shows status and install command | — | Built and reviewed 2026-12-23; on the wave 2 branch, `nexus check` at landing |
-| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | 15 for shared lookup and Settings | 16.0 measured; approved by the user 2026-12-23, 16.1 done, 16.2 in progress. 16.5 still needs models and run counts agreed |
+| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | 15 for shared lookup and Settings | 16.0 measured; approved by the user 2026-12-23, 16.1 and 16.2 built and reviewed on the wave 2 branch; 16.3 next. 16.5 still needs models and run counts agreed |
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune UI: visual hierarchy, controls and motion on web, macOS and existing phone screens | 21 | Required; review matched stills first |
 | 19 | [19-rune-ux.md](19-rune-ux.md) | Rune UX: draft isolation, approvals, navigation and recovery on desktop and phone | 21 | Required; replay the cross-session draft case first |
 | 20 | [20-stop-manual-compaction.md](20-stop-manual-compaction.md) | User-triggered compaction only: `Esc` or **Stop** in the context timeline, then **Remove** the stopped entry | 00 | Done 2026-12-23 |
 | 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | In progress 2026-12-23; required before 18/19 |
-| 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | In progress 2026-12-23 |
+| 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | Done 2026-12-23; follow-up 22.11 (second interrupt during turn cleanup) open |
 
 ## Execution order
 
