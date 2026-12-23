@@ -3534,9 +3534,9 @@ class Runtime:
         self.bus.publish("bash.started", job.json(), session_id=session.id)
         return bash_tool.started(job)
 
-    def _job_finished(self, job: Job) -> None:
+    async def _job_finished(self, job: Job) -> None:
         data = job.json() | {"output": clip(job.output, 30_000)}
-        self.bus.publish("bash.finished", data, session_id=job.session_id)
+        await self.bus.apublish("bash.finished", data, session_id=job.session_id)
         if self.store.session(job.session_id) is None:
             return
         self._notify(job.session_id, self._job_notice(job), wake=not job.user_stopped)
@@ -3556,7 +3556,7 @@ class Runtime:
     def _refresh_call(self, active: Agent, session_id: str) -> None:
         """Rebind explicit changes at dispatch boundaries, never within a running call."""
         self._apply_pending_directory(session_id)  # a queued move lands between calls, not inside one
-        updated = self._agent(self.session(session_id), refresh=False)
+        updated = self._agent(self.session(session_id), refresh=False, history_from=active)
         # While a fallback runs the turn, keep it unless the user changed the session's model.
         held = ("provider", "model", "model_ref", "fallback_models", "reasoning_effort", "model_efforts", "render") \
             if active.fallback_from is not None and updated.model_ref == active.fallback_from else ()
@@ -3631,7 +3631,8 @@ class Runtime:
         return bool(usage is not None and usage.cached_input_tokens > 0)
 
     def _agent(self, session: Session, *, refresh: bool = True,
-               phase_timing: Callable[[str, float], None] | None = None) -> Agent:
+               phase_timing: Callable[[str, float], None] | None = None,
+               history_from: Agent | None = None) -> Agent:
         if session.kind == "manager":
             return self.manager.build_agent(session, refresh=refresh)
         snapshot = self.snapshot_for(session)
@@ -3803,12 +3804,17 @@ class Runtime:
 
         live: list[Agent] = []  # the agent built below; its messages are the session's live context
 
+        def live_messages() -> list[Message]:
+            if history_from is not None:
+                return history_from.messages
+            return live[0].messages if live else []
+
         def stored_tool(name: str) -> Tool:
             definition = definitions[name]
             runner = bound.get(name) or (user_runner(frozen[name]) if name in frozen
                                          else None if name == "code" else registry[name].run)
             if name == "read" and name not in bound and name not in frozen:
-                runner = read_repeat.guard(runner, lambda: live[0].messages if live else [])
+                runner = read_repeat.guard(runner, live_messages)
             return Tool(ToolSpec(name, definition["description"], definition["parameters"]), runner)  # type: ignore[arg-type]
 
         tools = [stored_tool(name) for name in names if name != "code"]
@@ -3857,7 +3863,8 @@ class Runtime:
             on_tool_attempt=(lambda calls: self._btw_budget(session.id, calls)) if session.kind == "btw" else None,
             publish_hook=lambda event: self.bus.publish(to_json(event)["type"], to_json(event), session_id=session.id),
             model_efforts={item: self.resolve_effort(session, snapshot, item)[0] for item, *_ in fallback_models},
-            messages=[m.message for m in self.store.messages(session.id)],
+            messages=history_from.messages if history_from is not None
+            else [m.message for m in self.store.messages(session.id)],
             # A fork keys its prompt cache like its parent, whose prefix it repeats.
             conversation_id=((session.fork_info().get("cache_key") or session.fork_info()["parent_id"])
                              if session.fork else session.id),
@@ -3879,6 +3886,8 @@ class Runtime:
             should_stop_for_handoff=should_stop_for_handoff,
             phase_timing=phase_timing,
         )
+        if history_from is not None:
+            agent.messages = history_from.messages
         live.append(agent)
         return agent
 
@@ -5156,10 +5165,12 @@ class Runtime:
             nonlocal begin_exec_started
             if not start_diag_done and begin_exec_started is None:
                 begin_exec_started = time.monotonic()
-            request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort)["id"]
-            attempt_id = f"{request_id}:1"
-            store.start_attempt(turn_id, session_id, request_id, attempt_id, 1)
-            store.mark_attempt_started(attempt_id)
+            with store.db:
+                request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort,
+                                                 commit=False)["id"]
+                attempt_id = f"{request_id}:1"
+                store.start_attempt(turn_id, session_id, request_id, attempt_id, 1, commit=False)
+                store.mark_attempt_started(attempt_id, commit=False)
             return request_id
 
         async def image_capability(ref: str) -> bool:
@@ -5489,7 +5500,16 @@ class Runtime:
             # Before idle, so a client has the closed turn when it sees the session idle.
             # A clean close's bookkeeping (`recovery` back to none) lands below; a crash
             # before it leaves the turn to startup recovery, which publishes again.
-            self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None)
+            summary_task = asyncio.ensure_future(
+                self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None))
+            while not summary_task.done():
+                try:
+                    await asyncio.wait({summary_task})
+                except asyncio.CancelledError:
+                    continue
+            if not summary_task.cancelled() and (summary_error := summary_task.exception()) is not None:
+                logging.getLogger(__name__).warning("turn %s: publishing the turn summary failed: %r",
+                                                    turn_id, summary_error)
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
             await self.browser.turn_ended(session_id)
@@ -5581,19 +5601,32 @@ class Runtime:
             self.store.resolve_mutations_for_turn(turn_id, lifetime=self.mutation_lifetime)
             self.retention.note_terminal()
 
-    def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+    @staticmethod
+    def _turn_summary(store: Store, session_id: str, turn_id: str,
+                      recovery: str | None) -> dict[str, Any] | None:
+        if store.session(session_id) is None:
+            return None
+        summary = store.turn_summary(turn_id)
+        if summary is not None and recovery is not None:
+            summary["recovery"] = recovery
+        return summary
+
+    def publish_turn_summary_sync(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+        """Startup recovery's synchronous form of `publish_turn_summary` (before the loop serves requests)."""
+        summary = self._turn_summary(self.store, session_id, turn_id, recovery)
+        if summary is not None:
+            self.bus.publish("turn.summary", summary, session_id=session_id)
+
+    async def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
         """Announce a closed turn's summary: the same entry `GET /api/session/{id}/turn` returns.
 
         `recovery` is the state the caller is about to record, when it publishes
-        before that last bookkeeping write.
+        before that last bookkeeping write. Reads the committed turn on a reader
+        thread and publishes on the writer thread.
         """
-        if self.store.session(session_id) is None:
-            return
-        summary = self.store.turn_summary(turn_id)
+        summary = await self.store.r.run(lambda store: self._turn_summary(store, session_id, turn_id, recovery))
         if summary is not None:
-            if recovery is not None:
-                summary["recovery"] = recovery
-            self.bus.publish("turn.summary", summary, session_id=session_id)
+            await self.bus.apublish("turn.summary", summary, session_id=session_id)
 
     def _model_ref(self, session_id: str) -> str | None:
         """The `provider/model` ref the session runs with now, as `_agent` resolves it."""
