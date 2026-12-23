@@ -202,3 +202,19 @@ def test_job_finished_publish_does_not_wait_on_the_loop(store, tmp_path):
     assert elapsed >= 0.25
     assert any(e["type"] == "bash.finished" for e in store.events(session_id))
     assert len(runtime.inboxes[session_id]) == 1
+
+
+def test_set_wal_truncate_does_not_wait_for_the_writer(store):
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        started = time.perf_counter()
+        store.set_wal_truncate(10_000)
+        elapsed = time.perf_counter() - started
+        await asyncio.sleep(0.05)
+        return elapsed
+
+    elapsed = asyncio.run(go())
+    holder.join()
+    assert elapsed < 0.1
+    assert store._threads.checkpointer.truncate_above == 10_000
