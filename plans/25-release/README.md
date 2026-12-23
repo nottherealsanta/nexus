@@ -91,7 +91,7 @@ the command palette).
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune UI: visual hierarchy, controls and motion on web, macOS and existing phone screens | 21 | Required; review matched stills first |
 | 19 | [19-rune-ux.md](19-rune-ux.md) | Rune UX: draft isolation, approvals, navigation and recovery on desktop and phone | 21 | Required; replay the cross-session draft case first |
 | 20 | [20-stop-manual-compaction.md](20-stop-manual-compaction.md) | User-triggered compaction only: `Esc` or **Stop** in the context timeline, then **Remove** the stopped entry | 00 | Done 2026-12-23 |
-| 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | In progress 2026-12-23; required before 18/19 |
+| 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | In progress 2026-12-23: upstream `e03219e4` crashes in debug builds (a runtime rewrite of the same day), so `2dbc911b`, just before that rewrite, is being verified; required before 18/19 |
 | 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | Done 2026-12-23; follow-up 22.11 (second interrupt during turn cleanup) open |
 
 ## Execution order
