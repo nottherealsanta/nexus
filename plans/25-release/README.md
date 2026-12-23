@@ -90,6 +90,7 @@ before the first Rune-only step lands.
 | 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Settings > Tools: ripgrep status and install command; Core finds `rg` outside its `PATH` | — | Not started |
 | 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agents look up definitions, references and types through language servers run by Core, from the `code` kernel only | 15 | Not started |
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
+| 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune visual review: web/macOS and the existing phone screens | — | Proposal only; review before implementation |
 
 ## Waves
 
