@@ -171,6 +171,30 @@ def prepare_body(data: Any, *, request: bool = False) -> PreparedBody:
             if isinstance(item, dict):
                 return ["dict", [[k, walk(v, k)] for k, v in item.items()]]
             if isinstance(item, list):
+                if key in ("input", "messages", "tools", "contents") and len(item) >= 32:
+                    # Fixed groups by position: a full group is one content-addressed
+                    # node, so the next request shares it and writes only its edges.
+                    groups: list[list[Any]] = []
+                    tail: list[list[Any]] = []
+                    for start in range(0, len(item), 32):
+                        group = item[start:start + 32]
+                        if len(group) == 32:
+                            refs = []
+                            group_children: set[str] = set()
+                            for element in group:
+                                sha = tree(element)
+                                group_children.add(sha)
+                                refs.append(["ref", sha])
+                            gsha = put(["list", refs], tree=True,
+                                       children=group_children)
+                            children.add(gsha)
+                            groups.append(["ref", gsha])
+                        else:
+                            for element in group:
+                                sha = tree(element)
+                                children.add(sha)
+                                tail.append(["ref", sha])
+                    return ["chunks", groups, tail]
                 out = []
                 for element in item:
                     if key in ("input", "messages", "tools", "contents"):
@@ -260,7 +284,16 @@ def read_body(db: sqlite3.Connection, sha: str) -> Any:
         return value
 
     def walk(node: list[Any]) -> Any:
-        kind, value = node
+        kind = node[0]
+        if kind == "chunks":
+            groups, tail = node[1], node[2]
+            out = []
+            for ref in groups:
+                out.extend(walk(ref))
+            for ref in tail:
+                out.append(walk(ref))
+            return out
+        value = node[1]
         if kind == "ref":
             return read_body(db, value)
         if kind == "dict":

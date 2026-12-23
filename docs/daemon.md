@@ -401,14 +401,23 @@ requests without checkpoints still use their retained events during transition.
 
 Wire payloads remain content-addressed in `event_body`. A versioned request
 manifest shares `input`, `messages`, `contents` and tool-schema items, instructions,
-and exact inline data-URI strings across requests. Inline media uses independent
+and exact inline data-URI strings across requests. Lists under `input`, `messages`,
+`tools` and `contents` of 32 or more items are split into fixed groups of 32 by
+position: each full group is its own content-addressed manifest node and the
+partial tail stays inline, so a later request reuses every full group and writes
+only its tail and group-reference edges (a newly completed group writes its own
+edges once). Lists shorter than 32 keep the earlier `["list", ...]` manifest
+format, and that older format stays readable. Inline media uses independent
 SHA references in the same store, so reassembly does not depend on an artifact
 file surviving; exact URI spelling is preserved. Reference edges keep components
-alive until the last owning envelope expires. Whole-body raw/zlib encodings stay
+alive until the last owning envelope expires; expiry and session deletion release
+nested group and item components recursively. Whole-body raw/zlib encodings stay
 readable; maintenance upgrades retained requests in batches of 50. A component
 already in `event_body` is skipped before compression (it was written with its
 child edges in one transaction). Body counters
-measure actual compressed component bytes separately from envelope bytes.
+measure actual compressed component bytes separately from envelope bytes. An
+older Core reading a database with chunked manifests fails that payload with
+`unknown request manifest node 'chunks'` instead of returning wrong data.
 
 Wire expiry keeps each envelope/id/type and returns an explicit expired marker.
 Successful terminal requests retain wire for one hour; failed/interrupted ones
