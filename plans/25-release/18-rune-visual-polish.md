@@ -2,6 +2,10 @@
 
 **Required for 0.25 · 2026-12-23 · not started.** After [21's isolated Rune upgrade](21-rune-framework.md), use its accepted B captures to review the visual direction alongside [19](19-rune-ux.md) before changing defaults. Complete before 09. Keep the existing [phone scope](../05-mobile-and-design.md#mobile-scope).
 
+## User-directed design changes
+
+- [x] Files sidebar and new-session Context: replace the folder triangles with a thin, unfilled chevron matching the supplied reference (right when collapsed, down when expanded). Use the same right chevron after **Worktree** for its details. Rune and TUI; no interaction changes.
+
 ## Direction: a quiet page with a live signal
 
 Keep the neutral workspace, the narrow reading column and the phone's square Send button. Make Rune recognizable through something it already does well: **dots that show work**. The little matrix next to Scout, the running-session mark and the Manager wave should look like different scales of the same instrument. Use the same dot shape and spacing proportions, not the same animation. A finished child is still, running work has a small local pulse, and only live voice gets the full wave. Preserve distinct status shapes and labels. No decorative dots on idle controls.

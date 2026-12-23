@@ -8,6 +8,11 @@ Nexus reads, lists, streams and edits files in two scopes:
   `~` or `~/` expanded by Core. Relative paths are rejected with 400 `path_not_absolute`. Symlinks are followed and the
   resolved `realpath` is what responses show, along with the `requested` path.
 
+## Files sidebar
+
+In Rune and the TUI, folder rows use a right chevron when collapsed and a down chevron when expanded.
+The same right chevron after **Worktree** in the new-session context opens its details, not the Worktree toggle.
+
 ## Trust rule
 
 The host file routes and recent-file absolute entries are for the trusted local client only: the TCP peer must be
