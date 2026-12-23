@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
 import errno
 import hashlib
@@ -928,10 +929,20 @@ def _is_protected(target: Path, roots: list[Path]) -> bool:
         pass
     if target.parent == target or os.path.ismount(target):
         return True
-    home = Path(os.path.realpath(os.path.expanduser("~")))
-    for base in (home, *(Path(os.path.realpath(root)) for root in roots)):
-        if target == base or base.is_relative_to(target):
-            return True
+    try:
+        info = os.stat(target, follow_symlinks=False)
+    except OSError:
+        return False  # nothing there, so nothing to protect
+    # Compare the folders themselves, not their names: macOS ignores letter case and Unicode form, so
+    # `/USERS/ME` is the home folder although the paths differ.
+    identity = (info.st_dev, info.st_ino)
+    for base in (Path(os.path.expanduser("~")), *roots):
+        base = Path(os.path.realpath(base))
+        for folder in (base, *base.parents):
+            with contextlib.suppress(OSError):
+                held = os.stat(folder)
+                if (held.st_dev, held.st_ino) == identity:
+                    return True
     return False
 
 

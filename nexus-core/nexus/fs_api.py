@@ -14,7 +14,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import files, recent_files
+from . import files, paths, recent_files
 from .runtime import Conflict, Runtime
 from .terminal_api import _default_port, _loopback, _loopback_authority, _loopback_origin, _proxied
 
@@ -294,7 +294,7 @@ def routes(runtime: Runtime, wrap: Callable[[Callable[..., Awaitable[Response]]]
         if destination is not None and not isinstance(destination, str):
             raise TypeError("to must be a string")
         projects = await runtime.read(lambda: runtime.store.projects())
-        roots = await asyncio.to_thread(lambda: [Path(project.path).resolve() for project in projects])
+        roots = await asyncio.to_thread(lambda: [Path(project.path).resolve() for project in projects] + [paths.home()])
         try:
             async with runtime.file_lock:
                 done = await asyncio.to_thread(files.mutate_any, action, path, destination, protected=roots)

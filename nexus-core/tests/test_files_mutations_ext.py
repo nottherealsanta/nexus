@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from nexus import files
+from nexus import files, paths
 from nexus.files import FsError, mutate_path
 from nexus.fs_api import LOCAL_ONLY
 from nexus.server import build_app, make_runtime
@@ -276,7 +276,10 @@ async def test_host_mutate_symlinks_protected_paths_and_failure(env, monkeypatch
 
         calls = []
         monkeypatch.setattr(files, "_system_trash", lambda path: calls.append(path))
-        protected_paths = ["/", str(workspace), str(tmp_path), str(home)]
+        protected_paths = ["/", str(workspace), str(tmp_path), str(home), str(paths.home())]
+        # The same folders under another spelling, where the filesystem ignores letter case (macOS).
+        protected_paths += [other for path in (home, workspace, tmp_path)
+                            if os.path.exists(other := str(path.parent / path.name.upper()))]
         for protected in protected_paths:
             for action, extra in (("trash", {}), ("rename", {"to": str(tmp_path / "dest")})):
                 response = await client.post("/api/fs/mutate", json={"action": action, "path": protected, **extra})

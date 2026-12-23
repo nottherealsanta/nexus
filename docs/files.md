@@ -43,8 +43,9 @@ Errors have `{error, code}`.
 (403 `local_only`). Its body is `{action, path, to?}` with absolute or `~` paths, for `create_file`, `create_dir`,
 `rename`, `duplicate` and `trash`; there is no permanent delete. It returns `{action, path, to}` with resolved paths
 (`to` is null when the action has no destination). `rename` and `trash` act on a final symlink itself, not its
-target. Renaming or trashing `/`, the home folder, a filesystem root, any registered project root, or a folder that
-contains one is refused with 403 `protected_path`. Duplicate has the same naming, symlink and `too_large` rules, and
+target. Renaming or trashing `/`, the home folder, Nexus's own state folder, a filesystem root, any registered project
+root, or a folder that contains one is refused with 403 `protected_path`. Folders are compared by identity, so another
+spelling of the same folder (letter case on macOS) is refused too. Duplicate has the same naming, symlink and `too_large` rules, and
 trash the same `trash_unavailable` rule. It publishes `files.changed` for each known project or worktree containing
 the source or destination, so a rename across two projects publishes for both.
 
