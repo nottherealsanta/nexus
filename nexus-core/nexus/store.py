@@ -345,6 +345,13 @@ create index if not exists artifact_sha on artifact(sha);
 create virtual table if not exists search_index using fts5(
   text, session_id unindexed, message_id unindexed, kind unindexed, tokenize = 'unicode61 remove_diacritics 2'
 );
+create table if not exists search_index_row (
+  rowid integer primary key,
+  session_id text not null,
+  kind text not null,
+  message_id text
+);
+create index if not exists search_index_row_session on search_index_row(session_id, kind);
 create table if not exists search_final_answer (
   message_id text primary key,
   session_id text not null references session(id) on delete cascade
@@ -489,6 +496,7 @@ _STORAGE_METRICS_DDL = """create table if not exists storage_metrics (
   search_coverage_cursor integer not null default 0,
   search_dedupe_ready integer not null default 0,
   search_ready integer not null default 0,
+  search_row_ready integer not null default 0,
   tool_output_cursor integer not null default 0,
   image_cursor integer not null default 0
 );"""
@@ -770,6 +778,7 @@ class Store:
         self.on_pressure: Any = None
         self._pressure_notified = False
         self._migrate_payload_storage()
+        self._migrate_search_rows()
         self._migrate_search_index()
         self._generation = self._ensure_log()
         # Detached and btw sessions are kept in memory so streams can filter them without a query per event.
@@ -845,6 +854,7 @@ class Store:
             "search_coverage_cursor": "integer not null default 0",
             "search_dedupe_ready": "integer not null default 0",
             "search_ready": "integer not null default 0",
+            "search_row_ready": "integer not null default 0",
             "tool_output_cursor": "integer not null default 0",
             "image_cursor": "integer not null default 0",
         }
@@ -1660,18 +1670,16 @@ class Store:
                     f" (select rowid from {table} where session_id in ({marks}) limit ?)", params).rowcount
                 if deleted >= limit:
                     hit.append((table, f"session_id in ({marks})", ids))
-            deleted = self.db.execute(
-                f"delete from search_index where rowid in"
-                f" (select rowid from search_index where session_id in ({marks}) limit ?)", params).rowcount
+            deleted = self._delete_search_index(f"session_id in ({marks})", ids, limit=limit)
             if deleted >= limit:
-                hit.append(("search_index", f"session_id in ({marks})", ids))
+                hit.append(("search_index_row", f"session_id in ({marks})", ids))
         return any(self.db.execute(f"select 1 from {table} where {where} limit 1", keys).fetchone()
                    for table, where, keys in hit)
 
     def delete_session(self, session_id: str) -> bool:
         with self.db:
             self.db.execute("update session set continued_from = null where continued_from = ?", (session_id,))
-            self.db.execute("delete from search_index where session_id = ?", (session_id,))
+            self._delete_search_index("session_id = ?", (session_id,))
             self.db.execute("delete from search_final_answer where session_id = ?", (session_id,))
             deleted = self.db.execute("delete from session where id = ?", (session_id,)).rowcount > 0
         self._hidden.discard(session_id)
@@ -1692,10 +1700,9 @@ class Store:
                 (topic or None, seq, session_id)).rowcount
             if not changed:
                 return False
-            self.db.execute("delete from search_index where session_id = ? and kind = 'topic'", (session_id,))
+            self._delete_search_index("session_id = ? and kind = 'topic'", (session_id,))
             if topic:
-                self.db.execute("insert into search_index (text, session_id, message_id, kind) values (?, ?, null, 'topic')",
-                                (topic, session_id))
+                self._insert_search_index(session_id, "topic", topic)
         return True
 
     def last_message_seq(self, session_id: str) -> int:
@@ -2345,17 +2352,38 @@ class Store:
 
     NOTICE_PREFIXES = ("[Nexus notice", "[Notification", "→ Background Shell")
 
+    def _insert_search_index(self, session_id: str, kind: str, text: str,
+                             message_id: str | None = None) -> int:
+        cursor = self.db.execute(
+            "insert into search_index (text, session_id, message_id, kind) values (?, ?, ?, ?)",
+            (text, session_id, message_id, kind))
+        rowid = cursor.lastrowid
+        self.db.execute(
+            "insert into search_index_row (rowid, session_id, kind, message_id) values (?, ?, ?, ?)",
+            (rowid, session_id, kind, message_id))
+        return rowid
+
+    def _delete_search_index(self, where: str, params: tuple[Any, ...] | list[Any] = (), *,
+                             limit: int | None = None) -> int:
+        sql = f"select rowid from search_index_row where {where}"
+        args = list(params)
+        if limit is not None:
+            sql += " limit ?"
+            args.append(limit)
+        deleted = self.db.execute(
+            f"delete from search_index where rowid in ({sql})", args).rowcount
+        self.db.execute(f"delete from search_index_row where rowid in ({sql})", args)
+        return deleted
+
     def _index_message(self, session_id: str, message_id: str, message: Message) -> None:
         text, _ = self._prompt_text(message)
         if text.strip() and not text.startswith(self.NOTICE_PREFIXES):
-            self.db.execute("insert into search_index (text, session_id, message_id, kind) values (?, ?, ?, 'user')",
-                            (text, session_id, message_id))
+            self._insert_search_index(session_id, "user", text, message_id)
 
     def _index_title(self, session_id: str, title: str) -> None:
-        self.db.execute("delete from search_index where session_id = ? and kind = 'title'", (session_id,))
+        self._delete_search_index("session_id = ? and kind = 'title'", (session_id,))
         if title.strip():
-            self.db.execute("insert into search_index (text, session_id, message_id, kind) values (?, ?, null, 'title')",
-                            (title, session_id))
+            self._insert_search_index(session_id, "title", title)
 
     @staticmethod
     def _assistant_text(parts: str) -> str:
@@ -2430,8 +2458,8 @@ class Store:
                 if through is not None:
                     sql += " and seq <= ?"
                     params.append(through)
-                self.db.execute(
-                    "delete from search_index where kind = 'final_answer' and session_id = ?"
+                self._delete_search_index(
+                    "session_id = ? and kind = 'final_answer'"
                     f" and message_id in ({sql})", [session_id, *params])
                 self.db.execute(f"delete from search_final_answer where message_id in ({sql})", params)
         found = self._final_answer(turn_id)
@@ -2451,9 +2479,7 @@ class Store:
         if self.db.execute(
                 "select 1 from search_final_answer where message_id = ?", (message_id,)).fetchone():
             return False
-        self.db.execute(
-            "insert into search_index (text, session_id, message_id, kind) values (?, ?, ?, 'final_answer')",
-            (text, session_id, message_id))
+        self._insert_search_index(session_id, "final_answer", text, message_id)
         self.db.execute(
             "insert into search_final_answer (message_id, session_id) values (?, ?)",
             (message_id, session_id))
@@ -2501,6 +2527,24 @@ class Store:
                 if text.strip():
                     candidate = (row["seq"], row["id"], text)
         flush()
+
+    def _migrate_search_rows(self) -> None:
+        """Build `search_index_row` for an existing FTS index once; fresh databases skip the scan."""
+        marker = self.db.execute("select search_row_ready from storage_metrics where id = 1").fetchone()
+        if marker is None or marker[0]:
+            return
+        started = time.monotonic()
+        with self.db:
+            has_rows = self.db.execute("select 1 from search_index limit 1").fetchone() is not None
+            if has_rows:
+                self.db.execute(
+                    "insert or ignore into search_index_row (rowid, session_id, kind, message_id)"
+                    " select rowid, session_id, kind, message_id from search_index")
+            self.db.execute("update storage_metrics set search_row_ready = 1 where id = 1")
+        if has_rows:
+            count = self.db.execute("select count(*) from search_index_row").fetchone()[0]
+            log.info("migrated search_index_row: %d rows in %.0f ms", count,
+                     (time.monotonic() - started) * 1000)
 
     def _migrate_search_index(self) -> None:
         """Advance the final-answer backfill by one bounded slice at startup.

@@ -59,9 +59,8 @@ def _seed_history(s, session_id, tag, *, events=0, messages=0, turns=0, searches
                     "insert into turn_tool(turn_id, session_id, call_id, name, state)"
                     " values (?, ?, ?, 'read', 'done')",
                     (f"{tag}_t{i}", session_id, f"c{i}_{j}"))
-        s.db.executemany(
-            "insert into search_index(text, session_id, message_id, kind) values (?, ?, ?, 'user')",
-            ((f"words {tag} {i} alpha", session_id, f"{tag}_m{i}") for i in range(searches)))
+        for i in range(searches):
+            s._insert_search_index(session_id, "user", f"words {tag} {i} alpha", f"{tag}_m{i}")
         s.db.executemany(
             "insert into search_final_answer(message_id, session_id) values (?, ?)",
             ((f"{tag}_fa{i}", session_id) for i in range(searches)))
