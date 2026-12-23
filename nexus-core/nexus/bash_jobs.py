@@ -16,11 +16,12 @@ from __future__ import annotations
 import asyncio
 import codecs
 import contextlib
+import inspect
 import os
 import signal
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,7 @@ MAX_JOBS = 64  # running + retained for output
 MAX_OUTPUT = 1_000_000  # characters kept per job
 NOTICE_CHARS = 4_000  # output tail in the finish notice
 
-OnFinish = Callable[["Job"], None]
+OnFinish = Callable[["Job"], Awaitable[None] | None]
 
 
 def kill_process(process: Any) -> None:
@@ -289,7 +290,9 @@ class Jobs:
             job.wake()
             if not job.silent and not self.closing:
                 with contextlib.suppress(Exception):
-                    on_finish(job)
+                    result = on_finish(job)
+                    if inspect.isawaitable(result):
+                        await result
 
     @staticmethod
     async def _read_pipestatus(job: Job) -> None:

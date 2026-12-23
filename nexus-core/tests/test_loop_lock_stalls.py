@@ -177,3 +177,28 @@ def test_turn_summary_publish_does_not_wait_on_the_loop(store, tmp_path):
     holder.join()
     assert elapsed >= 0.25
     assert any(e["type"] == "turn.summary" for e in store.events(session_id))
+
+
+def test_job_finished_publish_does_not_wait_on_the_loop(store, tmp_path):
+    from nexus.bash_jobs import Job
+
+    runtime, session_id, _ = _runtime_with_turn(store, tmp_path)
+    runtime.turns[session_id] = object()  # an active turn: the notice goes to its inbox without a write
+    job = Job("job_1", session_id, session_id, "true", str(tmp_path), None, time.time(),
+              finished=time.time(), exit_code=0)
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        task = asyncio.create_task(runtime._job_finished(job))
+        started = time.perf_counter()
+        await asyncio.sleep(0.05)
+        assert time.perf_counter() - started < 0.2
+        assert not task.done()
+        await task
+        return time.perf_counter() - started
+
+    elapsed = asyncio.run(go())
+    holder.join()
+    assert elapsed >= 0.25
+    assert any(e["type"] == "bash.finished" for e in store.events(session_id))
+    assert len(runtime.inboxes[session_id]) == 1

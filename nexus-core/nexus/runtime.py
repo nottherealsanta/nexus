@@ -3535,9 +3535,9 @@ class Runtime:
         self.bus.publish("bash.started", job.json(), session_id=session.id)
         return bash_tool.started(job)
 
-    def _job_finished(self, job: Job) -> None:
+    async def _job_finished(self, job: Job) -> None:
         data = job.json() | {"output": clip(job.output, 30_000)}
-        self.bus.publish("bash.finished", data, session_id=job.session_id)
+        await self.bus.apublish("bash.finished", data, session_id=job.session_id)
         if self.store.session(job.session_id) is None:
             return
         self._notify(job.session_id, self._job_notice(job), wake=not job.user_stopped)
