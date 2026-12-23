@@ -81,7 +81,7 @@ before the first Rune-only step lands.
 | 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Not started |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Not started |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, folder roots; editor LSP design only | 05; 01 for external roots | Not started |
-| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–19 | Not started |
+| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–20 | Not started |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
@@ -91,11 +91,12 @@ before the first Rune-only step lands.
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune UI: visual hierarchy, controls and motion on web, macOS and existing phone screens | 00 | Required; review matched stills first |
 | 19 | [19-rune-ux.md](19-rune-ux.md) | Rune UX: interruptions, approvals, draft safety, navigation and recovery on desktop and phone | 00 | Required; establish baseline journeys first |
+| 20 | [20-stop-manual-compaction.md](20-stop-manual-compaction.md) | User-triggered compaction only: `Esc` or **Stop** in the context timeline, then **Remove** the stopped entry | 00 | Required; not started |
 
 ## Execution order
 
 **Planning only (2026-12-23).** This is the queue, not permission to start. Rune UI and UX are part of 0.25.
-**09 waits for 01–08 and 14–19** (through 16.5). **10 waits for 09.** Only 12–13 are tracked separately.
+**09 waits for 01–08 and 14–20** (through 16.5). **10 waits for 09.** Only 12–13 are tracked separately.
 
 ### Before dispatch
 
@@ -126,7 +127,8 @@ flowchart LR
   B --> T[14 TUI Manager removal] & R[17 Rune quotes]
   B --> A[15 and 16.1 if approved] --> K[16.2 to 16.5]
   B --> U[18 Rune UI] & X[19 Rune UX]
-  Q & M & L & C & G & T & R & K & U & X --> I[09 Integration]
+  B --> P[20 Stop manual compaction]
+  Q & M & L & C & G & T & R & K & U & X & P --> I[09 Integration]
   I --> S[10 Release]
 ```
 
@@ -138,6 +140,8 @@ flowchart LR
 | Client changes | **14** TUI Manager removal and **17** Rune desktop quoting can run independently | Keep Manager settings, dictation and timeline labels in 14. Check 17’s selection and shortcut against 04’s link handling and 02’s bindings. Both must land before 09. |
 | Agent tools (approval required) | **15** ripgrep discovery and Settings; **16.1** standalone LSP client can proceed alongside it | Land 15 before reusing its lookup and Settings code. Then **16.2** manager → **16.3** kernel → **16.4** Settings/doctor → **16.5** approved comparison and default decision. 16.0 is done; 16.6 can follow the release. |
 | Rune UI and UX | **18** compare matched desktop, phone and Manager stills while **19** records interruption, draft and recovery journeys on the unchanged clients | Review both baselines together. Agree on interaction states before styling them. Use one owner per shared screen, coordinate composer and timeline changes with 17, then repeat the journeys against the final UI before 09. |
+| Manual compaction | **20** cancellation and context preservation tests can run alongside IDE work | Coordinate timeline controls with 17–19 and check `Esc` handling in both clients before 09. |
+
 ### Shared files and landing order
 
 - Give parallel assignments separate worktrees. One integrator queues shared edits, rebases and lands one change
