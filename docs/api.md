@@ -271,7 +271,13 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/image` | `?src=` (the markdown src as written, URL-encoded) | a local image a session message references, streamed with an image `content-type`, `nosniff`, `sandbox` and `cache-control: private, max-age=60` ([Session images](#session-images)) |
 | PUT | `/api/project/{id}/file` | `?path=`, `?session=`; `{content, expected_revision}` | writes only if the revision still matches; `"new"` creates; 409 `stale_file` ([File writes](#file-writes-k10)) |
 | POST | `/api/project/{id}/file/open` | `?path=`, `?session=` | hands a regular workspace file to the OS default application (`open`, `xdg-open`, `startfile`) on Core's machine; refused unless the request comes straight from loopback; with `?reveal=1` it instead shows a file, a folder, or (empty `path`) the workspace root in the file manager (`open -R`, `xdg-open` on the folder or the file's parent, `explorer /select,`; the root itself opens as a folder) and returns `{revealed}` |
-| GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths containing `q` |
+| GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths ranked by exact basename, basename prefix, basename substring, path substring, then fuzzy subsequence ([files.md](files.md#search)) |
+| GET | `/api/fs/stat` | `?path=` absolute, `~` expanded | stat facts `{path, requested, kind, size, mtime, mime, editable, too_large, project}`; `project` is `{project_id, directory, path}` inside a known root/worktree ([files.md](files.md)) |
+| GET | `/api/fs/list` | `?path=` absolute | one directory level `{path, requested, entries}` |
+| GET/PUT | `/api/fs/file` | GET `?path=`; PUT `{path, content, revision}` | text `{path, requested, content, revision, language}` or 415 `not_text`; write is revisioned (409 `stale_file`, `"new"` creates), atomic on the resolved target |
+| GET | `/api/fs/raw` | `?path=` absolute | raw bytes streamed with the same headers and single-range 206/416 behavior as the project raw route |
+| POST | `/api/fs/open` | `{path, action: "open" \| "reveal"}` | open a regular file with the system app or reveal a file/folder on Core's machine; trusted local client only |
+| GET/POST | `/api/recent-files` | POST `{project_id, directory?, path}` or `{path}` absolute | last 50 opened paths, most recent first in `{files}`; untrusted GET omits absolute entries, untrusted absolute POST is 403 |
 | GET | `/api/project/{id}/prompts` | `?q=`, `?limit=`, `?before=` | prompt history for Up-arrow recall, newest first |
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
@@ -2033,20 +2039,38 @@ are followed. There is no `Range` support. Ordinary Bearer authentication applie
 
 `GET /api/project/{id}/files/search?q=&limit=&directories=&session=` returns
 `{"query", "paths"}`: visible file paths under the selected root (relative,
-POSIX, with a trailing `/` for directories when `directories=1` or `true`) whose
-path contains `q`, case-insensitively. `q` defaults to `""`, which lists the first
-visible paths. Results rank basename prefix matches, then basename matches, then
-path matches; shallower paths come first, and directories rank ahead of files of
-equal rank. `limit` defaults to 30 and is capped at 100. The walk never opens
+POSIX, with a trailing `/` for directories when `directories=1` or `true`)
+matched case-insensitively, with fuzzy subsequence support. `q` defaults to `""`,
+which lists the first visible paths. Results rank exact basename, basename prefix,
+basename substring, path substring, then fuzzy subsequence (word-boundary and
+contiguity bonuses); ties order by depth, directories ahead of files, then path.
+`limit` defaults to 30 and is capped at 100. The walk never opens
 files, skips hidden entries and all symlinks, and stops after 50,000 entries.
 Inside a Git work tree only paths Git would not ignore are listed. The result of
 the walk is kept per root as an in-memory index (at most 8 roots): queries filter
 it and never touch the disk. The index is built off the event loop on the first
-query, rebuilt before answering after a file mutation or a watcher
-`files.changed`/`git.changed`, and refreshed in the background once it is 3
-seconds old (that query is answered from the older index). Invalid input returns 400: `q` must be at most 256
-characters, contain no NUL or backslash, and not start with `/` or contain a `..`
-segment; `limit` must be a non-negative integer.
+query, queries run off the event loop, and it is rebuilt before answering after a
+file mutation or a watcher `files.changed`/`git.changed` (editor writes through
+either file route also invalidate it), and refreshed in the background once it is
+3 seconds old (that query is answered from the older index). Invalid input returns
+400: `q` must be at most 256 characters, contain no NUL or backslash, and not
+start with `/` or contain a `..` segment; `limit` must be a non-negative integer.
+
+### Host files
+
+`/api/fs/stat`, `/api/fs/list`, `/api/fs/file`, `/api/fs/raw` and `/api/fs/open` take absolute host paths on Core's
+machine, expanding a leading `~` or `~/`; relative paths get 400 `path_not_absolute`. They are for the trusted local
+client only (loopback peer, no proxy identity header, and a loopback same-origin `Origin` when sent), else 403
+`local_only`. Symlinks are followed and `path` is the resolved realpath with `requested` beside it. Operations open
+with `O_NONBLOCK` then `fstat`, so FIFOs and devices never hang and are refused with 400 `not_regular_file` (directories
+too for file reads; listing a non-directory is `not_directory`). Text stays capped at 1 MiB with the same 415 `not_text`
+facts body as project reads. Writes replace the resolved target atomically, keep the target's mode and leave a symlink
+a symlink; writing inside a known project publishes `files.changed`. `stat` reports `kind`, `size`, `mtime`, `mime`,
+`editable`, `too_large` and `project` (deepest known project root or worktree). See [files.md](files.md).
+
+`GET/POST /api/recent-files` keeps the last 50 opened paths in `$NEXUS10_HOME/recent-files.json`, most recent first,
+deduplicated, written atomically and tolerant of a corrupt file. Untrusted clients can list workspace-relative entries
+but see no absolute ones, and their absolute POST is 403 `local_only`.
 
 `GET /api/project/{id}/prompts?q=&limit=&before=` is the prompt history for Up-arrow
 recall: `{"prompts": [{"id", "text", "image_count", "session_id", "created"}]}`,

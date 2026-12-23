@@ -170,7 +170,7 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
-from . import agent_overrides, export
+from . import agent_overrides, export, fs_api
 from . import agents as agents_module
 from . import extensions as extensions_module
 from . import mcp as mcp_module
@@ -2365,6 +2365,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise Conflict(str(exc), code="stale_file", payload={"path": path, "current_revision": exc.revision}) from exc
         except ValueError as exc:
             raise (_missing(exc) or exc) from exc
+        files.invalidate_index(root)
         runtime.bus.publish("files.changed", {"project_id": project.id, "path": path, "revision": done["revision"],
                                               "source": "editor", "workspace": str(root)})
         return JSONResponse(done)
@@ -3485,6 +3486,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/manager/navigate/result", route(manager_navigate_result), methods=["POST"]),
         Route("/api/event", route(events)),
     ]
+    routes.extend(fs_api.routes(runtime, route, body=_body, url=url))
     routes.extend(terminal_routes(terminal_service, runtime, route, token=token, url=url))
     routes.extend(recorder_routes(recorder, route, titler=runtime.recording_title))
     routes.extend(wake_routes(wake, route, wake_acknowledge))
