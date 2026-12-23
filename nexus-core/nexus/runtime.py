@@ -131,6 +131,7 @@ from .loop import (
 )
 from .mcp.project import ProjectMcp
 from .mcp.search import Result as McpSearchResult
+from .perf import TURN_START_PHASES, Perf
 from .questions import PendingQuestion, QuestionError
 from .recovery import Recovery, open_approvals
 from .retention import Retention
@@ -363,6 +364,11 @@ def _config_stamp() -> tuple[int, str] | None:
     return len(raw), hashlib.sha256(raw).hexdigest()
 
 
+# Time one writer job may spend deleting rows while a project or session tree is deleted; chosen so one job
+# holds the store lock well under 50 ms on a large history.
+DELETE_BUDGET_MS = 15.0
+
+
 class Runtime:
     @property
     def store(self) -> Store:
@@ -403,6 +409,7 @@ class Runtime:
         self.kernels = Kernels(is_active=lambda sid: sid in self.turns)
         self.jobs = Jobs()
         self._store = store
+        self.perf = Perf()
         self.live_partials: dict[str, LivePartial] = {}
         from .inputs import Inputs
         self.inputs = Inputs(store)
@@ -437,6 +444,7 @@ class Runtime:
         self._parents: dict[str, str | None] = {}  # session id -> parent id (never changes)
         self.removing_worktrees: set[Path] = set()
         self.closing_sessions: set[str] = set()
+        self.closing_projects: set[str] = set()
         self.handoffs: set[str] = set()  # sessions whose handoff summary is being written
         self._handoff_runs: dict[str, _HandoffRun] = {}  # handoff id -> live control
         self.background: set[asyncio.Future[None]] = set()  # titles and automatic handoffs
@@ -706,32 +714,63 @@ class Runtime:
         self.bus.publish("project.deleted", {"id": project_id, "removed": True})
         return detached
 
+    async def _delete_sessions_batched(self, ids: set[str], final: Callable[[Store], bool]) -> bool:
+        """Delete `ids`'s heavy rows in bounded writer jobs, then run `final(store)` as the last one."""
+        keys = sorted(ids)
+        while await self._store.w.delete_session_rows(keys, DELETE_BUDGET_MS):
+            pass
+        return await self._store.w.run(final)
+
+    async def _complete_delete(self, delete: Callable[[], Awaitable[None]]) -> None:
+        """Run a delete to the end even if its caller is cancelled, releasing its closing sets only after it finishes."""
+        task = asyncio.create_task(delete())
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            await task
+            raise
+
     async def delete_project(self, project_id: str) -> None:
+        if project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         sessions = self.store.sessions(project_id, kind=None)
         if any(self.inputs.list(session.id) for session in sessions):
             raise Conflict("project has pending inputs; remove them before deleting it")
         closing_ids = {session.id for session in sessions}
         self.closing_sessions.update(closing_ids)
-        try:
-            for session in sessions:
-                await self.interrupt(session.id, reason="the session's project was deleted")
-            ids = {session.id for session in sessions}
-            self.close_questions(ids, "the session's project was deleted")
-            for sid in ids:
-                self.pending_directories.pop(sid, None)
-            await self.jobs.cancel_for(ids)
-            sessions = self.store.sessions(project_id, kind=None)  # anything created while awaiting is deleted too
-            if any(self.inputs.list(session.id) for session in sessions):
-                raise Conflict("project has pending inputs; remove them before deleting it")
-            if not self.store.delete_project(project_id):
-                raise NotFound(f"no project {project_id}")
-            self._publish_tombstones(sessions)
-            manager = self.project_mcps.pop(project_id, None)
-            if manager is not None:
-                await manager.close()
-            self.bus.publish("project.deleted", {"id": project_id})
-        finally:
-            self.closing_sessions.difference_update(closing_ids)
+        self.closing_projects.add(project_id)
+
+        async def work() -> None:
+            nonlocal closing_ids
+            try:
+                for session in sessions:
+                    await self.interrupt(session.id, reason="the session's project was deleted")
+                ids = {session.id for session in sessions}
+                self.close_questions(ids, "the session's project was deleted")
+                for sid in ids:
+                    self.pending_directories.pop(sid, None)
+                await self.jobs.cancel_for(ids)
+                # Anything created while awaiting is deleted too (new sessions in this project are refused now).
+                sessions_now = self.store.sessions(project_id, kind=None)
+                found = {session.id for session in sessions_now} - closing_ids
+                if found:
+                    closing_ids |= found
+                    self.closing_sessions.update(found)
+                if any(self.inputs.list(session.id) for session in sessions_now):
+                    raise Conflict("project has pending inputs; remove them before deleting it")
+                if not await self._delete_sessions_batched(
+                        {session.id for session in sessions_now}, lambda store: store.delete_project(project_id)):
+                    raise NotFound(f"no project {project_id}")
+                self._publish_tombstones(sessions_now)
+                manager = self.project_mcps.pop(project_id, None)
+                if manager is not None:
+                    await manager.close()
+                self.bus.publish("project.deleted", {"id": project_id})
+            finally:
+                self.closing_sessions.difference_update(closing_ids)
+                self.closing_projects.discard(project_id)
+
+        await self._complete_delete(work)
 
     # -- sessions ------------------------------------------------------------
 
@@ -1562,6 +1601,8 @@ class Runtime:
     def fork_message(self, session_id: str, message_id: str) -> dict[str, Any]:
         """Create an idle branch before a user message and return that message as an unsent draft."""
         source = self.session(session_id)
+        if source.project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if source.archived:
             raise Conflict("unarchive the session before forking a message")
         if source.kind != "user" or self._worker_ref(source):
@@ -1739,6 +1780,8 @@ class Runtime:
                        continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
                        connected_providers: set[str] | None = None) -> Session:
         """`start_in_worktree`: a `worktrees.start_offer` result; the session gets the worktree nudge (plan 48)."""
+        if project.id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if start_in_worktree is not None and not start_in_worktree.get("available"):
             raise ValueError("a worktree needs a Git repository with at least one commit")
         plan = self._plan_session(project, model=model, permission=permission, effort=effort, agent=agent, parent=parent,
@@ -2541,40 +2584,50 @@ class Runtime:
         pending = [item for sid in ids for item in self.inputs.list(sid)]
         if pending and not drop_inputs:
             raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
-        self.closing_sessions.update(ids)
-        try:
-            for side in self.store.sessions(kind="btw"):
-                if side.fork_info()["parent_id"] in ids:
-                    await self.delete_session(side.id, drop_inputs=True)
-            await self.interrupt(session_id, reason="the session was deleted")  # also interrupts descendants
-            descendants = self.store.descendants(session_id)
-            ids = {session_id, *(child.id for child in descendants)}
-            for sid in ids:
-                self.warmers.pop(sid, None)
-                self.cache_blocked.pop(sid, None)
-            pending = [item for sid in ids for item in self.inputs.list(sid)]
-            if pending and not drop_inputs:
-                raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
-            for item in pending:
-                removed = self.inputs.remove(item["session_id"], item["id"])
-                self.bus.publish("input.removed", removed, session_id=item["session_id"])
-            self.close_questions(ids, "the session was deleted")
-            root = self.session(session_id)
-            runner = self._hook_runner(root, Path(root.directory))
-            if runner is not None and runner.has("SessionEnd"):
-                await runner.fire("SessionEnd", reason="deleted")  # side effects only: the session's log is about to go
-            for sid in ids:
-                self.pending_directories.pop(sid, None)  # a queued move must not apply to a deleted session
-            await self.browser.release(list(ids))  # its tabs must not outlive it
-            await self.jobs.cancel_for(ids)  # a background command must not outlive the session that started it
-            shas = {a["sha"] for sid in ids for a in self.store.artifacts(sid)}
-            if not self.store.delete_session(session_id):
-                raise NotFound(f"no session {session_id}")
-            for sha in self.store.orphan_blobs(shas):  # the descendants went with it (on delete cascade)
-                artifacts.remove_blob(sha)
-            self._publish_tombstones(descendants, session_id)
-        finally:
-            self.closing_sessions.difference_update(ids)
+        closing_ids = set(ids)
+        self.closing_sessions.update(closing_ids)
+
+        async def work() -> None:
+            nonlocal ids, closing_ids
+            try:
+                for side in self.store.sessions(kind="btw"):
+                    if side.fork_info()["parent_id"] in ids:
+                        await self.delete_session(side.id, drop_inputs=True)
+                await self.interrupt(session_id, reason="the session was deleted")  # also interrupts descendants
+                descendants = self.store.descendants(session_id)
+                ids = {session_id, *(child.id for child in descendants)}
+                found = ids - closing_ids
+                if found:
+                    closing_ids |= found
+                    self.closing_sessions.update(found)
+                for sid in ids:
+                    self.warmers.pop(sid, None)
+                    self.cache_blocked.pop(sid, None)
+                pending = [item for sid in ids for item in self.inputs.list(sid)]
+                if pending and not drop_inputs:
+                    raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
+                for item in pending:
+                    removed = self.inputs.remove(item["session_id"], item["id"])
+                    self.bus.publish("input.removed", removed, session_id=item["session_id"])
+                self.close_questions(ids, "the session was deleted")
+                root = self.session(session_id)
+                runner = self._hook_runner(root, Path(root.directory))
+                if runner is not None and runner.has("SessionEnd"):
+                    await runner.fire("SessionEnd", reason="deleted")  # side effects only: the session's log is about to go
+                for sid in ids:
+                    self.pending_directories.pop(sid, None)  # a queued move must not apply to a deleted session
+                await self.browser.release(list(ids))  # its tabs must not outlive it
+                await self.jobs.cancel_for(ids)  # a background command must not outlive the session that started it
+                shas = {a["sha"] for sid in ids for a in self.store.artifacts(sid)}
+                if not await self._delete_sessions_batched(ids, lambda store: store.delete_session(session_id)):
+                    raise NotFound(f"no session {session_id}")
+                for sha in self.store.orphan_blobs(shas):  # the descendants went with it (on delete cascade)
+                    artifacts.remove_blob(sha)
+                self._publish_tombstones(descendants, session_id)
+            finally:
+                self.closing_sessions.difference_update(closing_ids)
+
+        await self._complete_delete(work)
 
     def _publish_tombstones(self, sessions: list[Session], root_id: str | None = None) -> None:
         """Publish one minimal, global deletion record per deleted session.
@@ -3709,9 +3762,9 @@ class Runtime:
         self.bus.publish("bash.started", job.json(), session_id=session.id)
         return bash_tool.started(job)
 
-    def _job_finished(self, job: Job) -> None:
+    async def _job_finished(self, job: Job) -> None:
         data = job.json() | {"output": clip(job.output, 30_000)}
-        self.bus.publish("bash.finished", data, session_id=job.session_id)
+        await self.bus.apublish("bash.finished", data, session_id=job.session_id)
         if self.store.session(job.session_id) is None:
             return
         self._notify(job.session_id, self._job_notice(job), wake=not job.user_stopped)
@@ -3731,7 +3784,7 @@ class Runtime:
     def _refresh_call(self, active: Agent, session_id: str) -> None:
         """Rebind explicit changes at dispatch boundaries, never within a running call."""
         self._apply_pending_directory(session_id)  # a queued move lands between calls, not inside one
-        updated = self._agent(self.session(session_id), refresh=False)
+        updated = self._agent(self.session(session_id), refresh=False, history_from=active)
         # While a fallback runs the turn, keep it unless the user changed the session's model.
         held = ("provider", "model", "model_ref", "fallback_models", "reasoning_effort", "model_efforts", "render") \
             if active.fallback_from is not None and updated.model_ref == active.fallback_from else ()
@@ -3805,7 +3858,9 @@ class Runtime:
             await self._store.w.record_cache_refresh_usage(session_id, model_ref, usage)
         return bool(usage is not None and usage.cached_input_tokens > 0)
 
-    def _agent(self, session: Session, *, refresh: bool = True) -> Agent:
+    def _agent(self, session: Session, *, refresh: bool = True,
+               phase_timing: Callable[[str, float], None] | None = None,
+               history_from: Agent | None = None) -> Agent:
         if session.kind == "manager":
             return self.manager.build_agent(session, refresh=refresh)
         snapshot = self.snapshot_for(session)
@@ -3977,12 +4032,17 @@ class Runtime:
 
         live: list[Agent] = []  # the agent built below; its messages are the session's live context
 
+        def live_messages() -> list[Message]:
+            if history_from is not None:
+                return history_from.messages
+            return live[0].messages if live else []
+
         def stored_tool(name: str) -> Tool:
             definition = definitions[name]
             runner = bound.get(name) or (user_runner(frozen[name]) if name in frozen
                                          else None if name == "code" else registry[name].run)
             if name == "read" and name not in bound and name not in frozen:
-                runner = read_repeat.guard(runner, lambda: live[0].messages if live else [])
+                runner = read_repeat.guard(runner, live_messages)
             return Tool(ToolSpec(name, definition["description"], definition["parameters"]), runner)  # type: ignore[arg-type]
 
         tools = [stored_tool(name) for name in names if name != "code"]
@@ -4031,7 +4091,8 @@ class Runtime:
             on_tool_attempt=(lambda calls: self._btw_budget(session.id, calls)) if session.kind == "btw" else None,
             publish_hook=lambda event: self.bus.publish(to_json(event)["type"], to_json(event), session_id=session.id),
             model_efforts={item: self.resolve_effort(session, snapshot, item)[0] for item, *_ in fallback_models},
-            messages=[m.message for m in self.store.messages(session.id)],
+            messages=history_from.messages if history_from is not None
+            else [m.message for m in self.store.messages(session.id)],
             # A fork keys its prompt cache like its parent, whose prefix it repeats.
             conversation_id=((session.fork_info().get("cache_key") or session.fork_info()["parent_id"])
                              if session.fork else session.id),
@@ -4051,7 +4112,10 @@ class Runtime:
             hooks=self._hook_runner(session, workspace),
             render=lambda message: self.render_media(message, model),
             should_stop_for_handoff=should_stop_for_handoff,
+            phase_timing=phase_timing,
         )
+        if history_from is not None:
+            agent.messages = history_from.messages
         live.append(agent)
         return agent
 
@@ -4377,6 +4441,8 @@ class Runtime:
             raise Conflict("External workers cannot be forked: CLI context and tools cannot be made into a Nexus read-only fork")
         if parent.id in self.closing_sessions:
             raise Conflict("session is being deleted")
+        if parent.project_id in self.closing_projects:
+            raise Conflict("project is being deleted")
         if parent.archived:
             raise Conflict(f"session {parent.id} is archived; unarchive it before creating a sub agent")
         snapshot = copy.deepcopy(self.snapshot_for(parent))
@@ -4937,6 +5003,7 @@ class Runtime:
         durable `turn.data`. A keyed request is written in the same transaction as
         the turn, so a crash leaves either both or neither.
         """
+        turn_started = time.monotonic()
         session_id = session.id
         self.errors.pop(session_id, None)
         self.error_details.pop(session_id, None)
@@ -4959,7 +5026,7 @@ class Runtime:
         self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
         self.turns[session_id] = asyncio.create_task(
             self._run(session_id, user_text, turn["id"], origin=origin, continuation=continuation, input_id=input_id,
-                      via=via, notices=notices))
+                      via=via, notices=notices, started_at=turn_started))
         if session.parent_id and session.parent_id not in self.turns:
             self.bus.publish("session.status", {"status": "busy"}, session_id=session.parent_id)
         return turn
@@ -5271,7 +5338,19 @@ class Runtime:
 
     async def _run(self, session_id: str, user_text: str | Message | NoUserMessage, turn_id: str, *,
                    origin: str = "prompt", continuation: dict[str, Any] | None = None, input_id: str | None = None,
-                   via: str | None = None, notices: tuple[dict[str, Any], ...] = ()) -> None:
+                   via: str | None = None, notices: tuple[dict[str, Any], ...] = (),
+                   started_at: float | None = None) -> None:
+        run_started = time.monotonic()
+        start_phases = {name: 0.0 for name in TURN_START_PHASES}
+        start_diag_done = False
+        begin_exec_started: float | None = None
+        if started_at is not None:
+            start_phases["scheduling"] = max(0.0, (run_started - started_at) * 1000)
+
+        def note_phase(name: str, seconds: float) -> None:
+            if not start_diag_done:
+                start_phases[name] += seconds * 1000
+
         started: set[str] = set()
         finished: dict[str, ToolResult] = {}
         active_request: str | None = None
@@ -5311,25 +5390,40 @@ class Runtime:
                                                     turn_id, current.exception())
 
         def begin_request(store: Store, step: int, model: str | None, effort: str | None) -> str:
-            request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort)["id"]
-            attempt_id = f"{request_id}:1"
-            store.start_attempt(turn_id, session_id, request_id, attempt_id, 1)
-            store.mark_attempt_started(attempt_id)
+            nonlocal begin_exec_started
+            if not start_diag_done and begin_exec_started is None:
+                begin_exec_started = time.monotonic()
+            with store.db:
+                request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort,
+                                                 commit=False)["id"]
+                attempt_id = f"{request_id}:1"
+                store.start_attempt(turn_id, session_id, request_id, attempt_id, 1, commit=False)
+                store.mark_attempt_started(attempt_id, commit=False)
             return request_id
 
+        async def image_capability(ref: str) -> bool:
+            if start_diag_done:
+                return await self.image_input(ref)
+            phase_started = time.monotonic()
+            result = await self.image_input(ref)
+            note_phase("image_lookup", time.monotonic() - phase_started)
+            return result
+
         try:
-            agent = self._agent(self.session(session_id))
+            build_started = time.monotonic()
+            agent = self._agent(self.session(session_id), phase_timing=note_phase)
             agent.turn_id = turn_id
             model_ref = self.session_json(self.session(session_id))["model"]
+            note_phase("agent_build", time.monotonic() - build_started)
             vision_ready = False
             if isinstance(user_text, NoUserMessage):
-                self.vision[agent.model] = await self.image_input(model_ref)
+                self.vision[agent.model] = await image_capability(model_ref)
                 vision_ready = True
 
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
                 nonlocal last_partial_save, first_byte_recorded, step, input_id, via
-                nonlocal attempt_output_tokens, attempt_reasoning_tokens
+                nonlocal attempt_output_tokens, attempt_reasoning_tokens, start_diag_done
                 speed_event: dict[str, Any] | None = None
                 if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)):
                     chars = len(getattr(event, "text", "")) + len(getattr(event, "delta", ""))
@@ -5361,7 +5455,10 @@ class Runtime:
                             stored = self.inputs.deliver_many(session_id, iids, turn_id, event.message)
                             return items, stored
 
+                        phase_started = time.monotonic() if not start_diag_done else None
                         items, stored = await w.run(deliver_inputs)
+                        if phase_started is not None:
+                            note_phase("prompt_persist", time.monotonic() - phase_started)
                         agent.messages[-1] = stored.message
                         for iid, item in zip(iids, items):
                             published = await self.bus.apublish(
@@ -5372,8 +5469,11 @@ class Runtime:
                         input_id = None
                     else:
                         # The turn's own prompt is the first user message; later ones are notices.
+                        phase_started = time.monotonic() if not start_diag_done else None
                         stored = await w.append_message(session_id, event.message, origin=via,
                                                         notices=event.notices)
+                        if phase_started is not None:
+                            note_phase("prompt_persist", time.monotonic() - phase_started)
                         via = None
                     await self._apublish_message(session_id, stored)
                 else:
@@ -5386,8 +5486,21 @@ class Runtime:
                     if isinstance(event, StepStart):
                         step = event.step
                         # `refresh` has re-bound the agent: record what this step runs with.
-                        active_request = await w.run(begin_request, event.step, self._model_ref(session_id),
+                        model_ref_now = self._model_ref(session_id)
+                        submit_at = time.monotonic()
+                        active_request = await w.run(begin_request, event.step, model_ref_now,
                                                      agent.reasoning_effort)
+                        if not start_diag_done:
+                            request_done = time.monotonic()
+                            exec_started = begin_exec_started if begin_exec_started is not None else submit_at
+                            note_phase("writer_wait", exec_started - submit_at)
+                            note_phase("begin_request", request_done - exec_started)
+                            start_diag_done = True
+                            total_ms = (request_done - (started_at if started_at is not None else run_started)) * 1000
+                            phases = dict(start_phases)
+                            phases["other"] = max(0.0, total_ms - sum(
+                                value for name, value in phases.items() if name != "other"))
+                            self.perf.record_turn_start(turn_id, total_ms, phases)
                         partial = LivePartial(active_request)
                         self.live_partials[session_id] = partial
                         last_partial_save = 0.0
@@ -5474,7 +5587,7 @@ class Runtime:
                         if active_attempt is not None:
                             await w.finish_attempt(active_attempt, "failed", error=event.reason)
                         # The fallback lasts this turn only (plan 34, D6): the session row keeps its model.
-                        self.vision[agent.model] = await self.image_input(event.model)
+                        self.vision[agent.model] = await image_capability(event.model)
                         agent.render = lambda message: self.render_media(message, agent.model)
                         active_request = await w.run(begin_request, step, event.model, agent.reasoning_effort)
                         partial = LivePartial(active_request)
@@ -5525,7 +5638,7 @@ class Runtime:
                     current = asyncio.ensure_future(handle(event))
                     await asyncio.shield(current)
                 if not vision_ready and isinstance(event, MessageAdded) and event.message.role == "user":
-                    self.vision[agent.model] = await self.image_input(model_ref)
+                    self.vision[agent.model] = await image_capability(model_ref)
                     vision_ready = True
             self.store.finish_turn(turn_id, "completed", steps=step)
             completed = True
@@ -5615,7 +5728,16 @@ class Runtime:
             # Before idle, so a client has the closed turn when it sees the session idle.
             # A clean close's bookkeeping (`recovery` back to none) lands below; a crash
             # before it leaves the turn to startup recovery, which publishes again.
-            self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None)
+            summary_task = asyncio.ensure_future(
+                self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None))
+            while not summary_task.done():
+                try:
+                    await asyncio.wait({summary_task})
+                except asyncio.CancelledError:
+                    continue
+            if not summary_task.cancelled() and (summary_error := summary_task.exception()) is not None:
+                logging.getLogger(__name__).warning("turn %s: publishing the turn summary failed: %r",
+                                                    turn_id, summary_error)
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
             await self.browser.turn_ended(session_id)
@@ -5707,19 +5829,32 @@ class Runtime:
             self.store.resolve_mutations_for_turn(turn_id, lifetime=self.mutation_lifetime)
             self.retention.note_terminal()
 
-    def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+    @staticmethod
+    def _turn_summary(store: Store, session_id: str, turn_id: str,
+                      recovery: str | None) -> dict[str, Any] | None:
+        if store.session(session_id) is None:
+            return None
+        summary = store.turn_summary(turn_id)
+        if summary is not None and recovery is not None:
+            summary["recovery"] = recovery
+        return summary
+
+    def publish_turn_summary_sync(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+        """Startup recovery's synchronous form of `publish_turn_summary` (before the loop serves requests)."""
+        summary = self._turn_summary(self.store, session_id, turn_id, recovery)
+        if summary is not None:
+            self.bus.publish("turn.summary", summary, session_id=session_id)
+
+    async def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
         """Announce a closed turn's summary: the same entry `GET /api/session/{id}/turn` returns.
 
         `recovery` is the state the caller is about to record, when it publishes
-        before that last bookkeeping write.
+        before that last bookkeeping write. Reads the committed turn on a reader
+        thread and publishes on the writer thread.
         """
-        if self.store.session(session_id) is None:
-            return
-        summary = self.store.turn_summary(turn_id)
+        summary = await self.store.r.run(lambda store: self._turn_summary(store, session_id, turn_id, recovery))
         if summary is not None:
-            if recovery is not None:
-                summary["recovery"] = recovery
-            self.bus.publish("turn.summary", summary, session_id=session_id)
+            await self.bus.apublish("turn.summary", summary, session_id=session_id)
 
     def _model_ref(self, session_id: str) -> str | None:
         """The `provider/model` ref the session runs with now, as `_agent` resolves it."""

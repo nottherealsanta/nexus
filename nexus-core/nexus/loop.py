@@ -245,7 +245,9 @@ class Agent:
         publish_hook: Callable[[HookFired], None] | None = None,
         cache_dispatch: Callable[[Provider, Request, str], Awaitable[None]] | None = None,
         should_stop_for_handoff: Callable[[int | None], bool | Awaitable[bool]] | None = None,
+        phase_timing: Callable[[str, float], None] | None = None,
     ) -> None:
+        self.phase_timing = phase_timing
         self.hooks = hooks
         self.render: Callable[[Message], Message] | None = render  # fills tool images' bytes for the provider
         self.turn_id = turn_id
@@ -307,13 +309,24 @@ class Agent:
         self.messages.append(message)
         return MessageAdded(message, notices=notices)
 
+    def _refresh(self) -> None:
+        if self.refresh is None:
+            return
+        started = time.monotonic()
+        self.refresh(self)
+        if self.phase_timing is not None:
+            self.phase_timing("refresh", time.monotonic() - started)
+
     async def _fire(self, event: str, *, tool: str | None = None, args: dict[str, Any] | None = None,
                     call_id: str | None = None, **extra: Any) -> tuple[list[HookOutcome], list[HookFired]]:
         if self.hooks is None or not self.hooks.has(event):
             return [], []
         if call_id is not None:
             extra["call_id"] = call_id
+        started = time.monotonic()
         outcomes = await self.hooks.fire(event, tool=tool, args=args, turn_id=self.turn_id, **extra)
+        if self.phase_timing is not None:
+            self.phase_timing("hooks", time.monotonic() - started)
         fired = [HookFired(o.hook, o.event, o.decision, o.message, o.error, o.seconds, tool, call_id) for o in outcomes]
         for o in outcomes:
             if o.decision != "block":  # a block is reported where it acts (tool result, ended turn)
@@ -353,7 +366,7 @@ class Agent:
         for step in range(1, self.max_steps + 1):
             final = step == self.max_steps and self.max_steps > 1
             if self.refresh is not None:
-                self.refresh(self)
+                self._refresh()
             notices = [*(self.inbox() if self.inbox is not None else []), *self._flush_notes()]
             if self._budget_error() and not self._budget_notified:
                 notices.append(self._budget_notice())
@@ -429,7 +442,7 @@ class Agent:
                     for call in calls:
                         if call.name in CONCURRENT_TOOLS:
                             if self.refresh is not None:
-                                self.refresh(self)
+                                self._refresh()
                             args = _parse_args(call.arguments)
                             yield ToolStart(call, args)
                             pending.add(call.id)
@@ -438,7 +451,7 @@ class Agent:
                     if call.id in pending or call.id in done:  # launched above; it may already have finished
                         continue
                     if self.refresh is not None:
-                        self.refresh(self)
+                        self._refresh()
                     args = _parse_args(call.arguments)
                     yield ToolStart(call, args)
                     if final:

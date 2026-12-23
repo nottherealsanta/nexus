@@ -284,7 +284,7 @@ class Recovery:
         self._publish_recovered(turn, summary)
         self._checkpoint("recovered_event")
         self.store.set_turn_recovery(turn_id, "done")
-        self.runtime.publish_turn_summary(session_id, turn_id)
+        self.runtime.publish_turn_summary_sync(session_id, turn_id)
         self.store.resolve_mutations_for_turn(turn_id, lifetime=self.runtime.mutation_lifetime)
         return summary
 
@@ -345,7 +345,7 @@ class Recovery:
         self._publish_recovered(turn, summary)
         # The turn finished normally, so its final answer was indexed when `finish_turn` closed it.
         self.store.set_turn_recovery(turn["id"], "done", reindex=False)
-        self.runtime.publish_turn_summary(turn["session_id"], turn["id"])
+        self.runtime.publish_turn_summary_sync(turn["session_id"], turn["id"])
         self.store.resolve_mutations_for_turn(turn["id"], lifetime=self.runtime.mutation_lifetime)
         return summary
 
