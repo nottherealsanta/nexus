@@ -5501,7 +5501,16 @@ class Runtime:
             # Before idle, so a client has the closed turn when it sees the session idle.
             # A clean close's bookkeeping (`recovery` back to none) lands below; a crash
             # before it leaves the turn to startup recovery, which publishes again.
-            await self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None)
+            summary_task = asyncio.ensure_future(
+                self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None))
+            while not summary_task.done():
+                try:
+                    await asyncio.wait({summary_task})
+                except asyncio.CancelledError:
+                    continue
+            if not summary_task.cancelled() and (summary_error := summary_task.exception()) is not None:
+                logging.getLogger(__name__).warning("turn %s: publishing the turn summary failed: %r",
+                                                    turn_id, summary_error)
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
             await self.browser.turn_ended(session_id)
