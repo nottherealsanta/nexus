@@ -56,6 +56,7 @@ loop, which another language would not fix.
 | 22.1 | Core: project and session deletion off the event loop, in bounded writes | In progress |
 | 22.2 | Core: topic write on the writer thread; `read` loads and splits files in a thread | In progress |
 | 22.3 | Record the phases of slow turn starts, and timestamps in `daemon.log`. The 48 past turns of 1 s or more cannot be explained: their events have expired and the log has no times | In progress |
+| 22.7 | Benchmark and profile a model step on real-size data; pick the next fixes from it | In progress |
 | 22.6 | Core: `_job_finished` publishes without blocking the loop | Not started |
 | 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | In progress |
 | 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | After 14 |
@@ -67,6 +68,9 @@ loop, which another language would not fix.
   the single writer thread (every other session's events wait).
 - Delete the sessions' heavy rows first, in batches, each its own writer job (`store.w`), so other writes run in between.
   The existing cascade then removes the small remainder in one last job.
+- `search_index` (FTS5) has no index on `session_id`, so each topic, title and session delete scans all of it. A plain
+  `search_index_row` table maps sessions to row ids, kept in the same transaction.
+- Batches are bounded by time (about 15 ms), not only by row count: real rows vary too much in size.
 - Check pending inputs before the first batch. Sessions being deleted stay in `closing_sessions` throughout, and new
   sessions in a project being deleted are refused, so the extra awaits do not open a race.
 - The same path serves `delete_session`, which has the same cascade on the loop.
@@ -101,6 +105,18 @@ output and animation that shows real activity stay the same.
 - [ ] TUI CPU recorded here for all three builds: idle, new-session page, and a session streaming.
 - [ ] `nexus check` passes; merged to `main`; pins bumped.
 
-## Results
+## Scoreboard
 
-To be filled in as steps land.
+A step is done only when its "after" is measured in the same setup as its "before". Deletion and index rows are measured
+on a private clone of the real database (1,628 sessions and 484,000 events in the largest project), not a small seeded one:
+the first version of 22.1 passed on seeded data (longest batch 8 ms) and failed on the clone (1,698 ms).
+
+| Measure | Before | Target | After |
+| --- | --- | --- | --- |
+| Copilot routing, per call | 34.6 ms | < 1 ms | 0.02 ms (`47420bb0`) |
+| Delete the largest project: longest block | 16,593 ms | ≤ 50 ms | |
+| Delete a 2-session project: total | 18 ms | ≤ 30 ms | |
+| Search index delete for one session (topic, title, session delete), uncached | 706 ms | ≤ 5 ms | |
+| Core overhead per step, median (request end → tool, plus tool end → request) | 59 ms | set after the 22.7 profile | |
+| Loop stalls per hour of real use, ≥ 100 ms and ≥ 1 s | taken from `daemon.log` once it has timestamps | ≥ 1 s: none | |
+| TUI CPU, idle with the wake word on | about 19% of a core (real use) | set after 22.5's baseline | |
