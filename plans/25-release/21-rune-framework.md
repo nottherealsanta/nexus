@@ -176,3 +176,93 @@ can be accepted.
 
 Per 21.5, the accepted pin remains unchanged; the component branch commits are evidence only and
 must not be merged or pinned until the blocker is resolved.
+
+## Result 2026-12-23 — B2 candidate `2dbc911bc0` (772 upstream commits), verified; 11 visual diffs await user review
+
+**Outcome:** `2dbc911bc05c131f40a56a0d7cef424e5b948df0` is the parent of `02cee232c` (the upstream
+stable-`SlotId` change that introduced the `topo.rs:575` debug assertion). At this revision all eight
+previously failing Nexus tests pass, the full suite matches A exactly (`1278 passed, 0 failed,
+6 ignored`), and wasm32, aarch64-apple-ios-sim and release builds pass. The previous candidate's
+corrupted `composer-idle-light` snapshot is gone: in B2 it is byte-identical to A. 37 of 48 snapshots
+are identical; 11 differ (10 from an upstream code-block border-layout change, 1 from the fixture's
+wall-clock elapsed-time text). **Prime pin not bumped, branch not pushed/merged, pending the user's
+review of the 11 differences.**
+
+Worktree `/Users/santa/repos/wt/25-w2-21`, Prime branch `25/w2-21` (base `9008197e`),
+`nexus-rune` branch `25/w2-21` at application base `8002b94`, toolchain `rustc/cargo 1.99.1`
+(`/Users/santa/.rustup/toolchains/1.99.1-aarch64-apple-darwin/bin`), macOS 27.2.1 arm64, `-j 6`.
+`interface` and `nexus-tui` were left at their pre-existing ahead-of-pin worktree state.
+
+### `nexus-rune` commits on `25/w2-21` (not pushed, not pinned)
+
+- `7e12225` — previous attempt: bump to `e03219e4bd` (kept in history as the rejected candidate).
+- `cb576b0` — key draft-context grid rows/columns. **Kept**: a temporary revert at `2dbc911` reproduced
+  the debug warning under `grid:tools`, `grid:skills` and `grid:mcp` (`3 -> 4 unkeyed children; reused
+  .../grid:<section>/#0`); the probe edit was reverted.
+- `8638840` — `Upgrade anomalyco/rune to 2dbc911bc0` (HEAD): five `Cargo.toml` rev entries changed;
+  `Cargo.lock` updated for the rune source only. Diff: `Cargo.toml` 5 rev lines; `Cargo.lock` 67
+  insertions / 76 deletions. Lock proof: **64 rune packages, 1 distinct source ID**
+  `git+https://github.com/anomalyco/rune?rev=2dbc911bc05c131f40a56a0d7cef424e5b948df0#2dbc911bc05c131f40a56a0d7cef424e5b948df0`;
+  `ef4ab7b` and `e03219` absent; no other package version changed; only non-rune adjustment is
+  `windows-sys 0.59.0` removed from the lock and `errno`/`rustix`/`tempfile` dependency lists narrowed
+  to `windows-sys 0.52.0` (consequence of the new rune requirement set). `cargo metadata --locked
+  --format-version 1` agrees (`B2/metadata.json`). Diff from `8002b94`: `Cargo.toml`, `Cargo.lock`,
+  `src/starting_context.rs` (+3/-2). No other source edits.
+
+### Verification (B2 evidence in `reports/25-baseline/rune/B2/`)
+
+| Check | Command | Result |
+| --- | --- | --- |
+| 8 previously failing tests | `cargo test --locked --no-fail-fast -j 6 --test editor_quality_smoke --test file_views_smoke --test headless_smoke` | 9 + 13 + 334 passed, 0 failed (`logs/b2-eight-focused.log`) |
+| full debug suite | `cargo test --locked --no-fail-fast -j 6` | 1278 passed, 0 failed, 6 ignored, 33 targets, exit 0 (`logs/b2-test-full.log`) |
+| wasm32 | `cargo check --locked --target wasm32-unknown-unknown -j 6` | exit 0 (`logs/b2-wasm.log`) |
+| iOS simulator | `cargo check --locked --target aarch64-apple-ios-sim -j 6` | exit 0 (`logs/b2-ios-sim-check.log`) |
+| release | `cargo build --locked --release -j 6` | exit 0 (`logs/b2-release.log`) |
+| 18 snapshots (48 PNGs) | `NEXUS_RUNE_SNAP_DIR=... cargo test --locked -j 6 --test phone_revamp_snapshots -- --nocapture` + `headless_smoke composer_polish_snapshots_render_in_both_themes -- --exact --nocapture` | 37 identical, 11 differ (`snaps18/`, `snaps-diff-summary.json`, `side-by-side/`) |
+| 19 scripted round trip + control | `roundtrip19.py nexus-rune/target/debug/nexus-rune B2/roundtrip19` | all 8 PNGs byte-identical to A; behavior matches A (`logs/b2-roundtrip19.log`); draft defect unchanged |
+| 21.3 playground | `cargo test --locked -j 6 -p playground -- scroll_anchor_story_keeps hover_press_story_exposes` | 2 passed, exit 0 |
+| 21.3 react-port | `cargo test --locked -j 6 -p react-port --test port` | 2 failed, exit 101, same pre-existing `item-1` vs `row-1` memo key |
+| 21.3 kit-gallery / web-hello | two `cargo run --locked -j 6 -p ...` commands | exit 0; sha256 `f7028ee0...` / `840421d3...`, identical to A (`upstream-controls/`) |
+
+The shared cache `~/.cargo/build/nexus` was cleared on user request at 18:07 after the full-suite/build
+logs were written. B2 snapshots and roundtrip were rebuilt in the worktree target (`16107470...` debug
+hash in `B2/binary-sha256.txt`); the headless composer snapshot test binary was run directly after
+another worktree held the shared build-dir lock. No source changed.
+
+### A vs B2 snapshot differences (all 11 await review)
+
+Side-by-side `A | B2 | absdiff` panels for every file: `B2/side-by-side/<file>`.
+Changed area and colour size from `B2/snaps-diff-summary.json`:
+
+| File | Changed area / pixels | Colour delta | Likely cause | Classification |
+| --- | --- | --- | --- | --- |
+| `desktop-conversation-{light,dark}.png` | bbox `(838,742)-(2665,868)`, 7573/7663 px (0.15%); code-block bottom 2 rows `(239,239,239)->(252,252,252)` light / `(30,30,30)->(11,11,11)` dark + glyphs shifted 1 px up/left | max 205 light / 225 dark; mean ~47–51 | upstream `#10986` (`8e65b9f287`): code card `.border(0.5)` no longer takes layout width (`border_layout()` removed), card 2 px shorter at 2× and content 1 px up/left | upgrade change, **needs review** |
+| `phone-conversation-{390,430}-{light,dark}.png`, `phone-composer-{390,430}-{light,dark}.png` (8 files) | bbox `(32,602)-(747/827,663)`, 3071–3237 px (0.20–0.23%); same code-card bottom rows/glyph shift at 2× | max 205 light / 225 dark; mean ~40–49 | same upstream `#10986` code-block border layout change | upgrade change, **needs review** |
+| `busy-composer-glow-c.png` | bbox `(2454,1741)-(2639,1765)`, 1674 px (0.03%); text `Working · 9.5s` (A) vs `Working · 10s` (B2) | max 163, mean 91.8 | fixture wall-clock: `busy_composer_body` sets `started = now - 6.3` in `tests/headless_smoke.rs:1001`; snapshot crosses the 10 s formatting boundary under load (A/B previously saw the same in all three glow frames) | **pre-existing** timing nondeterminism, not upgrade |
+
+`composer-idle-light.png` and `busy-composer-glow-{a,b}-light.png` are now **byte-identical to A**.
+The previous report's "whole-canvas +6 brightening" in `composer-idle-light` was a misread of a
+corrupted B frame (the B image was mostly bare `(252,252,252)` background with missing UI and stray
+glyph dots; not a colour-grade change). It is not present at `2dbc911`.
+
+### Round trip / 19 and remaining observations
+
+With-question and no-question control results match A (marker survives only where A kept it; the
+known 19 draft defect is unchanged; zero prompt/answer POSTs, only `POST /api/presence`). All 8
+snapshots are byte-identical to A. Pure tree dumps have element-count differences in the
+with-question case (`c1` 1073 vs 1683, extra offscreen `a*`/`u*` nodes; `c2`–`c4` 2 fewer nodes);
+no visible/behavioural difference and no UI assertion changed. Not treated as a failure; recorded as
+an upstream virtualization/tree-dump observation for integration checks.
+
+### Not tested / gaps
+
+- Same human/hardware and integration-catalog gaps as the previous result: real IME/Gboard/Return/
+  newline/paste/clipboard, native macOS chrome/hit-testing/audio/VoiceOver, iOS device/keyboard,
+  Windows/Linux hosts, PWA served asset, `scripts/nexus web|macos|pwa|ios` launches and
+  `scripts/nexus check`.
+- The 11 visual differences are **not accepted** by the builder; the user reviews them before B can be
+  accepted. In particular the `#10986` code-card geometry change and the timing-fixture glow text
+  need a decision, and the previous candidate's corrupted readback should be re-checked in the newer
+  candidate range if `e03219` or later is ever reconsidered.
+- Release/wasm/iOS-sim builds were verified before the shared cache clear; only the debug rebuild was
+  repeated for B2 snapshots/roundtrip. No real `~/.nexus` or Core was touched.
