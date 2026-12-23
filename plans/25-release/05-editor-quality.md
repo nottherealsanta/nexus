@@ -29,7 +29,7 @@ shows **1**. The active block also has two orange outlines and a large blank are
 - [x] Keep the edit area in the flow of the page. Fit its height to the text as it wraps, grows or shrinks.
   Align the text with surrounding prose, use a quiet gutter and one clear focus cue instead of nested borders.
   Keep Markdown syntax legible without highlighting ordinary prose as code.
-- [ ] Add a regression test for a wrapped paragraph and a multiline block away from line 1. Compare Live and
+- [x] Add a regression test for a wrapped paragraph and a multiline block away from line 1. Compare Live and
   Source before and after edits. Review before/after screenshots with [18](18-rune-visual-polish.md) on web
   and macOS at narrow and wide widths, including the transition into and out of editing.
 
@@ -63,7 +63,7 @@ the chord (list them; that is a key difference, not a feature difference).
 ## Result (2026-12-23)
 
 Behavior: `docs/layout.md` and `nexus-rune/README.md`. Stills: `reports/25-wave1/05-live`, `05-editor`, `05-tabs` and
-`05-search`.
+`05-search`; `web/` has the same checks in a real web build (1200 and 760 px wide).
 
 - **Live Markdown:** the active block shows real source lines, is measured at its actual width and has one thin accent
   rule. Prose keeps the prose font; code fences and tables stay monospace.
