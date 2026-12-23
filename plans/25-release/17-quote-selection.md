@@ -1,6 +1,8 @@
 # 17 — Quote selected timeline text into the composer (Rune only)
 
-**Status:** Planned; implementation not started (2026-12-22). **After:** nothing. **Before:** 09.
+**Status:** Done 2026-12-23 (Rune). A reply that is still streaming keeps its selection; a selection scrolled away hides the
+button and brings it back. Dragging over 40 replies stayed under 7 ms a frame at p99 in a debug build, no slower than
+without the feature. Not checked by hand yet: the real macOS window, Safari and Chrome (for 09). **After:** nothing. **Before:** 09.
 **Shares:** `interface/manifest.toml` with 02, 05–08, 14–16 (merge one at a time).
 
 User request (2026-12-22): when text is selected in Rune's context timeline, an icon button appears at the top right of
