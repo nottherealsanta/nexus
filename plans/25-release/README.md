@@ -101,6 +101,11 @@ builds loaded the machine. Core ran clean at the normal event-loop stall limit o
 `NEXUS_TEST_STALL_MS=8000` in the gate run; `wake_elsewhere_keeps_the_blinking_dark_blue_dot_grid` failed there once
 under load, then passed in a full Rune run and three times alone. The steps after Rune ran separately.
 
+**Wave 3 gate (2026-12-23):** the Core code was already on `main` with a clean run (3,613 passed); its two reruns here each hit
+one timing problem (a disk stall; `test_cancelling_provider_kills_worker_and_cli_child`, then 6 of 6 alone). Every other
+step ran separately and passed, except four `git_smoke` tests that discarded a staged file, which Core refuses; they now
+discard an unstaged one, and that file passes (24). 09 still needs one uninterrupted `nexus check`.
+
 **Started 2026-12-23** on the user's go: 02–04, 15, 16 and 21. Rune UI and UX are part of 0.25.
 **09 waits for 01–08 and 14–22** (through 16.5). **10 waits for 09.** Only 12–13 are tracked separately.
 
