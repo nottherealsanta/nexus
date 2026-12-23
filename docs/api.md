@@ -278,6 +278,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/fs/raw` | `?path=` absolute | raw bytes streamed with the same headers and single-range 206/416 behavior as the project raw route |
 | POST | `/api/fs/open` | `{path, action: "open" \| "reveal"}` | open a regular file with the system app or reveal a file/folder on Core's machine; trusted local client only |
 | GET/POST | `/api/recent-files` | POST `{project_id, directory?, path}` or `{path}` absolute | last 50 opened paths, most recent first in `{files}`; untrusted GET omits absolute entries, untrusted absolute POST is 403 |
+| GET | `/api/project/{id}/files/grep` | `?q=`, `?limit=`, `?regex=`, `?case=`, `?word=`, `?include=`, `?exclude=`, `?session=`, `?worktree=` | `{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}], file_count, match_count, truncated, engine}`: content matches grouped by file ([Content search](#content-search)) |
 | GET | `/api/project/{id}/prompts` | `?q=`, `?limit=`, `?before=` | prompt history for Up-arrow recall, newest first |
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
@@ -2071,6 +2072,34 @@ a symlink; writing inside a known project publishes `files.changed`. `stat` repo
 `GET/POST /api/recent-files` keeps the last 50 opened paths in `$NEXUS10_HOME/recent-files.json`, most recent first,
 deduplicated, written atomically and tolerant of a corrupt file. Untrusted clients can list workspace-relative entries
 but see no absolute ones, and their absolute POST is 403 `local_only`.
+
+### Content search
+
+`GET /api/project/{id}/files/grep?q=&limit=&regex=&case=&word=&include=&exclude=&session=&worktree=`
+searches file contents under the selected root: the project checkout, a named
+session's directory (`session=`), or a registered checkout/session worktree
+(`worktree=`, a path or session id). It replies
+`{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}],
+file_count, match_count, truncated, engine}` grouped by file in path order. Lines
+and columns are 1-based characters and `length` is the match length in characters;
+long lines are clipped around the first match within 300 characters and
+`text_offset` states the clipped window's 0-based character offset in the full
+line. Every match is returned as its own entry, including several matches on one
+line; entries on the same line share the window clipped around the first match.
+`regex=1` treats `q` as a regular
+expression and an invalid expression is 400 with a readable message; `case=1`
+matches case (the default ignores case); `word=1` requires whole words.
+`include=`/`exclude=` are comma-separated shell globs (`**` spans directories);
+`limit` defaults to 200 and is capped at 2,000 matches in total, with at most 200
+matches per file; `truncated` reports either cap being reached. Visibility matches
+the name search: Git tracked plus untracked minus ignored, hidden files and `.git`
+skipped, symlinks never followed, binary files and files over 1 MiB skipped. `rg`
+is used when it is on PATH (same lookup as the `grep` tool); otherwise a killable
+Python scan produces the same result and `engine` reports `rg` or `python`. Either
+engine runs in a subprocess off the event loop, takes at most 10 seconds, and is
+killed after the match budget, when the client disconnects or when a newer search
+for the same root supersedes it. Query text is always passed as the pattern value
+(`-e` and `--`), never as a flag.
 
 `GET /api/project/{id}/prompts?q=&limit=&before=` is the prompt history for Up-arrow
 recall: `{"prompts": [{"id", "text", "image_count", "session_id", "created"}]}`,
