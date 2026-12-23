@@ -1679,9 +1679,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return JSONResponse({"error": str(exc), "code": "search_start_failed"}, status_code=422)
 
     async def services_status(request: Request) -> Response:
-        from . import searchservice
+        from . import executables, searchservice
         found = await asyncio.to_thread(searchservice.services)
         found["services"].append(pwa.service_row())
+        found["services"].append({"id": "ripgrep", "label": "ripgrep",
+                                  **await asyncio.to_thread(executables.ripgrep_status)})
         return JSONResponse(found)
 
     async def services_start(request: Request) -> Response:

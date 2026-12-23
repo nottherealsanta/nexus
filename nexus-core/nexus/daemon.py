@@ -24,7 +24,6 @@ import json
 import logging
 import os
 import secrets
-import shutil
 import signal
 import socket
 import subprocess
@@ -186,7 +185,8 @@ def serve(port: int | None = None, host: str | None = None) -> None:
     from .server import build_app, make_runtime
 
     configure_logging()
-    if not shutil.which("rg"):
+    from . import executables
+    if not executables.find("rg"):
         print("ripgrep (rg) missing; grep will use the slower Python fallback", file=sys.stderr)
     host = _host(host)
     port = port or _port()

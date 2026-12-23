@@ -8,8 +8,8 @@ import pytest
 from conftest import remembering
 from test_mcp import Scripted
 
+from nexus import executables, searchservice
 from nexus import runtime as runtime_module
-from nexus import searchservice
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
 
@@ -40,6 +40,9 @@ def _absent(monkeypatch):
 async def test_services_reports_the_runtime_and_the_search_row(env, monkeypatch):
     rt, client = env
     _absent(monkeypatch)
+    monkeypatch.setattr(executables, "find", lambda name: None)
+    monkeypatch.setattr(executables, "ripgrep_status", lambda: {
+        "found": False, "path": None, "version": None, "install_command": "brew install ripgrep"})
     response = await client.get("/api/services")
     assert response.status_code == 200
     body = response.json()
@@ -48,6 +51,8 @@ async def test_services_reports_the_runtime_and_the_search_row(env, monkeypatch)
         {"id": "search", "label": "Web search", "state": "absent",
          "url": body["services"][0]["url"], "detail": None},
         {"id": "pwa", "label": "Phone app (PWA)", "state": "off", "url": None, "error": None, "note": None},
+        {"id": "ripgrep", "label": "ripgrep", "found": False, "path": None,
+         "version": None, "install_command": "brew install ripgrep"},
     ]
     await rt.shutdown()
 
