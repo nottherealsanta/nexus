@@ -194,7 +194,7 @@ def prepare_body(data: Any, *, request: bool = False) -> PreparedBody:
                                 sha = tree(element)
                                 children.add(sha)
                                 tail.append(["ref", sha])
-                    return ["chunks", groups, tail]
+                    return ["chunks", [groups, tail]]
                 out = []
                 for element in item:
                     if key in ("input", "messages", "tools", "contents"):
@@ -284,16 +284,15 @@ def read_body(db: sqlite3.Connection, sha: str) -> Any:
         return value
 
     def walk(node: list[Any]) -> Any:
-        kind = node[0]
+        kind, value = node
         if kind == "chunks":
-            groups, tail = node[1], node[2]
+            groups, tail = value
             out = []
             for ref in groups:
                 out.extend(walk(ref))
             for ref in tail:
                 out.append(walk(ref))
             return out
-        value = node[1]
         if kind == "ref":
             return read_body(db, value)
         if kind == "dict":

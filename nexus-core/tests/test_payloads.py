@@ -151,7 +151,8 @@ def _parent_chunks(prepared):
     body = json.loads(raw)[1]
     for key, node in body:
         if key == "messages" and node[0] == "chunks":
-            return ([ref[1] for ref in node[1]], [ref[1] for ref in node[2]])
+            groups, tail = node[1]
+            return ([ref[1] for ref in groups], [ref[1] for ref in tail])
     raise AssertionError("no chunks node")
 
 
