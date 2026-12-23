@@ -27,7 +27,6 @@ from .client import (
     LspClient,
     LspError,
     file_uri,
-    uri_to_path,
 )
 from .servers import (
     LanguageTable,
@@ -42,6 +41,7 @@ from .servers import (
 log = logging.getLogger(__name__)
 FAILURE_WINDOW = 60.0
 LEASE_RENEW_SECONDS = 15.0
+INITIALIZE_TIMEOUT = 20.0
 
 
 def _unknown_status(reason: str, language: str | None = None, root: str | None = None) -> AcquireResult:
@@ -147,7 +147,13 @@ class _Entry:
     progress_seen: bool = False
     progress_ended: bool = False
     progress_active: set[Any] = field(default_factory=set)
-    wait_seconds: float | None = 20.0
+    sync_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    active_zero: asyncio.Event = field(default_factory=asyncio.Event)
+    stale: bool = False
+    stale_reason: str | None = None
+
+    def __post_init__(self) -> None:
+        self.active_zero.set()
 
 
 def _is_lock_failure(message: str) -> bool:
@@ -270,6 +276,14 @@ class LspManager:
         message = str(params.get("message") or "")
         if health in ("warning", "error") and _is_lock_failure(message):
             entry.lock_failure = message or "cargo metadata refused to modify Cargo.lock (--locked)"
+        if not entry.starting and entry.spec.ready == "server_status" and entry.client is not None:
+            outcome = self._apply_readiness(entry)
+            if outcome.status == "unavailable":
+                entry.ready = False
+                entry.indexing = True
+                entry.reason = outcome.reason
+        if not entry.starting and entry.spec.ready != "server_status":
+            self._apply_readiness(entry)
         entry.status_event.set()
 
     def _on_progress(self, entry: _Entry, token: Any, value: dict[str, Any]) -> None:
@@ -281,52 +295,89 @@ class LspManager:
             entry.progress_seen = True
             entry.progress_ended = True
             entry.progress_active.discard(token)
+        if not entry.starting and entry.spec.ready == "progress" and entry.client is not None:
+            self._apply_readiness(entry)
         entry.status_event.set()
 
     # --- starting and readiness -------------------------------------------------------------------------------
 
-    async def _wait_ready(self, entry: _Entry, wait: float | None) -> _StartOutcome:
+    def _apply_readiness(self, entry: _Entry) -> _StartOutcome:
+        """Read the current server status/progress into entry.ready/indexing/reason without blocking."""
+        if entry.stopping:
+            return _StartOutcome("unavailable", f"{entry.language} language server was stopped")
+        client = entry.client
+        if client is not None and client.returncode is not None:
+            entry.ready = False
+            entry.indexing = True
+            entry.reason = f"{entry.language} language server exited while indexing"
+            return _StartOutcome("unavailable", entry.reason)
         mode = entry.spec.ready
         if mode == "immediate":
+            entry.ready = True
+            entry.indexing = False
+            entry.reason = None
             return _StartOutcome("ok")
+        if mode == "server_status":
+            status = dict(client.server_status) if client is not None else {}
+            health = status.get("health")
+            message = str(status.get("message") or "")
+            if entry.lock_failure:
+                entry.ready = False
+                entry.indexing = True
+                entry.reason = f"Rust workspace needs an updated Cargo.lock and --locked prevents writing it: {entry.lock_failure}"
+                return _StartOutcome("unavailable", entry.reason)
+            if health in ("warning", "error") and _is_lock_failure(message):
+                entry.lock_failure = message
+                entry.ready = False
+                entry.indexing = True
+                entry.reason = f"Rust workspace needs an updated Cargo.lock and --locked prevents writing it: {message}"
+                return _StartOutcome("unavailable", entry.reason)
+            if status.get("quiescent") and health == "ok":
+                entry.ready = True
+                entry.indexing = False
+                entry.reason = None
+                return _StartOutcome("ok")
+            entry.ready = False
+            entry.indexing = True
+            if not status:
+                entry.reason = "waiting for server status"
+            else:
+                detail = f"server status: {health or 'unknown'}"
+                if not status.get("quiescent"):
+                    detail += ", not quiescent"
+                if message:
+                    detail += f" ({message.splitlines()[0][:200]})"
+                entry.reason = detail
+            return _StartOutcome("indexing", entry.reason)
+        # progress
+        if entry.progress_seen and entry.progress_ended and not entry.progress_active:
+            entry.ready = True
+            entry.indexing = False
+            entry.reason = None
+            return _StartOutcome("ok")
+        entry.ready = False
+        entry.indexing = True
+        entry.reason = ("waiting for progress completion" if entry.progress_seen
+                        else "waiting for progress to start")
+        return _StartOutcome("indexing", entry.reason)
+
+    async def _wait_ready(self, entry: _Entry, deadline: float, limit: float) -> _StartOutcome:
         loop = asyncio.get_running_loop()
-        timeout = 20.0 if wait is None else max(0.0, float(wait))
-        deadline = loop.time() + timeout
+        if entry.spec.ready == "immediate":
+            return self._apply_readiness(entry)
         while True:
             entry.status_event.clear()
-            if mode == "server_status":
-                client = entry.client
-                status = dict(client.server_status) if client is not None else {}
-                if entry.lock_failure:
-                    return _StartOutcome(
-                        "unavailable",
-                        f"Rust workspace needs an updated Cargo.lock and --locked prevents writing it: {entry.lock_failure}",
-                    )
-                health = status.get("health")
-                message = str(status.get("message") or "")
-                if health in ("warning", "error") and _is_lock_failure(message):
-                    entry.lock_failure = message
-                    return _StartOutcome(
-                        "unavailable",
-                        f"Rust workspace needs an updated Cargo.lock and --locked prevents writing it: {message}",
-                    )
-                if status.get("quiescent") and health == "ok":
-                    return _StartOutcome("ok")
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    detail = f"server status: {health or 'unknown'}"
-                    if message:
-                        detail += f" ({message.splitlines()[0][:200]})"
-                    return _StartOutcome("indexing", f"still indexing after {timeout:g}s; {detail}")
-            else:  # progress
-                if entry.progress_seen and entry.progress_ended and not entry.progress_active:
-                    return _StartOutcome("ok")
-                remaining = deadline - loop.time()
-                if remaining <= 0:
-                    return _StartOutcome("indexing", f"still indexing after {timeout:g}s (no progress completion)")
-            client = entry.client
-            if client is not None and client.returncode is not None:
-                return _StartOutcome("unavailable", f"{entry.language} language server exited while indexing")
+            outcome = self._apply_readiness(entry)
+            if outcome.status != "indexing":
+                return outcome
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                detail = outcome.reason or "server is still indexing"
+                reason = f"still indexing after {limit:g}s; {detail}"
+                entry.ready = False
+                entry.indexing = True
+                entry.reason = reason
+                return _StartOutcome("indexing", reason)
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(entry.status_event.wait(), remaining)
 
@@ -350,19 +401,15 @@ class LspManager:
                 **DEFAULT_CLIENT_CAPABILITIES,
                 "experimental": {"serverStatusNotification": True},
             }
-            wait = entry.wait_seconds
             await client.initialize(
                 root_uri=file_uri(entry.root),
                 workspace_folders=[entry.root],
                 capabilities=capabilities,
-                timeout=max(0.5, wait if wait is not None else 20.0),
+                timeout=INITIALIZE_TIMEOUT,
             )
             self._lease_watch(entry)
-            outcome = await self._wait_ready(entry, wait)
-            if outcome.status == "unavailable":
-                return outcome
             entry.exit_task = asyncio.create_task(self._watch_exit(entry, client), name=f"lsp-exit-{entry.language}")
-            return outcome
+            return _StartOutcome("ok")
         except asyncio.CancelledError:
             raise
         except Exception as error:  # noqa: BLE001 - startup failures become typed results
@@ -376,6 +423,9 @@ class LspManager:
             raise
         except Exception as error:  # noqa: BLE001 - never leave waiters without an answer
             outcome = _StartOutcome("unavailable", f"could not start {entry.spec.language} language server: {error}")
+        if outcome.status != "unavailable":
+            entry.starting = False
+            outcome = self._apply_readiness(entry)
         if outcome.status == "unavailable":
             async with self._lock:
                 if self.entries.get(entry.key) is entry:
@@ -441,40 +491,41 @@ class LspManager:
         return await asyncio.to_thread(read)
 
     async def _sync_path_entry(self, entry: _Entry, path: str | Path) -> bool:
-        client = entry.client
-        if client is None or entry.stopping or client.returncode is not None:
-            return False
-        file_path = Path(path).resolve()
-        uri = file_uri(file_path)
-        exists, text = await self._read_disk(file_path)
-        try:
-            if not exists:
-                if uri in client.documents:
-                    await client.close_document(file_path)
+        async with entry.sync_lock:
+            client = entry.client
+            if client is None or entry.stopping or client.returncode is not None:
                 return False
-            assert text is not None
-            open_doc = client.documents.get(uri)
-            if open_doc is None:
-                await client.open_document(file_path, text, language_id=entry.language, version=1)
+            file_path = Path(path).resolve()
+            uri = file_uri(file_path)
+            exists, text = await self._read_disk(file_path)
+            try:
+                if not exists:
+                    if uri in client.documents:
+                        await client.close_document(file_path)
+                    return False
+                assert text is not None
+                open_doc = client.documents.get(uri)
+                if open_doc is None:
+                    await client.open_document(file_path, text, language_id=entry.language, version=1)
+                    return True
+                old = open_doc.text
+                if old == text:
+                    return True
+                start = 0
+                limit = min(len(old), len(text))
+                while start < limit and old[start] == text[start]:
+                    start += 1
+                end_old, end_new = len(old), len(text)
+                while end_old > start and end_new > start and old[end_old - 1] == text[end_new - 1]:
+                    end_old -= 1
+                    end_new -= 1
+                await client.change_document(
+                    file_path,
+                    edits=[(start, end_old, text[start:end_new])],
+                )
                 return True
-            old = open_doc.text
-            if old == text:
-                return True
-            start = 0
-            limit = min(len(old), len(text))
-            while start < limit and old[start] == text[start]:
-                start += 1
-            end_old, end_new = len(old), len(text)
-            while end_old > start and end_new > start and old[end_old - 1] == text[end_new - 1]:
-                end_old -= 1
-                end_new -= 1
-            await client.change_document(
-                file_path,
-                edits=[(start, end_old, text[start:end_new])],
-            )
-            return True
-        except (LspError, OSError):
-            return False
+            except (LspError, OSError):
+                return False
 
     async def sync_file(self, path: str | Path) -> bool:
         """Make the server's copy of `path` match disk (open it or send a ranged change)."""
@@ -483,7 +534,7 @@ class LspManager:
             return False
         resolved = Path(path).resolve()
         async with self._lock:
-            entries = [entry for entry in self.entries.values() if not entry.stopping]
+            entries = [entry for entry in self.entries.values() if not entry.stopping and not entry.stale]
         synced = False
         for entry in entries:
             suffix = resolved.suffix.lower()
@@ -497,6 +548,14 @@ class LspManager:
                 synced = True
         return synced
 
+    @staticmethod
+    def _watched_relevant(entry: _Entry, path: Path) -> bool:
+        if path.suffix.lower() in entry.spec.extensions:
+            return True
+        if path.name in entry.spec.root_markers:
+            return True
+        return entry.spec.language == "rust" and path.name == "Cargo.lock"
+
     async def note_changed(self, paths: str | Path | Sequence[str | Path]) -> None:
         """Forward direct edits (or a file-watch batch) to the matching running servers."""
         if isinstance(paths, (str, Path)):
@@ -507,7 +566,8 @@ class LspManager:
             return
         resolved_paths = [Path(item).resolve() for item in raw_paths]
         async with self._lock:
-            entries = [entry for entry in self.entries.values() if not entry.stopping and entry.client is not None]
+            entries = [entry for entry in self.entries.values()
+                       if not entry.stopping and not entry.stale and entry.client is not None]
         for entry in entries:
             client = entry.client
             if client is None or client.returncode is not None:
@@ -515,7 +575,7 @@ class LspManager:
             root = entry.root.resolve()
             watched: list[dict[str, Any]] = []
             for path in resolved_paths:
-                if path.suffix.lower() not in entry.spec.extensions:
+                if not self._watched_relevant(entry, path):
                     continue
                 try:
                     path.relative_to(root)
@@ -542,31 +602,25 @@ class LspManager:
         self._track_watch_task(self._handle_watch_event(kind, data))
 
     async def _handle_watch_event(self, kind: str, data: dict[str, Any]) -> None:
-        root = data.get("workspace") or data.get("project_id")
-        if not isinstance(root, str) or not root:
+        root_value = data.get("workspace") or data.get("project_id")
+        if not isinstance(root_value, str) or not root_value:
             return
+        root = Path(root_value).resolve()
         paths = [Path(root) / str(rel) for rel in (data.get("paths") or [])]
+        if data.get("all"):
+            async with self._lock:
+                for entry in self.entries.values():
+                    if entry.stopping:
+                        continue
+                    try:
+                        entry.root.resolve().relative_to(root)
+                    except ValueError:
+                        continue
+                    entry.stale = True
+                    entry.stale_reason = "files changed in bulk (git checkout or worktree update)"
+            return
         if paths:
             await self.note_changed(paths)
-        elif data.get("all"):
-            await self._resync_open_under(Path(root))
-
-    async def _resync_open_under(self, root: Path) -> None:
-        root = root.resolve()
-        async with self._lock:
-            entries = [entry for entry in self.entries.values() if not entry.stopping and entry.client is not None]
-        for entry in entries:
-            client = entry.client
-            if client is None:
-                continue
-            for uri in list(client.documents):
-                try:
-                    path = uri_to_path(uri)
-                    path.relative_to(root)
-                except (ValueError, OSError):
-                    continue
-                if entry.root.resolve() in path.resolve().parents:
-                    await self._sync_path_entry(entry, path)
 
     # --- capacity, idle sweep, acquire ------------------------------------------------------------------------
 
@@ -644,11 +698,14 @@ class LspManager:
             return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
                                  server=entry.server_path, reason=outcome.reason)
         entry.active += 1
+        entry.active_zero.clear()
         entry.last_used = self.clock()
 
         def release() -> None:
             if entry.active > 0:
                 entry.active -= 1
+            if entry.active == 0:
+                entry.active_zero.set()
             entry.last_used = self.clock()
 
         return AcquireResult(status=outcome.status, client=entry.client, language=entry.language,
@@ -665,6 +722,9 @@ class LspManager:
         """Return a result with a ready (or indexing) shared client for `path`, or a typed refusal."""
         if self._closed:
             return _unknown_status("the LSP manager is closed")
+        loop = asyncio.get_running_loop()
+        limit = 20.0 if wait is None else max(0.0, float(wait))
+        deadline = loop.time() + limit
         table = await self._table()
         if not table.enabled:
             return _unknown_status("LSP is disabled ([lsp] enabled = false)")
@@ -688,68 +748,123 @@ class LspManager:
                     reason=f"restart paused for {failure.retry_after - now:.1f}s after {failure.failures} failures: "
                            f"{failure.reason}",
                 )
-            existing = self.entries.get(key)
-
-        if existing is not None:
-            return await self._join_entry(existing, path, wait=wait)
-
-        server_path, reason = await resolve_executable(spec, root)
-        if server_path is None:
-            return AcquireResult(status="unavailable", language=spec.language, root=str(root), reason=reason)
-
-        async with self._start_lock:
+        server_path: str | None = None
+        while True:
             async with self._lock:
                 existing = self.entries.get(key)
-            if existing is None:
-                denied = await self._make_room(table, key)
-                if denied is not None:
-                    return AcquireResult(status="unavailable", language=spec.language, root=str(root), reason=denied)
-                entry = _Entry(key=key, language=spec.language, root=root, spec=spec, server_path=server_path,
-                               last_used=self.clock(), wait_seconds=wait)
-                entry.start_task = asyncio.create_task(self._run_start(entry), name=f"lsp-start-{spec.language}")
-                async with self._lock:
-                    self.entries[key] = entry
-                self._ensure_maintenance()
-                return await self._join_entry(entry, path, wait=wait)
-            return await self._join_entry(existing, path, wait=wait)
+            if existing is not None:
+                if existing.stale:
+                    if existing.active > 0:
+                        remaining = deadline - loop.time()
+                        if remaining <= 0:
+                            return AcquireResult(
+                                status="indexing", language=existing.language, root=str(existing.root),
+                                server=existing.server_path,
+                                reason=f"{existing.stale_reason or 'server is stale'}; "
+                                       "waiting for active lookups to finish",
+                            )
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(existing.active_zero.wait(), remaining)
+                        if existing.active > 0:
+                            return AcquireResult(
+                                status="indexing", language=existing.language, root=str(existing.root),
+                                server=existing.server_path,
+                                reason=f"{existing.stale_reason or 'server is stale'}; "
+                                       "waiting for active lookups to finish",
+                            )
+                    async with self._lock:
+                        victim = None
+                        if self.entries.get(key) is existing and existing.active == 0:
+                            existing.stopping = True
+                            self.entries.pop(key, None)
+                            victim = existing
+                    if victim is not None:
+                        remaining = max(0.1, deadline - loop.time())
+                        await self._shutdown_entry(victim, timeout=min(self._shutdown_timeout, remaining))
+                    continue
+                return await self._join_entry(existing, path, deadline=deadline, limit=limit)
 
-    async def _join_entry(self, entry: _Entry, path: str | Path, *, wait: float | None = None) -> AcquireResult:
+            if server_path is None:
+                server_path, reason = await resolve_executable(spec, root)
+                if server_path is None:
+                    return AcquireResult(status="unavailable", language=spec.language, root=str(root), reason=reason)
+
+            async with self._start_lock:
+                async with self._lock:
+                    existing = self.entries.get(key)
+                if existing is not None:
+                    entry = existing
+                else:
+                    denied = await self._make_room(table, key)
+                    if denied is not None:
+                        return AcquireResult(status="unavailable", language=spec.language, root=str(root), reason=denied)
+                    entry = _Entry(key=key, language=spec.language, root=root, spec=spec, server_path=server_path,
+                                   last_used=self.clock())
+                    entry.start_task = asyncio.create_task(self._run_start(entry), name=f"lsp-start-{spec.language}")
+                    async with self._lock:
+                        self.entries[key] = entry
+                    self._ensure_maintenance()
+            if entry.stale:
+                continue
+            return await self._join_entry(entry, path, deadline=deadline, limit=limit)
+
+    async def _join_entry(self, entry: _Entry, path: str | Path, *, deadline: float, limit: float) -> AcquireResult:
+        loop = asyncio.get_running_loop()
         task = entry.start_task
         if task is not None and not task.done():
+            remaining = max(0.0, deadline - loop.time())
             try:
-                outcome = await asyncio.shield(task)
+                outcome = await asyncio.wait_for(asyncio.shield(task), timeout=remaining)
+            except TimeoutError:
+                return AcquireResult(
+                    status="indexing", language=entry.language, root=str(entry.root),
+                    server=entry.server_path, reason=f"still starting after {limit:g}s",
+                )
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # noqa: BLE001 - start task normally returns typed outcomes
                 return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
                                      reason=f"could not start {entry.language} language server: {error}")
-        elif entry.ready:
-            outcome = _StartOutcome("ok")
-        elif entry.indexing:
-            outcome = _StartOutcome("indexing", entry.reason)
+        elif task is not None:
+            if task.cancelled():
+                return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
+                                     reason=f"the start of {entry.language} language server was cancelled")
+            try:
+                outcome = task.result()
+            except Exception as error:  # noqa: BLE001
+                return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
+                                     reason=f"could not start {entry.language} language server: {error}")
         else:
-            outcome = _StartOutcome("unavailable", entry.reason or "the language server is stopping")
-        if outcome.status == "indexing" and entry.client is not None and not entry.starting and wait is not None:
-            outcome = await self._wait_ready(entry, wait)
-            if outcome.status == "unavailable":
-                async with self._lock:
-                    if self.entries.get(entry.key) is entry:
-                        self.entries.pop(entry.key, None)
-                    if not entry.failed_recorded:
-                        entry.failed_recorded = True
-                        self._mark_failure(entry.key, entry.language, entry.root, outcome.reason or "failed to start")
-                await self._cleanup_failed(entry)
-            else:
-                entry.ready = outcome.status == "ok"
-                entry.indexing = outcome.status == "indexing"
-                entry.reason = outcome.reason
-        if entry.stopping and outcome.status != "unavailable":
+            outcome = _StartOutcome("ok")
+        if outcome.status == "unavailable":
+            return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
+                                 server=entry.server_path, reason=outcome.reason)
+        outcome = await self._wait_ready(entry, deadline, limit)
+        if outcome.status == "unavailable":
+            async with self._lock:
+                if self.entries.get(entry.key) is entry:
+                    self.entries.pop(entry.key, None)
+                if not entry.failed_recorded:
+                    entry.failed_recorded = True
+                    self._mark_failure(entry.key, entry.language, entry.root, outcome.reason or "failed to start")
+            await self._cleanup_failed(entry)
+            return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
+                                 server=entry.server_path, reason=outcome.reason)
+        if entry.stopping:
             return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
                                  reason="the language server was stopped")
-        result = self._result_for(entry, outcome)
-        if result.client is not None:
+        if entry.client is not None:
             await self._sync_path_entry(entry, path)
-        return result
+        async with self._lock:
+            if entry.stopping or self.entries.get(entry.key) is not entry:
+                return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
+                                     reason="the language server was stopped")
+            if entry.stale:
+                return AcquireResult(
+                    status="indexing", language=entry.language, root=str(entry.root), server=entry.server_path,
+                    reason=entry.stale_reason or "the language server is stale after a bulk file change",
+                )
+            return self._result_for(entry, outcome)
 
     # --- status, stop and shutdown ---------------------------------------------------------------------------
 
@@ -795,14 +910,15 @@ class LspManager:
                         if entry.client is not None and entry.client.pid is not None]
                 memory = (await self._memory_total(language_entries)) if pids else 0
                 roots = [str(entry.root) for entry in language_entries]
-                row["state"] = ("running" if all(entry.ready and not entry.starting for entry in language_entries)
-                                else "indexing")
+                row["state"] = ("running" if all(entry.ready and not entry.starting and not entry.stale
+                                                for entry in language_entries) else "indexing")
                 row["pid"] = pids[0] if pids else None
                 row["memory_mb"] = round(memory / (1024 * 1024)) if pids else None
                 row["root"] = roots[0] if len(roots) == 1 else None
                 row["roots"] = roots
                 row["server"] = language_entries[0].server_path
-                reasons = [entry.reason or entry.lock_failure for entry in language_entries if entry.reason or entry.lock_failure]
+                reasons = [entry.stale_reason or entry.reason or entry.lock_failure for entry in language_entries
+                           if entry.stale or entry.reason or entry.lock_failure]
                 row["reason"] = reasons[0] if reasons else None
                 rows.append(row)
                 continue

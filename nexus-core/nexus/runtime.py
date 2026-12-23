@@ -480,6 +480,8 @@ class Runtime:
         return self._lsp_manager
 
     def _tool_changed_paths(self, name: str, args: dict[str, Any], ctx: ToolContext) -> list[Path]:
+        if self._lsp_manager is None:
+            return []
         workspace = Path(ctx.workspace)
         paths: list[Path] = []
         if name in ("edit", "write"):

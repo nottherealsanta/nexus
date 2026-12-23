@@ -183,10 +183,18 @@ def handle(message: dict):
         encoding = os.environ.get("FAKE_POSITION_ENCODING")
         if encoding:
             capabilities["positionEncoding"] = encoding
-        send({"jsonrpc": "2.0", "id": request_id, "result": {
+        result = {"jsonrpc": "2.0", "id": request_id, "result": {
             "capabilities": capabilities,
             "serverInfo": {"name": "fake-lsp", "version": "1.0"},
-        }})
+        }}
+        delay = float(os.environ.get("FAKE_INIT_DELAY", "0") or 0)
+        if delay:
+            async def delayed_initialize():
+                await asyncio.sleep(delay)
+                send(result)
+            asyncio.create_task(delayed_initialize())
+        else:
+            send(result)
         return
     if method == "initialized":
         after_initialized()

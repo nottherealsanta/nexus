@@ -915,3 +915,291 @@ async def test_rustup_proxy_without_component_is_not_installed(tmp_path, monkeyp
         assert result.client is None
     finally:
         await manager.close()
+
+
+async def test_slow_start_of_one_language_does_not_delay_another(tmp_path):
+    py_root = tmp_path / "pyproj"
+    py_path = make_project(py_root)
+    custom_root = tmp_path / "customproj"
+    custom_path = make_project(custom_root, relative="sample.fake", marker="marker.txt", text="x\n")
+    extra = (
+        "[lsp.servers.custom]\n"
+        f"command = {toml_value(fake_command())}\n"
+        "extensions = ['.fake']\n"
+        "root_markers = ['marker.txt']\n"
+        "ready = 'immediate'\n"
+    )
+    config = write_config(
+        tmp_path,
+        python_command=fake_command(),
+        python_ready="immediate",
+        python_env={"FAKE_INIT_DELAY": "1.0"},
+        extra=extra,
+    )
+    manager, _watches, _now = make_manager(config)
+    slow_task = asyncio.create_task(manager.acquire(py_path, wait=5.0))
+
+    async def py_entry_exists() -> bool:
+        return any(entry.language == "python" for entry in manager.entries.values())
+
+    try:
+        await wait_until(py_entry_exists)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        fast = await manager.acquire(custom_path, wait=3.0)
+        elapsed = loop.time() - started
+        assert fast.status == "ok", fast.reason
+        assert elapsed < 0.6, f"fast language waited {elapsed:.2f}s behind the slow start"
+        fast.release()
+        slow = await slow_task
+        assert slow.status == "ok", slow.reason
+        slow.release()
+    finally:
+        if not slow_task.done():
+            slow_task.cancel()
+            await asyncio.gather(slow_task, return_exceptions=True)
+        await manager.close()
+
+
+async def test_caller_wait_returns_on_deadline_as_starter_and_joiner(tmp_path):
+    root = tmp_path / "starter"
+    path = make_project(root)
+    config = write_config(
+        tmp_path,
+        python_command=fake_command(),
+        python_ready="server_status",
+        python_env={"FAKE_STATUS_DELAY": "2.0"},
+    )
+    manager, _watches, _now = make_manager(config)
+    try:
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        result = await manager.acquire(path, wait=0.5)
+        elapsed = loop.time() - started
+        assert result.status == "indexing", result.reason
+        assert 0.35 <= elapsed < 0.85, f"starter waited {elapsed:.2f}s for wait=0.5"
+        result.release()
+    finally:
+        await manager.close()
+
+    root = tmp_path / "joiner"
+    path = make_project(root)
+    config = write_config(
+        tmp_path,
+        python_command=fake_command(),
+        python_ready="immediate",
+        python_env={"FAKE_INIT_DELAY": "1.5"},
+    )
+    manager, _watches, _now = make_manager(config)
+    first_task = asyncio.create_task(manager.acquire(path, wait=5.0))
+
+    async def entry_exists() -> bool:
+        return any(entry.language == "python" for entry in manager.entries.values())
+
+    try:
+        await wait_until(entry_exists)
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        joiner = await manager.acquire(path, wait=0.5)
+        elapsed = loop.time() - started
+        assert joiner.status == "indexing", joiner.reason
+        assert "still starting" in (joiner.reason or "")
+        assert 0.35 <= elapsed < 0.85, f"late joiner waited {elapsed:.2f}s for wait=0.5"
+        later = await manager.acquire(path, wait=2.0)
+        assert later.status == "ok", later.reason
+        first = await first_task
+        assert first.status == "ok", first.reason
+        assert later.client is first.client
+        later.release()
+        first.release()
+    finally:
+        if not first_task.done():
+            first_task.cancel()
+            await asyncio.gather(first_task, return_exceptions=True)
+        await manager.close()
+
+
+async def test_interleaved_syncs_end_on_newest_text_with_one_did_open(tmp_path):
+    root = tmp_path / "proj"
+    path = make_project(root, text="x = 1\n")
+    target = root / "target.py"
+    target.write_text("v = 1\n")
+    config = write_config(tmp_path, python_command=fake_command())
+    manager, _watches, _now = make_manager(config)
+    original_read = manager._read_disk
+    first_read = asyncio.Event()
+    release_first = asyncio.Event()
+    calls = [0]
+
+    async def interleaved_read(read_path):
+        if Path(read_path).resolve() == target.resolve():
+            calls[0] += 1
+            if calls[0] == 1:
+                exists, text = await original_read(read_path)
+                first_read.set()
+                await release_first.wait()
+                return exists, text
+        return await original_read(read_path)
+
+    manager._read_disk = interleaved_read
+    result = await manager.acquire(path)
+    sync1 = None
+    sync2 = None
+    try:
+        assert result.status == "ok" and result.client is not None
+        client = result.client
+        target.write_text("v = 2\n")
+        sync1 = asyncio.create_task(manager.sync_file(target))
+        await asyncio.wait_for(first_read.wait(), timeout=2.0)
+        target.write_text("v = 3\n")
+        sync2 = asyncio.create_task(manager.sync_file(target))
+        await asyncio.sleep(0.1)
+        release_first.set()
+        await asyncio.gather(sync1, sync2)
+        documents = await client.request("test/documents")
+        target_uri = file_uri(target)
+        opens = [doc for doc in documents
+                 if doc["method"] == "textDocument/didOpen"
+                 and doc["params"]["textDocument"]["uri"] == target_uri]
+        assert len(opens) == 1, f"expected one didOpen, saw {len(opens)}"
+        document = await client.request("test/get_document", {"uri": target_uri})
+        assert document["text"] == "v = 3\n"
+        result.release()
+    finally:
+        release_first.set()
+        pending = [task for task in (sync1, sync2) if task is not None]
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        await manager.close()
+
+
+async def test_cargo_toml_and_lock_changes_are_forwarded(tmp_path):
+    root = tmp_path / "rustproj"
+    (root / "src").mkdir(parents=True)
+    cargo_toml = root / "Cargo.toml"
+    cargo_toml.write_text('[package]\nname = "p"\nversion = "0.1.0"\nedition = "2021"\n')
+    cargo_lock = root / "Cargo.lock"
+    cargo_lock.write_text('# This file is automatically @generated by Cargo.\nversion = 3\n')
+    path = root / "src" / "lib.rs"
+    path.write_text("pub fn x() {}\n")
+    extra = (
+        "[lsp.servers.rust]\n"
+        f"command = {toml_value(fake_command())}\n"
+        "root_markers = ['Cargo.toml']\n"
+        "ready = 'immediate'\n"
+    )
+    config = write_config(tmp_path, extra=extra)
+    manager, _watches, _now = make_manager(config)
+    try:
+        result = await manager.acquire(path, wait=3.0)
+        assert result.status == "ok", result.reason
+        assert result.client is not None
+        cargo_toml.write_text('[package]\nname = "p"\nversion = "0.2.0"\nedition = "2021"\n')
+        await manager.note_changed([cargo_toml, cargo_lock])
+        watched = await result.client.request("test/watched")
+        uris = {change["uri"] for change in watched}
+        assert file_uri(cargo_toml) in uris
+        assert file_uri(cargo_lock) in uris
+        result.release()
+    finally:
+        await manager.close()
+
+
+async def test_all_watch_event_marks_entries_stale_and_acquire_replaces_server(tmp_path):
+    root = tmp_path / "proj"
+    path = make_project(root)
+    config = write_config(tmp_path, python_command=fake_command(), python_ready="immediate")
+    manager, _watches, _now = make_manager(config)
+    first = await manager.acquire(path, wait=2.0)
+    waiter = None
+    try:
+        assert first.status == "ok" and first.client is not None
+        old_pid = first.client.pid
+        assert old_pid is not None
+        await manager._handle_watch_event("files.changed", {"workspace": str(root), "paths": [], "all": True})
+        rows = await manager.status()
+        python = next(row for row in rows if row["language"] == "python")
+        assert python["state"] == "indexing"
+        assert "bulk" in (python["reason"] or "")
+
+        busy = await manager.acquire(path, wait=0.2)
+        assert busy.status == "indexing"
+        assert busy.client is None
+        assert "stale" in (busy.reason or "") or "bulk" in (busy.reason or "")
+        assert "active" in (busy.reason or "")
+        busy.release()
+
+        waiter = asyncio.create_task(manager.acquire(path, wait=3.0))
+        await asyncio.sleep(0.1)
+        first.release()
+        fresh = await waiter
+        waiter = None
+        assert fresh.status == "ok", fresh.reason
+        assert fresh.client is not None
+        new_pid = fresh.client.pid
+        assert new_pid != old_pid
+        assert await fresh.client.request("test/initialize_count") == 1
+        fresh.release()
+        await gone(old_pid)
+
+        await manager._handle_watch_event("files.changed", {"workspace": str(root), "paths": [], "all": True})
+        rows = await manager.status()
+        python = next(row for row in rows if row["language"] == "python")
+        assert python["state"] == "indexing"
+        fresh2 = await manager.acquire(path, wait=3.0)
+        assert fresh2.status == "ok", fresh2.reason
+        assert fresh2.client is not None
+        assert fresh2.client.pid != new_pid
+        assert await fresh2.client.request("test/initialize_count") == 1
+        fresh2.release()
+        await gone(new_pid)
+    finally:
+        first.release()
+        if waiter is not None:
+            waiter.cancel()
+            await asyncio.gather(waiter, return_exceptions=True)
+        await manager.close()
+
+
+async def test_status_moves_indexing_to_running_without_second_acquire(tmp_path):
+    root = tmp_path / "proj"
+    path = make_project(root)
+    config = write_config(
+        tmp_path,
+        python_command=fake_command(),
+        python_ready="server_status",
+        python_env={"FAKE_STATUS_DELAY": "1.5"},
+    )
+    manager, _watches, _now = make_manager(config)
+    try:
+        result = await manager.acquire(path, wait=0.6)
+        assert result.status == "indexing", result.reason
+        rows = await manager.status()
+        python = next(row for row in rows if row["language"] == "python")
+        assert python["state"] == "indexing"
+
+        async def running_row():
+            rows = await manager.status()
+            row = next(row for row in rows if row["language"] == "python")
+            return row if row["state"] == "running" else None
+
+        row = await wait_until(running_row, timeout=3.0)
+        assert row["state"] == "running"
+        assert row["reason"] is None
+        result.release()
+    finally:
+        await manager.close()
+
+
+def test_runtime_tool_changed_paths_returns_early_without_manager(tmp_path):
+    from nexus.runtime import Runtime
+    from nexus.tools.base import ToolContext
+
+    root = tmp_path / "proj"
+    make_project(root)
+    runtime = Runtime.__new__(Runtime)
+    runtime._lsp_manager = None
+    ctx = ToolContext(workspace=root)
+    patch = "*** Begin Patch\n*** Update File: sample.py\n@@\n-x = 1\n+x = 2\n*** End Patch\n"
+    assert runtime._tool_changed_paths("patch", {"patch": patch}, ctx) == []
+    assert runtime._tool_changed_paths("edit", {"path": "sample.py"}, ctx) == []
