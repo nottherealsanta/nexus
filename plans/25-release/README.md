@@ -7,9 +7,9 @@ Created 2026-12-21 from the user's request:
 > file link selection (if within workspace: folders open in the left sidebar, if not it should open the system's), and
 > other IDE-like aspects; better git version control (more like VS Code).
 
-Each numbered file is one task an agent can take on its own. This README says **what order they go in and which can
-run at the same time**. Update the status table when a step lands. Which client a UI step lands in follows the client
-rule below; mobile is out of scope ([05](../05-mobile-and-design.md#mobile-scope)) unless the user adds it.
+Start with the [inventory](#steps) for status and the [execution order](#execution-order) for parallel assignments,
+handoffs and release gates. Each numbered file holds the detailed scope and acceptance checks. Update the table when
+a step lands. Mobile is out of scope ([05](../05-mobile-and-design.md#mobile-scope)) unless the user adds it.
 
 ## Client rule (user, 2026-12-22)
 
@@ -51,9 +51,8 @@ before the first Rune-only step lands.
 
 ## Decisions taken in this plan (change them here if the user disagrees)
 
-- `⌘P` (TUI `ctrl+p`) becomes **Quick Open** (files); `⌘⇧P` (TUI `ctrl+shift+p` / fallback) becomes the **command
-  palette**, which already holds commands and settings. Markdown preview moves to `⌘K V` (VS Code) and stays in the
-  palette.
+- Rune: `⌘P` becomes **Quick Open** (files); `⌘⇧P` becomes the **command palette** (commands and settings).
+  Proposed Markdown preview shortcut: `⌘K V`. TUI `ctrl+p` stays the command palette.
 - "Any file" means any path on **the machine Core runs on**, reached through a new Core API that only serves
   **loopback / desktop-owner clients** (same rule as `files.open_system`). Remote and phone clients keep workspace-only
   access.
@@ -78,39 +77,90 @@ before the first Rune-only step lands.
 | 02 | [02-quick-open.md](02-quick-open.md) | `⌘P` Quick Open (workspace fuzzy, absolute/`~` paths, recent); `⌘⇧P` command palette; rebind Markdown preview | 01 | Not started |
 | 03 | [03-media-any-folder.md](03-media-any-folder.md) | Images, video, audio, PDF from any folder; image zoom/pan; TUI video via system app | 01 | Not started |
 | 04 | [04-link-routing.md](04-link-routing.md) | Timeline file/folder link routing (sidebar vs. system), absolute paths, `:line:col` | 01 | Not started |
-| 05 | [05-editor-quality.md](05-editor-quality.md) | Make the editor good: go to line, find in files, multi-cursor, bracket/indent, tab management, status bar | 00 | Not started |
-| 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter change markers, open tool-edit diffs as tabs, compare files | 00 | Not started |
+| 05 | [05-editor-quality.md](05-editor-quality.md) | Editor: find in files, multi-cursor, bracket/indent, tabs, status bar, highlighting | 00 for remaining work | Partial: Rune native Open, navigation and Markdown modes landed |
+| 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Not started |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Not started |
-| 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, reopen closed tab; LSP follow-up written up, not built | 05 | Not started |
+| 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, folder roots; editor LSP design only | 05; 01 for external roots | Not started |
 | 09 | [09-integration.md](09-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, docs | 01–08, 14–17 | Not started |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
 | 11 | [11-demo-video.md](11-demo-video.md) | 3–5 min narrated demo video replacing the 0.24 promo: Tidewatch web app, multiple sessions, sub agents, live speech to text, model-switch warning, browser, terminal, Manager, auto-archiving; "Nexus is built with Nexus" with Nexus web in the built-in browser | — (moved from 24/09, 2026-12-22) | Done 2026-12-23: approved by the user, in the README; homepage embed and YouTube wait for the user |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
-| 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Settings > Tools: ripgrep status and install command; Core finds `rg` outside its `PATH` | — | Not started |
-| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agents look up definitions, references and types through language servers run by Core, from the `code` kernel only | 15 | Not started |
+| 14 | [14-tui-remove-manager.md](14-tui-remove-manager.md) | Remove TUI Manager controls, calls and cards; keep Settings, dictation and timeline labels | — | Not started; user-approved TUI exception |
+| 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Core finds `rg` outside `PATH`; Settings shows status and install command | Approval | Awaiting implementation approval |
+| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | Approval; 15 for shared lookup and Settings | 16.0 measured; 16.1–16.5 awaiting implementation approval |
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune visual review: web/macOS and the existing phone screens | — | Proposal only; review before implementation |
 
-## Waves
+## Execution order
+
+**Planning only (2026-12-23).** This is the queue, not permission to start. The table above covers all 19 items.
+**09 waits for 01–08 and 14–17** (through 16.5). **10 waits for 09.** Items 11–13 and 18 are tracked separately.
+
+### Before dispatch
+
+1. Confirm the two [open decisions](#open-questions-for-the-user) before committing to 01 writes or 02 shortcuts.
+   Native picker grants in 05 do not answer the Core access question.
+2. Reconcile the [client rule](#client-rule-user-2026-12-22) with the repo guidance before Rune-only work lands.
+   Record the client split in each affected brief before assigning it. Keep NSH frozen and mobile scope unchanged.
+3. Ask separately for implementation approval for 15 and 16. Agree on models and run counts before 16.5;
+   no live provider calls or spend without approval. If a required item stays blocked, bring the scope decision
+   back to the user rather than silently dropping it from 09.
+4. **00 first:** record the green gate, pins and paired baseline screenshots on current `main`. This baseline
+   includes the landed part of 05. Do not redo it or treat it as evidence for the remaining work.
+
+### Parallel work after 00
+
+Read each row left to right. Rows can run concurrently; start the next task as soon as its own inputs are ready.
+There is no need to wait for every row to finish a phase. Solid arrows show the main sequence; dotted arrows
+show dependencies for part of a task, not a reason to delay starting it.
 
 ```mermaid
 flowchart LR
-  A[Wave A: 00 baseline + 01 Core any-path] --> B[Wave B: 02 quick open, 03 media, 04 links, 05 editor, 06 diffs]
-  B --> C[Wave C: 07 Git SCM, 08 IDE chrome]
-  C --> D[Wave D: 09 integration, 10 release]
+  B[00 Baseline] --> F[01 File API]
+  F --> Q[02 Quick Open] & M[03 Media] & L[04 Links]
+  B --> E[05 Editor] --> C[08 IDE chrome]
+  F -. folder roots .-> C
+  B --> D[06 Diffs] --> G[07 Git]
+  Q -. compare .-> D
+  B --> T[14 TUI Manager removal] & R[17 Rune quotes]
+  B --> A[15 and 16.1 if approved] --> K[16.2 to 16.5]
+  Q & M & L & C & G & T & R & K --> I[09 Integration]
+  I --> S[10 Release]
 ```
 
-- **Wave A:** 00, then 01 (Core only). 05 and 06 do not need 01 and may start in Wave A.
-- **Wave B (parallel, own worktrees):** 02, 03, 04 (all use 01's API; 02 owns `manifest.toml` key changes, 04 owns
-  `markdown_links.rs`), 05 (owns `editor.rs` / TUI editor), 06 (owns diff rendering).
-- **Wave C:** 07 after 06 (reuses the diff view and gutter markers); 08 after 05 (same editor/tab files).
-- **Wave D:** 09, then 10.
-- **Before 09:** 14 (TUI only; shares `manifest.toml` with 02 and 05–08, so merge one at a time).
-- **Any time:** 11 (started, paused; it records the app as it is now, and its README swap waits for the user's approval of
-  the final cut), 12 (with the user), 13 (live check after a Core restart).
-- **Alongside A–C, before 09:** 15, then 16 (its client, 16.1, needs nothing and can start at once). Both are planned
-  only: the user has not approved implementation yet (2026-12-22).
-  17 (Rune only) needs nothing and can start at once.
-- Shared files: `interface/manifest.toml` gets edits from 02, 05, 06, 07, 08, 15, 16, 17 — each step adds its own block;
-  rebase before merging, and the orchestrator merges one at a time.
+| Track | First assignment | Next assignment and handoff |
+| --- | --- | --- |
+| Files | **01** trusted Core API, denial tests and `docs/files.md` | Once 01 lands, run **02** picker, **03** media and **04** routing in parallel. Agree on one file/folder routing contract first. Verify picker and timeline links against the same paths, including media, line targets and denied remote access. |
+| Editor | **05** remaining editing, search, tabs, status and highlighting | **08** after 05. Reuse its tab model; external folder roots also need 01. Base the editor LSP design note on 16’s manager design, not a second implementation. |
+| Diffs and Git | **06** rendering, gutter and diff tabs | Finish external compare with 01 and the Quick Open entry with 02. **07** follows 06 and reuses its diff and hunk controls. |
+| Client changes | **14** TUI Manager removal and **17** Rune desktop quoting can run independently | Keep Manager settings, dictation and timeline labels in 14. Check 17’s selection and shortcut against 04’s link handling and 02’s bindings. Both must land before 09. |
+| Agent tools (approval required) | **15** ripgrep discovery and Settings; **16.1** standalone LSP client can proceed alongside it | Land 15 before reusing its lookup and Settings code. Then **16.2** manager → **16.3** kernel → **16.4** Settings/doctor → **16.5** approved comparison and default decision. 16.0 is done; 16.6 can follow the release. |
+
+### Shared files and landing order
+
+- Give parallel assignments separate worktrees. One integrator queues shared edits, rebases and lands one change
+  at a time. Split out shared wiring rather than having two branches rewrite the same handlers.
+- **02** owns palette/preview/Quick Open bindings; **04** owns link resolution; **03** owns media viewers.
+  **05** owns editor/tab state until handoff to **08**; **06** owns diff rendering and coordinates gutter changes
+  with 05. Route shared pane, menu and shortcut changes through the integrator.
+- Serialize `interface/manifest.toml` changes and run `check_manifest.py` against the combined commands.
+  Keep one owner at a time for Core lookup/config, `kernels.py` and `runtime.py`. Land checked components on
+  `origin/main` before bumping Prime pins; pin paired clients together. Update each brief, this table and docs as it lands.
+
+### Close the release
+
+1. **09 integration:** verify all required rows on the pinned checkout. Run both client suites, Core tests and
+   `scripts/nexus check`; record commit, duration and exit code. Compare against 00, review new surfaces with
+   the user, and check docs, keyboard references and porting ledger. Resolve failures before proceeding.
+2. **10 release:** only after 09 passes, follow the release checklist for version, changelog, tag, build,
+   publication and refreshed feature screenshots. Keep the approved README film.
+
+### Outside the 09 gate
+
+- **11** is complete. Homepage embed and YouTube are waiting on the user, not a new recording.
+- **12** can run with the user’s iPhone and Mac/SMS at any time. Record results here and in the originating 24 plans.
+- **13** needs only live verification after the user restarts Core: one earlier tool call and two launches must
+  produce exactly two children. Record the result in 13.
+- **18** is a visual proposal. Review matched desktop, phone and Manager stills before deciding whether to schedule
+  implementation. Do not fold it into 08 or expand mobile scope by default.

@@ -22,7 +22,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 25 | [Release 0.25.0: Nexus as an IDE — Quick Open, any-file viewing, link routing, editor, diffs, VS Code-like Git; demo video](25-release/README.md) | IDE steps: see the status table; 11 demo video in progress, paused for a relaunch (2026-12-22); 13 double-launched sub agents fixed; 12 device checks open; 15 ripgrep setting, 16 LSP through the kernel and 17 quote selected text (Rune only) planned | Continue 11 from its "Where the work stands"; Wave A (00 baseline + 01 Core any-path API) |
+| 25 | [Release 0.25.0: Nexus as an IDE](25-release/README.md) | [19-item inventory](25-release/README.md#steps): 05 partial, 11 done, 12–13 checks open, 15–16 await approval, 18 proposal only | [Execution order](25-release/README.md#execution-order): decisions and 00 baseline, parallel tracks, 09 integration → 10 release |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
