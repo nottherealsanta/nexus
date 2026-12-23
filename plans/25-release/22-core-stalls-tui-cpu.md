@@ -56,10 +56,12 @@ loop, which another language would not fix.
 | 22.1 | Core: project and session deletion off the event loop, in bounded writes | In progress |
 | 22.2 | Core: topic write on the writer thread; `read` loads and splits files in a thread | In progress |
 | 22.3 | Record the phases of slow turn starts, and timestamps in `daemon.log`. The 48 past turns of 1 s or more cannot be explained: their events have expired and the log has no times | In progress |
-| 22.7 | Benchmark and profile a model step on real-size data; pick the next fixes from it | In progress |
-| 22.6 | Core: `_job_finished` publishes without blocking the loop | Not started |
-| 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | In progress |
-| 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | After 14 |
+| 22.7 | Benchmark and profile a model step on real-size data (`tools/step_bench.py`) | Done on `perf/step-profile` (`f2e21fb6`), to merge |
+| 22.8 | Core: no history reload per step; turn summary, provider usage, WAL setting and project watch off the store lock | In progress |
+| 22.9 | Core: cache the parsed config; encode wire payloads once, with orjson | In progress |
+| 22.6 | Core: `_job_finished` publishes without blocking the loop | In progress, with 22.8 |
+| 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | Built and checked; merge waits for the interface push |
+| 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | In progress |
 | 22.5 | Measure the TUI before 14, after 14 and after 22.4, in the same setup | After 22.4 |
 
 ### 22.1 Deletion
@@ -117,6 +119,9 @@ the first version of 22.1 passed on seeded data (longest batch 8 ms) and failed 
 | Delete the largest project: longest block | 16,593 ms | ≤ 50 ms | |
 | Delete a 2-session project: total | 18 ms | ≤ 30 ms | |
 | Search index delete for one session (topic, title, session delete), uncached | 706 ms | ≤ 5 ms | |
-| Core overhead per step, median (request end → tool, plus tool end → request) | 59 ms | set after the 22.7 profile | |
+| Benchmark, new session with Copilot routing: request end → tool / tool end → request, median | 44.6 / 47.8 ms | < 5 ms each | 1.9 / 2.9 ms (`47420bb0`) |
+| Benchmark, 4.7 MiB history: request end → tool / tool end → request, median | 7.3 / 8.5 ms | ≤ 4 ms each | |
+| Benchmark, 4.7 MiB history: Core CPU per step | 60 ms | ≤ 25 ms | |
+| Real use: Core overhead per step, median (both gaps) | 59 ms | ≤ 15 ms after a Core restart | |
 | Loop stalls per hour of real use, ≥ 100 ms and ≥ 1 s | taken from `daemon.log` once it has timestamps | ≥ 1 s: none | |
 | TUI CPU, idle with the wake word on | about 19% of a core (real use) | set after 22.5's baseline | |
