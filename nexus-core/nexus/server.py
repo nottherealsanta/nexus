@@ -2379,6 +2379,60 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             file_root(request), query, limit, include_directories=directories)
         return JSONResponse({"query": query, "paths": paths})
 
+    async def project_file_grep(request: Request) -> Response:
+        from nexus import content_search
+        params = request.query_params
+        project = runtime.project(p(request, "id"))
+        root = file_root(request)
+        worktree = params.get("worktree")
+        if worktree and not params.get("session"):
+            if runtime.store.session(worktree) is not None:
+                root = file_root(request, worktree)
+            else:
+                target = Path(worktree).expanduser().resolve()
+                allowed = {Path(project.path).resolve()}
+                from nexus import worktrees
+                try:
+                    listed = await runtime.list_project_worktrees(project.id)
+                    allowed |= {Path(item["path"]).resolve() for item in listed.get("worktrees", [])}
+                except worktrees.WorktreeError:
+                    pass
+                allowed |= {Path(session.directory).resolve()
+                            for session in runtime.store.sessions(project_id=project.id, archived="include")}
+                if target not in allowed:
+                    raise ValueError("worktree is not a checkout or session worktree of this project")
+                root = target
+        try:
+            limit = int(params.get("limit", str(content_search.DEFAULT_LIMIT)))
+        except ValueError:
+            raise ValueError("limit must be an integer") from None
+        flag = lambda name: params.get(name, "0").lower() in ("1", "true")
+        key = (project.id, params.get("session") or worktree or "", str(root))
+        task = asyncio.create_task(content_search.search(
+            root, params.get("q", ""), regex=flag("regex"), case=flag("case"), word=flag("word"),
+            include=params.get("include"), exclude=params.get("exclude"), limit=limit))
+        previous = _file_greps.get(key)
+        if previous is not None and not previous.done():
+            previous.cancel()
+        _file_greps[key] = task
+        try:
+            while not task.done():
+                if await request.is_disconnected():
+                    task.cancel()
+                    break
+                await asyncio.wait({task}, timeout=0.05)
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
+        finally:
+            if _file_greps.get(key) is task:
+                _file_greps.pop(key, None)
+        try:
+            result = await task
+        except asyncio.CancelledError:
+            raise ValueError("search was cancelled by a newer request or a dropped client") from None
+        return JSONResponse(result)
+
     async def project_prompts(request: Request) -> Response:
         project = runtime.project(p(request, "id"))
         try:
@@ -3292,6 +3346,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return HTMLResponse(INSPECTOR.read_text(), headers={"content-security-policy": INSPECTOR_CSP, "cache-control": "no-store",
                                                             "referrer-policy": "no-referrer"})
 
+    _file_greps: dict[tuple[str, str, str], asyncio.Task[dict[str, Any]]] = {}
     routes = [
         Route("/inspector", inspector),
         Route("/api/info", route(info)),
@@ -3403,6 +3458,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/file/open", route(project_file_open), methods=["POST"]),
         Route("/api/project/{id}/files/exists", route(project_files_exists), methods=["POST"]),
         Route("/api/project/{id}/files/search", route(project_file_search)),
+        Route("/api/project/{id}/files/grep", route(project_file_grep)),
         Route("/api/project/{id}/prompts", route(project_prompts)),
         Route("/api/search", route(search)),
         Route("/api/artifact/{id}", route(artifact_one)),

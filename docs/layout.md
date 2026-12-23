@@ -48,6 +48,13 @@ first date header, or its own top row above the empty message), so it never move
 Rune keeps only those two controls at the top: it has no inline title/message filter and no Project/All projects
 chips, and its scope stays reachable through the `sessions.scope_toggle` command and the `appearance.session_scope`
 setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps its scope control and inline filter.
+On Rune desktop the left sidebar has a fourth **Search** view beside Sessions, Files and Git, opened by ⌘⇧F or its
+icon. It runs a content search over the same project or session worktree as Files, groups results by collapsible
+file, highlights each match on its trimmed line, and clicking a row (or entering it with the arrow keys) opens the
+file tab at that line and column while the panel stays open. The query has case, whole-word and regex toggles plus
+collapsed include/exclude globs; typed queries debounce 200 ms and stale replies are dropped. An editor selection
+seeds the query. The query and results persist while switching sidebar tabs, and Esc returns focus to the editor.
+The TUI and the phone keep their existing sidebar.
 
 | Kind | Shows |
 | --- | --- |

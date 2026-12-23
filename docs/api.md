@@ -272,6 +272,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | PUT | `/api/project/{id}/file` | `?path=`, `?session=`; `{content, expected_revision}` | writes only if the revision still matches; `"new"` creates; 409 `stale_file` ([File writes](#file-writes-k10)) |
 | POST | `/api/project/{id}/file/open` | `?path=`, `?session=` | hands a regular workspace file to the OS default application (`open`, `xdg-open`, `startfile`) on Core's machine; refused unless the request comes straight from loopback; with `?reveal=1` it instead shows a file, a folder, or (empty `path`) the workspace root in the file manager (`open -R`, `xdg-open` on the folder or the file's parent, `explorer /select,`; the root itself opens as a folder) and returns `{revealed}` |
 | GET | `/api/project/{id}/files/search` | `?q=`, `?limit=`, `?directories=`, `?session=` | `{query, paths}`: visible paths containing `q` |
+| GET | `/api/project/{id}/files/grep` | `?q=`, `?limit=`, `?regex=`, `?case=`, `?word=`, `?include=`, `?exclude=`, `?session=`, `?worktree=` | `{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}], file_count, match_count, truncated, engine}`: content matches grouped by file ([Content search](#content-search)) |
 | GET | `/api/project/{id}/prompts` | `?q=`, `?limit=`, `?before=` | prompt history for Up-arrow recall, newest first |
 | GET | `/api/project/{id}/mcp` | | this project's `.mcp.json` and `.agents/mcp.json`: `{project_id, file, exists, revision, error, warnings, servers, files, duplicates}`; never starts a server ([mcp.md](mcp.md#project-servers)) |
 | GET | `/api/project/{id}/mcp/{name}` | | one project MCP row plus `tool_names` and `log`; never starts a server |
@@ -2042,6 +2043,32 @@ query, rebuilt before answering after a file mutation or a watcher
 seconds old (that query is answered from the older index). Invalid input returns 400: `q` must be at most 256
 characters, contain no NUL or backslash, and not start with `/` or contain a `..`
 segment; `limit` must be a non-negative integer.
+
+### Content search
+
+`GET /api/project/{id}/files/grep?q=&limit=&regex=&case=&word=&include=&exclude=&session=&worktree=`
+searches file contents under the selected root: the project checkout, a named
+session's directory (`session=`), or a registered checkout/session worktree
+(`worktree=`, a path or session id). It replies
+`{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}],
+file_count, match_count, truncated, engine}` grouped by file in path order. Lines
+and columns are 1-based characters and `length` is the match length in characters;
+long lines are clipped around the first match within 300 characters and
+`text_offset` states the clipped window's 0-based character offset in the full
+line. One match per matching line is returned. `regex=1` treats `q` as a regular
+expression and an invalid expression is 400 with a readable message; `case=1`
+matches case (the default ignores case); `word=1` requires whole words.
+`include=`/`exclude=` are comma-separated shell globs (`**` spans directories);
+`limit` defaults to 200 and is capped at 2,000 matches in total, with at most 200
+matches per file; `truncated` reports either cap being reached. Visibility matches
+the name search: Git tracked plus untracked minus ignored, hidden files and `.git`
+skipped, symlinks never followed, binary files and files over 1 MiB skipped. `rg`
+is used when it is on PATH (same lookup as the `grep` tool); otherwise a killable
+Python scan produces the same result and `engine` reports `rg` or `python`. Either
+engine runs in a subprocess off the event loop, takes at most 10 seconds, and is
+killed after the match budget, when the client disconnects or when a newer search
+for the same root supersedes it. Query text is always passed as the pattern value
+(`-e` and `--`), never as a flag.
 
 `GET /api/project/{id}/prompts?q=&limit=&before=` is the prompt history for Up-arrow
 recall: `{"prompts": [{"id", "text", "image_count", "session_id", "created"}]}`,
