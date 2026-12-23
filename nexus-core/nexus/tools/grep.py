@@ -14,11 +14,11 @@ import contextlib
 import json
 import os
 import re
-import shutil
 import sys
 from pathlib import Path
 from typing import Any
 
+from .. import executables
 from ..llmhub.types import ToolSpec
 from .base import Tool, ToolContext, ToolError, arguments, clip, resolve
 from .suggest import did_you_mean
@@ -54,11 +54,12 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         raise ToolError("max_matches must be a positive integer")
     limit = min(limit, MAX_MATCHES)
     regex = args.get("regex", True) is not False
+    rg = executables.find("rg")
     if regex:
         try:
             re.compile(pattern)
         except re.error as exc:
-            if not shutil.which("rg"):  # with rg the pattern is rg syntax, so only rg can judge it
+            if not rg:  # with rg the pattern is rg syntax, so only rg can judge it
                 raise ToolError(f"invalid pattern: {exc}") from exc
     # A directory or a single file. Like `read`, it may leave the workspace; permission rules gate that.
     root = resolve(ctx, args.get("path") or ".", outside=True)
@@ -70,8 +71,8 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
                "hidden": bool(args.get("include_hidden")), "glob": file_glob}
     per_file = mode == "content" and not root.is_file()
     try:
-        if shutil.which("rg"):
-            matches, more = await asyncio.wait_for(_rg(workspace, root, pattern, limit, per_file=per_file, **options), TIMEOUT)
+        if rg:
+            matches, more = await asyncio.wait_for(_rg(rg, workspace, root, pattern, limit, per_file=per_file, **options), TIMEOUT)
         else:
             matches, more = await asyncio.wait_for(_python(workspace, root, pattern, limit, per_file=per_file, **options), TIMEOUT)
     except TimeoutError as exc:
@@ -114,9 +115,9 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
     return clip(prefix + "\n".join(lines))
 
 
-async def _rg(workspace: Path, root: Path, pattern: str, limit: int, *, regex: bool, ignore_case: bool,
+async def _rg(rg: str, workspace: Path, root: Path, pattern: str, limit: int, *, regex: bool, ignore_case: bool,
               hidden: bool, glob: str | None, per_file: bool) -> tuple[list[tuple[str, int, str]], bool]:
-    command = ["rg", "--null", "--no-heading", "--line-number", "--color", "never", "--sort", "path",
+    command = [rg, "--null", "--no-heading", "--line-number", "--color", "never", "--sort", "path",
                "--max-filesize", "2M", "--max-columns", str(MAX_LINE_CHARS), "--max-columns-preview", "--no-messages", "--with-filename"]
     if not regex:
         command.append("--fixed-strings")

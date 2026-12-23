@@ -10,7 +10,6 @@ import contextlib
 import hashlib
 import json
 import os
-import shutil
 import time
 from pathlib import Path
 from typing import Any
@@ -196,7 +195,8 @@ def check_voice() -> list[Row]:
 
 
 def check_rg() -> Row:
-    path = shutil.which("rg")
+    from . import executables
+    path = executables.find("rg")
     if path:
         return _row("rg", "ok", path)
     return _row("rg", "warn", "not installed; grep falls back to a slower scan")

@@ -1,6 +1,6 @@
 # 15 — ripgrep in Settings > Tools
 
-**Status:** Planned; implementation not approved yet (2026-12-22). **After:** nothing; land before
+**Status:** Implemented 2026-12-23 (user approved 2026-12-23); full `nexus check` runs at landing. **After:** nothing; land before
 [16](16-lsp-kernel.md) (shared Settings and lookup code).
 
 User request (2026-12-22): `grep` should use ripgrep when the user's system has it; Settings > Tools should say Nexus
@@ -47,8 +47,8 @@ prefers it and show how to install it (`brew install ripgrep`).
 
 ## Done when
 
-- [ ] Tests: `rg` on `PATH`; only in a fallback folder; missing; present but failing `--version`.
-- [ ] `grep` uses `rg` when Core starts with a minimal `PATH` and Homebrew's copy exists.
-- [ ] Installing `rg` while Core runs changes both the next `grep` and the row, without a restart.
-- [ ] Paired TUI and Rune screenshots of both states; the copied command is correct.
+- [x] Tests: `rg` on `PATH`; only in a fallback folder; missing; present but failing `--version`.
+- [x] `grep` uses `rg` when Core starts with a minimal `PATH` and Homebrew's copy exists.
+- [x] Installing `rg` while Core runs changes both the next `grep` and the row, without a restart.
+- [x] Paired TUI and Rune screenshots of both states; the copied command is correct.
 - [ ] `nexus check` passes.

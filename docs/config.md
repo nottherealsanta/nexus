@@ -106,7 +106,12 @@ rather than opening a separate screen.
   new session. The TUI highlights one chip and ←/→ choose, Enter toggles; NSH
   toggles each chip directly. Both write `tools.disabled`. Below the grid, both
   clients show the web search service's state and a **Start web search** row
-  (below).
+  (below), and a **ripgrep** status row: `ripgrep <version> · <path>` when Core
+  finds it, or `Not installed · using the slower built-in search` with a
+  **Copy install command** row (the package-manager command Core chose for its
+  machine) only while it is missing. The row refreshes when Settings opens; see
+  [tools.md](tools.md#grep-glob) for lookup and engine differences. Tools is not
+  in the phone Settings list.
 
 `GET /api/config` returns `{revision, values, defaults, schema, errors}`.
 `PATCH /api/config` accepts `{expected_revision, set: {"defaults.effort":
@@ -246,6 +251,14 @@ User config only; a project file cannot set this. It is off by default and is no
 The old `[zmx]` table remains an alias. Legacy `claude_backend` values are accepted from existing files but ignored;
 new writes selecting the PTY are rejected. Claude models use the direct Messages provider. Google's terms for
 this use are not verified; Settings › External workers says so.
+
+## ripgrep
+
+There is no `rg` config key or on/off switch: `grep` always prefers ripgrep when Core finds it (every
+call checks `PATH`, then `$HOMEBREW_PREFIX/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
+`~/.cargo/bin`). `GET /api/services` reports the `ripgrep` row (`found`, `path`, `version`,
+`install_command`), with the version cached by path and modification time and probed off the event
+loop. Settings › Tools shows it and copies the install command; Core never runs a package manager.
 
 ## `[web]`
 

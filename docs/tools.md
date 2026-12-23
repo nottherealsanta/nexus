@@ -709,10 +709,20 @@ matches; there are more …]` is added. A line over 2000 characters is cut and
 marked. `no matches` is the empty result. Files over 2 MiB and binary files
 are skipped. A search over 20 s is stopped with an error.
 
-With `rg` on PATH the search is `rg` (Rust regex syntax, which cannot
-backtrack catastrophically). Without it, a Python `re` scan runs in a
-killable subprocess (`_grep_scan.py`, started with `-I`) over the same file list,
-so a runaway pattern is killed, not run in the daemon.
+Core looks for `rg` on every call: first on its `PATH`, then in `$HOMEBREW_PREFIX/bin`,
+`/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin` and `~/.cargo/bin` (`nexus/executables.py`).
+Core's own `PATH` is not changed; `rg` runs from the absolute path found. With `rg`, the search
+uses Rust regex syntax, which cannot backtrack catastrophically, and is the only engine that reads
+`.ignore` and `.rgignore`. Without it, a Python `re` scan runs in a killable subprocess
+(`_grep_scan.py`, started with `-I`) over the same file list, so a runaway pattern is killed, not
+run in the daemon. Both have the 20 s limit.
+
+Settings › Tools shows whether Core found ripgrep (`ripgrep 16.0.0 · /path/to/rg`, or
+`Not installed · using the slower built-in search`). When it is missing, a **Copy install command**
+row copies the command Core chose for this machine (`brew install ripgrep`, otherwise `apt`, `dnf`,
+`pacman` or `cargo`); Nexus never runs it. The row and the next `grep` pick up an install without
+restarting Core. `nexus doctor` checks the same lookup and warns at startup while `rg` is missing.
+Not on phones: Settings › Tools is desktop/web.
 
 ### `glob {pattern, path?, include_hidden?}`
 
@@ -720,8 +730,9 @@ A shell glob relative to `path` with brace alternatives such as `**/*.{rs,py}` (
 directories only. Returns up to 200 sorted paths (directories end in `/`); more
 adds `[showing 200 of N matches …]`. At most 4 `**` segments and 1024 characters.
 
-`nexus doctor` checks for `rg`. If missing, startup warns and the Python scanner remains available.
-The installer can install ripgrep via Cargo with `NEXUS_INSTALL_RG=1`; otherwise it prints package-manager hints.
+`nexus doctor` checks for `rg` through the same lookup as `grep`. If missing, startup warns and the Python
+scanner remains available. The installer can install ripgrep via Cargo with `NEXUS_INSTALL_RG=1`; otherwise it
+prints package-manager hints.
 
 ## Web and browser errors
 
