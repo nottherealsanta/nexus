@@ -162,19 +162,30 @@ def routes(service: TerminalService, runtime: Runtime, wrap: Callable[..., Any],
         data = await body(request)
         project_id = text(data, "project_id")
         project = runtime.project(project_id)
-        try:
-            workspace = Path(text(data, "workspace")).expanduser().resolve(strict=True)
-        except OSError as exc:
-            raise ValueError("workspace does not exist") from exc
         session_id = data.get("session_id")
         if session_id is not None:
             if not isinstance(session_id, str):
                 raise ValueError("invalid session_id")
             session = runtime.session(session_id)
-            if session.project_id != project_id or workspace != Path(session.directory).resolve():
+            if session.project_id != project_id:
                 raise ValueError("workspace does not match session")
-        elif not workspace.is_relative_to(Path(project.path).resolve()):
-            raise ValueError("workspace is outside project")
+            base = Path(session.directory)
+        else:
+            base = Path(project.path)
+        raw_workspace = text(data, "workspace")
+
+        def resolve_workspace() -> Path:
+            try:
+                workspace = Path(raw_workspace).expanduser().resolve(strict=True)
+            except OSError as exc:
+                raise ValueError("workspace does not exist") from exc
+            if not workspace.is_dir():
+                raise ValueError("workspace is not a directory")
+            if not workspace.is_relative_to(base.resolve()):
+                raise ValueError("workspace does not match session" if session_id is not None else "workspace is outside project")
+            return workspace
+
+        workspace = await asyncio.to_thread(resolve_workspace)
         term = service.create(project_id=project_id, workspace=str(workspace), creator=text(data, "client_id"),
                               session_id=session_id, rows=data.get("rows", 24), cols=data.get("cols", 80))
         return JSONResponse(term.metadata(), status_code=201, headers={"cache-control": "no-store"})

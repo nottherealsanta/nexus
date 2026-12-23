@@ -112,8 +112,9 @@ Core owns each PTY, not a client; agent bash jobs are separate pipe processes
 (client identity, not an agent), `status` (`running`, `exited`, `closed`, or
 `ended`), creation and end timestamps, dimensions, exit code or terminating
 signal where known, and current controller identity or null. A session directory
-change never moves an existing terminal. Validate the chosen workspace against
-the project and any associated session before spawning; reject mismatches.
+change never moves an existing terminal. Creation accepts an existing directory
+below the session's directory (or the project root when there is no session),
+checked after resolving symlinks; anything outside is rejected.
 List and individual-resource operations must enforce the same project access
 checks as creation. IDs are not authorization credentials.
 
