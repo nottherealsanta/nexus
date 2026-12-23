@@ -180,10 +180,12 @@ strip's right end). Leader keys follow Ctrl+X.
 | Join right | `layout.join_right` | `shift+right` | when possible |
 | Join down | `layout.join_down` | `shift+down` | when possible |
 | Focus group left / right / up / down | `layout.focus_left` ... | `left` `right` `up` `down` | no |
+| Focus group 1 / 2 / 3 / 4 (Rune) | `layout.focus_group_1` ... | none (Ctrl+1..4) | no |
 | Move tab to group left / right / up / down | `layout.move_left` ... | `alt+left` ... | no |
 | Close tab | `layout.tab_close` | `w` (TUI also Ctrl+W) | yes |
 | Open to the side | `layout.open_to_side` | none (Ctrl/Cmd+click) | row menus |
 | Group menu | `layout.group_menu` | `.` | is the menu |
+| Zen mode (Rune) | `layout.zen` | `z` | no |
 
 Alt+X (`/close`), Alt+[ and Alt+] keep their ids (`session.tab_close`, `session.tab_prev`, `session.tab_next`) and act
 on the focused group's tabs. Ctrl+\` is `terminal.open`: it focuses the most recent terminal tab or opens one in a
@@ -233,6 +235,23 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
   `rune-kit` `SplitPane` handles that drag, clamp and step with the keyboard.
 - **Keys:** the manifest's `layout.split_*`, `layout.join_*`, `layout.focus_*`, `layout.move_*`, `layout.tab_close`
   and `layout.group_close` ids are implemented, and the group menu mirrors the split, join and close rows.
+- **Group focus by number (Rune):** `layout.focus_group_1` to `layout.focus_group_4` on Ctrl+1 to Ctrl+4 focus
+  groups in reading order (left to right, then top to bottom, from the layout tree) and are unavailable when that
+  group does not exist. Cmd+1 and Cmd+2 stay with the sidebar tabs; a focused terminal keeps Ctrl+1 to Ctrl+4 for
+  itself, as it received them before group focus existed.
+- **Zen (Rune):** `layout.zen` (Ctrl+X `z`) hides the project rail, both sidebars and the top bar and shows only
+  the focused group; running it again or pressing Esc when nothing else handles Esc restores exactly the previous
+  shell state. It is never persisted, so a restart opens normally. Palette session and file opens work inside zen.
+  A hidden approval or question stays as a small waiting indicator; clicking it leaves zen and opens that session.
+  Asking for something zen hides (Settings, a sidebar or the right panel) ends it and shows that. On macOS a bare strip
+  above the tabs keeps the window buttons clear and moves the window.
+- **Breadcrumbs (Rune):** `src/breadcrumbs.rs` replaces the path text in source and media headers with folder
+  segments from the workspace or worktree root to the file, or from `~` or `/` for host files. Each segment opens
+  an anchored dropdown of the entries beside it, folders first with the current entry marked; choosing a folder
+  shows its contents in the same dropdown, and choosing a file opens it through `open_path` as a preview tab in the
+  same group. Arrows, Enter and Esc drive the dropdown; a narrow header collapses middle segments into `…` while
+  the file name stays visible. Listings are requested only when a dropdown opens and stale replies are dropped.
+  Diff tabs keep their present header.
 - **Group menu:** the `⋯` at the strip's right end opens an anchored popover below its trigger (0.96 scale from the
   trigger, the kit's overlay spring, elevated), so opening it never pushes the timeline down; an outside press closes
   it, and the menu includes **New terminal** (`layout.terminal.split`). The divider is a visible `border_strong` line
