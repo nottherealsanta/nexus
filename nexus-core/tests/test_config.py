@@ -427,3 +427,87 @@ def test_child_handoff_defaults_and_validation(tmp_path):
                      ("context.child_handoff_percent", 101), ("context.child_handoff_percent", 1.5)):
         with pytest.raises(ValueError):
             config.patch(config.read()["revision"], {key: bad}, [])
+
+
+def test_config_cache_sees_external_edits_including_equal_size(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[defaults]\neffort = "low"\n')
+    config = ConfigFile(path)
+    assert config.read()["values"]["defaults"]["effort"] == "low"
+    before = path.stat()
+    path.write_text('[defaults]\neffort = "new"\n')
+    after = path.stat()
+    assert after.st_size == before.st_size
+    assert config.read()["values"]["defaults"]["effort"] == "new"
+    # A rewrite that restored the old mtime and kept the size is still seen.
+    import os
+
+    restored = path.stat()
+    path.write_text('[defaults]\neffort = "old"\n')
+    os.utime(path, ns=(restored.st_atime_ns, restored.st_mtime_ns))
+    assert (path.stat().st_size, path.stat().st_mtime_ns) == (restored.st_size, restored.st_mtime_ns)
+    assert config.read()["values"]["defaults"]["effort"] == "old"
+    path.unlink()
+    assert config.read()["values"]["defaults"]["effort"] == ""
+    path.write_text('[defaults]\neffort = "low"\n')
+    assert config.read()["values"]["defaults"]["effort"] == "low"
+
+
+def test_config_cache_returns_independent_copies(tmp_path):
+    path = tmp_path / "config.toml"
+    path.write_text('[defaults]\neffort = "low"\n')
+    config = ConfigFile(path)
+    first = config.read()
+    first["values"]["defaults"]["effort"] = "mutated"
+    first["values"]["agents"]["models"]["x"] = ["codex/x"]
+    first["errors"].append("mutated")
+    first["defaults"]["defaults"]["effort"] = "mutated"
+    second = config.read()
+    assert second["values"]["defaults"]["effort"] == "low"
+    assert second["values"]["agents"]["models"] == {}
+    assert second["errors"] == []
+    assert second["defaults"]["defaults"]["effort"] == ""
+    raw, doc, _ = config._read()
+    doc["defaults"]["effort"] = "mutated"
+    _, fresh_doc, _ = config._read()
+    assert fresh_doc["defaults"]["effort"] == "low"
+    assert raw == path.read_bytes()
+
+
+def test_config_write_then_read_returns_new_value(tmp_path):
+    path = tmp_path / "config.toml"
+    config = ConfigFile(path)
+    assert config.read()["values"]["defaults"]["effort"] == ""
+    result = config.patch(config.read()["revision"], {"defaults.effort": "high"}, [])
+    assert result["values"]["defaults"]["effort"] == "high"
+    assert config.read()["values"]["defaults"]["effort"] == "high"
+    config.edit_mcp_server("demo", {"command": "demo"}, create=True)
+    assert config.read()["values"]["mcp"]["servers"]["demo"]["command"] == "demo"
+    assert config.mcp_servers() == {"demo": {"command": "demo"}}
+
+
+def test_config_repeated_reads_parse_once(tmp_path, monkeypatch):
+    import nexus.config as config_mod
+
+    path = tmp_path / "config.toml"
+    path.write_text('[defaults]\neffort = "low"\n')
+    config = ConfigFile(path)
+    assert config.read()["values"]["defaults"]["effort"] == "low"
+    calls = 0
+    real = config_mod._parse_config
+
+    def counting(raw):
+        nonlocal calls
+        calls += 1
+        return real(raw)
+
+    monkeypatch.setattr(config_mod, "_parse_config", counting)
+    for _ in range(20):
+        assert config.read()["values"]["defaults"]["effort"] == "low"
+    assert calls == 0  # parsed during the warm-up read; every later read is a cache hit
+    path.write_text('[defaults]\neffort = "high"\n')
+    for _ in range(20):
+        assert config.read()["values"]["defaults"]["effort"] == "high"
+    assert calls == 1
+    assert config.read()["values"]["defaults"]["effort"] == "high"
+    assert calls == 1
