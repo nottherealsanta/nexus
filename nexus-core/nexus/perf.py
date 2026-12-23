@@ -10,6 +10,8 @@ the loop thread's Python stack, so a stall with no request in flight still
 names the code that held the loop. When the loop is waiting for a watched lock (the store's write lock), the
 holder thread's stack is read too, so a stall names what the loop waited for. Only timings, sizes, route names and code
 locations are kept, never bodies, query strings, headers or variable values.
+Slow turn starts (from turn start to the first `turn_request`) keep only the turn id, total
+and phase timings; phases are named in `TURN_START_PHASES` and the remainder is `other`.
 """
 
 from __future__ import annotations
@@ -31,6 +33,10 @@ log = logging.getLogger("nexus.perf")
 
 #: A request at least this slow is kept in `slow` and logged.
 SLOW_MS = float(os.environ.get("NEXUS_PERF_SLOW_MS") or 250)
+#: A turn start from turn start to the first `turn_request` at least this slow is kept and logged.
+TURN_START_SLOW_MS = 500.0
+TURN_START_PHASES = ("scheduling", "agent_build", "hooks", "prompt_persist", "image_lookup", "refresh",
+                     "writer_wait", "begin_request", "other")
 #: The event-loop watcher's tick, and the lateness that counts as a stall.
 LAG_TICK = 0.1
 STALL_MS = 100.0
@@ -64,11 +70,13 @@ class _Route:
 
 
 class Perf:
-    def __init__(self, *, slow_ms: float = SLOW_MS) -> None:
+    def __init__(self, *, slow_ms: float = SLOW_MS, turn_start_slow_ms: float = TURN_START_SLOW_MS) -> None:
         self.slow_ms = slow_ms
+        self.turn_start_slow_ms = turn_start_slow_ms
         self.started = time.time()
         self.routes: dict[str, _Route] = {}
         self.slow: deque[dict[str, Any]] = deque(maxlen=200)
+        self.slow_turn_starts: deque[dict[str, Any]] = deque(maxlen=200)
         self.stalls: deque[dict[str, Any]] = deque(maxlen=200)
         self.inflight: dict[int, tuple[str, float, str | None]] = {}
         self._ids = count(1)
@@ -149,6 +157,24 @@ class Perf:
                     "".join(f"\n  {h['lock']} held by {h['thread']}: " + " <- ".join(reversed(h["stack"]))
                             for h in holders))
 
+    def record_turn_start(self, turn_id: str, total_ms: float, phases: dict[str, float]) -> None:
+        """Keep one slow turn start and log it; below the threshold nothing is recorded."""
+        if total_ms < self.turn_start_slow_ms:
+            return
+        total_ms = round(total_ms, 1)
+        rounded = {name: round(phases.get(name, 0.0), 1) for name in TURN_START_PHASES if name != "other"}
+        other = round(total_ms - sum(rounded.values()), 1)
+        if other < 0:
+            largest = max(rounded, key=rounded.get) if rounded else None
+            if largest is not None:
+                rounded[largest] = round(rounded[largest] + other, 1)
+            other = 0.0
+        rounded["other"] = max(0.0, other)
+        entry = {"at": round(time.time(), 3), "turn_id": turn_id, "total_ms": total_ms, "phases": rounded}
+        self.slow_turn_starts.append(entry)
+        log.warning("slow turn start %s %.1f ms: %s", turn_id, total_ms,
+                    ", ".join(f"{name} {value:.1f} ms" for name, value in rounded.items()))
+
     async def watch(self) -> None:
         loop = asyncio.get_running_loop()
         self._loop_thread = threading.get_ident()
@@ -217,11 +243,13 @@ class Perf:
         routes = sorted((s.json(k) for k, s in self.routes.items()), key=lambda r: -r["mean_ms"] * r["count"])
         return {
             "since": round(self.started, 3), "pid": os.getpid(), "slow_ms": self.slow_ms,
+            "turn_start_slow_ms": self.turn_start_slow_ms,
             "cpu_percent": self.cpu_percent,
             "loop": {"ticks": self.lag_ticks, "max_late_ms": round(self.lag_max_ms, 1),
                      "late": dict(self.lag_buckets), "tasks": len(asyncio.all_tasks())
                      if _running() else None},
             "routes": routes, "slow": list(self.slow), "stalls": list(self.stalls),
+            "slow_turn_starts": list(self.slow_turn_starts),
             "inflight": [{"route": n, "open_ms": round((time.perf_counter() - s) * 1000, 1), "trace": t}
                          for n, s, t in self.inflight.values()],
         }
@@ -312,6 +340,12 @@ def render(core: dict[str, Any] | None, client: list[dict[str, Any]], *, top: in
             for s in core["slow"][-top:]:
                 out.append(f"  {_clock(s['at'])}  {s['route']:<30} {s['ms']:>8} ms  cpu {s['cpu_ms']:>7} ms  "
                            f"{s['bytes'] or '-':>9} B  {s['trace'] or ''}")
+        if core.get("slow_turn_starts"):
+            out.append("")
+            out.append(f"Slow turn starts ≥{core.get('turn_start_slow_ms', TURN_START_SLOW_MS):.0f} ms (newest last):")
+            for s in core["slow_turn_starts"][-top:]:
+                phases = ", ".join(f"{name} {value:.1f} ms" for name, value in s["phases"].items())
+                out.append(f"  {_clock(s['at'])}  {s['total_ms']:>8} ms  {s['turn_id']}  {phases}")
     loads = [e for e in client if e.get("kind") == "history"]
     slow = [e for e in client if e.get("kind") == "request"]
     out.append("")

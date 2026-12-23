@@ -51,25 +51,37 @@ async def run(args: dict[str, Any], ctx: ToolContext) -> str:
         raise ToolError("offset and limit must be integers") from None
     if offset < 1 or limit < 1:
         raise ToolError("offset and limit must be positive")
+    loaded = await asyncio.to_thread(_load, path, display, offset, limit, ctx.cwd_changed)
+    if loaded is None:
+        raise ToolError(f"{display} does not exist" + await did_you_mean(ctx, path))
+    kind, payload, mime = loaded
+    if kind == "image":
+        return await _image(ctx, path, display, payload, mime, dim)
+    return payload
+
+
+def _load(path: Any, display: str, offset: int, limit: int,
+          cwd_changed: bool) -> tuple[str, Any, str | None] | None:
     if path.is_dir():
         entries = sorted(p.name + ("/" if p.is_dir() else "") for p in path.iterdir())
-        return _page(f"{display} is a directory ({len(entries)} entries):\n", entries, offset, limit, directory=True)
+        return "text", _page(f"{display} is a directory ({len(entries)} entries):\n", entries, offset, limit,
+                             directory=True), None
     if not path.is_file():
-        raise ToolError(f"{display} does not exist" + await did_you_mean(ctx, path))
+        return None
     data = path.read_bytes()
     mime = _image_mime(data)
     if mime is not None:
-        return await _image(ctx, path, display, data, mime, dim)
+        return "image", data, mime
     if b"\x00" in data[:8192]:
         raise ToolError(f"{display} looks binary ({len(data)} bytes)")
     lines = data.decode("utf-8", "replace").splitlines()
     if not lines:
-        return f"[version {file_version(data)}]\n{display} is empty"
+        return "text", f"[version {file_version(data)}]\n{display} is empty", None
     if offset > len(lines):
         raise ToolError(f"offset {offset} is past the end of {display} ({len(lines)} lines)")
     prefix = f"[version {file_version(data)}]\n"
-    prefix += f"[path: {display}]\n" if ctx.cwd_changed else ""
-    return _page(prefix, lines, offset, limit)
+    prefix += f"[path: {display}]\n" if cwd_changed else ""
+    return "text", _page(prefix, lines, offset, limit), None
 
 
 def _page(prefix: str, lines: list[str], offset: int, limit: int, *, directory: bool = False) -> str:

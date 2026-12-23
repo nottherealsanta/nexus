@@ -260,6 +260,8 @@ class WalCheckpointer:
         self._interval = interval
         # Set by retention while idle: a WAL larger than this is truncated (never blocking writers for long).
         self.truncate_above: int | None = None
+        self._quiet_until = 0.0
+        self._quiet_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="store-checkpoint", daemon=True)
         self._thread.start()
@@ -271,6 +273,10 @@ class WalCheckpointer:
             return
         try:
             while not self._stop.wait(self._interval):
+                with self._quiet_lock:
+                    quiet = time.monotonic() < self._quiet_until
+                if quiet:
+                    continue
                 try:
                     conn.execute("pragma wal_checkpoint(passive)").fetchall()
                     limit = self.truncate_above
@@ -290,6 +296,11 @@ class WalCheckpointer:
             return os.path.getsize(f"{self._path}-wal")
         except OSError:
             return 0
+
+    def defer(self, seconds: float = 2.0) -> None:
+        """Keep checkpoints off the writer's back for `seconds` while a long delete is in progress."""
+        with self._quiet_lock:
+            self._quiet_until = max(self._quiet_until, time.monotonic() + seconds)
 
     def stop(self) -> None:
         self._stop.set()

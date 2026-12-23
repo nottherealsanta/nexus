@@ -63,7 +63,7 @@ def test_reindexing_a_turn_never_adds_a_second_row(world):
 def legacy(store):
     """Make the database look like one from before answers were indexed."""
     with store.db:
-        store.db.execute("delete from search_index where kind = 'final_answer'")
+        store._delete_search_index("kind = 'final_answer'")
         store.db.execute("delete from search_final_answer")
         store.db.execute("update turn set final_answer_message_id = null")
         store.db.execute("update storage_metrics set search_cursor = 0, search_coverage_cursor = 0, search_ready = 0")
