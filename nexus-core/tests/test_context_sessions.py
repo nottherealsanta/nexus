@@ -1,5 +1,6 @@
 """Handoff, automatic titles and /btw (PLAN K1-K3), offline with a scripted provider."""
 import asyncio
+import sqlite3
 
 import httpx
 import pytest
@@ -7,6 +8,7 @@ from conftest import remembering
 
 from nexus import oneshot
 from nexus import runtime as runtime_module
+from nexus.bus import Bus
 from nexus.llmhub.types import Done, Message, PartDone, ProviderError, Text, TextDelta, ToolCall, ToolResult, Usage
 from nexus.runtime import Runtime
 from nexus.server import build_app, make_runtime
@@ -591,3 +593,388 @@ async def test_started_snapshot_keeps_a_switched_off_tool_in_definition_order(en
     assert "bash" not in patched["tools"] and "bash" in patched["snapshot"]["tool_order"]
     after = (await client.get(f"/api/session/{sid}/snapshot")).json()
     assert "bash" not in after["tools"] and after["tool_order"] == before["tool_order"]
+
+
+def _handoff_gate(provider, monkeypatch):
+    gate = asyncio.Event()
+    started = asyncio.Event()
+    cancelled = asyncio.Event()
+    original = provider.stream
+
+    async def slow(req):
+        if "Write that handoff" in _last_user(req):
+            started.set()
+            try:
+                await gate.wait()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+        async for item in original(req):
+            yield item
+
+    monkeypatch.setattr(provider, "stream", slow)
+    return gate, started, cancelled
+
+
+async def _handoff_id(client, sid) -> str:
+    return (await client.get(f"/api/session/{sid}")).json()["handoff"]["id"]
+
+
+async def test_stop_before_completion_cancels_provider_and_leaves_no_session(env, monkeypatch):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    before = (await client.get(f"/api/session/{sid}/message")).json()
+    _gate, started, cancelled = _handoff_gate(provider, monkeypatch)
+    task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(started.wait(), 2)
+    handoff = (await client.get(f"/api/session/{sid}")).json()["handoff"]
+    assert handoff["reason"] == "user" and handoff["status"] == "running"
+    hid = handoff["id"]
+    assert (await client.post(f"/api/session/{sid}/prompt", json={"text": "blocked"})).status_code == 409
+    response = await client.post(f"/api/session/{sid}/handoff/{hid}/stop")
+    assert response.status_code == 200 and response.json() == {"id": hid, "status": "stopped"}
+    await asyncio.wait_for(cancelled.wait(), 2)
+    original = await task
+    assert original.status_code == 409 and original.json()["code"] == "handoff_stopped"
+    session = (await client.get(f"/api/session/{sid}")).json()
+    assert session["handing_off"] is False and session["handoff"] is None
+    assert session["archived"] is False and session["continued_to"] is None and session["state"] is None
+    assert len(rt.store.sessions()) == 1
+    assert (await client.get(f"/api/session/{sid}/message")).json() == before
+    stopped = session["stopped_handoffs"]
+    assert len(stopped) == 1 and stopped[0]["id"] == hid and stopped[0]["started_at"] == handoff["started_at"]
+    assert stopped[0]["stopped_at"] >= stopped[0]["started_at"]
+    events = (await client.get(f"/api/session/{sid}/event")).json()["events"]
+    handoff_events = [e for e in events if e["type"].startswith("session.handoff")]
+    assert [e["type"] for e in handoff_events] == [
+        "session.handoff_started", "session.handoff_stopping", "session.handoff_stopped"]
+    assert handoff_events[0]["data"]["handoff_id"] == hid
+    assert handoff_events[1]["data"] == {"handoff_id": hid}
+    assert handoff_events[2]["data"]["handoff_id"] == hid
+    assert not any(e["type"] == "oneshot" for e in events)
+    rejected = await task
+    assert rejected.status_code == 409
+    assert (await client.post(f"/api/session/{sid}/prompt", json={"text": "after stop"})).status_code == 202
+    await _until(lambda: sid not in rt.turns, "the prompt after a stop did not finish")
+
+
+async def test_double_stop_joins_and_a_stale_id_cannot_stop_a_newer_run(env, monkeypatch):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    _gate, started, cancelled = _handoff_gate(provider, monkeypatch)
+    first = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(started.wait(), 2)
+    hid1 = await _handoff_id(client, sid)
+    stops = await asyncio.gather(
+        client.post(f"/api/session/{sid}/handoff/{hid1}/stop"),
+        client.post(f"/api/session/{sid}/handoff/{hid1}/stop"))
+    assert [r.status_code for r in stops] == [200, 200]
+    assert [r.json() for r in stops] == [{"id": hid1, "status": "stopped"}] * 2
+    assert (await first).status_code == 409
+    await asyncio.wait_for(cancelled.wait(), 2)
+    types = [e["type"] for e in (await client.get(f"/api/session/{sid}/event")).json()["events"]
+             if e["type"].startswith("session.handoff")]
+    assert types == ["session.handoff_started", "session.handoff_stopping", "session.handoff_stopped"]
+
+    _gate2, started2, cancelled2 = _handoff_gate(provider, monkeypatch)
+    second = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(started2.wait(), 2)
+    hid2 = await _handoff_id(client, sid)
+    assert hid2 != hid1
+    stale = await client.post(f"/api/session/{sid}/handoff/{hid1}/stop")
+    assert stale.status_code == 200 and stale.json() == {"id": hid1, "status": "stopped"}
+    assert (await client.get(f"/api/session/{sid}")).json()["handoff"]["id"] == hid2
+    assert not second.done()
+    stopped = await client.post(f"/api/session/{sid}/handoff/{hid2}/stop")
+    assert stopped.status_code == 200 and stopped.json() == {"id": hid2, "status": "stopped"}
+    await asyncio.wait_for(cancelled2.wait(), 2)
+    assert (await second).status_code == 409
+
+
+async def test_stop_after_the_commit_point_waits_and_reports_completed(env, monkeypatch):
+    rt, client, _provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    original_ready = rt.create_session_ready
+    committed = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_ready(project, *, before_create=None, **fields):
+        created = await original_ready(project, before_create=before_create, **fields)
+        committed.set()
+        await release.wait()
+        return created
+
+    monkeypatch.setattr(rt, "create_session_ready", slow_ready)
+    task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(committed.wait(), 2)
+    hid = rt.store.unfinished_handoffs()[0]["id"]
+    stop_task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff/{hid}/stop"))
+    await asyncio.sleep(0.05)
+    assert not stop_task.done()  # after the commit point it waits for the run to finish
+    release.set()
+    stop_response = await stop_task
+    handoff_response = await task
+    assert stop_response.status_code == 200
+    body = stop_response.json()
+    assert body["id"] == hid and body["status"] == "completed" and body["session"]["id"]
+    assert handoff_response.status_code == 201
+    assert body["session"]["id"] == handoff_response.json()["session"]["id"]
+    old = (await client.get(f"/api/session/{sid}")).json()
+    assert old["continued_to"] == body["session"]["id"] and old["stopped_handoffs"] == []
+    events = (await client.get(f"/api/session/{sid}/event")).json()["events"]
+    assert [e["type"] for e in events if e["type"].startswith("session.handoff")] == [
+        "session.handoff_started", "session.handoff"]
+    again = await client.post(f"/api/session/{sid}/handoff/{hid}/stop")
+    assert again.status_code == 200 and again.json()["status"] == "completed"
+
+
+async def test_stop_before_the_commit_point_wins_even_after_the_summary_finished(env, monkeypatch):
+    rt, client, _provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    original_ready = rt.create_session_ready
+    before_commit = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_ready(project, *, before_create=None, **fields):
+        before_commit.set()
+        await release.wait()
+        return await original_ready(project, before_create=before_create, **fields)
+
+    monkeypatch.setattr(rt, "create_session_ready", slow_ready)
+    task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(before_commit.wait(), 2)
+    hid = (await _handoff_id(client, sid))
+    stop_task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff/{hid}/stop"))
+    await asyncio.sleep(0.02)
+    release.set()
+    stop_response = await stop_task
+    handoff_response = await task
+    assert stop_response.status_code == 200 and stop_response.json() == {"id": hid, "status": "stopped"}
+    assert handoff_response.status_code == 409 and handoff_response.json()["code"] == "handoff_stopped"
+    assert len(rt.store.sessions()) == 1
+    events = (await client.get(f"/api/session/{sid}/event")).json()["events"]
+    assert [e["type"] for e in events if e["type"].startswith("session.handoff")] == [
+        "session.handoff_started", "session.handoff_stopping", "session.handoff_stopped"]
+    oneshots = [e for e in events if e["type"] == "oneshot"]
+    assert len(oneshots) == 1 and oneshots[0]["data"]["kind"] == "handoff"
+    assert oneshots[0]["data"]["usage"] is not None
+
+
+async def test_handoff_remove_rules_and_idempotence(env, monkeypatch):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    response = await client.post(f"/api/session/{sid}/handoff")
+    assert response.status_code == 201, response.text
+    new_id = response.json()["session"]["id"]
+    events = (await client.get(f"/api/session/{sid}/event")).json()["events"]
+    hid = next(e for e in events if e["type"] == "session.handoff_started")["data"]["handoff_id"]
+    assert next(e for e in events if e["type"] == "session.handoff")["data"]["handoff_id"] == hid
+    stop = await client.post(f"/api/session/{sid}/handoff/{hid}/stop")
+    assert stop.status_code == 200 and stop.json()["status"] == "completed"
+    assert stop.json()["session"]["id"] == new_id
+    remove = await client.post(f"/api/session/{sid}/handoff/{hid}/remove")
+    assert remove.status_code == 409 and remove.json()["code"] == "handoff_not_stopped"
+    assert (await client.post(f"/api/session/{sid}/handoff/hnd_missing/stop")).status_code == 404
+    assert (await client.post(f"/api/session/{sid}/handoff/hnd_missing/remove")).status_code == 404
+    other = await _session(client, workspace)
+    assert (await client.post(f"/api/session/{other}/handoff/{hid}/stop")).status_code == 404
+    assert (await client.post(f"/api/session/{other}/handoff/{hid}/remove")).status_code == 404
+    await _turn(rt, client, other)
+
+    _gate, started, _cancelled = _handoff_gate(provider, monkeypatch)
+    task = asyncio.ensure_future(client.post(f"/api/session/{other}/handoff"))
+    await asyncio.wait_for(started.wait(), 2)
+    second_hid = await _handoff_id(client, other)
+    running_remove = await client.post(f"/api/session/{other}/handoff/{second_hid}/remove")
+    assert running_remove.status_code == 409 and running_remove.json()["code"] == "handoff_not_stopped"
+    stopped = await client.post(f"/api/session/{other}/handoff/{second_hid}/stop")
+    assert stopped.status_code == 200 and stopped.json()["status"] == "stopped"
+    assert (await task).status_code == 409
+    removed = await client.post(f"/api/session/{other}/handoff/{second_hid}/remove")
+    assert removed.status_code == 200 and removed.json() == {"id": second_hid, "status": "removed"}
+    again = await client.post(f"/api/session/{other}/handoff/{second_hid}/remove")
+    assert again.status_code == 200 and again.json() == {"id": second_hid, "status": "removed"}
+    session = (await client.get(f"/api/session/{other}")).json()
+    assert session["handoff"] is None and session["stopped_handoffs"] == []
+    events = (await client.get(f"/api/session/{other}/event")).json()["events"]
+    assert [e["type"] for e in events if e["type"].startswith("session.handoff")] == [
+        "session.handoff_started", "session.handoff_stopping", "session.handoff_stopped", "session.handoff_removed"]
+    assert events[-1]["data"] == {"handoff_id": second_hid}
+    assert (await client.post(f"/api/session/{other}/handoff/{second_hid}/stop")).json() == {
+        "id": second_hid, "status": "stopped"}
+
+
+async def test_stop_and_remove_leave_messages_and_the_next_request_prefix_unchanged(env, monkeypatch):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    first_request = provider.requests[0]
+    before_messages = (await client.get(f"/api/session/{sid}/message")).json()
+    before_snapshot = rt.snapshot_for(rt.session(sid))
+    _gate, started, _cancelled = _handoff_gate(provider, monkeypatch)
+    task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(started.wait(), 2)
+    hid = await _handoff_id(client, sid)
+    assert (await client.post(f"/api/session/{sid}/handoff/{hid}/stop")).json()["status"] == "stopped"
+    assert (await task).status_code == 409
+    assert (await client.get(f"/api/session/{sid}/message")).json() == before_messages
+    assert rt.snapshot_for(rt.session(sid)) == before_snapshot
+    assert (await client.post(f"/api/session/{sid}/handoff/{hid}/remove")).json()["status"] == "removed"
+    assert (await client.get(f"/api/session/{sid}/message")).json() == before_messages
+    assert rt.snapshot_for(rt.session(sid)) == before_snapshot
+    assert (await client.post(f"/api/session/{sid}/prompt", json={"text": "next"})).status_code == 202
+    await _until(lambda: sid not in rt.turns, "the next turn did not finish")
+    next_request = provider.requests[-1]
+    assert next_request.instructions == first_request.instructions
+    assert [t.name for t in next_request.tools] == [t.name for t in first_request.tools]
+    assert next_request.messages[0] == first_request.messages[0]
+    assert next_request.messages[1] == rt.store.messages(sid)[1].message
+    assert _last_user(next_request) == "next"
+
+
+async def test_auto_handoff_cannot_be_stopped_or_removed(env, monkeypatch):
+    rt, client, provider, workspace = env
+    monkeypatch.setattr(Runtime, "background_requests", True)
+
+    async def window(model):
+        return 100
+
+    rt.window_for = window
+    provider.input_tokens = 85
+    gate, started, _cancelled = _handoff_gate(provider, monkeypatch)
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    await asyncio.wait_for(started.wait(), 2)
+    handoff = (await client.get(f"/api/session/{sid}")).json()["handoff"]
+    assert handoff["reason"] == "auto" and handoff["status"] == "running"
+    hid = handoff["id"]
+    for path in ("stop", "remove"):
+        response = await client.post(f"/api/session/{sid}/handoff/{hid}/{path}")
+        assert response.status_code == 409 and response.json()["code"] == "handoff_auto"
+    gate.set()
+    await _until(lambda: len(rt.store.sessions()) == 2, "the automatic handoff did not finish")
+    new = next(s for s in rt.store.sessions() if s.id != sid)
+    await _until(lambda: new.id not in rt.turns, "the automatic continuation turn did not finish")
+    for path in ("stop", "remove"):
+        response = await client.post(f"/api/session/{sid}/handoff/{hid}/{path}")
+        assert response.status_code == 409 and response.json()["code"] == "handoff_auto"
+
+
+async def test_new_compact_works_after_a_stop(env, monkeypatch):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    original_stream = provider.stream
+    _gate, started, _cancelled = _handoff_gate(provider, monkeypatch)
+    task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(started.wait(), 2)
+    hid = await _handoff_id(client, sid)
+    assert (await client.post(f"/api/session/{sid}/handoff/{hid}/stop")).json()["status"] == "stopped"
+    assert (await task).status_code == 409
+    monkeypatch.setattr(provider, "stream", original_stream)
+    response = await client.post(f"/api/session/{sid}/handoff")
+    assert response.status_code == 201, response.text
+    new = response.json()["session"]
+    assert new["continued_from"] == sid
+    await _until(lambda: new["id"] not in rt.turns, "the continuation after a stop did not finish")
+
+
+def test_an_older_database_gains_the_handoff_table(tmp_path):
+    path = tmp_path / "nexus.db"
+    store = Store(path)
+    store.close()
+    db = sqlite3.connect(path)
+    db.execute("drop table handoff")
+    db.commit()
+    db.close()
+    store = Store(path)
+    try:
+        assert store.db.execute(
+            "select count(*) from sqlite_master where type = 'table' and name = 'handoff'").fetchone()[0] == 1
+        assert store.unfinished_handoffs() == []
+    finally:
+        store.close()
+
+
+async def test_stopped_handoff_persists_across_reopen_and_restart(env, monkeypatch):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    _gate, started, _cancelled = _handoff_gate(provider, monkeypatch)
+    task = asyncio.ensure_future(client.post(f"/api/session/{sid}/handoff"))
+    await asyncio.wait_for(started.wait(), 2)
+    hid = await _handoff_id(client, sid)
+    started_at = (await client.get(f"/api/session/{sid}")).json()["handoff"]["started_at"]
+    assert (await client.post(f"/api/session/{sid}/handoff/{hid}/stop")).json()["status"] == "stopped"
+    assert (await task).status_code == 409
+
+    reopened = Runtime(remembering(Store(rt.store.path), "fake/m"), Bus())
+    try:
+        reopened.recover()
+        session = reopened.session_json(reopened.session(sid))
+        assert session["handoff"] is None and session["handing_off"] is False
+        assert session["stopped_handoffs"] == [{
+            "id": hid, "started_at": started_at,
+            "stopped_at": session["stopped_handoffs"][0]["stopped_at"]}]
+        assert reopened.remove_handoff(sid, hid) == {"id": hid, "status": "removed"}
+        assert reopened.session_json(reopened.session(sid))["stopped_handoffs"] == []
+    finally:
+        reopened.store.close()
+
+    after_reopen = Store(rt.store.path)
+    try:
+        assert after_reopen.handoff(hid)["status"] == "removed"
+    finally:
+        after_reopen.close()
+
+
+async def test_restart_mid_run_records_a_user_handoff_as_stopped(env):
+    rt, client, _provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    hid, started_at = "hnd_midrun", 1000.0
+    rt.store.start_handoff(hid, sid, "user", started_at)
+    rt.bus.publish("session.handoff_started", {
+        "session_id": sid, "handoff_id": hid, "reason": "user", "started_at": started_at}, session_id=sid)
+    restarted = make_runtime(remembering(Store(rt.store.path), "fake/m"))
+    try:
+        session = restarted.session_json(restarted.session(sid))
+        assert session["handoff"] is None and session["handing_off"] is False
+        assert len(session["stopped_handoffs"]) == 1
+        assert session["stopped_handoffs"][0]["id"] == hid
+        assert session["stopped_handoffs"][0]["started_at"] == started_at
+        assert restarted.store.continuation_of(sid) is None
+        types = [e["type"] for e in restarted.store.events(sid) if e["type"].startswith("session.handoff")]
+        assert types == ["session.handoff_started", "session.handoff_stopped"]
+    finally:
+        restarted.store.close()
+
+
+async def test_session_and_tree_deletion_clean_up_handoff_rows(env):
+    rt, client, _provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    project = rt.project(rt.session(sid).project_id)
+    child = rt.store.create_session(project, title="child", agent="build", parent=rt.session(sid))
+    rt.store.start_handoff("hnd_parent", sid, "user", 1.0)
+    rt.store.start_handoff("hnd_child", child.id, "user", 1.0)
+    assert (await client.delete(f"/api/session/{sid}")).status_code == 204
+    assert rt.store.session(sid) is None and rt.store.session(child.id) is None
+    assert rt.store.handoff("hnd_parent") is None and rt.store.handoff("hnd_child") is None
+
+    other = await _session(client, workspace)
+    await _turn(rt, client, other)
+    response = await client.post(f"/api/session/{other}/handoff")
+    assert response.status_code == 201
+    new_id = response.json()["session"]["id"]
+    await _until(lambda: new_id not in rt.turns, "the continuation turn did not finish")
+    hid = (await client.get(f"/api/session/{other}/event")).json()["events"]
+    hid = next(e for e in hid if e["type"] == "session.handoff_started")["data"]["handoff_id"]
+    assert rt.store.handoff(hid)["to_session_id"] == new_id
+    assert (await client.delete(f"/api/session/{new_id}")).status_code == 204
+    assert rt.store.handoff(hid)["to_session_id"] is None

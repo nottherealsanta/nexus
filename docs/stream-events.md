@@ -271,6 +271,20 @@ caller's session event log. `kernel.deleted` announces deletion or forced state
 loss.
 
 
+## Handoff events
+
+Every handoff attempt has a durable `handoff_id`. On the old session:
+`session.handoff_started {session_id, handoff_id, reason, started_at}` is stored before the summary request;
+`session.handoff {from, to, reason, usage, handoff_id}` marks a completed continuation, and
+`session.handoff_failed {session_id, reason, error, handoff_id}` a failed attempt. A manual handoff stopped before
+the new session is created emits `session.handoff_stopping {handoff_id}` and then
+`session.handoff_stopped {handoff_id, started_at, stopped_at}`; startup recovery emits `session.handoff_stopped` for
+a user-started run a restart interrupted. Removing a stopped handoff emits `session.handoff_removed {handoff_id}`.
+These rows live in the `handoff` table (not only in the event log), so session JSON's `handoff` (the running/stopping
+attempt or null) and `stopped_handoffs` (non-removed stopped attempts, oldest first) survive reopening, restart and
+event pruning. Stopping never adds a message, changes context or changes the next request prefix, and automatic
+handoffs never accept stop or remove.
+
 ## Workspace control events
 
 `session.workspace_tools` records that the on-demand workspace tools were

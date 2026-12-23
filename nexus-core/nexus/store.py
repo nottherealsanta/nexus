@@ -307,6 +307,18 @@ create table if not exists session_snapshot (
   created real not null,
   version integer not null default 0
 );
+create table if not exists handoff (
+  id text primary key,
+  session_id text not null references session(id) on delete cascade,
+  reason text not null,
+  status text not null,
+  started_at real not null,
+  stopped_at real,
+  finished_at real,
+  to_session_id text,
+  error text
+);
+create index if not exists handoff_session on handoff(session_id, started_at);
 create table if not exists message (
   id text primary key,
   session_id text not null references session(id) on delete cascade,
@@ -1617,6 +1629,8 @@ class Store:
     def delete_session(self, session_id: str) -> bool:
         with self.db:
             self.db.execute("update session set continued_from = null where continued_from = ?", (session_id,))
+            self.db.execute("update handoff set to_session_id = null where to_session_id = ?", (session_id,))
+            self.db.execute("delete from handoff where session_id = ?", (session_id,))
             self.db.execute("delete from search_index where session_id = ?", (session_id,))
             self.db.execute("delete from search_final_answer where session_id = ?", (session_id,))
             deleted = self.db.execute("delete from session where id = ?", (session_id,)).rowcount > 0
@@ -2617,6 +2631,52 @@ class Store:
             stored = self._insert_message(session_id, message, time.time(), notices=notices)
             self.db.execute("update message set delivery = 'handoff' where id = ?", (stored.id,))
         return replace(stored, delivery="handoff")
+
+    # -- handoff attempts ------------------------------------------------------
+
+    def start_handoff(self, handoff_id: str, session_id: str, reason: str, started_at: float) -> None:
+        with self.db:
+            self.db.execute(
+                "insert into handoff (id, session_id, reason, status, started_at) values (?, ?, ?, 'running', ?)",
+                (handoff_id, session_id, reason, started_at))
+
+    def handoff(self, handoff_id: str) -> dict[str, Any] | None:
+        row = self.db.execute("select * from handoff where id = ?", (handoff_id,)).fetchone()
+        return dict(row) if row else None
+
+    def active_handoff(self, session_id: str) -> dict[str, Any] | None:
+        row = self.db.execute(
+            "select * from handoff where session_id = ? and status in ('running', 'stopping')"
+            " order by started_at desc, rowid desc limit 1", (session_id,)).fetchone()
+        return dict(row) if row else None
+
+    def stopped_handoffs(self, session_id: str) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "select id, started_at, stopped_at from handoff where session_id = ? and status = 'stopped'"
+            " order by started_at, rowid", (session_id,)).fetchall()
+        return [{"id": r["id"], "started_at": r["started_at"], "stopped_at": r["stopped_at"]} for r in rows]
+
+    def unfinished_handoffs(self) -> list[dict[str, Any]]:
+        rows = self.db.execute(
+            "select * from handoff where status in ('running', 'stopping') order by started_at, rowid").fetchall()
+        return [dict(r) for r in rows]
+
+    def update_handoff(self, handoff_id: str, status: str, *, stopped_at: float | None = None,
+                       finished_at: float | None = None, to_session_id: str | None = None,
+                       error: str | None = None) -> None:
+        fields: dict[str, Any] = {"status": status}
+        if stopped_at is not None:
+            fields["stopped_at"] = stopped_at
+        if finished_at is not None:
+            fields["finished_at"] = finished_at
+        if to_session_id is not None:
+            fields["to_session_id"] = to_session_id
+        if error is not None:
+            fields["error"] = error
+        with self.db:
+            self.db.execute(
+                "update handoff set " + ", ".join(f"{name} = ?" for name in fields) + " where id = ?",
+                (*fields.values(), handoff_id))
 
     @staticmethod
     def _stored_message(row: Any) -> StoredMessage:

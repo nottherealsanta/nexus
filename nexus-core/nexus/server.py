@@ -95,6 +95,8 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
 | POST | /api/session/{id}/handoff | summarise, then start a continued root session → 201 |
+| POST | /api/session/{id}/handoff/{hid}/stop | cancel a user-started handoff before its commit point → 200 `{id, status}` |
+| POST | /api/session/{id}/handoff/{hid}/remove | forget a stopped handoff → 200 `{id, status: "removed"}` |
 | GET/POST | /api/scheduled-sends | pending plus failed-and-not-dismissed scheduled sends (earliest due first), or schedule one for a new session (a model is required); `?all=1` adds finished ones from the last 7 days, dismissed included |
 | DELETE | /api/scheduled-sends/{id} | cancel a pending scheduled send, or dismiss a failed one (409 otherwise) |
 | POST | /api/scheduled-sends/{id}/send-now | fire a pending scheduled send immediately (409 when it is no longer pending) |
@@ -2905,6 +2907,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def handoff(request: Request) -> Response:
         return JSONResponse(await runtime.handoff(p(request, "id")), status_code=201)
 
+    async def handoff_stop(request: Request) -> Response:
+        return JSONResponse(await runtime.stop_handoff(p(request, "id"), p(request, "hid")))
+
+    async def handoff_remove(request: Request) -> Response:
+        return JSONResponse(runtime.remove_handoff(p(request, "id"), p(request, "hid")))
+
     async def session_snapshot_json(request: Request) -> Response:
         return await ajson(runtime.snapshot_json(p(request, "id")))
 
@@ -3444,6 +3452,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/session/{id}/subagent-usage", route(subagent_usage)),
         Route("/api/session/{id}/btw", route(btw), methods=["GET", "POST"]),
         Route("/api/session/{id}/handoff", route(handoff), methods=["POST"]),
+        Route("/api/session/{id}/handoff/{hid}/stop", route(handoff_stop), methods=["POST"]),
+        Route("/api/session/{id}/handoff/{hid}/remove", route(handoff_remove), methods=["POST"]),
         Route("/api/session/{id}/snapshot", route(session_snapshot_json)),
         Route("/api/session/{id}/export", route(session_export)),
         Route("/api/session/{id}/permission", route(permissions)),
