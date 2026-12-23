@@ -345,10 +345,9 @@ def _config_stamp() -> tuple[int, str] | None:
     return len(raw), hashlib.sha256(raw).hexdigest()
 
 
-# Rows deleted per table in one writer job while a project or session tree is deleted; chosen so one job holds
-# the store lock well under 50 ms on a large history (events are the costly rows: their delete triggers update
-# storage_metrics and event_body refcounts).
-DELETE_BATCH = 1000
+# Time one writer job may spend deleting rows while a project or session tree is deleted; chosen so one job
+# holds the store lock well under 50 ms on a large history.
+DELETE_BUDGET_MS = 15.0
 
 
 class Runtime:
@@ -669,7 +668,7 @@ class Runtime:
     async def _delete_sessions_batched(self, ids: set[str], final: Callable[[Store], bool]) -> bool:
         """Delete `ids`'s heavy rows in bounded writer jobs, then run `final(store)` as the last one."""
         keys = sorted(ids)
-        while await self._store.w.delete_session_rows(keys, DELETE_BATCH):
+        while await self._store.w.delete_session_rows(keys, DELETE_BUDGET_MS):
             pass
         return await self._store.w.run(final)
 

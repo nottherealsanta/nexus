@@ -391,6 +391,7 @@ async def test_cancelling_a_delete_part_way_finishes_it_before_releasing_closing
 
 async def test_a_crash_part_way_leaves_the_project_and_session_listed_and_deletable_again(env, monkeypatch):
     rt, store = env.rt, env.store
+    monkeypatch.setattr("nexus.runtime.DELETE_BUDGET_MS", 5.0)
     root = rt.create_session(env.project, title="root", model=None, permission=None, agent="build")
     child = rt.create_session(env.project, title="child", model=None, permission=None, agent="build", parent=root)
     await store.w.run(lambda s: (
@@ -449,3 +450,37 @@ async def test_a_crash_part_way_leaves_the_project_and_session_listed_and_deleta
     await rt.delete_session(root2.id)
     assert store.session(root2.id) is None and store.session(child2.id) is None
     assert all(count == 0 for count in _counts_for(store, [root2.id, child2.id]).values())
+
+
+async def test_batches_leave_artifacts_for_the_final_cascade_and_avoid_not_exists(env):
+    rt, store = env.rt, env.store
+    session = rt.create_session(env.project, title="root", model=None, permission=None, agent="build")
+    await store.w.run(lambda s: _seed_history(
+        s, session.id, "root", events=200, messages=50, turns=5, searches=5, prompts=3, artifacts=4, snapshot=True))
+    from nexus.store import DELETE_TABLES
+    tables = [table for table, _, _, _ in DELETE_TABLES]
+    assert "artifact" not in tables
+    assert tables.index("turn_attempt") < tables.index("turn_request") < tables.index("turn")
+    assert tables.index("turn_tool") < tables.index("turn")
+
+    seen: list[str] = []
+    original = store.db.execute
+
+    def spy(sql: str, params=()):
+        seen.append(sql)
+        return original(sql, params)
+
+    store.db.execute = spy
+    try:
+        assert store.delete_session_rows([session.id], budget_ms=100000) is False
+    finally:
+        store.db.execute = original
+    assert not any("not exists" in sql.lower() for sql in seen if sql.lstrip().lower().startswith("delete "))
+    assert not any(sql.lstrip().lower().startswith("delete from artifact") for sql in seen)
+    counts = _counts_for(store, [session.id])
+    assert store.session(session.id) is not None
+    assert counts["artifact"] == 4
+    assert all(count == 0 for table, count in counts.items() if table != "artifact")
+
+    store.delete_project(env.project.id)
+    assert all(count == 0 for count in _counts_for(store, [session.id]).values())

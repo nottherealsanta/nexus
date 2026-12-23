@@ -290,16 +290,25 @@ SQLite work must not run on the event loop. The store has **one write connection
   `await store.r.run(fn)` run on one of four reader threads, inside one read snapshot (`begin` ... `commit`), so a
   multi-query read is consistent. A write on a reader raises `OperationalError` (readonly).
 - **Project and session deletion.** `Runtime.delete_project` and `Runtime.delete_session` do not cascade a large
-  history in one synchronous call or one writer job. `Store.delete_session_rows` deletes one bounded batch of the
-  heavy per-session rows (`event`, `message`, `turn`, `turn_request`, `turn_attempt`, `turn_tool`, `search_index`,
-  `search_final_answer`, `prompt_history`, `artifact`, `session_snapshot`; `DELETE_BATCH` rows per table per call) and
-  the runtime awaits it in a loop, one `store.w` job per batch, so other sessions' writes run between batches; the
-  existing cascade then removes the small remainder in a final `store.w` job. Pending inputs are checked before the
-  first batch; `closing_sessions` holds every deleted id and `closing_projects` refuses new sessions in a project
-  being deleted until the final job finishes. A cancelled caller waits for the deletion to finish before those sets
-  are released, and a crash part-way leaves the project and sessions listed for a retry. The `turn_attempt`
-  `session_id`/`turn_id` indexes keep the batched deletes and the final cascade indexed; FTS5 has no index on
-  `search_index.session_id`, so its batch scans the FTS table (measured under the bound at 50k rows).
+  history in one synchronous call or one writer job. `Store.delete_session_rows` walks one session at a time and
+  one table at a time, children before parents (`turn_attempt`, `turn_tool`, `turn_request`, `turn`, `message`,
+  `event`, `search_index`, `search_final_answer`, `prompt_history`, `session_snapshot`, `wait_record`, `bash_job`,
+  `session_diagnostics`, `session_compaction`, `session_usage`, `manager_handle`), deleting small row sub-batches
+  (large `event` and `message` rows over a byte threshold one at a time) and stopping after `DELETE_BUDGET_MS`
+  (15 ms used, `Runtime.DELETE_BUDGET_MS`). It returns whether anything is left and keeps its session/table cursor
+  only across committed jobs. The runtime awaits it in a loop, one `store.w` job per batch, so other sessions'
+  writes run between batches; the existing cascade then removes the rest, including `artifact` rows left to it on
+  purpose so a crash cannot lose blob hashes, in a final `store.w` job. Pending inputs are checked before the first
+  batch; `closing_sessions` holds every deleted id and `closing_projects` refuses new sessions in a project being
+  deleted until the final job finishes. A cancelled caller waits for the deletion to finish before those sets are
+  released, and a crash part-way leaves the project and sessions listed for a retry. The WAL checkpointer defers
+  checkpoints for a couple of seconds after each delete job so its page copies do not stall the bounded commits.
+  The writer connection keeps a 64 MB page cache so small sub-batches over cold rows do not re-read pages for
+  every job. The `turn_attempt` `session_id`/`turn_id` indexes keep child deletes and the final cascade indexed.
+  Because FTS5 has no index on `search_index.session_id`, search rows are located through the ordinary `search_index_row`
+  table (`rowid`, `session_id`, `kind`, `message_id`; index on `(session_id, kind)`), written and deleted with
+  `search_index` by one helper pair in the same transaction; an existing database backfills it once at startup
+  behind the `search_row_ready` metric, so topic, title, final-answer and delete lookups do not scan the FTS table.
 - **Other off-loop writes and file work.** `Topics.ensure` awaits `store.w.set_topic` on the writer thread (keeping
   its return value). The `read` tool does directory listing, `is_file`, `read_bytes`, hashing, decoding, splitting
   and paging on a worker thread via `asyncio.to_thread`, with identical output and errors.

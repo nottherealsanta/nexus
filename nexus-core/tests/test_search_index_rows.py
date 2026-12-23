@@ -53,7 +53,7 @@ def test_the_lookup_table_never_diverges(tmp_path):
         doomed = store.create_session(proj2, title="Doomed", agent="build")
         run_turn(store, doomed.id, "doomed question", "The doomed answer.")
         store.set_topic(doomed.id, "doomed topic", store.last_message_seq(doomed.id))
-        while store.delete_session_rows([doomed.id], 1000):
+        while store.delete_session_rows([doomed.id]):
             pass
         store.delete_project(proj2.id)
         assert_synced(store)
@@ -106,7 +106,7 @@ def test_no_search_index_write_path_full_scans_the_fts_table(tmp_path):
         store.set_topic(first.id, "topic text", store.last_message_seq(first.id))
         turn_id = run_turn(store, first.id, "question", "The zebra answer.")
         store.set_turn_recovery(turn_id, "done")  # replaces the final-answer row
-        store.delete_session_rows([first.id], 1000)
+        store.delete_session_rows([first.id])
         second = store.create_session(proj, title="Other", agent="build")
         store.delete_session(second.id)
         try:
