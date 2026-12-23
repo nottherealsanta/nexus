@@ -3,8 +3,8 @@
 **Status:** Core half landed (Git API in `git_ops.py`, `git_history.py`, `git_patch.py`,
 `/git/*` routes, `docs/git.md`). The Source Control panel, branch/sync controls, stash and Git output landed in
 **Rune only** (`nexus-rune/src/scm.rs`, `git_actions.rs`); the TUI keeps its current Git capabilities and is
-unchanged (client rule, 2026-12-22). Partial line/hunk staging in diff tabs, conflict lenses in the editor,
-history and blame remain separate later builds.
+unchanged (client rule, 2026-12-22). Line and hunk staging (`diff_stage.rs`), conflict buttons in the editor
+(`editor/conflicts.rs`), the History tab (`git_history.rs`) and line blame (`editor/blame.rs`) are done too.
 **After:** 06 (reuses diff tab and gutter markers).
 
 ## Today
@@ -39,8 +39,8 @@ TUI is unchanged.
 6. **Stash** — **done in Rune**: stash, stash including untracked, list, apply, pop, drop (asks); `stale_stash`
    refreshes.
 7. **Conflicts:** **done in Rune**: Merge Changes rows open the file, Accept current / Accept incoming / Mark
-   resolved (`markers_left` reported), and rebase/cherry-pick/revert/bisect banners disable refused actions. Editor
-   conflict lenses above each block remain a later build; no 3-way merge editor this release.
+   resolved (`markers_left` reported), and rebase/cherry-pick/revert/bisect banners disable refused actions. The editor
+   shows accept buttons on each block's first line; no 3-way merge editor this release.
 8. **Git output** — **done in Rune**: a dialog listing `/git/output` entries with command, exit code, duration,
    output and Copy.
 9. Works per selected root (project checkout or session worktree), as the Files tree does today.
@@ -49,3 +49,7 @@ Core additions have tests (`nexus-core`), docs are in the new indexed `docs/git.
 
 **Done when:** Rune screenshots of the panel, hunk staging, branch picker, history graph, blame and conflict
 lenses (no TUI changes); manifest check green.
+
+**Check by hand in 09 (no automated test yet):** a file's history and its paging past 100 commits; history reloading after
+a commit and restoring after a restart; blame's label while scrolling; staging, unstaging and discarding single lines
+end to end in a real repository; Mark resolved from the editor. The graph draws at most 8 lanes.

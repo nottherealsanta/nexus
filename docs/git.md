@@ -284,5 +284,12 @@ panel (`nexus-rune/src/scm.rs`):
 - The Stash menu lists entries with Apply, Pop and Drop (Drop asks) and refreshes on `stale_stash`; the Git output
   dialog shows `/git/output` (command, exit, duration, output, Copy) and `git.changed` refreshes without losing the
   draft, selection, scroll, open menu or picker, dropping replies from a previous worktree.
+- Git diff tabs offer Stage, Unstage and Discard per hunk and for clicked changed lines, through `patch`. On
+  `stale_diff` the diff reloads and nothing is applied; discarding is refused while the file has unsaved edits.
+- A file with complete conflict blocks shows Accept current / incoming / both on each block's first line. They edit
+  the buffer only; once it is saved without blocks, Mark resolved stages it.
+- The History tab lists commits with lanes (none for one file), the commit's message and files, and opens a file's
+  commit diff read-only. Blame shows who last changed the caret's line; it is off by default (Settings › Editor).
 - Rune-only commands in the palette: `git.commit_amend`, `git.stage_all`, `git.unstage_all`, `git.sync`,
-  `git.stash`, `git.stash_untracked`, `git.output`, `git.checkout_remote`.
+  `git.stash`, `git.stash_untracked`, `git.output`, `git.checkout_remote`, `git.stage_selection`,
+  `git.unstage_selection`, `git.discard_selection`, `git.history`, `git.file_history`, `git.toggle_blame`.
