@@ -15,10 +15,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import re
-import shutil
 import sys
 from pathlib import Path
 from typing import Any
@@ -89,8 +89,8 @@ def _response(query: str, entries: list[tuple[str, int, int, int, str]], *, trun
     }
 
 
-def _rg_command(query: str, *, regex: bool, case: bool, word: bool, include: list[str], exclude: list[str]) -> list[str]:
-    command = ["rg", "--json", "--sort", "path", "--max-filesize", "1M", "--no-messages",
+def _rg_command(rg: str, query: str, *, regex: bool, case: bool, word: bool, include: list[str], exclude: list[str]) -> list[str]:
+    command = [rg, "--json", "--sort", "path", "--max-filesize", "1M", "--no-messages",
                "--max-count", str(PER_FILE_MATCHES + 1), "--line-number"]
     if not regex:
         command.append("--fixed-strings")
@@ -106,10 +106,10 @@ def _rg_command(query: str, *, regex: bool, case: bool, word: bool, include: lis
     return command
 
 
-async def _rg_search(root: Path, query: str, *, regex: bool, case: bool, word: bool,
+async def _rg_search(rg: str, root: Path, query: str, *, regex: bool, case: bool, word: bool,
                      include: list[str], exclude: list[str], limit: int) -> tuple[list[tuple[str, int, int, int, str]], bool]:
     process = await asyncio.create_subprocess_exec(
-        *_rg_command(query, regex=regex, case=case, word=word, include=include, exclude=exclude),
+        *_rg_command(rg, query, regex=regex, case=case, word=word, include=include, exclude=exclude),
         cwd=root, stdin=asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, limit=STREAM_LIMIT)
     assert process.stdout is not None and process.stderr is not None
@@ -226,11 +226,13 @@ async def search(root: Path, query: str, *, regex: bool = False, case: bool = Fa
     if not root.is_dir():
         raise ValueError("workspace root is not a directory")
     _validate(query, regex)
-    engine = "rg" if shutil.which("rg") else "python"
+    from . import executables  # not at module level: this file also runs alone as the scan worker
+    rg = executables.find("rg")
+    engine = "rg" if rg else "python"
     if not query:
         return _response(query, [], truncated=False, engine=engine)
     includes, excludes = _parse_globs(include), _parse_globs(exclude)
-    runner = (_rg_search if engine == "rg" else _python_search)
+    runner = functools.partial(_rg_search, rg) if rg else _python_search
     try:
         matches, truncated = await asyncio.wait_for(
             runner(root, query, regex=regex, case=case, word=word, include=includes, exclude=excludes, limit=limit),

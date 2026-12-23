@@ -1,11 +1,11 @@
 """grep and glob: confinement, .gitignore, clipping notices."""
 from __future__ import annotations
 
-import shutil
 import subprocess
 
 import pytest
 
+from nexus import executables
 from nexus.tools import DEFAULT_TOOLS, ToolContext, ToolError
 from nexus.tools.glob import run as glob
 from nexus.tools.grep import run as grep
@@ -27,8 +27,8 @@ def ctx(tmp_path):
 @pytest.fixture(params=["rg", "python"])
 def engine(request, monkeypatch):
     if request.param == "python":
-        monkeypatch.setattr(shutil, "which", lambda name: None)
-    elif not shutil.which("rg"):
+        monkeypatch.setattr(executables, "find", lambda name: None)
+    elif not executables.find("rg"):
         pytest.skip("rg is not installed")
     return request.param
 

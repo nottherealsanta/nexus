@@ -2,14 +2,13 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 import subprocess
 
 import httpx
 import pytest
 from conftest import remembering
 
-from nexus import content_search
+from nexus import content_search, executables
 from nexus.server import build_app, make_runtime
 from nexus.store import Store
 
@@ -42,8 +41,8 @@ def workspace(tmp_path):
 @pytest.fixture(params=["rg", "python"])
 def engine(request, monkeypatch):
     if request.param == "python":
-        monkeypatch.setattr(shutil, "which", lambda name: None)
-    elif not shutil.which("rg"):
+        monkeypatch.setattr(executables, "find", lambda name: None)
+    elif not executables.find("rg"):
         pytest.skip("rg is not installed")
     return request.param
 
@@ -133,17 +132,17 @@ async def test_flag_injection_and_invalid_regex(workspace, engine):
 
 
 async def test_rg_and_python_produce_the_same_result(workspace, monkeypatch):
-    if not shutil.which("rg"):
+    rg_path = executables.find("rg")
+    if not rg_path:
         pytest.skip("rg is not installed")
-    rg_path = shutil.which("rg")
     (workspace / "src" / "many.txt").write_text("needle needle\nxx needle, needle, needle\n", encoding="utf-8")
     for query, kwargs in [("needle", {"regex": False}), ("needle", {"regex": False, "word": True}),
                           ("n..dle", {"regex": True, "case": True, "word": True})]:
         a = await content_search.search(workspace, query, **kwargs)
-        monkeypatch.setattr(shutil, "which", lambda name: None)
+        monkeypatch.setattr(executables, "find", lambda name: None)
         b = await content_search.search(workspace, query, **kwargs)
-        monkeypatch.setattr(shutil, "which", lambda name, path=rg_path: path)
-        a.pop("engine"), b.pop("engine")
+        monkeypatch.setattr(executables, "find", lambda name, path=rg_path: path)
+        assert (a.pop("engine"), b.pop("engine")) == ("rg", "python")
         assert a == b, (query, kwargs)
     first = await content_search.search(workspace, "needle", regex=False, include="many.txt")
     assert [(m["line"], m["column"], m["length"]) for m in first["files"][0]["matches"]] == [
