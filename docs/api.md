@@ -260,12 +260,18 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/project/{id}/remove` | | `{id, removed: true, sessions_kept}`; unregisters the project and keeps its sessions stored, never touching files; 409 while a session is running or has pending work |
 | DELETE | `/api/project/{id}` | | 204; **permanently deletes** the project and its sessions (the rail uses `remove` instead) |
 | GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git |
-| GET | `/api/project/{id}/git` | `?worktree=` | registered checkout status and changed paths |
-| GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each; an untracked file's synthesized new-file patch is in `unstaged` |
+| GET | `/api/project/{id}/git` | `?worktree=` | registered checkout status, changed paths and line counts, head/upstream/ahead/behind, operation, conflicts, stash count ([Git control-plane API](git.md)) |
+| GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each, plus complete-diff `staged_id`/`unstaged_id`; an untracked file's synthesized new-file patch is in `unstaged` |
 | GET | `/api/project/{id}/git/file` | `?path=`, `?ref=`, `?worktree=` | one file's text at `HEAD`, `:index`, a branch, tag or commit: `{path, ref, commit, exists, text, size, reason}`; `text` is null with a reason for binary or over 1 MiB text |
 | GET | `/api/project/{id}/git/live` | `?worktree=` | working and idle sessions associated with the registered checkout |
-| POST | `/api/project/{id}/git/action` | keyed; `{action, worktree?, paths?, value?, confirmed_live?}` | stage, unstage, commit, fetch, pull, push, switch or branch action |
-| POST | `/api/project/{id}/files` | `?session=` | create, rename or delete a workspace entry |
+| GET | `/api/project/{id}/git/log` | `?path=`, `?ref=`, `?skip=`, `?limit=`, `?worktree=` | commit history page (limit 1–500, default 100), following renames for `path` |
+| GET | `/api/project/{id}/git/commit` | `?sha=`, `?worktree=` | commit metadata, body and per-file status/counts (first parent for merges) |
+| GET | `/api/project/{id}/git/commit/diff` | `?sha=`, `?path=`, `?worktree=` | one file's commit patch, capped at 1 MiB |
+| GET | `/api/project/{id}/git/blame` | `?path=`, `?worktree=` | working-tree blame ranges and commit metadata, tied to the file digest |
+| GET | `/api/project/{id}/git/stash` | `?worktree=` | stash entries `{index, sha, message, time, branch}` |
+| GET | `/api/project/{id}/git/output` | `?worktree=` | last 100 Git commands run by user action for the worktree, with redacted credentials |
+| POST | `/api/project/{id}/git/action` | keyed; `{action, worktree?, paths?, value?, confirmed_live?, …}` | stage, unstage, stage_all, unstage_all, commit (amend/signoff), fetch, pull, push, sync, switch, branch actions, create, checkout_remote, stash actions, resolve, partial patch or discard ([Git control-plane API](git.md)) |
+| POST | `/api/project/{id}/files` | `?session=` `{action, path, to?}` | create, rename, duplicate, trash or delete a workspace entry ([Mutations](files.md#mutations)) |
 | GET | `/api/project/{id}/files` | `?path=`, `?session=` | one directory level ([Project files and Git](#project-files-and-git)) |
 | GET | `/api/project/{id}/file` | `?path=`, `?session=` | UTF-8 text, a SHA-256 `revision` and a language hint; binary, not UTF-8 or over 1 MiB is rejected with 415 `not_text`; the body also has `mime` (guessed type or null), `size` (bytes) and `reason` (`binary` or `too_large`) |
 | GET | `/api/project/{id}/file/raw` | `?path=`, `?session=` | the file's raw bytes, streamed with its guessed `content-type` (fallback `application/octet-stream`), `content-disposition: inline`, `nosniff`, `sandbox`, `no-cache`, `etag`, `last-modified` and single HTTP `Range` support (206, `accept-ranges: bytes`) |
@@ -278,6 +284,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET/PUT | `/api/fs/file` | GET `?path=`; PUT `{path, content, revision}` | text `{path, requested, content, revision, language}` or 415 `not_text`; write is revisioned (409 `stale_file`, `"new"` creates), atomic on the resolved target |
 | GET | `/api/fs/raw` | `?path=` absolute | raw bytes streamed with the same headers and single-range 206/416 behavior as the project raw route |
 | POST | `/api/fs/open` | `{path, action: "open" \| "reveal"}` | open a regular file with the system app or reveal a file/folder on Core's machine; trusted local client only |
+| POST | `/api/fs/mutate` | `{action, path, to?}` | absolute/`~` host mutation (`create_file`, `create_dir`, `rename`, `duplicate`, `trash`, no permanent delete); `{action, path, to}` resolved paths, 403 `local_only` for untrusted clients, 403 `protected_path` for protected roots/ancestors ([files.md](files.md#mutations)) |
 | GET/POST | `/api/recent-files` | POST `{project_id, directory?, path}` or `{path}` absolute | last 50 opened paths, most recent first in `{files}`; untrusted GET omits absolute entries, untrusted absolute POST is 403 |
 | GET | `/api/project/{id}/files/grep` | `?q=`, `?limit=`, `?regex=`, `?case=`, `?word=`, `?include=`, `?exclude=`, `?session=`, `?worktree=` | `{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}], file_count, match_count, truncated, engine}`: content matches grouped by file ([Content search](#content-search)) |
 | GET | `/api/project/{id}/prompts` | `?q=`, `?limit=`, `?before=` | prompt history for Up-arrow recall, newest first |
@@ -2049,7 +2056,7 @@ are followed. There is no `Range` support. Ordinary Bearer authentication applie
 
 `GET /api/project/{id}/files?path=<directory>&count=true&session=` returns the number of descendant entries without following symlinks for a delete confirmation. Counting stops with an error after 50,000 entries or three seconds; it never presents a partial count as exact.
 
-`POST /api/project/{id}/files?session=` accepts `action` (`create_file`, `create_dir`, `rename`, or `delete`), workspace-relative `path` and, for rename, `to`. Rename refuses an existing destination; deletion is permanent and recursive for directories. Symlink entries and symlink traversal are rejected. Successful operations publish a global `files.changed` event with `source: "user"`; no session timeline receives it. These operations do not belong to task tools.
+`POST /api/project/{id}/files?session=` accepts `action` (`create_file`, `create_dir`, `rename`, `delete`, `duplicate`, or `trash`), workspace-relative `path` and, for rename, `to`. Rename refuses an existing destination; deletion is permanent and recursive for directories. Duplicate copies beside the source as `name copy.ext`, then `name copy 2.ext`, never overwriting; symlinks inside a copied folder stay links; folders over 2,000 entries or 500 MiB fail with `too_large`, and a failed copy leaves nothing behind. Trash uses the system trash and fails with `trash_unavailable` instead of deleting permanently when no trash is available. Symlink entries and symlink traversal are rejected. Successful operations publish a global `files.changed` event with `source: "user"`; no session timeline receives it. Errors use `{error, code}`. These operations do not belong to task tools.
 
 `GET /api/project/{id}/files/search?q=&limit=&directories=&session=` returns
 `{"query", "paths"}`: visible file paths under the selected root (relative,
@@ -2072,7 +2079,7 @@ start with `/` or contain a `..` segment; `limit` must be a non-negative integer
 
 ### Host files
 
-`/api/fs/stat`, `/api/fs/list`, `/api/fs/file`, `/api/fs/raw` and `/api/fs/open` take absolute host paths on Core's
+`/api/fs/stat`, `/api/fs/list`, `/api/fs/file`, `/api/fs/raw`, `/api/fs/open` and `/api/fs/mutate` take absolute host paths on Core's
 machine, expanding a leading `~` or `~/`; relative paths get 400 `path_not_absolute`. They are for the trusted local
 client only (loopback peer, no proxy identity header, and a loopback same-origin `Origin` when sent), else 403
 `local_only`. Symlinks are followed and `path` is the resolved realpath with `requested` beside it. Operations open
@@ -2081,6 +2088,12 @@ too for file reads; listing a non-directory is `not_directory`). Text stays capp
 facts body as project reads. Writes replace the resolved target atomically, keep the target's mode and leave a symlink
 a symlink; writing inside a known project publishes `files.changed`. `stat` reports `kind`, `size`, `mtime`, `mime`,
 `editable`, `too_large` and `project` (deepest known project root or worktree). See [files.md](files.md).
+
+`POST /api/fs/mutate` takes `{action, path, to?}` for `create_file`, `create_dir`, `rename`, `duplicate` or `trash`
+(no permanent delete) and returns `{action, path, to}` with resolved paths. Rename and trash act on a final symlink
+itself; renaming or trashing `/`, the home folder, a filesystem root, a registered project root, or a folder containing
+one is 403 `protected_path`. Duplicate and trash follow the same `too_large`/`trash_unavailable` rules as the project
+route. It publishes `files.changed` for each known project or worktree touched, both sides for a cross-project rename.
 
 `GET/POST /api/recent-files` keeps the last 50 opened paths in `$NEXUS10_HOME/recent-files.json`, most recent first,
 deduplicated, written atomically and tolerant of a corrupt file. Untrusted clients can list workspace-relative entries
@@ -2134,17 +2147,23 @@ tracked line counts. Clients treat `"??"` as untracked.
 diffs for a relative path. Untracked file contents are not included in diffs.
 
 
-`GET /api/project/{id}/git` and `/git/live` accept an optional absolute
+`GET /api/project/{id}/git` and every other `/git/*` route accept an optional absolute
 `worktree` path, defaulting to the checkout containing the project. The path must be a
-registered non-bare worktree in the project's repository. Status returns the
+registered non-bare worktree in the project's repository. The full contract for the
+added fields, history, blame, stash, partial staging, conflict resolution, errors and
+Git output log is in [Git control-plane API](git.md). Status returns the existing
 porcelain branch header, NUL-safe changed paths and local/remote branch rows (`name`,
-`local`, `current`, `upstream`). Live returns `working` and
+`local`, `current`, `upstream`), plus `head`, `upstream`, `ahead`, `behind`,
+`operation`, `conflicts`, `stash_count`, and per-change `staged_added`,
+`staged_removed`, `unstaged_added`, `unstaged_removed`; `added`/`removed` remain the
+staged-plus-unstaged totals. Live returns `working` and
 `idle` session records; active turns, approvals, questions and running jobs
 count as working, including children of sessions in the checkout.
 
 `GET /api/project/{id}/git/diff?path=&worktree=` returns `path`, `staged`,
-`unstaged`, `staged_clipped` and `unstaged_clipped`, each diff capped at 1 MiB.
-For an untracked file, `unstaged` carries Git's synthesized new-file patch
+`unstaged`, `staged_clipped`, `unstaged_clipped`, `staged_id` and `unstaged_id`,
+each diff capped at 1 MiB; the ids are SHA-256 digests of the complete unclipped diff
+text. For an untracked file, `unstaged` carries Git's synthesized new-file patch
 (equivalent to `git diff --no-index /dev/null <path>`, with `a/<path>` and
 `b/<path>` headers); a binary file yields `Binary files /dev/null and b/<path>
 differ`. `staged` stays empty.
@@ -2160,27 +2179,37 @@ Git diffs: staged is HEAD vs `:index`, unstaged is `:index` vs the working file,
 untracked is empty vs the file; stored hunks are the honest fallback when a
 side is binary, large, renamed or unavailable.
 
-`POST /api/project/{id}/git/action` requires `Idempotency-Key`. Its `action` is
-`stage` or `unstage` with a nonempty `paths` array, or `commit`, `fetch`,
-`pull`, `push`, `switch`, `branch_create`, `branch_delete`, `branch_delete_force`
-or `discard`. Commit and branch actions take `value`; discard takes `paths` and
+`POST /api/project/{id}/git/action` requires `Idempotency-Key`. Existing actions
+are `stage`/`unstage` (`paths`), `discard` (`paths`), `commit`, `fetch`, `pull`,
+`push`, `switch`, `branch_create`, `branch_delete` and `branch_delete_force`.
+Added actions are `stage_all`, `unstage_all`, `sync`, `create` (`from`),
+`checkout_remote` (`branch`), `resolve` (`path`, `keep`), `patch` (partial line
+staging/discarding) and `stash_push`/`stash_apply`/`stash_pop`/`stash_drop`;
+`commit` also accepts `amend` and `signoff`. Details, exact response fields, the
+`stale_diff`/`stale_stash`/`markers_left`/`binary`/`mode_change` error codes and
+the partial-staging contract are in [Git control-plane API](git.md). Discard
 restores tracked worktree contents or deletes regular untracked files without
-following symlinks. Force branch deletion additionally requires `force_confirmed: true`. All except stage and unstage require `confirmed_live`,
-the IDs of working sessions shown in the confirmation. Core rechecks them
-under its worktree mutation lock and returns 409 `worktree_live` with the fresh
-lists if any new session is working. This is a pre-operation check, not an
-exclusive lock on subsequent session activity or external Git processes. Pull is
-fast-forward only and push never forces. When exactly one remote can be proposed
-for a branch without an upstream, status includes `push_upstream: {remote, branch}`;
-the confirmed push must pass that remote as `value`. Safe branch deletion uses
-`-d`, force deletion requires separate confirmation, and Git hooks run on commit. An in-progress merge, rebase or other sequencer operation blocks
-mutations. Local commands have a 120-second timeout; network commands get 300
-seconds. Git stdout is capped at 16 MiB and stderr at 64 KiB; exceeding either
-returns an error. Each change carries `added` and `removed` line counts (staged plus unstaged `git diff --numstat`; 0 for untracked files). Status exposes at most 10,000 changes and 10,000 branches, with
-`changes_omitted` and `branches_omitted` counts. Mutations publish global
-`git.changed`; switch, pull and discard also publish
-`files.changed`. These events do not enter a session timeline. The desktop Git
-surface and remaining actions are not yet implemented.
+following symlinks. Force branch deletion additionally requires
+`force_confirmed: true`. All actions except `stage`, `unstage`, `stage_all`,
+`unstage_all`, `resolve` and `patch` stage/unstage require `confirmed_live`, the
+IDs of working sessions shown in the confirmation; `stash_drop` and `patch`
+discard follow the same rule. Core rechecks them under its worktree mutation
+lock and returns 409 `worktree_live` with the fresh lists if any new session is
+working. This is a pre-operation check, not an exclusive lock on subsequent
+session activity or external Git processes. Pull is fast-forward only and push
+never forces. When exactly one remote can be proposed for a branch without an
+upstream, status includes `push_upstream: {remote, branch}`; the confirmed push
+must pass that remote as `value`. Safe branch deletion uses `-d`, force deletion
+requires separate confirmation, and Git hooks run on commit. A merge allows
+commit once nothing is unmerged; rebase blocks mutations with an error saying to
+finish it in a terminal. Local commands have a 120-second timeout; network
+commands get 300 seconds. Git stdout is capped at 16 MiB and stderr at 64 KiB;
+exceeding either returns an error. Status exposes at most 10,000 changes and
+10,000 branches, with `changes_omitted` and `branches_omitted` counts. Mutations
+publish global `git.changed`; switch, pull, discard, sync, stash actions,
+checkout_remote, resolve and patch discard also publish `files.changed`. These
+events do not enter a session timeline. The Rune Source Control UI is not part of
+this Core change; the TUI is unchanged.
 
 ### Worktree review and integration
 

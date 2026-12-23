@@ -28,6 +28,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | [inspector.md](inspector.md) | The session inspector web page: four levels of detail down to raw events |
 | [manager.md](manager.md) | The Manager: a voice agent above all sessions; hidden episodes, tools, authority guards, retrieval, cards, navigation, the scripted model |
 | [api.md](api.md) | The HTTP API every surface speaks, and its event stream |
+| [git.md](git.md) | Git control-plane API for Rune's Source Control view: status, history, blame, stash, partial staging, conflicts, actions and output log |
 | [files.md](files.md) | Host-scoped file routes, the trusted-local rule, caps, stat and project detection, fuzzy file search, recent files |
 | [daemon.md](daemon.md) | The daemon, projects, sessions, turns, approvals, questions, crash recovery, session archiving, the CLI as a client |
 | [automations.md](automations.md) | Automations: scheduled, condition-gated agent runs; files, conditions, firings, runs, the `automation` tool and its approvals |
@@ -53,6 +54,7 @@ is in [plans/](../plans/README.md) and working rules in [AGENTS.md](../AGENTS.md
 | File mutation lock, how `edit`, `patch` and `write` act on a file (no read-before-edit guard) | [tools.md](tools.md#file-mutations) |
 | Opening, editing or searching host files outside the workspace, recent files | [files.md](files.md) |
 | Workspace tools, moving a session's directory, Git worktrees | [tools.md](tools.md#workspace-control-tools), [api.md](api.md#workspace-controls) |
+| The Git routes behind Rune's Source Control view: status, history, blame, stash, partial staging, conflicts | [git.md](git.md), [api.md](api.md#project-files-and-git) |
 | Steps, max steps, approval callback, tool errors | [loop.md](loop.md) |
 | Running tests, lint, uv, repo layout | [development.md](development.md) |
 | Agents, their prompts, tools and preferred models | [agents.md](agents.md) |

@@ -2,6 +2,7 @@ import asyncio
 import base64
 import json
 import os
+import subprocess
 from importlib.metadata import version
 
 import httpx
@@ -1547,19 +1548,38 @@ async def test_file_watch_lease_rejects_cross_project_session_and_releases(setup
 
 
 @pytest.fixture
-def project_git(setup):
-    import subprocess
+def project_git(setup, monkeypatch, tmp_path):
+    from nexus import worktrees
 
     _, _, _, workspace = setup
+    home = tmp_path / "git-home"
+    home.mkdir()
+    env = {**os.environ, "HOME": str(home), "GIT_CONFIG_GLOBAL": "/dev/null",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C",
+           "GIT_OPTIONAL_LOCKS": "0"}
+    for inherited in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE"):
+        env.pop(inherited, None)
+    for key in ("HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT",
+                "LC_ALL", "GIT_OPTIONAL_LOCKS"):
+        monkeypatch.setitem(worktrees.ENV, key, env[key])
+
     def git(*args):
-        return subprocess.run(["git", *args], cwd=workspace, check=True, capture_output=True, text=True)
+        return subprocess.run(["git", *args], cwd=workspace, check=True, capture_output=True, text=True,
+                              env=env)
 
     git("init", "-q")
     git("config", "user.name", "Tester")
     git("config", "user.email", "test@example.invalid")
+    git("config", "commit.gpgsign", "false")
+    remote = tmp_path / "remote.git"
+    git("init", "--bare", "-q", str(remote))
+    git("remote", "add", "origin", str(remote))
     (workspace / "file").write_text("before\n")
     git("add", "file")
     git("commit", "-qm", "initial")
+    branch = subprocess.run(["git", "branch", "--show-current"], cwd=workspace, check=True,
+                            capture_output=True, text=True, env=env).stdout.strip()
+    git("push", "-qu", "origin", branch)
     return git
 
 
@@ -1607,6 +1627,157 @@ async def test_project_git_live_guard_and_keyed_action(setup, project_git):
     events = rt.store.replay(0, rt.store.log_head(), 1000)
     assert all(event["session_id"] is None for event in events if event["type"] == "git.changed")
     del rt.approvals["per_git"]
+
+
+async def test_project_git_contract_routes_new_actions_patch_stash_and_output(setup, project_git):
+    rt, client, _provider, workspace = setup
+
+    async def git(*args):
+        return (await asyncio.to_thread(project_git, *args)).stdout
+
+    project = (await client.post("/api/project", json={"path": str(workspace)})).json()
+    base = f"/api/project/{project['id']}/git"
+    (workspace / "file").write_text("after\nmore\n")
+    (workspace / "new.txt").write_text("new\n")
+    status = (await client.get(base)).json()
+    assert status["head"]["branch"] and status["head"]["detached"] is False
+    assert status["head"]["sha"] == (await git("rev-parse", "HEAD")).strip()
+    assert status["upstream"] and status["ahead"] == 0 and status["behind"] == 0
+    assert status["operation"] is None and status["conflicts"] == [] and status["stash_count"] == 0
+    changed = {item["path"]: item for item in status["changes"]}
+    assert changed["file"]["staged_added"] == 0 and changed["file"]["unstaged_added"] == 2
+    assert changed["file"]["unstaged_removed"] == 1
+    diff = (await client.get(base + "/diff", params={"path": "file"})).json()
+    assert diff["unstaged_id"].startswith("sha256:") and diff["staged_id"].startswith("sha256:")
+
+    staged = await client.post(base + "/action", json={"action": "stage_all"},
+                               headers={"Idempotency-Key": "stage-all"})
+    assert staged.status_code == 200 and all(item["staged"] for item in staged.json()["status"]["changes"])
+    unstaged = await client.post(base + "/action", json={"action": "unstage_all"},
+                                 headers={"Idempotency-Key": "unstage-all"})
+    assert unstaged.status_code == 200 and all(not item["staged"] for item in unstaged.json()["status"]["changes"])
+    await client.post(base + "/action", json={"action": "stage_all"}, headers={"Idempotency-Key": "stage-all-2"})
+    signed = await client.post(base + "/action", json={
+        "action": "commit", "value": "signed save", "signoff": True, "confirmed_live": []},
+        headers={"Idempotency-Key": "signoff-save"})
+    assert signed.status_code == 200, signed.text
+    assert "Signed-off-by: Tester <test@example.invalid>" in await git("log", "-1", "--format=%B")
+    amended = await client.post(base + "/action", json={
+        "action": "commit", "value": "", "amend": True, "confirmed_live": []},
+        headers={"Idempotency-Key": "amend-empty"})
+    assert amended.status_code == 200, amended.text
+    assert (await git("log", "-1", "--format=%s")).strip() == "signed save"
+
+    log = (await client.get(base + "/log", params={"limit": 1})).json()
+    assert len(log["commits"]) == 1 and log["more"] is True
+    sha = log["commits"][0]["sha"]
+    assert {"sha", "parents", "author", "email", "time", "subject", "refs"} <= set(log["commits"][0])
+    detail = (await client.get(base + "/commit", params={"sha": sha})).json()
+    assert detail["commit"]["body"] and detail["files"] and detail["clipped"] is False
+    commit_diff = (await client.get(base + "/commit/diff", params={"sha": sha, "path": "new.txt"})).json()
+    assert commit_diff["path"] == "new.txt" and "+new" in commit_diff["diff"]
+    blame = (await client.get(base + "/blame", params={"path": "new.txt"})).json()
+    assert blame["revision"].startswith("sha256:") and blame["ranges"] and blame["clipped"] is False
+    for bad in ("/commit?sha=-n", "/log?limit=501", "/blame?path=../escape",
+                f"/commit/diff?sha={sha}&path=../escape"):
+        assert (await client.get(base + bad)).status_code == 400
+
+    (workspace / "file").write_text("after\nmore\npatched\n")
+    section = (await client.get(base + "/diff", params={"path": "file"})).json()
+    added = next(line for line in section["unstaged"].split("\n") if line == "+patched")
+    line_index = section["unstaged"].split("\n").index(added)
+    body = {"action": "patch", "path": "file", "area": "unstaged", "op": "stage",
+            "diff_id": section["unstaged_id"], "lines": [line_index]}
+    patched = await client.post(base + "/action", json=body, headers={"Idempotency-Key": "patch-stage"})
+    assert patched.status_code == 200, patched.text
+    replay = await client.post(base + "/action", json=body, headers={"Idempotency-Key": "patch-stage"})
+    assert replay.status_code == 200 and replay.headers["idempotent-replayed"] == "true"
+    assert (await git("show", ":file")) == "after\nmore\npatched\n"
+    unstaged_section = (await client.get(base + "/diff", params={"path": "file"})).json()
+    assert unstaged_section["unstaged"] == "" and unstaged_section["staged"]
+    stale = await client.post(base + "/action", json={**body, "op": "stage"},
+                              headers={"Idempotency-Key": "patch-stale"})
+    assert stale.status_code == 409 and stale.json()["code"] == "stale_diff"
+
+    (workspace / "file").write_text("after\nmore\npatched\nstash me\n")
+    pushed = await client.post(base + "/action", json={
+        "action": "stash_push", "message": "server stash", "include_untracked": True,
+        "confirmed_live": []}, headers={"Idempotency-Key": "stash-push"})
+    assert pushed.status_code == 200, pushed.text
+    entries = (await client.get(base + "/stash")).json()["entries"]
+    assert entries and entries[0]["message"] == "server stash"
+    stash_sha = entries[0]["sha"]
+    applied = await client.post(base + "/action", json={
+        "action": "stash_apply", "sha": stash_sha, "confirmed_live": []},
+        headers={"Idempotency-Key": "stash-apply"})
+    assert applied.status_code == 200, applied.text
+    dropped = await client.post(base + "/action", json={
+        "action": "stash_drop", "sha": stash_sha, "confirmed_live": []},
+        headers={"Idempotency-Key": "stash-drop"})
+    assert dropped.status_code == 200, dropped.text
+    stale_stash = await client.post(base + "/action", json={
+        "action": "stash_drop", "sha": stash_sha, "confirmed_live": []},
+        headers={"Idempotency-Key": "stash-drop-again"})
+    assert stale_stash.status_code == 409 and stale_stash.json()["code"] == "stale_stash"
+
+    output = (await client.get(base + "/output")).json()["entries"]
+    assert output and {"time", "action", "command", "exit", "duration_ms", "output", "clipped"} <= set(output[-1])
+    assert any(item["action"] == "patch" for item in output)
+    assert any(item["action"] == "stash_push" for item in output)
+
+    session = (await client.post("/api/session", json={"project": project["id"]})).json()
+    request = {"id": "per_git_patch", "session_id": session["id"], "tool": "bash", "call_id": "c", "args": {}}
+    rt.approvals["per_git_patch"] = (session["id"], asyncio.get_running_loop().create_future(), request)
+    try:
+        refused = await client.post(base + "/action", json={
+            "action": "patch", "op": "discard", "path": "file", "area": "unstaged",
+            "diff_id": "x", "lines": [0], "confirmed_live": []},
+            headers={"Idempotency-Key": "patch-discard-refused"})
+        assert refused.status_code == 409 and refused.json()["code"] == "worktree_live"
+        refused_drop = await client.post(base + "/action", json={
+            "action": "stash_drop", "sha": stash_sha, "confirmed_live": []},
+            headers={"Idempotency-Key": "stash-drop-refused"})
+        assert refused_drop.status_code == 409 and refused_drop.json()["code"] == "worktree_live"
+    finally:
+        del rt.approvals["per_git_patch"]
+    no_key = await client.post(base + "/action", json={"action": "stage_all"})
+    assert no_key.status_code == 400
+
+
+async def test_project_git_resolve_route_and_commit_during_merge(setup, project_git):
+    _rt, client, _provider, workspace = setup
+
+    async def git(*args):
+        return (await asyncio.to_thread(project_git, *args)).stdout
+
+    project = (await client.post("/api/project", json={"path": str(workspace)})).json()
+    base = f"/api/project/{project['id']}/git"
+    branch = (await git("branch", "--show-current")).strip()
+    (workspace / "conflict.txt").write_text("base\n")
+    await git("add", "conflict.txt")
+    await git("commit", "-qm", "conflict base")
+    await git("checkout", "-qb", "side")
+    (workspace / "conflict.txt").write_text("side\n")
+    await git("commit", "-qam", "side")
+    await git("checkout", "-q", branch)
+    (workspace / "conflict.txt").write_text("main\n")
+    await git("commit", "-qam", "main")
+    merge = await asyncio.to_thread(
+        subprocess.run, ["git", "merge", "side"], cwd=workspace, capture_output=True, text=True, check=False)
+    assert merge.returncode != 0
+    status = (await client.get(base)).json()
+    assert status["operation"] == "merge" and status["conflicts"] == [{"path": "conflict.txt", "code": "UU"}]
+    resolved = await client.post(base + "/action", json={
+        "action": "resolve", "path": "conflict.txt", "keep": "theirs"},
+        headers={"Idempotency-Key": "resolve-theirs"})
+    assert resolved.status_code == 200, resolved.text
+    assert resolved.json()["status"]["conflicts"] == []
+    committed = await client.post(base + "/action", json={
+        "action": "commit", "value": "merge resolved", "confirmed_live": []},
+        headers={"Idempotency-Key": "merge-commit"})
+    assert committed.status_code == 200, committed.text
+    assert committed.json()["status"]["operation"] is None
+    assert len((await git("rev-list", "--parents", "-n", "1", "HEAD")).split()) == 3
 
 
 async def test_files_api_mutations_share_the_task_tool_file_lock(setup):

@@ -97,6 +97,88 @@ async def _git_ok(*args: str, cwd: str | Path) -> tuple[bool, str]:
     return proc.returncode == 0, out.decode("utf-8", "replace").strip()
 
 
+async def _run_git(*args: str, cwd: str | Path, timeout: float = GIT_TIMEOUT,
+                   input: bytes | None = None) -> tuple[int, str, str, bool, bool]:
+    """Run git with bounded streams without raising on a nonzero exit.
+
+    Returns `(exit, stdout, stderr, stdout_clipped, stderr_clipped)`. Spawn errors
+    and timeouts still raise `WorktreeError`.
+    """
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "git", *args, cwd=str(cwd), env=ENV,
+            stdin=asyncio.subprocess.PIPE if input is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=True,
+        )
+    except OSError as exc:
+        raise WorktreeError(f"git is not available: {exc}") from exc
+    assert proc.stdout is not None and proc.stderr is not None
+    chunks: dict[str, list[bytes]] = {"stdout": [], "stderr": []}
+    sizes = {"stdout": 0, "stderr": 0}
+    clipped = {"stdout": False, "stderr": False}
+
+    class _Clip(Exception):
+        pass
+
+    async def read_stream(stream: asyncio.StreamReader, label: str, limit: int) -> None:
+        while chunk := await stream.read(65536):
+            if sizes[label] + len(chunk) > limit:
+                take = max(0, limit - sizes[label])
+                if take:
+                    chunks[label].append(chunk[:take])
+                sizes[label] += len(chunk)
+                clipped[label] = True
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+                raise _Clip()
+            chunks[label].append(chunk)
+            sizes[label] += len(chunk)
+
+    async def write_input() -> None:
+        assert proc.stdin is not None and input is not None
+        try:
+            proc.stdin.write(input)
+            await proc.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            if not proc.stdin.is_closing():
+                proc.stdin.close()
+
+    readers = [asyncio.create_task(read_stream(proc.stdout, "stdout", 16 * 1024 * 1024)),
+               asyncio.create_task(read_stream(proc.stderr, "stderr", 64 * 1024))]
+    writer = asyncio.create_task(write_input()) if input is not None else None
+    try:
+        async with asyncio.timeout(timeout):
+            await asyncio.gather(*readers, return_exceptions=True)
+            if any(clipped.values()):
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            await proc.wait()
+            if writer is not None:
+                await writer
+    except (TimeoutError, asyncio.CancelledError) as exc:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        for task in [*readers, *([writer] if writer is not None else [])]:
+            task.cancel()
+        await asyncio.gather(*readers, *([writer] if writer is not None else []), return_exceptions=True)
+        await proc.wait()
+        if isinstance(exc, TimeoutError):
+            raise WorktreeError(f"git {args[0]} timed out after {timeout:g} s") from exc
+        raise
+    return (proc.returncode if proc.returncode is not None else -1,
+            b"".join(chunks["stdout"]).decode("utf-8", "replace"),
+            b"".join(chunks["stderr"]).decode("utf-8", "replace"),
+            clipped["stdout"], clipped["stderr"])
+
+
 @dataclass(frozen=True, slots=True)
 class Worktree:
     path: Path

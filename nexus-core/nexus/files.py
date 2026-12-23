@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ctypes
 import errno
 import hashlib
@@ -361,6 +362,157 @@ def _rename_exclusive(src: int, leaf: str, dst: int, target: str) -> None:
         raise OSError(code, os.strerror(code) if code != errno.EEXIST else "destination already exists")
 
 
+MAX_DUPLICATE_ENTRIES = 2000
+MAX_DUPLICATE_BYTES = 500 * 1024 * 1024
+
+
+def _system_trash(path: str) -> None:
+    from send2trash import send2trash
+
+    send2trash(path)
+
+
+def _trash_checked(path: str) -> None:
+    try:
+        _system_trash(path)
+    except Exception as exc:
+        raise FsError(f"trash is unavailable: {exc}", code="trash_unavailable", status=503) from exc
+    if os.path.lexists(path):
+        raise FsError("trash is unavailable", code="trash_unavailable", status=503)
+
+
+def _copy_name(leaf: str, index: int) -> str:
+    base, ext = os.path.splitext(leaf)
+    return f"{base} copy{ext}" if index == 1 else f"{base} copy {index}{ext}"
+
+
+def _scan_tree(parent_fd: int, leaf: str) -> None:
+    """Check a folder's descendant entry count and file bytes without following symlinks."""
+    root = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+    pending = [root]
+    entries = 0
+    size = 0
+    try:
+        while pending:
+            directory = pending.pop()
+            try:
+                with os.scandir(directory) as iterator:
+                    for entry in iterator:
+                        entries += 1
+                        if entries > MAX_DUPLICATE_ENTRIES:
+                            raise FsError("folder is too large to duplicate", code="too_large")
+                        info = entry.stat(follow_symlinks=False)
+                        if stat.S_ISREG(info.st_mode):
+                            size += info.st_size
+                            if size > MAX_DUPLICATE_BYTES:
+                                raise FsError("folder is too large to duplicate", code="too_large")
+                        elif stat.S_ISDIR(info.st_mode):
+                            child = os.open(entry.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                            dir_fd=directory)
+                            pending.append(child)
+                        elif not stat.S_ISLNK(info.st_mode):
+                            raise ValueError("path is not a regular file, directory or symlink")
+            finally:
+                os.close(directory)
+    finally:
+        for fd in pending:
+            os.close(fd)
+
+
+def _copy_file(src_fd: int, src_name: str, dst_fd: int, dst_name: str, mode: int) -> None:
+    source = os.open(src_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src_fd)
+    try:
+        info = os.fstat(source)
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError("path is not a regular file")
+        out = os.open(dst_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, stat.S_IMODE(mode), dir_fd=dst_fd)
+        try:
+            while chunk := os.read(source, 65536):
+                view = memoryview(chunk)
+                while view:
+                    view = view[os.write(out, view):]
+            os.fchmod(out, stat.S_IMODE(mode))
+        finally:
+            os.close(out)
+    finally:
+        os.close(source)
+
+
+def _copy_tree(src_fd: int, dst_fd: int) -> None:
+    with os.scandir(src_fd) as iterator:
+        names = [entry.name for entry in iterator]
+    for name in names:
+        info = os.stat(name, dir_fd=src_fd, follow_symlinks=False)
+        if stat.S_ISLNK(info.st_mode):
+            os.symlink(os.readlink(name, dir_fd=src_fd), name, dir_fd=dst_fd)
+        elif stat.S_ISDIR(info.st_mode):
+            mode = stat.S_IMODE(info.st_mode)
+            os.mkdir(name, mode, dir_fd=dst_fd)
+            child_src = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src_fd)
+            try:
+                child_dst = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dst_fd)
+                try:
+                    os.fchmod(child_dst, mode)
+                    _copy_tree(child_src, child_dst)
+                finally:
+                    os.close(child_dst)
+            finally:
+                os.close(child_src)
+        elif stat.S_ISREG(info.st_mode):
+            _copy_file(src_fd, name, dst_fd, name, info.st_mode)
+        else:
+            raise ValueError("path is not a regular file, directory or symlink")
+
+
+def _duplicate_entry(src_fd: int, leaf: str, dst_fd: int) -> str:
+    """Copy one file or folder beside the original under the first free `name copy` name."""
+    info = os.stat(leaf, dir_fd=src_fd, follow_symlinks=False)
+    is_dir = stat.S_ISDIR(info.st_mode)
+    if stat.S_ISLNK(info.st_mode):
+        raise ValueError("symlinks cannot be mutated")
+    if not is_dir and not stat.S_ISREG(info.st_mode):
+        raise ValueError("path is not a regular file or directory")
+    if is_dir:
+        _scan_tree(src_fd, leaf)
+    index = 1
+    while True:
+        candidate = _copy_name(leaf, index)
+        if is_dir:
+            try:
+                os.mkdir(candidate, stat.S_IMODE(info.st_mode), dir_fd=dst_fd)
+            except FileExistsError:
+                index += 1
+                continue
+            try:
+                child_src = os.open(leaf, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=src_fd)
+                try:
+                    child_dst = os.open(candidate, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                        dir_fd=dst_fd)
+                    try:
+                        os.fchmod(child_dst, stat.S_IMODE(info.st_mode))
+                        _copy_tree(child_src, child_dst)
+                    finally:
+                        os.close(child_dst)
+                finally:
+                    os.close(child_src)
+            except BaseException:
+                shutil.rmtree(candidate, dir_fd=dst_fd)
+                raise
+            return candidate
+        try:
+            _copy_file(src_fd, leaf, dst_fd, candidate, info.st_mode)
+        except FileExistsError:
+            index += 1
+            continue
+        except BaseException:
+            try:
+                os.unlink(candidate, dir_fd=dst_fd)
+            except OSError:
+                pass
+            raise
+        return candidate
+
+
 def mutate_path(root: Path, action: str, name: str, destination: str | None = None) -> dict:
     """Mutate an entry beneath a workspace without following symlinks."""
     def parent(path: str) -> tuple[int, str]:
@@ -369,10 +521,11 @@ def mutate_path(root: Path, action: str, name: str, destination: str | None = No
             raise ValueError("path must name an entry within the workspace")
         return _open(root, str(Path(*parts[:-1])) if len(parts) > 1 else "", directory=True), parts[-1]
 
-    if action not in {"create_file", "create_dir", "rename", "delete"}:
+    if action not in {"create_file", "create_dir", "rename", "delete", "duplicate", "trash"}:
         raise ValueError("unknown file action")
     src, leaf = parent(name)
     dst = -1
+    new_name: str | None = None
     try:
         if action == "create_file":
             fd = os.open(leaf, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=src)
@@ -390,19 +543,39 @@ def mutate_path(root: Path, action: str, name: str, destination: str | None = No
                     os.unlink(leaf, dir_fd=src)
                 else:
                     raise ValueError("path is not a regular file or directory")
+            elif action == "trash":
+                if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                    raise ValueError("path is not a regular file or directory")
+                target = str(Path(os.path.realpath(root)).joinpath(*Path(name).parts))
+                os.close(src)
+                src = -1
+                _trash_checked(target)
+            elif action == "duplicate":
+                if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)):
+                    raise ValueError("path is not a regular file or directory")
+                new_name = _duplicate_entry(src, leaf, src)
             else:
                 if not isinstance(destination, str):
                     raise ValueError("rename requires a destination")
                 dst, target = parent(destination)
                 _rename_exclusive(src, leaf, dst, target)
+    except FsError:
+        raise
     except OSError as exc:
         raise ValueError(str(exc)) from exc
     finally:
-        os.close(src)
+        if src >= 0:
+            os.close(src)
         if dst >= 0:
             os.close(dst)
     invalidate_index(root)
-    return {"action": action, "path": name, **({"to": destination} if action == "rename" else {})}
+    result: dict = {"action": action, "path": name}
+    if action == "rename":
+        result["to"] = destination
+    elif action == "duplicate" and new_name is not None:
+        parts = Path(name).parts
+        result["to"] = "/".join(parts[:-1] + (new_name,))
+    return result
 
 
 async def git_status(root: Path) -> dict:
@@ -724,6 +897,142 @@ def system_open_any(path: str, action: str) -> tuple[str, str]:
     except OSError as exc:
         raise FsError(f"cannot open with the system: {exc}", code="open_failed") from exc
     return resolved, requested
+
+
+def _absolute_requested(path: str, field: str = "path") -> str:
+    if not isinstance(path, str) or not path:
+        raise FsError(f"{field} is required", code="invalid_path")
+    if "\x00" in path:
+        raise FsError(f"{field} contains a NUL byte", code="invalid_path")
+    expanded = os.path.expanduser(path) if path == "~" or path.startswith("~/") else path
+    if not os.path.isabs(expanded):
+        raise FsError(f"{field} must be absolute", code="path_not_absolute")
+    return expanded
+
+
+def _entry_path(path: str, field: str = "path") -> tuple[Path, bool]:
+    """An entry path with its parent resolved but a final symlink left in place."""
+    expanded = _absolute_requested(path, field)
+    stripped = expanded.rstrip(os.sep) or os.sep
+    parent_raw, leaf = os.path.split(stripped)
+    if leaf in ("", ".", ".."):
+        target = Path(os.path.realpath(expanded))
+        return target, target.parent == target
+    return Path(os.path.realpath(parent_raw or os.sep)) / leaf, False
+
+
+def _is_protected(target: Path, roots: list[Path]) -> bool:
+    try:
+        if target.is_symlink():
+            return False
+    except OSError:
+        pass
+    if target.parent == target or os.path.ismount(target):
+        return True
+    try:
+        info = os.stat(target, follow_symlinks=False)
+    except OSError:
+        return False  # nothing there, so nothing to protect
+    # Compare the folders themselves, not their names: macOS ignores letter case and Unicode form, so
+    # `/USERS/ME` is the home folder although the paths differ.
+    identity = (info.st_dev, info.st_ino)
+    for base in (Path(os.path.expanduser("~")), *roots):
+        base = Path(os.path.realpath(base))
+        for folder in (base, *base.parents):
+            with contextlib.suppress(OSError):
+                held = os.stat(folder)
+                if (held.st_dev, held.st_ino) == identity:
+                    return True
+    return False
+
+
+def _host_os_error(exc: OSError) -> FsError:
+    if isinstance(exc, FileNotFoundError):
+        return FsError("path does not exist", code="not_found", status=404)
+    if isinstance(exc, FileExistsError):
+        return FsError("destination already exists", code="already_exists")
+    if isinstance(exc, PermissionError):
+        return FsError("permission denied", code="permission_denied", status=403)
+    if exc.errno == errno.EXDEV:
+        return FsError("cannot move across filesystems", code="cross_device")
+    return FsError(str(exc), code="fs_error")
+
+
+def _open_parent(target: Path) -> int:
+    try:
+        return os.open(str(target.parent), os.O_RDONLY | os.O_DIRECTORY | os.O_NONBLOCK)
+    except FileNotFoundError as exc:
+        raise FsError("parent directory does not exist", code="not_found", status=404) from exc
+    except PermissionError as exc:
+        raise FsError("permission denied", code="permission_denied", status=403) from exc
+    except OSError as exc:
+        raise FsError(str(exc), code="unreadable") from exc
+
+
+def mutate_any(action: str, path: str, destination: str | None = None, *,
+               protected: list[Path] | tuple[Path, ...] = ()) -> dict:
+    """Mutate an absolute host path; rename and trash act on a final symlink itself."""
+    if action not in {"create_file", "create_dir", "rename", "duplicate", "trash"}:
+        raise FsError("unknown file action", code="unknown_action")
+    try:
+        if action in ("create_file", "create_dir"):
+            target, is_root = _entry_path(path)
+            if is_root or not target.name:
+                raise FsError("path must name an entry", code="invalid_path")
+            parent = _open_parent(target)
+            try:
+                if action == "create_file":
+                    fd = os.open(target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=parent)
+                    os.close(fd)
+                else:
+                    os.mkdir(target.name, dir_fd=parent)
+            finally:
+                os.close(parent)
+            return {"action": action, "path": str(target), "to": None}
+        if action == "duplicate":
+            _, resolved = _requested_path(path)
+            target = Path(resolved)
+            if target.parent == target:
+                raise FsError("cannot duplicate a filesystem root", code="fs_error")
+            parent = _open_parent(target)
+            try:
+                new_name = _duplicate_entry(parent, target.name, parent)
+            finally:
+                os.close(parent)
+            return {"action": action, "path": str(target), "to": str(target.parent / new_name)}
+        target, is_root = _entry_path(path)
+        if is_root or _is_protected(target, list(protected)):
+            raise FsError("path is protected", code="protected_path", status=403)
+        if action == "trash":
+            parent = _open_parent(target)
+            try:
+                os.stat(target.name, dir_fd=parent, follow_symlinks=False)
+            finally:
+                os.close(parent)
+            _trash_checked(str(target))
+            return {"action": action, "path": str(target), "to": None}
+        if not isinstance(destination, str):
+            raise FsError("rename requires a destination", code="invalid_path")
+        dest, dest_is_root = _entry_path(destination, "to")
+        if dest_is_root or not dest.name or _is_protected(dest, list(protected)):
+            raise FsError("destination is protected", code="protected_path", status=403)
+        src_parent = _open_parent(target)
+        dst_parent = -1
+        try:
+            os.stat(target.name, dir_fd=src_parent, follow_symlinks=False)
+            dst_parent = _open_parent(dest)
+            _rename_exclusive(src_parent, target.name, dst_parent, dest.name)
+        finally:
+            os.close(src_parent)
+            if dst_parent >= 0:
+                os.close(dst_parent)
+        return {"action": action, "path": str(target), "to": str(dest)}
+    except FsError:
+        raise
+    except OSError as exc:
+        raise _host_os_error(exc) from exc
+    except ValueError as exc:
+        raise FsError(str(exc), code="fs_error") from exc
 
 
 class _Index:

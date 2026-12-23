@@ -27,6 +27,28 @@ generic Origin check, which is why the host file routes add the Origin check abo
 to untrusted clients but omits absolute entries; `POST` of an absolute path from an untrusted client is 403
 `local_only`, while workspace-relative entries (`{project_id, path}`) remain allowed.
 
+## Mutations
+
+`POST /api/project/{id}/files?session=` takes `{action, path, to?}` for a workspace entry. The actions are
+`create_file`, `create_dir`, `rename`, `delete` (permanent), `duplicate` and `trash`; `rename` also moves and never
+replaces an existing destination. `duplicate` copies a file or folder beside the original as `name copy.ext`, then
+`name copy 2.ext` and so on, never overwriting; symlinks inside a copied folder are copied as links and never followed.
+Folders over 2,000 entries or 500 MiB are refused with code `too_large`; a failed copy leaves nothing behind.
+`trash` uses the system trash through Send2Trash and refuses with code `trash_unavailable` when no trash is
+available, never falling back to permanent deletion. Symlink entries and traversal remain rejected. These mutations
+publish a global `files.changed` event with `source: "user"`, `action`, `path` and, for rename/duplicate, `to`.
+Errors have `{error, code}`.
+
+`POST /api/fs/mutate` is the host-scoped mutation route with the same trust check as the other `/api/fs` routes
+(403 `local_only`). Its body is `{action, path, to?}` with absolute or `~` paths, for `create_file`, `create_dir`,
+`rename`, `duplicate` and `trash`; there is no permanent delete. It returns `{action, path, to}` with resolved paths
+(`to` is null when the action has no destination). `rename` and `trash` act on a final symlink itself, not its
+target. Renaming or trashing `/`, the home folder, Nexus's own state folder, a filesystem root, any registered project
+root, or a folder that contains one is refused with 403 `protected_path`. Folders are compared by identity, so another
+spelling of the same folder (letter case on macOS) is refused too. Duplicate has the same naming, symlink and `too_large` rules, and
+trash the same `trash_unavailable` rule. It publishes `files.changed` for each known project or worktree containing
+the source or destination, so a rename across two projects publishes for both.
+
 ## Quick Open (Rune)
 
 Rune's **⌘P** (`files.quick_open`, Rune only) opens a centred Quick Open picker. Its keys are
@@ -115,6 +137,7 @@ links: Open, Open to the side, Copy link).
 | PUT | `/api/fs/file` | `{path, content, revision}` | `{path, requested, revision, bytes}` or 409 `stale_file` |
 | GET | `/api/fs/raw` | `?path=`, optional `Range` | raw bytes streamed with the same headers and single-range 206/416 behavior as the project raw route |
 | POST | `/api/fs/open` | `{path, action: "open" \| "reveal"}` | `{opened}` or `{revealed}`, plus `path` and `requested`; `open` needs a regular file, `reveal` a file or directory; only on the trusted local client (403 `local_only`) |
+| POST | `/api/fs/mutate` | `{action, path, to?}` | `{action, path, to}` with resolved paths; only on the trusted local client (403 `local_only`) |
 | GET | `/api/recent-files` | | `{files: [...]}` most recent first; untrusted clients get no absolute entries |
 | POST | `/api/recent-files` | `{project_id, directory?, path}` or `{path}` (absolute) | `{files: [...]}` after recording the entry |
 

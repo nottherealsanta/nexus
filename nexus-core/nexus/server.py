@@ -170,7 +170,7 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
-from . import agent_overrides, export, fs_api
+from . import agent_overrides, export, fs_api, git_ops
 from . import agents as agents_module
 from . import extensions as extensions_module
 from . import mcp as mcp_module
@@ -769,6 +769,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 if exc.payload:
                     payload.update(exc.payload)
                 return JSONResponse(payload, status_code=409)
+            except git_ops.GitError as exc:
+                payload: dict[str, Any] = {"error": str(exc)}
+                if exc.code:
+                    payload["code"] = exc.code
+                return JSONResponse(payload, status_code=exc.status_code)
             except CursorError as exc:
                 payload = exc.payload(runtime.store)
                 return JSONResponse(payload, status_code=exc.status,
@@ -840,6 +845,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 if exc.payload:
                     payload.update(exc.payload)
                 return JSONResponse(payload, status_code=409)
+            except git_ops.GitError as exc:
+                payload = {"error": str(exc)}
+                if exc.code:
+                    payload["code"] = exc.code
+                return JSONResponse(payload, status_code=exc.status_code)
             except (ValueError, TypeError) as exc:
                 return _error(400, str(exc))
 
@@ -2117,38 +2127,74 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return JSONResponse({"projects": [project_json(x) for x in projects]})
 
     async def project_git(request: Request) -> Response:
-        from . import git_ops
-
         project = runtime.project(p(request, "id"))
         target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
         return JSONResponse(await git_ops.status(project.path, target))
 
     async def project_git_diff(request: Request) -> Response:
-        from . import git_ops
-
         project = runtime.project(p(request, "id"))
         target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
         return JSONResponse(await git_ops.diff(project.path, target, request.query_params.get("path", "")))
 
     async def project_git_file(request: Request) -> Response:
-        from . import git_ops
-
         project = runtime.project(p(request, "id"))
         target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
         return JSONResponse(await git_ops.file(project.path, target, request.query_params.get("path", ""),
                                               request.query_params.get("ref", "HEAD")))
 
     async def project_git_live(request: Request) -> Response:
-        from . import git_ops
-
         project = runtime.project(p(request, "id"))
         target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
         async with runtime.worktree_lock:
             root = await git_ops.registered(project.path, target)
             return JSONResponse(runtime.git_live_sessions(root))
 
+    async def project_git_log(request: Request) -> Response:
+        from . import git_history
+
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_history.log(
+            project.path, target, path=request.query_params.get("path"),
+            ref=request.query_params.get("ref") or "HEAD", skip=request.query_params.get("skip"),
+            limit=request.query_params.get("limit")))
+
+    async def project_git_commit(request: Request) -> Response:
+        from . import git_history
+
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_history.commit(project.path, target, request.query_params.get("sha")))
+
+    async def project_git_commit_diff(request: Request) -> Response:
+        from . import git_history
+
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_history.commit_diff(
+            project.path, target, request.query_params.get("sha"), request.query_params.get("path", "")))
+
+    async def project_git_blame(request: Request) -> Response:
+        from . import git_history
+
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_history.blame(project.path, target, request.query_params.get("path", "")))
+
+    async def project_git_stash(request: Request) -> Response:
+        from . import git_history
+
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_history.stash(project.path, target))
+
+    async def project_git_output(request: Request) -> Response:
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_ops.output(project.path, target))
+
     async def project_git_action(request: Request) -> Response:
-        from . import git_ops
+        from . import git_patch
 
         if _idempotency_key(request) is None:
             raise ValueError("Idempotency-Key is required for Git actions")
@@ -2164,23 +2210,34 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise TypeError("action must be a string")
         async with runtime.worktree_lock:
             root = await git_ops.registered(project.path, target)
-            if action in ("stage", "unstage"):
-                result = await git_ops.index(project.path, root, action, body.get("paths"))
-            else:
+            op = body.get("op")
+            needs_confirmation = action not in ("stage", "unstage", "stage_all", "unstage_all", "resolve")
+            if action == "patch" and op in ("stage", "unstage"):
+                needs_confirmation = False
+            if needs_confirmation:
                 confirmed = body.get("confirmed_live")
                 if not isinstance(confirmed, list) or not all(isinstance(sid, str) for sid in confirmed):
                     raise ValueError("confirmed_live must be an array of session IDs")
                 live = runtime.git_live_sessions(root)
                 if {item["id"] for item in live["working"]} - set(confirmed):
                     raise Conflict("worktree has newly working sessions", code="worktree_live", payload=live)
-                if action == "discard":
-                    result = await git_ops.discard(project.path, root, body.get("paths"))
-                else:
-                    if action == "branch_delete_force" and body.get("force_confirmed") is not True:
-                        raise ValueError("force_confirmed must be true for force deletion")
-                    result = await git_ops.action(project.path, root, action, value=body.get("value", ""))
+                if action == "branch_delete_force" and body.get("force_confirmed") is not True:
+                    raise ValueError("force_confirmed must be true for force deletion")
+            if action in ("stage", "unstage"):
+                result = await git_ops.index(project.path, root, action, body.get("paths"))
+            elif action == "patch":
+                result = await git_patch.patch(project.path, root, body)
+            elif action == "discard":
+                result = await git_ops.discard(project.path, root, body.get("paths"))
+            else:
+                result = await git_ops.action(project.path, root, action, value=body.get("value", ""),
+                                              fields=body)
             runtime.bus.publish("git.changed", {"project_id": project.id, "worktree": str(root), "workspace": str(root), "source": "git", "action": action})
-            if action in ("switch", "pull", "discard"):
+            files_changed = action in ("switch", "pull", "discard", "sync", "stash_push", "stash_apply",
+                                       "stash_pop", "checkout_remote", "resolve")
+            if action == "patch" and op == "discard":
+                files_changed = True
+            if files_changed:
                 runtime.bus.publish("files.changed", {"project_id": project.id, "worktree": str(root), "workspace": str(root), "source": "git", "all": True})
             return JSONResponse(result)
 
@@ -2233,8 +2290,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             action, path, destination = body.get("action"), body.get("path"), body.get("to")
             if not isinstance(action, str) or not isinstance(path, str):
                 raise ValueError("action and path are required")
-            async with runtime.file_lock:
-                done = await asyncio.to_thread(files.mutate_path, file_root(request), action, path, destination)
+            try:
+                async with runtime.file_lock:
+                    done = await asyncio.to_thread(files.mutate_path, file_root(request), action, path, destination)
+            except files.FsError as exc:
+                return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
             runtime.bus.publish("files.changed", {"project_id": p(request, "id"), "workspace": str(file_root(request)), **done, "source": "user"})
             return JSONResponse(done)
         if request.query_params.get("count") == "true":
@@ -3468,6 +3528,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/git/diff", route(project_git_diff)),
         Route("/api/project/{id}/git/file", route(project_git_file)),
         Route("/api/project/{id}/git/live", route(project_git_live)),
+        Route("/api/project/{id}/git/log", route(project_git_log)),
+        Route("/api/project/{id}/git/commit", route(project_git_commit)),
+        Route("/api/project/{id}/git/commit/diff", route(project_git_commit_diff)),
+        Route("/api/project/{id}/git/blame", route(project_git_blame)),
+        Route("/api/project/{id}/git/stash", route(project_git_stash)),
+        Route("/api/project/{id}/git/output", route(project_git_output)),
         Route("/api/project/{id}/git/action", route(project_git_action), methods=["POST"]),
         Route("/api/project/{id}/mcp", route(project_mcp_list)),
         Route("/api/project/{id}/mcp/{name}/restart", route(project_mcp_restart), methods=["POST"]),
