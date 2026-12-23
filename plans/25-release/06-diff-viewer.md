@@ -10,6 +10,10 @@ render inline in the timeline/inspector (`plans/complete/60-edit-line-ranges.md:
 
 ## Change
 
+**Client split (2026-12-23, client rule):** Rune only. The TUI already shows side-by-side diffs when wide (110 cells
+and up) and inline below that; it keeps this unchanged, which replaces the TUI line below. The TUI's `F7` (insert
+`@path`) also stays. The Quick Open entry to Compare waits for [02](02-quick-open.md).
+
 - One diff tab component: **side-by-side** and **inline** toggle (remembered), word-level highlights inside changed
   lines, collapsed unchanged regions with "expand N lines", next/previous change (`F7`/`⇧F7`), header with
   `+N −M`.

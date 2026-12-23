@@ -36,6 +36,10 @@ shows **1**. The active block also has two orange outlines and a large blank are
 
 ## Scope (VS Code baseline)
 
+**Client split (2026-12-23, client rule):** all of this is **Rune only**. The TUI keeps its current file view, editor,
+find/replace and keys; none of its behavior changes. Rune-only rows use the manifest's existing convention
+(`clients = "nsh"`, `keys.nsh`) and get one porting ledger row. This replaces "keys for both clients" below.
+
 1. **Navigation:** go to line (`⌃G`), find in file with match count, regex/case/word toggles, replace; **find in
    files** (`⌘⇧F`) as a sidebar panel using Core search with results grouped by file, click → line.
 2. **Editing:** multi-cursor (`⌥`-click, `⌘D` next occurrence, `⌥⌘↑/↓`), line move/duplicate (`⌥↑/↓`, `⇧⌥↓`),

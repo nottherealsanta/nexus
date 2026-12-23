@@ -25,8 +25,7 @@ split its work into "new" (Rune only) and "changes what the TUI does today" (bot
 particular, the TUI keeps its current keys where a new key only opens something it does not have (02: `ctrl+p` stays
 the command palette).
 
-`AGENTS.md`, the parity skill and `docs/components.md` still state the old rule (every UI change in both). Update them
-before the first Rune-only step lands.
+`AGENTS.md`, the parity skill and `docs/components.md` state this rule since 2026-12-23.
 
 ## State at creation (scout, 2026-12-21)
 
@@ -64,15 +63,15 @@ before the first Rune-only step lands.
 ## Open questions for the user
 
 1. ~~Does 24's release ship first as 0.24.0, with this as 0.25.0?~~ Yes: `v0.24.0` shipped 2026-12-21.
-2. Outside-workspace files: editable and savable, or read-only? (Assumed **editable**, with the same stale-save guard,
-   and a header showing the absolute path.)
+2. ~~Outside-workspace files: editable and savable, or read-only?~~ Editable (user, 2026-12-23), with the same
+   stale-save guard and a header showing the absolute path.
 3. Is `⌘K V` acceptable for Markdown preview?
 
 ## Steps
 
 | # | File | What | Depends on | State |
 | --- | --- | --- | --- | --- |
-| 00 | [00-baseline.md](00-baseline.md) | Green `nexus check`; capture "before" paired screenshots of editor, Files, Git | 24 released | Not started |
+| 00 | [00-baseline.md](00-baseline.md) | Green `nexus check`; capture "before" paired screenshots of editor, Files, Git | 24 released | Done 2026-12-23 |
 | 01 | [01-core-any-path.md](01-core-any-path.md) | Core: read/list/raw/write any absolute path for trusted clients; fuzzy file search; recent files | 00 | Not started |
 | 02 | [02-quick-open.md](02-quick-open.md) | `⌘P` Quick Open (workspace fuzzy, absolute/`~` paths, recent); `⌘⇧P` command palette; rebind Markdown preview | 01 | Not started |
 | 03 | [03-media-any-folder.md](03-media-any-folder.md) | Images, video, audio, PDF from any folder; image zoom/pan; TUI video via system app | 01 | Not started |

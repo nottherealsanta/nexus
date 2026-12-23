@@ -5,6 +5,10 @@ starts context compaction. Automatic compaction and background diagnostic cleanu
 
 ## Interaction
 
+**What it applies to (2026-12-23):** the user's `/compact` (`session.handoff`, `reason = "user"`), which writes a
+summary and continues in a new session. Stopping it means no continuation session is created and the original session
+is untouched. Lands in Rune desktop and the TUI, since both already run `/compact`.
+
 1. While manual compaction is running, show **Stop** on its entry in the context timeline. Pressing `Esc`
    in that session does the same thing. Neither action should also interrupt an unrelated turn or clear a draft.
 2. Cancel the actual work, not just the progress indicator. While cancellation is pending, prevent repeat
