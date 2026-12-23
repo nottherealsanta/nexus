@@ -11,7 +11,7 @@ names the code that held the loop. When the loop is waiting for a watched lock (
 holder thread's stack is read too, so a stall names what the loop waited for. Only timings, sizes, route names and code
 locations are kept, never bodies, query strings, headers or variable values.
 Slow turn starts (from turn start to the first `turn_request`) keep only the turn id, total
-and phase timings; phases are named in `TURN_START_PHASES` and the remainder is `other`.
+and phase timings; phases are named in `TURN_START_PHASES` and `other` is the non-negative remainder after them.
 """
 
 from __future__ import annotations
@@ -163,13 +163,7 @@ class Perf:
             return
         total_ms = round(total_ms, 1)
         rounded = {name: round(phases.get(name, 0.0), 1) for name in TURN_START_PHASES if name != "other"}
-        other = round(total_ms - sum(rounded.values()), 1)
-        if other < 0:
-            largest = max(rounded, key=rounded.get) if rounded else None
-            if largest is not None:
-                rounded[largest] = round(rounded[largest] + other, 1)
-            other = 0.0
-        rounded["other"] = max(0.0, other)
+        rounded["other"] = max(0.0, round(total_ms - sum(rounded.values()), 1))
         entry = {"at": round(time.time(), 3), "turn_id": turn_id, "total_ms": total_ms, "phases": rounded}
         self.slow_turn_starts.append(entry)
         log.warning("slow turn start %s %.1f ms: %s", turn_id, total_ms,
