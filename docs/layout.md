@@ -101,8 +101,21 @@ The inspector stays its own web page.
 
 Terminal tabs keep the [terminals](terminals.md) contract (control, read-only banner, detach versus terminate). There
 is no hiding: closing a terminal tab terminates it, asking first while it runs. A file tab with unsaved changes shows a
-dot; closing it, or a group holding it, asks Save, Discard or Cancel. One buffer serves every tab of the file. There are
-no preview (italic) tabs.
+dot; closing it, or a group holding it, asks Save, Discard or Cancel. One buffer serves every tab of the file.
+
+**Rune desktop tabs (Rune only; TUI unchanged):** a single click on a Files-tree file or a Git/search row opens an
+italic **preview** tab that the next single click in the same group replaces (one preview per group). Editing,
+saving, or double-clicking the file or its tab pins it; a dirty tab is never replaced. Session, terminal, browser and
+other non-file tabs are unchanged, and timeline links open pinned tabs. The dirty dot is a separate mark that the
+hover close × replaces. Right-clicking a tab (or the palette) offers **Close others** and **Close to the right**,
+which guard dirty files once for the batch with their list and close nothing until confirmed. **⌘⇧T** reopens the
+most recently closed file, diff or session tab at its old group and position (up to 20, repeated presses walk back;
+restored pinned). **⌃Tab / ⌃⇧Tab** walks the focused group's most-recently-used tabs; Rune reports no Tab key-up, so
+each press activates immediately over a frozen order and the MRU history commits when the walk settles. **⌥⌘S** saves
+every dirty file through the revisioned save, leaving stale conflicts unsaved and reported. The Editor setting
+**Auto-save** is off (default), after delay (1 s after the last edit) or on focus change (tab, group or window blur);
+a file without a path is never auto-saved, and a stale-save conflict stops auto-save for that file until resolved. The
+preview flag is not persisted: a restored layout pins its preview.
 
 ## Restore and narrow widths
 
