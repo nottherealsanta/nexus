@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import signal
+import subprocess
 import sys
 
 
@@ -34,6 +35,8 @@ def notify(method: str, params) -> None:
 
 
 state = {
+    "reader": None,
+    "children": [],
     "initialize": None,
     "documents": [],
     "cancels": [],
@@ -241,6 +244,25 @@ def handle(message: dict):
         os.write(2, b"y" * 4096)
         send({"jsonrpc": "2.0", "id": request_id, "result": "wrote"})
         return
+    if method == "test/stop_reading":
+        send({"jsonrpc": "2.0", "id": request_id, "result": "stopped"})
+        reader = state["reader"]
+        if reader is not None:
+            reader.transport.pause_reading()
+        return
+    if method == "test/spawn_child":
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        state["children"].append(child)
+        send({"jsonrpc": "2.0", "id": request_id, "result": {"pid": child.pid}})
+        return
+    if method == "test/large_then_notify":
+        payload = frame({"jsonrpc": "2.0", "id": request_id, "result": {"data": "x" * 300_000}})
+        payload += frame({"jsonrpc": "2.0", "method": "test/after_large", "params": {"n": 2}})
+        write_all(payload)
+        return
     if method == "test/ignore_exit":
         state["stubborn"] = True
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -257,6 +279,7 @@ def handle(message: dict):
 class Reader(asyncio.Protocol):
     def connection_made(self, transport) -> None:
         self.transport = transport
+        state["reader"] = self
         self.buf = bytearray()
 
     def data_received(self, data: bytes) -> None:

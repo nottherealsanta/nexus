@@ -39,6 +39,8 @@ DEFAULT_REQUEST_TIMEOUT = 30.0
 MAX_HEADER_BYTES = 8 * 1024
 MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 DEFAULT_STDERR_LIMIT = 64 * 1024
+DECODE_THREAD_THRESHOLD = 256 * 1024
+ENCODE_THREAD_THRESHOLD = 256 * 1024
 
 DEFAULT_CLIENT_CAPABILITIES: dict[str, Any] = {
     "workspace": {
@@ -249,6 +251,38 @@ class _ServerRequest:
     method: str
 
 
+@dataclass
+class _Outgoing:
+    message: dict[str, Any]
+    future: asyncio.Future[None]
+
+
+def _estimate_json_size(value: Any, depth: int = 0) -> int:
+    """A cheap upper-ish estimate of the encoded UTF-8 size, used only to pick a thread."""
+    if depth > 64:
+        return 1024
+    if isinstance(value, str):
+        return len(value) * 4 + 2
+    if isinstance(value, dict):
+        total = 2
+        for key, item in value.items():
+            total += len(str(key)) * 4 + 4 + _estimate_json_size(item, depth + 1)
+        return total
+    if isinstance(value, (list, tuple)):
+        total = 2
+        for item in value:
+            total += _estimate_json_size(item, depth + 1) + 1
+        return total
+    if isinstance(value, (int, float, bool)) or value is None:
+        return 16
+    return len(str(value)) * 4 + 2
+
+
+def _encode_message_frame(message: dict[str, Any]) -> bytes:
+    body = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body
+
+
 class LspClient:
     """One language server process spoken to over stdio."""
 
@@ -288,7 +322,8 @@ class LspClient:
         self.on_exit = on_exit
 
         self._process: asyncio.subprocess.Process | None = None
-        self._write_lock = asyncio.Lock()
+        self._outbox: asyncio.Queue[_Outgoing] = asyncio.Queue()
+        self._outbox_closed = False
         self._next_id = 1
         self._pending: dict[Any, _Pending] = {}
         self._server_requests: dict[Any, _ServerRequest] = {}
@@ -358,6 +393,7 @@ class LspClient:
         self._tasks = [
             asyncio.create_task(self._read_stdout(), name="lsp-stdout"),
             asyncio.create_task(self._read_stderr(), name="lsp-stderr"),
+            asyncio.create_task(self._writer_loop(), name="lsp-writer"),
             asyncio.create_task(self._wait_process(), name="lsp-exit"),
         ]
 
@@ -374,14 +410,16 @@ class LspClient:
         await self.shutdown()
 
     def _kill_group(self, sig: int = signal.SIGKILL) -> None:
+        """Signal the whole process group, including members left after the leader exited."""
         process = self._process
-        if process is None or process.returncode is not None:
+        if process is None:
             return
         try:
             os.killpg(process.pid, sig)
         except (ProcessLookupError, PermissionError):
-            with contextlib.suppress(ProcessLookupError):
-                process.send_signal(sig)
+            if process.returncode is None:
+                with contextlib.suppress(ProcessLookupError):
+                    process.send_signal(sig)
 
     def kill_process_group(self, sig: int = signal.SIGKILL) -> None:
         """Signal the server's whole process group (the client created it as leader)."""
@@ -401,7 +439,10 @@ class LspClient:
             return
         code = await process.wait()
         self.returncode = code
-        self._fail_pending(LspProcessError(f"{self.name} exited (exit code {code})"))
+        self._kill_group(signal.SIGKILL)
+        error = LspProcessError(f"{self.name} exited (exit code {code})")
+        self._fail_pending(error)
+        self._fail_outbox(error)
         self.exited.set()
         self._invoke(self.on_exit, code)
 
@@ -444,7 +485,10 @@ class LspClient:
                     body = self._pop_message(buf)
                     if body is None:
                         break
-                    message = self._decode_message(body)
+                    if len(body) > DECODE_THREAD_THRESHOLD:
+                        message = await asyncio.to_thread(self._decode_message, body)
+                    else:
+                        message = self._decode_message(body)
                     self._dispatch(message)
         except LspError as error:
             self.protocol_error = error
@@ -645,61 +689,123 @@ class LspClient:
 
     # --- writing ----------------------------------------------------------------------------------------------
 
-    async def _send(self, message: dict[str, Any]) -> None:
+    async def _writer_loop(self) -> None:
+        """One writer owns stdin, so frames never interleave even when a drain blocks."""
+        while True:
+            item = await self._outbox.get()
+            try:
+                frame = await self._encode_outgoing(item.message)
+                process = self._process
+                if process is None or process.stdin is None:
+                    raise LspProcessError(f"{self.name} is not running")
+                if self._outbox_closed:
+                    raise LspProcessError(f"{self.name} is closed")
+                if process.returncode is not None:
+                    raise LspProcessError(f"{self.name} exited (exit code {process.returncode})")
+                process.stdin.write(frame)
+                await process.stdin.drain()
+            except asyncio.CancelledError:
+                if not item.future.done():
+                    item.future.set_exception(LspProcessError(f"{self.name} was shut down while writing"))
+                raise
+            except LspError as error:
+                if not item.future.done():
+                    item.future.set_exception(error)
+            except (BrokenPipeError, ConnectionResetError, OSError) as error:
+                if not item.future.done():
+                    item.future.set_exception(LspProcessError(f"{self.name} closed its input: {error}"))
+            except Exception as error:  # noqa: BLE001 - never leave a sender waiting on an encoding failure
+                if not item.future.done():
+                    item.future.set_exception(LspError(f"could not encode {self.name} message: {error}"))
+            else:
+                if not item.future.done():
+                    item.future.set_result(None)
+
+    async def _encode_outgoing(self, message: dict[str, Any]) -> bytes:
+        if _estimate_json_size(message) > ENCODE_THREAD_THRESHOLD:
+            return await asyncio.to_thread(_encode_message_frame, message)
+        return _encode_message_frame(message)
+
+    async def _send(self, message: dict[str, Any], *, timeout: float | None = None) -> None:
         process = self._process
-        if process is None or process.stdin is None:
+        if not self._started or process is None or process.stdin is None:
             raise LspProcessError(f"{self.name} is not running")
+        if self._outbox_closed:
+            raise LspProcessError(f"{self.name} is closed")
         if self.returncode is not None:
             raise LspProcessError(f"{self.name} exited (exit code {self.returncode})")
-        body = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        payload = f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body
-        async with self._write_lock:
-            if self.returncode is not None:
-                raise LspProcessError(f"{self.name} exited (exit code {self.returncode})")
-            try:
-                process.stdin.write(payload)
-                await process.stdin.drain()
-            except (BrokenPipeError, ConnectionResetError, OSError) as error:
-                raise LspProcessError(f"{self.name} closed its input: {error}") from error
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[None] = loop.create_future()
+        self._outbox.put_nowait(_Outgoing(message=message, future=future))
+        try:
+            if timeout is None:
+                await future
+            else:
+                await asyncio.wait_for(asyncio.shield(future), timeout=max(0.0, timeout))
+        except TimeoutError:
+            if not future.done():
+                future.cancel()
+            raise LspTimeoutError(f"{self.name} send timed out") from None
+        except asyncio.CancelledError:
+            if not future.done():
+                future.cancel()
+            raise
 
-    async def notify(self, method: str, params: Any = None) -> None:
+    async def notify(self, method: str, params: Any = None, *, timeout: float | None = None) -> None:
+        """Send a notification; waiting for the write to drain is bounded by the timeout."""
+        limit = self.request_timeout if timeout is None else timeout
         message: dict[str, Any] = {"jsonrpc": "2.0", "method": method}
         if params is not None:
             message["params"] = params
-        await self._send(message)
+        await self._send(message, timeout=limit)
 
     async def request(self, method: str, params: Any = None, *, timeout: float | None = None) -> Any:
-        """Send a request and await its result; timeout (and task cancellation) sends `$/cancelRequest`."""
+        """Send a request and await its result; one deadline covers send and response.
+
+        On timeout or cancellation the caller returns promptly and `$/cancelRequest` is queued
+        in the background, never awaited by the caller.
+        """
         limit = self.request_timeout if timeout is None else timeout
         if not self._started or self._process is None:
             raise LspProcessError(f"{self.name} is not started")
-        request_id = self._allocate_id()
         loop = asyncio.get_running_loop()
+        deadline = None if limit is None else loop.time() + limit
+
+        def remaining() -> float | None:
+            return None if deadline is None else max(0.0, deadline - loop.time())
+
+        request_id = self._allocate_id()
         future: asyncio.Future[Any] = loop.create_future()
         self._pending[request_id] = _Pending(future=future, method=method)
         message: dict[str, Any] = {"jsonrpc": "2.0", "id": request_id, "method": method}
         if params is not None:
             message["params"] = params
         try:
-            await self._send(message)
+            await self._send(message, timeout=remaining())
+        except LspTimeoutError:
+            self._pending.pop(request_id, None)
+            if not future.done():
+                future.cancel()
+            self._queue_cancel(request_id)
+            raise LspTimeoutError(f"{method} timed out after {limit}s") from None
         except BaseException:
             self._pending.pop(request_id, None)
             if not future.done():
                 future.cancel()
             raise
         try:
-            return await asyncio.wait_for(asyncio.shield(future), timeout=limit)
+            return await asyncio.wait_for(asyncio.shield(future), timeout=remaining())
         except TimeoutError:
             self._pending.pop(request_id, None)
             if not future.done():
                 future.cancel()
-            await self._send_cancel(request_id)
+            self._queue_cancel(request_id)
             raise LspTimeoutError(f"{method} timed out after {limit}s") from None
         except asyncio.CancelledError:
             self._pending.pop(request_id, None)
             if not future.done():
                 future.cancel()
-            await self._send_cancel(request_id)
+            self._queue_cancel(request_id)
             raise
 
     def _allocate_id(self) -> int:
@@ -709,9 +815,24 @@ class LspClient:
         self._next_id += 1
         return request_id
 
-    async def _send_cancel(self, request_id: Any) -> None:
-        with contextlib.suppress(BaseException):
-            await asyncio.shield(self.notify("$/cancelRequest", {"id": request_id}))
+    def _queue_cancel(self, request_id: Any) -> None:
+        if self._closed or self._outbox_closed or self._process is None or self.returncode is not None:
+            return
+
+        async def send_cancel() -> None:
+            with contextlib.suppress(BaseException):
+                await self.notify("$/cancelRequest", {"id": request_id})
+
+        self._spawn(send_cancel())
+
+    def _fail_outbox(self, error: LspError) -> None:
+        while True:
+            try:
+                item = self._outbox.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            if not item.future.done():
+                item.future.set_exception(error)
 
     def _fail_pending(self, error: LspError) -> None:
         pending = list(self._pending.values())
@@ -723,7 +844,14 @@ class LspClient:
     def _spawn(self, coro: Any) -> asyncio.Task[Any]:
         task = asyncio.create_task(coro)
         self._background.add(task)
-        task.add_done_callback(self._background.discard)
+
+        def done(finished: asyncio.Task[Any]) -> None:
+            self._background.discard(finished)
+            if not finished.cancelled():
+                with contextlib.suppress(BaseException):
+                    finished.exception()
+
+        task.add_done_callback(done)
         return task
 
     def _invoke(self, callback: Callable[..., Any] | None, *args: Any) -> None:
@@ -916,38 +1044,54 @@ class LspClient:
     # --- shutdown ---------------------------------------------------------------------------------------------
 
     async def shutdown(self, timeout: float = 5.0) -> None:
-        """Politely shut the server down, then make sure its whole process group is gone."""
+        """Politely shut the server down within `timeout`, then make sure its whole group is gone."""
         if self._closed:
             return
         self._closed = True
         self._closing = True
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + max(0.0, timeout)
+
+        def remaining() -> float:
+            return max(0.0, deadline - loop.time())
+
         process = self._process
         if process is not None:
-            if process.returncode is None:
-                with contextlib.suppress(LspError, OSError, TimeoutError):
-                    await self.request("shutdown", None, timeout=timeout)
-                with contextlib.suppress(LspError, OSError):
-                    await self.notify("exit")
-                if process.stdin is not None:
-                    with contextlib.suppress(Exception):
-                        process.stdin.close()
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self.exited.wait(), timeout)
-            if process.returncode is None:
-                self._kill_group(signal.SIGTERM)
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self.exited.wait(), 2.0)
-            if process.returncode is None:
+            try:
+                if process.returncode is None:
+                    with contextlib.suppress(LspError, OSError, TimeoutError):
+                        await self.request("shutdown", None, timeout=remaining())
+                    with contextlib.suppress(LspError, OSError, TimeoutError):
+                        await self.notify("exit", timeout=remaining())
+                    if process.stdin is not None:
+                        with contextlib.suppress(Exception):
+                            process.stdin.close()
+                    if remaining() > 0:
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(self.exited.wait(), remaining())
+                if process.returncode is None:
+                    self._kill_group(signal.SIGTERM)
+                    if remaining() > 0:
+                        with contextlib.suppress(TimeoutError):
+                            await asyncio.wait_for(self.exited.wait(), remaining())
+                if process.returncode is None:
+                    self._kill_group(signal.SIGKILL)
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(process.wait(), max(remaining(), 0.1))
                 self._kill_group(signal.SIGKILL)
-                with contextlib.suppress(TimeoutError, Exception):
-                    await asyncio.wait_for(process.wait(), 2.0)
-            self._fail_pending(LspProcessError(f"{self.name} shut down"))
+                self._fail_pending(LspProcessError(f"{self.name} shut down"))
+                self._fail_outbox(LspProcessError(f"{self.name} shut down"))
+            finally:
+                self._outbox_closed = True
+        else:
+            self._outbox_closed = True
         for task in list(self._tasks):
             if not task.done():
                 task.cancel()
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
         self._tasks = []
+        self._fail_outbox(LspProcessError(f"{self.name} shut down"))
         background = list(self._background)
         for task in background:
             if not task.done():
@@ -955,4 +1099,5 @@ class LspClient:
         if background:
             await asyncio.gather(*background, return_exceptions=True)
         self._background.clear()
+        self._kill_group(signal.SIGKILL)
         self.exited.set()

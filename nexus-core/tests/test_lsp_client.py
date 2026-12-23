@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import shutil
+import signal
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -438,3 +441,169 @@ async def test_real_ty_server_smoke(tmp_path):
     assert client.pid is not None
     with pytest.raises(ProcessLookupError):
         os.kill(client.pid, 0)
+
+
+async def assert_process_gone(pid: int, timeout: float = 1.5) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        if loop.time() > deadline:
+            raise AssertionError(f"process {pid} is still alive")
+        await asyncio.sleep(0.02)
+
+
+async def test_blocked_stdin_times_out_calls_and_shutdown(tmp_path):
+    client = make_client(tmp_path, request_timeout=0.3)
+    await client.start()
+    loop = asyncio.get_running_loop()
+    try:
+        assert await client.request("test/stop_reading", timeout=1.0) == "stopped"
+        big = "x" * 1_500_000
+
+        started = loop.time()
+        with pytest.raises(LspTimeoutError):
+            await asyncio.wait_for(client.request("test/huge", {"blob": big}, timeout=0.3), 1.0)
+        assert loop.time() - started < 0.9
+
+        started = loop.time()
+        with pytest.raises(LspTimeoutError):
+            await asyncio.wait_for(
+                client.notify("textDocument/didOpen", {
+                    "textDocument": {"uri": file_uri(tmp_path / "big.py"), "languageId": "python",
+                                     "version": 1, "text": big},
+                }, timeout=0.3),
+                1.0,
+            )
+        assert loop.time() - started < 0.9
+
+        started = loop.time()
+        with pytest.raises(LspTimeoutError):
+            await asyncio.wait_for(client.request("test/ping", "small", timeout=0.3), 1.0)
+        assert loop.time() - started < 0.9
+
+        pid = client.pid
+        started = loop.time()
+        await asyncio.wait_for(client.shutdown(timeout=0.4), 1.5)
+        assert loop.time() - started < 1.5
+        assert client.exited.is_set()
+        assert pid is not None
+        await assert_process_gone(pid)
+    finally:
+        if client.pid is not None and client.returncode is None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(client.pid, signal.SIGKILL)
+        with contextlib.suppress(BaseException):
+            await asyncio.wait_for(client.shutdown(timeout=0.1), 0.5)
+
+
+async def test_children_killed_when_leader_exits(tmp_path):
+    # Crash: the leader dies, its child in the same process group must go too.
+    client = make_client(tmp_path)
+    await client.start()
+    child = None
+    try:
+        child = (await client.request("test/spawn_child", timeout=2.0))["pid"]
+        assert client.pid is not None
+        assert os.getpgid(child) == client.pid
+        with pytest.raises(LspProcessError):
+            await client.request("test/crash", timeout=2.0)
+        await asyncio.wait_for(client.exited.wait(), 2.0)
+        await assert_process_gone(child)
+    finally:
+        if child is not None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(child, signal.SIGKILL)
+        with contextlib.suppress(BaseException):
+            await client.shutdown(timeout=0.2)
+
+    # Normal shutdown: the polite exit must still clean up the group.
+    client2 = make_client(tmp_path)
+    await client2.start()
+    child2 = None
+    try:
+        child2 = (await client2.request("test/spawn_child", timeout=2.0))["pid"]
+        assert client2.pid is not None
+        assert os.getpgid(child2) == client2.pid
+        await client2.shutdown(timeout=1.0)
+        assert client2.exited.is_set()
+        await assert_process_gone(child2)
+    finally:
+        if child2 is not None:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(child2, signal.SIGKILL)
+        with contextlib.suppress(BaseException):
+            await client2.shutdown(timeout=0.2)
+
+
+async def test_large_response_then_small_notification_dispatched_in_order(tmp_path, monkeypatch):
+    from nexus.lsp import client as client_module
+
+    main_thread = threading.get_ident()
+    decodes: list[dict] = []
+    real_loads = client_module.json.loads
+
+    def recording_loads(data, *args, **kwargs):
+        result = real_loads(data, *args, **kwargs)
+        decodes.append({
+            "thread": threading.get_ident(),
+            "size": len(data),
+            "id": result.get("id"),
+            "method": result.get("method"),
+        })
+        return result
+
+    monkeypatch.setattr(client_module.json, "loads", recording_loads)
+    seen: list[tuple[str, object]] = []
+    notified = asyncio.Event()
+
+    def on_notification(method, params):
+        seen.append((method, params))
+        if method == "test/after_large":
+            notified.set()
+
+    client = make_client(tmp_path, on_notification=on_notification)
+    await client.start()
+    try:
+        result = await client.request("test/large_then_notify", timeout=3.0)
+        assert len(result["data"]) == 300_000
+        await asyncio.wait_for(notified.wait(), 1.0)
+        assert seen == [("test/after_large", {"n": 2})]
+        large = [entry for entry in decodes if entry["size"] > 256 * 1024]
+        small = [entry for entry in decodes if entry["method"] == "test/after_large"]
+        assert len(large) == 1
+        assert len(small) == 1
+        assert large[0]["thread"] != main_thread
+        assert small[0]["thread"] == main_thread
+        assert decodes.index(large[0]) < decodes.index(small[0])
+    finally:
+        await client.shutdown()
+
+
+async def test_large_outgoing_message_encoded_off_loop(tmp_path, monkeypatch):
+    from nexus.lsp import client as client_module
+
+    main_thread = threading.get_ident()
+    encodes: list[tuple[int, int]] = []
+    real_dumps = client_module.json.dumps
+
+    def recording_dumps(value, *args, **kwargs):
+        result = real_dumps(value, *args, **kwargs)
+        encodes.append((threading.get_ident(), len(result.encode("utf-8"))))
+        return result
+
+    monkeypatch.setattr(client_module.json, "dumps", recording_dumps)
+    client = make_client(tmp_path)
+    await client.start()
+    try:
+        blob = "é" * 150_000
+        result = await client.request("test/ping", {"blob": blob}, timeout=3.0)
+        assert result["pong"]["blob"] == blob
+        large = [entry for entry in encodes if entry[1] > 256 * 1024]
+        assert large
+        assert all(thread != main_thread for thread, _ in large)
+    finally:
+        await client.shutdown()
