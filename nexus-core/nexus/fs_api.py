@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import mimetypes
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -20,7 +19,6 @@ from .runtime import Conflict, Runtime
 from .terminal_api import _default_port, _loopback, _loopback_authority, _loopback_origin, _proxied
 
 LOCAL_ONLY = "local_only"
-log = logging.getLogger("nexus.fs_api")
 _LOCAL_ERROR = "this file route only works from the machine Core runs on"
 
 
@@ -55,34 +53,70 @@ def _not_text(exc: files.NotText) -> JSONResponse:
                          "size": exc.size, "reason": exc.reason}, status_code=415)
 
 
+def _main_checkout(checkout: Path) -> Path:
+    """The main working tree of the repository a checkout belongs to, reading `.git` without Git."""
+    dotgit = checkout / ".git"
+    if not dotgit.is_file():
+        return checkout
+    try:
+        line = dotgit.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+    except (OSError, IndexError):
+        return checkout
+    if not line.startswith("gitdir:"):
+        return checkout
+    gitdir = Path(line.removeprefix("gitdir:").strip())
+    if not gitdir.is_absolute():
+        gitdir = checkout / gitdir
+    try:
+        common = Path((gitdir / "commondir").read_text(encoding="utf-8").strip())
+    except OSError:
+        return checkout
+    if not common.is_absolute():
+        common = gitdir / common
+    common = common.resolve()
+    return common.parent if common.name == ".git" else common
+
+
+def _checkouts_above(path: Path) -> list[tuple[Path, Path]]:
+    """Every Git checkout ancestor of `path`, nearest first, as `(checkout root, main checkout)`."""
+    found: list[tuple[Path, Path]] = []
+    current = path if path.is_dir() else path.parent
+    while True:
+        if (current / ".git").exists():
+            found.append((current, _main_checkout(current)))
+        parent = current.parent
+        if parent == current:
+            return found
+        current = parent
+
+
+def _resolve_project(roots: list[tuple[str, Path]], target: Path) -> dict[str, Any] | None:
+    """Deepest registered project root or checkout worktree containing `target`, without subprocesses."""
+    chains = _checkouts_above(target)
+    candidates: list[tuple[int, Path, str]] = []
+    for project_id, root in roots:
+        if target.is_relative_to(root):
+            candidates.append((len(root.parts), root, project_id))
+        project_chain = _checkouts_above(root)
+        if not project_chain:
+            continue
+        project_main = project_chain[0][1]
+        for checkout, main in chains:
+            if main == project_main:
+                candidates.append((len(checkout.parts), checkout, project_id))
+    if not candidates:
+        return None
+    _, root, project_id = max(candidates, key=lambda item: item[0])
+    return {"project_id": project_id, "directory": str(root),
+            "path": target.relative_to(root).as_posix()}
+
+
 async def _project_for(runtime: Runtime, resolved: str) -> dict[str, Any] | None:
     """The deepest known project root or worktree containing `resolved`, or None."""
     target = Path(resolved)
     projects = await runtime.read(lambda: runtime.store.projects())
-    candidates: list[tuple[Path, str]] = []
-    for project in projects:
-        root = Path(project.path).resolve()
-        candidates.append((root, project.id))
-        try:
-            listing = await runtime.list_project_worktrees(project.id)
-        except Exception as exc:  # noqa: BLE001 - not a Git checkout, or Git is unavailable
-            log.debug("no worktrees for project %s: %s", project.id, exc)
-            continue
-        for worktree in listing.get("worktrees", []):
-            path = worktree.get("path") if isinstance(worktree, dict) else None
-            if isinstance(path, str) and path:
-                candidates.append((Path(path).resolve(), project.id))
-    best: tuple[int, Path, str] | None = None
-    for root, project_id in candidates:
-        if not target.is_relative_to(root):
-            continue
-        depth = len(root.parts)
-        if best is None or depth > best[0]:
-            best = (depth, root, project_id)
-    if best is None:
-        return None
-    _, root, project_id = best
-    return {"project_id": project_id, "directory": str(root), "path": Path(resolved).relative_to(root).as_posix()}
+    roots = await asyncio.to_thread(lambda: [(project.id, Path(project.path).resolve()) for project in projects])
+    return await asyncio.to_thread(_resolve_project, roots, target)
 
 
 def _raw_response(request: Request, fd: int, size: int, mtime: float, resolved: str) -> Response:

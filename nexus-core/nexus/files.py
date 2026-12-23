@@ -916,14 +916,20 @@ def _query_index(index: _Index, query: str, limit: int, include_directories: boo
         out += [row[0] for row in itertools.islice((row for row in rows if matches(row)), remaining)]
     remaining = limit - len(out)
     if remaining > 0:
-        pattern = re.compile(".*".join(re.escape(char) for char in needle))
+        # Short queries score directly; long ones prefilter with anchored possessive segments that scan each
+        # path once left to right, so repeated query characters never backtrack.
+        pattern = (
+            re.compile("".join(f"[^{re.escape(char)}]*+{re.escape(char)}" for char in needle))
+            if len(needle) > 8 else None
+        )
         found = []
-        for row in rows:
-            if needle in row[1] or not pattern.search(row[1]):
+        append = found.append
+        for path, full, _, depth, is_dir in rows:
+            if needle in full or (pattern is not None and not pattern.match(full)):
                 continue
-            score = _fuzzy_score(row[1], needle)
+            score = _fuzzy_score(full, needle)
             if score is not None:
-                found.append((-score, row[3], 0 if row[4] else 1, row[0]))
+                append((-score, depth, 0 if is_dir else 1, path))
         found.sort()
         out += [path for _, _, _, path in found[:remaining]]
     return out

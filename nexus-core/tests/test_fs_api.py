@@ -2,6 +2,7 @@
 import asyncio
 import os
 import stat
+import time
 
 import httpx
 import pytest
@@ -341,6 +342,48 @@ async def test_recent_files_order_dedupe_cap_corrupt_trust_and_concurrency(fs_ap
             assert allowed.status_code == 200
 
 
+async def test_fs_stat_with_15_projects_spawns_no_subprocess(fs_app, tmp_path, monkeypatch):
+    _, app, workspace, _ = fs_app
+    projects = [workspace]
+    for index in range(14):
+        directory = tmp_path / f"project{index}"
+        directory.mkdir()
+        (directory / "f.txt").write_text("x", encoding="utf-8")
+        projects.append(directory)
+    (workspace / "inside.txt").write_text("x", encoding="utf-8")
+    async with _client(app) as client:
+        project_ids = []
+        for directory in projects:
+            response = await client.post("/api/project", json={"path": str(directory)})
+            assert response.status_code == 200, response.text
+            project_ids.append(response.json()["id"])
+
+        def no_subprocess(*args, **kwargs):
+            raise AssertionError(f"stat spawned a subprocess: {args}")
+
+        monkeypatch.setattr(asyncio, "create_subprocess_exec", no_subprocess)
+        started = time.perf_counter()
+        for _ in range(50):
+            stat = await client.get("/api/fs/stat", params={"path": str(workspace / "inside.txt")})
+            assert stat.status_code == 200, stat.text
+            assert stat.json()["project"]["project_id"] == project_ids[0]
+        elapsed = (time.perf_counter() - started) * 1000
+        print(f"15 projects: 50 stat requests in {elapsed:.1f} ms ({elapsed / 50:.2f} ms each)")
+
+
+async def test_search_pathological_query_is_linear(fs_app):
+    _, _, _, _ = fs_app
+    entries = [((("a" * 80) + f"/{index:05d}/" + ("a" * 80) + ".txt"), False) for index in range(50_000)]
+    index = await asyncio.to_thread(files._Index, entries, time.monotonic())
+    query = "a" * 255 + "b"
+    started = time.perf_counter()
+    results = files._query_index(index, query, 30, False)
+    elapsed = (time.perf_counter() - started) * 1000
+    print(f"synthetic 50000-path pathological 256-char query: {elapsed:.1f} ms, {len(results)} results")
+    assert results == []
+    assert elapsed < 200, elapsed
+
+
 async def test_search_is_fuzzy_ranked_and_fast(fs_app, tmp_path):
     _, app, workspace, _ = fs_app
     for rel in ("read", "readme.md", "thread.py", "readme/other.txt", "notes.txt"):
@@ -364,7 +407,6 @@ async def test_search_is_fuzzy_ranked_and_fast(fs_app, tmp_path):
     synthetic = tmp_path / "synthetic"
     synthetic.mkdir()
     entries = [(f"dir{index % 50}/sub{index % 7}/file_{index}.py", False) for index in range(50_000)]
-    import time
     index = await asyncio.to_thread(files._Index, entries, time.monotonic())
     started = time.perf_counter()
     results = files._query_index(index, "df", 30, False)
