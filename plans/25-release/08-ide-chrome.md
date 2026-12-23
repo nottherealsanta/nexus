@@ -1,6 +1,15 @@
 # 08 — Other IDE aspects (Rune + TUI)
 
-**Status:** Not started. **After:** 05 (same tab/editor files).
+**Status:** In progress (wave 3). **After:** 05 (same tab/editor files).
+
+**Landed in Rune (editor/layout half, 2026-12-23):** split right/down, move tab and drag tabs already existed and
+were kept. Breadcrumbs replace the source and media header paths with folder segments and a sibling dropdown
+(`nexus-rune/src/breadcrumbs.rs`); `layout.focus_group_1..4` bind Ctrl+1..4 to reading order (Rune desktop/web,
+`cmd+1/2` keep the sidebar tabs, a focused terminal keeps its Ctrl+digit keys); `layout.zen` (Ctrl+X `z`) hides the
+rail, sidebars and top bar for the focused group, restores exactly on toggle or Esc fallback, is never persisted,
+and shows a clickable waiting pill for hidden approvals/questions. Diff tabs keep their header, and there is no
+TUI, phone or NSH change. The editor LSP bullet and the optional Open Editors list are out of scope here (tabs
+already show open editors; the user handles LSP separately).
 
 - **Explorer actions:** new file / new folder inline in the tree, rename (`Enter`/`F2`), delete to trash with
   confirmation, duplicate, copy path / relative path, drag-and-drop move (Rune), "Open in integrated terminal" (uses
