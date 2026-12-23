@@ -145,3 +145,35 @@ def test_input_queued_on_the_loop_is_seen_by_a_contended_read(store):
     item, queued, holder = asyncio.run(go())
     holder.join()
     assert [i["id"] for i in queued] == [item["id"]]
+
+
+def _runtime_with_turn(store, tmp_path):
+    from nexus.bus import Bus
+    from nexus.runtime import Runtime
+
+    runtime = Runtime(store, Bus())
+    runtime.bus.attach(store)
+    project, _ = store.project_for_path(str(tmp_path))
+    session = store.create_session(project, title="stall", agent="build", model="")
+    turn = store.start_turn(session.id)
+    store.finish_turn(turn["id"], "completed")
+    return runtime, session.id, turn["id"]
+
+
+def test_turn_summary_publish_does_not_wait_on_the_loop(store, tmp_path):
+    runtime, session_id, turn_id = _runtime_with_turn(store, tmp_path)
+    holder = hold_in_thread(store._lock, 0.35)
+
+    async def go():
+        task = asyncio.create_task(runtime.publish_turn_summary(session_id, turn_id))
+        started = time.perf_counter()
+        await asyncio.sleep(0.05)
+        assert time.perf_counter() - started < 0.2
+        assert not task.done()
+        await task
+        return time.perf_counter() - started
+
+    elapsed = asyncio.run(go())
+    holder.join()
+    assert elapsed >= 0.25
+    assert any(e["type"] == "turn.summary" for e in store.events(session_id))

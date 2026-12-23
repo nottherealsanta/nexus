@@ -5499,7 +5499,7 @@ class Runtime:
             # Before idle, so a client has the closed turn when it sees the session idle.
             # A clean close's bookkeeping (`recovery` back to none) lands below; a crash
             # before it leaves the turn to startup recovery, which publishes again.
-            self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None)
+            await self.publish_turn_summary(session_id, turn_id, recovery="none" if closed else None)
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
             await self.browser.turn_ended(session_id)
@@ -5591,19 +5591,32 @@ class Runtime:
             self.store.resolve_mutations_for_turn(turn_id, lifetime=self.mutation_lifetime)
             self.retention.note_terminal()
 
-    def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+    @staticmethod
+    def _turn_summary(store: Store, session_id: str, turn_id: str,
+                      recovery: str | None) -> dict[str, Any] | None:
+        if store.session(session_id) is None:
+            return None
+        summary = store.turn_summary(turn_id)
+        if summary is not None and recovery is not None:
+            summary["recovery"] = recovery
+        return summary
+
+    def publish_turn_summary_sync(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
+        """Startup recovery's synchronous form of `publish_turn_summary` (before the loop serves requests)."""
+        summary = self._turn_summary(self.store, session_id, turn_id, recovery)
+        if summary is not None:
+            self.bus.publish("turn.summary", summary, session_id=session_id)
+
+    async def publish_turn_summary(self, session_id: str, turn_id: str, *, recovery: str | None = None) -> None:
         """Announce a closed turn's summary: the same entry `GET /api/session/{id}/turn` returns.
 
         `recovery` is the state the caller is about to record, when it publishes
-        before that last bookkeeping write.
+        before that last bookkeeping write. Reads the committed turn on a reader
+        thread and publishes on the writer thread.
         """
-        if self.store.session(session_id) is None:
-            return
-        summary = self.store.turn_summary(turn_id)
+        summary = await self.store.r.run(lambda store: self._turn_summary(store, session_id, turn_id, recovery))
         if summary is not None:
-            if recovery is not None:
-                summary["recovery"] = recovery
-            self.bus.publish("turn.summary", summary, session_id=session_id)
+            await self.bus.apublish("turn.summary", summary, session_id=session_id)
 
     def _model_ref(self, session_id: str) -> str | None:
         """The `provider/model` ref the session runs with now, as `_agent` resolves it."""
