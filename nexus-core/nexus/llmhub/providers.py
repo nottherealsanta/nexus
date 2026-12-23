@@ -18,7 +18,6 @@ Credentials are not here: `make()` takes a header source from `nexus.llmhub.auth
 
 from __future__ import annotations
 
-import json
 import os
 from dataclasses import dataclass
 from typing import Literal
@@ -121,9 +120,10 @@ def copilot_uses_responses(model: str | None) -> bool:
     if not model:
         return False
     try:
-        from .catalog import cache_path
+        from .catalog import _read_cache, cache_path
 
-        entry = json.loads(cache_path().read_text())["github-copilot"]["models"][model]
+        # The shared parsed copy: this runs on the event loop at every model step, and the file is several MB.
+        entry = _read_cache(cache_path())["github-copilot"]["models"][model]
         return (entry.get("provider") or {}).get("npm") == "@ai-sdk/openai"
     except (OSError, ValueError, KeyError, TypeError):
         return model.startswith(("gpt-5.", "gpt-6", "grok-", "mai-"))
