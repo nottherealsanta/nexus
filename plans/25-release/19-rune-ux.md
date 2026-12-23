@@ -1,6 +1,6 @@
 # 19 — Rune UX: leave a task and come back without losing your place
 
-**Proposal · 2026-12-23 · web, macOS and phone.** Not scheduled or required for 0.25. [18](18-rune-visual-polish.md) covers what the screens look like. This plan covers what happens between them: what the user expects, what Rune does, and how to recover when something changes.
+**Required for 0.25 · 2026-12-23 · not started.** After 00, record baseline journeys on web, macOS and phone alongside [18](18-rune-visual-polish.md). Complete before 09. Step 18 covers what the screens look like. This plan covers what happens between them: what the user expects, what Rune does, and how to recover when something changes.
 
 ## The experience to design for
 

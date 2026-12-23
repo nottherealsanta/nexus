@@ -1,8 +1,6 @@
 # 09 — New promo video (~1:30), from scratch
 
-**Moved to 0.25 (2026-12-22):** the user replaced the promo with a 3–5 min narrated demo video,
-[25-release/11-demo-video.md](../25-release/11-demo-video.md). The promo cut below is not published; the README keeps
-showing it until the demo replaces it. The "Tools" section still applies to the demo.
+**Closed (2026-12-23).** Historical notes only. Keep the existing homepage video.
 
 **After:** 06 (features final), ideally 07. Parallel with 08.
 

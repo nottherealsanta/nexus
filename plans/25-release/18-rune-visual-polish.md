@@ -1,6 +1,6 @@
 # 18 — Rune visual polish: web, macOS and phone
 
-**Design proposal · 2026-12-23 · not started.** Review the visual direction before changing defaults. This is not a release gate or an expansion of [phone scope](../05-mobile-and-design.md#mobile-scope).
+**Required for 0.25 · 2026-12-23 · not started.** After 00, review the visual direction alongside [19](19-rune-ux.md) before changing defaults. Complete before 09. Keep the existing [phone scope](../05-mobile-and-design.md#mobile-scope).
 
 ## Direction: a quiet page with a live signal
 

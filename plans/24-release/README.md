@@ -1,7 +1,6 @@
 # 24 — Release 0.24.0: UI fixes, phone revamp, README, new video
 
-**Released** as `v0.24.0` (2026-12-21). Remaining work moved to 0.25 on 2026-12-22: the video (now a demo video,
-[25/11](../25-release/11-demo-video.md)) and the open device checks from 05 and 11
+**Released** as `v0.24.0` (2026-12-21). The open device checks from 05 and 11 moved to 0.25
 ([25/12](../25-release/12-carried-checks.md)).
 
 Replaces the old single file `plans/24_release_and_video.md` (rewritten 2026-12-20 from the user's voice request).
@@ -41,7 +40,7 @@ run at the same time**. Update the status table when a step lands.
 | 06 | [06-integration.md](06-integration.md) | Merge, pins, both suites, `nexus check`, paired screenshots, design review | 01–05, 11–20 | Done for 01–05, 11–20 (2026-12-21; gate `9e071a42`; fixes nexus-tui `e697cae`, `a9a6c97`, nexus-rune `3029bf6`, `98088f9`; screenshot review waived). Re-run the gate once 21 lands |
 | 07 | [07-release.md](07-release.md) | Release 0.24.0 | 06 | Done (2026-12-21): `v0.24.0` at `5d9f4720` (PR #115), all 11 assets, sums verified, Core restarted; includes plan-25 inline-code path links |
 | 08 | [08-github-readme.md](08-github-readme.md) | Repo README with screenshots, GIFs and the video | 06 (shots), 09 (video link) | Done (`60aacc50`; video section 2026-12-22) |
-| 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Superseded 2026-12-22: moved to 25/11 as a 3–5 min demo video; promo cut v2 (1:39) stays in the README until then, unpublished |
+| 09 | [09-video.md](09-video.md) | New ~1:30 promo video, from scratch | 06 | Closed; no change to the homepage |
 | 10 | — | Dropped 2026-12-20: the macOS "Fill code … From Messages" banner is expected to go with the rune update; 11 checks it | — | Dropped |
 | 11 | [11-rune-latest.md](11-rune-latest.md) | Move nexus-rune onto the latest rune framework build (4 583 commits behind) | — | Merged (`ef4ab7b`, nexus-rune `ae9ae45`); iOS build fixed in 05 (`2ca06ce`); AutoFill check moved to 25/12 |
 | 12 | [12-new-session-tab-stays.md](12-new-session-tab-stays.md) | A New session tab opens immediately and stays until closed, keeping its model/picks; it sits on the left, not the right end, in an empty project; Show archived toggle at the top of an empty list (Rune + TUI) | 00 | Done (nexus-rune `ca98cc2`, nexus-tui `6b33688`, 2026-12-20) |
