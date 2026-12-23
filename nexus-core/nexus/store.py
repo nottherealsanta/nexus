@@ -52,7 +52,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -2948,8 +2948,9 @@ class Store:
     # -- provider retry attempts ----------------------------------------------
 
     def start_attempt(self, turn_id: str, session_id: str, request_id: str | None, attempt_id: str,
-                      attempt: int, *, delay: float | None = None, error: str | None = None) -> None:
-        with self.db:
+                      attempt: int, *, delay: float | None = None, error: str | None = None,
+                      commit: bool = True) -> None:
+        with self.db if commit else nullcontext():
             self.db.execute(
                 "insert into turn_attempt (id, turn_id, request_id, session_id, attempt, status, delay,"
                 " started, error) values (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)"
@@ -2957,8 +2958,8 @@ class Store:
                 (attempt_id, turn_id, request_id, session_id, attempt, delay, time.time(), error),
             )
 
-    def mark_attempt_started(self, attempt_id: str) -> None:
-        with self.db:
+    def mark_attempt_started(self, attempt_id: str, *, commit: bool = True) -> None:
+        with self.db if commit else nullcontext():
             self.db.execute(
                 "update turn_attempt set status = 'started', started = ? where id = ?",
                 (time.time(), attempt_id))
@@ -3148,7 +3149,7 @@ class Store:
         return stored
 
     def start_request(self, turn_id: str, session_id: str, step: int, *, model: str | None = None,
-                      effort: str | None = None) -> dict[str, Any]:
+                      effort: str | None = None, commit: bool = True) -> dict[str, Any]:
         """Record one provider request before it is sent, with the log watermark.
 
         `model` is the `provider/model` ref this step runs with and `effort` its
@@ -3162,7 +3163,7 @@ class Store:
                    "response_id": None, "error": None, "parts": [], "data": {},
                    "model": model, "effort": effort, "usage": None, "reasoning_seconds": None,
                    "first_output_at": None, "output_tps": None}
-        with self.db:
+        with self.db if commit else nullcontext():
             self.db.execute(
                 "insert into turn_request (id, turn_id, session_id, step, status, started, event_after, model, effort)"
                 " values (?, ?, ?, ?, 'started', ?, ?, ?, ?)",

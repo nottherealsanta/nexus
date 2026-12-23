@@ -5166,10 +5166,12 @@ class Runtime:
             nonlocal begin_exec_started
             if not start_diag_done and begin_exec_started is None:
                 begin_exec_started = time.monotonic()
-            request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort)["id"]
-            attempt_id = f"{request_id}:1"
-            store.start_attempt(turn_id, session_id, request_id, attempt_id, 1)
-            store.mark_attempt_started(attempt_id)
+            with store.db:
+                request_id = store.start_request(turn_id, session_id, step, model=model, effort=effort,
+                                                 commit=False)["id"]
+                attempt_id = f"{request_id}:1"
+                store.start_attempt(turn_id, session_id, request_id, attempt_id, 1, commit=False)
+                store.mark_attempt_started(attempt_id, commit=False)
             return request_id
 
         async def image_capability(ref: str) -> bool:
