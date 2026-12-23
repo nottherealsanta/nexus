@@ -978,3 +978,45 @@ async def test_session_and_tree_deletion_clean_up_handoff_rows(env):
     assert rt.store.handoff(hid)["to_session_id"] == new_id
     assert (await client.delete(f"/api/session/{new_id}")).status_code == 204
     assert rt.store.handoff(hid)["to_session_id"] is None
+
+
+async def test_a_cancelled_handoff_task_propagates_cancellation_and_cleans_up(env, monkeypatch):
+    rt, client, provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    _gate, started, cancelled = _handoff_gate(provider, monkeypatch)
+    task = asyncio.ensure_future(rt.handoff(sid))
+    await asyncio.wait_for(started.wait(), 2)
+    hid = await _handoff_id(client, sid)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.wait_for(cancelled.wait(), 2)
+    session = (await client.get(f"/api/session/{sid}")).json()
+    assert session["handing_off"] is False and session["handoff"] is None
+    assert sid not in rt.handoffs
+    assert rt.store.handoff(hid)["status"] == "failed"
+    events = (await client.get(f"/api/session/{sid}/event")).json()["events"]
+    types = [e["type"] for e in events if e["type"].startswith("session.handoff")]
+    assert types == ["session.handoff_started", "session.handoff_failed"]
+    assert next(e for e in events if e["type"] == "session.handoff_failed")["data"]["handoff_id"] == hid
+
+
+async def test_restart_mid_run_records_an_auto_handoff_as_failed(env):
+    rt, _client, _provider, workspace = env
+    sid = await _session(_client, workspace)
+    await _turn(rt, _client, sid)
+    hid, started_at = "hnd_automid", 1000.0
+    rt.store.start_handoff(hid, sid, "auto", started_at)
+    rt.bus.publish("session.handoff_started", {
+        "session_id": sid, "handoff_id": hid, "reason": "auto", "started_at": started_at}, session_id=sid)
+    restarted = make_runtime(remembering(Store(rt.store.path), "fake/m"))
+    try:
+        session = restarted.session_json(restarted.session(sid))
+        assert session["handoff"] is None and session["stopped_handoffs"] == []
+        row = restarted.store.handoff(hid)
+        assert row["status"] == "failed" and row["reason"] == "auto"
+        types = [e["type"] for e in restarted.store.events(sid) if e["type"].startswith("session.handoff")]
+        assert types == ["session.handoff_started", "session.handoff_failed"]
+    finally:
+        restarted.store.close()
