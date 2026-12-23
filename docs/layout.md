@@ -59,7 +59,9 @@ setting (Rune-only difference, approved by the user 2026-12-07). The TUI keeps i
 
 Rune Markdown tabs offer **Source**, **Live** (click a rendered block to edit its source) and **Rich**
 (edit rendered paragraphs and `#` headings directly, the initial default). Hover over the toolbar icons for
-their names. **Editor settings** remembers Live or Rich as the
+their names. A Live block's gutter numbers the current buffer's physical source lines (matching Source and
+⌃G), and its height follows the wrapped text at the available width; prose uses reading typography while code
+and tables stay monospace. **Editor settings** remembers Live or Rich as the
 default on this client. Use Live or Source for structures that Rich displays read-only, including lists,
 tables and fenced code. ⌘F and ⌥⌘F search and replace in source. Local macOS tabs require a fresh picker
 selection after restarting Rune. If a save conflicts with a disk change, copy your edits before closing
