@@ -52,7 +52,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -301,6 +301,8 @@ create table if not exists turn_attempt (
   reasoning_tokens integer
 );
 create index if not exists turn_attempt_request on turn_attempt(request_id, attempt);
+create index if not exists turn_attempt_session on turn_attempt(session_id);
+create index if not exists turn_attempt_turn on turn_attempt(turn_id);
 create table if not exists session_snapshot (
   session_id text primary key references session(id) on delete cascade,
   data text not null,
@@ -343,6 +345,13 @@ create index if not exists artifact_sha on artifact(sha);
 create virtual table if not exists search_index using fts5(
   text, session_id unindexed, message_id unindexed, kind unindexed, tokenize = 'unicode61 remove_diacritics 2'
 );
+create table if not exists search_index_row (
+  rowid integer primary key,
+  session_id text not null,
+  kind text not null,
+  message_id text
+);
+create index if not exists search_index_row_session on search_index_row(session_id, kind);
 create table if not exists search_final_answer (
   message_id text primary key,
   session_id text not null references session(id) on delete cascade
@@ -487,6 +496,7 @@ _STORAGE_METRICS_DDL = """create table if not exists storage_metrics (
   search_coverage_cursor integer not null default 0,
   search_dedupe_ready integer not null default 0,
   search_ready integer not null default 0,
+  search_row_ready integer not null default 0,
   tool_output_cursor integer not null default 0,
   image_cursor integer not null default 0
 );"""
@@ -518,6 +528,27 @@ SCHEMA_VERSION = 1  # fresh databases get this version; additive payload storage
 EVENT_MIGRATION_BATCH = 500
 SEARCH_MIGRATION_SECONDS = 0.25  # startup gets one bounded slice; search() continues the rest
 SEARCH_MIGRATION_SEARCH_SECONDS = 0.025
+DELETE_BUDGET_MS = 15.0
+# Children before parents. Large-row tables take small sub-batches, with rows over the byte threshold deleted one
+# at a time, so one statement stays bounded. Artifact rows stay for the final cascade so blob hashes cannot be lost.
+DELETE_TABLES = (
+    ("turn_attempt", 200, None, None),
+    ("turn_tool", 100, None, None),
+    ("turn_request", 100, None, None),
+    ("turn", 100, None, None),
+    ("message", 20, "parts", 65536),
+    ("event", 50, "data", 16384),
+    ("search_final_answer", 200, None, None),
+    ("prompt_history", 200, None, None),
+    ("search_index", 5, None, None),
+    ("session_snapshot", 1, None, None),
+    ("wait_record", 200, None, None),
+    ("bash_job", 200, None, None),
+    ("session_diagnostics", 200, None, None),
+    ("session_compaction", 200, None, None),
+    ("session_usage", 200, None, None),
+    ("manager_handle", 200, None, None),
+)
 
 log = logging.getLogger(__name__)
 
@@ -762,12 +793,15 @@ class Store:
         self.db.execute("pragma recursive_triggers = on")
         self.db.execute("pragma synchronous = normal")  # WAL + normal: safe across crashes, fast per-event commits
         self.db.execute("pragma wal_autocheckpoint = 0")  # storeio.WalCheckpointer checkpoints off the loop
+        self.db.execute("pragma cache_size = -65536")  # 64 MB writer cache: small delete batches touch many cold pages
         self._pins: dict[int, tuple[int, int]] = {}
         self._pin_seq = 0
+        self._delete_progress: dict[tuple[str, ...], tuple[int, int, int]] = {}
         self.pressure_bytes: int | None = None
         self.on_pressure: Any = None
         self._pressure_notified = False
         self._migrate_payload_storage()
+        self._migrate_search_rows()
         self._migrate_search_index()
         self._generation = self._ensure_log()
         # Detached and btw sessions are kept in memory so streams can filter them without a query per event.
@@ -843,6 +877,7 @@ class Store:
             "search_coverage_cursor": "integer not null default 0",
             "search_dedupe_ready": "integer not null default 0",
             "search_ready": "integer not null default 0",
+            "search_row_ready": "integer not null default 0",
             "tool_output_cursor": "integer not null default 0",
             "image_cursor": "integer not null default 0",
         }
@@ -1614,10 +1649,79 @@ class Store:
         return {sha for sha in shas
                 if not self.db.execute("select 1 from artifact where sha = ? limit 1", (sha,)).fetchone()}
 
+    def delete_session_rows(self, session_ids: list[str], budget_ms: float = DELETE_BUDGET_MS) -> bool:
+        """Delete per-session rows for one writer job, stopping after `budget_ms`; return whether any are left.
+
+        Each call is one writer job, so `delete_project` and `delete_session` can loop over it and let other
+        sessions' writes run between jobs; the session rows stay until the final cascade. Sessions are walked one
+        at a time, and for each session the tables are walked child-before-parent with small row sub-batches, so
+        no parent delete needs a `NOT EXISTS` scan over its children. Artifacts stay for the final cascade so a
+        crash cannot lose their blob hashes. Progress through sessions and tables is kept per session set and
+        advances only after the transaction commits.
+        """
+        if budget_ms < 0:
+            raise ValueError("budget_ms must not be negative")
+        ids = tuple(sorted(set(session_ids)))
+        if not ids:
+            return False
+        threads = getattr(self, "_threads", None)
+        if threads is not None:
+            threads.checkpointer.defer()
+        index, table_index, phase = self._delete_progress.get(ids, (0, 0, 0))
+        deadline = time.monotonic() + budget_ms / 1000.0
+        worked = False
+        with self.db:
+            while index < len(ids):
+                if worked and time.monotonic() >= deadline:
+                    break
+                if table_index >= len(DELETE_TABLES):
+                    index += 1
+                    table_index = 0
+                    phase = 0
+                    continue
+                table, batch, column, threshold = DELETE_TABLES[table_index]
+                session_id = ids[index]
+                if table == "search_index":
+                    deleted = self._delete_search_index("session_id = ?", (session_id,), limit=batch)
+                elif column is None:
+                    deleted = self.db.execute(
+                        f"delete from {table} where rowid in"
+                        f" (select rowid from {table} where session_id = ? limit ?)",
+                        (session_id, batch)).rowcount
+                elif phase == 0:
+                    deleted = self.db.execute(
+                        f"delete from {table} where rowid in"
+                        f" (select rowid from {table} where session_id = ?"
+                        f" and length({column}) <= ? limit ?)",
+                        (session_id, threshold, batch)).rowcount
+                else:
+                    deleted = self.db.execute(
+                        f"delete from {table} where rowid in"
+                        f" (select rowid from {table} where session_id = ?"
+                        f" and length({column}) > ? limit 1)",
+                        (session_id, threshold)).rowcount
+                worked = True
+                if table == "session_snapshot":
+                    table_index += 1
+                elif column is not None:
+                    if phase == 0:
+                        if deleted < batch:
+                            phase = 1
+                    elif deleted == 0:
+                        table_index += 1
+                        phase = 0
+                elif deleted < batch:
+                    table_index += 1
+        if index < len(ids):
+            self._delete_progress[ids] = (index, table_index, phase)
+            return True
+        self._delete_progress.pop(ids, None)
+        return False
+
     def delete_session(self, session_id: str) -> bool:
         with self.db:
             self.db.execute("update session set continued_from = null where continued_from = ?", (session_id,))
-            self.db.execute("delete from search_index where session_id = ?", (session_id,))
+            self._delete_search_index("session_id = ?", (session_id,))
             self.db.execute("delete from search_final_answer where session_id = ?", (session_id,))
             deleted = self.db.execute("delete from session where id = ?", (session_id,)).rowcount > 0
         self._hidden.discard(session_id)
@@ -1638,10 +1742,9 @@ class Store:
                 (topic or None, seq, session_id)).rowcount
             if not changed:
                 return False
-            self.db.execute("delete from search_index where session_id = ? and kind = 'topic'", (session_id,))
+            self._delete_search_index("session_id = ? and kind = 'topic'", (session_id,))
             if topic:
-                self.db.execute("insert into search_index (text, session_id, message_id, kind) values (?, ?, null, 'topic')",
-                                (topic, session_id))
+                self._insert_search_index(session_id, "topic", topic)
         return True
 
     def last_message_seq(self, session_id: str) -> int:
@@ -2291,17 +2394,38 @@ class Store:
 
     NOTICE_PREFIXES = ("[Nexus notice", "[Notification", "→ Background Shell")
 
+    def _insert_search_index(self, session_id: str, kind: str, text: str,
+                             message_id: str | None = None) -> int:
+        cursor = self.db.execute(
+            "insert into search_index (text, session_id, message_id, kind) values (?, ?, ?, ?)",
+            (text, session_id, message_id, kind))
+        rowid = cursor.lastrowid
+        self.db.execute(
+            "insert into search_index_row (rowid, session_id, kind, message_id) values (?, ?, ?, ?)",
+            (rowid, session_id, kind, message_id))
+        return rowid
+
+    def _delete_search_index(self, where: str, params: tuple[Any, ...] | list[Any] = (), *,
+                             limit: int | None = None) -> int:
+        sql = f"select rowid from search_index_row where {where}"
+        args = list(params)
+        if limit is not None:
+            sql += " limit ?"
+            args.append(limit)
+        deleted = self.db.execute(
+            f"delete from search_index where rowid in ({sql})", args).rowcount
+        self.db.execute(f"delete from search_index_row where rowid in ({sql})", args)
+        return deleted
+
     def _index_message(self, session_id: str, message_id: str, message: Message) -> None:
         text, _ = self._prompt_text(message)
         if text.strip() and not text.startswith(self.NOTICE_PREFIXES):
-            self.db.execute("insert into search_index (text, session_id, message_id, kind) values (?, ?, ?, 'user')",
-                            (text, session_id, message_id))
+            self._insert_search_index(session_id, "user", text, message_id)
 
     def _index_title(self, session_id: str, title: str) -> None:
-        self.db.execute("delete from search_index where session_id = ? and kind = 'title'", (session_id,))
+        self._delete_search_index("session_id = ? and kind = 'title'", (session_id,))
         if title.strip():
-            self.db.execute("insert into search_index (text, session_id, message_id, kind) values (?, ?, null, 'title')",
-                            (title, session_id))
+            self._insert_search_index(session_id, "title", title)
 
     @staticmethod
     def _assistant_text(parts: str) -> str:
@@ -2376,8 +2500,8 @@ class Store:
                 if through is not None:
                     sql += " and seq <= ?"
                     params.append(through)
-                self.db.execute(
-                    "delete from search_index where kind = 'final_answer' and session_id = ?"
+                self._delete_search_index(
+                    "session_id = ? and kind = 'final_answer'"
                     f" and message_id in ({sql})", [session_id, *params])
                 self.db.execute(f"delete from search_final_answer where message_id in ({sql})", params)
         found = self._final_answer(turn_id)
@@ -2397,9 +2521,7 @@ class Store:
         if self.db.execute(
                 "select 1 from search_final_answer where message_id = ?", (message_id,)).fetchone():
             return False
-        self.db.execute(
-            "insert into search_index (text, session_id, message_id, kind) values (?, ?, ?, 'final_answer')",
-            (text, session_id, message_id))
+        self._insert_search_index(session_id, "final_answer", text, message_id)
         self.db.execute(
             "insert into search_final_answer (message_id, session_id) values (?, ?)",
             (message_id, session_id))
@@ -2447,6 +2569,24 @@ class Store:
                 if text.strip():
                     candidate = (row["seq"], row["id"], text)
         flush()
+
+    def _migrate_search_rows(self) -> None:
+        """Build `search_index_row` for an existing FTS index once; fresh databases skip the scan."""
+        marker = self.db.execute("select search_row_ready from storage_metrics where id = 1").fetchone()
+        if marker is None or marker[0]:
+            return
+        started = time.monotonic()
+        with self.db:
+            has_rows = self.db.execute("select 1 from search_index limit 1").fetchone() is not None
+            if has_rows:
+                self.db.execute(
+                    "insert or ignore into search_index_row (rowid, session_id, kind, message_id)"
+                    " select rowid, session_id, kind, message_id from search_index")
+            self.db.execute("update storage_metrics set search_row_ready = 1 where id = 1")
+        if has_rows:
+            count = self.db.execute("select count(*) from search_index_row").fetchone()[0]
+            log.info("migrated search_index_row: %d rows in %.0f ms", count,
+                     (time.monotonic() - started) * 1000)
 
     def _migrate_search_index(self) -> None:
         """Advance the final-answer backfill by one bounded slice at startup.
@@ -2850,8 +2990,9 @@ class Store:
     # -- provider retry attempts ----------------------------------------------
 
     def start_attempt(self, turn_id: str, session_id: str, request_id: str | None, attempt_id: str,
-                      attempt: int, *, delay: float | None = None, error: str | None = None) -> None:
-        with self.db:
+                      attempt: int, *, delay: float | None = None, error: str | None = None,
+                      commit: bool = True) -> None:
+        with self.db if commit else nullcontext():
             self.db.execute(
                 "insert into turn_attempt (id, turn_id, request_id, session_id, attempt, status, delay,"
                 " started, error) values (?, ?, ?, ?, ?, 'scheduled', ?, ?, ?)"
@@ -2859,8 +3000,8 @@ class Store:
                 (attempt_id, turn_id, request_id, session_id, attempt, delay, time.time(), error),
             )
 
-    def mark_attempt_started(self, attempt_id: str) -> None:
-        with self.db:
+    def mark_attempt_started(self, attempt_id: str, *, commit: bool = True) -> None:
+        with self.db if commit else nullcontext():
             self.db.execute(
                 "update turn_attempt set status = 'started', started = ? where id = ?",
                 (time.time(), attempt_id))
@@ -3050,7 +3191,7 @@ class Store:
         return stored
 
     def start_request(self, turn_id: str, session_id: str, step: int, *, model: str | None = None,
-                      effort: str | None = None) -> dict[str, Any]:
+                      effort: str | None = None, commit: bool = True) -> dict[str, Any]:
         """Record one provider request before it is sent, with the log watermark.
 
         `model` is the `provider/model` ref this step runs with and `effort` its
@@ -3064,7 +3205,7 @@ class Store:
                    "response_id": None, "error": None, "parts": [], "data": {},
                    "model": model, "effort": effort, "usage": None, "reasoning_seconds": None,
                    "first_output_at": None, "output_tps": None}
-        with self.db:
+        with self.db if commit else nullcontext():
             self.db.execute(
                 "insert into turn_request (id, turn_id, session_id, step, status, started, event_after, model, effort)"
                 " values (?, ?, ?, ?, 'started', ?, ?, ?, ?)",
@@ -3809,7 +3950,7 @@ def _serialize_methods(cls: type[Store]) -> None:
     import functools
     import inspect
 
-    skip = {"read_transaction", "close", "_open_reader", "log_generation", "is_hidden"}
+    skip = {"read_transaction", "close", "_open_reader", "log_generation", "is_hidden", "set_wal_truncate"}
     for name, fn in list(vars(cls).items()):
         if name.startswith("__") or name in skip or not inspect.isfunction(fn) or inspect.isgeneratorfunction(fn):
             continue

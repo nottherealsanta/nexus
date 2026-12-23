@@ -192,7 +192,6 @@ from .manager.service import LIVE_CONSENT_REF, Forbidden
 from .mcp import manager as mcp_manager
 from .oneshot import OneshotError
 from .paths import home
-from .perf import Perf
 from .push import PushService, SessionInfo
 from .pwa_host import PwaHost
 from .recorder.host import RecorderHost
@@ -507,12 +506,17 @@ class ClientViews:
             self._views.values(), key=lambda view: view["_sequence"])]
 
 
+async def project_paths(runtime: Runtime) -> list[str]:
+    """Registered project paths from a reader snapshot, for the config watcher."""
+    return await runtime.read(lambda: [x.path for x in runtime.store.projects()])
+
+
 def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceManager | None = None) -> Starlette:
     runtime.browser.core_env = lambda: (url, token)
     config = ConfigFile()
     from .provider_usage import UsageCache
 
-    usage_cache = UsageCache(runtime.store.db, lambda: config.read()["values"]["usage"]["refresh_minutes"])
+    usage_cache = UsageCache(runtime.store, lambda: config.read()["values"]["usage"]["refresh_minutes"])
     code_fingerprint = source_fingerprint()  # the code this process runs; `nexus doctor` compares it with the checkout
 
     def code_on_disk() -> str:
@@ -612,12 +616,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
             return JSONResponse({**result, "workers_unavailable": reason, "zmx_unavailable": reason})
 
-    def project_paths() -> list[str]:
-        return [x.path for x in runtime.store.projects()]
-
-    def publish_extension_problems() -> None:
+    async def publish_extension_problems() -> None:
         seen: set[str] = set()
-        for path in [None, *project_paths()]:
+        for path in [None, *(await project_paths(runtime))]:
             for problem in runtime.extensions(path).problems:
                 if problem["path"] not in seen:
                     seen.add(problem["path"])
@@ -630,13 +631,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def watch_config() -> None:
         nonlocal config_revision
-        agent_stamp = agents_module.fingerprint(project_paths())
-        tool_stamp = extensions_module.fingerprint(project_paths())
-        skill_stamp = skills_module.fingerprint([None, *project_paths()])
+        paths = await project_paths(runtime)
+        agent_stamp = agents_module.fingerprint(paths)
+        tool_stamp = extensions_module.fingerprint(paths)
+        skill_stamp = skills_module.fingerprint([None, *paths])
         mcp_stamp = mcp_signature()
         while True:
             await asyncio.sleep(2)
-            paths = project_paths()
+            paths = await project_paths(runtime)
             stamp = agents_module.fingerprint(paths)
             if stamp != agent_stamp:
                 agent_stamp = stamp
@@ -645,8 +647,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if stamp != tool_stamp:
                 tool_stamp = stamp
                 runtime.bus.publish("extensions.changed", {})
-                publish_extension_problems()
-            stamp = skills_module.fingerprint([None, *project_paths()])
+                await publish_extension_problems()
+            stamp = skills_module.fingerprint([None, *paths])
             if stamp != skill_stamp:
                 skill_stamp = stamp
                 runtime.bus.publish("skills.changed", {})
@@ -745,7 +747,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         return JSONResponse(dict(state), status_code=202)
 
     runtime.browser.ext.core_url = url
-    perf = Perf()
+    perf = runtime.perf
     perf.watch_lock("store lock", runtime._store._lock)
 
     def route(handler: Handler) -> Handler:
