@@ -228,13 +228,18 @@ Code: `nexus-rune/src/layout.rs` (the pure row/column tree, every operation and 
 - **Diff tabs (Rune):** Git changes, file-buffer diffs and tool-edit/changed-files tabs share one component
   (`src/diff.rs` pure model and `src/diff_view.rs` view). Side-by-side and inline toggle, remembered client-locally
   (`rune-diff-style.json` / `nexus.rune.diff`); below 1100 px the view is inline and the toggle says why.
-  Changed line pairs get word-level highlights, with a similarity cut-off; full-text diffs collapse unchanged regions
-  ("Expand N lines", plus ±20 steps for larger regions); patch-only tool hunks never collapse and say so. Header
-  shows path, `+N −M`, the change position ("3 of 12") and previous/next buttons; `F7`/`⇧F7` navigate changes
-  (`diff.next_change` / `diff.prev_change`, clients nsh only; the TUI keeps F7 for `@path`). Draws at most 2,000
-  rows with a stated cap. A timeline edit/write/patch row has **Open diff** (its stored hunks, or an honest
-  synthesized write/old-new patch) and an activity row with edit counts has **Open changes** for its multi-file,
-  collapsible, per-file `+N −M` view; repeated edits to one file keep `Edit 1`, `Edit 2` in order.
+  Changed line pairs get word-level highlights, with a similarity cut-off; the current change keeps its red/green
+  lines and carries a thin accent bar at the left edge instead of recolouring them. Full-text diffs use a bounded
+  Myers diff (common prefix/suffix trimmed), collapse unchanged regions ("Expand N lines", plus ±20 steps for
+  larger regions), and fall back to a stated region block when texts differ too much (a Git diff falls back to its
+  stored hunks); patch-only tool hunks never collapse and say so. Git diff loads are generation-tagged, keep the
+  previous document while reloading and drop stale replies; buffer diffs are cached on load/edit, not computed per
+  frame. Header shows path, `+N −M`, the change position ("3 of 12") and previous/next buttons; `F7`/`⇧F7` navigate
+  changes (`diff.next_change` / `diff.prev_change`, clients nsh only; the TUI keeps F7 for `@path`). Draws at most
+  2,000 visible rows after collapsing and states how many rows are hidden. A timeline edit/write/patch row has
+  **Open diff** (its stored hunks, or an honest synthesized write/old-new patch) and an activity row with edit
+  counts has **Open changes** for its multi-file, collapsible, per-file `+N −M` view; repeated edits to one file
+  keep `Edit 1`, `Edit 2` in order.
 - **Persistence:** `src/layout_store.rs` saves desktop trees by project and worktree in `rune-layouts.json` under
   `NEXUS10_HOME` (browser: `nexus.rune.layouts` in localStorage). It restores the tree and focus, drops missing or
   archived sessions, re-reads files and drops failed reads, and checks terminal IDs against Core before pruning
