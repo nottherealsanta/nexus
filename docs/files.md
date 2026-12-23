@@ -13,6 +13,39 @@ Nexus reads, lists, streams and edits files in two scopes:
 In Rune and the TUI, folder rows use a right chevron when collapsed and a down chevron when expanded.
 The same right chevron after **Worktree** in the new-session context opens its details, not the Worktree toggle.
 
+### Explorer (Rune)
+
+Rune's Files sidebar carries the explorer actions of plan 25/08; the TUI keeps its current Files pane and the new
+commands (`files.duplicate`, `copy.file_relative_path`, `files.collapse_all`, `files.open_terminal`,
+`files.open_folder`, `files.remove_folder`) are `clients = "rune"`.
+
+- **Inline create and rename:** New file, New folder and Rename open an input row in the tree, never a dialog. Enter
+  commits, Esc cancels, and leaving the field commits only when the text changed to a valid name (otherwise it
+  cancels). Rename preselects the file stem without its extension (`a.tar.gz` selects `a.tar`). An error stays under
+  the row and keeps the typed text. A new file opens in a tab after creation. F2 starts a rename; Enter still opens
+  the selected file in the editor. Names cannot be empty, `.`/`..`, contain a separator or control character, or
+  take an existing sibling's name.
+- **Trash:** Delete confirms first, naming the entry; a folder's dialog says its contents go to the Trash too, and
+  any open dirty file at or below the entry is named while its tab stays open with its edits. Confirming sends
+  Core's `trash` action; `trash_unavailable` keeps the dialog open with the error and never falls back to permanent
+  `delete`.
+- **Mutations and remapping:** Duplicate (`duplicate`), Copy Path, Copy Relative Path, Collapse all, and Open in
+  integrated terminal (the selected folder or a file's folder, workspace roots only) are in the Files header, menus
+  and palette. A rename or move remaps open tabs for the file or folder below it, including buffers, unsaved edits
+  and undo history; host files follow too.
+- **Drag and drop:** Drop a file on a folder or the root area. The target highlights and a collapsed folder expands
+  after 700 ms of hover. A folder into itself or a descendant, and any move onto an existing name, are refused with
+  a notice. Folder moves confirm first; file moves run at once and an Undo notice renames them back (if the old name
+  was taken again, the notice reports Core's refusal and stays). Finder file drops are ignored by the tree.
+- **Auto-reveal:** Settings > Editor > **Reveal active file in Files** is a client setting, off by default. When on,
+  the Files tree expands and scrolls to the active file without taking focus.
+- **Open Folder…:** a typed-path dialog with `/api/fs/list` completion and, on desktop, the native folder picker. The
+  trusted local client adds the chosen absolute folder as an **Added folder** section under the project tree for
+  this session (remembered per session on the client). It refreshes on expand, after its own mutations and with the
+  Refresh button, and changes through `/api/fs/mutate`; its files open as Core-host tabs. It has no search, watcher or
+  Git badges, as its header tooltip says, and its context menu removes it. An untrusted client gets the `local_only`
+  notice and adds nothing.
+
 ## Trust rule
 
 The host file routes and recent-file absolute entries are for the trusted local client only: the TCP peer must be
