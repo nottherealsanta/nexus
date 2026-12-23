@@ -58,7 +58,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -469,6 +469,53 @@ class Runtime:
         self.recovered: list[dict[str, Any]] = []
         from .manager.service import ManagerService
         self.manager = ManagerService(self)  # the hidden Manager above all sessions; idle until a call starts
+        self._lsp_manager: Any = None
+
+    @property
+    def lsp(self) -> Any:
+        """The language-server manager, constructed on first use; off unless [lsp] enabled is true."""
+        if self._lsp_manager is None:
+            from .lsp.manager import LspManager
+            self._lsp_manager = LspManager()
+        return self._lsp_manager
+
+    def _tool_changed_paths(self, name: str, args: dict[str, Any], ctx: ToolContext) -> list[Path]:
+        workspace = Path(ctx.workspace)
+        paths: list[Path] = []
+        if name in ("edit", "write"):
+            raw = args.get("path")
+            if isinstance(raw, str) and raw:
+                paths.append((workspace / raw).resolve())
+        elif name == "patch":
+            text = args.get("patch")
+            if isinstance(text, str):
+                from .tools.patch import parse_patch
+                try:
+                    ops = parse_patch(text)
+                except (ToolError, ValueError):
+                    ops = []
+                for op in ops:
+                    paths.append((workspace / op.path).resolve())
+                    if op.move_to:
+                        paths.append((workspace / op.move_to).resolve())
+        return paths
+
+    def _notify_lsp_paths(self, paths: list[Path]) -> None:
+        manager = self._lsp_manager
+        if manager is None or not paths:
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+
+        async def notify() -> None:
+            with suppress(Exception):
+                await manager.note_changed(paths)
+
+        task = loop.create_task(notify())
+        self.background.add(task)
+        task.add_done_callback(self.background.discard)
 
     def recover(self) -> list[dict[str, Any]]:
         """Reconcile turns a crash left unfinished. Runs before the daemon serves requests."""
@@ -4043,6 +4090,16 @@ class Runtime:
                                          else None if name == "code" else registry[name].run)
             if name == "read" and name not in bound and name not in frozen:
                 runner = read_repeat.guard(runner, live_messages)
+            if runner is not None and name in ("edit", "write", "patch"):
+                inner = runner
+
+                async def runner(args: dict[str, Any], ctx: ToolContext, _inner: Any = inner,
+                                 _name: str = name) -> str | ToolOutput:
+                    result = await _inner(args, ctx)
+                    with suppress(Exception):
+                        self._notify_lsp_paths(self._tool_changed_paths(_name, args, ctx))
+                    return result
+
             return Tool(ToolSpec(name, definition["description"], definition["parameters"]), runner)  # type: ignore[arg-type]
 
         tools = [stored_tool(name) for name in names if name != "code"]
@@ -6433,7 +6490,9 @@ class Runtime:
         await self.retention.stop()
         await self.jobs.shutdown()
         await self.kernels.shutdown()
+        lsp_close = [self._lsp_manager.close()] if self._lsp_manager is not None else []
         await asyncio.gather(self.mcp.close(), self.browser.close(), firecrawl_service.close(),
+                             *lsp_close,
                              *(manager.close() for manager in self.project_mcps.values()),
                              return_exceptions=True)
         skill_files.install.release_all()

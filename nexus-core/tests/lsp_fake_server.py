@@ -36,6 +36,10 @@ def notify(method: str, params) -> None:
 
 state = {
     "reader": None,
+    "open_docs": {},
+    "doc_versions": {},
+    "watched": [],
+    "initialize_count": 0,
     "children": [],
     "initialize": None,
     "documents": [],
@@ -94,6 +98,62 @@ async def handle_answers(request_id):
     send({"jsonrpc": "2.0", "id": request_id, "result": result})
 
 
+def offset_from_position(text: str, line: int, character: int) -> int:
+    lines = text.split("\n")
+    if line < 0:
+        return 0
+    if line >= len(lines):
+        return len(text)
+    start = sum(len(part) + 1 for part in lines[:line])
+    line_text = lines[line]
+    units = 0
+    index = 0
+    while index < len(line_text):
+        size = 2 if ord(line_text[index]) > 0xFFFF else 1
+        if units + size > character:
+            break
+        units += size
+        index += 1
+    return start + index
+
+
+def apply_change(text: str, range_obj, new_text: str) -> str:
+    if not range_obj:
+        return new_text
+    start = offset_from_position(text, range_obj["start"]["line"], range_obj["start"]["character"])
+    end = offset_from_position(text, range_obj["end"]["line"], range_obj["end"]["character"])
+    return text[:start] + new_text + text[end:]
+
+
+def after_initialized():
+    if os.environ.get("FAKE_NEVER_READY"):
+        notify("experimental/serverStatus", {"health": "ok", "quiescent": False})
+        return
+    if os.environ.get("FAKE_LOCK_WARNING"):
+        notify("experimental/serverStatus", {
+            "health": "warning", "quiescent": True,
+            "message": "Failed to run build scripts: error: cannot update the lock file because --locked was passed to prevent this",
+        })
+        return
+    if os.environ.get("FAKE_STATUS_DELAY"):
+        async def delayed_status():
+            notify("experimental/serverStatus", {"health": "ok", "quiescent": False})
+            await asyncio.sleep(float(os.environ.get("FAKE_STATUS_DELAY", "0.1")))
+            notify("experimental/serverStatus", {"health": "ok", "quiescent": True})
+        asyncio.create_task(delayed_status())
+        return
+    if os.environ.get("FAKE_STATUS_OK"):
+        notify("experimental/serverStatus", {"health": "ok", "quiescent": True})
+        return
+    if os.environ.get("FAKE_PROGRESS_DELAY"):
+        async def delayed_progress():
+            await asyncio.sleep(0.05)
+            notify("$/progress", {"token": "tok-1", "value": {"kind": "begin", "title": "indexing"}})
+            await asyncio.sleep(float(os.environ.get("FAKE_PROGRESS_DELAY", "0.1")))
+            notify("$/progress", {"token": "tok-1", "value": {"kind": "end"}})
+        asyncio.create_task(delayed_progress())
+
+
 def handle(message: dict):
     if "method" not in message:
         response_id = message.get("id")
@@ -115,6 +175,9 @@ def handle(message: dict):
     request_id = message.get("id")
 
     if method == "initialize":
+        if os.environ.get("FAKE_CRASH_INIT"):
+            os._exit(7)
+        state["initialize_count"] += 1
         state["initialize"] = params
         capabilities = {}
         encoding = os.environ.get("FAKE_POSITION_ENCODING")
@@ -126,6 +189,7 @@ def handle(message: dict):
         }})
         return
     if method == "initialized":
+        after_initialized()
         return
     if method == "shutdown":
         send({"jsonrpc": "2.0", "id": request_id, "result": None})
@@ -141,12 +205,25 @@ def handle(message: dict):
 
     if method == "textDocument/didOpen":
         state["documents"].append({"method": method, "params": params})
+        document = params["textDocument"]
+        state["open_docs"][document["uri"]] = document["text"]
+        state["doc_versions"][document["uri"]] = document["version"]
         return
     if method == "textDocument/didChange":
         state["documents"].append({"method": method, "params": params})
+        document = params["textDocument"]
+        text = state["open_docs"].get(document["uri"], "")
+        for change in params.get("contentChanges", []):
+            text = apply_change(text, change.get("range"), change.get("text", ""))
+        state["open_docs"][document["uri"]] = text
+        state["doc_versions"][document["uri"]] = document["version"]
         return
     if method == "textDocument/didClose":
         state["documents"].append({"method": method, "params": params})
+        state["open_docs"].pop(params["textDocument"]["uri"], None)
+        return
+    if method == "workspace/didChangeWatchedFiles":
+        state["watched"].extend(params.get("changes", []))
         return
     if method == "workspace/didChangeConfiguration":
         state["documents"].append({"method": method, "params": params})
@@ -263,6 +340,26 @@ def handle(message: dict):
         payload += frame({"jsonrpc": "2.0", "method": "test/after_large", "params": {"n": 2}})
         write_all(payload)
         return
+    if method == "test/get_document":
+        uri = (params or {}).get("uri")
+        send({"jsonrpc": "2.0", "id": request_id, "result": {
+            "text": state["open_docs"].get(uri),
+            "version": state["doc_versions"].get(uri),
+        }})
+        return
+    if method == "test/watched":
+        send({"jsonrpc": "2.0", "id": request_id, "result": list(state["watched"])})
+        return
+    if method == "test/initialize_count":
+        send({"jsonrpc": "2.0", "id": request_id, "result": state["initialize_count"]})
+        return
+    if method == "test/initialize":
+        send({"jsonrpc": "2.0", "id": request_id, "result": state["initialize"]})
+        return
+    if method == "test/env":
+        name = (params or {}).get("name")
+        send({"jsonrpc": "2.0", "id": request_id, "result": os.environ.get(name)})
+        return
     if method == "test/ignore_exit":
         state["stubborn"] = True
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -317,6 +414,9 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    if "--version" in sys.argv:
+        print("fake-lsp 1.0.0")
+        sys.exit(0)
     try:
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):

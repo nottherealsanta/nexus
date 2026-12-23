@@ -39,6 +39,17 @@ CASCADE_EXTRA_BODY_DEFAULT = {
 
 log = logging.getLogger(__name__)
 
+
+def _machine_memory_bytes() -> int:
+    try:
+        value = int(os.sysconf("SC_PHYS_PAGES")) * int(os.sysconf("SC_PAGE_SIZE"))
+        if value > 0:
+            return value
+    except (AttributeError, OSError, ValueError):
+        pass
+    return 8 * 1024 * 1024 * 1024
+
+
 # Only settings whose semantics are already defined here are exposed. Later
 # increments can extend this inventory without changing the file format.
 DEFAULTS: dict[str, dict[str, Any]] = {
@@ -59,6 +70,8 @@ DEFAULTS: dict[str, dict[str, Any]] = {
     "web": {"search_url": "http://127.0.0.1:18765/search", "fetch_timeout_s": 15},
     "browser": {"engine": browser_engines.DEFAULT, "always_allow_user": False, "show_window": False, "user_browser": "Google Chrome", "user_browser_path": "", "user_browser_profile": ""},
     "mcp": {"full_definitions": False, "max_listed_tools": 25},
+    "lsp": {"enabled": False, "idle_minutes": 10, "max_servers": 6,
+            "max_memory_mb": max(1, int(_machine_memory_bytes() // (4 * 1024 * 1024)))},
     "pwa": {"enabled": False},
     "voice": {"stt_model": default_stt_model()},
     "speech": {"tts_model": "gradium/phonon-40m-en", "voice": "default"},
@@ -171,6 +184,14 @@ SCHEMA: dict[str, dict[str, Any]] = {
     "manager.approvals": {"type": "string", "enum": ["spoken"], "description": "how the Manager answers approvals: a spoken yes is enough (D1)"},
     "manager.talk": {"type": "string", "enum": ["tap"], "description": "tap to talk; hands-free comes later"},
     "mcp.servers": {"type": "object", "masked_fields": ["env", "headers", "credential fields"]},
+    "lsp.enabled": {"type": "boolean", "description": "run language servers for code lookups; off until the 0.25 trial (plan 16)"},
+    "lsp.idle_minutes": {"type": "integer", "minimum": 1, "maximum": 1440,
+                         "description": "stop a language server after this many idle minutes (Rust defaults to 5 when this is unchanged)"},
+    "lsp.max_servers": {"type": "integer", "minimum": 1, "maximum": 64,
+                        "description": "maximum number of language server processes running at once"},
+    "lsp.max_memory_mb": {"type": "integer", "minimum": 1, "maximum": 1000000,
+                          "description": "stop the least recently used idle language servers before a start while their total RSS is above this; defaults to a quarter of the machine's memory"},
+    "lsp.servers": {"type": "object", "masked_fields": ["env"]},
 }
 
 
@@ -352,6 +373,16 @@ def _valid(section: str, key: str, value: Any) -> bool:
         if key == "full_definitions":
             return isinstance(value, bool)
         return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 1000
+    if section == "lsp":
+        if key == "enabled":
+            return isinstance(value, bool)
+        if key == "idle_minutes":
+            return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 1440
+        if key == "max_servers":
+            return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 64
+        if key == "max_memory_mb":
+            return isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 1_000_000
+        return False
     if section == "tools" and key == "permission":
         from .permissions import parse_rules
         return isinstance(value, dict) and not parse_rules(_plain(value))[1]
@@ -512,7 +543,7 @@ class ConfigFile:
                 errors.append(f"{section}: expected a table")
                 continue
             legacy = {"use_my_chrome", "always_allow_chrome"} if section == "browser" else ({"lfm_warm"} if section == "manager" else set())
-            for unknown in table.keys() - keys.keys() - legacy - ({"servers"} if section == "mcp" else set()):
+            for unknown in table.keys() - keys.keys() - legacy - ({"servers"} if section in ("mcp", "lsp") else set()):
                 errors.append(f"{section}.{unknown}: unknown setting")
             for key in keys:
                 if key in table:
@@ -571,6 +602,11 @@ class ConfigFile:
             values["mcp"]["servers"] = _mask(_plain(mcp.get("servers", {})))
         else:
             errors.append("mcp.servers: expected a table")
+        lsp = doc.get("lsp", {})
+        if isinstance(lsp, dict) and isinstance(lsp.get("servers", {}), dict):
+            values["lsp"]["servers"] = _mask(_plain(lsp.get("servers", {})))
+        else:
+            errors.append("lsp.servers: expected a table")
         hooks_table = doc.get("hooks", {})
         if isinstance(hooks_table, dict):
             from .hooks import parse_hooks
@@ -592,6 +628,14 @@ class ConfigFile:
         """`[mcp.servers]` as plain values with secrets intact, for the daemon's own use (never served)."""
         _, doc, _ = self._read()
         table = doc.get("mcp", {})
+        servers = table.get("servers", {}) if isinstance(table, dict) else {}
+        plain = _plain(servers)
+        return plain if isinstance(plain, dict) else {}
+
+    def lsp_servers(self) -> dict[str, Any]:
+        """`[lsp.servers]` from the user's own config with values intact (never served)."""
+        _, doc, _ = self._read()
+        table = doc.get("lsp", {})
         servers = table.get("servers", {}) if isinstance(table, dict) else {}
         plain = _plain(servers)
         return plain if isinstance(plain, dict) else {}
