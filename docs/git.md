@@ -260,3 +260,29 @@ Every mutation publishes global `git.changed`. `switch`, `pull`, `discard`,
 `sync`, `stash_push`, `stash_apply`, `stash_pop`, `checkout_remote`, `resolve`
 and `patch` with `op: "discard"` also publish `files.changed` (all files).
 Neither enters a session timeline.
+
+
+## Rune client
+
+The Rune desktop and web client (not the TUI, phone or NSH) uses the full contract above for its Source Control
+panel (`nexus-rune/src/scm.rs`):
+
+- The commit box commits on `⌘↩` only while focused and keeps its draft per worktree until a commit succeeds;
+  the menu offers Commit, Amend last commit (fills the last message when empty and warns when `ahead` is 0), Sign
+  off (remembered) and Commit all (`stage_all`, then commit, only when nothing is staged and after confirming).
+- Sections are **Merge Changes** (from `conflicts`, only when present), **Staged Changes** and **Changes**, with
+  counts from `staged_*` / `unstaged_*`, status letters (`U` for untracked), tree/list (remembered), row
+  Stage/Unstage/Discard on hover or keyboard focus, and header Stage all / Unstage all / Discard all. Every discard
+  asks first, naming the file or the number of files and saying untracked files are deleted.
+- Conflict rows open the file and offer Accept current (`ours`), Accept incoming (`theirs`) and Mark resolved
+  (`working`, surfacing `markers_left`). During rebase, cherry-pick, revert or bisect a banner names the operation
+  and says to finish it in a terminal; refused mutations are disabled.
+- Branch/sync controls live in the pane footer and the composer's location line: branch or short detached sha opens
+  the picker (Switch, Create branch…, Create from…, Checkout remote branch, worktrees); sync shows `↓N ↑M` and runs
+  `sync`; no upstream offers **Publish** through the push proposal; a spinner shows while running and a failure
+  shows a short error with **Show output**.
+- The Stash menu lists entries with Apply, Pop and Drop (Drop asks) and refreshes on `stale_stash`; the Git output
+  dialog shows `/git/output` (command, exit, duration, output, Copy) and `git.changed` refreshes without losing the
+  draft, selection, scroll, open menu or picker, dropping replies from a previous worktree.
+- Rune-only commands in the palette: `git.commit_amend`, `git.stage_all`, `git.unstage_all`, `git.sync`,
+  `git.stash`, `git.stash_untracked`, `git.output`, `git.checkout_remote`.
