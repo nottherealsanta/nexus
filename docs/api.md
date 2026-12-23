@@ -1773,7 +1773,9 @@ The first request of each turn is timed from the start of `_begin_turn` until `b
 `turn_request`) completes. Its phases, with a monotonic clock, are `scheduling` (task scheduling delay from
 `_begin_turn` to `_run` starting), `agent_build`, `hooks`, `prompt_persist`, `image_lookup`, `refresh`,
 `writer_wait` (waiting for the writer thread) and `begin_request` (executing the request write), with the
-remainder `other`. A total of 500 ms or more logs one `slow turn start <turn id> <total> ms: …` line and keeps
+non-negative remainder `other = max(0, total - sum(phases))`. Each phase is reported as measured, rounded to
+0.1 ms, without adjusting one to make the sum fit. A total of 500 ms or more logs one
+`slow turn start <turn id> <total> ms: …` line and keeps
 the newest 200 as `slow_turn_starts: [{at, turn_id, total_ms, phases}]`; faster turns record nothing. Only the
 turn id and timings are kept, never message text, paths, headers or other values.
 
