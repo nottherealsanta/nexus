@@ -1,6 +1,6 @@
 # 01 — Core: open any path for trusted clients; file search; recent files
 
-**Status:** Not started. **After:** 00. **Blocks:** 02, 03, 04.
+**Status:** Done 2026-12-23. **After:** 00. **Blocks:** 02, 03, 04. Contract: [docs/files.md](../../docs/files.md).
 
 ## Today
 
@@ -28,3 +28,12 @@
 **Done when:** tests in `nexus-core` cover: trusted read/list/raw/write of a tmp absolute path, 403 for an untrusted
 client, stale-save rejection, range request, in-project detection, search ranking; `uv run pytest` for the touched
 tests green; doc added.
+
+## Result (2026-12-23)
+
+- Routes as planned, in `nexus-core/nexus/fs_api.py`; outside files are editable (user, 2026-12-23). Trust is a loopback
+  peer with no forwarding headers and, when sent, a loopback same-origin `Origin`; anyone else gets 403 `local_only`.
+- `stat` returns `project` (`project_id`, `directory`, `path`) for a file in a known project or worktree, without
+  spawning Git. 02–04 should route on that.
+- Name search was substring only; it is now fuzzy. Warm queries: under 1 ms on Prime, 43 ms at worst on 50,000 paths.
+- No client records recent files yet: 02 must `POST /api/recent-files` when it opens one.

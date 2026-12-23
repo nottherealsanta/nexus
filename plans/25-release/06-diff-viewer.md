@@ -1,7 +1,7 @@
 # 06 — Diff viewer (Rune + TUI)
 
-**Status:** Not started. **After:** 00. **Parallel with:** 02–05. **Then:** 07. **Owns:** diff rendering code in both
-clients.
+**Status:** Done 2026-12-23 (Rune only), except the Quick Open entry to Compare, which waits for 02. **After:** 00.
+**Then:** 07.
 
 ## Today
 
@@ -28,3 +28,16 @@ and up) and inline below that; it keeps this unchanged, which replaces the TUI l
 
 **Done when:** paired screenshots of side-by-side, inline, gutter peek and the multi-file view; tests for word diff
 and region collapsing.
+
+## Result (2026-12-23)
+
+Behavior: `docs/layout.md` and `nexus-rune/README.md`. Stills: `reports/25-wave1/06-diff`, `06-gutter` and `06-compare`.
+
+- **One component** (`diff.rs`, `diff_view.rs`) draws Git, buffer, tool-edit and compare diffs. Core's new
+  `GET /api/project/{id}/git/file?ref=` supplies whole files, so unchanged regions can expand.
+- **Tool edits:** Core stores only an edit's hunks, so its diff shows those and says so. Rune had no per-turn
+  "Changed files" summary; **Open changes** sits on the activity row that shows the `+N −M` counts.
+- **Editing in a diff:** the toolkit cannot align a wrapping editor with diff rows, so one change block at a time
+  becomes an editor over the file's shared buffer.
+- **Peek:** a panel anchored at the line, because the toolkit's editor cannot insert a block between lines.
+- **For 07:** reuse `editor/changes.rs` (change blocks, one-block revert) and `diff.rs` for hunk staging.

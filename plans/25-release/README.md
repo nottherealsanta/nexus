@@ -72,12 +72,12 @@ the command palette).
 | # | File | What | Depends on | State |
 | --- | --- | --- | --- | --- |
 | 00 | [00-baseline.md](00-baseline.md) | Green `nexus check`; capture "before" paired screenshots of editor, Files, Git | 24 released | Done 2026-12-23 |
-| 01 | [01-core-any-path.md](01-core-any-path.md) | Core: read/list/raw/write any absolute path for trusted clients; fuzzy file search; recent files | 00 | Not started |
+| 01 | [01-core-any-path.md](01-core-any-path.md) | Core: read/list/raw/write any absolute path for trusted clients; fuzzy file search; recent files | 00 | Done 2026-12-23 |
 | 02 | [02-quick-open.md](02-quick-open.md) | `⌘P` Quick Open (workspace fuzzy, absolute/`~` paths, recent); `⌘⇧P` command palette; rebind Markdown preview | 01 | Not started |
 | 03 | [03-media-any-folder.md](03-media-any-folder.md) | Images, video, audio, PDF from any folder; image zoom/pan; TUI video via system app | 01 | Not started |
 | 04 | [04-link-routing.md](04-link-routing.md) | Timeline file/folder link routing (sidebar vs. system), absolute paths, `:line:col` | 01 | Not started |
-| 05 | [05-editor-quality.md](05-editor-quality.md) | Editor: fix Live Markdown block layout and source line numbers; find in files, multi-cursor, bracket/indent, tabs, status bar, highlighting | 00 for remaining work | Partial: Rune native Open, navigation and Markdown modes landed |
-| 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Not started |
+| 05 | [05-editor-quality.md](05-editor-quality.md) | Editor: fix Live Markdown block layout and source line numbers; find in files, multi-cursor, bracket/indent, tabs, status bar, highlighting | 00 for remaining work | Done 2026-12-23 (Rune); optional sticky scroll left out |
+| 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Done 2026-12-23 (Rune), except the Quick Open entry to Compare (02) |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Not started |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, folder roots; editor LSP design only | 05; 01 for external roots | Not started |
 | 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–21 | Not started |
@@ -90,7 +90,7 @@ the command palette).
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Planned; not started |
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune UI: visual hierarchy, controls and motion on web, macOS and existing phone screens | 21 | Required; review matched stills first |
 | 19 | [19-rune-ux.md](19-rune-ux.md) | Rune UX: draft isolation, approvals, navigation and recovery on desktop and phone | 21 | Required; replay the cross-session draft case first |
-| 20 | [20-stop-manual-compaction.md](20-stop-manual-compaction.md) | User-triggered compaction only: `Esc` or **Stop** in the context timeline, then **Remove** the stopped entry | 00 | Required; not started |
+| 20 | [20-stop-manual-compaction.md](20-stop-manual-compaction.md) | User-triggered compaction only: `Esc` or **Stop** in the context timeline, then **Remove** the stopped entry | 00 | Done 2026-12-23 |
 | 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | Planned; required before 18/19 |
 | 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | In progress 2026-12-23 |
 
