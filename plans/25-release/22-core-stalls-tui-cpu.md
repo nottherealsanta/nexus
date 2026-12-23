@@ -88,8 +88,15 @@ loop, which another language would not fix.
 
 ### 22.4 TUI redraws
 
-The scout's findings (from the code, to be confirmed by 22.5): with the wake word armed, the Manager indicator redraws
-the whole frame every 33 ms while idle, so 14 should remove most of the cost. What remains after 14:
+**Measured 2026-12-23 (200x60 terminal, 60 s, median of 3), before → Manager removed:** idle 0.50 → 0.57%; new-session page
+1.59 → 1.51%; new-session page while another project's session runs 20.80 → 20.73%; visible session streaming 24.74 →
+24.99%. Removing the Manager does not lower these; the benchmark cannot arm the wake word, so its own cost is not in them. In
+the third case the TUI draws about 72 frames a second for a session that is not on screen: incoming sync messages cause
+the redraws, not the 125 ms tick. The fix is therefore to ignore hidden sessions' stream events when deciding to redraw,
+and to cap message-driven redraws at 30 a second.
+
+The scout's earlier findings, from the code: with the wake word armed, the Manager indicator redraws
+the whole frame every 33 ms while idle, which 14 removes. What it expected to remain after 14:
 
 1. `App::tick` redraws every 125 ms while any session runs, including ones not visible. Redraw only for a visible
    running mark.
@@ -142,4 +149,7 @@ the first version of 22.1 passed on seeded data (longest batch 8 ms) and failed 
 | Prepare a 4.8 MiB wire request, before compression | 11.8 ms | < 5 ms | 3.2 ms (`dc5da466`) |
 | Real use: Core overhead per step, median (both gaps) | 59 ms | ≤ 15 ms after a Core restart | |
 | Loop stalls per hour of real use, ≥ 100 ms and ≥ 1 s | taken from `daemon.log` once it has timestamps | ≥ 1 s: none | |
-| TUI CPU, idle with the wake word on | about 19% of a core (real use) | set after 22.5's baseline | |
+| TUI CPU, new-session page while another project's session runs | 20.8% | ≤ 3% | |
+| TUI CPU, visible session streaming | 24.7% | ≤ 12% | |
+| TUI CPU, idle | 0.5% | no worse | |
+| TUI CPU, real use | about 19% of a core (wake word on) | measure after the update | |
