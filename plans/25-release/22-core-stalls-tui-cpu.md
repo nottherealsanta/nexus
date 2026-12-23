@@ -1,0 +1,84 @@
+# 22 — Core stalls and TUI CPU
+
+**Status:** In progress (2026-12-23). **Depends on:** none; 22.4 follows [14](14-tui-remove-manager.md). **Blocks:** 09.
+
+User request (2026-12-23): find out whether Python slows Nexus down, fix what does, remove the wake word and the Manager
+from the TUI, and measure the TUI's CPU again.
+
+## What was measured
+
+Source: `~/.nexus/nexus.db`, 14 days to 2026-12-23: 2,999 completed turns, 62,771 steps, 273 hours of turn time.
+
+| Where turn time goes | Share |
+| --- | --- |
+| Model requests | 61.71% |
+| Tools only | 37.77% |
+| Neither (mostly Core) | 0.52% |
+
+| Interval | p50 | p90 | p99 |
+| --- | --- | --- | --- |
+| Turn start → first request | 44 ms | 291 ms | 1,502 ms |
+| Request start → wire | 3.4 ms | 17 ms | 726 ms |
+| Request end → first tool | 30 ms | 60 ms | 166 ms |
+| Last tool end → next request | 29 ms | 48 ms | 183 ms |
+| Provider time to first byte | 3,116 ms | 9,956 ms | 40,967 ms |
+
+- **Event loop:** 3 stalls in 67 minutes (`/api/debug/perf`): 3,515 ms and 1,608 ms in `runtime.delete_project` →
+  `Store.delete_project`, 169 ms in `manager/topics.py ensure` → `Store.set_topic`.
+- **TUI (pid 72449):** about 19% of one core over 78 minutes. In a 5 s `sample`, drawing was 20% of main-thread samples
+  and the wake-word detector 7% of its own thread. Removing the wake word alone may therefore not be enough.
+
+**Decision:** Core stays in Python, as decided 2026-11-17 ([decisions](../decisions.md)). The stalls are SQL on the event
+loop, which another language would not fix.
+
+## Ruled out
+
+- **Moving the turn-start history load to a reader thread.** Reading and decoding the largest stored session (5.1 MB,
+  198 messages) takes 4.7 ms; the slowest measured (821 messages) 8.6 ms. It does not explain slow turn starts.
+
+## Steps
+
+| # | What | State |
+| --- | --- | --- |
+| 22.1 | Core: project and session deletion off the event loop, in bounded writes | In progress |
+| 22.2 | Core: topic write on the writer thread; `read` loads and splits files in a thread | In progress |
+| 22.3 | Trace turn starts of 1 s or more to a cause; fix only what the evidence names | In progress |
+| 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | In progress |
+| 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | After 14 |
+| 22.5 | Measure the TUI before 14, after 14 and after 22.4, in the same setup | After 22.4 |
+
+### 22.1 Deletion
+
+- One big delete on the writer thread is not a fix: it holds the store lock (synchronous callers on the loop wait) and
+  the single writer thread (every other session's events wait).
+- Delete the sessions' heavy rows first, in batches, each its own writer job (`store.w`), so other writes run in between.
+  The existing cascade then removes the small remainder in one last job.
+- Check pending inputs before the first batch. Sessions being deleted stay in `closing_sessions` throughout, and new
+  sessions in a project being deleted are refused, so the extra awaits do not open a race.
+- The same path serves `delete_session`, which has the same cascade on the loop.
+- A crash part-way leaves the project or session listed; deleting it again finishes the job.
+
+### 22.2 Topic write and `read`
+
+- `Topics.ensure` awaits `store.w.set_topic`.
+- `tools/read.py`: directory listing, `read_bytes`, hashing, decoding and splitting run in `asyncio.to_thread`. Output
+  is unchanged byte for byte.
+
+### 22.4 TUI redraws
+
+Runs after 14 because both edit the main loop and `render.rs`. Scope comes from the redraw scout's evidence. Visible
+output and animation that shows real activity stay the same.
+
+## Done when
+
+- [ ] Deleting a project with a large event history causes no loop stall of 100 ms or more, and another session's durable
+  event commits during the deletion (test).
+- [ ] Topic write and `read` do no SQLite or file work on the loop (tests).
+- [ ] Slow turn starts have a named cause, fixed or recorded here.
+- [ ] 14's own checks pass.
+- [ ] TUI CPU recorded here for all three builds: idle, new-session page, and a session streaming.
+- [ ] `nexus check` passes; merged to `main`; pins bumped.
+
+## Results
+
+To be filled in as steps land.

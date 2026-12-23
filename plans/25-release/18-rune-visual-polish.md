@@ -1,6 +1,6 @@
 # 18 — Rune visual polish: web, macOS and phone
 
-**Required for 0.25 · 2026-12-23 · not started.** After 00, review the visual direction alongside [19](19-rune-ux.md) before changing defaults. Complete before 09. Keep the existing [phone scope](../05-mobile-and-design.md#mobile-scope).
+**Required for 0.25 · 2026-12-23 · not started.** After [21's isolated Rune upgrade](21-rune-framework.md), use its accepted B captures to review the visual direction alongside [19](19-rune-ux.md) before changing defaults. Complete before 09. Keep the existing [phone scope](../05-mobile-and-design.md#mobile-scope).
 
 ## Direction: a quiet page with a live signal
 
@@ -50,7 +50,7 @@ Compare `composer-images-two.png` with `busy-composer-glow-a.png`: the right edg
 
 In `phone-sessions-390-light.png`, **Allow once** is the darkest object on the entire screen. The command it authorizes (`rm -rf build` in the fixture) is smaller and gray. The ordering of Needs you, Running and Recent is good; the emphasis inside the first row is backwards.
 
-- Make the command the focal point of the request. Give it a quiet inset, primary-contrast monospace and space to wrap. Keep the amber diamond, requester and action together. Keep **Open** on the left and **Allow once** on the right; try a filled Open and outlined Allow once. Never imply the request is already approved. Keep both targets at least 44 pt high and separated.
+- Start with [19's approval comparison](19-rune-ux.md#1-what-exactly-am-i-approving). Open currently wraps the same compact summary and cannot reveal omitted command lines. Distinguish a reason from a literal command; only the latter gets the monospace inset. Keep the amber diamond and requester. Compare filled Open with outlined Allow once **only after** checking what opening reveals. Keep both targets at least 44 pt high and separated; never imply approval before confirmation.
 - Align section labels, search and the leading status column to a 16 pt gutter. Give every title the same start after its mark. Keep time and child count together at the trailing edge, with the title taking the remaining width. Test with `2m`, `Yesterday` and a long project name; `2973w` is fixture data, not evidence of a production bug.
 - Keep ordinary rows on the page rather than putting each session in its own card. Test ten running sessions as well as one: the waiting request should still be the first thing you find.
 
@@ -70,6 +70,32 @@ In `phone-conversation-390-light.png`, the tool summary and Scout have matching 
 - Keep the existing state colors. Idle is still, off has no field, reduced motion gets a static pose with the same label. No new audio behavior or automatic connection. Preserve the [phone revamp](../24-release/05-phone-revamp.md) controls.
 - `phone-settings-390-light.png` already has two clear groups. Keep them. Inset the six destination rows’ dividers to the label edge, align Change and the chevrons to one trailing gutter, and let the connection name lead its address. Avoid six more icons or extra cards. Follow [93](../93-settings-design.md) for deeper settings pages.
 
+## Prototype with Rune's own examples
+
+Use the [upstream examples index](https://github.com/anomalyco/rune/blob/dev/examples/README.md) to find patterns. The source links below use `ef4ab7b`, the Rune revision in [Nexus's Cargo manifest](../../nexus-rune/Cargo.toml), not a moving `dev` branch. Use the examples as controls; judge changes in the real Nexus fixtures above, with our fonts, tokens, long labels and live data. No dependency upgrade or shipped gallery is part of this step.
+
+### First comparison: one composer, three frames
+
+Take a **draft**, **model picker open** and **busy with a queue** at identical width and scroll position. Compare the current version with one candidate. Don't change spacing, motion and button hierarchy all at once.
+
+| Borrow from Rune | Apply to the candidate | Reject the change if… |
+| --- | --- | --- |
+| [Kit Gallery](https://github.com/anomalyco/rune/tree/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/kit-gallery), `ui-button--variants`, and [Playground hover & press](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/playground/src/hover_press.rs) | Compare the same Send, Stop and picker triggers at rest, focused, hovered, pressed and disabled. Use fill/border changes without changing bounds. With the picker open, move over a covered row; only the popup should respond. | A hidden control highlights, keyboard focus disappears, or a state change shifts a neighboring target. Verify actual input separately in [19](19-rune-ux.md#rune-interaction-checks). |
+| [Odometer header](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/odometer/src/main.rs) | Borrow the trailing alignment first, not the rolling digits. Step the usage label through `9% → 10% → 100%` and elapsed time through `59s → 1m`. Measure the right edge of the readout and the button rectangles. Compare reserved width against natural growth. | The action under a pointer moves, a selector becomes unreadable, or a number needs motion to be understood. Keep static digits unless motion demonstrably helps. |
+| [Web Hello chat](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/web-hello/src/lib.rs) | Compare its four safe-area insets and separate scroll region with [Rune phone layout](../../nexus-rune/src/phone_ui.rs), which already reads `safe_area()` and keyboard height. Draw the usable bounds over a 390 pt capture, then rotate and open a multiline draft on device. | Insets are counted twice, the last line falls behind the keyboard, or the picker changes the reading position. Don't copy the demo's unconditional scroll-to-bottom behavior. |
+
+### Manager: test the cost of the signature animation
+
+[Live values](https://github.com/anomalyco/rune/blob/ef4ab7b7b8bfff0fd99704362dd12ccc052dcf16/examples/live-values/src/main.rs) compares live bindings with view rebuilds. [Nexus's splash](../../nexus-rune/src/splash.rs) already uses `Live` and `LiveText`. Before changing [the Manager grid](../../nexus-rune/src/manager_ui.rs), replay one fixed speaking envelope in the header and phone view. Compare current rendering with a prototype that updates only decorative intensity. Keep state words, accessibility and call controls in ordinary application state. Record frame times and idle redraws on the same hardware, including while typing. Prefer the simpler path if there is no measurable benefit. Off, idle and reduced-motion views must not run an animation loop for decoration.
+
+For a standalone reference, run from the **upstream Rune checkout**, not `nexus-rune`:
+
+```sh
+cargo run --locked -p kit-gallery -- --scene ui-button--variants --snap target/buttons.png --theme dark --size 720x300
+cargo run --locked -p web-hello -- --snap target/chat.png --size 390x844
+```
+
+Both recipes rendered at `ef4ab7b`. In the button capture, Contrast and Submit both draw the eye; compare them as alternatives, not two primary actions side by side. The chat capture keeps the input and Send separate from the fading scroll region. Borrow the boundary, not the repeated message cards. Repeat on B. These references are not native iPhone evidence. Keep a matching Nexus capture beside each and record which change was kept or rejected and why.
 ## Review and delivery
 
 1. **Compare stills first.** Show current and proposed versions of the same desktop turn and phone approval, then an empty and populated Manager. Use identical data, scale and scroll position. Review before adopting any of the proposed measurements. Ask someone to point out the open session, what ran, the answer and what needs them. On phone, ask which row opens and what the approval will run. Revise if they have to guess.

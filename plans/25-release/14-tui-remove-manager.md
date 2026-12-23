@@ -1,6 +1,6 @@
 # 14 — Remove the Manager assistant from the TUI
 
-**Status:** Not started. **Depends on:** none. **Blocks:** 09.
+**Status:** In progress (2026-12-23), in the session doing [22](22-core-stalls-tui-cpu.md). **Depends on:** none. **Blocks:** 09.
 
 User decision (2026-12-22): remove the Manager assistant from the TUI completely, including the wave, voice calls and
 cards. It stays in Settings.
@@ -31,7 +31,8 @@ This is a **client-specific difference** from Rune, approved by the user: add a 
 
 ## Also touch
 
-`interface/manifest.toml` (mark Manager commands Rune-only; `check_manifest.py` must pass), the `manager-*` scenarios
+`interface/manifest.toml` (mark Manager commands and the wake word rows `clients = "rune"`, a new value: Rune hides
+`"nsh"` commands from its palette, so that value would remove them there too; `check_manifest.py` must pass), the `manager-*` scenarios
 the TUI uses, `docs/manager.md`, `interface/design-language.md` (says both clients draw the same wave) and
 `AGENTS.md`, where the Manager dropdown text assumes both clients. Land the TUI and interface commits, then bump the
 pins.
