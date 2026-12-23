@@ -5,6 +5,7 @@
 ## User-directed design changes
 
 - [x] Files sidebar and new-session Context: replace the folder triangles with a thin, unfilled chevron matching the supplied reference (right when collapsed, down when expanded). Use the same right chevron after **Worktree** for its details. Rune and TUI; no interaction changes.
+- [x] Rune desktop timeline: make the activity row's `+N −M` counts open the existing multi-file diff directly. Remove the separate **Open changes** label. TUI and phone are unchanged; neither has this diff action.
 
 ## Direction: a quiet page with a live signal
 
