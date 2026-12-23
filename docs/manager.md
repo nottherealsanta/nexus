@@ -4,10 +4,16 @@ The Concierge gives the Manager a voice: self-hosted AmphionLive or GPT-Live han
 steers and answers sessions, and it shows things to the user (cards) and can move the user's screen. It is not a
 coding agent: its only project-file read is the bounded `project_brief` tool, and it runs no commands. This page describes the code as it is.
 
+**The TUI has no Manager control, header wave, voice call, card, Manager command or key, or wake word (user
+decision 2026-12-22; wake reconfirmed 2026-12-23).** Manager and wake events are consumed there with no effect. Rune
+keeps the Manager; NSH is frozen. The TUI keeps Settings → Manager (Memory, Soul, voice choice and voice test),
+dictation, the recorder, Manager session identification and `via Manager` timeline labels. The client sections below
+describe Rune (and NSH where it is frozen).
+
 ## Rationale
 
 - **The Manager does not change with the voice.** Its model, prompt, tools and context are independent of the voice backend. GPT-Live delegates using the user’s transcript. With Nexus Full Duplex, spoken requests reach the Manager only through a handoff (see [Voice handoff](#voice-handoff-duplex)).
-- **It is a visible session** under General (**View all sessions** in the header Manager menu), so it gets the loop, retries, provider auth, wire log, usage ledger and crash recovery. Its episode timeline is visible like any other session; the raw log stays in the inspector.
+- **It is a visible session** under General (**View all sessions** in Rune's Manager menu), so it gets the loop, retries, provider auth, wire log, usage ledger and crash recovery. Its episode timeline is visible like any other session; the raw log stays in the inspector.
 - **The user never manages its context.** No clear, compact, new-chat or history controls: episodes, recaps and the
   state snapshot keep it short and current.
 - **Authority comes from the user's words only.** A spoken "yes" may answer an approval, but only with the
@@ -66,7 +72,7 @@ scripts/scripted_manager_core.py       a real Core with that model, for client t
 
 ## General and Manager sessions
 
-Each Manager session has `Session.kind == "manager"`. The header Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The Manager's internal storage project remains hidden.
+Each Manager session has `Session.kind == "manager"`. Rune's Manager menu's **View all sessions** opens the General sessions-sidebar list; General is not a project, a directory or a rail entry (the rail holds projects only; picking one leaves General). The TUI has no Manager menu, but still identifies Manager sessions and shows their timelines. The Manager's internal storage project remains hidden.
 `GET /api/session?kind=manager` lists episodes with `project_id: null`; snapshots, event streams and timeline
 endpoints include them. Manager episodes are archived by the ordinary idle sweep one hour after the last message
 (the configurable `[sessions] auto_archive_idle_seconds`); the next Manager turn after the archive starts a new
@@ -85,7 +91,7 @@ The Manager is a general assistant, not only a session manager: it uses web sear
 
 ## Choose a voice backend
 
-In **Settings → Manager → Mode** (TUI and Rune), choose `duplex` for self-hosted [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex), `live` for GPT-Live, or `cascade` for the Core-side cascade below. Nexus Full Duplex is the local-first default. Explicit `live` selections stay in place; legacy `pipeline` selections resolve to `duplex`, and a config still saying `lfm` falls back to `duplex` with a warning. Dictation and general speech synthesis remain separate. Starting dictation (shortcut, `/voice` or the composer mic) while a Manager call is active or starting ends the call first (`POST /api/manager/stop`, so the microphone is free; sessions and `manager.enabled` are untouched), in both the TUI and Rune. Core also ends an idle call by itself, through the same stop path: after 30 s in which the user has not spoken, the voice has not spoken and no Manager work (turn or pending delegation) is running. The countdown pauses while work runs and restarts when it finishes; silence on the microphone is not activity.
+In **Settings → Manager → Mode** (Rune), choose `duplex` for self-hosted [Nexus Full Duplex](https://github.com/nottherealsanta/nexus-full-duplex), `live` for GPT-Live, or `cascade` for the Core-side cascade below. Nexus Full Duplex is the local-first default. Explicit `live` selections stay in place; legacy `pipeline` selections resolve to `duplex`, and a config still saying `lfm` falls back to `duplex` with a warning. Dictation and general speech synthesis remain separate. Starting dictation (shortcut, `/voice` or the composer mic) while a Manager call is active or starting ends the call first (`POST /api/manager/stop`, so the microphone is free; sessions and `manager.enabled` are untouched), in Rune. Core also ends an idle call by itself, through the same stop path: after 30 s in which the user has not spoken, the voice has not spoken and no Manager work (turn or pending delegation) is running. The countdown pauses while work runs and restarts when it finishes; silence on the microphone is not activity.
 
 ```toml
 [manager]
@@ -217,15 +223,15 @@ and the response says so.
 
 ## Manager in the clients
 
-When Manager is off in Settings, its header control is hidden. Turn it on in Settings to show it.
+The TUI has no Manager control, voice call, card or wake word; it keeps Settings › Manager and `via Manager` timeline labels. Rune's header control is hidden while Manager is off in Settings; turn it on in Settings to show it.
 
-The new header control is for the TUI and Rune desktop only; NSH is frozen and unchanged. Left-click starts a voice call, or ends an active call; wake detection also starts the call. Right-click (the TUI also has a menu key), or the `manager.header` command, opens a menu with **Wake word** on/off, **Mute** / **Unmute** (during a call), **Reopen last card** (only when a dismissed card exists; command `manager.reopen_card`), **Open Manager session** and **View all sessions**. There is no Manager panel (removed 2026-12-19); typed Manager input lives in the Manager session. The Recorder button moved from the header to the left rail, directly above Provider usage.
+The header control is for Rune desktop only; NSH is frozen and unchanged. Left-click starts a voice call, or ends an active call; wake detection also starts the call. Right-click, or the `manager.header` command, opens a menu with **Wake word** on/off, **Mute** / **Unmute** (during a call), **Reopen last card** (only when a dismissed card exists; command `manager.reopen_card`), **Open Manager session** and **View all sessions**. There is no Manager panel (removed 2026-12-19); typed Manager input lives in the Manager session. The Recorder button moved from the header to the left rail, directly above Provider usage.
 
-During a call, the control widens into a dot-matrix wave centred in the header with no pill (Rune 72 by 9 dots, TUI 26 braille columns), fading out toward both edges with a subtle top/bottom fade. Live audio levels drive two independent lanes: a blue wave for the user's microphone and a violet wave for the assistant's voice (a barge-in shows both; the user's wave travels the other way). While the Manager is working (`manager.state` phase `thinking` or `working: true`), a green aurora fills the grid: travelling bright crests with dark troughs, a moving comet and shimmer, entering with a ~600 ms sweep from the edges when work is handed over. Layers composite green at the bottom, violet above, blue on top; under speech the green continues at about 30%. At rest with wake word on, sparse dark-blue dots blink at random; with wake off, the control is a dim Manager mark. Hovering assembles the word **Start** (no call) or **Stop** (in a call) from the dots in Rune; the TUI shows the word with a shimmer. Reduced motion shows static equivalents. The TUI is a simplified equivalent (per-cell colour, no per-dot alpha). In GPT-Live, spoken end phrases such as “bye” end the call: Core publishes the final user `manager.caption` for each finished transcript, stops forwarding microphone audio to the voice model at once, lets the farewell reply finish (up to about 3 s after the reply ends or the turn completes), then retires the call with `manager.state active: false` through the same path as `stop()`. Wake word works again after the call ends.
+During a call, the control widens into a dot-matrix wave centred in the header with no pill (Rune 72 by 9 dots), fading out toward both edges with a subtle top/bottom fade. Live audio levels drive two independent lanes: a blue wave for the user's microphone and a violet wave for the assistant's voice (a barge-in shows both; the user's wave travels the other way). While the Manager is working (`manager.state` phase `thinking` or `working: true`), a green aurora fills the grid: travelling bright crests with dark troughs, a moving comet and shimmer, entering with a ~600 ms sweep from the edges when work is handed over. Layers composite green at the bottom, violet above, blue on top; under speech the green continues at about 30%. At rest with wake word on, sparse dark-blue dots blink at random; with wake off, the control is a dim Manager mark. Hovering assembles the word **Start** (no call) or **Stop** (in a call) from the dots in Rune. Reduced motion shows static equivalents. In GPT-Live, spoken end phrases such as “bye” end the call: Core publishes the final user `manager.caption` for each finished transcript, stops forwarding microphone audio to the voice model at once, lets the farewell reply finish (up to about 3 s after the reply ends or the turn completes), then retires the call with `manager.state active: false` through the same path as `stop()`. Wake word works again after the call ends.
 
 Cards open in the Manager modal (centred, over a scrim, the header dots stay above it) only when the Manager calls `show` (never spontaneously, and the voice assistant has no `show` tool). Every `manager.card` event and the card in `GET /api/manager` carries a stable `id` and `kind`; a new `show` replaces the card. The modal draws each card kind natively: board, sessions, approval, question, diagram, excerpt, note, markdown (a title and bounded markdown body), diff (a bounded, clipped-with-notice unified diff) and choices (a prompt with 2–6 labels). Picking a choice posts `POST /api/manager/card/choose {card_id, option}`: Core validates it against the current card, clears the card (`manager.card` with `card: null`) and queues the user's typed utterance `The user picked "<label>" for "<prompt>".` so the Manager sees it with the user's authority. Closing the modal posts `POST /api/manager/card/dismiss {card_id}`; Core closes the card and keeps it as `last_card` in `GET /api/manager` so the client can reopen it. Esc or an outside click closes the modal (posting dismiss) while audio and model work continue; it also closes when the user starts talking, except choices, approval and question cards, which stay until answered or closed. Choices are picked by click, number keys or arrows + Enter; a stale pick shows "That card has changed". Typing and opening the Manager session do not require an audio call. The phone retains its typed Manager tab (waveform tab icon; the title row carries the same dot wave and colours, plus Connect / Disconnect and Mute / Unmute; no debug view); the new header control is not part of the phone UI.
 
-The palette's **Manager context** command still opens Core's bounded formatted context (`GET /api/manager/context`)
+Rune's palette **Manager context** command still opens Core's bounded formatted context (`GET /api/manager/context`)
 with episodes, recap, state snapshots/deltas and the recent log. The full raw wire log remains in the inspector.
 
 ## Episodes, recap, snapshot and delta (plan section 6)
@@ -519,7 +525,8 @@ run.
 
 `[manager] mode = "live"` selects GPT-Live over the ChatGPT (Codex) sign-in, model `gpt-live-1-codex`,
 with **client delegation**: OpenAI runs only the voice, the Manager stays the one brain. **Core owns the whole call**,
-so every client (TUI, NSH on every target, iOS) only captures the microphone and plays speech. Code:
+so every client with Manager calls (Rune, NSH on every target, iOS; the TUI has none) only captures the microphone
+and plays speech. Code:
 `nexus/manager/live/`: `protocol.py` (wire shapes) and `transport.py` (signaling POST and sideband socket), ported from
 old Nexus `nexus/live/`; `media.py` (Core's WebRTC peer on `aiortc`, Opus both ways); `voice.py` (the glue and the client
 audio socket); `prompt.py` (the voice's instructions, with the three required headings).
@@ -558,13 +565,12 @@ how many delegations are waiting for a Manager answer, and counters for audio an
   the Codex source names `speakable`: the mapping is the one place to fix after the first real call.
 - **Failure.** A lost or closed sideband, a lost peer or a fatal error ends the voice but not the Manager call:
   `manager.state.error` says so and the typed field still works. Barge-in (`/api/manager/cancel`) also tells the voice to stop speaking.
-- **Echo.** Browsers cancel echo. The TUI has none: it holds the microphone while speech plays unless
-  `NEXUS_LIVE_HEADPHONES=1`. Real echo cancellation is M6.
+- **Echo.** Browsers cancel echo; Rune's VPIO echo/ducking is described above. Real echo cancellation is M6.
 
 Clients. NSH: `nexus-nsh/src/core/gptlive.ts` (AudioWorklet capture, Web Audio playback; web only, since native NSH has
 no `getUserMedia`), wired in `core/manager.ts`; the web host (`scripts/serve.mjs`) proxies the audio WebSocket and adds the
-token. TUI: `nexus-tui/src/live.rs` (cpal in, rodio out, `tokio-tungstenite`). Rune: `src/manager_live.rs` (rune-media
-microphone and output native; `getUserMedia` + Web Audio and a browser WebSocket on wasm), with the same mute frame,
+token. Rune: `src/manager_live.rs` (rune-media microphone and output native; `getUserMedia` + Web Audio and a browser
+WebSocket on wasm), with the same mute frame,
 barge-in flush, 20 ms PCM16 framing and measured levels. All show a failed start as an error on the open call and keep
 the typed field. The talk shortcut only interrupts. iOS needs only the same mic and speaker loop over this
 socket (not built). Tested with fake transports and peers, plus two real `aiortc` peers exchanging audio through Opus
@@ -575,7 +581,7 @@ The native client has tested PCM framing (`native/src/live_pcm.rs`) and a bounde
 
 Neither voice backend uses the Dictation setup path, including after a voice connection failure. The call keeps its voice error and accepts typed input; end it and start again to retry audio. `nexus voice init` sets up the separate STT/TTS runtime.
 
-The Manager modal leaves the app visible behind a scrim. The Rune header draws a grid of dots and the TUI a braille-dot wave (the TUI's ASCII mode falls back to one state glyph); neither uses an image protocol or cached sprite path.
+The Manager modal leaves the app visible behind a scrim. The Rune header draws a grid of dots; it uses no image protocol or cached sprite path.
 
 Call recording is off by default. With `[manager] record_calls = true` (or `NEXUS_MANAGER_RECORD=1`), each GPT-Live call writes
 `~/.nexus/manager-recordings/<YYYYmmdd-HHMMSS>-live/` with `input.wav` (PCM16 mono 24 kHz microphone audio Core receives
@@ -585,17 +591,16 @@ VAD events, delegations and their results, interruptions, and call start/end). R
 
 GPT-Live sideband TLS uses HTTPX’s verified certificate context (the bundled CA roots, or `SSL_CERT_FILE` / `SSL_CERT_DIR` when set), matching the signaling request instead of relying on Python’s platform CA paths. Live startup failures are published as `manager.state.error` and restored in `GET /api/manager`, so clients retain the reason while typed input stays available. A successful audio startup clears the error.
 
-The TUI starts microphone capture before reporting Live audio ready. Its half-duplex echo guard measures samples consumed by the output device: silent WebRTC packets leave capture open, while audible speech holds it through a 200 ms echo tail. With `NEXUS_LIVE_HEADPHONES=1` the guard is bypassed. Expected audio-device teardown never writes diagnostics into the terminal frame. NSH keeps browser echo cancellation and forwards microphone packets while output is silent.
+NSH keeps browser echo cancellation and forwards microphone packets while output is silent; Rune uses its VPIO path above.
 
-TUI Live, pipeline speech and notification cues share `audio_output.rs`: playback uses the system-selected buffer size on the default output device, with supported-format fallback on that same device. Rodio's forced fixed buffer can exceed CoreAudio's supported range (reproduced: 2,048 frames requested, 15–960 supported), preventing Manager audio from opening. The ignored hardware check `cargo test --lib audio_output::tests -- --ignored --nocapture` (from `nexus-tui/`) compares the old opener and the system-buffer opener without playing speech. NSH's Web Audio path is unaffected.
+Core delivers 20 ms frames in bursts; NSH schedules contiguous packets and Rune has its own playback jitter buffer. Barge-in flush drops queued audio. Core's audio socket also tolerates a full outgoing queue when the client detaches. The speaking state holds through pauses shorter than 350 ms, so the dot wave stays in its speaking state there. Live sound quality still needs a listening check.
 
-Live playback uses an adaptive jitter buffer (a continuous TUI source; NSH schedules contiguous packets), because Core delivers 20 ms frames in bursts. The cushion starts at 120 ms for each call. When playback runs dry mid-speech and more audio arrives within 1.5 s, the cushion grows by 60 ms, up to 300 ms, for the rest of that call; a longer silence is a normal end of utterance and does not grow it. Barge-in flush drops the queued audio but keeps the learned cushion, and the next call starts at 120 ms again. Playback fades in over 5 ms (120 samples) whenever it (re)starts, and the TUI also ramps the last sample to zero over 5 ms when it runs dry, so cuts do not click. Core's audio socket also tolerates a full outgoing queue when the client detaches. The speaking state holds through pauses shorter than 350 ms, so the dot wave stays in its speaking state there. These changes have offline tests; live sound quality still needs a listening check.
-The focused call's opaque, scrollable **Manager** panel shows the current caption and latest tool below the header control. Text wraps rather than truncating each row. Mouse/touch scrolling and PageUp/PageDown keep long details accessible while End remains outside the scroll area. This is current state, not a transcript or history. Core masks secret patterns and bounds current text to 12,000 characters and formatted tool arguments to 4,096; omitted content is announced, and the header debug modal and inspector keep the broader context. `manager.preview` updates are throttled to 150 ms for text, with immediate tool transitions and final excerpts; `call.preview` restores it.
-Starting a call updates the header control immediately with “Connecting…” while Core and audio open. Esc cancels that pending start; a late reply cannot reopen it. Live voice barge-in follows the `nexus01` helper: without headphones the TUI echo guard still permits microphone RMS above 0.12 during audible playback, allowing the service to detect speech over its reply. NSH keeps browser echo cancellation and forwards that speech continuously. This is a threshold gate, not native acoustic echo cancellation.
+Rune's focused call shows an opaque, scrollable **Manager** panel with the current caption and latest tool below the header control. Text wraps rather than truncating each row. Mouse/touch scrolling and PageUp/PageDown keep long details accessible while End remains outside the scroll area. This is current state, not a transcript or history. Core masks secret patterns and bounds current text to 12,000 characters and formatted tool arguments to 4,096; omitted content is announced, and the Manager context modal and inspector keep the broader context. `manager.preview` updates are throttled to 150 ms for text, with immediate tool transitions and final excerpts; `call.preview` restores it.
+Starting a call updates Rune's header control immediately with “Connecting…” while Core and audio open. Esc cancels that pending start; a late reply cannot reopen it. Rune's live voice barge-in follows the `nexus01` helper; NSH keeps browser echo cancellation and forwards speech continuously.
 
 The offline Manager day fixture is `interface/scenarios/manager-day.json`. Core's
 `test_scripted_day_reads_a_result_and_navigates_after_confirmation` exercises a
 continuous scripted call through speech input, overview, result reading, approval,
-session creation, steering and acknowledged navigation. The TUI and NSH Manager
+session creation, steering and acknowledged navigation. The Rune and NSH Manager
 tests also apply its card data to their client state. These client tests inject events;
 they are not yet a shared end-to-end run against the scripted Core or a real microphone.
