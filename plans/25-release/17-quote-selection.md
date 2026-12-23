@@ -91,7 +91,7 @@ Check this
 ## Work
 
 1. **Interface** (`interface/manifest.toml`):
-   - Command `timeline.quote_selection`: `clients = "nsh"` (the manifest's name for the desktop client Rune reads),
+   - Command `timeline.quote_selection`: `clients = "rune"` (the manifest's marker for Rune-only commands),
      `keys = { nsh = "cmd+shift+." }`, `key_context = "global"`, placement `palette`.
    - New `when` term `timeline.selection` in the vocabulary.
    - Add the alias `cmd+shift+>` if the browser reports the shifted character (as `ctrl+shift+~` had to be handled).
