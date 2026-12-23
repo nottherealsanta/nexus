@@ -1,14 +1,36 @@
 """Offline Git control-plane primitives against disposable repositories."""
+import os
 import subprocess
 
 import pytest
 
-from nexus import git_ops
+from nexus import git_ops, worktrees
 from nexus.worktrees import WorktreeError
+
+_GIT_ENV: dict[str, str] | None = None
+
+
+@pytest.fixture(autouse=True)
+def _isolated_git_environment(tmp_path_factory, monkeypatch):
+    """Never inherit the developer's Git config, hooks or signing."""
+    global _GIT_ENV
+    home = tmp_path_factory.mktemp("git-home")
+    env = {**os.environ, "HOME": str(home), "GIT_CONFIG_GLOBAL": "/dev/null",
+           "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C",
+           "GIT_OPTIONAL_LOCKS": "0"}
+    for inherited in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE"):
+        env.pop(inherited, None)
+    _GIT_ENV = env
+    for key in ("HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT",
+                "LC_ALL", "GIT_OPTIONAL_LOCKS"):
+        monkeypatch.setitem(worktrees.ENV, key, env[key])
+    yield
+    _GIT_ENV = None
 
 
 def git(path, *args):
-    return subprocess.run(["git", *args], cwd=path, check=True, capture_output=True, text=True).stdout
+    return subprocess.run(["git", *args], cwd=path, check=True, capture_output=True, text=True,
+                          env=_GIT_ENV).stdout
 
 
 @pytest.fixture
@@ -136,7 +158,8 @@ async def test_status_preserves_rename_paths_with_newlines(repo):
     git(repo, "add", "-A")
     changes = (await git_ops.status(repo, repo))["changes"]
     assert changes == [{"path": "new\nname", "old_path": "tracked", "status": "R ",
-                        "staged": True, "unstaged": False, "added": 0, "removed": 0}]
+                        "staged": True, "unstaged": False, "staged_added": 0, "staged_removed": 0,
+                        "unstaged_added": 0, "unstaged_removed": 0, "added": 0, "removed": 0}]
 
 
 async def test_default_worktree_accepts_project_subdirectory(repo):
@@ -196,7 +219,7 @@ async def test_status_announces_omitted_rows(repo, monkeypatch):
     original = worktrees._git
 
     async def many(*args, **kwargs):
-        if args[:1] == ("status",):
+        if "status" in args:
             return "## main\0" + "".join(f"?? file-{index}\0" for index in range(10002))
         return await original(*args, **kwargs)
 
