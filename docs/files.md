@@ -27,6 +27,35 @@ generic Origin check, which is why the host file routes add the Origin check abo
 to untrusted clients but omits absolute entries; `POST` of an absolute path from an untrusted client is 403
 `local_only`, while workspace-relative entries (`{project_id, path}`) remain allowed.
 
+## Quick Open (Rune)
+
+Rune's **⌘P** (`files.quick_open`, Rune only) opens a centred Quick Open picker. Its keys are
+`files.quick_open` for Quick Open, `palette.open` for the command palette (moved to **⌘⇧P** in Rune) and
+`editor.preview` for Markdown preview (**⌘⇧V**). The TUI is unchanged: `ctrl+p` is the palette and
+`ctrl+shift+p` is Markdown preview.
+
+- **Empty query**: the focused session's open file tabs first, then recent files from `GET
+  /api/recent-files`, deduplicated by resolved path. Untrusted clients receive only the workspace entries
+  Core exposes.
+- **Typing**: `GET /api/project/{id}/files/search?q=&limit=30&directories=1&session=` (the session when the
+  Files root is a worktree), showing the file name first and the directory muted with matched characters
+  highlighted. Replies are debounced and stale replies are dropped by request id and sequence.
+- **`/` or `~` prefix**: path completion from `GET /api/fs/list?path=`; folders end in `/`, Tab completes
+  the selected entry, and Enter on a folder goes through `open_path` (reveal inside the workspace, system
+  file manager outside). On an untrusted client the 403 `local_only` reply becomes one line of explanation
+  instead of results.
+- **`:line[:col]`**: split from the query and applied to the chosen file. Paths are passed literally to
+  `open_path` — no URL parsing or percent decoding, so names containing `#` or `%` open as typed.
+- **`@`**: shows "Symbols are not available yet". **`>`**: closes Quick Open and opens the command palette
+  with the rest of the text as its query.
+- **Enter** opens a pinned tab, **⌘Enter** opens to the side through `open_path::open`; Up/Down move, a
+  click activates a row, and Esc closes and restores focus.
+- **Compare with…** picks its left file through the same Quick Open, accepting workspace files and
+  absolute/`~` host paths (with the same `/api/fs/stat` + `/api/fs/file` read and `local_only` reason).
+
+In the web build the browser may reserve Cmd/Ctrl+P for Print; the manifest binding stays `cmd+p` as
+decided rather than inventing another chord.
+
 ## Opening, caps and stat
 
 Operations open the path first with `O_NONBLOCK`, then `fstat` the descriptor, so a FIFO or device never hangs and a
