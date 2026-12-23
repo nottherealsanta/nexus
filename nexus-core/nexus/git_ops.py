@@ -612,7 +612,10 @@ async def _diff_command(root: Path, args: tuple[str, ...], limit: int | None) ->
     if proc.returncode not in (0, 1 if "--no-index" in args else 0):
         message = b"".join(stderr_chunks).decode("utf-8", "replace").strip() or "no output"
         raise worktrees.WorktreeError(f"git diff failed: {message}")
-    return b"".join(chunks).decode("utf-8", "replace"), clipped, "sha256:" + hasher.hexdigest()
+    # The whole diff (no limit) becomes a patch, so its bytes must survive decoding: a Latin-1 file would
+    # otherwise be written back with replacement characters. Line numbers are the same either way.
+    errors = "surrogateescape" if limit is None else "replace"
+    return b"".join(chunks).decode("utf-8", errors), clipped, "sha256:" + hasher.hexdigest()
 
 
 async def _diff_args(root: Path, name: str, cached: bool, *extra: str) -> tuple[str, ...]:

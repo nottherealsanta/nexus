@@ -294,6 +294,33 @@ async def test_partial_staging_paths_with_spaces_and_non_ascii(repo):
     assert (await agit(repo, "show", ":a folder/café file.txt")) == "one\nTWO\n"
 
 
+@pytest.mark.parametrize("op", ["stage", "unstage", "discard"])
+async def test_partial_patches_keep_bytes_that_are_not_utf8(repo, op):
+    before, after = b"caf\xe9\none\ntwo\nna\xefve\n", b"caf\xe9\nONE\ntwo\nna\xefve \xe0\n"
+    path = repo / "latin1.txt"
+    path.write_bytes(before)
+    git(repo, "add", "latin1.txt")
+    git(repo, "commit", "-qm", "latin1")
+    path.write_bytes(after)
+    area = "staged" if op == "unstage" else "unstaged"
+    if op == "unstage":
+        git(repo, "add", "latin1.txt")
+    section = await git_ops.diff(repo, repo, "latin1.txt")
+    lines = section[area].split("\n")
+    # Only the last line's change; its text shows as a replacement character to the client.
+    chosen = [i for i in selectable(section[area]) if lines[i][1:].startswith("na")]
+    assert len(chosen) == 2
+    await git_patch.patch(repo, repo, {"path": "latin1.txt", "area": area, "op": op,
+                                       "diff_id": section[f"{area}_id"], "lines": chosen})
+    index, tree = git_bytes(repo, "show", ":latin1.txt"), path.read_bytes()
+    if op == "stage":
+        assert (index, tree) == (b"caf\xe9\none\ntwo\nna\xefve \xe0\n", after)
+    elif op == "unstage":
+        assert (index, tree) == (b"caf\xe9\nONE\ntwo\nna\xefve\n", after)
+    else:
+        assert (index, tree) == (before, b"caf\xe9\nONE\ntwo\nna\xefve\n")
+
+
 async def test_partial_discard_touches_only_working_tree_and_check_failure_refuses(repo, monkeypatch):
     path = repo / "discard.txt"
     path.write_text("one\ntwo\nthree\n")
