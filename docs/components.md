@@ -124,9 +124,10 @@ Prime and expect it to survive.
    differ.
 5. Run `nexus check` and `nexus components status` in Prime.
 
-A UI change is special: TUI and Rune are peers in two repositories ([AGENTS.md](../AGENTS.md)). Land the change in
-`nexus-tui` and `nexus-rune`, each with its own tests and screenshots, then make **one** Prime commit that bumps both
-pins. Reviewing the pair is easier as one composition commit even though the code commits are separate.
+A change to something both clients already do is special: land it in `nexus-tui` and `nexus-rune`, each with its own
+tests and screenshots, then make **one** Prime commit that bumps both pins. Reviewing the pair is easier as one
+composition commit even though the code commits are separate. A new capability lands in Rune only, with a porting
+ledger row ([AGENTS.md](../AGENTS.md)).
 
 Component versions are independent: `release-please` in Prime only bumps Core and Prime (`CHANGELOG.md`,
 `nexus-core` version lines). It no longer touches `nexus-tui/Cargo.toml`, `nexus-tui/Cargo.lock` or
