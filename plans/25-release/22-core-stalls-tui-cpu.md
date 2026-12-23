@@ -53,13 +53,13 @@ loop, which another language would not fix.
 | # | What | State |
 | --- | --- | --- |
 | 22.0 | Core: Copilot routing reads the cached catalog. `provider_for` runs for the model and each fallback at every step: 34.6 ms → 0.02 ms per call | Merged 2026-12-23 (`47420bb0`) |
-| 22.1 | Core: project and session deletion off the event loop, in bounded writes | In progress |
-| 22.2 | Core: topic write on the writer thread; `read` loads and splits files in a thread | In progress |
-| 22.3 | Record the phases of slow turn starts, and timestamps in `daemon.log`. The 48 past turns of 1 s or more cannot be explained: their events have expired and the log has no times | In progress |
+| 22.1 | Core: project and session deletion off the event loop, in bounded writes | Merged 2026-12-23 (`8ff44353`) |
+| 22.2 | Core: topic write on the writer thread; `read` loads and splits files in a thread; search index rows looked up by session | Merged 2026-12-23 (`8ff44353`) |
+| 22.3 | Record the phases of slow turn starts, and timestamps in `daemon.log`. The 48 past turns of 1 s or more cannot be explained: their events have expired and the log has no times | Merged 2026-12-23 (`8ff44353`) |
 | 22.7 | Benchmark and profile a model step on real-size data (`nexus-core/tools/step_bench.py`) | Merged 2026-12-23 (`f2e21fb6`) |
-| 22.8 | Core: no history reload per step; turn summary, provider usage, WAL setting and project watch off the store lock | Built and reviewed (`051856f4`); merges after 22.1 |
+| 22.8 | Core: no history reload per step; turn summary, provider usage, WAL setting and project watch off the store lock | Merged 2026-12-23 (`8ff44353`) |
 | 22.9 | Core: cache the parsed config; encode wire payloads with orjson. 4.7 MiB history: 58.2 → 49.5 ms CPU per step | Merged 2026-12-23 (`cf61a6cb`, `dc5da466`) |
-| 22.6 | Core: `_job_finished` publishes without blocking the loop | Built, with 22.8 |
+| 22.6 | Core: `_job_finished` publishes without blocking the loop | Merged 2026-12-23 (`8ff44353`) |
 | 22.10 | Core: store each step's wire request without rewriting links to the whole history | In progress |
 | 22.11 | Core: a second interrupt during the later waits of a turn's cleanup can leave the session busy (exists on main before this work) | Not started |
 | 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | Built and checked; merge waits for the interface push |
@@ -101,13 +101,20 @@ output and animation that shows real activity stay the same.
 
 ## Done when
 
-- [ ] Deleting a project with a large event history causes no loop stall of 100 ms or more, and another session's durable
+- [x] Deleting a project with a large event history causes no loop stall of 100 ms or more, and another session's durable
   event commits during the deletion (test).
-- [ ] Topic write and `read` do no SQLite or file work on the loop (tests).
-- [ ] A slow turn start records which phase held it.
+- [x] Topic write and `read` do no SQLite or file work on the loop (tests).
+- [x] A slow turn start records which phase held it.
 - [ ] 14's own checks pass.
 - [ ] TUI CPU recorded here for all three builds: idle, new-session page, and a session streaming.
 - [ ] `nexus check` passes; merged to `main`; pins bumped.
+
+## Checks on the merged Core work
+
+Full Core suite on the combined branch with every component and the voice extra: 3,447 passed, 4 failed. Three are the
+`test_subscription_usage` PTY cases, which fail at random on `main` too. The fourth, `test_nsh_launcher`, tried to download
+components in the test worktree and passes once they are there. The later logging commit (`eee30393`) was checked with 159
+focused tests, not a second full run. `nexus check` has not been run yet; it is the last step, after the TUI work.
 
 ## Scoreboard
 
@@ -118,7 +125,7 @@ the first version of 22.1 passed on seeded data (longest batch 8 ms) and failed 
 | Measure | Before | Target | After |
 | --- | --- | --- | --- |
 | Copilot routing, per call | 34.6 ms | < 1 ms | 0.02 ms (`47420bb0`) |
-| Delete the largest project: longest block | 16,593 ms | ≤ 50 ms | 83 ms (p50 17, p99 40); accepted, since it is under the 100 ms stall threshold. The whole delete takes 25–35 s in the background |
+| Delete the largest project: longest block | 16,593 ms | ≤ 50 ms | p50 17 ms; longest 76 and 83 ms in two runs, up to 757 ms with other jobs loading the disk. Target missed; accepted because it runs off the event loop. The whole delete takes 25–35 s in the background |
 | Delete a 2-session project: total | 18 ms | ≤ 30 ms | 24 ms |
 | Search index delete for one session (topic, title, session delete), uncached | 706 ms | ≤ 5 ms | 2.1 ms (whole topic write) |
 | Benchmark, new session with Copilot routing: request end → tool / tool end → request, median | 44.6 / 47.8 ms | < 5 ms each | 1.9 / 2.9 ms (`47420bb0`) |
