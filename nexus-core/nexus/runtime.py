@@ -3557,7 +3557,7 @@ class Runtime:
     def _refresh_call(self, active: Agent, session_id: str) -> None:
         """Rebind explicit changes at dispatch boundaries, never within a running call."""
         self._apply_pending_directory(session_id)  # a queued move lands between calls, not inside one
-        updated = self._agent(self.session(session_id), refresh=False)
+        updated = self._agent(self.session(session_id), refresh=False, history_from=active)
         # While a fallback runs the turn, keep it unless the user changed the session's model.
         held = ("provider", "model", "model_ref", "fallback_models", "reasoning_effort", "model_efforts", "render") \
             if active.fallback_from is not None and updated.model_ref == active.fallback_from else ()
@@ -3632,7 +3632,8 @@ class Runtime:
         return bool(usage is not None and usage.cached_input_tokens > 0)
 
     def _agent(self, session: Session, *, refresh: bool = True,
-               phase_timing: Callable[[str, float], None] | None = None) -> Agent:
+               phase_timing: Callable[[str, float], None] | None = None,
+               history_from: Agent | None = None) -> Agent:
         if session.kind == "manager":
             return self.manager.build_agent(session, refresh=refresh)
         snapshot = self.snapshot_for(session)
@@ -3804,12 +3805,17 @@ class Runtime:
 
         live: list[Agent] = []  # the agent built below; its messages are the session's live context
 
+        def live_messages() -> list[Message]:
+            if history_from is not None:
+                return history_from.messages
+            return live[0].messages if live else []
+
         def stored_tool(name: str) -> Tool:
             definition = definitions[name]
             runner = bound.get(name) or (user_runner(frozen[name]) if name in frozen
                                          else None if name == "code" else registry[name].run)
             if name == "read" and name not in bound and name not in frozen:
-                runner = read_repeat.guard(runner, lambda: live[0].messages if live else [])
+                runner = read_repeat.guard(runner, live_messages)
             return Tool(ToolSpec(name, definition["description"], definition["parameters"]), runner)  # type: ignore[arg-type]
 
         tools = [stored_tool(name) for name in names if name != "code"]
@@ -3858,7 +3864,8 @@ class Runtime:
             on_tool_attempt=(lambda calls: self._btw_budget(session.id, calls)) if session.kind == "btw" else None,
             publish_hook=lambda event: self.bus.publish(to_json(event)["type"], to_json(event), session_id=session.id),
             model_efforts={item: self.resolve_effort(session, snapshot, item)[0] for item, *_ in fallback_models},
-            messages=[m.message for m in self.store.messages(session.id)],
+            messages=history_from.messages if history_from is not None
+            else [m.message for m in self.store.messages(session.id)],
             # A fork keys its prompt cache like its parent, whose prefix it repeats.
             conversation_id=((session.fork_info().get("cache_key") or session.fork_info()["parent_id"])
                              if session.fork else session.id),
@@ -3880,6 +3887,8 @@ class Runtime:
             should_stop_for_handoff=should_stop_for_handoff,
             phase_timing=phase_timing,
         )
+        if history_from is not None:
+            agent.messages = history_from.messages
         live.append(agent)
         return agent
 
