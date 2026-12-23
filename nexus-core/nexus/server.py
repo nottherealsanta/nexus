@@ -2126,6 +2126,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
         return JSONResponse(await git_ops.diff(project.path, target, request.query_params.get("path", "")))
 
+    async def project_git_file(request: Request) -> Response:
+        from . import git_ops
+
+        project = runtime.project(p(request, "id"))
+        target = request.query_params.get("worktree") or str(await git_ops.default_worktree(project.path))
+        return JSONResponse(await git_ops.file(project.path, target, request.query_params.get("path", ""),
+                                              request.query_params.get("ref", "HEAD")))
+
     async def project_git_live(request: Request) -> Response:
         from . import git_ops
 
@@ -3454,6 +3462,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/project/{id}/worktree/integrate", route(project_worktree_integrate), methods=["POST"]),
         Route("/api/project/{id}/git", route(project_git)),
         Route("/api/project/{id}/git/diff", route(project_git_diff)),
+        Route("/api/project/{id}/git/file", route(project_git_file)),
         Route("/api/project/{id}/git/live", route(project_git_live)),
         Route("/api/project/{id}/git/action", route(project_git_action), methods=["POST"]),
         Route("/api/project/{id}/mcp", route(project_mcp_list)),

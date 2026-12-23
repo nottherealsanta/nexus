@@ -234,3 +234,43 @@ async def test_diff_synthesises_untracked_text_and_binary_new_file_patches(repo)
     (repo / "large.txt").write_text("x" * (1024 * 1024 + 1))
     large = await git_ops.diff(repo, repo, "large.txt")
     assert large["unstaged_clipped"] and len(large["unstaged"].encode()) <= 1024 * 1024
+
+
+async def test_file_reads_refs_and_index(repo):
+    git(repo, "tag", "v1")
+    branch = git(repo, "branch", "--show-current").strip()
+    head = git(repo, "rev-parse", "HEAD").strip()
+    (repo / "tracked").write_text("staged\n")
+    git(repo, "add", "tracked")
+    (repo / "tracked").write_text("working\n")
+    head_file = await git_ops.file(repo, repo, "tracked", "HEAD")
+    assert head_file == {"path": "tracked", "ref": "HEAD", "commit": head, "exists": True,
+                         "text": "initial\n", "size": 8, "reason": None}
+    for ref in ("HEAD", branch, "v1", head):
+        assert (await git_ops.file(repo, repo, "tracked", ref))["text"] == "initial\n"
+    index = await git_ops.file(repo, repo, "tracked", ":index")
+    assert index["text"] == "staged\n" and index["commit"] == head
+    assert (await git_ops.file(repo, repo, "missing", "HEAD"))["exists"] is False
+    assert (await git_ops.file(repo, repo, "missing", ":index"))["exists"] is False
+
+
+async def test_file_reports_binary_large_and_bad_refs(repo):
+    (repo / "blob.bin").write_bytes(b"\0binary")
+    git(repo, "add", "blob.bin")
+    git(repo, "commit", "-qm", "binary")
+    binary = await git_ops.file(repo, repo, "blob.bin", "HEAD")
+    assert binary["exists"] and binary["text"] is None and binary["reason"] == "binary"
+    assert binary["size"] == 7
+    (repo / "large.txt").write_text("x" * (1024 * 1024 + 1))
+    git(repo, "add", "large.txt")
+    git(repo, "commit", "-qm", "large")
+    large = await git_ops.file(repo, repo, "large.txt", "HEAD")
+    assert large["text"] is None and large["reason"] == "too_large"
+    for bad in ("--output=/tmp/pwn", "-p", "bad ref", "refs/heads/../escape", "HEAD\n-x", ":", ""):
+        with pytest.raises(WorktreeError):
+            await git_ops.file(repo, repo, "tracked", bad)
+    with pytest.raises(WorktreeError, match="unknown ref"):
+        await git_ops.file(repo, repo, "tracked", "no-such-branch")
+    for path in ("../escape", "/etc/passwd", ".git/config", ""):
+        with pytest.raises(WorktreeError):
+            await git_ops.file(repo, repo, path, "HEAD")
