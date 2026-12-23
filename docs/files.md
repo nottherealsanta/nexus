@@ -34,6 +34,10 @@ card.
 `GET /api/fs/stat` reports `path` (resolved), `requested`, `kind` (`file`, `directory`, `fifo`, `socket`, `device`,
 `other`), `size`, `mtime`, `mime`, `editable` (regular UTF-8 text within the cap), `too_large` and `project`.
 
+Rune's Compare with… file picker also accepts an absolute or `~` host path for the left side: it stats the path
+through `/api/fs/stat` and reads its text through `/api/fs/file`; an untrusted client's 403 `local_only` stays in the
+picker as a short reason. The right side of a compare is always the clicked workspace file's working copy.
+
 `project` is `{project_id, directory, path}` when the resolved path is inside a registered project root or worktree;
 the deepest root wins, `directory` is that resolved root and `path` is relative to it. Otherwise it is `null`.
 Clients route such paths to the normal project tab and sidebar. A host write inside a known project publishes the
