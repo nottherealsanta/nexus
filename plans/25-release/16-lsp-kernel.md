@@ -1,7 +1,7 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** Planned; 16.0 (measurements, no product code) done. The user has not approved implementation yet
-(2026-12-22). **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
+**Status:** In progress; 16.0 (measurements) and 16.1 (client) done; the user approved implementation on 2026-12-23.
+**After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
 unified way covers most languages and works with any model.
@@ -140,7 +140,7 @@ What it means for the build:
 7's handling of changed files. The tests in 16.2 cover the last one. TypeScript 7 left with exit code 1 on shutdown, with
 no process left over.
 
-### 16.1 Client — `nexus/lsp/client.py`
+### 16.1 Client — `nexus/lsp/client.py` — done 2026-12-23
 
 `Content-Length` framing in bytes, requests and responses, cancellation, timeouts, position encoding (UTF-16 unless
 negotiated), ranged document changes, push and pull diagnostics, and answers to server requests
