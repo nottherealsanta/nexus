@@ -2233,8 +2233,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             action, path, destination = body.get("action"), body.get("path"), body.get("to")
             if not isinstance(action, str) or not isinstance(path, str):
                 raise ValueError("action and path are required")
-            async with runtime.file_lock:
-                done = await asyncio.to_thread(files.mutate_path, file_root(request), action, path, destination)
+            try:
+                async with runtime.file_lock:
+                    done = await asyncio.to_thread(files.mutate_path, file_root(request), action, path, destination)
+            except files.FsError as exc:
+                return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
             runtime.bus.publish("files.changed", {"project_id": p(request, "id"), "workspace": str(file_root(request)), **done, "source": "user"})
             return JSONResponse(done)
         if request.query_params.get("count") == "true":

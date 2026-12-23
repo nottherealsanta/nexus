@@ -265,7 +265,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/project/{id}/git/file` | `?path=`, `?ref=`, `?worktree=` | one file's text at `HEAD`, `:index`, a branch, tag or commit: `{path, ref, commit, exists, text, size, reason}`; `text` is null with a reason for binary or over 1 MiB text |
 | GET | `/api/project/{id}/git/live` | `?worktree=` | working and idle sessions associated with the registered checkout |
 | POST | `/api/project/{id}/git/action` | keyed; `{action, worktree?, paths?, value?, confirmed_live?}` | stage, unstage, commit, fetch, pull, push, switch or branch action |
-| POST | `/api/project/{id}/files` | `?session=` | create, rename or delete a workspace entry |
+| POST | `/api/project/{id}/files` | `?session=` `{action, path, to?}` | create, rename, duplicate, trash or delete a workspace entry ([Mutations](files.md#mutations)) |
 | GET | `/api/project/{id}/files` | `?path=`, `?session=` | one directory level ([Project files and Git](#project-files-and-git)) |
 | GET | `/api/project/{id}/file` | `?path=`, `?session=` | UTF-8 text, a SHA-256 `revision` and a language hint; binary, not UTF-8 or over 1 MiB is rejected with 415 `not_text`; the body also has `mime` (guessed type or null), `size` (bytes) and `reason` (`binary` or `too_large`) |
 | GET | `/api/project/{id}/file/raw` | `?path=`, `?session=` | the file's raw bytes, streamed with its guessed `content-type` (fallback `application/octet-stream`), `content-disposition: inline`, `nosniff`, `sandbox`, `no-cache`, `etag`, `last-modified` and single HTTP `Range` support (206, `accept-ranges: bytes`) |
@@ -278,6 +278,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET/PUT | `/api/fs/file` | GET `?path=`; PUT `{path, content, revision}` | text `{path, requested, content, revision, language}` or 415 `not_text`; write is revisioned (409 `stale_file`, `"new"` creates), atomic on the resolved target |
 | GET | `/api/fs/raw` | `?path=` absolute | raw bytes streamed with the same headers and single-range 206/416 behavior as the project raw route |
 | POST | `/api/fs/open` | `{path, action: "open" \| "reveal"}` | open a regular file with the system app or reveal a file/folder on Core's machine; trusted local client only |
+| POST | `/api/fs/mutate` | `{action, path, to?}` | absolute/`~` host mutation (`create_file`, `create_dir`, `rename`, `duplicate`, `trash`, no permanent delete); `{action, path, to}` resolved paths, 403 `local_only` for untrusted clients, 403 `protected_path` for protected roots/ancestors ([files.md](files.md#mutations)) |
 | GET/POST | `/api/recent-files` | POST `{project_id, directory?, path}` or `{path}` absolute | last 50 opened paths, most recent first in `{files}`; untrusted GET omits absolute entries, untrusted absolute POST is 403 |
 | GET | `/api/project/{id}/files/grep` | `?q=`, `?limit=`, `?regex=`, `?case=`, `?word=`, `?include=`, `?exclude=`, `?session=`, `?worktree=` | `{query, files: [{path, matches: [{line, column, length, text, text_offset?}]}], file_count, match_count, truncated, engine}`: content matches grouped by file ([Content search](#content-search)) |
 | GET | `/api/project/{id}/prompts` | `?q=`, `?limit=`, `?before=` | prompt history for Up-arrow recall, newest first |
@@ -2049,7 +2050,7 @@ are followed. There is no `Range` support. Ordinary Bearer authentication applie
 
 `GET /api/project/{id}/files?path=<directory>&count=true&session=` returns the number of descendant entries without following symlinks for a delete confirmation. Counting stops with an error after 50,000 entries or three seconds; it never presents a partial count as exact.
 
-`POST /api/project/{id}/files?session=` accepts `action` (`create_file`, `create_dir`, `rename`, or `delete`), workspace-relative `path` and, for rename, `to`. Rename refuses an existing destination; deletion is permanent and recursive for directories. Symlink entries and symlink traversal are rejected. Successful operations publish a global `files.changed` event with `source: "user"`; no session timeline receives it. These operations do not belong to task tools.
+`POST /api/project/{id}/files?session=` accepts `action` (`create_file`, `create_dir`, `rename`, `delete`, `duplicate`, or `trash`), workspace-relative `path` and, for rename, `to`. Rename refuses an existing destination; deletion is permanent and recursive for directories. Duplicate copies beside the source as `name copy.ext`, then `name copy 2.ext`, never overwriting; symlinks inside a copied folder stay links; folders over 2,000 entries or 500 MiB fail with `too_large`, and a failed copy leaves nothing behind. Trash uses the system trash and fails with `trash_unavailable` instead of deleting permanently when no trash is available. Symlink entries and symlink traversal are rejected. Successful operations publish a global `files.changed` event with `source: "user"`; no session timeline receives it. Errors use `{error, code}`. These operations do not belong to task tools.
 
 `GET /api/project/{id}/files/search?q=&limit=&directories=&session=` returns
 `{"query", "paths"}`: visible file paths under the selected root (relative,
@@ -2072,7 +2073,7 @@ start with `/` or contain a `..` segment; `limit` must be a non-negative integer
 
 ### Host files
 
-`/api/fs/stat`, `/api/fs/list`, `/api/fs/file`, `/api/fs/raw` and `/api/fs/open` take absolute host paths on Core's
+`/api/fs/stat`, `/api/fs/list`, `/api/fs/file`, `/api/fs/raw`, `/api/fs/open` and `/api/fs/mutate` take absolute host paths on Core's
 machine, expanding a leading `~` or `~/`; relative paths get 400 `path_not_absolute`. They are for the trusted local
 client only (loopback peer, no proxy identity header, and a loopback same-origin `Origin` when sent), else 403
 `local_only`. Symlinks are followed and `path` is the resolved realpath with `requested` beside it. Operations open
@@ -2081,6 +2082,12 @@ too for file reads; listing a non-directory is `not_directory`). Text stays capp
 facts body as project reads. Writes replace the resolved target atomically, keep the target's mode and leave a symlink
 a symlink; writing inside a known project publishes `files.changed`. `stat` reports `kind`, `size`, `mtime`, `mime`,
 `editable`, `too_large` and `project` (deepest known project root or worktree). See [files.md](files.md).
+
+`POST /api/fs/mutate` takes `{action, path, to?}` for `create_file`, `create_dir`, `rename`, `duplicate` or `trash`
+(no permanent delete) and returns `{action, path, to}` with resolved paths. Rename and trash act on a final symlink
+itself; renaming or trashing `/`, the home folder, a filesystem root, a registered project root, or a folder containing
+one is 403 `protected_path`. Duplicate and trash follow the same `too_large`/`trash_unavailable` rules as the project
+route. It publishes `files.changed` for each known project or worktree touched, both sides for a cross-project rename.
 
 `GET/POST /api/recent-files` keeps the last 50 opened paths in `$NEXUS10_HOME/recent-files.json`, most recent first,
 deduplicated, written atomically and tolerant of a corrupt file. Untrusted clients can list workspace-relative entries

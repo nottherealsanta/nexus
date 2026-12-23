@@ -119,6 +119,26 @@ async def _project_for(runtime: Runtime, resolved: str) -> dict[str, Any] | None
     return await asyncio.to_thread(_resolve_project, roots, target)
 
 
+async def _publish_mutation(runtime: Runtime, action: str, done: dict[str, Any]) -> None:
+    source = await _project_for(runtime, done["path"])
+    destination = await _project_for(runtime, done["to"]) if done.get("to") else None
+    if source is not None:
+        files.invalidate_index(source["directory"])
+        event: dict[str, Any] = {"project_id": source["project_id"], "workspace": source["directory"],
+                                 "action": action, "path": source["path"], "source": "user"}
+        if (destination is not None and destination["project_id"] == source["project_id"]
+                and destination["directory"] == source["directory"] and action in ("rename", "duplicate")):
+            event["to"] = destination["path"]
+        runtime.bus.publish("files.changed", event)
+    if destination is not None and (source is None or destination["project_id"] != source["project_id"]
+                                    or destination["directory"] != source["directory"]):
+        files.invalidate_index(destination["directory"])
+        runtime.bus.publish("files.changed", {
+            "project_id": destination["project_id"], "workspace": destination["directory"],
+            "action": action, "path": destination["path"], "source": "user",
+        })
+
+
 def _raw_response(request: Request, fd: int, size: int, mtime: float, resolved: str) -> Response:
     media_type = mimetypes.guess_type(resolved)[0] or "application/octet-stream"
     filename = Path(resolved).name
@@ -264,6 +284,25 @@ def routes(runtime: Runtime, wrap: Callable[[Callable[..., Awaitable[Response]]]
         key = "revealed" if action == "reveal" else "opened"
         return JSONResponse({key: resolved, "path": resolved, "requested": requested})
 
+    async def fs_mutate(request: Request) -> Response:
+        if not _local(request, url):
+            return _forbidden()
+        data = await body(request)
+        action, path, destination = data.get("action"), data.get("path"), data.get("to")
+        if not isinstance(action, str) or not isinstance(path, str):
+            raise TypeError("action and path must be strings")
+        if destination is not None and not isinstance(destination, str):
+            raise TypeError("to must be a string")
+        projects = await runtime.read(lambda: runtime.store.projects())
+        roots = await asyncio.to_thread(lambda: [Path(project.path).resolve() for project in projects])
+        try:
+            async with runtime.file_lock:
+                done = await asyncio.to_thread(files.mutate_any, action, path, destination, protected=roots)
+        except files.FsError as exc:
+            return _fs_error(exc)
+        await _publish_mutation(runtime, action, done)
+        return JSONResponse(done)
+
     async def recent_get(request: Request) -> Response:
         entries = await asyncio.to_thread(recent_files.list_entries, include_absolute=_local(request, url))
         return JSONResponse({"files": entries})
@@ -326,6 +365,7 @@ def routes(runtime: Runtime, wrap: Callable[[Callable[..., Awaitable[Response]]]
         Route("/api/fs/file", wrap(fs_file), methods=["GET", "PUT"]),
         Route("/api/fs/raw", wrap(fs_raw)),
         Route("/api/fs/open", wrap(fs_open), methods=["POST"]),
+        Route("/api/fs/mutate", wrap(fs_mutate), methods=["POST"]),
         Route("/api/recent-files", wrap(recent_get), methods=["GET"]),
         Route("/api/recent-files", wrap(recent_post), methods=["POST"]),
     ]
