@@ -903,8 +903,11 @@ class LspManager:
                 if entry.client is not None and entry.client.returncode is None
             ]
             failures = dict(self._failures)
-        # A language removed from the table keeps its row until its process is gone.
-        specs = {entry.language: entry.spec for entry in entries} | table.specs
+        # Table order, so rows do not move as servers start and stop. A language removed from the table
+        # keeps its row, last, until its process is gone.
+        specs = dict(table.specs)
+        for entry in entries:
+            specs.setdefault(entry.language, entry.spec)
         for language, spec in specs.items():
             language_entries = [entry for entry in entries if entry.language == language]
             row: dict[str, Any] = {

@@ -1191,6 +1191,26 @@ async def test_status_moves_indexing_to_running_without_second_acquire(tmp_path)
         await manager.close()
 
 
+async def test_status_rows_keep_their_order_as_servers_start(tmp_path):
+    root = tmp_path / "proj"
+    make_project(root)
+    (root / "a.demo").write_text("x\n", encoding="utf-8")
+    config = write_config(tmp_path, extra="\n".join([
+        "[lsp.servers.demo]", f"command = {toml_value(fake_command())}", 'extensions = [".demo"]',
+        'root_markers = ["pyproject.toml"]']))
+    manager, _watches, _now = make_manager(config)
+    try:
+        before = [row["language"] for row in await manager.status()]
+        assert before == ["python", "rust", "demo"]
+        result = await manager.acquire(root / "a.demo")
+        assert result.status == "ok", result.reason
+        result.release()
+        rows = await manager.status()
+        assert [row["language"] for row in rows] == before and rows[-1]["state"] == "running"
+    finally:
+        await manager.close()
+
+
 def test_runtime_tool_changed_paths_returns_early_without_manager(tmp_path):
     from nexus.runtime import Runtime
     from nexus.tools.base import ToolContext
