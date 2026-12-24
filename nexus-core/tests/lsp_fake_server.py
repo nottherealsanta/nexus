@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
+from pathlib import Path
 
 
 def write_all(payload: bytes) -> None:
@@ -44,6 +46,7 @@ state = {
     "initialize": None,
     "documents": [],
     "cancels": [],
+    "lookups": [],
     "stubborn": False,
     "server_requests": {},
     "server_answers": {},
@@ -125,6 +128,121 @@ def apply_change(text: str, range_obj, new_text: str) -> str:
     return text[:start] + new_text + text[end:]
 
 
+# --- symbol lookups (only with FAKE_LOOKUP) ----------------------------------------------------------------------
+
+LOOKUP_METHODS = {
+    "textDocument/documentSymbol": "documentSymbolProvider",
+    "workspace/symbol": "workspaceSymbolProvider",
+    "textDocument/definition": "definitionProvider",
+    "textDocument/references": "referencesProvider",
+    "textDocument/implementation": "implementationProvider",
+    "textDocument/hover": "hoverProvider",
+}
+DECLARATION = re.compile(r"^([ \t]*)(def|class)\s+(\w+)", re.MULTILINE)
+
+
+def encoding() -> str:
+    return os.environ.get("FAKE_POSITION_ENCODING") or "utf-16"
+
+
+def sources() -> dict[str, str]:
+    found = {path.resolve().as_uri(): path.read_text(encoding="utf-8")
+             for path in sorted(Path.cwd().rglob("*.py"))}
+    found.update(state["open_docs"])
+    return found
+
+
+def units(text: str) -> int:
+    return len(text.encode("utf-8")) if encoding() == "utf-8" else len(text.encode("utf-16-le")) // 2
+
+
+def span(text: str, start: int, end: int) -> dict:
+    def position(offset: int) -> dict:
+        line_start = text.rfind("\n", 0, offset) + 1
+        return {"line": text.count("\n", 0, offset), "character": units(text[line_start:offset])}
+    return {"start": position(start), "end": position(end)}
+
+
+def word_at(params: dict) -> str | None:
+    text = sources()[params["textDocument"]["uri"]]
+    position = params["position"]
+    line = text.split("\n")[position["line"]]
+    for match in re.finditer(r"\w+", line):
+        if units(line[:match.start()]) <= position["character"] < units(line[:match.end()]):
+            return match.group()
+    return None
+
+
+def declarations(uri: str, text: str) -> list[dict]:
+    """Flat SymbolInformation whose range is the whole declaration, like ty."""
+    found = []
+    for match in DECLARATION.finditer(text):
+        indent = len(match[1])
+        newline = text.find("\n", match.end())
+        body = len(text) if newline < 0 else newline
+        end = body
+        for line in re.compile(r"^([ \t]*)\S.*$", re.MULTILINE).finditer(text, body + 1):
+            if len(line[1]) <= indent:
+                break
+            end = line.end()
+        kind = 5 if match[2] == "class" else 6 if indent else 12
+        found.append({"name": match[3], "kind": kind,
+                      "location": {"uri": uri, "range": span(text, match.start(2), end)}})
+    return found
+
+
+def occurrences(word: str, *, declared: bool | None = None) -> list[dict]:
+    found = []
+    for uri, text in sources().items():
+        for match in re.finditer(rf"\b{word}\b", text):
+            is_declaration = bool(re.search(r"\b(def|class)\s+$", text[:match.start()]))
+            if declared is None or declared == is_declaration:
+                found.append({"uri": uri, "range": span(text, match.start(), match.end())})
+    return found
+
+
+def lookup_result(method: str, params: dict):
+    if method == "textDocument/documentSymbol":
+        uri = params["textDocument"]["uri"]
+        return declarations(uri, sources()[uri])
+    if method == "workspace/symbol":
+        query = params["query"].lower()
+        return [item for uri, text in sources().items() for item in declarations(uri, text)
+                if query in item["name"].lower()]
+    word = word_at(params)
+    if word is None:
+        return None
+    if method == "textDocument/definition":
+        return occurrences(word, declared=True)
+    if method == "textDocument/references":
+        include = params["context"]["includeDeclaration"]
+        return occurrences(word, declared=None if include else False)
+    if method == "textDocument/implementation":
+        return occurrences(word, declared=True)
+    return {"contents": {"kind": "markdown", "value": f"type of {word}"}}
+
+
+def handle_lookup(method: str, request_id, params) -> None:
+    state["lookups"].append({"method": method, "params": params})
+    script_path = os.environ.get("FAKE_LOOKUP_SCRIPT")
+    script = {}
+    if script_path and os.path.exists(script_path):
+        script = json.loads(Path(script_path).read_text()).get(method, {})
+    count = sum(1 for entry in state["lookups"] if entry["method"] == method)
+    if script and count <= script.get("times", 10**9):
+        if script.get("crash"):
+            os._exit(3)
+        if script.get("hang"):
+            return
+        if "error" in script:
+            send({"jsonrpc": "2.0", "id": request_id, "error": script["error"]})
+            return
+        if "result" in script:
+            send({"jsonrpc": "2.0", "id": request_id, "result": script["result"]})
+            return
+    send({"jsonrpc": "2.0", "id": request_id, "result": lookup_result(method, params)})
+
+
 def after_initialized():
     if os.environ.get("FAKE_NEVER_READY"):
         notify("experimental/serverStatus", {"health": "ok", "quiescent": False})
@@ -183,6 +301,11 @@ def handle(message: dict):
         encoding = os.environ.get("FAKE_POSITION_ENCODING")
         if encoding:
             capabilities["positionEncoding"] = encoding
+        if os.environ.get("FAKE_LOOKUP"):
+            missing = os.environ.get("FAKE_MISSING", "").split(",")
+            for name in (*LOOKUP_METHODS.values(), "diagnosticProvider"):
+                if name not in missing:
+                    capabilities[name] = True
         result = {"jsonrpc": "2.0", "id": request_id, "result": {
             "capabilities": capabilities,
             "serverInfo": {"name": "fake-lsp", "version": "1.0"},
@@ -214,6 +337,11 @@ def handle(message: dict):
     if method == "textDocument/didOpen":
         state["documents"].append({"method": method, "params": params})
         document = params["textDocument"]
+        if os.environ.get("FAKE_PUSH_DIAGNOSTICS"):
+            notify("textDocument/publishDiagnostics", {
+                "uri": document["uri"], "version": document["version"],
+                "diagnostics": [{"range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 1}},
+                                 "severity": 2, "message": "pushed on open"}]})
         state["open_docs"][document["uri"]] = document["text"]
         state["doc_versions"][document["uri"]] = document["version"]
         return
@@ -235,6 +363,13 @@ def handle(message: dict):
         return
     if method == "workspace/didChangeConfiguration":
         state["documents"].append({"method": method, "params": params})
+        return
+
+    if method in LOOKUP_METHODS and os.environ.get("FAKE_LOOKUP"):
+        handle_lookup(method, request_id, params)
+        return
+    if method == "test/lookups":
+        send({"jsonrpc": "2.0", "id": request_id, "result": state["lookups"]})
         return
 
     if method == "textDocument/diagnostic":

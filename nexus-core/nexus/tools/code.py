@@ -25,6 +25,7 @@ SPEC = ToolSpec(
         "Images cannot be viewed inside a cell; call read directly for those. "
         "Omit kernel_id for your private kernel. A sub agent you wait on may share yours (give it your kernel_id, or set `share_kernel` on `session`); "
         "keep its variables under one name it is told, e.g. scout_results. Never share with a background sub agent. Forks cannot borrow."
+        "\n\nawait lsp(action=..., path=..., symbol=...) asks a language server about code. Actions: symbols (path outline, or query), definition, references, implementations, hover, diagnostics. It returns a dict with status, items, total and note. Prefer it over grep for definitions, callers and types; if status is unavailable, use grep."
     ),
     parameters={"type": "object", "properties": {
         "code": {"type": "string"}, "kernel_id": {"type": "string"},

@@ -316,7 +316,9 @@ class Kernels:
             self.helper_dir = None
 
     async def run(self, args: dict[str, Any], *, root: str, caller: str, ctx: ToolContext,
-                  tools: list[Tool], approve: Approve, publish: Publish, isolated: bool = False) -> str:
+                  tools: list[Tool], approve: Approve, publish: Publish, isolated: bool = False,
+                  kernel_tools: list[Tool] | None = None) -> str:
+        """`kernel_tools` exist only in cells (never as provider tools); they return JSON, which the cell gets parsed."""
         code = args.get("code")
         timeout = args.get("timeout_s", 300)
         kid = args.get("kernel_id")
@@ -336,14 +338,15 @@ class Kernels:
         if isolated and kernel.created_by != caller:
             raise ToolError("a fork cannot borrow another session's kernel; omit kernel_id to use its private kernel")
         try:
-            return note + await self._execute(kernel, code, timeout, caller, ctx, tools, approve, publish)
+            return note + await self._execute(kernel, code, timeout, caller, ctx, tools, approve, publish,
+                                              kernel_tools or [])
         except ToolError as exc:
             if note:
                 raise ToolError(note + str(exc)) from exc
             raise
 
     async def _execute(self, kernel: Kernel, code: str, timeout: float, caller: str, ctx: ToolContext,
-                       tools: list[Tool], approve: Approve, publish: Publish) -> str:
+                       tools: list[Tool], approve: Approve, publish: Publish, kernel_tools: list[Tool]) -> str:
         # Queueing time is bounded too; a cancelled waiter never cancels the active cell.
         try:
             async with asyncio.timeout(timeout) as clock:
@@ -364,7 +367,7 @@ class Kernels:
                         finally:
                             clock.reschedule(loop.time() + left)
                         try:
-                            result = await self._cell(kernel, code, caller, ctx, tools, approve, publish)
+                            result = await self._cell(kernel, code, caller, ctx, tools, approve, publish, kernel_tools)
                         except ToolError:
                             await self._checkpoint(kernel)
                             raise
@@ -387,10 +390,15 @@ class Kernels:
             raise ToolError(f"kernel {kernel.id} · cell timed out after {timeout:g} s (including queue and tool calls); {state}") from exc
 
     @staticmethod
-    def _cell_value(record: dict[str, Any]) -> Any:
+    def _cell_value(record: dict[str, Any], parsed: frozenset[str] = frozenset()) -> Any:
         shell = record.get("shell")
         if shell and shell.get("capture"):
             return {**shell, "output": record["output"]}
+        if record["tool"] in parsed:
+            try:
+                return json.loads(record["output"])
+            except ValueError:
+                pass
         return record["output"]
 
     async def _store(self, k: Kernel, key: str, text: str) -> StoredRef:
@@ -447,7 +455,8 @@ class Kernels:
         finally:
             kernel.lock.release()
 
-    async def _keep_outputs(self, k: Kernel, calls: list[dict[str, Any]]) -> str:
+    async def _keep_outputs(self, k: Kernel, calls: list[dict[str, Any]],
+                            parsed: frozenset[str] = frozenset()) -> str:
         """After a failed cell, keep its completed calls' outputs in `last_outputs` instead of losing them.
 
         Returns the note for the error text. An uncaught non-tool error can still stop a gathered cell."""
@@ -455,7 +464,7 @@ class Kernels:
         indices: list[int] = []
         size = 0
         for record in calls:
-            output = self._cell_value(record)
+            output = self._cell_value(record, parsed)
             length = len(output) if isinstance(output, str) else len(repr(output))
             if record["error"] or not output or size + length + k.kept_stdout_chars > MAX_KEPT_CHARS:
                 continue
@@ -477,7 +486,7 @@ class Kernels:
                 "that may fail in try/except RuntimeError.")
 
     async def _cell(self, k: Kernel, code: str, caller: str, ctx: ToolContext,
-                    tools: list[Tool], approve: Approve, publish: Publish) -> str:
+                    tools: list[Tool], approve: Approve, publish: Publish, kernel_tools: list[Tool]) -> str:
         k.counter += 1
         k.users.add(caller)
         k.task = asyncio.current_task()
@@ -486,6 +495,9 @@ class Kernels:
         k.cells.append(cell)
         k.cells = k.cells[-MAX_CELLS:]
         available = {t.spec.name: t for t in tools if t.spec.name != "code"}
+        extra = {t.spec.name: t for t in kernel_tools if t.spec.name not in available}
+        parsed = frozenset(extra)
+        available.update(extra)
         printed: list[str] = []
         printed_size = 0
         retained_size = 0
@@ -566,7 +578,7 @@ class Kernels:
                 record["output"] = str(output)
                 if shell := getattr(output, "shell", None):
                     record["shell"] = shell
-                return self._cell_value(record)
+                return self._cell_value(record, parsed)
             except asyncio.CancelledError:
                 record["error"] = record["error"] or abort_reason["text"]
                 raise
@@ -656,7 +668,7 @@ class Kernels:
             if error == "interrupted or timed out":
                 publish("code.cell", {"kernel_id": k.id, **cell})
         if error and k.id in self.items:
-            error += await self._keep_outputs(k, cell["calls"])
+            error += await self._keep_outputs(k, cell["calls"], parsed)
         if (printed_size > STDOUT_CLIP and not stdout_over_budget and k.id in self.items
                 and printed_size + k.kept_outputs_chars <= MAX_KEPT_CHARS):
             try:

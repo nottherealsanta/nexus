@@ -268,6 +268,7 @@ caller's variables. `build.md` gains *Fork, quick, scout or inline*; `orchestrat
 builds and log digging to `quick`, says builds can launch quick/scout and fork, and notes the size
 footer's subtree token total; `quick.md` and `scout.md` ask for dense reports without long raw
 output. Existing session snapshots keep their old definitions and prompts.
+`code` also describes the kernel-only [`lsp` function](tools.md#the-lsp-function).
 
 The session JSON reports the result and where it came from: `model` and
 `model_source` (`session`, `agent`, `parent` or `none`), and `effort` and

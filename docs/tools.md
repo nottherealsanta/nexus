@@ -59,9 +59,10 @@ only decides calls for tools that can ask: `bash`, `web_search`, `web_fetch` and
 auto-approved, so Settings groups the permission choice with those three tools
 rather than presenting one switch per tool. A `[tools.permission]` rule can
 still make any tool ask or deny it.
+The kernel-only [`lsp` function](#the-lsp-function) is auto-approved like `read`.
 
 * **Key.** The pattern is matched against the call's key: `bash`, the command;
-  `read`, `grep`, `glob`, `edit`, `patch`, `write`, the path (relative
+  `read`, `grep`, `glob`, `edit`, `patch`, `write`, `lsp`, the path (relative
   to the session directory with `..` and symlinks resolved, or absolute when
   outside it; a missing `grep`/`glob` path is the workspace, `.`); an
   `patch` has one key per file it touches (an `edit(...)` rule governs `patch` too); `web_fetch` and `firecrawl`, the URL without
@@ -1335,6 +1336,25 @@ Monty separately bounds compute to ten seconds per feed, memory to 64 MiB,
 recursion to 200 and suspensions to 1024 per fresh cell checkout. Nested calls
 are independently capped at 64 per cell, including failed attempts.
 No mounts, filesystem or OS handler are provided.
+
+### The `lsp` function
+
+`await lsp(action=..., path=..., symbol=...)` exists only inside cells: it is not a
+provider tool, has no switch, and a direct call to it is an unknown tool. The `code`
+description of new sessions mentions it; stored descriptions are never rewritten, though
+the function is bound in older sessions too. It returns a dict (`status`, `server`,
+`items`, `total`, `note`) and otherwise behaves like any nested call: tool budget,
+hooks (matcher `lsp`), approval, one `code.call` event (its `output` is the dict as
+JSON text) and cancellation. Cancelling a cell cancels the lookup, not the language
+server. Each caller of a shared kernel uses its own directory, rules and approval.
+
+Permissions are checked as `lsp` and, when `path` is given, also as `read` on it: a
+deny on either refuses (a session grant for `lsp` does not override it), and an ask on
+either prompts once. Result files are checked against the `read` rules without
+prompting. Forks may call it. A user extension tool named `lsp` replaces the function
+and is not auto-approved by its name.
+It returns file text, so a caller without the `read` tool (not granted, or switched
+off) gets `status: "unavailable"` and no language server is contacted or started.
 
 Ordinary Python errors preserve the kernel. **Interrupts, active-cell host
 timeouts, worker crashes, and resource-limit errors discard the kernel and its
