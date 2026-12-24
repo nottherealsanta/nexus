@@ -42,9 +42,10 @@ origin. A separate account field was rejected: refs are plain strings in session
 
 ## Steps
 
-- [ ] 23.1 Core: registry, per-account sign-ins and stores, `hub`, `providers`, `catalog`, reasoning origin
+- [x] 23.1 Core: registry, per-account sign-ins and stores, `hub`, `providers`, `catalog`, reasoning origin (2026-12-24, `1e278240`)
 - [ ] 23.2 Core: server routes and CLI (after 23.1)
-- [ ] 23.3 Core: usage rows, Manager consent, doctor and other base-id comparisons (after 23.1, parallel with 23.2)
+- [x] 23.3 Core: usage rows, Manager consent (per account, notice always names the provider) and doctor (2026-12-24,
+  `5ae3d29b`, `de588075`)
 - [ ] 23.4 Rune: account actions, icons and labels (after 23.2; coordinate `app.rs` and `settings.rs` with 16.4)
 - [ ] 23.5 TUI: labels (after 23.2; coordinate with 16.4)
 - [ ] 23.6 Docs (`auth.md`, `llm-providers.md`), ledger row, screenshots, pins, `nexus check`
