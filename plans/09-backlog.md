@@ -221,6 +221,18 @@ Phone items apply only to the three mobile tabs.
   the wait (state-machine audit F1; reproduce with injected failure before reordering).
 - [ ] NSH `reloadFile`/`saveFile` re-apply a buffer captured before the await; re-check id/project/revision after it so
   an A→B→A selection or concurrent typing cannot be clobbered (state-machine audit F6).
+- [ ] **A resend after a lost response can run twice** (25/19): Rune sends prompts without an `Idempotency-Key`; it only
+  warns that the message may have been sent. Reusing a key needs stored retry state per draft.
+- [ ] **Shared Rust build folder can run another worktree's binary** (seen 2026-12-24): two worktrees of `nexus-rune` built the
+  same crate in the shared `CARGO_BUILD_BUILD_DIR` and one ran tests without its own changes. Reproduce, then share
+  dependencies without sharing the workspace's own crates. Until then set a private build dir when worktrees build at once.
+- [ ] Not reproduced, from reading `runtime.py` (25/22.11): a second interrupt inside a failing automatic handoff might lose
+  a deferred sub agent report; a session leaves `turns` before cache-warmer cleanup and report delivery, so a prompt
+  could start in that gap.
+- [ ] Rune phone: an edit to a queued message cannot be cancelled (Escape only), so text returned by a failed send stays
+  held until the user saves or switches session. Two reclaimed images can both be labelled `[Image A]`.
+- [ ] Rune notices get their level from their wording (`alerts.rs`), so some failures count as information and the phone does
+  not show them ("Core is not connected…", "Pick a model first", raw Core errors). Give notices an explicit level.
 
 ## 9.17 Event storage (old 13)
 

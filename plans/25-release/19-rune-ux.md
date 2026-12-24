@@ -4,6 +4,12 @@
 
 ## What the research changed
 
+**Progress (2026-12-24).** Built and tested on Rune branch `25/w4`, not landed yet: draft and answer isolation on session switch, New session and
+closing tabs (`tests/draft_isolation.rs`); failed denials and sends return their text to the owning session, and lost
+responses are reported as unknown (`tests/decision_recovery.rs`). User decisions: switching session **stops** a dictation and
+keeps the words where it started; the phone shows failure messages above the message box. Open: those two, the
+interaction checks (picker, passage anchor, wrong target, stale reads), and real-device journeys.
+
 **First priority: keep an unsent draft out of another session's answer field.** A controlled desktop run reproduced text crossing session boundaries. The reader returned to the right place; the text did not. A new “Return to A” button would not address that. Next, investigate phone approval detail and failed denial notes: both have source evidence but still need interaction tests.
 
 This is preliminary research on Rune `f6bd6c6`, not completion of the post-00 baseline. Evidence below distinguishes code inspection, scripted interaction and user feedback. No participants were observed and no live approvals were issued. The [stills in 18](18-rune-visual-polish.md#how-to-see-the-baseline) establish layout only.

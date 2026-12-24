@@ -238,6 +238,9 @@ sounds is the per-client switch; it is on by default. The TUI plays them through
 
 ## Dictation keyboard behavior
 
+In Rune, leaving the composer (switching session, New session, closing its tab, or Back and tab changes on the phone) stops
+recording. The transcript goes, unsent, to the draft or question answer where dictation started.
+
 In both desktop clients, a keypress in the composer stops active dictation and leaves the
 transcript in the editable draft. This includes navigation keys that don't change
 the text. Typed text still applies. Esc cancels dictation: the microphone stops and

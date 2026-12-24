@@ -49,6 +49,8 @@ Approved (2026-12-20, plan 24/05): the Manager's animated dot field is on the ph
 same states and colours as the desktop header (idle/wake, starting, listening, speaking, working, muted; no dot field when
 the Manager is off, matching the desktop header's hidden control). The phone keeps the approved scope unchanged: this is a
 visual revamp on the desktop's current tokens (radii, tab bar, headers, Manager composer controls), no new phone feature.
+Approved (2026-12-24, plan 25/19): failure messages (a denial or send that failed, or whose delivery is unknown) show on the
+phone as one line above the message box, in the desktop's words. Before, the text came back with no explanation.
 
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 
