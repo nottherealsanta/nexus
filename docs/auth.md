@@ -233,12 +233,12 @@ entry per provider id; extra account credentials use their account ids as entrie
 
 | Entry | Stored | Never stored |
 | --- | --- | --- |
-| `codex` and extra account ids | `refresh_token`, `user_id`, `residency` | access token, id token |
+| `codex` | `refresh_token`, `account_id`, `residency`, and `user_id` when the token names one | access token, id token |
 | `copilot` | `github_token` | n/a |
 | `grok` | `refresh_token` | access token |
 | `opencode`, `openai`, `groq`, `nvidia`, `opendesign` | `api_key` | an env key is not stored; a stored key wins over `$<ENV>` |
-| `claude` | **separate** `claude-direct/auth.json`: owned browser tokens/expiry/identity or token-free CLI opt-in | environment and CLI-profile tokens are never copied; long-lived grants retain no refresh token |
-| Extra accounts for other providers | Stored in `auth.json` under each account id | environment credentials and CLI-profile credentials are never used |
+| `claude-direct` (the `claude` provider) | **separate** `claude-direct/auth.json`: owned browser tokens/expiry/identity or token-free CLI opt-in | environment and CLI-profile tokens are never copied; long-lived grants retain no refresh token |
+| Extra accounts (`codex-2`, `claude-2`) | the same fields and file as their provider, under the account id | environment and CLI-profile credentials are never used |
 
 Access tokens live in memory on the sign-in object only, except the Nexus-owned `claude-direct` browser login above.
 
