@@ -49,7 +49,8 @@ origin. A separate account field was rejected: refs are plain strings in session
 - [x] 23.2 Core: server routes and CLI (2026-12-24, `b76cd661`)
 - [x] 23.3 Core: usage rows, Manager consent (per account, notice always names the provider) and doctor (2026-12-24,
   `5ae3d29b`, `de588075`)
-- [ ] 23.4 Rune: account actions, icons and labels (after 23.2; coordinate `app.rs` and `settings.rs` with 16.4)
+- [ ] 23.4 Rune: account actions, icons and labels. Code and still screenshots reviewed 2026-12-24 (Rune `8f169ad`, branch
+  `25/23-accounts`); left: run the web client against a real Core, a few tests, push to Rune's `main`, pin
 - [ ] 23.5 TUI: labels. Reviewed 2026-12-24 (TUI `7991c45`, branch `25/23-accounts`); left: push to the TUI's `main`, pin
 - [ ] 23.6 Docs (`auth.md`, `llm-providers.md`), ledger row, screenshots, pins, `nexus check`
 - [ ] 23.7 Live check with two real accounts (needs the user's sign-in and approval)
