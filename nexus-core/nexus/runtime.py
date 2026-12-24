@@ -486,6 +486,11 @@ class Runtime:
             from .lsp.lookup import lookup
 
             session = self.session(session_id)
+            # It returns file text, so it needs the caller's `read` (checked per call: switches change mid-session).
+            if "read" not in self.effective_tool_names(self.snapshot_for(session), session):
+                return json.dumps({"status": "unavailable", "server": None, "items": [], "total": 0,
+                                   "note": "lsp needs the read tool, which is off for this session"},
+                                  separators=(",", ":"))
 
             def read_action(path: Path) -> str:
                 verdict = self.permission_verdict(session, "read", {"path": str(path)})

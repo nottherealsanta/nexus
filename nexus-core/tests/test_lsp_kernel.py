@@ -321,6 +321,50 @@ async def test_existing_definitions_stay_byte_identical_and_new_sessions_get_the
         await resumed.shutdown()
 
 
+OFF = 'r = await lsp(action="hover", path="a.py")\nprint(r["status"], r["server"], r["total"], r["note"])'
+OFF_OUT = "unavailable None 0 lsp needs the read tool, which is off for this session"
+
+
+def agent_file(env, name, tools, extra=""):
+    (env.workspace / ".agents" / "agents" / f"{name}.md").write_text(
+        f"---\ndescription: {name}\n{extra}tools: {json.dumps(tools)}\n---\nYou work.\n")
+
+
+async def test_agent_without_read_gets_unavailable(env):
+    agent_file(env, "blind", ["code"])
+    sid = await session(env, agent="blind")
+    out, _ = await cell(env, sid, OFF)
+    assert OFF_OUT in out and not env.lookup.calls and env.rt._lsp_manager is None
+
+
+async def test_switching_read_off_and_on_applies_without_changing_the_definition(env):
+    sid = await session(env)
+    definition = json.dumps(env.store.snapshot(sid)["tool_definitions"]["code"])
+    for disabled, calls in ((["read"], 0), ([], 1)):
+        response = await env.client.patch(f"/api/session/{sid}", json={"disabled_tools": disabled})
+        assert response.status_code == 200
+        out, _ = await cell(env, sid, OFF)
+        assert (OFF_OUT in out) == bool(disabled) and len(env.lookup.calls) == calls
+        assert (env.rt._lsp_manager is None) == bool(disabled)
+        assert json.dumps(env.store.snapshot(sid)["tool_definitions"]["code"]) == definition
+
+
+async def test_child_without_read_cannot_borrow_it_from_the_parents_kernel(env):
+    agent_file(env, "blind", ["code"], "model: scripted/child\n")
+    sid = await session(env, agent="orchestrate")
+    env.provider.replies = [
+        [ToolCall("p1", "code", json.dumps({"code": "mine = 1"}))],
+        [ToolCall("s", "session", json.dumps({"agent": "blind", "prompt": "look", "wait": True,
+                                             "share_kernel": True}))],
+        [Text("done")]]
+    env.providers["child"].replies = [[ToolCall("k", "code", json.dumps({"code": "print(mine)\n" + OFF}))],
+                                      [Text("report")]]
+    await turn(env, sid)
+    [info] = (await env.client.get(f"/api/session/{sid}/children")).json()
+    [out] = await outputs(env, info["id"])
+    assert "1" in out and OFF_OUT in out and not env.lookup.calls and env.rt._lsp_manager is None
+
+
 def test_paragraph_is_small():
     assert PARAGRAPH.startswith("await lsp(")
     assert len(PARAGRAPH) <= 360  # well under 120 tokens

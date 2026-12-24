@@ -1353,6 +1353,8 @@ deny on either refuses (a session grant for `lsp` does not override it), and an 
 either prompts once. Result files are checked against the `read` rules without
 prompting. Forks may call it. A user extension tool named `lsp` replaces the function
 and is not auto-approved by its name.
+It returns file text, so a caller without the `read` tool (not granted, or switched
+off) gets `status: "unavailable"` and no language server is contacted or started.
 
 Ordinary Python errors preserve the kernel. **Interrupts, active-cell host
 timeouts, worker crashes, and resource-limit errors discard the kernel and its
