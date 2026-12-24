@@ -7,9 +7,12 @@
 **Progress (2026-12-24).** Landed in Rune `3aca8c9`: draft and answer isolation on session switch, New session and
 closing tabs (`tests/draft_isolation.rs`); failed denials and sends return their text to the owning session, and lost
 responses are reported as unknown (`tests/decision_recovery.rs`). User decisions, also landed: switching session **stops** a dictation and
-keeps the words where it started; the phone shows failure messages above the message box. Open: the
-interaction checks (picker, passage anchor, wrong target, stale reads), and real-device journeys, including dictation with
-a real microphone.
+keeps the words where it started; the phone shows failure messages above the message box. Interaction checks
+(`tests/interaction_checks.rs`, desktop, Rune `6820e15`): picker dismissal, wrong target and stale reads passed; reading
+position while older messages load and on Alt+D, and the detail level lost on restart (`ui.detail`), were fixed. Kept: a
+clicked group toggle stays under the pointer, so the text below it moves. Left: an empty last history page moves the
+passage 54 pt; changing detail in Settings does not hold it. Open: the same checks on the phone after 18, and real-device
+journeys, including dictation with a real microphone.
 
 **First priority: keep an unsent draft out of another session's answer field.** A controlled desktop run reproduced text crossing session boundaries. The reader returned to the right place; the text did not. A new “Return to A” button would not address that. Next, investigate phone approval detail and failed denial notes: both have source evidence but still need interaction tests.
 
