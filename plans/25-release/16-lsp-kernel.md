@@ -1,6 +1,6 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** In progress; 16.0–16.3 and the Core half of 16.4 (routes, doctor) done; the Settings rows are being built. The user approved implementation on 2026-12-23. 16.5 needs the user's models and run count.
+**Status:** In progress; 16.0–16.3 and the Core half of 16.4 (routes, doctor) done; the Settings rows are being built. The user approved implementation on 2026-12-23. The 16.5 harness is ready; the user runs the live trial later (2026-12-24), and LSP stays off by default until then.
 **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
@@ -213,6 +213,18 @@ first.**
 
 **Turn it on by default if** answers are no less correct, median model steps on the lookup tasks fall by at least 25%,
 and the control does not get worse. Otherwise ship it off and record why here.
+
+**Harness ready 2026-12-24, no live runs yet; the user will run it later.** Agreed: `claude/claude-sonnet-5-6` and
+`opendesign/deepseek-v4.1-flash-eco`, 4 tasks, LSP on and off, 3 runs each (48 sessions). The off arm also drops the
+`lsp` paragraph from the `code` description, so it measures agents as they were before 16.3. Prompts, ground truth and
+the decision rule are frozen. From `nexus-core`, with `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) and
+`OPENDESIGN_API_KEY` exported; never copy `auth.json`, because refresh tokens rotate:
+
+```sh
+uv run python tools/lsp_trial.py run --live --limit 4   # both models; prints usage and a projection
+uv run python tools/lsp_trial.py run --live             # the rest; finished sessions are skipped
+uv run python tools/lsp_trial.py report --out ~/nexus-lsp-trial/live.jsonl
+```
 
 ### 16.6 More languages
 
