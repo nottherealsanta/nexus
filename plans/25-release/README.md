@@ -80,7 +80,7 @@ the command palette).
 | 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Done 2026-12-23 (Rune) |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Done 2026-12-23, Rune only ([git.md](../../docs/git.md)); by-hand checks listed in 07 for step 09 |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, folder roots; editor LSP design only | 05; 01 for external roots | Done 2026-12-23, Rune only: explorer, breadcrumbs, group focus and zen. Editor LSP design is the user's |
-| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–21 | Early gate green 2026-12-24 (one uninterrupted run, exit 0); live desktop checks done and their fixes landed; final pass after 16 |
+| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–23 | Early gate green 2026-12-24 (one uninterrupted run, exit 0); live desktop checks done and their fixes landed; final pass after 16 and 23 |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
@@ -93,6 +93,7 @@ the command palette).
 | 20 | [20-stop-manual-compaction.md](20-stop-manual-compaction.md) | User-triggered compaction only: `Esc` or **Stop** in the context timeline, then **Remove** the stopped entry | 00 | Done 2026-12-23 |
 | 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | Done 2026-12-23 at `2dbc911b` (772 of 940 commits): the newer `e03219e4` crashes in debug builds after a runtime rewrite of the same day. Take the rest after 0.25. Device checks remain for 09 |
 | 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | Done 2026-12-23; follow-up 22.11 (second interrupt during turn cleanup) fixed 2026-12-24 |
+| 23 | [23-multiple-accounts.md](23-multiple-accounts.md) | Several accounts per provider: a second Claude account appears as "Claude 2" (Core, Rune; labels in the TUI) | 16.4 for client files | In progress 2026-12-24; required for 0.25, so 09 waits for it |
 
 ## Execution order
 
@@ -107,7 +108,7 @@ step ran separately and passed, except four `git_smoke` tests that discarded a s
 discard an unstaged one, and that file passes (24). 09 still needs one uninterrupted `nexus check`.
 
 **Started 2026-12-23** on the user's go: 02–04, 15, 16 and 21. Rune UI and UX are part of 0.25.
-**09 waits for 01–08 and 14–22** (through 16.5). **10 waits for 09.** Only 12–13 are tracked separately.
+**09 waits for 01–08 and 14–23** (through 16.5). **10 waits for 09.** Only 12–13 are tracked separately.
 
 ### Before dispatch
 

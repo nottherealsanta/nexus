@@ -1,0 +1,61 @@
+# 25/23 — Multiple accounts per provider
+
+User request (2026-12-24): several accounts per provider in 0.25. A second Claude account appears as "Claude 2".
+
+## Outcome
+
+Signing in to another account of a provider adds it beside the first, with its own credentials, models, usage and
+limits. The first account keeps its id, label, credentials and behavior. Existing sessions and settings need no migration.
+
+## Design
+
+An account is a provider **instance**: `claude-2/<model>` is a model ref like any other. The base provider (`claude`)
+decides the wire dialect, endpoint, catalog and prices; the instance id decides credentials, sign-in state, usage and
+origin. A separate account field was rejected: refs are plain strings in sessions, config, agents and automations.
+
+| Topic | Decision |
+| --- | --- |
+| Registry | `<home>/accounts.json` (no secrets): `id`, `base`, `label`, `state` (`pending`, `active`, `removed`). Same ownership, lock and atomic-write rules as `auth.json` |
+| Ids and labels | `<base>-N` from 2; default label is the short base name plus N ("Claude 2", "ChatGPT 2"). Labels can be renamed, ids cannot. The number of an account that was ever active is never reused, so an old session cannot move to another account |
+| Which providers | Every one in `SIGN_INS`. Not `mock`, `claude-code` or `agy` |
+| Credentials | Same file as the base provider, under the instance id. Extra accounts **never** read environment credentials and do not offer `cli-profile`: both belong to the first account |
+| Same account twice | When the provider returns an identity (Claude account + organization; ChatGPT user + workspace), a sign-in matching another account fails and names it. Nothing is stored. Without an identity it is allowed |
+| First sign-in | The account stays `pending` until it succeeds. Cancel, failure or a Core restart drops it |
+| Disconnect and remove | Disconnect keeps the row. Remove deletes the credentials and leaves a `removed` record; refs still parse, and a turn fails with "Claude 2 was removed; choose another model". The first account cannot be removed |
+| Reasoning | Signed or encrypted reasoning is tagged with the instance id and is not replayed to another account |
+| Switching | Never automatic. Existing agent fallbacks may name `claude-2/<model>`, which is the way to opt in |
+
+## API
+
+- `GET /api/provider`: every row gains `base` and `account` (1 for the first); extra accounts follow their base.
+- `POST /api/provider/{base}/account` → 201 with the pending row. Sign-in then uses `/api/provider/{id}/login`.
+- `PATCH /api/provider/{id}/account` `{label}`; `DELETE /api/provider/{id}/account` → 204. Extra accounts only.
+- Usage rows gain `base`; models from `GET /api/model` gain `provider_label` and `provider_base`.
+- CLI: `nexus login <provider> --new`; `login`, `logout`, `status` and `models` accept instance ids.
+
+## Clients
+
+- **Rune (new capability):** "Add another account", Rename and Remove in provider details. Icons use `base`; the picker,
+  composer, timeline and usage show the label.
+- **TUI (existing displays only):** the same label in the picker, status and timeline. No add, rename or remove; ledger row.
+- **Phone:** lists and uses accounts; adding one there needs the user's approval ([scope](../05-mobile-and-design.md#mobile-scope)).
+
+## Steps
+
+- [ ] 23.1 Core: registry, per-account sign-ins and stores, `hub`, `providers`, `catalog`, reasoning origin
+- [ ] 23.2 Core: server routes and CLI (after 23.1)
+- [ ] 23.3 Core: usage rows, Manager consent, doctor and other base-id comparisons (after 23.1, parallel with 23.2)
+- [ ] 23.4 Rune: account actions, icons and labels (after 23.2; coordinate `app.rs` and `settings.rs` with 16.4)
+- [ ] 23.5 TUI: labels (after 23.2; coordinate with 16.4)
+- [ ] 23.6 Docs (`auth.md`, `llm-providers.md`), ledger row, screenshots, pins, `nexus check`
+- [ ] 23.7 Live check with two real accounts (needs the user's sign-in and approval)
+
+## Acceptance
+
+- With no extra accounts, credentials on disk and existing API fields are unchanged.
+- Two fake Claude accounts and two fake ChatGPT accounts each send their own token, refresh independently and show
+  separate usage; environment credentials reach only the first.
+- Duplicate, cancelled, failed, removed and restarted sign-ins behave as decided above.
+
+Open finding: `docs/auth.md` says Claude's CLI profile uses no Keychain, but `claude_usage.oauth_credentials()` calls
+`security`. Not changed here.
