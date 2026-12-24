@@ -80,7 +80,7 @@ the command palette).
 | 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Done 2026-12-23 (Rune) |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Done 2026-12-23, Rune only ([git.md](../../docs/git.md)); by-hand checks listed in 07 for step 09 |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, folder roots; editor LSP design only | 05; 01 for external roots | Done 2026-12-23, Rune only: explorer, breadcrumbs, group focus and zen. Editor LSP design is the user's |
-| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–21 | Not started |
+| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–21 | Early gate green 2026-12-24 (one uninterrupted run, exit 0); live desktop checks running; final pass after 16 |
 | 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Fixed 2026-12-22; live check after a Core restart open |
