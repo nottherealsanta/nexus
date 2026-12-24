@@ -42,6 +42,8 @@ ARMS = ("on", "off")
 RUNS = 3
 MAX_STEPS = 40
 TIMEOUT_S = 600.0
+RETRY_LIMIT_S = 60.0
+MAX_CONSECUTIVE_INFRA = 2
 SECRETS = ("CLAUDE_CODE_OAUTH_TOKEN", "OPENDESIGN_API_KEY")
 
 CREDENTIALS_HELP = """--live needs, for the models being run:
@@ -247,8 +249,10 @@ def make_checkout(target: Path, tui: Path) -> None:
 # --- the child: one session in a scratch Core -------------------------------------------------------------------
 
 def mock_turns(spec: dict[str, Any]) -> list[Any]:
-    from nexus.mock.dsl import call, calls, say
+    from nexus.mock.dsl import call, calls, fail, hang, say
 
+    if fault := spec.get("mock_fault"):  # tests only: a provider that keeps failing, or a model that keeps working
+        return [fail("mock outage") if fault == "outage" else hang("still working")]
     task = TASKS[spec["task"]]
     path = {"type_trace": "nexus-tui/src/app/mcp.rs"}.get(spec["task"], "nexus-core/nexus/llmhub/auth/store.py")
     cell = (f"r = await lsp(action='symbols', path='{path}')\nprint(r['status'])\n"
@@ -343,6 +347,34 @@ def configure_core(spec: dict[str, Any]) -> None:
     path.write_text(text)
 
 
+def retry_totals(attempts: list[dict[str, Any]], now: float) -> tuple[int, float]:
+    """Retries, and the seconds from each retried request's first attempt to the start of its last one (failed
+    attempts and backoff). A retry still waiting, or one that failed too, counts up to now or its failure."""
+    requests: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for row in attempts:
+        requests.setdefault((row["turn_id"], row["request_id"]), []).append(row)
+    count, seconds = 0, 0.0
+    for rows in requests.values():
+        rows.sort(key=lambda row: row["attempt"])
+        if len(rows) == 1:
+            continue
+        last = rows[-1]
+        end = (now if last["status"] == "scheduled" else
+               last["finished"] if last["status"] == "failed" and last["finished"] else last["started"])
+        count += len(rows) - 1
+        seconds += max(0.0, end - rows[0]["started"])
+    return count, seconds
+
+
+def outage_reason(capped: str | None, retry_s: float, last_was_retry: bool) -> str | None:
+    """Why a capped session is the provider's failure rather than a wrong answer."""
+    if capped != "time":
+        return None
+    if retry_s > RETRY_LIMIT_S:
+        return f"hit the time cap after {retry_s:.0f} s of provider retries"
+    return "hit the time cap while retrying the provider" if last_was_retry else None
+
+
 async def run_session(spec: dict[str, Any], result: dict[str, Any]) -> None:
     import httpx
 
@@ -360,14 +392,28 @@ async def run_session(spec: dict[str, Any], result: dict[str, Any]) -> None:
     rt = make_runtime(Store())
     rt.background_requests = False  # no titles or other model calls outside the measured session
     nested: list[dict[str, Any]] = []
-    publish = rt.bus.publish
+    publish, apublish = rt.bus.publish, rt.bus.apublish
+    last_was_retry = False
+
+    def seen(kind: str) -> None:
+        nonlocal last_was_retry
+        if kind in ("retry_scheduled", "retry_started", "retry_exhausted"):
+            last_was_retry = True
+        elif "delta" in kind or kind.startswith(("tool", "code.")):
+            last_was_retry = False  # output from the model, or a tool running
 
     def record(kind: str, data: Any = None, **kwargs: Any) -> Any:
+        seen(kind)
         if kind == "code.call":
             nested.append(data)
         return publish(kind, data, **kwargs)
 
+    async def arecord(kind: str, data: Any = None, **kwargs: Any) -> Any:
+        seen(kind)
+        return await apublish(kind, data, **kwargs)
+
     rt.bus.publish = record  # type: ignore[method-assign]
+    rt.bus.apublish = arecord  # type: ignore[method-assign]
     db = rt.store.db
     pids: set[int] = set()
 
@@ -377,6 +423,10 @@ async def run_session(spec: dict[str, Any], result: dict[str, Any]) -> None:
             if entry.client is not None and entry.client.pid:
                 pids.add(entry.client.pid)
         Path(spec["pidfile"]).write_text(json.dumps(sorted(pids)))
+
+    def retries() -> tuple[int, float]:
+        rows = db.execute("select turn_id, request_id, attempt, status, started, finished from turn_attempt")
+        return retry_totals([dict(row) for row in rows.fetchall()], time.time())
 
     def steps() -> int:
         return db.execute("select count(*) from (select distinct turn_id, step from turn_request)").fetchone()[0]
@@ -397,7 +447,7 @@ async def run_session(spec: dict[str, Any], result: dict[str, Any]) -> None:
         sent = await client.post(f"/api/session/{root}/prompt", json={"text": TASKS[spec["task"]]["prompt"]})
         if sent.is_error:
             raise Infra(f"prompt: {sent.status_code} {sent.text[:400]}")
-        quiet, capped = 0, None
+        quiet, capped, retried = 0, None, None
         while quiet < 10:
             await asyncio.sleep(0.1)
             note_servers()
@@ -407,11 +457,16 @@ async def run_session(spec: dict[str, Any], result: dict[str, Any]) -> None:
                     "time" if time.monotonic() - started > spec["timeout"] else None)
             if over:
                 capped = over
+                retried = retries()  # before the interrupt closes the attempts
+                if reason := outage_reason(over, retried[1], last_was_retry):
+                    result.update(status="infra_error", failure=reason)
                 for sid in list(rt.turns):
                     await rt.interrupt(sid, reason=f"trial {over} cap")
                 break
             quiet = 0 if rt.turns else quiet + 1
         result["wall_s"] = round(time.monotonic() - started - quiet * 0.1, 2)
+        count, seconds = retried or retries()
+        result.update(capped=capped, provider_retries=count, retry_wait_s=round(seconds, 2))
 
         errors, tools, models = [], {}, {}
         for (sid,) in db.execute("select id from session").fetchall():
@@ -454,7 +509,7 @@ async def run_session(spec: dict[str, Any], result: dict[str, Any]) -> None:
             except Exception:  # noqa: BLE001 - an unknown price is not a failed run
                 cost = None
         result.update({
-            "steps": steps(), "capped": capped, "answer": answer, "errors": errors[:40], "tool_calls": tools,
+            "steps": steps(), "answer": answer, "errors": errors[:40], "tool_calls": tools,
             "lsp_used": lsp_calls > 0, "lsp_statuses": statuses, "cost_usd": cost,
             **{f"{key}_tokens": sum(row.get(key, 0) for row in models.values())
                for key in ("input", "cached", "output")},
@@ -510,6 +565,8 @@ def run_one(item: dict[str, Any], options: argparse.Namespace, secrets: dict[str
         spec = {**item, "checkout": str(checkout), "result": str(scratch / "result.json"),
                 "pidfile": str(scratch / "pids.json"), "max_steps": options.max_steps, "timeout": options.timeout,
                 "fake_lsp": options.fake_lsp, "claude_auth": options.claude_auth}
+        if item["mode"] == "mock":
+            spec["mock_fault"] = options.mock_fault
         env = clean_env(scratch / "home")
         if item["mode"] == "mock":
             env["NEXUS10_DEV"] = "1"
@@ -597,13 +654,23 @@ def command_run(options: argparse.Namespace) -> int:
         print(problem, file=sys.stderr)
         return 2
     tui = tui_source(options.tui_source)
+    infra_in_a_row, ran = 0, []
     for number, item in enumerate(todo, 1):
         append(out, {**item, "status": "started"})
         record = run_one(item, options, secrets, tui)
         append(out, record)
+        ran.append(record)
         grade = record.get("grade", {})
         print(f"[{number}/{len(todo)}] {item['key']} {record['status']} correct={grade.get('correct')} "
               f"steps={record.get('steps')} {record.get('failure', '')[:200]}", flush=True)
+        infra_in_a_row = infra_in_a_row + 1 if record["status"] == "infra_error" else 0
+        if options.live and infra_in_a_row >= MAX_CONSECUTIVE_INFRA:
+            reason = record.get("failure") or json.dumps(record.get("errors", []))[:600]
+            print(f"STOPPED after {infra_in_a_row} consecutive infrastructure errors, {len(todo) - number} "
+                  f"sessions not run. Last reason: {reason}", flush=True)
+            break
+    if ran:
+        print(projection(ran, build_plan(mode), latest(read_records(out))))
     failed = [r for r in latest(read_records(out)).values() if r.get("status") != "ok"]
     if failed:
         print(f"{len(failed)} infrastructure failures; repeat them only with --retry-infra")
@@ -612,6 +679,34 @@ def command_run(options: argparse.Namespace) -> int:
 
 
 # --- report -----------------------------------------------------------------------------------------------------
+
+def projection(ran: list[dict[str, Any]], plan: list[dict[str, Any]], done: dict[str, dict[str, Any]]) -> str:
+    """What this run's sessions used, and the same averages applied to the sessions with no record yet."""
+    lines = ["", "Sessions run now (tokens include cached input in `input`):"]
+    for record in ran:
+        cost = record.get("cost_usd")
+        lines.append(f"  {record['key']}: input={record.get('input_tokens', 0):,} "
+                     f"cached={record.get('cached_tokens', 0):,} output={record.get('output_tokens', 0):,} "
+                     f"cost={'unknown' if cost is None else f'${cost:.3f}'} {record['status']}")
+    remaining = [item for item in plan if item["key"] not in done]
+    measured = [r for r in done.values() if r.get("status") == "ok"]
+    if not remaining or not measured:
+        lines.append(f"{len(remaining)} sessions remain" + ("; no good session to project from" if remaining else ""))
+        return "\n".join(lines)
+    lines.append(f"Projection for the {len(remaining)} remaining sessions "
+                 f"(rough: averages of {len(measured)} finished ones, tasks differ in size):")
+    for model in MODELS:
+        left = sum(item["model"] == model for item in remaining)
+        own = [r for r in measured if r["model"] == model]
+        basis = own or measured
+        tokens = " ".join(f"{k}={left * sum(r.get(f'{k}_tokens', 0) for r in basis) / len(basis):,.0f}"
+                          for k in ("input", "cached", "output"))
+        costs = [r["cost_usd"] for r in own if r.get("cost_usd") is not None]
+        cost = f"${left * sum(costs) / len(costs):.2f}" if costs else "unknown"
+        note = "" if own else " (not measured yet: tokens borrowed from the other model)"
+        lines.append(f"  {model}: {left} sessions, {tokens} cost={cost}{note}")
+    return "\n".join(lines)
+
 
 def median(rows: list[dict[str, Any]], key: str) -> float | None:
     values = [r[key] for r in rows if r.get(key) is not None]
@@ -696,6 +791,10 @@ def report(records: list[dict[str, Any]]) -> str:
     lines += ["", f"**{RUNS} runs per cell are too few to tell small differences.** "
               + (f"Too close to tell (step ranges overlap, or one run decides correctness): {', '.join(unclear)}."
                  if unclear else "No cell has overlapping step ranges or a one-run correctness gap.")]
+    counts = {arm: (sum(bool(r.get("capped")) for r in rows if r["arm"] == arm),
+                    sum(r["arm"] == arm and r.get("status") != "ok" for r in final.values())) for arm in ARMS}
+    lines += ["", "Capped (graded as wrong) and infrastructure-error (excluded) sessions: " + "; ".join(
+        f"{arm}: {capped} capped, {infra} infra" for arm, (capped, infra) in counts.items())]
     failed = sorted(r["key"] for r in final.values() if r.get("status") != "ok")
     if failed:
         lines += ["", "Infrastructure failures (excluded): " + ", ".join(failed)]
@@ -717,7 +816,7 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--tui-source", help="local nexus-tui repository to fetch the pinned commit from")
     run.add_argument("--fake-lsp", action="store_true", help="mock only: the test suite's fake language server")
     run.add_argument("--scratch", help="parent directory for scratch homes and checkouts")
-    run.set_defaults(max_steps=MAX_STEPS, timeout=TIMEOUT_S)
+    run.set_defaults(max_steps=MAX_STEPS, timeout=TIMEOUT_S, mock_fault=None)
     commands.add_parser("report").add_argument("--out", required=True)
     return top
 

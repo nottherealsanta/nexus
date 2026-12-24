@@ -211,6 +211,79 @@ def test_decision_rule():
 
 # --- real child processes with the mock model and the fake language server --------------------------------------
 
+def one_session(tmp_path, fault, timeout):
+    options = trial.parser().parse_args(["run", "--mock", "--fake-lsp", "--scratch", str(tmp_path)])
+    options.mock_fault, options.timeout = fault, timeout
+    item = next(p for p in trial.build_plan("mock") if p["task"] == "control" and p["arm"] == "off")
+    return trial.run_one(item, options, {}, TUI)
+
+
+@needs_pins
+def test_retries_then_time_cap_is_an_infra_error(tmp_path):
+    record = one_session(tmp_path, "outage", 0.6)
+    assert record["status"] == "infra_error" and "retrying the provider" in record["failure"], record
+    assert record["capped"] == "time" and record["provider_retries"] >= 1 and record["retry_wait_s"] > 0
+    assert "grade" not in record
+
+
+@needs_pins
+def test_model_busy_at_time_cap_is_graded_and_capped(tmp_path):
+    record = one_session(tmp_path, "busy", 2)
+    assert record["status"] == "ok" and record["capped"] == "time", record
+    assert record["provider_retries"] == 0 and record["grade"]["correct"] is False
+
+
+def test_retry_time_and_the_outage_rule():
+    def row(attempt, status, started, finished=None):
+        return {"turn_id": "t", "request_id": "r", "attempt": attempt, "status": status, "started": started,
+                "finished": finished}
+
+    assert trial.retry_totals([row(1, "failed", 0, 5), row(2, "completed", 70, 200)], 999) == (1, 70)
+    assert trial.retry_totals([row(1, "failed", 0, 5), row(2, "scheduled", 6)], 90) == (1, 90)
+    assert trial.retry_totals([row(1, "completed", 0, 500)], 999) == (0, 0)
+    assert "61 s" in trial.outage_reason("time", 61, False)
+    assert trial.outage_reason("time", 3, True)
+    assert trial.outage_reason("time", 60, False) is None
+    assert trial.outage_reason("steps", 100, True) is None
+
+
+def fake_live(monkeypatch, statuses):
+    for name in trial.SECRETS:
+        monkeypatch.setenv(name, "fake")
+    monkeypatch.setattr(trial, "preflight", lambda *a: None)
+    monkeypatch.setattr(trial, "tui_source", lambda given: None)
+    queue = list(statuses)
+
+    def run_one(item, *a):
+        status = queue.pop(0)
+        return {**item, "status": status, "input_tokens": 1000, "cached_tokens": 800, "output_tokens": 50,
+                "cost_usd": 0.25, "steps": 3, "lsp_used": False,
+                "grade": {"correct": True, "precision": 1, "recall": 1},
+                **({"failure": "claude: OAuth HTTP 401"} if status != "ok" else {})}
+
+    monkeypatch.setattr(trial, "run_one", run_one)
+    return queue
+
+
+def test_live_stops_after_two_consecutive_infra_errors(tmp_path, monkeypatch, capsys):
+    queue = fake_live(monkeypatch, ["infra_error", "ok", "infra_error", "infra_error", "ok"])
+    out = tmp_path / "r.jsonl"
+    assert trial.main(["run", "--live", "--out", str(out)]) == 1
+    printed = capsys.readouterr().out
+    assert "STOPPED after 2 consecutive infrastructure errors, 44 sessions not run" in printed
+    assert "OAuth HTTP 401" in printed and queue == ["ok"] and len(trial.latest(trial.read_records(out))) == 4
+    assert "on: 0 capped, " in trial.report(trial.read_records(out))
+
+
+def test_limit_two_prints_usage_and_a_projection(tmp_path, monkeypatch, capsys):
+    fake_live(monkeypatch, ["ok", "ok"])
+    assert trial.main(["run", "--live", "--limit", "2", "--out", str(tmp_path / "r.jsonl")]) == 0
+    printed = capsys.readouterr().out
+    assert printed.count("input=1,000 cached=800 output=50 cost=$0.250 ok") == 2
+    assert "Projection for the 46 remaining sessions" in printed
+    assert "claude-sonnet-5-6: 22 sessions, input=22,000 cached=17,600 output=1,100 cost=$5.50" in printed
+    assert "24 sessions, input=24,000 cached=19,200 output=1,200 cost=unknown (not measured yet" in printed
+
 @needs_pins
 def test_mock_sessions_end_to_end_and_resume(tmp_path, capsys, monkeypatch):
     out, scratch = tmp_path / "r.jsonl", tmp_path / "scratch"
