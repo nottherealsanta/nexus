@@ -34,6 +34,31 @@ client should use the device code. API-key providers get masked key entry.
 signs out. Keys are never included in progress events. See
 [Configuration](config.md).
 
+## Several accounts of one provider
+
+Core keeps extra accounts in `<home>/accounts.json`; it contains ids, base provider,
+labels and state (`pending`, `active` or `removed`), never credentials. The first
+account keeps the provider id (for example `claude`). Extra ids start at
+`<provider>-2` (`claude-2`) and default to labels such as `Claude 2` or
+`ChatGPT 2`. Labels can change; ids cannot, and a number that was active is never
+reused. Credentials for extra accounts are stored in the provider's credential
+store under that account id: `auth.json` for most providers, or
+`claude-direct/auth.json` for Claude. Extra accounts never use environment
+credentials or Claude CLI-profile credentials; those belong to the first account.
+
+When ChatGPT or Claude returns an account identity, sign-in rejects an identity
+already used by another account. Other providers do not currently report an
+identity for this check; if a provider returns no identity, a duplicate sign-in
+is allowed. An app-created account remains `pending` after a failed sign-in so
+the user can retry. Canceling it or restarting Core drops it. `nexus login
+<provider> --new` instead drops the pending account if sign-in fails.
+
+Disconnect signs out but keeps an account row, so it can be signed in again.
+Remove deletes its credentials and leaves a `removed` record; old model refs
+still identify that account and will fail rather than switch accounts. The first
+account cannot be removed. Browser sign-ins for accounts of the same provider
+share that provider's loopback callback port (ChatGPT 1455, Claude 54545).
+
 ## The shared interface
 
 Every sign-in class takes an optional `CredentialStore` and has:
@@ -54,9 +79,10 @@ Every sign-in class takes an optional `CredentialStore` and has:
 | `grok` | `("device",)` | auth.x.ai device code (RFC 8628) |
 | `opencode`, `openai`, `groq`, `nvidia`, `opendesign` | `("api_key",)` | Paste a key, or set `$OPENCODE_API_KEY`, `$OPENAI_API_KEY`, `$GROQ_API_KEY`, `$NVIDIA_API_KEY`, `$OPENDESIGN_API_KEY` |
 
-CLI: `nexus login <provider> [--method M | --device]`, `nexus logout <provider>`,
-`nexus status`. An unknown method for a provider raises `AuthError`.
-`login` in `cli.py` maps `--device` to `device` for any provider.
+CLI: `nexus login <provider> [--new] [--label LABEL] [--method M | --device]`,
+`nexus logout <provider-or-account-id>`, `nexus status`, and `nexus models
+<provider-or-account-id>`. `--label` requires `--new`. An unknown method for a
+provider raises `AuthError`; `--device` maps to `device` for any provider.
 
 ## codex
 
@@ -203,16 +229,16 @@ turn runs, and a sign-in or trust prompt ends that turn as `needs_attention` wit
 ## Storage: `~/.nexus/auth.json`
 
 `$NEXUS10_HOME` overrides `~/.nexus` (`paths.home()`; see [migrating](development.md#migrating-to-nexus)). One JSON object, one
-entry per provider id.
+entry per provider id; extra account credentials use their account ids as entries.
 
 | Entry | Stored | Never stored |
 | --- | --- | --- |
-| `codex` | `refresh_token`, `account_id`, `residency` | access token, id token |
+| `codex` and extra account ids | `refresh_token`, `user_id`, `residency` | access token, id token |
 | `copilot` | `github_token` | n/a |
 | `grok` | `refresh_token` | access token |
 | `opencode`, `openai`, `groq`, `nvidia`, `opendesign` | `api_key` | an env key is not stored; a stored key wins over `$<ENV>` |
-| `claude` | nothing | the CLI owns the credential store |
-| `claude-direct` | **separate** `claude-direct/auth.json`: owned browser tokens/expiry/identity or token-free CLI opt-in | environment and CLI-profile tokens are never copied; long-lived grants retain no refresh token |
+| `claude` | **separate** `claude-direct/auth.json`: owned browser tokens/expiry/identity or token-free CLI opt-in | environment and CLI-profile tokens are never copied; long-lived grants retain no refresh token |
+| Extra accounts for other providers | Stored in `auth.json` under each account id | environment credentials and CLI-profile credentials are never used |
 
 Access tokens live in memory on the sign-in object only, except the Nexus-owned `claude-direct` browser login above.
 
