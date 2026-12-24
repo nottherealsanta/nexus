@@ -7,6 +7,13 @@ exit 0, with a private `CARGO_BUILD_BUILD_DIR`. The run before it stopped in Cor
 in `80203a9c`), one test race (fixed), and three load-sensitive tests (fuzzy file search at 99 ms against 50 ms; two recorder
 API tests with a slow disk) that passed alone and in this run. Every submodule was at its `origin/main`. Repeat after 16.
 
+**Live desktop checks (2026-12-24, scratch Core, headless Chrome, 600–1440 wide):** fixed Go to a session in a project whose
+layout was still loading (the palette, notifications and links share the path), Go from a new-session draft, footer items drawn over
+each other or cut to fragments, keyboard reach and focus rings in the header, tabs, composer and footer, and "Copied" never
+showing on web (older than 0.25). Not checked: the macOS window (drag by the header), a live run with subagents and a
+timer together (tests cover its layout), and the palette and notification paths live. With a draft while a turn runs, Tab queues
+and never leaves the message box; unchanged.
+
 - Merge each step's branches (one at a time; rebase manifest conflicts), push components to `origin/main`, bump all
   pins in one Prime commit per client pair.
 - Run both client suites, `nexus-core` tests and `scripts/nexus check`; record commit, duration, exit code.
