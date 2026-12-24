@@ -37,6 +37,9 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/mcp/{name}/restart | close and reconnect one server |
 | POST | /api/mcp | add a global MCP server `{entry, name?}` (the name is made from the address when omitted); also PUT/PATCH/DELETE /api/mcp/{name} and POST/GET/DELETE /api/mcp/{name}/login (OAuth), and the same under /api/project/{id}/mcp |
 | GET | /api/mcp/{name}/resources, /resource?uri=, /prompts, /prompt?name=&arguments= | read-only MCP resources and prompts (connects the server; fenced untrusted text; also under `/api/project/{id}/mcp/{name}/`) |
+| GET | /api/lsp | `{enabled, servers}`: one row per language server; starts nothing |
+| PATCH | /api/lsp/{language} | `{enabled}`: write only that language's switch in config.toml; a disabled one is stopped |
+| POST | /api/lsp/{language}/stop | stop that language in every root (still enabled) → `{stopped, enabled, servers}` |
 | GET | /api/extension | user tools for `?project=` or `?directory=` (global and project) and file problems |
 | GET | /api/voice | offline voice model status |
 | GET | /api/search/service | state of the local SearXNG behind `web_search` |
@@ -616,7 +619,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             config_revision = result["revision"]
             runtime.bus.publish("config.changed", {"revision": config_revision})
             await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
-            return JSONResponse({**result, "workers_unavailable": reason, "zmx_unavailable": reason})
+        # Outside the lock: stopping a server can take seconds.
+        if any(key.startswith("lsp.") for key in (*set_values, *unset)):
+            await reconcile_lsp()
+        return JSONResponse({**result, "workers_unavailable": reason, "zmx_unavailable": reason})
+
+    async def reconcile_lsp() -> None:
+        if runtime._lsp_manager is not None:
+            await runtime._lsp_manager.reconcile()
 
     async def publish_extension_problems() -> None:
         seen: set[str] = set()
@@ -1676,6 +1686,42 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         except browser_control.TabUnavailable as exc:
             return _error(503, str(exc))
         return Response(data, media_type=kind, headers={"cache-control": "no-store"})
+
+    async def lsp_payload() -> dict[str, Any]:
+        from .lsp.servers import load_table
+        manager = runtime.lsp
+        try:
+            enabled = (await asyncio.to_thread(load_table, manager.config)).enabled
+        except Exception:  # noqa: BLE001 - status() reports the config error in its row
+            enabled = False
+        return {"enabled": enabled, "servers": await manager.status()}
+
+    async def known_language(request: Request) -> str:
+        from .lsp.servers import load_table
+        language = p(request, "language")
+        if language not in (await asyncio.to_thread(load_table, config)).specs:
+            raise NotFound(f"no language server {language}")
+        return language
+
+    async def lsp_status(request: Request) -> Response:
+        return JSONResponse(await lsp_payload())
+
+    async def lsp_set(request: Request) -> Response:
+        nonlocal config_revision
+        language = await known_language(request)
+        enabled = (await _body(request)).get("enabled")
+        if not isinstance(enabled, bool):
+            raise TypeError("enabled must be a boolean")
+        async with config_lock:
+            config_revision = config.set_lsp_server_enabled(language, enabled)["revision"]
+            runtime.bus.publish("config.changed", {"revision": config_revision})
+            await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
+        await reconcile_lsp()
+        return JSONResponse(await lsp_payload())
+
+    async def lsp_stop(request: Request) -> Response:
+        stopped = await runtime.lsp.stop(await known_language(request))
+        return JSONResponse({"stopped": stopped, **await lsp_payload()})
 
     async def search_service_status(request: Request) -> Response:
         from . import searchservice
@@ -3492,6 +3538,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/search/service/start", route(search_service_start), methods=["POST"]),
         Route("/api/services", route(services_status)),
         Route("/api/services/{id}/start", route(services_start), methods=["POST"]),
+        Route("/api/lsp", route(lsp_status)),
+        Route("/api/lsp/{language}", route(lsp_set), methods=["PATCH"]),
+        Route("/api/lsp/{language}/stop", route(lsp_stop), methods=["POST"]),
         Route("/api/mcp", route(mcp_list)),
         Route("/api/mcp", route(mcp_add), methods=["POST"]),
         Route("/api/mcp/{name}/login", route(mcp_login), methods=["GET", "POST", "DELETE"]),

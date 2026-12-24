@@ -1203,3 +1203,61 @@ def test_runtime_tool_changed_paths_returns_early_without_manager(tmp_path):
     patch = "*** Begin Patch\n*** Update File: sample.py\n@@\n-x = 1\n+x = 2\n*** End Patch\n"
     assert runtime._tool_changed_paths("patch", {"patch": patch}, ctx) == []
     assert runtime._tool_changed_paths("edit", {"path": "sample.py"}, ctx) == []
+
+
+async def _waiting_callers(tmp_path, count: int, delay: str):
+    config = write_config(tmp_path, python_command=fake_command(), python_env={"FAKE_INIT_DELAY": delay})
+    manager, _watches, _ = make_manager(config)
+    path = make_project(tmp_path / "proj")
+    callers = [asyncio.create_task(manager.acquire(path)) for _ in range(count)]
+
+    async def spawned():
+        return any(entry.client is not None and entry.client.pid is not None for entry in manager.entries.values())
+
+    await wait_until(spawned)
+    await asyncio.sleep(0.1)  # let every caller reach the shared start
+    assert not any(caller.done() for caller in callers)
+    (entry,) = manager.entries.values()
+    return manager, config, callers, entry
+
+
+@pytest.mark.parametrize("how", ["stop", "reconcile"])
+async def test_caller_waiting_on_a_stopped_start_gets_unavailable(tmp_path, how):
+    manager, config, (caller,), entry = await _waiting_callers(tmp_path, 1, "30")
+    try:
+        pid = entry.client.pid
+        if how == "stop":
+            assert await manager.stop("python") == 1
+        else:
+            config.set_lsp_server_enabled("python", False)
+            assert await manager.reconcile() == 1
+        result = await caller
+        assert (result.status, result.reason, result.client) == ("unavailable", "the language server was stopped", None)
+        await gone(pid)
+    finally:
+        await manager.close()
+
+
+async def test_cancelled_caller_propagates_and_leaves_the_shared_start(tmp_path):
+    manager, _config, (first, second), entry = await _waiting_callers(tmp_path, 2, "0.5")
+    try:
+        first.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert not entry.start_task.cancelled()
+        result = await second
+        assert result.status == "ok", result.reason
+        result.release()
+    finally:
+        await manager.close()
+
+
+async def test_caller_cancelled_while_the_start_is_stopped_still_propagates(tmp_path):
+    manager, _config, (caller,), entry = await _waiting_callers(tmp_path, 1, "30")
+    try:
+        entry.start_task.cancel()
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+    finally:
+        await manager.close()
