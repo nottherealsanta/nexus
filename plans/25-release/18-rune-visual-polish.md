@@ -1,11 +1,14 @@
 # 18 — Rune visual polish: web, macOS and phone
 
-**Required for 0.25 · 2026-12-23 · not started.** After [21's isolated Rune upgrade](21-rune-framework.md), use its accepted B captures to review the visual direction alongside [19](19-rune-ux.md) before changing defaults. Complete before 09. Keep the existing [phone scope](../05-mobile-and-design.md#mobile-scope).
+**Required for 0.25 · designs approved by the user and landed 2026-12-24; real shells and devices open (below).** After [21's isolated Rune upgrade](21-rune-framework.md), use its accepted B captures to review the visual direction alongside [19](19-rune-ux.md) before changing defaults. Complete before 09. Keep the existing [phone scope](../05-mobile-and-design.md#mobile-scope).
 
 ## User-directed design changes
 
-- [ ] Phone (user, 2026-12-24, after the first prototype): "make the phone UI even better. more polished. feel free to change
+- [x] Phone (user, 2026-12-24, after the first prototype): "make the phone UI even better. more polished. feel free to change
   things". Existing screens and flows may be redesigned freely; no new phone capability is implied.
+- [x] Desktop (user approved 2026-12-24, Rune only): attention line, turn rhythm, code header, composer footer, header and tabs.
+- [ ] Open for 09: hover and keyboard focus, the context popover from its new place, real web and macOS windows, and an
+  iPhone (keyboard, scrolling, motion, long press). Stills: `reports/25-wave4/` (local, not committed).
 - [x] Files sidebar and new-session Context: replace the folder triangles with a thin, unfilled chevron matching the supplied reference (right when collapsed, down when expanded). Use the same right chevron after **Worktree** for its details. Rune and TUI; no interaction changes.
 - [x] Rune desktop timeline: make the activity row's `+N −M` counts open the existing multi-file diff directly. Remove the separate **Open changes** label. TUI and phone are unchanged; neither has this diff action.
 
