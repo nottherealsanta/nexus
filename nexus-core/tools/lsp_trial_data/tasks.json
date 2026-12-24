@@ -1,0 +1,100 @@
+{
+  "pin": "073121c6bf0a0dc1d377c4e4a406e0b09f8186eb",
+  "tui_pin": "8ac5c8844ce956c3645bfaa1a641b8cb453fe585",
+  "tasks": {
+    "callers": {
+      "kind": "locations",
+      "lookup": true,
+      "prompt": "In this repository, find every call site of the method `CredentialStore.write` (the class in nexus-core/nexus/llmhub/auth/store.py; calls on subclass instances count too) in production code under nexus-core/nexus/. Do not include tests, the definition itself, or calls to other objects' `write` methods. Do not change any file.\n\nEnd your answer with only this JSON in a ```json block, with paths relative to the repository root and the line number of the line containing `.write(`:\n{\"sites\": [\"path:line\"]}",
+      "truth": {
+        "sites": [
+          "nexus-core/nexus/server.py:1934",
+          "nexus-core/nexus/mcp/oauth_store.py:42",
+          "nexus-core/nexus/mcp/oauth_store.py:48",
+          "nexus-core/nexus/mcp/oauth_store.py:56",
+          "nexus-core/nexus/llmhub/auth/codex.py:87",
+          "nexus-core/nexus/llmhub/auth/codex.py:112",
+          "nexus-core/nexus/llmhub/auth/codex.py:122",
+          "nexus-core/nexus/llmhub/auth/grok.py:62",
+          "nexus-core/nexus/llmhub/auth/grok.py:95",
+          "nexus-core/nexus/llmhub/auth/grok.py:115",
+          "nexus-core/nexus/llmhub/auth/copilot.py:35",
+          "nexus-core/nexus/llmhub/auth/copilot.py:72",
+          "nexus-core/nexus/llmhub/auth/claude_direct.py:83",
+          "nexus-core/nexus/llmhub/auth/claude_direct.py:150",
+          "nexus-core/nexus/llmhub/auth/claude_direct.py:197",
+          "nexus-core/nexus/llmhub/auth/claude_direct.py:214",
+          "nexus-core/nexus/llmhub/auth/api_key.py:42",
+          "nexus-core/nexus/llmhub/auth/api_key.py:58",
+          "nexus-core/nexus/llmhub/auth/opendesign.py:89",
+          "nexus-core/nexus/llmhub/auth/opendesign.py:133"
+        ]
+      }
+    },
+    "type_trace": {
+      "kind": "locations",
+      "lookup": true,
+      "prompt": "In the Rust crate in nexus-tui/, trace the type `McpKey`. Report: where the struct is defined (the line with `struct McpKey`); every place a value of it is constructed with a struct literal; and every other line that names it as a type in an enum variant, a struct field, a function parameter or a return type. Do not include `use` re-exports. Do not change any file.\n\nEnd your answer with only this JSON in a ```json block, with paths relative to the repository root; for a construction give the line where the literal `McpKey {` starts:\n{\"definition\": [\"path:line\"], \"constructed\": [\"path:line\"], \"typed\": [\"path:line\"]}",
+      "truth": {
+        "definition": ["nexus-tui/src/app/mcp.rs:15"],
+        "constructed": [
+          "nexus-tui/src/app/mcp.rs:77",
+          "nexus-tui/src/app/mcp.rs:494",
+          "nexus-tui/src/app/mcp.rs:501",
+          "nexus-tui/src/app/mcp.rs:525"
+        ],
+        "typed": [
+          "nexus-tui/src/app.rs:785",
+          "nexus-tui/src/app.rs:787",
+          "nexus-tui/src/app.rs:1446",
+          "nexus-tui/src/app/mcp.rs:62",
+          "nexus-tui/src/app/mcp.rs:76",
+          "nexus-tui/src/app/mcp.rs:163",
+          "nexus-tui/src/app/mcp.rs:307",
+          "nexus-tui/src/app/mcp.rs:316",
+          "nexus-tui/src/app/mcp.rs:349",
+          "nexus-tui/src/app/mcp.rs:409",
+          "nexus-tui/src/render.rs:11201"
+        ]
+      }
+    },
+    "signature": {
+      "kind": "signature",
+      "lookup": true,
+      "prompt": "Change the function `redact_headers` in nexus-core/nexus/llmhub/responses.py to take a second required parameter `mask: str` (no default): the text that replaces a redacted header value. Update every caller so that behaviour stays exactly as it is now. Edit only what this needs; do not commit.",
+      "truth": {
+        "function": "redact_headers",
+        "definition": "nexus-core/nexus/llmhub/responses.py",
+        "mask": "***",
+        "calls": {
+          "nexus-core/nexus/export.py": 1,
+          "nexus-core/nexus/llmhub/anthropic.py": 2,
+          "nexus-core/nexus/llmhub/chat.py": 2,
+          "nexus-core/nexus/llmhub/responses.py": 2
+        },
+        "focused_tests": ["tests/test_export.py", "tests/test_device_logins.py"]
+      }
+    },
+    "control": {
+      "kind": "locations",
+      "lookup": false,
+      "prompt": "Find every line in the Markdown files under docs/ (at the repository root) that contains the literal text `auth.json`. Do not change any file.\n\nEnd your answer with only this JSON in a ```json block, with paths relative to the repository root:\n{\"matches\": [\"path:line\"]}",
+      "truth": {
+        "matches": [
+          "docs/README.md:16",
+          "docs/README.md:45",
+          "docs/auth.md:10",
+          "docs/auth.md:146",
+          "docs/auth.md:203",
+          "docs/auth.md:215",
+          "docs/auth.md:227",
+          "docs/daemon.md:818",
+          "docs/llm-providers.md:191",
+          "docs/llm-providers.md:714",
+          "docs/llm-providers.md:727",
+          "docs/mcp.md:108"
+        ]
+      }
+    }
+  }
+}
