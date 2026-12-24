@@ -39,7 +39,8 @@ origin. A separate account field was rejected: refs are plain strings in session
 
 - **Rune (new capability):** "Add another account", Rename and Remove in provider details. Icons use `base`; the picker,
   composer, timeline and usage show the label.
-- **TUI (existing displays only):** the same label in the picker, status and timeline. No add, rename or remove; ledger row.
+- **TUI (existing displays only):** the same label wherever a provider is shown (picker, composer, header, Settings, usage). A turn's
+  timeline footer names only the model, as today. No add, rename or remove; ledger row.
 - **Phone:** lists and uses accounts; adding one there needs the user's approval ([scope](../05-mobile-and-design.md#mobile-scope)).
 
 ## Steps
@@ -49,7 +50,7 @@ origin. A separate account field was rejected: refs are plain strings in session
 - [x] 23.3 Core: usage rows, Manager consent (per account, notice always names the provider) and doctor (2026-12-24,
   `5ae3d29b`, `de588075`)
 - [ ] 23.4 Rune: account actions, icons and labels (after 23.2; coordinate `app.rs` and `settings.rs` with 16.4)
-- [ ] 23.5 TUI: labels (after 23.2; coordinate with 16.4)
+- [ ] 23.5 TUI: labels. Reviewed 2026-12-24 (TUI `7991c45`, branch `25/23-accounts`); left: push to the TUI's `main`, pin
 - [ ] 23.6 Docs (`auth.md`, `llm-providers.md`), ledger row, screenshots, pins, `nexus check`
 - [ ] 23.7 Live check with two real accounts (needs the user's sign-in and approval)
 
