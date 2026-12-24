@@ -12,7 +12,7 @@ tools and their one natural key. A rule is `tool` (every call) or
     "edit(src/*)"             = "allow"
 
 The key is `bash`: the command; `read`, `grep`, `glob`, `edit`, `patch`,
-`write`: the path (relative to the session directory with symlinks resolved,
+`write`, `lsp`: the path (relative to the session directory with symlinks resolved,
 or absolute when outside it; a `patch` has one key per file it touches, and an
 `edit(...)` rule also governs `patch`);
 `web_fetch` and `firecrawl`: the URL without credentials, query or fragment; `web_search`: the
@@ -52,7 +52,7 @@ ACTIONS = ("allow", "ask", "deny")
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_*?]{0,63}\Z")
 MAX_PATTERN = 1024
 MAX_RULES = 256
-PATH_TOOLS = ("ls", "read", "grep", "glob", "edit", "patch", "write")
+PATH_TOOLS = ("ls", "read", "grep", "glob", "edit", "patch", "write", "lsp")
 
 
 @dataclass(frozen=True, slots=True)

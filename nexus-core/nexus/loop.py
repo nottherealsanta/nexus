@@ -246,6 +246,7 @@ class Agent:
         cache_dispatch: Callable[[Provider, Request, str], Awaitable[None]] | None = None,
         should_stop_for_handoff: Callable[[int | None], bool | Awaitable[bool]] | None = None,
         phase_timing: Callable[[str, float], None] | None = None,
+        nested_tools: tuple[Tool, ...] = (),
     ) -> None:
         self.phase_timing = phase_timing
         self.hooks = hooks
@@ -260,6 +261,8 @@ class Agent:
         self.fallback_from: str | None = None  # the configured model while a fallback runs this turn
         self.workspace = workspace
         self.tools = {tool.spec.name: tool for tool in tools}
+        # Kernel-only functions: resolvable by run_nested_tool alone, never sent to the provider.
+        self.nested_tools = {tool.spec.name: tool for tool in nested_tools}
         self.instructions = instructions or default_instructions(workspace)
         self.reasoning_effort = reasoning_effort
         self.model_efforts = model_efforts or {}  # a fallback model runs with its own effort
@@ -592,7 +595,8 @@ class Agent:
                 + (" Answer now without calling any more tools." if self.retain_tools_on_budget else ""))
 
     async def execute_tool(self, call: ToolCall, args: dict[str, Any] | None,
-                           ctx: ToolContext | None = None) -> AsyncIterator[HookFired | ToolResult]:
+                           ctx: ToolContext | None = None,
+                           *, nested: bool = False) -> AsyncIterator[HookFired | ToolResult]:
         error = self._budget_error()
         if error:
             yield ToolResult(call.id, f"refused: {error}; answer now without tools", is_error=True)
@@ -600,16 +604,17 @@ class Agent:
         self._tool_calls += 1
         if self.on_tool_attempt:
             self.on_tool_attempt(self._tool_calls)
-        async for event in self._execute_tool(call, args, ctx):
+        async for event in self._execute_tool(call, args, ctx, nested):
             yield event
 
     def _remaining_tool_seconds(self) -> float | None:
         return max(0, self._tool_deadline - time.monotonic()) if self._tool_deadline is not None else None
 
     async def _execute_tool(self, call: ToolCall, args: dict[str, Any] | None,
-                            ctx: ToolContext | None) -> AsyncIterator[HookFired | ToolResult]:
+                            ctx: ToolContext | None, nested: bool) -> AsyncIterator[HookFired | ToolResult]:
         result = None
-        if args is not None and call.name in self.tools:
+        known = self._tool(call.name, nested) is not None
+        if args is not None and known:
             try:
                 async with asyncio.timeout(self._remaining_tool_seconds()):
                     outcomes, fired = await self._fire("PreToolUse", tool=call.name, args=args, call_id=call.id)
@@ -629,12 +634,12 @@ class Agent:
         if result is None:
             try:
                 async with asyncio.timeout(self._remaining_tool_seconds()):
-                    result = await self._run(call, args, ctx)
+                    result = await self._run(call, args, ctx, nested)
             except TimeoutError:
                 result = ToolResult(call.id, "the tool time budget expired; execution was cancelled but effects may already exist; "
                                     "do not blindly retry; report partial findings", is_error=True)
         yield result
-        if args is not None and call.name in self.tools:
+        if args is not None and known:
             try:
                 async with asyncio.timeout(self._remaining_tool_seconds()):
                     _, fired = await self._fire("PostToolUse", tool=call.name, args=args, call_id=call.id,
@@ -645,10 +650,13 @@ class Agent:
                 self._hook_notes.append(f"[Nexus notice: post-tool hook] The time budget expired after `{call.name}` "
                                         f"({call.id}); its completed result is preserved. Post-processing is incomplete.")
 
+    def _tool(self, name: str, nested: bool) -> Tool | None:
+        return self.tools.get(name) or (self.nested_tools.get(name) if nested else None)
+
     async def run_nested_tool(self, call: ToolCall, args: dict[str, Any], ctx: ToolContext) -> str:
         result = None
         try:
-            async for event in self.execute_tool(call, args, ctx):
+            async for event in self.execute_tool(call, args, ctx, nested=True):
                 if isinstance(event, HookFired):
                     if self.publish_hook is not None:
                         self.publish_hook(event)
@@ -671,8 +679,8 @@ class Agent:
         return result.output
 
     async def _run(self, call: ToolCall, args: dict[str, Any] | None,
-                   ctx: ToolContext | None = None) -> ToolResult:
-        tool = self.tools.get(call.name)
+                   ctx: ToolContext | None = None, nested: bool = False) -> ToolResult:
+        tool = self._tool(call.name, nested)
         if tool is None:
             return ToolResult(call.id, f"unknown tool {call.name!r}", is_error=True)
         if args is None:

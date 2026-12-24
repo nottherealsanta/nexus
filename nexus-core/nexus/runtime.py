@@ -145,7 +145,7 @@ from .tools.base import clip
 from .worker_labels import display_worker
 from .workers.base import diagnostic_text
 
-AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, mcp_files.MCP_SEARCH, "bash_output", "bash_kill", "session", agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL, agent_files.INSPECT_TOOL,
+AUTO_APPROVED = {"read", "grep", "glob", "ls", "patch", skill_files.SKILL_TOOL, mcp_files.MCP_SEARCH, "bash_output", "bash_kill", "session", agent_files.FORK_TOOL, agent_files.MESSAGE_TOOL, agent_files.LIST_TOOL, agent_files.INSPECT_TOOL, "lsp",
                  agent_files.ESCALATE_TOOL, agent_files.NOTIFY_TOOL, "code", "ask", "edit", "write",
                  *workspace_control.CONTROL_NAMES}
 CHILD_RESULT_CHARS = 30_000
@@ -479,6 +479,22 @@ class Runtime:
             from .lsp.manager import LspManager
             self._lsp_manager = LspManager()
         return self._lsp_manager
+
+    def _lsp_tool(self, session_id: str) -> Tool:
+        """The kernel-only `lsp` function, bound to the calling session's directory and read rules."""
+        async def run_lsp(args: dict[str, Any], ctx: ToolContext) -> str:
+            from .lsp.lookup import lookup
+
+            session = self.session(session_id)
+
+            def read_action(path: Path) -> str:
+                verdict = self.permission_verdict(session, "read", {"path": str(path)})
+                return "allow" if verdict is None else verdict.action
+
+            result = await lookup(self.lsp, Path(ctx.workspace), args, read_action=read_action)
+            return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+
+        return Tool(ToolSpec("lsp", "Kernel-only code lookup.", {"type": "object"}), run_lsp)
 
     def _tool_changed_paths(self, name: str, args: dict[str, Any], ctx: ToolContext) -> list[Path]:
         if self._lsp_manager is None:
@@ -3897,7 +3913,7 @@ class Runtime:
         # While a fallback runs the turn, keep it unless the user changed the session's model.
         held = ("provider", "model", "model_ref", "fallback_models", "reasoning_effort", "model_efforts", "render") \
             if active.fallback_from is not None and updated.model_ref == active.fallback_from else ()
-        for name in ("provider", "model", "model_ref", "fallback_models", "workspace", "tools", "instructions", "reasoning_effort", "model_efforts", "approve",
+        for name in ("provider", "model", "model_ref", "fallback_models", "workspace", "tools", "nested_tools", "instructions", "reasoning_effort", "model_efforts", "approve",
                      "file_lock", "cwd_changed", "render"):
             if name not in held:
                 setattr(active, name, getattr(updated, name))
@@ -4165,6 +4181,13 @@ class Runtime:
             return Tool(ToolSpec(name, definition["description"], definition["parameters"]), runner)  # type: ignore[arg-type]
 
         tools = [stored_tool(name) for name in names if name != "code"]
+        # A user extension tool named `lsp` wins over the kernel function.
+        builtin_lsp = "code" in names and "lsp" not in names
+        kernel_tools = [self._lsp_tool(session.id)] if builtin_lsp else []
+
+        def approve(call: ToolCall, args: dict[str, Any]) -> Awaitable[bool]:
+            return self._approve(session.id, call, args, builtin_lsp=builtin_lsp)
+
         if "code" in names:
             task_tools = [t for t in tools if t.spec.name not in agent_files.NEXUS_CONTROL_TOOLS]
             code_definition = definitions["code"]
@@ -4172,7 +4195,7 @@ class Runtime:
             async def run_code(args: dict[str, Any], ctx: ToolContext) -> str:
                 return await self.kernels.run(
                     args, root=session.id, caller=session.id, ctx=ctx, tools=task_tools,
-                    approve=lambda call, a: self._approve(session.id, call, a),
+                    approve=approve, kernel_tools=kernel_tools,
                     publish=lambda kind, data: self.bus.publish(kind, data, session_id=session.id),
                     isolated=bool(session.fork),
                 )
@@ -4200,6 +4223,7 @@ class Runtime:
         agent = Agent(
             provider, model=model, workspace=workspace,
             tools=tuple(tools),
+            nested_tools=tuple(kernel_tools),
             instructions=snapshot["system_prompt"],
             reasoning_effort=self.resolve_effort(session, snapshot, ref)[0],
             max_steps=min(spec["steps"] or MAX_STEPS, session.fork_info().get("max_steps", BTW_MAX_STEPS if session.kind == "btw" else FORK_MAX_STEPS)) if session.fork else spec["steps"] or MAX_STEPS,
@@ -4216,7 +4240,7 @@ class Runtime:
             conversation_id=((session.fork_info().get("cache_key") or session.fork_info()["parent_id"])
                              if session.fork else session.id),
             thread_id=session.id,
-            approve=lambda call, args: self._approve(session.id, call, args),
+            approve=approve,
             inbox=lambda: self.inboxes.pop(session.id, []),
             steering=lambda: [(iid, message_from_json({"role": "user", "parts": json.loads(parts)}))
                               for iid, parts in self.store.pending_steers(session.id)],
@@ -6226,14 +6250,18 @@ class Runtime:
             self._publish_browser(session_id)
         return had
 
-    async def _approve(self, session_id: str, call: ToolCall, args: dict[str, Any]) -> bool:
+    async def _approve(self, session_id: str, call: ToolCall, args: dict[str, Any], *,
+                       builtin_lsp: bool = False) -> bool:
+        own_lsp = builtin_lsp and call.name == "lsp"
+        # An extension tool that took the name `lsp` is not read-only by that name.
+        quiet = call.name in AUTO_APPROVED and (call.name != "lsp" or own_lsp)
         try:
             session = self.session(session_id)
         except NotFound:
-            if call.name not in AUTO_APPROVED:
+            if not quiet:
                 raise
             return True
-        name, quiet = call.name, call.name in AUTO_APPROVED
+        name = call.name
         if session.kind == "btw" and call.name == "ask":
             raise ToolError("refused: /btw cannot ask the user questions; answer with what you have")
         if session.fork and call.name in FORK_REFUSED:
@@ -6241,7 +6269,7 @@ class Runtime:
                             "would make, and the session that forked you makes it.")
         if session.fork and call.name == "bash" and args.get("background"):
             raise ToolError("refused: a fork cannot start background jobs; use bounded foreground read-only commands")
-        if session.fork:
+        if session.fork and not own_lsp:
             extension = self.snapshot_for(session).get("extensions", {}).get(call.name)
             if extension and extension.get("extension", {}).get("read_only") is not True:
                 raise ToolError(f"refused: a fork is read-only and `{call.name}` is not declared READ_ONLY=True")
@@ -6275,6 +6303,12 @@ class Runtime:
             except (ValueError, NotFound) as exc:
                 raise ToolError(f"automation not {args['action']}d: {exc}") from exc
         verdict = self.permission_verdict(session, name, args if name == call.name else {})
+        if own_lsp and isinstance(args.get("path"), str) and (verdict is None or verdict.action != "deny"):
+            read = self.permission_verdict(session, "read", {"path": args["path"]})
+            # A read deny or ask outranks what `lsp` allows; raised before any grant is consulted.
+            if read is not None and (read.action == "deny"
+                                     or read.action == "ask" and (verdict is None or verdict.action != "ask")):
+                verdict = read
         if verdict is not None and verdict.action == "deny":
             raise ToolError(f"{name} was refused by {verdict.reason}; do not retry it, "
                             "choose another approach or ask the user")
