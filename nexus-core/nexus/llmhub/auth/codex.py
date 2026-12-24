@@ -24,6 +24,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 
+from .. import accounts
 from .errors import AuthError
 from .store import CredentialStore
 
@@ -67,24 +68,42 @@ def routing_metadata(id_token: str | None, access_token: str | None) -> tuple[st
     return (account if isinstance(account, str) else None), (residency if isinstance(residency, str) and residency != "no_constraint" else None)
 
 
+def user_id(id_token: str | None, access_token: str | None) -> str | None:
+    """ChatGPT user id from token claims; a workspace's members share its account id."""
+    for token in (id_token, access_token):
+        data = _claims(token)
+        auth = data.get("https://api.openai.com/auth")
+        auth = auth if isinstance(auth, Mapping) else {}
+        found = auth.get("chatgpt_user_id") or data.get("chatgpt_user_id") or auth.get("user_id")
+        if isinstance(found, str) and found:
+            return found
+    return None
+
+
+def _identity(entry: dict[str, Any]) -> tuple[str, str] | None:
+    user, account = entry.get("user_id"), entry.get("account_id")
+    return (user, account) if user and account else None
+
+
 class CodexAuth:
     """ChatGPT sign-in and request headers for the Codex backend."""
 
     methods = ("browser", "device")
 
-    def __init__(self, store: CredentialStore | None = None) -> None:
+    def __init__(self, store: CredentialStore | None = None, *, instance: str | None = None) -> None:
         self.store = store or CredentialStore()
+        self.entry = instance or ENTRY
         self._access: str | None = None
         self._expires_at = 0.0
         self._account: str | None = None
         self._residency: str | None = None
 
     def logged_in(self) -> bool:
-        return self.store.read(ENTRY) is not None
+        return self.store.read(self.entry) is not None
 
     def logout(self) -> None:
         with self.store.locked():
-            self.store.write(ENTRY, None)
+            self.store.write(self.entry, None)
         self._access = None
 
     async def headers(self) -> dict[str, str]:
@@ -99,17 +118,19 @@ class CodexAuth:
 
     async def _refresh(self) -> None:
         async with self.store.alocked():
-            entry = self.store.read(ENTRY)
+            entry = self.store.read(self.entry)
             if not entry or not entry.get("refresh_token"):
-                raise AuthError("codex: not logged in; run `nexus login codex`")
+                raise AuthError(f"codex: not logged in; run `nexus login {self.entry}`")
             token = await _token({"grant_type": "refresh_token", "refresh_token": entry["refresh_token"]})
             account, residency = routing_metadata(token.get("id_token"), token.get("access_token"))
+            user = user_id(token.get("id_token"), token.get("access_token")) or entry.get("user_id")
             entry = {
                 "refresh_token": token.get("refresh_token") or entry["refresh_token"],
                 "account_id": account or entry.get("account_id"),
                 "residency": residency,
+                **({"user_id": user} if user else {}),
             }
-            self.store.write(ENTRY, entry)
+            self.store.write(self.entry, entry)
         self._access = token["access_token"]
         self._expires_at = time.time() + min(float(token.get("expires_in") or 3600), 86_400.0)
         self._account, self._residency = entry["account_id"], entry["residency"]
@@ -118,8 +139,13 @@ class CodexAuth:
         if not token.get("refresh_token") or not token.get("access_token"):
             raise AuthError("codex: login response lacked tokens")
         account, residency = routing_metadata(token.get("id_token"), token.get("access_token"))
+        user = user_id(token.get("id_token"), token.get("access_token"))
+        entry = {"refresh_token": token["refresh_token"], "account_id": account, "residency": residency,
+                 **({"user_id": user} if user else {})}
         with self.store.locked():
-            self.store.write(ENTRY, {"refresh_token": token["refresh_token"], "account_id": account, "residency": residency})
+            accounts.check_storable(ENTRY, self.entry)
+            accounts.refuse_duplicate(ENTRY, self.entry, entry, self.store, ENTRY, _identity)
+            self.store.write(self.entry, entry)
         self._access = None
 
     async def login(self, method: str = "browser", notify: Callable[[str], None] = print,

@@ -54,6 +54,9 @@ class CredentialStore:
             data = json.loads(raw)
         except ValueError as exc:
             raise CredentialError(f"{self.path} is not valid JSON; log in again") from exc
+        return self._shape(data)
+
+    def _shape(self, data: Any) -> dict[str, Any]:
         return data if isinstance(data, dict) else {}
 
     def read(self, provider: str) -> dict[str, Any] | None:

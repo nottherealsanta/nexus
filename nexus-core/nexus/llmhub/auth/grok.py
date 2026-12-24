@@ -17,6 +17,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import accounts
 from .device import DEVICE_GRANT, device_flow, post_form
 from .errors import AuthError
 from .store import CredentialStore
@@ -49,17 +50,18 @@ def grok_cli_version(home: Path | None = None) -> str | None:
 class GrokAuth:
     methods = ("device",)
 
-    def __init__(self, store: CredentialStore | None = None) -> None:
+    def __init__(self, store: CredentialStore | None = None, *, instance: str | None = None) -> None:
         self.store = store or CredentialStore()
+        self.entry = instance or ENTRY
         self._access: str | None = None
         self._expires_at = 0.0
 
     def logged_in(self) -> bool:
-        return self.store.read(ENTRY) is not None
+        return self.store.read(self.entry) is not None
 
     def logout(self) -> None:
         with self.store.locked():
-            self.store.write(ENTRY, None)
+            self.store.write(self.entry, None)
         self._access = None
 
     async def headers(self) -> dict[str, str]:
@@ -81,18 +83,18 @@ class GrokAuth:
 
     async def _refresh(self) -> None:
         async with self.store.alocked():
-            entry = self.store.read(ENTRY)
+            entry = self.store.read(self.entry)
             if not entry or not entry.get("refresh_token"):
-                raise AuthError("grok: not logged in; run `nexus login grok`")
+                raise AuthError(f"grok: not logged in; run `nexus login {self.entry}`")
             status, token = await post_form(
                 f"{ISSUER}/token",
                 {"grant_type": "refresh_token", "refresh_token": entry["refresh_token"], "client_id": CLIENT_ID},
                 label="grok",
             )
             if status >= 400 or not token.get("access_token"):
-                raise AuthError(f"grok: session refresh failed (HTTP {status}); run `nexus login grok`")
+                raise AuthError(f"grok: session refresh failed (HTTP {status}); run `nexus login {self.entry}`")
             if token.get("refresh_token") and token["refresh_token"] != entry["refresh_token"]:
-                self.store.write(ENTRY, {"refresh_token": token["refresh_token"]})
+                self.store.write(self.entry, {"refresh_token": token["refresh_token"]})
         self._remember(token)
 
     def _remember(self, token: dict) -> None:
@@ -112,5 +114,6 @@ class GrokAuth:
         if not token.get("refresh_token"):
             raise AuthError("grok: sign-in returned no refresh token")
         with self.store.locked():
-            self.store.write(ENTRY, {"refresh_token": token["refresh_token"]})
+            accounts.check_storable(ENTRY, self.entry)
+            self.store.write(self.entry, {"refresh_token": token["refresh_token"]})
         self._remember(token)

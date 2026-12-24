@@ -129,8 +129,10 @@ def copilot_uses_responses(model: str | None) -> bool:
         return model.startswith(("gpt-5.", "gpt-6", "grok-", "mai-"))
 
 
-def make(provider_id: str, auth: HeaderSource, model: str | None = None) -> Provider:
+def make(provider_id: str, auth: HeaderSource, model: str | None = None, *, instance: str | None = None) -> Provider:
+    """The adapter for base provider `provider_id`; `instance` names the account and tags its reasoning."""
     info = PROVIDERS[provider_id]
+    name = instance or info.id
     if info.dialect == "scripted":
         from ..mock.provider import MockProvider
 
@@ -138,10 +140,10 @@ def make(provider_id: str, auth: HeaderSource, model: str | None = None) -> Prov
     if info.dialect == "messages":
         from .anthropic import AnthropicProvider
 
-        return AnthropicProvider(auth)
+        return AnthropicProvider(auth, name=name)
     if provider_id == "copilot" and copilot_uses_responses(model):
-        return ResponsesProvider(info.id, info.base_url, auth, COPILOT_RESPONSES)
+        return ResponsesProvider(name, info.base_url, auth, COPILOT_RESPONSES)
     if isinstance(info.quirks, ResponsesQuirks):
-        return ResponsesProvider(info.id, info.base_url, auth, info.quirks)
+        return ResponsesProvider(name, info.base_url, auth, info.quirks)
     base_url = getattr(auth, "base_url", None) or info.base_url
-    return ChatProvider(info.id, base_url, auth, info.quirks)
+    return ChatProvider(name, base_url, auth, info.quirks)

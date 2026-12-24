@@ -27,6 +27,7 @@ from typing import Any
 import httpx
 
 from ..paths import home
+from . import accounts
 from .providers import PROVIDERS
 
 CATALOG_URL = "https://models.dev/api.json"
@@ -241,8 +242,9 @@ def models_for(catalog: dict[str, Any], provider_id: str) -> list[ModelInfo]:
                         cache_read_cost=None, image_input=False) for m in models_for(catalog, "claude")]
     if provider_id == "agy":
         return []  # dynamic CLI list, never invented aliases
-    info = PROVIDERS[provider_id]
-    if provider_id == "mock":
+    base = provider_id if provider_id in PROVIDERS else accounts.find_base(provider_id) or provider_id
+    info = PROVIDERS[base]
+    if base == "mock":
         from ..mock.scenarios import CATALOG
 
         return [
@@ -258,7 +260,7 @@ def models_for(catalog: dict[str, Any], provider_id: str) -> list[ModelInfo]:
             continue
         if any(word in model_id for word in NOT_AGENT_MODELS):
             continue
-        if provider_id == "codex" and not (model_id.startswith("gpt-") and entry.get("reasoning")):
+        if base == "codex" and not (model_id.startswith("gpt-") and entry.get("reasoning")):
             continue
         limit, cost = entry.get("limit") or {}, entry.get("cost") or {}
         out.append(
@@ -269,7 +271,7 @@ def models_for(catalog: dict[str, Any], provider_id: str) -> list[ModelInfo]:
                 context=limit.get("context"),
                 max_output=limit.get("output"),
                 reasoning=bool(entry.get("reasoning")),
-                efforts=_direct_efforts(model_id) if provider_id == "claude" else _efforts(entry),
+                efforts=_direct_efforts(model_id) if base == "claude" else _efforts(entry),
                 input_cost=cost.get("input"),
                 output_cost=cost.get("output"),
                 cache_read_cost=cost.get("cache_read"),
@@ -436,14 +438,17 @@ async def list_models(data: dict[str, Any], provider_id: str) -> list[ModelInfo]
         from ..workers.registry import agy_models
         return [ModelInfo("agy", mid, "ACP · " + mid, None, None, True, (), None, None, None, None)
                 for mid in await agy_models()]
-    if provider_id == "opendesign":
+    if accounts.find_base(provider_id) == "opendesign":
+        from dataclasses import replace
+
         from .hub import sign_in
 
-        auth = sign_in("opendesign")
+        auth = sign_in(provider_id)
         if not auth.logged_in():
             return []
         headers = await auth.headers()
-        return await discover_opendesign(headers["authorization"].removeprefix("Bearer "), catalog_data=data)
+        found = await discover_opendesign(headers["authorization"].removeprefix("Bearer "), catalog_data=data)
+        return [replace(m, provider=provider_id) for m in found]
     return models_for(data, provider_id)
 
 

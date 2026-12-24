@@ -11,6 +11,7 @@ from collections.abc import Callable
 
 import httpx
 
+from .. import accounts
 from .device import device_flow
 from .errors import AuthError
 from .store import CredentialStore
@@ -24,15 +25,16 @@ API_BASE = "https://api.githubcopilot.com"
 class CopilotAuth:
     methods = ("device",)
 
-    def __init__(self, store: CredentialStore | None = None) -> None:
+    def __init__(self, store: CredentialStore | None = None, *, instance: str | None = None) -> None:
         self.store = store or CredentialStore()
+        self.entry = instance or ENTRY
 
     def logged_in(self) -> bool:
-        return self.store.read(ENTRY) is not None
+        return self.store.read(self.entry) is not None
 
     def logout(self) -> None:
         with self.store.locked():
-            self.store.write(ENTRY, None)
+            self.store.write(self.entry, None)
 
     @staticmethod
     def _headers(token: str) -> dict[str, str]:
@@ -44,9 +46,9 @@ class CopilotAuth:
         }
 
     async def headers(self) -> dict[str, str]:
-        entry = self.store.read(ENTRY)
+        entry = self.store.read(self.entry)
         if not entry or not entry.get("github_token"):
-            raise AuthError("copilot: not logged in; run `nexus login copilot`")
+            raise AuthError(f"copilot: not logged in; run `nexus login {self.entry}`")
         return self._headers(entry["github_token"])
 
     async def login(self, method: str = "device", notify: Callable[[str], None] = print) -> None:
@@ -69,4 +71,5 @@ class CopilotAuth:
         if check.status_code >= 400:
             raise AuthError(f"copilot: the Copilot API rejected the sign-in (HTTP {check.status_code})")
         with self.store.locked():
-            self.store.write(ENTRY, {"github_token": token})
+            accounts.check_storable(ENTRY, self.entry)
+            self.store.write(self.entry, {"github_token": token})

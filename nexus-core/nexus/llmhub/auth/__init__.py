@@ -7,6 +7,7 @@ Every sign-in has the same shape: `methods`, `async login(method, notify)`,
 """
 from __future__ import annotations
 
+from .. import accounts
 from .api_key import ApiKeyAuth, api_key_auth
 from .claude import ClaudeAuth
 from .claude_direct import ClaudeDirectAuth
@@ -30,4 +31,11 @@ SIGN_INS = {
     "opendesign": OpenDesignAuth,
 }
 
-__all__ = ["SIGN_INS", "ApiKeyAuth", "AuthError", "ClaudeAuth", "CodexAuth", "CopilotAuth", "CredentialError", "CredentialStore", "GrokAuth", "OpenCodeAuth", "OpenDesignAuth"]
+
+def sign_in_for(account_id: str):
+    """A new sign-in for a provider or one of its extra accounts."""
+    base = accounts.base_of(account_id)
+    return SIGN_INS[base]() if base == account_id else SIGN_INS[base](instance=account_id)
+
+
+__all__ = ["SIGN_INS", "ApiKeyAuth", "AuthError", "ClaudeAuth", "CodexAuth", "CopilotAuth", "CredentialError", "CredentialStore", "GrokAuth", "OpenCodeAuth", "OpenDesignAuth", "sign_in_for"]

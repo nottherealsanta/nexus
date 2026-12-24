@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import httpx
 
 from ...claude_usage import oauth_credentials
+from .. import accounts
 from .claude import child_env
 from .claude_direct_store import DirectStore
 from .errors import AuthError
@@ -29,6 +30,13 @@ SCOPES = "user:profile user:inference user:sessions:claude_code user:mcp_servers
 ENTRY = "claude-direct"
 
 
+def _identity(entry: dict) -> tuple[str, str] | None:
+    account, organization = entry.get("account"), entry.get("organization")
+    user = account.get("uuid") if isinstance(account, dict) else None
+    org = organization.get("uuid") if isinstance(organization, dict) else None
+    return (user, org) if user and org else None
+
+
 def valid_token(token: object) -> bool:
     return isinstance(token, str) and token.startswith("sk-ant-oat") and len(token) <= 16384 and not any(c.isspace() for c in token)
 
@@ -37,20 +45,28 @@ class ClaudeDirectAuth:
     methods = ("browser", "browser-long", "cli-profile")
 
     def __init__(self, store: CredentialStore | None = None, *, client: httpx.AsyncClient | None = None,
-                 callback_port: int = 54545) -> None:
+                 callback_port: int = 54545, instance: str | None = None) -> None:
+        self.id = instance or "claude"
+        self.extra = self.id != "claude"
+        self.entry = self.id if self.extra else ENTRY
+        if self.extra:
+            # The CLI profile and environment token belong to the first account.
+            self.methods = ("browser", "browser-long")
         self.store = DirectStore(store.path) if store else DirectStore()
         self.client = client
         self.callback_port = callback_port
 
     def _token(self) -> str | None:
-        token = os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
+        token = None if self.extra else os.environ.get("CLAUDE_CODE_OAUTH_TOKEN")
         if token is not None:
             if not valid_token(token):
                 return None
             return token
-        entry = self.store.read(ENTRY)
+        entry = self.store.read(self.entry)
         if entry:
             if entry.get("source") == "cli-profile":
+                if self.extra:
+                    return None
                 env = child_env()
                 if entry.get("profile") != {k: env.get(k) for k in ("CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR")}:
                     return None
@@ -62,7 +78,7 @@ class ClaudeDirectAuth:
 
     def logged_in(self) -> bool:
         try:
-            entry = self.store.read(ENTRY)
+            entry = self.store.read(self.entry)
             if not entry:
                 return False
             if entry.get("source") == "cli-profile" or entry.get("grant") == "long-lived":
@@ -75,12 +91,12 @@ class ClaudeDirectAuth:
             return False
 
     def logout(self) -> None:
-        if "CLAUDE_CODE_OAUTH_TOKEN" in os.environ:
+        if not self.extra and "CLAUDE_CODE_OAUTH_TOKEN" in os.environ:
             raise AuthError("claude: unset CLAUDE_CODE_OAUTH_TOKEN to disconnect this environment credential")
         with self.store.locked():
-            entry = self.store.read(ENTRY)
+            entry = self.store.read(self.entry)
             if entry:
-                self.store.write(ENTRY, None)
+                self.store.write(self.entry, None)
                 return
         if self._token():
             raise AuthError("claude: CLI credentials are read-only; disconnect the selected profile in Claude Code")
@@ -139,15 +155,15 @@ class ClaudeDirectAuth:
 
     async def login(self, method: str = "browser", notify: Callable[[str], None] = print,
                     browser_open: Callable[[str], bool] | None = None) -> None:
-        if method in {"cli", "cli-profile"}:
-            if await asyncio.to_thread(self.store.read, ENTRY):
+        if method in {"cli", "cli-profile"} and not self.extra:
+            if await asyncio.to_thread(self.store.read, self.entry):
                 raise AuthError("claude: Nexus browser credentials still take precedence; disconnect them before using CLI sign-in")
             env = child_env()
             credential = await asyncio.to_thread(oauth_credentials, env)
             if not credential or not valid_token(credential[0]):
                 raise AuthError("claude: no readable CLI OAuth file; sign in with Claude Code separately or use Nexus browser sign-in")
             async with self.store.alocked():
-                self.store.write(ENTRY, {"source": "cli-profile", "profile": {
+                self.store.write(self.entry, {"source": "cli-profile", "profile": {
                     k: env.get(k) for k in ("CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR")}})
             return
         if method not in {"browser", "browser-long"}:
@@ -194,7 +210,9 @@ class ClaudeDirectAuth:
                                          **({"expires_in": 31536000} if long_lived else {})})
             entry = self._entry(data, long_lived=long_lived)
             async with self.store.alocked():
-                self.store.write(ENTRY, entry)
+                accounts.check_storable("claude", self.id)
+                accounts.refuse_duplicate("claude", self.id, entry, self.store, ENTRY, _identity)
+                self.store.write(self.entry, entry)
         except TimeoutError:
             raise AuthError("claude: browser sign-in timed out") from None
         finally:
@@ -202,18 +220,20 @@ class ClaudeDirectAuth:
             await server.wait_closed()
 
     async def headers(self) -> dict[str, str]:
-        if "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ:
+        if self.extra or "CLAUDE_CODE_OAUTH_TOKEN" not in os.environ:
             async with self.store.alocked():
-                entry = self.store.read(ENTRY)
+                entry = self.store.read(self.entry)
                 if (entry and entry.get("source") != "cli-profile" and entry.get("expires_at", 0) <= time.time() + 300
                         and entry.get("grant") != "long-lived"):
                     if not entry.get("refresh_token"):
                         raise AuthError("claude: stored login expired; sign in again")
                     data = await self._exchange({"grant_type": "refresh_token", "refresh_token": entry["refresh_token"],
                                                  "scope": SCOPES}, refresh=True)
-                    self.store.write(ENTRY, self._entry(data, entry))
+                    self.store.write(self.entry, self._entry(data, entry))
         token = await asyncio.to_thread(self._token)
         if token is None:
+            if self.extra:
+                raise AuthError(f"claude: no usable OAuth access token; run `nexus login {self.id}`")
             raise AuthError("claude: no usable OAuth access token; use Nexus browser sign-in or set CLAUDE_CODE_OAUTH_TOKEN. Nexus does not refresh CLI credentials.")
         return {"authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20",
                 "user-agent": "nexus/0.10"}

@@ -18,6 +18,7 @@ from urllib.parse import quote
 
 import httpx
 
+from .. import accounts
 from .api_key import ApiKeyAuth
 from .errors import AuthError
 
@@ -84,6 +85,7 @@ class OpenDesignAuth(ApiKeyAuth):
         if not key or len(key) > 4096 or any(ch.isspace() for ch in key):
             raise AuthError(f"{self.provider}: that does not look like an API key")
         with self.store.locked():
+            accounts.check_storable(self.base, self.provider)
             entry = dict(self.store.read(self.provider) or {})
             entry["api_key"] = key
             self.store.write(self.provider, entry)
@@ -120,6 +122,7 @@ class OpenDesignAuth(ApiKeyAuth):
         email = user.get("email") if isinstance(user, Mapping) else None
         key_id = result.get("controlKeyId")
         with self.store.locked():
+            accounts.check_storable(self.base, self.provider)
             entry = dict(self.store.read(self.provider) or {})
             entry.update({
                 "api_key": runtime,

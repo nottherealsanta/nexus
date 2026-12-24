@@ -420,7 +420,7 @@ class MessagesState:
 class AnthropicProvider:
     name = "claude"
 
-    def __init__(self, auth: HeaderSource, *, client: httpx.AsyncClient | None = None,
+    def __init__(self, auth: HeaderSource, *, name: str = "claude", client: httpx.AsyncClient | None = None,
                  max_tokens: int | None = None, cache: bool = True, cache_retention: str = "long",
                  eager_tools: tuple[str, ...] = (), strict_tools: tuple[str, ...] = (),
                  api_version: str = "2023-06-01", request_encoding: str | None = None) -> None:
@@ -428,6 +428,7 @@ class AnthropicProvider:
             raise ProviderError("claude: unsupported API version")
         if request_encoding not in {None, "gzip"}:
             raise ProviderError("claude: request encoding must be gzip or None")
+        self.name = name
         self._auth = auth
         self._client = client
         self._max_tokens = max_tokens

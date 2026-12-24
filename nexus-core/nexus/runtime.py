@@ -87,7 +87,7 @@ from .counting import budget, estimate_tokens, tool_history_tokens
 from .hooks import HookRunner, config_hooks
 from .kernels import Kernels
 from .live import EPHEMERAL, PART_EVENTS, LivePartial, RequestSpeed, SpeedMeter
-from .llmhub import Provider, catalog
+from .llmhub import Provider, accounts, catalog
 from .llmhub.auth import AuthError, CredentialError
 from .llmhub.hub import connected, provider_for, split_ref
 from .llmhub.types import (
@@ -179,6 +179,11 @@ def _worker_attention_why(worker: dict[str, Any]) -> str:
                     "without the tool.")
         return "The Antigravity ACP session needs attention; no ACP permission was bypassed."
     return "The CLI prompt cannot be answered by Nexus; Nexus approved nothing"
+
+
+def _claude_ref(ref: str) -> bool:
+    provider, sep, _ = ref.partition("/")
+    return bool(sep) and accounts.find_base(provider) == "claude"
 
 
 def worktree_notice(offer: dict[str, Any]) -> str:
@@ -1623,7 +1628,7 @@ class Runtime:
     def starting_for(self, session: Session) -> dict[str, Any]:
         snapshot = self.snapshot_for(session)
         ref = self.resolve_model(session, snapshot["agent"])[0]
-        if ref.startswith(("claude/", "claude-direct/")):
+        if _claude_ref(ref):
             from .llmhub.anthropic import compatibility_prompt
 
             return {**snapshot, "system_prompt": compatibility_prompt(snapshot["system_prompt"])}
@@ -3224,7 +3229,7 @@ class Runtime:
                 for n, d in snapshot["tool_definitions"].items()}
         skills, servers = self._switches(snapshot, disabled, started=False)
         details = self._draft_details(snapshot)
-        if ref and ref.startswith(("claude/", "claude-direct/")):
+        if ref and _claude_ref(ref):
             from .llmhub.anthropic import compatibility_prompt
 
             details["system_prompt"] = compatibility_prompt(snapshot["system_prompt"])
@@ -4011,7 +4016,8 @@ class Runtime:
         fallback_config = snapshot.get("model_fallbacks") or {}
         sequence = [fallback_config.get("primary"), *(fallback_config.get("models") or [])]
         remaining = sequence[sequence.index(ref) + 1:] if ref in sequence else []
-        fallback_models = [(item, *provider_for(item)) for item in remaining if item and item != ref]
+        fallback_models = [(item, *provider_for(item)) for item in remaining
+                           if item and item != ref and not accounts.is_removed(item.partition("/")[0])]
         names = self.effective_tool_names(snapshot, session)
         definitions = snapshot["tool_definitions"]
         missing = [n for n in names if n not in definitions]
