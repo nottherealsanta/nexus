@@ -36,6 +36,12 @@ Adapters never read stored credentials. They take a header source
 | `nvidia` | NVIDIA | chat | `https://integrate.api.nvidia.com/v1` | `{base}/chat/completions` | `nvidia` |
 | `opendesign` | OpenDesign | chat | `https://amr-link.open-design.ai/v1` | `{base}/chat/completions` | unused (`catalog_id` is `opendesign`); models from `GET /v1/models` |
 
+An account is a provider instance in a model ref: `claude-2/<model>`. The base
+provider decides the wire dialect, endpoint, catalog and prices; the instance id
+selects credentials, sign-in state, usage and origin. Reasoning is replayed only
+to the same account that produced it. Nexus never switches accounts automatically;
+an existing fallback can name `claude-2/<model>` to opt into that account.
+
 A provider has no default model ([models.md](models.md#no-default-model)); the mock's scripted
 scenario defaults to `hello` inside `MockProvider`. `ProviderInfo.verified` is true when a live multi-step tool turn has run through
 the adapter: `codex`, `grok`, `copilot`, `opencode`, `groq`, `nvidia` and the dev `mock`. It is false for `claude`, `openai` and `opendesign`. Sign-in itself is not verified for

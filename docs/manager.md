@@ -371,7 +371,8 @@ prompt and tool catalog, never changed mid-episode.
 ## Privacy notice and redaction
 
 The Manager reads any session, so session text reaches the provider that runs it. `consent.py` stores an
-acknowledgement per provider with a notice version; `GET /api/manager` carries it (`consent`), `POST
+acknowledgement per account with a notice version; only active accounts can accept consent, and the notice always
+names the provider. `GET /api/manager` carries it (`consent`), `POST
 /api/manager/consent` records or revokes it, and `start` and `say` are refused with `409 consent_required` until
 it is given (the offline `mock` provider is exempt). `redact.py` masks secret-shaped text (API keys, tokens, bearer
 values, private keys, `password = ...` and quoted JSON-style credential keys) in session text before the model sees it, in every `manager.speech`
