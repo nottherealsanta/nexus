@@ -3,7 +3,8 @@
 **Status:** Early pass done 2026-12-24; the final pass waits for 16.3–16.5. **After:** 01–08, 14–21.
 
 **Early gate (2026-12-24):** `scripts/nexus check` on Prime `80203a9c` (Rune `d8c8d78`, TUI `8ac5c88`), uninterrupted, 29 min 8 s,
-exit 0, with a private `CARGO_BUILD_BUILD_DIR`. The run before it stopped in Core: a macOS `EPERM` when stopping an exited worker group (fixed
+exit 0, with a private `CARGO_BUILD_BUILD_DIR`. Not a clean record of one commit: 16.3 was merged into this checkout at 10:12,
+two minutes into the run, so the Core tests may have seen mixed code. Run the final gate in its own worktree. The run before it stopped in Core: a macOS `EPERM` when stopping an exited worker group (fixed
 in `80203a9c`), one test race (fixed), and three load-sensitive tests (fuzzy file search at 99 ms against 50 ms; two recorder
 API tests with a slow disk) that passed alone and in this run. Every submodule was at its `origin/main`. Repeat after 16.
 
