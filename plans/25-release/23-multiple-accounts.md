@@ -53,6 +53,11 @@ origin. A separate account field was rejected: refs are plain strings in session
   the web client run against an isolated Core using made-up Groq keys; left: push to Rune's `main`, pin
 - [ ] 23.5 TUI: labels. Reviewed 2026-12-24 (TUI `7991c45`, branch `25/23-accounts`); left: push to the TUI's `main`, pin
 - [ ] 23.6 Docs (`auth.md`, `llm-providers.md`), ledger row, screenshots, pins, `nexus check`
+  - Docs and ledger row landed 2026-12-24. Local branch `25/23-land` (`42b94911`) pins both clients. Its `nexus check`
+    stopped at one Core test (3,842 passed); every later step passed when run separately. For step 09: that test,
+    `test_message_session_interrupt_runs_before_pending_queue_and_steer`, already failed before this step (under CPU load
+    7 of 40 at `166fd3fd`, 8 of 40 at `42b94911`). Likely cause, not proven: `_idle` in `test_children.py` returns in the
+    gap between two queued turns. Left: land the pins after the clients are pushed, then one uninterrupted `nexus check`.
 - [ ] 23.7 Live check with two real accounts (needs the user's sign-in and approval)
 
 ## Acceptance
