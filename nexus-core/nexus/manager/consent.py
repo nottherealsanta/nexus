@@ -2,8 +2,9 @@
 
 The Manager can read any session, so session text reaches the provider that runs it, and whatever the Manager
 speaks is generated from that text. The user acknowledges that once per provider. The acknowledgement is stored in
-the preference table as ``{"version", "accepted_at"}`` per provider or extra account (each asks for itself); changing `NOTICE_VERSION`, or switching
-`[manager] model` to another provider, asks again. The offline `mock` provider needs none.
+the preference table as ``{"version", "accepted_at"}`` per provider or extra account (each asks for itself);
+changing `NOTICE_VERSION`, or switching `[manager] model` to another provider, asks again. An extra account's
+acknowledgement is recorded and counts only while the account is active, so a reused pending id inherits none. The offline `mock` provider needs none.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import time
 from typing import Any
 
 from ..llmhub import accounts
+from ..llmhub.providers import PROVIDERS
 from ..store import Store
 
 NOTICE_VERSION = 1
@@ -22,15 +24,32 @@ def provider_of(ref: str) -> str:
     return ref.partition("/")[0] if "/" in ref else "codex"
 
 
-def _named(provider: str) -> tuple[str, str]:
-    """The base provider of a provider or extra account, and the name to show for it."""
+def _extra_base(provider: str) -> str | None:
+    """The base provider when the id has the form of an extra account, `<base>-N`."""
+    base, _, number = provider.rpartition("-")
+    return base if base in accounts.SHORT_NAMES and number.isdigit() else None
+
+
+def _account(provider: str) -> accounts.Account | None:
     try:
-        base = accounts.find_base(provider)
-        if base is None:
-            return provider, provider
-        return base, accounts.label_of(provider)
+        return accounts.get(provider)
     except accounts.AccountsError:
-        return provider.rpartition("-")[0] or provider, provider
+        return None
+
+
+def _active(provider: str) -> bool:
+    account = _account(provider)
+    return account is not None and account.state == "active"
+
+
+def _named(provider: str) -> tuple[str, str]:
+    """The base provider, and a name for the notice that always says which provider it is: a label can be anything."""
+    base = _extra_base(provider)
+    if base is None:
+        info = PROVIDERS.get("claude" if provider == "claude-direct" else provider)
+        return provider, info.label if info else provider
+    account = _account(provider)
+    return base, f"{account.label if account else provider} ({PROVIDERS[base].label})"
 
 
 def notice(provider: str) -> str:
@@ -54,6 +73,8 @@ class Consent:
         return f"manager.consent.{provider}"
 
     def accepted_at(self, provider: str) -> float | None:
+        if _extra_base(provider) and not _active(provider):
+            return None
         raw = self.store.preference(self._key(provider))
         try:
             data = json.loads(raw) if raw else None
@@ -73,6 +94,8 @@ class Consent:
 
     def set(self, ref: str, accept: bool) -> dict[str, Any]:
         provider = provider_of(ref)
+        if accept and _extra_base(provider) and not _active(provider):
+            raise ValueError(f"{provider} is not an active account; finish signing in to it or choose another model")
         self.store.set_preference(
             self._key(provider), json.dumps({"version": NOTICE_VERSION, "accepted_at": self.clock()}) if accept else None)
         return self.status(ref)

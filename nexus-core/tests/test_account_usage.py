@@ -14,6 +14,7 @@ from nexus.llmhub.auth import SIGN_INS
 from nexus.llmhub.auth import codex as codex_auth
 from nexus.llmhub.auth.claude_direct_store import DirectStore
 from nexus.llmhub.auth.store import CredentialStore
+from nexus.llmhub.providers import PROVIDERS
 from nexus.manager.consent import Consent
 from nexus.store import Store
 
@@ -225,7 +226,7 @@ def test_consent_is_per_account_with_the_base_policy(tmp_path, base):
         first = consent.set(f"{base}/model", True)
         status = consent.status(f"{second}/model")
         assert status["required"] is True and status["provider"] == second
-        assert accounts.get(second).label in status["notice"]
+        assert f"{accounts.get(second).label} ({PROVIDERS[base].label})" in status["notice"]
         assert ("goes to OpenAI" in status["notice"]) == (base == "codex")
         consent.set(f"{second}/model", True)
         consent.set(f"{second}/model", False)
@@ -235,6 +236,63 @@ def test_consent_is_per_account_with_the_base_policy(tmp_path, base):
         assert consent.status(f"{base}/model")["required"] is True
     finally:
         store.close()
+
+
+def corrupt(home):
+    (home / "accounts.json").write_text("{")
+    (home / "accounts.json").chmod(0o600)
+
+
+@pytest.fixture
+def consent(tmp_path):
+    store = Store(tmp_path / "consent.db")
+    yield Consent(store)
+    store.close()
+
+
+def test_a_renamed_account_notice_still_names_its_provider(home, consent):
+    second = account("claude")
+    accounts.rename(second, "Work")
+    assert f"sent to Work ({PROVIDERS['claude'].label}), which" in consent.status(f"{second}/m")["notice"]
+    corrupt(home)
+    assert f"({PROVIDERS['claude'].label})" in consent.status(f"{second}/m")["notice"]
+
+
+@pytest.mark.parametrize("state", ["pending", "removed", "unknown", "corrupt"])
+def test_consent_needs_an_active_account_and_can_always_be_withdrawn(home, consent, state):
+    second = accounts.create("claude").id
+    if state in ("removed", "corrupt"):
+        accounts.activate(second)
+        consent.set(f"{second}/m", True)
+    if state == "removed":
+        accounts.remove(second)
+    elif state == "unknown":
+        second = "claude-9"
+    elif state == "corrupt":
+        corrupt(home)
+    status = consent.status(f"{second}/m")
+    assert status["required"] is True and status["accepted_at"] is None
+    with pytest.raises(ValueError, match="not an active account"):
+        consent.set(f"{second}/m", True)
+    assert consent.set(f"{second}/m", False)["accepted_at"] is None
+    assert consent.store.preference(f"manager.consent.{second}") is None
+
+
+def test_a_reused_pending_id_still_needs_consent(consent):
+    first = accounts.create("claude").id
+    with pytest.raises(ValueError):
+        consent.set(f"{first}/m", True)
+    accounts.drop_pending(first)
+    assert account("claude") == first
+    assert consent.status(f"{first}/m")["required"] is True
+
+
+@pytest.mark.parametrize("provider", ["codex", "openai", "claude"])
+def test_first_account_notice_is_unchanged(consent, provider):
+    notice = consent.set(f"{provider}/m", True)["notice"]
+    assert f"is sent to {PROVIDERS[provider].label}, which runs it." in notice
+    assert notice.endswith("this goes to OpenAI.") == (provider != "claude")
+    assert consent.status(f"{provider}/m")["required"] is False
 
 
 def test_doctor_names_extra_accounts_by_label():
