@@ -118,6 +118,19 @@ async def test_patch_writes_only_that_switch_and_keeps_everything_else(env):
     assert 'env = { API_TOKEN = "s3cret-value" }' in path.read_text()
 
 
+async def test_config_patch_refuses_lsp_servers_so_a_masked_secret_cannot_be_written(env):
+    _rt, client, home = env
+    path = home / "config.toml"
+    path.write_text(ORIGINAL)
+    config = (await client.get("/api/config")).json()
+    servers = config["values"]["lsp"]["servers"]
+    assert servers["python"]["env"] == {"API_TOKEN": "********"}
+    response = await client.patch("/api/config", json={"expected_revision": config["revision"],
+                                                      "set": {"lsp.servers": servers}})
+    assert response.status_code == 400 and response.json() == {"error": "invalid setting: lsp.servers"}
+    assert path.read_text() == ORIGINAL
+
+
 @pytest.mark.parametrize("text", [
     "",
     "[lsp]\nenabled = true\n",

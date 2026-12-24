@@ -828,7 +828,12 @@ class LspManager:
                     server=entry.server_path, reason=f"still starting after {limit:g}s",
                 )
             except asyncio.CancelledError:
-                raise
+                # A cancelled start means the server was stopped, unless this caller was cancelled too.
+                current = asyncio.current_task()
+                if not task.cancelled() or (current is not None and current.cancelling()):
+                    raise
+                return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
+                                     reason="the language server was stopped")
             except Exception as error:  # noqa: BLE001 - start task normally returns typed outcomes
                 return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
                                      reason=f"could not start {entry.language} language server: {error}")
