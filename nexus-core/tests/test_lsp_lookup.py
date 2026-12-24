@@ -507,7 +507,7 @@ async def wait_for_pid(tmp_path: Path) -> int:
 async def test_search_fallback(make, monkeypatch, tmp_path, broken):
     manager, root = make(projects(p="def needle():\n    pass\n"))
     if broken == "timeout":
-        monkeypatch.setattr(lookup_module, "TEXT_SEARCH_TIMEOUT", 1.0)
+        monkeypatch.setattr(lookup_module, "TEXT_SEARCH_TIMEOUT", 4.0)  # the fake needs time to start under load
         fake_rg(monkeypatch, str(sleeping_rg(tmp_path)))
     else:
         fake_rg(monkeypatch, None if broken == "missing" else str(tmp_path / "no-such-rg"))

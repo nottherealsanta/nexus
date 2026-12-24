@@ -1,6 +1,6 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** In progress; 16.0 (measurements), 16.1 (client) and 16.2 (manager) done; the user approved implementation on 2026-12-23.
+**Status:** In progress; 16.0–16.3 and the Core half of 16.4 (routes, doctor) done; the Settings rows are being built. The user approved implementation on 2026-12-23. 16.5 needs the user's models and run count.
 **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
@@ -174,13 +174,25 @@ cancellation, a crash mid-request, malformed output and an unanswered request.
 leaving no processes, and a lookup straight after an `edit` and after a `git checkout` returning the new line.
 Real-server tests, skipped when missing: no `ok` with an empty list during a cold Rust start, and `Cargo.lock` unchanged.
 
-### 16.3 Kernel function — `nexus/lsp/lookup.py`, `kernels.py`, `runtime.py`, `tools/code.py`
+### 16.3 Kernel function — `nexus/lsp/lookup.py`, `kernels.py`, `runtime.py`, `tools/code.py` — done 2026-12-24
 
 The function above, with decisions 1, 2 and 9.
 
 **Done when:** tests show it runs in a cell and under `asyncio.gather`; it is absent from the provider's tool list; an
 existing session's stored definitions are byte-identical; a shared kernel uses the calling sub agent's folder and
 permissions; denied files never appear; cancelling a cell cancels the request but not the shared server.
+
+**Decided while building:**
+
+- With no rule, `lsp` runs without asking, like `read`, and forks may use it. A session without the `read` tool gets
+  `unavailable`, because results contain file text.
+- Without `path`, ripgrep first picks the projects whose files contain the name (at most 4), so unrelated servers never
+  start. This checkout has 13 candidate projects. A name in both `nexus-rune` and `nexus-tui` starts two Rust servers:
+  8 s and 5.4 GB measured for `CodeEditor`; a Python name takes 0.1 s and 50 MB.
+- An outline of `runtime.py` first blocked Core's event loop for 3 s; files are now split into lines once, off the loop
+  (about 25 ms).
+- The `code` description mentions `lsp` even while it is off by default (decision 2), so a model may try it and get
+  `unavailable`.
 
 ### 16.4 Settings and doctor
 
