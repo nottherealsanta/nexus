@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import executables
 from ..tools.base import ToolError
 from .client import (
     CONTENT_MODIFIED,
@@ -39,6 +40,8 @@ PUSH_DIAGNOSTICS_WAIT = 3.0
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PROJECTS = 4
 MAX_SCANNED_DIRS = 2000
+TEXT_SEARCH_TIMEOUT = 5.0
+MAX_SEARCH_BYTES = 8 * 1024 * 1024
 TEXT_LIMIT = 200
 HOVER_LIMIT = 4000
 MESSAGE_LIMIT = 1000
@@ -161,23 +164,24 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _name_offset(text: str, symbol: _Symbol) -> int | None:
-    """The offset of a symbol's name; flat symbol answers only give the whole declaration."""
-    lines = _line_offsets(text)
+def _find_name(lines: list[tuple[int, str]], symbol: _Symbol) -> tuple[int, int] | None:
+    """A symbol's name as (line, offset); flat symbol answers only give the whole declaration."""
     first, last = (symbol.start, symbol.end) if symbol.selection is None else (symbol.selection,) * 2
-    span = lines[max(first, 0): last + 1]
     declaration = re.compile(
         r"(?:\b(?:def|class|fn|struct|enum|trait|mod|type|const|static|union)\s+|macro_rules!\s*)"
         rf"({re.escape(symbol.name)})(?!\w)"
     )
-    for start, line in span:
-        if match := declaration.search(line):
-            return start + match.start(1)
     word = _word(symbol.name)
-    for start, line in span:
-        if not line.lstrip().startswith(("//", "#")) and (match := word.search(line)):
-            return start + match.start()
-    return None
+    fallback: tuple[int, int] | None = None
+    for index in range(max(first, 0), min(last + 1, len(lines))):
+        start, line = lines[index]
+        if symbol.name not in line:
+            continue
+        if match := declaration.search(line):
+            return index, start + match.start(1)
+        if fallback is None and not line.lstrip().startswith(("//", "#")) and (match := word.search(line)):
+            fallback = index, start + match.start()
+    return fallback
 
 
 def _container_name(name: str) -> str:
@@ -274,6 +278,47 @@ def _hover_text(result: Any) -> str:
     return "\n\n".join(texts)
 
 
+# --- text search ---------------------------------------------------------------------------------------------
+
+
+async def _files_containing(workspace: Path, text: str, extensions: set[str], *, word: bool) -> list[str] | None:
+    """Workspace-relative files containing `text`, by ripgrep; None when it cannot say."""
+    rg = await asyncio.to_thread(executables.find, "rg")
+    if rg is None:
+        return None
+    args = [rg, "--no-config", "--files-with-matches", "--null", "--no-messages", "--fixed-strings"]
+    args += ["--case-sensitive", "--word-regexp"] if word else ["--ignore-case"]
+    # A type, unlike --glob, does not override .gitignore or include hidden files.
+    for extension in sorted(extensions):
+        args += ["--type-add", f"lsp:*{extension}"]
+    args += ["--type", "lsp", "-e", text, "--", "."]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *args, cwd=workspace, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL)
+    except OSError:
+        return None
+    output = bytearray()
+    try:
+        async with asyncio.timeout(TEXT_SEARCH_TIMEOUT):
+            assert process.stdout is not None
+            while chunk := await process.stdout.read(64 * 1024):
+                output += chunk
+                if len(output) > MAX_SEARCH_BYTES:
+                    return None
+            code = await process.wait()
+    except TimeoutError:
+        return None
+    finally:
+        if process.returncode is None:
+            process.kill()
+            # Drain the pipe too, or wait() can stall on a full one.
+            await process.communicate()
+    if code not in (0, 1):
+        return None
+    return [os.fsdecode(name) for name in bytes(output).split(b"\0") if name]
+
+
 # --- one lookup ----------------------------------------------------------------------------------------------
 
 
@@ -287,6 +332,7 @@ class _Lookup:
         self.deadline = asyncio.get_running_loop().time() + TIME_LIMIT
         self.table: LanguageTable | None = None
         self.files: dict[Path, str | None] = {}
+        self.split: dict[Path, list[tuple[int, str]]] = {}
         self.actions: dict[Path, str] = {}
         self.servers: list[str] = []
         self.notes: list[str] = []
@@ -300,16 +346,22 @@ class _Lookup:
 
     async def text(self, path: Path) -> str | None:
         if path not in self.files:
-            def read() -> str | None:
+            def read() -> tuple[str | None, list[tuple[int, str]]]:
                 try:
                     if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
-                        return None
-                    return path.read_text(encoding="utf-8")
+                        return None, []
+                    text = path.read_text(encoding="utf-8")
                 except (OSError, UnicodeDecodeError):
-                    return None
+                    return None, []
+                return text, _line_offsets(text)
 
-            self.files[path] = await asyncio.to_thread(read)
+            self.files[path], self.split[path] = await asyncio.to_thread(read)
         return self.files[path]
+
+    async def file_lines(self, path: Path) -> list[tuple[int, str]]:
+        """The file's lines, split once per lookup; empty when it cannot be read."""
+        await self.text(path)
+        return self.split[path]
 
     def permission(self, path: Path) -> str:
         if path not in self.actions:
@@ -399,15 +451,14 @@ class _Lookup:
         line = symbol.start if symbol.selection is None else symbol.selection
         end = symbol.end - (1 if symbol.end_character == 0 and symbol.end > symbol.start else 0)
         if symbol.selection is None and self.permission(path) == "allow":
-            text = await self.text(path)
-            offset = _name_offset(text, symbol) if text is not None else None
-            if offset is not None:
-                line = position_from_offset(text, offset)["line"]
+            found = _find_name(await self.file_lines(path), symbol)
+            if found is not None:
+                line = found[0]
         return _Item(path, line + 1, max(end, line) + 1, symbol.name, symbol.kind)
 
     # --- projects (no path) -------------------------------------------------------------------------------
 
-    async def projects(self) -> list[_Project]:
+    async def projects(self, text: str, *, word: bool) -> list[_Project]:
         assert self.table is not None
         language = self.values["language"]
         if not self.table.enabled:
@@ -422,13 +473,44 @@ class _Lookup:
         candidates = await asyncio.to_thread(self.scan, specs, running)
         if not candidates:
             raise _Stop("unavailable", "no project for an enabled language was found in the workspace")
+        narrowed = True
+        if len(candidates) > 1:
+            extensions = {extension for spec in specs for extension in spec.extensions}
+            files = await _files_containing(self.workspace, text, extensions, word=word)
+            if files is None:
+                narrowed = False
+            else:
+                running_keys = {(name, root.resolve()) for name, root in running}
+                candidates = await asyncio.to_thread(self.narrow, candidates, specs, running_keys, files)
+                if not candidates:
+                    raise _Stop("not_found", "no project file contains the name")
         searched = candidates[:MAX_PROJECTS]
         note = "Searched projects: " + ", ".join(
             f"{project.language} at {self.folder(project.root)}" for project in searched)
         if len(candidates) > MAX_PROJECTS:
             note += f"; {len(candidates) - MAX_PROJECTS} more were skipped"
         self.notes.append(note + ".")
+        if not narrowed:
+            self.notes.append("Projects were not narrowed by text search.")
         return searched
+
+    def narrow(self, candidates: list[_Project], specs: list[ServerSpec], running: set[tuple[str, Path]],
+               files: list[str]) -> list[_Project]:
+        """Projects owning a matching file: running ones first, then by number of files. Blocking."""
+        roots = {(project.language, project.root): project for project in candidates}
+        counts: dict[tuple[str, Path], int] = {}
+        for name in files:
+            path = self.workspace / name
+            for spec in specs:
+                if path.suffix.lower() not in spec.extensions:
+                    continue
+                for directory in path.parents:
+                    if (spec.language, directory) in roots:
+                        key = (spec.language, directory)
+                        counts[key] = counts.get(key, 0) + 1
+                        break
+        ordered = sorted(counts, key=lambda key: (key not in running, -counts[key], str(key[1]), key[0]))
+        return [roots[key] for key in ordered]
 
     def scan(self, specs: list[ServerSpec], running: list[tuple[str, Path]]) -> list[_Project]:
         """Running roots first, then marker folders up to two levels down. Blocking."""
@@ -467,7 +549,7 @@ class _Lookup:
         matches: list[_Match] = []
         failures: list[_Stop] = []
         answered = False
-        for project in await self.projects():
+        for project in await self.projects(query, word=exact):
             try:
                 async with await self.acquire(project.root, project.language) as result:
                     client = self.usable(result)
@@ -588,10 +670,10 @@ class _Lookup:
             client = self.usable(result)
             await self.open(client, path, match.project.language)
             text = await self.text(path)
-            offset = _name_offset(text, match.symbol) if text is not None else None
-            if offset is None:
+            found_name = _find_name(await self.file_lines(path), match.symbol)
+            if text is None or found_name is None:
                 return self.finish("not_found", reason=f"could not find the name {name} in its file")
-            return await self.at(client, path, text, offset, name)
+            return await self.at(client, path, text, found_name[1], name)
 
     async def outline_match(self, match: _Match, containers: list[str]) -> bool:
         async with await self.acquire(match.project.root, match.project.language) as result:
@@ -610,7 +692,7 @@ class _Lookup:
         line = self.values["line"]
         offset: int | None = None
         if line is not None:
-            lines = _line_offsets(text)
+            lines = await self.file_lines(path)
             if line <= len(lines) and (match := _word(name).search(lines[line - 1][1])):
                 offset = lines[line - 1][0] + match.start()
         else:
@@ -621,8 +703,8 @@ class _Lookup:
             if len(symbols) > 1:
                 items = [await self.symbol_item(path, node) for node in symbols]
                 return await self.answer(items, status="ambiguous")
-            if symbols:
-                offset = _name_offset(text, symbols[0])
+            if symbols and (found := _find_name(await self.file_lines(path), symbols[0])):
+                offset = found[1]
             if offset is None and (match := _word(symbol).search(text)):
                 offset = match.end() - len(name)
         if offset is None:
@@ -743,8 +825,8 @@ class _Lookup:
             if self.permission(item.path) == "allow":
                 if item.message is not None:
                     row["text"] = item.message
-                elif (text := await self.text(item.path)) is not None:
-                    lines = _line_offsets(text)
+                else:
+                    lines = await self.file_lines(item.path)
                     if item.line <= len(lines):
                         row["text"] = _clip(lines[item.line - 1][1].strip(), TEXT_LIMIT)
             rows.append(row)

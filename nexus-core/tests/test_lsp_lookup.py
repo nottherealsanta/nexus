@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -184,6 +185,48 @@ async def test_diagnostics(make):
     assert (await ask(empty_manager, root, action="diagnostics", path="a.py"))["status"] == "unsupported"
 
 
+async def test_push_only_diagnostics(make):
+    manager, root = make(env={"FAKE_MISSING": "diagnosticProvider", "FAKE_PUSH_DIAGNOSTICS": "1"})
+    result = await ask(manager, root, action="diagnostics", path="a.py")
+    assert result["status"] == "ok"
+    assert result["items"] == [{"path": "a.py", "line": 2, "end_line": 2, "name": "", "kind": "diagnostic",
+                                "severity": "warning", "text": "pushed on open"}]
+
+
+@pytest.mark.parametrize("name,expected", [("m.rs", [("m.rs", 1)]), ("m.py", [])])
+async def test_implementations_keeps_the_definition_only_in_rust(make, tmp_path, name, expected):
+    uri = (tmp_path / "ws" / name).resolve().as_uri()
+    found = {"result": [{"uri": uri, "range": {"start": {"line": 0, "character": 3},
+                                               "end": {"line": 0, "character": 6}}}]}
+    manager, root = make({name: "def run(): run()\n"}, script={
+        "textDocument/implementation": found, "textDocument/definition": found})
+    result = await ask(manager, root, action="implementations", path=name, symbol="run", line=1,
+                       language="python")
+    assert result["status"] == "ok" and places(result) == expected
+
+
+@pytest.mark.parametrize("args", [
+    {"action": "symbols", "path": "big.py", "limit": 500},
+    {"action": "references", "path": "big.py", "symbol": "f0", "line": 1, "limit": 500},
+])
+async def test_large_files_are_split_once(make, monkeypatch, args):
+    text = "".join(f"def f{index}():\n    return f0\n" for index in range(600))
+    manager, root = make({"big.py": text})
+    calls = {"_line_offsets": 0, "position_from_offset": 0}
+
+    def counting(name, original):
+        def counted(*a, **kw):
+            calls[name] += 1
+            return original(*a, **kw)
+        return counted
+
+    for function in calls:
+        monkeypatch.setattr(lookup_module, function, counting(function, getattr(lookup_module, function)))
+    result = await ask(manager, root, **args)
+    assert len(result["items"]) == 500
+    assert calls["_line_offsets"] == 1 and calls["position_from_offset"] <= 1
+
+
 async def test_unsupported(make):
     manager, root = make(env={"FAKE_MISSING": "referencesProvider,workspaceSymbolProvider"})
     result = await ask(manager, root, action="references", path="a.py", symbol="use")
@@ -360,10 +403,10 @@ async def test_pathless_project_choice_and_cap(make):
     files |= {name: "" for name in (".hidden/pyproject.toml", "node_modules/x/pyproject.toml",
                                     "target/pyproject.toml", "deep/er/est/pyproject.toml")}
     manager, root = make(files)
-    result = await ask(manager, root, action="symbols", query="only1")
-    assert places(result) == [("p1/m.py", 1)]
-    assert "python at p0" in result["note"] and "python at p3" not in result["note"]
-    assert "2 more were skipped" in result["note"]
+    result = await ask(manager, root, action="symbols", query="ONLY")
+    assert places(result) == [(f"p{index}/m.py", 1) for index in range(4)]
+    assert "python at p3" in result["note"] and "python at p4" not in result["note"]
+    assert "1 more were skipped" in result["note"]
     assert not any(part in result["note"] for part in (".hidden", "node_modules", "target", "est"))
     assert len(manager.entries) == 4
 
@@ -376,6 +419,117 @@ async def test_running_root_is_a_candidate_and_no_candidates(make, tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     assert (await ask(manager, empty, action="symbols", query="deep"))["status"] == "unavailable"
+
+
+# --- narrowing projects by text ----------------------------------------------------------------------------------
+
+
+def projects(**contents: str) -> dict[str, str]:
+    files: dict[str, str] = {}
+    for name, text in contents.items():
+        files |= {f"{name}/pyproject.toml": "", f"{name}/m.py": text}
+    return files
+
+
+def roots(manager, root) -> set[str]:
+    return {entry.root.relative_to(root.resolve()).as_posix() for entry in manager.entries.values()}
+
+
+async def test_only_the_project_with_the_name_is_started(make):
+    files = projects(**{f"p{index}": "x = 1\n" for index in range(6)}, z="def Needle():\n    pass\n")
+    manager, root = make(files)
+    result = await ask(manager, root, action="definition", symbol="Needle")
+    assert result["status"] == "ok" and places(result) == [("z/m.py", 1)]
+    assert roots(manager, root) == {"z"} and "python at z." in result["note"] and "skipped" not in result["note"]
+
+
+async def test_nested_root_owns_its_files(make):
+    manager, root = make(projects(**{"outer": "x = 1\n", "outer/inner": "def nested():\n    pass\n"}))
+    await ask(manager, root, action="definition", symbol="nested")
+    assert roots(manager, root) == {"outer/inner"}
+
+
+@pytest.mark.parametrize("args", [{"action": "definition", "symbol": "Absent"}, {"action": "symbols", "query": "zz"}])
+async def test_no_match_starts_nothing(make, args):
+    manager, root = make(projects(p="absent = 1\n"))  # the symbol search is case-sensitive
+    result = await ask(manager, root, **args)
+    assert result["status"] == "not_found" and "no project file contains the name" in result["note"]
+    assert manager.entries == {}
+
+
+async def test_running_first_then_file_count(make):
+    files = projects(a1="def other():\n    pass\n", many="thing = 1\n", few="thing = 1\n", run="thing = 1\n")
+    files |= {"many/n.py": "thing = 2\n", "many/o.py": "things = 2\n"}
+    manager, root = make(files)
+    await ask(manager, root, action="symbols", path="run/m.py")
+    result = await ask(manager, root, action="definition", symbol="thing")
+    assert "python at run, python at many, python at few." in result["note"]
+
+
+async def test_cap_counts_matching_projects(make):
+    files = projects(**{f"p{index}": "needle = 1\n" for index in range(6)}, q="x = 1\n")
+    manager, root = make(files)
+    result = await ask(manager, root, action="definition", symbol="needle")
+    assert "2 more were skipped" in result["note"] and len(manager.entries) == 4
+
+
+@pytest.mark.parametrize("query", ["-x", "a.*(", "--files", "$(touch pwned)"])
+async def test_search_text_is_literal(make, query):
+    manager, root = make(projects(p=f"# {query}\ndef f():\n    pass\n", other="axxx = 1\n"))
+    result = await ask(manager, root, action="symbols", query=query)
+    assert "python at p." in result["note"] and "not narrowed" not in result["note"]
+    assert roots(manager, root) == {"p"} and not (root / "pwned").exists()
+
+
+def fake_rg(monkeypatch, path: str | None) -> None:
+    original = lookup_module.executables.find
+    monkeypatch.setattr(lookup_module.executables, "find",
+                        lambda name, *a, **kw: path if name == "rg" else original(name, *a, **kw))
+
+
+def sleeping_rg(tmp_path: Path) -> Path:
+    script = tmp_path / "slow-rg"
+    script.write_text(f"#!{sys.executable}\nimport os, time\n"
+                      f"open({str(tmp_path / 'rg.pid')!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+    script.chmod(0o755)
+    return script
+
+
+async def wait_for_pid(tmp_path: Path) -> int:
+    for _ in range(500):
+        with contextlib.suppress(OSError, ValueError):
+            return int((tmp_path / "rg.pid").read_text())
+        await asyncio.sleep(0.01)
+    raise AssertionError("the search did not start")
+
+
+@pytest.mark.parametrize("broken", ["missing", "timeout", "failing"])
+async def test_search_fallback(make, monkeypatch, tmp_path, broken):
+    manager, root = make(projects(p="def needle():\n    pass\n"))
+    if broken == "timeout":
+        monkeypatch.setattr(lookup_module, "TEXT_SEARCH_TIMEOUT", 1.0)
+        fake_rg(monkeypatch, str(sleeping_rg(tmp_path)))
+    else:
+        fake_rg(monkeypatch, None if broken == "missing" else str(tmp_path / "no-such-rg"))
+    result = await ask(manager, root, action="definition", symbol="needle")
+    assert result["status"] == "ok" and "not narrowed" in result["note"]
+    assert roots(manager, root) == {".", "p"}
+    if broken == "timeout":
+        with pytest.raises(ProcessLookupError):
+            os.kill(await wait_for_pid(tmp_path), 0)
+
+
+async def test_cancellation_kills_the_search(make, monkeypatch, tmp_path):
+    manager, root = make(projects(p="x = 1\n"))
+    fake_rg(monkeypatch, str(sleeping_rg(tmp_path)))
+    task = asyncio.create_task(lookup(manager, root, {"action": "definition", "symbol": "x"}, read_action=rules()))
+    pid = await wait_for_pid(tmp_path)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    with pytest.raises(ProcessLookupError):
+        os.kill(pid, 0)
+    assert manager.entries == {}
 
 
 # --- real servers ------------------------------------------------------------------------------------------------

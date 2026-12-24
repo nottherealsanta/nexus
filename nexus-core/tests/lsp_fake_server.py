@@ -337,6 +337,11 @@ def handle(message: dict):
     if method == "textDocument/didOpen":
         state["documents"].append({"method": method, "params": params})
         document = params["textDocument"]
+        if os.environ.get("FAKE_PUSH_DIAGNOSTICS"):
+            notify("textDocument/publishDiagnostics", {
+                "uri": document["uri"], "version": document["version"],
+                "diagnostics": [{"range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 1}},
+                                 "severity": 2, "message": "pushed on open"}]})
         state["open_docs"][document["uri"]] = document["text"]
         state["doc_versions"][document["uri"]] = document["version"]
         return
