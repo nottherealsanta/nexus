@@ -65,6 +65,22 @@ def test_no_import_or_registry_coupling():
     subprocess.run([sys.executable, "-c", code], check=True)
 
 
+async def test_stopping_an_exited_unreaped_group_is_not_an_error(monkeypatch):
+    """macOS answers EPERM, not ESRCH, when a group has exited but its leader is not reaped yet."""
+    from nexus.tools import bash
+
+    def refused(pid, sig):
+        raise PermissionError(1, "Operation not permitted")
+
+    process = await asyncio.create_subprocess_exec(sys.executable, "-c", "", start_new_session=True)
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "killpg", refused)
+        assert process.returncode is None
+        bash._kill(process)
+        await base.stop_process(process)
+    assert process.returncode == 0
+
+
 def test_environment_is_allowlisted():
     assert child_env({"HOME": "/h", "PATH": "/p", "PYTHONPATH": "bad", "ANTHROPIC_API_KEY": "bad",
                       "OPENAI_API_KEY": "bad", "AGY_TOKEN": "bad"}) == {"HOME": "/h", "PATH": "/p"}

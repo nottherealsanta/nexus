@@ -381,10 +381,14 @@ async def test_running_partial_served_exactly_and_deltas_are_never_stored(daemon
     assert rt.store.request(request["id"])["partial"]["parts"][0]["text"] == "start"
     assert "text_delta" not in rt.store.event_counts(sid)
     deltas = []
-    while not sub._queue.empty():
-        e = sub._queue.get_nowait()
-        if e["type"] == "text_delta":
-            deltas.append(e)
+    for _ in range(200):  # the delta is published after its partial is saved
+        while not sub._queue.empty():
+            e = sub._queue.get_nowait()
+            if e["type"] == "text_delta":
+                deltas.append(e)
+        if deltas:
+            break
+        await asyncio.sleep(0.01)
     assert len(deltas) == 1 and deltas[0]["id"] is None
     assert deltas[0]["data"]["request_id"] == request["id"]
     provider.hold.set()

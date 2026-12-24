@@ -171,8 +171,8 @@ async def interactive_usage(executable: str, env: dict[str, str], timeout: float
         if process is not None and process.returncode is None:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            except (ProcessLookupError, PermissionError):
+                pass  # macOS: EPERM for an exited group that is not reaped yet
             await process.wait()
         os.close(master)
         if slave >= 0:

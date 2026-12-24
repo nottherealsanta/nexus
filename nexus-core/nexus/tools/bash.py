@@ -35,8 +35,8 @@ BASH_OUTPUT_CHARS = 12_000  # bash's own cap; other tools keep MAX_OUTPUT_CHARS
 def _kill(proc: asyncio.subprocess.Process) -> None:
     try:
         os.killpg(proc.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass  # it exited between the timeout/cancel and the signal
+    except (ProcessLookupError, PermissionError):
+        pass  # it exited between the timeout/cancel and the signal (macOS: EPERM until it is reaped)
 
 
 def timeout_value(value: Any, *, foreground: bool = False) -> float | None:

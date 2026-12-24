@@ -118,13 +118,14 @@ async def protected_cleanup(action: Awaitable[None]) -> None:
 async def stop_process(process: asyncio.subprocess.Process) -> None:
     """Stop an owned live group and close owned pipes, never signal a reaped PID."""
     if process.returncode is None:
-        with suppress(ProcessLookupError):
+        # macOS answers EPERM for a group whose processes have exited but are not reaped yet.
+        with suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGTERM)
         try:
             await asyncio.wait_for(wait_for_exit(process), TERM_GRACE_SECONDS)
         except TimeoutError:
             if process.returncode is None:
-                with suppress(ProcessLookupError):
+                with suppress(ProcessLookupError, PermissionError):
                     os.killpg(process.pid, signal.SIGKILL)
                 await asyncio.wait_for(wait_for_exit(process), TERM_GRACE_SECONDS)
     # asyncio exposes no public close-pipes method. Only close after reaping so
