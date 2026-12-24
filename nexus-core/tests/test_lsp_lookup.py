@@ -184,6 +184,48 @@ async def test_diagnostics(make):
     assert (await ask(empty_manager, root, action="diagnostics", path="a.py"))["status"] == "unsupported"
 
 
+async def test_push_only_diagnostics(make):
+    manager, root = make(env={"FAKE_MISSING": "diagnosticProvider", "FAKE_PUSH_DIAGNOSTICS": "1"})
+    result = await ask(manager, root, action="diagnostics", path="a.py")
+    assert result["status"] == "ok"
+    assert result["items"] == [{"path": "a.py", "line": 2, "end_line": 2, "name": "", "kind": "diagnostic",
+                                "severity": "warning", "text": "pushed on open"}]
+
+
+@pytest.mark.parametrize("name,expected", [("m.rs", [("m.rs", 1)]), ("m.py", [])])
+async def test_implementations_keeps_the_definition_only_in_rust(make, tmp_path, name, expected):
+    uri = (tmp_path / "ws" / name).resolve().as_uri()
+    found = {"result": [{"uri": uri, "range": {"start": {"line": 0, "character": 3},
+                                               "end": {"line": 0, "character": 6}}}]}
+    manager, root = make({name: "def run(): run()\n"}, script={
+        "textDocument/implementation": found, "textDocument/definition": found})
+    result = await ask(manager, root, action="implementations", path=name, symbol="run", line=1,
+                       language="python")
+    assert result["status"] == "ok" and places(result) == expected
+
+
+@pytest.mark.parametrize("args", [
+    {"action": "symbols", "path": "big.py", "limit": 500},
+    {"action": "references", "path": "big.py", "symbol": "f0", "line": 1, "limit": 500},
+])
+async def test_large_files_are_split_once(make, monkeypatch, args):
+    text = "".join(f"def f{index}():\n    return f0\n" for index in range(600))
+    manager, root = make({"big.py": text})
+    calls = {"_line_offsets": 0, "position_from_offset": 0}
+
+    def counting(name, original):
+        def counted(*a, **kw):
+            calls[name] += 1
+            return original(*a, **kw)
+        return counted
+
+    for function in calls:
+        monkeypatch.setattr(lookup_module, function, counting(function, getattr(lookup_module, function)))
+    result = await ask(manager, root, **args)
+    assert len(result["items"]) == 500
+    assert calls["_line_offsets"] == 1 and calls["position_from_offset"] <= 1
+
+
 async def test_unsupported(make):
     manager, root = make(env={"FAKE_MISSING": "referencesProvider,workspaceSymbolProvider"})
     result = await ask(manager, root, action="references", path="a.py", symbol="use")

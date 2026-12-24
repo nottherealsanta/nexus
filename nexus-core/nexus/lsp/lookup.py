@@ -161,23 +161,24 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _name_offset(text: str, symbol: _Symbol) -> int | None:
-    """The offset of a symbol's name; flat symbol answers only give the whole declaration."""
-    lines = _line_offsets(text)
+def _find_name(lines: list[tuple[int, str]], symbol: _Symbol) -> tuple[int, int] | None:
+    """A symbol's name as (line, offset); flat symbol answers only give the whole declaration."""
     first, last = (symbol.start, symbol.end) if symbol.selection is None else (symbol.selection,) * 2
-    span = lines[max(first, 0): last + 1]
     declaration = re.compile(
         r"(?:\b(?:def|class|fn|struct|enum|trait|mod|type|const|static|union)\s+|macro_rules!\s*)"
         rf"({re.escape(symbol.name)})(?!\w)"
     )
-    for start, line in span:
-        if match := declaration.search(line):
-            return start + match.start(1)
     word = _word(symbol.name)
-    for start, line in span:
-        if not line.lstrip().startswith(("//", "#")) and (match := word.search(line)):
-            return start + match.start()
-    return None
+    fallback: tuple[int, int] | None = None
+    for index in range(max(first, 0), min(last + 1, len(lines))):
+        start, line = lines[index]
+        if symbol.name not in line:
+            continue
+        if match := declaration.search(line):
+            return index, start + match.start(1)
+        if fallback is None and not line.lstrip().startswith(("//", "#")) and (match := word.search(line)):
+            fallback = index, start + match.start()
+    return fallback
 
 
 def _container_name(name: str) -> str:
@@ -287,6 +288,7 @@ class _Lookup:
         self.deadline = asyncio.get_running_loop().time() + TIME_LIMIT
         self.table: LanguageTable | None = None
         self.files: dict[Path, str | None] = {}
+        self.split: dict[Path, list[tuple[int, str]]] = {}
         self.actions: dict[Path, str] = {}
         self.servers: list[str] = []
         self.notes: list[str] = []
@@ -300,16 +302,22 @@ class _Lookup:
 
     async def text(self, path: Path) -> str | None:
         if path not in self.files:
-            def read() -> str | None:
+            def read() -> tuple[str | None, list[tuple[int, str]]]:
                 try:
                     if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
-                        return None
-                    return path.read_text(encoding="utf-8")
+                        return None, []
+                    text = path.read_text(encoding="utf-8")
                 except (OSError, UnicodeDecodeError):
-                    return None
+                    return None, []
+                return text, _line_offsets(text)
 
-            self.files[path] = await asyncio.to_thread(read)
+            self.files[path], self.split[path] = await asyncio.to_thread(read)
         return self.files[path]
+
+    async def file_lines(self, path: Path) -> list[tuple[int, str]]:
+        """The file's lines, split once per lookup; empty when it cannot be read."""
+        await self.text(path)
+        return self.split[path]
 
     def permission(self, path: Path) -> str:
         if path not in self.actions:
@@ -399,10 +407,9 @@ class _Lookup:
         line = symbol.start if symbol.selection is None else symbol.selection
         end = symbol.end - (1 if symbol.end_character == 0 and symbol.end > symbol.start else 0)
         if symbol.selection is None and self.permission(path) == "allow":
-            text = await self.text(path)
-            offset = _name_offset(text, symbol) if text is not None else None
-            if offset is not None:
-                line = position_from_offset(text, offset)["line"]
+            found = _find_name(await self.file_lines(path), symbol)
+            if found is not None:
+                line = found[0]
         return _Item(path, line + 1, max(end, line) + 1, symbol.name, symbol.kind)
 
     # --- projects (no path) -------------------------------------------------------------------------------
@@ -588,10 +595,10 @@ class _Lookup:
             client = self.usable(result)
             await self.open(client, path, match.project.language)
             text = await self.text(path)
-            offset = _name_offset(text, match.symbol) if text is not None else None
-            if offset is None:
+            found_name = _find_name(await self.file_lines(path), match.symbol)
+            if text is None or found_name is None:
                 return self.finish("not_found", reason=f"could not find the name {name} in its file")
-            return await self.at(client, path, text, offset, name)
+            return await self.at(client, path, text, found_name[1], name)
 
     async def outline_match(self, match: _Match, containers: list[str]) -> bool:
         async with await self.acquire(match.project.root, match.project.language) as result:
@@ -610,7 +617,7 @@ class _Lookup:
         line = self.values["line"]
         offset: int | None = None
         if line is not None:
-            lines = _line_offsets(text)
+            lines = await self.file_lines(path)
             if line <= len(lines) and (match := _word(name).search(lines[line - 1][1])):
                 offset = lines[line - 1][0] + match.start()
         else:
@@ -621,8 +628,8 @@ class _Lookup:
             if len(symbols) > 1:
                 items = [await self.symbol_item(path, node) for node in symbols]
                 return await self.answer(items, status="ambiguous")
-            if symbols:
-                offset = _name_offset(text, symbols[0])
+            if symbols and (found := _find_name(await self.file_lines(path), symbols[0])):
+                offset = found[1]
             if offset is None and (match := _word(symbol).search(text)):
                 offset = match.end() - len(name)
         if offset is None:
@@ -743,8 +750,8 @@ class _Lookup:
             if self.permission(item.path) == "allow":
                 if item.message is not None:
                     row["text"] = item.message
-                elif (text := await self.text(item.path)) is not None:
-                    lines = _line_offsets(text)
+                else:
+                    lines = await self.file_lines(item.path)
                     if item.line <= len(lines):
                         row["text"] = _clip(lines[item.line - 1][1].strip(), TEXT_LIMIT)
             rows.append(row)
