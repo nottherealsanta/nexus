@@ -18,7 +18,7 @@ import httpx
 
 from . import daemon
 from .config import ConfigFile
-from .llmhub import catalog
+from .llmhub import accounts, catalog
 from .llmhub.hub import connected
 from .llmhub.providers import PROVIDERS
 
@@ -94,7 +94,10 @@ def check_daemon(found: dict[str, Any] | None) -> Row:
 
 
 def check_sign_ins() -> Row:
-    live = [pid for pid in connected() if pid != "mock"]
+    try:
+        live = [record.label if (record := accounts.get(pid)) else pid for pid in connected() if pid != "mock"]
+    except accounts.AccountsError as exc:
+        return _row("sign-ins", "fail", str(exc))
     if not live:
         return _row("sign-ins", "fail", f"no provider connected (`nexus login {next(iter(PROVIDERS))}`)")
     return _row("sign-ins", "ok", ", ".join(live))

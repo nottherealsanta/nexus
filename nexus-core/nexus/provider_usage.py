@@ -1,6 +1,6 @@
 """Usage for every connected provider (PLAN K11).
 
-Each signed-in provider gets a row: `{id, label, source, plan, windows, notes, error}`. Providers that expose plan
+Each signed-in account gets a row: `{id, base, label, source, plan, windows, notes, error}`. Providers that expose plan
 limits are asked for them concurrently; the rest say so in `notes` and still appear beside the others. A window is
 `{label, used_percent, resets_at (epoch seconds or None), period_seconds, kind, detail}` where `kind` is
 `five_hour`, `weekly`, `monthly` or `other` (per-model side quotas are `other`).
@@ -47,7 +47,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import httpx
 
 from .claude_usage import ExpiredCredentials, interactive_usage, oauth_credentials
-from .llmhub.auth import SIGN_INS, AuthError
+from .llmhub import accounts
+from .llmhub.auth import SIGN_INS, AuthError, sign_in_for
 from .llmhub.auth.claude import child_env, cli_path
 from .llmhub.auth.claude import status as claude_status
 from .llmhub.providers import PROVIDERS
@@ -567,8 +568,8 @@ async def _get(client: httpx.AsyncClient, url: str, headers: Mapping[str, str]) 
     return value
 
 
-async def _codex(client: httpx.AsyncClient) -> dict[str, Any]:
-    headers = await SIGN_INS["codex"]().headers()
+async def _codex(client: httpx.AsyncClient, pid: str = "codex") -> dict[str, Any]:
+    headers = await _auth(pid).headers()
     headers = {**headers, "accept": "application/json"}
     data = await _get(client, CODEX_URL, headers)
     result = parse_codex(data)
@@ -595,15 +596,15 @@ async def _codex(client: httpx.AsyncClient) -> dict[str, Any]:
     return result
 
 
-async def _copilot(client: httpx.AsyncClient) -> dict[str, Any]:
-    headers = await SIGN_INS["copilot"]().headers()
+async def _copilot(client: httpx.AsyncClient, pid: str = "copilot") -> dict[str, Any]:
+    headers = await _auth(pid).headers()
     return parse_copilot(await _get(client, COPILOT_URL, {
         "authorization": headers["authorization"], "accept": "application/json",
         "user-agent": headers.get("user-agent", "nexus/0.10")}))
 
 
-async def _opencode(client: httpx.AsyncClient) -> dict[str, Any]:
-    headers = await SIGN_INS["opencode"]().headers()
+async def _opencode(client: httpx.AsyncClient, pid: str = "opencode") -> dict[str, Any]:
+    headers = await _auth(pid).headers()
     return parse_opencode(await _get(client, OPENCODE_URL, {**headers, "accept": "application/json"}))
 
 
@@ -627,8 +628,8 @@ async def _opendesign_get(client: httpx.AsyncClient, url: str, control_key: str)
     return value
 
 
-async def _opendesign(client: httpx.AsyncClient) -> dict[str, Any]:
-    auth = SIGN_INS["opendesign"]()
+async def _opendesign(client: httpx.AsyncClient, pid: str = "opendesign") -> dict[str, Any]:
+    auth = _auth(pid)
     getter = getattr(auth, "control_key", None)
     if callable(getter):
         control_key = getter()
@@ -659,8 +660,8 @@ async def _xai_plan(client: httpx.AsyncClient, headers: Mapping[str, str]) -> st
     return _text(settings.get("subscription_tier_display"), 40)
 
 
-async def _grok(client: httpx.AsyncClient) -> dict[str, Any]:
-    headers = await SIGN_INS["grok"]().headers()
+async def _grok(client: httpx.AsyncClient, pid: str = "grok") -> dict[str, Any]:
+    headers = await _auth(pid).headers()
     headers = {**headers, "accept": "application/json"}
     billing, plan = await asyncio.gather(_get(client, XAI_BILLING_URL, headers), _xai_plan(client, headers),
                                          return_exceptions=True)
@@ -707,8 +708,8 @@ _claude_cache: dict[str, dict[str, Any]] = {}
 _claude_blocked: dict[str, float] = {}
 
 
-async def _claude_fetch(client: httpx.AsyncClient, token: str, plan: str) -> dict[str, Any]:
-    key = hashlib.sha256(token.encode()).hexdigest()
+async def _claude_fetch(client: httpx.AsyncClient, token: str, plan: str, pid: str = "claude") -> dict[str, Any]:
+    key = f"{pid}:{hashlib.sha256(token.encode()).hexdigest()}"
     def stale() -> dict[str, Any]:
         if key not in _claude_cache:
             raise UsageError("HTTP 429: Claude usage is rate limited; try again later")
@@ -755,8 +756,12 @@ async def _claude_fetch(client: httpx.AsyncClient, token: str, plan: str) -> dic
     return result
 
 
-async def _claude_direct(client: httpx.AsyncClient) -> dict[str, Any]:
-    auth = SIGN_INS["claude"]()
+async def _claude_direct(client: httpx.AsyncClient, pid: str = "claude") -> dict[str, Any]:
+    auth = _auth(pid)
+    if pid != "claude":
+        # Never the CLI: its profile and /usage belong to the first account.
+        headers = await auth.headers()
+        return await _claude_fetch(client, headers["authorization"].removeprefix("Bearer "), "", pid)
     try:
         token = await asyncio.to_thread(auth._token) if hasattr(auth, "_token") else None
     except ExpiredCredentials:
@@ -818,7 +823,7 @@ def parse_agy(data: Mapping[str, Any]) -> dict[str, Any]:
 AGY_USAGE_TIMEOUT = 20.0
 
 
-async def _agy(_client: httpx.AsyncClient) -> dict[str, Any]:
+async def _agy(_client: httpx.AsyncClient, _account: str = "agy") -> dict[str, Any]:
     """Antigravity external-worker usage from the CLI's own `/usage` command; no model turn, no credential read."""
     from .workers.base import child_env as worker_env
     from .workers.registry import cli_path as zmx_cli
@@ -855,18 +860,31 @@ _LIMIT_SOURCES = {
 }
 
 
+def _auth(account: str) -> Any:
+    return SIGN_INS[account]() if account in SIGN_INS else sign_in_for(account)
+
+
+def _signed_in(account: str) -> bool:
+    try:
+        return _auth(account).logged_in()
+    except Exception:  # noqa: BLE001 - an unreadable credential store means "not connected" here
+        return False
+
+
+def _extra_accounts(base: str) -> list[str]:
+    try:
+        return [a.id for a in accounts.list_accounts(base) if a.state == "active"]
+    except accounts.AccountsError:  # first accounts need no registry; doctor reports the broken file
+        return []
+
+
 def connected_providers() -> list[str]:
-    """Every signed-in provider, in the provider table's order."""
+    """Every signed-in account, in the provider table's order, extra accounts after their provider."""
     out: list[str] = []
     for pid in LABELS:
         if pid not in SIGN_INS or pid == "agy":
             continue
-        try:
-            logged_in = SIGN_INS[pid]().logged_in()
-        except Exception:  # noqa: BLE001 - an unreadable credential store means "not connected" here
-            logged_in = False
-        if logged_in:
-            out.append(pid)
+        out += [account for account in (pid, *_extra_accounts(pid)) if _signed_in(account)]
     from .workers.registry import cli_path as zmx_cli
     from .workers.registry import enabled as zmx_enabled
 
@@ -876,16 +894,18 @@ def connected_providers() -> list[str]:
 
 
 async def _row(provider: str, client: httpx.AsyncClient) -> dict[str, Any]:
-    row: dict[str, Any] = {"id": provider, "label": LABELS[provider], "source": SOURCES.get(provider, ""),
-                           "plan": "", "windows": [], "notes": [], "error": None,
-                           "dashboard_url": DASHBOARD_URLS.get(provider, ""), "reset_credits": None}
-    fetcher = _LIMIT_SOURCES.get(provider)
+    base = provider if provider in LABELS else accounts.base_of(provider)
+    row: dict[str, Any] = {"id": provider, "base": base,
+                           "label": LABELS[base] if base == provider else accounts.label_of(provider),
+                           "source": SOURCES.get(base, ""), "plan": "", "windows": [], "notes": [], "error": None,
+                           "dashboard_url": DASHBOARD_URLS.get(base, ""), "reset_credits": None}
+    fetcher = _LIMIT_SOURCES.get(base)
     if fetcher is None:
         row["notes"] = [NO_LIMITS_NOTE]
         return row
     try:
         async with asyncio.timeout(ROW_TIMEOUT):
-            row |= await fetcher(client)
+            row |= await fetcher(client, provider)
     except UsageError as exc:
         row["error"] = str(exc)
     except AuthError as exc:
@@ -913,6 +933,29 @@ async def providers_usage(client: httpx.AsyncClient | None = None) -> dict[str, 
     return {"fetched": datetime.now(UTC).timestamp(), "providers": list(rows)}
 
 
+def _current_row(row: dict[str, Any]) -> dict[str, Any] | None:
+    """A saved row as it applies now, from local files only; None when its account is gone.
+
+    Runs on the event loop, so it must not start the CLI or a Keychain lookup."""
+    account, base = row.get("id"), row.get("base")
+    if base not in SIGN_INS:  # agy, or a row saved before rows named their base
+        return row
+    try:
+        if account != base:
+            record = accounts.get(account)
+            if record is None or record.state != "active" or not _signed_in(account):
+                return None
+            return {**row, "label": record.label}
+        if base == "claude":
+            auth = _auth(account)
+            # `logged_in()` asks the Keychain for a CLI profile; a disconnect removes the stored entry.
+            store = getattr(auth, "store", None)
+            return row if store is None or store.read(auth.entry) is not None else None
+    except Exception:  # noqa: BLE001 - unreadable local state means "not connected" here
+        return None
+    return row if _signed_in(account) else None
+
+
 class UsageCache:
     """One durable snapshot shared by clients and the daemon's periodic refresh."""
 
@@ -927,13 +970,15 @@ class UsageCache:
         self.value = json.loads(row[0]) if row else {"fetched": None, "providers": []}
 
     def snapshot(self) -> dict[str, Any]:
-        return self.value
+        """The saved numbers for the accounts that are still signed in, under their current names."""
+        rows = [row for row in map(_current_row, self.value["providers"]) if row is not None]
+        return {**self.value, "providers": rows}
 
     async def refresh(self) -> dict[str, Any]:
         previous = self.value
         async with self.lock:
             if self.value is not previous:
-                return self.value
+                return self.snapshot()
             value = await providers_usage()
             def save(target: Any) -> None:
                 with target.db:
@@ -941,7 +986,7 @@ class UsageCache:
                                       (json.dumps(value),))
             await self.store.w.run(save)
             self.value = value
-            return value
+            return self.snapshot()
 
     async def run(self) -> None:
         while True:
