@@ -336,6 +336,9 @@ Code lookups through language servers ([plan 16](../plans/25-release/16-lsp-kern
 (`enabled = false`) until the 0.25 trial. While off, Core starts no language server and no file watcher. Only the
 user's own `$NEXUS10_HOME/config.toml` may name a server command; `[lsp]` in project files is ignored, and an
 executable located inside the project root is refused even when it is on `PATH`. Nexus never installs a server.
+Switching a server or all of LSP off stops the affected processes. `PATCH /api/lsp/{language}` ([api.md](api.md))
+changes one language's `enabled` without touching anything else in the file, and `nexus doctor` lists the same
+rows as `GET /api/lsp`.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

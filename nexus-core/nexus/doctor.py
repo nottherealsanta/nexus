@@ -181,6 +181,41 @@ def check_mcp(found: dict[str, Any] | None) -> Row:
     return _row("mcp", "ok", f"{len(servers)} server(s)" if servers else "none configured")
 
 
+def check_lsp(found: dict[str, Any] | None) -> list[Row]:
+    if found is None:
+        return [_row("lsp", "warn", "daemon not running, servers not checked")]
+    try:
+        body = _get(found, "/api/lsp")
+        enabled, servers = body["enabled"], body["servers"]
+    except (httpx.HTTPError, ValueError, KeyError) as exc:
+        return [_row("lsp", "fail", str(exc))]
+    config_errors = [s for s in servers if s["language"] is None]
+    if config_errors:
+        return [_row("lsp", "fail", s["reason"]) for s in config_errors]
+    if not enabled:
+        return [_row("lsp", "ok", "off")]
+    rows = []
+    for server in servers:
+        state = server["state"]
+        facts = [state, "enabled" if server["enabled"] else "switched off"]
+        if server.get("pid") is not None:
+            facts.append(f"pid {server['pid']}")
+        if server.get("memory_mb") is not None:
+            facts.append(f"{server['memory_mb']} MB")
+        roots = server.get("roots") or ([server["root"]] if server.get("root") else [])
+        if roots:
+            facts.append(", ".join(roots))
+        if server.get("server"):
+            facts.append(server["server"])
+        if server.get("reason"):
+            facts.append(server["reason"])
+        if state == "not_installed" and server.get("install_command"):
+            facts.append(f"install: {server['install_command']}")
+        level = "fail" if state == "failed" else "warn" if state == "not_installed" else "ok"
+        rows.append(_row(f"lsp {server['language']}", level, "; ".join(facts)))
+    return rows
+
+
 def check_voice() -> list[Row]:
     from .voice import status
     rows = []
@@ -264,7 +299,7 @@ def check_rust_builds() -> list[Row]:
 def run() -> list[Row]:
     found = daemon.discover()
     return [check_daemon(found), check_sign_ins(), check_catalog(), check_config(), check_agents(), check_containers(), check_search(),
-            check_firecrawl(), check_browser(), check_mcp(found), *check_voice(), check_rg(), *check_zmx(), *check_rust_builds()]
+            check_firecrawl(), check_browser(), check_mcp(found), *check_lsp(found), *check_voice(), check_rg(), *check_zmx(), *check_rust_builds()]
 
 
 RELEASES_URL = "https://api.github.com/repos/nottherealsanta/nexus/releases/latest"

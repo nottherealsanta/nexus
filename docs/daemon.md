@@ -1153,6 +1153,8 @@ that cannot run (disabled, not installed, refused inside the project root, busy 
 returns a typed `unavailable` result with a reason. Servers stop after their idle time, before a new start evicts
 least-recently-used idle servers while `max_servers`/`max_memory_mb` are exceeded (busy servers are never evicted),
 or on `stop`; Core shutdown politely shuts every server down and kills whatever remains in its process group.
+Switching a language or all of LSP off (or removing a language) stops its servers: at once when changed through the
+API, and within one maintenance tick (5 s) when `config.toml` is edited by hand.
 While a server runs it holds a `file_watch.py` lease on its root and forwards watched-file changes as
 `workspace/didChangeWatchedFiles`; open documents are brought up to date from disk before each lookup and on
 `edit`/`patch`/`write` notifications.

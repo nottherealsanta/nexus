@@ -685,6 +685,27 @@ class ConfigFile:
                 raise ValueError(f"MCP server {name} cannot be represented in TOML") from exc
         self._write_doc(doc)
 
+    def set_lsp_server_enabled(self, language: str, enabled: bool) -> dict[str, Any]:
+        """Write only `[lsp.servers.<language>] enabled`. The caller holds the config lock."""
+        _, doc, errors = self._fresh()
+        if errors:
+            raise ValueError("cannot edit invalid TOML")
+        table: Any = doc
+        for key in ("lsp", "servers", language):
+            child = table.get(key)
+            if child is None:
+                if isinstance(table, tomlkit.items.InlineTable):
+                    table[key] = tomlkit.inline_table()
+                else:
+                    table[key] = tomlkit.table(is_super_table=key != language)
+                child = table[key]
+            if not isinstance(child, dict):
+                raise TypeError(f"lsp.servers.{language} must be a table")
+            table = child
+        table["enabled"] = enabled
+        self._write_doc(doc)
+        return self.read()
+
     def patch(self, revision: str, set_values: dict[str, Any], unset: list[str]) -> dict[str, Any]:
         raw, doc, errors = self._fresh()
         if hashlib.sha256(raw).hexdigest() != revision:
