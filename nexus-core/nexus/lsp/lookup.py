@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .. import executables
 from ..tools.base import ToolError
 from .client import (
     CONTENT_MODIFIED,
@@ -39,6 +40,8 @@ PUSH_DIAGNOSTICS_WAIT = 3.0
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PROJECTS = 4
 MAX_SCANNED_DIRS = 2000
+TEXT_SEARCH_TIMEOUT = 5.0
+MAX_SEARCH_BYTES = 8 * 1024 * 1024
 TEXT_LIMIT = 200
 HOVER_LIMIT = 4000
 MESSAGE_LIMIT = 1000
@@ -275,6 +278,47 @@ def _hover_text(result: Any) -> str:
     return "\n\n".join(texts)
 
 
+# --- text search ---------------------------------------------------------------------------------------------
+
+
+async def _files_containing(workspace: Path, text: str, extensions: set[str], *, word: bool) -> list[str] | None:
+    """Workspace-relative files containing `text`, by ripgrep; None when it cannot say."""
+    rg = await asyncio.to_thread(executables.find, "rg")
+    if rg is None:
+        return None
+    args = [rg, "--no-config", "--files-with-matches", "--null", "--no-messages", "--fixed-strings"]
+    args += ["--case-sensitive", "--word-regexp"] if word else ["--ignore-case"]
+    # A type, unlike --glob, does not override .gitignore or include hidden files.
+    for extension in sorted(extensions):
+        args += ["--type-add", f"lsp:*{extension}"]
+    args += ["--type", "lsp", "-e", text, "--", "."]
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *args, cwd=workspace, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL)
+    except OSError:
+        return None
+    output = bytearray()
+    try:
+        async with asyncio.timeout(TEXT_SEARCH_TIMEOUT):
+            assert process.stdout is not None
+            while chunk := await process.stdout.read(64 * 1024):
+                output += chunk
+                if len(output) > MAX_SEARCH_BYTES:
+                    return None
+            code = await process.wait()
+    except TimeoutError:
+        return None
+    finally:
+        if process.returncode is None:
+            process.kill()
+            # Drain the pipe too, or wait() can stall on a full one.
+            await process.communicate()
+    if code not in (0, 1):
+        return None
+    return [os.fsdecode(name) for name in bytes(output).split(b"\0") if name]
+
+
 # --- one lookup ----------------------------------------------------------------------------------------------
 
 
@@ -414,7 +458,7 @@ class _Lookup:
 
     # --- projects (no path) -------------------------------------------------------------------------------
 
-    async def projects(self) -> list[_Project]:
+    async def projects(self, text: str, *, word: bool) -> list[_Project]:
         assert self.table is not None
         language = self.values["language"]
         if not self.table.enabled:
@@ -429,13 +473,44 @@ class _Lookup:
         candidates = await asyncio.to_thread(self.scan, specs, running)
         if not candidates:
             raise _Stop("unavailable", "no project for an enabled language was found in the workspace")
+        narrowed = True
+        if len(candidates) > 1:
+            extensions = {extension for spec in specs for extension in spec.extensions}
+            files = await _files_containing(self.workspace, text, extensions, word=word)
+            if files is None:
+                narrowed = False
+            else:
+                running_keys = {(name, root.resolve()) for name, root in running}
+                candidates = await asyncio.to_thread(self.narrow, candidates, specs, running_keys, files)
+                if not candidates:
+                    raise _Stop("not_found", "no project file contains the name")
         searched = candidates[:MAX_PROJECTS]
         note = "Searched projects: " + ", ".join(
             f"{project.language} at {self.folder(project.root)}" for project in searched)
         if len(candidates) > MAX_PROJECTS:
             note += f"; {len(candidates) - MAX_PROJECTS} more were skipped"
         self.notes.append(note + ".")
+        if not narrowed:
+            self.notes.append("Projects were not narrowed by text search.")
         return searched
+
+    def narrow(self, candidates: list[_Project], specs: list[ServerSpec], running: set[tuple[str, Path]],
+               files: list[str]) -> list[_Project]:
+        """Projects owning a matching file: running ones first, then by number of files. Blocking."""
+        roots = {(project.language, project.root): project for project in candidates}
+        counts: dict[tuple[str, Path], int] = {}
+        for name in files:
+            path = self.workspace / name
+            for spec in specs:
+                if path.suffix.lower() not in spec.extensions:
+                    continue
+                for directory in path.parents:
+                    if (spec.language, directory) in roots:
+                        key = (spec.language, directory)
+                        counts[key] = counts.get(key, 0) + 1
+                        break
+        ordered = sorted(counts, key=lambda key: (key not in running, -counts[key], str(key[1]), key[0]))
+        return [roots[key] for key in ordered]
 
     def scan(self, specs: list[ServerSpec], running: list[tuple[str, Path]]) -> list[_Project]:
         """Running roots first, then marker folders up to two levels down. Blocking."""
@@ -474,7 +549,7 @@ class _Lookup:
         matches: list[_Match] = []
         failures: list[_Stop] = []
         answered = False
-        for project in await self.projects():
+        for project in await self.projects(query, word=exact):
             try:
                 async with await self.acquire(project.root, project.language) as result:
                     client = self.usable(result)
