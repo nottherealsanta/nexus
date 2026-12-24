@@ -1,6 +1,6 @@
 # 22 — Core stalls and TUI CPU
 
-**Status:** Done (2026-12-23), merged and pushed (`9247290f`). Open follow-ups: 22.11, and the two real-use rows below. **Depends on:** none; 22.4 follows [14](14-tui-remove-manager.md). **Blocks:** 09.
+**Status:** Done (2026-12-23), merged and pushed (`9247290f`). 22.11 fixed and merged 2026-12-24. Open follow-ups: the two real-use rows below. **Depends on:** none; 22.4 follows [14](14-tui-remove-manager.md). **Blocks:** 09.
 
 User request (2026-12-23): find out whether Python slows Nexus down, fix what does, remove the wake word and the Manager
 from the TUI, and measure the TUI's CPU again.
@@ -61,7 +61,7 @@ loop, which another language would not fix.
 | 22.9 | Core: cache the parsed config; encode wire payloads with orjson. 4.7 MiB history: 58.2 → 49.5 ms CPU per step | Merged 2026-12-23 (`cf61a6cb`, `dc5da466`) |
 | 22.6 | Core: `_job_finished` publishes without blocking the loop | Merged 2026-12-23 (`8ff44353`) |
 | 22.10 | Core: store each step's wire request without rewriting links to the whole history (shared groups of 32 messages) | Merged 2026-12-23 (`3e051380`, `19cca8ec`) |
-| 22.11 | Core: a second interrupt during the later waits of a turn's cleanup can leave the session busy (exists on main before this work) | Not started |
+| 22.11 | Core: a second interrupt during the later waits of a turn's cleanup can leave the session busy (exists on main before this work) | Fixed 2026-12-24: cleanup waits absorb further cancels (`tests/test_interrupt_cleanup.py`) |
 | 14 | TUI: remove the Manager, calls and wake word ([14](14-tui-remove-manager.md)) | Merged 2026-12-23 (TUI `5c3fc6d`, interface `e2140df`) |
 | 22.4 | TUI: stop redrawing when nothing visible changed; cache per-frame work the profile names | Merged 2026-12-23 (TUI `5c3fc6d`) |
 | 22.5 | Measure the TUI before 14, after 14 and after 22.4, in the same setup (`nexus-tui/tools/cpu_bench.py`) | Done 2026-12-23 |

@@ -5513,6 +5513,16 @@ class Runtime:
                 logging.getLogger(__name__).warning("turn %s: an interrupted event's bookkeeping failed: %r",
                                                     turn_id, current.exception())
 
+        async def finish(step: Awaitable[None]) -> None:
+            # A cleanup wait: another interrupt must not abort what follows it.
+            waiting = asyncio.ensure_future(step)
+            while not waiting.done():
+                try:
+                    await asyncio.wait({waiting})
+                except asyncio.CancelledError:
+                    continue
+            waiting.result()
+
         def begin_request(store: Store, step: int, model: str | None, effort: str | None) -> str:
             nonlocal begin_exec_started
             if not start_diag_done and begin_exec_started is None:
@@ -5864,19 +5874,25 @@ class Runtime:
                                                     turn_id, summary_error)
             if completed:
                 self.manager.after_turn(session_id)  # a topic line, only when the Manager is on and the topic moved
-            await self.browser.turn_ended(session_id)
+            await finish(self.browser.turn_ended(session_id))
             handed_off = False
             before = self.store.session(session_id)
+            task = asyncio.current_task()
             if completed and self.background_requests and before is not None \
                     and before.parent_id is not None and not before.fork \
+                    and not (task is not None and task.cancelling()) \
                     and not (self._model_ref(session_id) or "mock/").startswith("mock/"):
                 try:
+                    # Awaited in this task (`_check_turn_start` lets only it hand off), so an interrupt stops the handoff.
                     handed_off = await self._auto_handoff(session_id)
+                except asyncio.CancelledError:
+                    pass
                 except Exception:
                     logging.getLogger(__name__).exception("automatic handoff of child %s failed", session_id)
             self.turns.pop(session_id, None)
             self.cache_blocked[session_id] = False
-            await self._cache_waiting(session_id)
+            if session_id in self.warmers:  # no added yield when there is nothing to do
+                await finish(self._cache_waiting(session_id))
             # A reserved input whose first message did not commit remains pending.
             if input_id:
                 with self.store.db:
@@ -5905,8 +5921,8 @@ class Runtime:
             self.close_questions({session_id}, "the turn ended without an answer")
             leftover = self.inboxes.pop(session_id, [])
             watcher = self.notify.get(session_id)  # a message sent as the turn ended starts another turn
-            if not handed_off:
-                await self._deliver(session_id)  # before idle, so the tree is never all idle while a parent is about to wake
+            if not handed_off and session_id in self.notify:
+                await finish(self._deliver(session_id))  # before idle, so the tree is never all idle while a parent is about to wake
             if handed_off:
                 self._move_to_continuation(session_id, leftover)
                 leftover = []
@@ -6107,10 +6123,10 @@ class Runtime:
         if task.done():
             return True
         task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
+        # Not `await task`: cancelling this caller (Core shutdown) must reach it, and the turn's cleanup absorbs cancels.
+        await asyncio.wait({task})
+        if not task.cancelled():
+            task.result()
         return True
 
     # -- approvals -------------------------------------------------------------
