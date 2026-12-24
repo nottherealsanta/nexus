@@ -20,16 +20,18 @@ origin. A separate account field was rejected: refs are plain strings in session
 | Which providers | Every one in `SIGN_INS`. Not `mock`, `claude-code` or `agy` |
 | Credentials | Same file as the base provider, under the instance id. Extra accounts **never** read environment credentials and do not offer `cli-profile`: both belong to the first account |
 | Same account twice | When the provider returns an identity (Claude account + organization; ChatGPT user + workspace), a sign-in matching another account fails and names it. Nothing is stored. Without an identity it is allowed |
-| First sign-in | The account stays `pending` until it succeeds. Cancel, failure or a Core restart drops it |
+| First sign-in | The account stays `pending` until it succeeds. A failure keeps it so the user can retry; cancel or a Core restart drops it. The CLI drops it on failure too |
 | Disconnect and remove | Disconnect keeps the row. Remove deletes the credentials and leaves a `removed` record; refs still parse, and a turn fails with "Claude 2 was removed; choose another model". The first account cannot be removed |
 | Reasoning | Signed or encrypted reasoning is tagged with the instance id and is not replayed to another account |
 | Switching | Never automatic. Existing agent fallbacks may name `claude-2/<model>`, which is the way to opt in |
 
 ## API
 
-- `GET /api/provider`: every row gains `base` and `account` (1 for the first); extra accounts follow their base.
+- `GET /api/provider`: every row gains `base`, `account` (1 for the first) and `state` (`active`, or `pending` until the
+  first sign-in succeeds); extra accounts follow their base.
 - `POST /api/provider/{base}/account` → 201 with the pending row. Sign-in then uses `/api/provider/{id}/login`.
 - `PATCH /api/provider/{id}/account` `{label}`; `DELETE /api/provider/{id}/account` → 204. Extra accounts only.
+- Event `provider.account` `{provider, base, label, action}`: `added`, `renamed` or `removed`.
 - Usage rows gain `base`; models from `GET /api/model` gain `provider_label` and `provider_base`.
 - CLI: `nexus login <provider> --new`; `login`, `logout`, `status` and `models` accept instance ids.
 
@@ -43,7 +45,7 @@ origin. A separate account field was rejected: refs are plain strings in session
 ## Steps
 
 - [x] 23.1 Core: registry, per-account sign-ins and stores, `hub`, `providers`, `catalog`, reasoning origin (2026-12-24, `1e278240`)
-- [ ] 23.2 Core: server routes and CLI (after 23.1)
+- [x] 23.2 Core: server routes and CLI (2026-12-24, `b76cd661`)
 - [x] 23.3 Core: usage rows, Manager consent (per account, notice always names the provider) and doctor (2026-12-24,
   `5ae3d29b`, `de588075`)
 - [ ] 23.4 Rune: account actions, icons and labels (after 23.2; coordinate `app.rs` and `settings.rs` with 16.4)

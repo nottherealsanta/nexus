@@ -999,13 +999,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
         def row(info: Any, account_id: str, label: str, number: int) -> dict[str, Any]:
             return {"id": account_id, "label": label, "dialect": info.dialect, "base_url": info.base_url,
-                    "catalog": info.catalog_id, "base": info.id, "account": number,
+                    "catalog": info.catalog_id, "base": info.id, "account": number, "state": "active",
                     "connected": account_id in live, "verified": info.verified}
 
         rows = []
         for i in PROVIDERS.values():
             rows.append(row(i, i.id, i.label, 1) | sign_in(i.id, i.id))
-            rows += [row(i, a.id, a.label, a.number) | sign_in(i.id, a.id) for a in hub.extras(i.id)]
+            rows += [row(i, a.id, a.label, a.number) | {"state": a.state} | sign_in(i.id, a.id) for a in hub.extras(i.id)]
         return rows + [row(i, i.id, i.label, 1) | {"verified": False, "methods": [], "zmx": True}
                        for i in zmx_visible().values()]
 

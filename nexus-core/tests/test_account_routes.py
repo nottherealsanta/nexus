@@ -96,7 +96,7 @@ async def test_rows_keep_first_accounts_and_list_extras_after_them(api, monkeypa
     before = await rows(api)
     assert (before["codex"]["base"], before["codex"]["account"]) == ("codex", 1)
     assert set(before["codex"]) == {"id", "label", "dialect", "base_url", "catalog", "connected", "verified",
-                                    "methods", "base", "account"}
+                                    "methods", "base", "account", "state"}
     monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-env")
     monkeypatch.setenv("OPENAI_API_KEY", "env")
     first = await rows(api)
@@ -108,6 +108,7 @@ async def test_rows_keep_first_accounts_and_list_extras_after_them(api, monkeypa
     assert after[claude]["note"] == "Experimental direct OAuth.\nNexus stores and refreshes its own tokens."
     assert after[claude]["methods"] == ["browser", "browser-long"]
     assert (after[claude]["account"], after[claude]["label"], after[claude]["connected"]) == (2, "Claude 2", False)
+    assert (after["claude"]["state"], after[claude]["state"]) == ("active", "pending")
     assert (after[openai]["key_env"], after[openai]["key_source"]) == (None, None)
     assert (after["openai"]["key_env"], after["openai"]["key_source"]) == ("OPENAI_API_KEY", "env")
 
@@ -144,7 +145,8 @@ async def test_failed_then_retried_sign_in_activates_before_connected(api, outco
     assert (await sign_in(api, extra, outcomes, "u"))["status"] == "connected"
     connected = [e for e in api.events if e[0] == "provider.login" and e[1]["status"] == "connected"]
     assert connected[0][2].state == "active"
-    assert (await rows(api))[extra]["connected"]
+    row = (await rows(api))[extra]
+    assert (row["connected"], row["state"]) == (True, "active")
 
 
 async def test_cancelled_sign_in(api, outcomes):
