@@ -180,6 +180,7 @@ class LspManager:
         self.env = dict(env) if env is not None else None
         self.entries: dict[tuple[str, str], _Entry] = {}
         self._failures: dict[tuple[str, str], _Failure] = {}
+        self._stopping: dict[int, _Entry] = {}  # popped from `entries` but the process may still be alive
         self._lock = asyncio.Lock()
         self._start_lock = asyncio.Lock()
         self._shutdown_timeout = shutdown_timeout
@@ -250,6 +251,8 @@ class LspManager:
                 break
             with contextlib.suppress(Exception):
                 await self.sweep_idle()
+            with contextlib.suppress(Exception):
+                await self.reconcile()  # covers a hand-edited config
             now = self.clock()
             if now - self._last_lease_renew >= LEASE_RENEW_SECONDS:
                 self._last_lease_renew = now
@@ -455,6 +458,7 @@ class LspManager:
 
     async def _cleanup_failed(self, entry: _Entry) -> None:
         entry.stopping = True
+        self._stopping[id(entry)] = entry
         client = entry.client
         if client is not None:
             with contextlib.suppress(Exception):
@@ -464,6 +468,7 @@ class LspManager:
             exit_task.cancel()
             await asyncio.gather(exit_task, return_exceptions=True)
         self._release_watch(entry)
+        self._stopping.pop(id(entry), None)
 
     async def _watch_exit(self, entry: _Entry, client: LspClient) -> None:
         code = await client.wait_exit()
@@ -660,6 +665,7 @@ class LspManager:
 
     async def _shutdown_entry(self, entry: _Entry, *, timeout: float | None = None) -> None:
         entry.stopping = True
+        self._stopping[id(entry)] = entry
         limit = self._shutdown_timeout if timeout is None else timeout
         start_task = entry.start_task
         if start_task is not None and not start_task.done() and start_task is not asyncio.current_task():
@@ -674,6 +680,7 @@ class LspManager:
             exit_task.cancel()
             await asyncio.gather(exit_task, return_exceptions=True)
         self._release_watch(entry)
+        self._stopping.pop(id(entry), None)
 
     async def sweep_idle(self) -> list[str]:
         """Stop servers idle past their configured idle time; returns stopped `language@root` labels."""
@@ -886,13 +893,18 @@ class LspManager:
         rows: list[dict[str, Any]] = []
         now = self.clock()
         async with self._lock:
-            entries = list(self.entries.values())
+            entries = list(self.entries.values()) + [
+                entry for entry in self._stopping.values()
+                if entry.client is not None and entry.client.returncode is None
+            ]
             failures = dict(self._failures)
-        for language, spec in table.specs.items():
-            language_entries = [entry for entry in entries if entry.language == language and not entry.stopping]
+        # A language removed from the table keeps its row until its process is gone.
+        specs = {entry.language: entry.spec for entry in entries} | table.specs
+        for language, spec in specs.items():
+            language_entries = [entry for entry in entries if entry.language == language]
             row: dict[str, Any] = {
                 "language": language,
-                "enabled": bool(table.enabled and spec.enabled),
+                "enabled": bool(table.enabled and language in table.specs and spec.enabled),
                 "state": "disabled",
                 "pid": None,
                 "memory_mb": None,
@@ -901,10 +913,6 @@ class LspManager:
                 "install_command": spec.install_command,
                 "server": None,
             }
-            if not table.enabled:
-                row["reason"] = "LSP is disabled ([lsp] enabled = false)"
-                rows.append(row)
-                continue
             if language_entries:
                 pids = [entry.client.pid for entry in language_entries
                         if entry.client is not None and entry.client.pid is not None]
@@ -920,6 +928,10 @@ class LspManager:
                 reasons = [entry.stale_reason or entry.reason or entry.lock_failure for entry in language_entries
                            if entry.stale or entry.reason or entry.lock_failure]
                 row["reason"] = reasons[0] if reasons else None
+                rows.append(row)
+                continue
+            if not table.enabled:
+                row["reason"] = "LSP is disabled ([lsp] enabled = false)"
                 rows.append(row)
                 continue
             if not spec.enabled:
@@ -939,6 +951,23 @@ class LspManager:
             row["server"] = path
             rows.append(row)
         return rows
+
+    async def reconcile(self) -> int:
+        """Stop servers the current config no longer allows; returns how many were stopped."""
+        if not self.entries:
+            return 0
+        table = await self._table()
+        async with self._lock:
+            victims = [
+                entry for entry in self.entries.values()
+                if not table.enabled or entry.language not in table.specs or not table.specs[entry.language].enabled
+            ]
+            for entry in victims:
+                entry.stopping = True
+                self.entries.pop(entry.key, None)
+        await asyncio.gather(*(self._shutdown_entry(entry, timeout=self._shutdown_timeout) for entry in victims),
+                             return_exceptions=True)
+        return len(victims)
 
     async def stop(self, language: str | None = None, root: str | Path | None = None) -> int:
         """Stop matching running servers (all when neither is given); returns how many were stopped."""
