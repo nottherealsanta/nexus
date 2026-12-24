@@ -67,38 +67,56 @@ def _load_net() -> None:
 
 
 def _load_hub() -> None:
-    global catalog, SIGN_INS, AuthError, CredentialError, connected, PROVIDERS
+    global catalog, accounts, hub, sign_in_for, SIGN_INS, AuthError, CredentialError, connected, PROVIDERS
     if "PROVIDERS" not in globals():
+        from .llmhub import accounts as _accounts
         from .llmhub import catalog as _catalog
+        from .llmhub import hub as _hub
         from .llmhub.auth import SIGN_INS as _sign_ins
         from .llmhub.auth import AuthError as _auth_error
         from .llmhub.auth import CredentialError as _credential_error
+        from .llmhub.auth import sign_in_for as _sign_in_for
         from .llmhub.hub import connected as _connected
         from .llmhub.providers import PROVIDERS as _providers
         catalog, SIGN_INS, AuthError, CredentialError = _catalog, _sign_ins, _auth_error, _credential_error
         connected, PROVIDERS = _connected, _providers
+        accounts, hub, sign_in_for = _accounts, _hub, _sign_in_for
+
+
+def _provider_ids() -> list[str]:
+    """Every provider, each followed by its extra accounts."""
+    _load_hub()
+    return [pid for base in PROVIDERS for pid in (base, *(a.id for a in hub.extras(base)))]
+
+
+def _choice_ids() -> list[str]:
+    """For argparse, which runs before errors are handled: a home not migrated yet lists no accounts."""
+    from .paths import HomeNotMigrated
+
+    try:
+        return _provider_ids()
+    except HomeNotMigrated:
+        return list(PROVIDERS)
 
 
 class _ProviderChoices:
     """argparse `choices` that import the provider registry only when a value is checked or listed."""
 
     def __iter__(self):
-        _load_hub()
-        return iter(list(PROVIDERS))
+        return iter(_choice_ids())
 
     def __contains__(self, value: object) -> bool:
         _load_hub()
-        return value in PROVIDERS
+        return value in PROVIDERS or value in _choice_ids()
 
     def __len__(self) -> int:
-        _load_hub()
-        return len(PROVIDERS)
+        return len(_choice_ids())
 
 
 def __getattr__(name: str) -> Any:
     if name in ("httpx", "Client", "ApiError"):
         _load_net()
-    elif name in ("catalog", "SIGN_INS", "AuthError", "CredentialError", "connected", "PROVIDERS"):
+    elif name in ("catalog", "accounts", "hub", "sign_in_for", "SIGN_INS", "AuthError", "CredentialError", "connected", "PROVIDERS"):
         _load_hub()
     else:
         raise AttributeError(name)
@@ -1163,12 +1181,33 @@ async def _workspace(args: argparse.Namespace) -> None:
 
 
 async def _login(args: argparse.Namespace) -> None:
-    auth = SIGN_INS[args.provider]()
+    if args.label is not None and not args.new:
+        raise ValueError("--label goes with --new")
+    if args.new:
+        if args.provider not in SIGN_INS:
+            raise ValueError(f"--new adds an account to a provider, not to {args.provider}")
+        account = accounts.create(args.provider, args.label)
+        print(f"Adding {account.label} ({account.id}).")
+        try:
+            await _sign_in(args, account.id)
+        except BaseException:  # Ctrl-C included: an unfinished account is not kept
+            accounts.drop_pending(account.id)
+            raise
+    else:
+        await _sign_in(args, args.provider)
+    print(f"Logged in to {account.id if args.new else args.provider} "
+          f"({accounts.label_of(account.id if args.new else args.provider)}).")
+
+
+async def _sign_in(args: argparse.Namespace, provider: str) -> None:
+    auth = sign_in_for(provider)
     method = "device" if args.device else (args.method or auth.methods[0])
     if method not in auth.methods:
-        raise AuthError(f"{args.provider}: sign-in methods are {', '.join(auth.methods)}")
+        raise AuthError(f"{provider}: sign-in methods are {', '.join(auth.methods)}")
     await auth.login(method)
-    print(f"Logged in to {args.provider} ({PROVIDERS[args.provider].label}).")
+    hub.forget(provider)
+    if provider not in PROVIDERS:
+        accounts.activate(provider)
 
 
 def _migrate(yes: bool) -> int:
@@ -1206,15 +1245,16 @@ async def _models(args: argparse.Namespace) -> None:
     data, source = await catalog.load(refresh=args.refresh)
     print(f"{DIM}catalog: {source} · {catalog.CATALOG_URL}{RESET}")
     live = set(connected())
-    for pid, info in PROVIDERS.items():
+    for pid in _provider_ids():
         if args.provider and pid != args.provider:
             continue
+        info, label = PROVIDERS[accounts.base_of(pid)], accounts.label_of(pid)
         if pid not in live and not args.all:
-            print(f"\n{BOLD}{pid}{RESET} {DIM}{info.label} · not connected (nexus login {pid}){RESET}")
+            print(f"\n{BOLD}{pid}{RESET} {DIM}{label} · not connected (nexus login {pid}){RESET}")
             continue
         models = await catalog.list_models(data, pid)
         state = "connected" if pid in live else "not connected"
-        print(f"\n{BOLD}{pid}{RESET} {DIM}{info.label} · {state} · {len(models)} models from {'the OpenDesign API' if pid == 'opendesign' else 'models.dev/' + info.catalog_id}{RESET}")
+        print(f"\n{BOLD}{pid}{RESET} {DIM}{label} · {state} · {len(models)} models from {'the OpenDesign API' if info.id == 'opendesign' else 'models.dev/' + info.catalog_id}{RESET}")
         width = max((len(m.id) for m in models), default=0)
         for m in models:
             efforts = " ".join(m.efforts) if m.efforts else ("yes" if m.reasoning else "no")
@@ -1223,7 +1263,7 @@ async def _models(args: argparse.Namespace) -> None:
                 f"  {DIM}in/out{RESET} {_price(m.input_cost)}/{_price(m.output_cost)}"
                 f"  {DIM}reasoning{RESET} {efforts}  {DIM}{m.released or ''}{RESET}"
             )
-        if pid == "codex":
+        if info.id == "codex":
             print(f"  {YELLOW}Codex has no models.dev entry; this is the openai list filtered to reasoning gpt-* models.{RESET}")
 
 
@@ -1286,6 +1326,8 @@ def main(argv: list[str] | None = None) -> int:
     login.add_argument("provider", choices=_ProviderChoices())
     login.add_argument("--method", help="browser | device | api_key (default: the provider's first)")
     login.add_argument("--device", action="store_true", help="shorthand for --method device")
+    login.add_argument("--new", action="store_true", help="add another account of this provider and sign in to it")
+    login.add_argument("--label", help="with --new: the account's name (default: e.g. \"Claude 2\")")
     logout = sub.add_parser("logout", help="forget a provider's stored credentials")
     logout.add_argument("provider", choices=_ProviderChoices())
     sub.add_parser("status", help="which providers are connected")
@@ -1433,18 +1475,20 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "login":
             asyncio.run(_login(args))
         elif args.command == "logout":
-            SIGN_INS[args.provider]().logout()
-            print(f"Logged out of {args.provider}.")
+            hub.sign_out(args.provider)
+            suffix = "" if args.provider in PROVIDERS else f" ({accounts.label_of(args.provider)})"
+            print(f"Logged out of {args.provider}{suffix}.")
         elif args.command == "migrate":
             return _migrate(args.yes)
         elif args.command == "status":
             live = set(connected())
-            wide_id = max(len(pid) for pid in PROVIDERS)
-            wide_label = max(len(info.label) for info in PROVIDERS.values())
+            rows = [(pid, accounts.label_of(pid), PROVIDERS[accounts.base_of(pid)]) for pid in _provider_ids()]
+            wide_id = max(len(pid) for pid, _, _ in rows)
+            wide_label = max(len(label) for _, label, _ in rows)
             wide_dialect = max(len(info.dialect) for info in PROVIDERS.values())
-            for pid, info in PROVIDERS.items():
+            for pid, label, info in rows:
                 state = "connected" if pid in live else f"not connected (nexus login {pid})"
-                print(f"{pid:<{wide_id}}  {info.label:<{wide_label}}  {info.dialect:<{wide_dialect}}  {state}")
+                print(f"{pid:<{wide_id}}  {label:<{wide_label}}  {info.dialect:<{wide_dialect}}  {state}")
         elif args.command == "models":
             asyncio.run(_models(args))
         elif args.command == "voice":

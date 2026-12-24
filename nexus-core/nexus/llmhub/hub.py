@@ -8,6 +8,8 @@ uses is the user's last selection (see `Runtime.remembered_model`).
 
 from __future__ import annotations
 
+import logging
+
 from . import Provider, accounts
 from .auth import SIGN_INS, sign_in_for
 from .providers import PROVIDERS, make
@@ -20,8 +22,25 @@ def connected() -> list[str]:
     for pid in PROVIDERS:
         if pid == "mock" or SIGN_INS[pid]().logged_in():
             out.append(pid)
-        out += [a.id for a in accounts.list_accounts(pid) if a.state == "active" and sign_in_for(a.id).logged_in()]
+        out += [a.id for a in extras(pid) if a.state == "active" and _logged_in(a.id)]
     return out + connected_ids()
+
+
+def extras(base: str) -> list[accounts.Account]:
+    """The accounts of `base` that were not removed; none while the registry is unreadable."""
+    try:
+        return [a for a in accounts.list_accounts(base) if a.state != "removed"]
+    except accounts.AccountsError as exc:
+        logging.getLogger(__name__).warning("extra accounts unavailable (%s)", type(exc).__name__)
+        return []
+
+
+def _logged_in(account_id: str) -> bool:
+    try:
+        return sign_in_for(account_id).logged_in()
+    except Exception as exc:  # noqa: BLE001 - one unreadable account must not hide the other providers
+        logging.getLogger(__name__).warning("%s: credentials unreadable (%s)", account_id, type(exc).__name__)
+        return False
 
 
 def split_ref(ref: str) -> tuple[str, str]:

@@ -19,7 +19,8 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | --- | --- | --- |
 | GET | /api/info | daemon identity: version, pid, home, url, log generation and head |
 | GET | /api/debug/perf | request timings per route, slow requests, event-loop stalls with the requests in flight (docs/api.md#performance) |
-| GET | /api/provider | the provider table, with `connected` |
+| GET | /api/provider | the provider table, with `connected`; extra accounts follow their base |
+| POST/PATCH/DELETE | /api/provider/{id}/account | add (on a base id), rename or remove an extra account |
 | GET | /api/model | models of connected providers (models.dev); `?provider=` |
 | GET | /api/model/last | `{model, source}`: the remembered model for this agent, else the last selected anywhere |
 | GET | /api/draft/agent | `{agent}`: the agent last selected for a root session, `""` when none or it cannot run here; `?project=` |
@@ -144,6 +145,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 from __future__ import annotations
 
 import asyncio
+import errno
 import hashlib
 import hmac
 import json
@@ -186,8 +188,8 @@ from .eventlog import CursorError, Stream, format_cursor, parse_cursor
 from .inputs import InputBusy, InputNotFound
 from .jsonenc import JSONResponse, ajson
 from .jsonenc import dumps as json_dumps
-from .llmhub import catalog
-from .llmhub.auth import SIGN_INS, ApiKeyAuth, AuthError, CredentialError
+from .llmhub import accounts, catalog, hub
+from .llmhub.auth import SIGN_INS, ApiKeyAuth, AuthError, CredentialError, sign_in_for
 from .llmhub.hub import connected
 from .llmhub.providers import PROVIDERS
 from .llmhub.types import ProviderError
@@ -221,6 +223,7 @@ from .workers.registry import visible as zmx_visible
 from .workers.registry import warm_agy_models as zmx_warm_agy_models
 
 VERSION = version("nexus10")
+LOGIN_PORTS = {"codex": 1455, "claude": 54545}  # the loopback callback of each browser sign-in
 MAX_SPEAK_CHARS = 1200  # one Manager sentence is at most 400; this leaves room for a coalesced line
 # The HTTP API contract clients check before sending anything else. A change
 # that a client written for an older major cannot survive is a new major; new
@@ -678,38 +681,71 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     login_tasks: dict[str, asyncio.Task[None]] = {}
     login_states: dict[str, dict[str, Any]] = {}
 
+    async def cancel_login(provider: str) -> None:
+        task = login_tasks.pop(provider, None)
+        if task is not None:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    def publish_account(account: accounts.Account, action: str) -> None:
+        runtime.bus.publish("provider.account", {"provider": account.id, "base": account.base,
+                                                 "label": account.label, "action": action})
+
     async def provider_login(request: Request) -> Response:
         provider = request.path_params["id"]
+        account = None
         if provider not in SIGN_INS:
-            raise NotFound(f"unknown provider {provider}")
-        auth = SIGN_INS[provider]()
+            account = accounts.get(provider)
+            if account is None or account.state == "removed":
+                raise NotFound(f"unknown provider {provider}")
+        base = account.base if account else provider
         if request.method == "GET":
             return JSONResponse(login_states.get(provider, {"status": "idle"}))
         if request.method == "DELETE":
-            task = login_tasks.pop(provider, None)
-            if task is not None:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
-            auth.logout()
+            await cancel_login(provider)
+            dropped = account is not None and await asyncio.to_thread(accounts.drop_pending, provider)
+            if not dropped:
+                hub.forget(provider)
+                await asyncio.to_thread(hub.sign_out, provider)
             login_states.pop(provider, None)
             runtime.bus.publish("provider.login", {"provider": provider, "status": "signed_out"})
+            if dropped:
+                publish_account(account, "removed")
             return Response(status_code=204)
+        auth = sign_in_for(provider)
         body = await _body(request)
         if provider in login_tasks and not login_tasks[provider].done():
             raise Busy(f"{provider} sign-in already running")
         method = body.get("method", "device" if "device" in auth.methods else auth.methods[0])
         if method not in auth.methods:
             raise ValueError(f"{provider} sign-in methods are {', '.join(auth.methods)}")
+
+        async def finish(state: dict[str, Any]) -> None:
+            """Credentials are stored: the account exists before anyone hears `connected`."""
+            hub.forget(provider)  # no token of an earlier sign-in survives
+            if account is not None:
+                try:
+                    await asyncio.to_thread(accounts.activate, provider)
+                except Exception:  # noqa: BLE001 - whatever failed, keep no credentials for it
+                    with suppress(Exception):
+                        await asyncio.to_thread(hub.sign_out, provider)
+                    state.update(status="failed", message="Could not add the account; retry.",
+                                 verification_uri=None, user_code=None)
+                    return
+            state.update(status="connected", message=None, verification_uri=None, user_code=None)
+
         if method == "api_key":
             key = body.get("api_key")
             if not isinstance(key, str):
                 raise TypeError("api_key must be a string")
             try:
-                auth.set_key(key)
+                await asyncio.to_thread(auth.set_key, key)
             except AuthError as exc:
                 raise ValueError(str(exc)) from exc
-            state = {"provider": provider, "status": "connected"}
+            state = {"provider": provider}
+            await finish(state)
+            state = {k: v for k, v in state.items() if v is not None}
             login_states[provider] = state
             runtime.bus.publish("provider.login", state)
             return JSONResponse(state)
@@ -731,12 +767,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
         def handoff(url: str) -> bool:
             # The daemon never launches a browser: the client opens the URL.
-            notify(f"Open {url} to sign in to {'Claude' if provider == 'claude' else 'ChatGPT'}.")
+            notify(f"Open {url} to sign in to {'Claude' if base == 'claude' else 'ChatGPT'}.")
             return True
 
         async def run() -> None:
             try:
-                if method == "browser" or (provider == "claude" and method == "browser-long"):
+                if method == "browser" or (base == "claude" and method == "browser-long"):
                     await auth.login(method, notify=notify, browser_open=handoff)
                 else:
                     await auth.login(method, notify=notify)
@@ -744,15 +780,17 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 raise
             except AuthError as exc:
                 state.update(status="failed", message=str(exc), verification_uri=None, user_code=None)
-            except OSError:
-                state.update(status="failed", verification_uri=None, user_code=None,
-                             message=("Port 1455 is in use; try the device code." if method == "browser"
-                                      else "Sign-in failed; retry or use the local login command."))
+            except OSError as exc:
+                message = "Sign-in failed; retry or use the local login command."
+                if exc.errno == errno.EADDRINUSE and base in LOGIN_PORTS:
+                    other = "try the device code" if base == "codex" else "finish or cancel it and retry"
+                    message = f"Port {LOGIN_PORTS[base]} is in use (another sign-in may be running); {other}."
+                state.update(status="failed", verification_uri=None, user_code=None, message=message)
             except Exception:  # noqa: BLE001 - never leak provider failures or credentials
                 state.update(status="failed", message="Sign-in failed; retry or use the local login command.",
                              verification_uri=None, user_code=None)
             else:
-                state.update(status="connected", message=None, verification_uri=None, user_code=None)
+                await finish(state)
             runtime.bus.publish("provider.login", dict(state))
 
         login_tasks[provider] = asyncio.create_task(run())
@@ -932,7 +970,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         asyncio.get_running_loop().call_later(0.2, daemon.spawn_restart)
         return JSONResponse({"restarting": True, "interrupted": len(running)}, status_code=202)
 
-    def sign_in(provider: str) -> dict[str, Any]:
+    def sign_in(provider: str, account_id: str) -> dict[str, Any]:
         """How a client connects this provider: its methods and, for a pasted key,
         where to get one, its variable and whether the key in use is stored or
         from the environment. `browser` is a local loopback flow: the daemon
@@ -940,22 +978,71 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         kind = SIGN_INS.get(provider)
         if kind is None:
             return {"methods": []}
-        out: dict[str, Any] = {"methods": list(kind.methods)}
+        extra = account_id != provider
+        out: dict[str, Any] = {"methods": list(sign_in_for(account_id).methods if extra else kind.methods)}
         if issubclass(kind, ApiKeyAuth):
-            out |= {"key_hint": kind.hint, "key_env": kind.env, "key_source": kind().key_source()}
+            try:
+                source = sign_in_for(account_id).key_source()
+            except Exception:
+                if not extra:
+                    raise
+                source = None
+            out |= {"key_hint": kind.hint, "key_env": None if extra else kind.env, "key_source": source}
         if provider == "claude":
-            out["note"] = "Experimental direct OAuth.\nBrowser login: Nexus stores and refreshes its own tokens.\nOtherwise: CLAUDE_CODE_OAUTH_TOKEN, then the CLI profile.\nCLI tokens are read-only; no Keychain access."
+            out["note"] = ("Experimental direct OAuth.\nNexus stores and refreshes its own tokens." if extra else
+                           "Experimental direct OAuth.\nBrowser login: Nexus stores and refreshes its own tokens.\nOtherwise: CLAUDE_CODE_OAUTH_TOKEN, then the CLI profile.\nCLI tokens are read-only; no Keychain access.")
         return out
 
+    def provider_rows() -> list[dict[str, Any]]:
+        """Every provider and, after it, its extra accounts. Reads credentials: run off the loop."""
+        live = set(connected())  # may run the Claude CLI (cached)
+
+        def row(info: Any, account_id: str, label: str, number: int) -> dict[str, Any]:
+            return {"id": account_id, "label": label, "dialect": info.dialect, "base_url": info.base_url,
+                    "catalog": info.catalog_id, "base": info.id, "account": number,
+                    "connected": account_id in live, "verified": info.verified}
+
+        rows = []
+        for i in PROVIDERS.values():
+            rows.append(row(i, i.id, i.label, 1) | sign_in(i.id, i.id))
+            rows += [row(i, a.id, a.label, a.number) | sign_in(i.id, a.id) for a in hub.extras(i.id)]
+        return rows + [row(i, i.id, i.label, 1) | {"verified": False, "methods": [], "zmx": True}
+                       for i in zmx_visible().values()]
+
     async def providers(request: Request) -> Response:
-        live = set(await asyncio.to_thread(connected))  # may run the Claude CLI (cached)
-        return JSONResponse([
-            {"id": i.id, "label": i.label, "dialect": i.dialect, "base_url": i.base_url, "catalog": i.catalog_id,
-             "connected": i.id in live, "verified": i.verified} | sign_in(i.id)
-            for i in PROVIDERS.values()
-        ] + [{"id": i.id, "label": i.label, "dialect": i.dialect, "base_url": i.base_url, "catalog": i.catalog_id,
-              "connected": i.id in live, "verified": False, "methods": [], "zmx": True}
-             for i in zmx_visible().values()])
+        return JSONResponse(await asyncio.to_thread(provider_rows))
+
+    async def provider_account(request: Request) -> Response:
+        provider = request.path_params["id"]
+        other = provider in ("mock", "claude-code", "agy")
+        if request.method == "POST":
+            if provider not in SIGN_INS:
+                if other or accounts.get(provider):
+                    raise ValueError(f"accounts are added to a provider, not to {provider}")
+                raise NotFound(f"unknown provider {provider}")
+        else:
+            if other or provider in PROVIDERS:
+                raise ValueError(f"{provider} is not an extra account")
+            account = accounts.get(provider)
+            if account is None or account.state == "removed":
+                raise NotFound(f"unknown account {provider}")
+        if request.method == "DELETE":
+            await cancel_login(provider)
+            await asyncio.to_thread(accounts.remove, provider)
+            await cancel_login(provider)  # one started while the account was being removed
+            login_states.pop(provider, None)
+            publish_account(account, "removed")
+            return Response(status_code=204)
+        label = (await _body(request)).get("label")
+        if not isinstance(label, str) and not (label is None and request.method == "POST"):
+            raise TypeError("label must be a string")
+        if request.method == "POST":
+            account = await asyncio.to_thread(accounts.create, provider, label)
+        else:
+            account = await asyncio.to_thread(accounts.rename, provider, label)
+        publish_account(account, "added" if request.method == "POST" else "renamed")
+        row = next(r for r in await asyncio.to_thread(provider_rows) if r["id"] == account.id)
+        return JSONResponse(row, status_code=201 if request.method == "POST" else 200)
 
     async def provider_limits(request: Request) -> Response:
         if request.method == "POST":
@@ -971,7 +1058,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         wanted = request.query_params.get("provider")
         # External-worker models keep `zmx: true` as the API flag; clients list them in subagent pools only,
         # never in a root picker.
-        out = [to_json(m) | {"ref": m.ref} | ({"zmx": True} if pid in ("claude-code", "agy") else {})
+        out = [to_json(m) | {"ref": m.ref, "provider_label": accounts.label_of(pid), "provider_base": accounts.base_of(pid)}
+               | ({"zmx": True} if pid in ("claude-code", "agy") else {})
                for pid in await asyncio.to_thread(connected) if not wanted or pid == wanted
                for m in await catalog.list_models(data, pid)]
         out.sort(key=lambda m: (_version(m["name"]), m.get("released") or ""), reverse=True)
@@ -3487,6 +3575,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/kernel/{id}", route(kernel), methods=["GET", "DELETE"]),
         Route("/api/provider", route(providers)),
         Route("/api/provider/{id}/login", route(provider_login), methods=["GET", "POST", "DELETE"]),
+        Route("/api/provider/{id}/account", route(provider_account), methods=["POST", "PATCH", "DELETE"]),
         Route("/api/usage", route(provider_limits), methods=["GET", "POST"]),
         Route("/api/session/{id}/usage", route(session_usage_totals)),
         Route("/api/model", route(models)),
@@ -3683,6 +3772,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             await asyncio.to_thread(agent_overrides.startup_cleanup)
         except Exception:
             logging.getLogger(__name__).exception("legacy agent cleanup failed; continuing")
+        try:
+            await asyncio.to_thread(accounts.purge_pending)  # sign-ins a restart interrupted
+        except Exception as exc:  # noqa: BLE001 - a bad registry must not stop Core; the message may quote files
+            logging.getLogger(__name__).error("could not drop unfinished accounts (%s); continuing", type(exc).__name__)
         await runtime.start_maintenance()
         await recorder.start()
         with suppress(Exception):

@@ -481,6 +481,34 @@ async def test_failed_child_report_names_the_provider_reason(env):
     assert rt.errors[child.id] == "copilot: HTTP 400"  # what clients show is unchanged
 
 
+async def test_a_removed_account_is_skipped_as_a_fallback(env, monkeypatch):
+    from nexus.config import ConfigFile
+    from nexus.llmhub import accounts
+    from nexus.llmhub.types import ProviderError
+
+    rt, _, providers, workspace = env
+    extra = accounts.activate(accounts.create("codex").id).id
+    monkeypatch.setattr(runtime_module, "connected", lambda: ["codex", extra])
+    config = ConfigFile()
+    config.patch(config.read()["revision"], {"agents.models": {"helper": ["codex/child"]},
+                                             "agents.fallbacks": {"helper": [f"{extra}/off", "codex/parent"]}}, [])
+
+    class Failing(Scripted):
+        async def stream(self, req):
+            raise ProviderError("unavailable", status=400, phase="response")
+            yield
+
+    providers.update(child=Failing([]), off=Scripted([]), parent=Scripted([[Text("fallback answer")]]))
+    project = rt.open_project(str(workspace))
+    parent = rt.create_session(project, title=None, model=None, permission=None)
+    child = rt.create_session(project, title=None, model=None, permission=None, agent="helper", parent=parent)
+    assert rt.snapshot_for(child)["model_fallbacks"]["models"] == [f"{extra}/off", "codex/parent"]
+    accounts.remove(extra)
+    turn_id = rt.prompt(child.id, "go")["turn_id"]
+    await _idle(rt)
+    assert [r["model"] for r in rt.store.requests_for_turn(turn_id)] == ["codex/child", "codex/parent"]
+
+
 async def test_child_fallback_is_recorded_and_partial_output_is_not_retried(env):
     from nexus.config import ConfigFile
     from nexus.llmhub.types import ProviderError, TextDelta
