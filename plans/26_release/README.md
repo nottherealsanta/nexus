@@ -72,6 +72,7 @@ flowchart LR
   tools --> runtime[nx-runtime]
   leaf --> services[manager, services]
   runtime --> server[nx-server]
+  services --> runtime
   services --> server
   server --> bin[nexus]
 ```

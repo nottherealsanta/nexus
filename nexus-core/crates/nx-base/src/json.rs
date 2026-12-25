@@ -1,0 +1,268 @@
+//! The two JSON encoders Core uses. `dumps` matches `jsonenc.dumps` (orjson); `py_dumps` matches `json.dumps`.
+//!
+//! `serde_json` is built with `arbitrary_precision`, so a `Number` keeps the text it was parsed from.
+//! Both encoders write integers from that text and re-format floats the way Python would.
+//! A `Value` cannot hold NaN, infinity or a lone surrogate.
+
+use std::fmt::Write;
+
+use serde_json::{Number, Value};
+
+/// Compact UTF-8 JSON, byte for byte what `nexus.jsonenc.dumps` returns.
+pub fn dumps(value: &Value) -> Vec<u8> {
+    dumps_string(value).into_bytes()
+}
+
+pub fn dumps_string(value: &Value) -> String {
+    // orjson refuses integers beyond 64 bits, and Core then encodes the whole value with the stdlib.
+    if has_big_int(value) {
+        return py_dumps(value, &PyOptions::compact());
+    }
+    let mut out = String::new();
+    write_value(&mut out, value, &Style::Orjson, 0);
+    out
+}
+
+/// Arguments of Python's `json.dumps`. `Default` is Python's default.
+#[derive(Clone, Copy, Debug)]
+pub struct PyOptions {
+    pub ensure_ascii: bool,
+    pub sort_keys: bool,
+    pub item_separator: &'static str,
+    pub key_separator: &'static str,
+    /// With an indent the item separator is always `,`, as in Python.
+    pub indent: Option<usize>,
+}
+
+impl Default for PyOptions {
+    fn default() -> Self {
+        Self { ensure_ascii: true, sort_keys: false, item_separator: ", ", key_separator: ": ", indent: None }
+    }
+}
+
+impl PyOptions {
+    /// `separators=(",", ":")`.
+    pub fn compact() -> Self {
+        Self { item_separator: ",", key_separator: ":", ..Self::default() }
+    }
+    pub fn sorted(mut self) -> Self {
+        self.sort_keys = true;
+        self
+    }
+    /// `ensure_ascii=False`.
+    pub fn unicode(mut self) -> Self {
+        self.ensure_ascii = false;
+        self
+    }
+    pub fn indented(mut self, spaces: usize) -> Self {
+        self.indent = Some(spaces);
+        self
+    }
+}
+
+pub fn py_dumps(value: &Value, options: &PyOptions) -> String {
+    let mut out = String::new();
+    write_value(&mut out, value, &Style::Python(*options), 0);
+    out
+}
+
+/// Python's `repr(float)`.
+pub fn py_float_repr(value: f64) -> String {
+    if value.is_nan() {
+        return "nan".into();
+    }
+    if value.is_infinite() {
+        return if value > 0.0 { "inf".into() } else { "-inf".into() };
+    }
+    format_float(value, -4, true)
+}
+
+/// Shortest round-trip digits; scientific notation when the exponent is below `low` or at least 16.
+fn format_float(value: f64, low: i32, pad_exponent: bool) -> String {
+    // ryu breaks ties between shortest candidates to even, as Python does; `{:e}` does not.
+    let mut buffer = ryu::Buffer::new();
+    let (sign, digits, exponent) = decimal_parts(buffer.format_finite(value));
+    if exponent < low || exponent >= 16 {
+        let es = if exponent < 0 { '-' } else { '+' };
+        let width = if pad_exponent { 2 } else { 1 };
+        let point = if digits.len() > 1 { "." } else { "" };
+        return format!("{sign}{}{point}{}e{es}{:0width$}", &digits[..1], &digits[1..], exponent.unsigned_abs());
+    }
+    if exponent < 0 {
+        return format!("{sign}0.{}{digits}", "0".repeat((-exponent - 1) as usize));
+    }
+    let point = exponent as usize + 1;
+    if digits.len() <= point {
+        format!("{sign}{digits}{}.0", "0".repeat(point - digits.len()))
+    } else {
+        format!("{sign}{}.{}", &digits[..point], &digits[point..])
+    }
+}
+
+/// Sign, significant digits and the decimal exponent of the first one.
+fn decimal_parts(text: &str) -> (&'static str, String, i32) {
+    let (sign, text) = match text.strip_prefix('-') {
+        Some(rest) => ("-", rest),
+        None => ("", text),
+    };
+    let (mantissa, power) = text.split_once('e').unwrap_or((text, "0"));
+    let power: i32 = power.parse().expect("integer exponent");
+    let (whole, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let all = format!("{whole}{fraction}");
+    let trimmed = all.trim_start_matches('0');
+    if trimmed.is_empty() {
+        return (sign, "0".into(), 0);
+    }
+    let exponent = power + whole.len() as i32 - 1 - (all.len() - trimmed.len()) as i32;
+    (sign, trimmed.trim_end_matches('0').into(), exponent)
+}
+
+fn is_float(text: &str) -> bool {
+    text.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
+}
+
+fn has_big_int(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => !is_float(&n.to_string()) && n.as_i64().is_none() && n.as_u64().is_none(),
+        Value::Array(a) => a.iter().any(has_big_int),
+        Value::Object(o) => o.values().any(has_big_int),
+        _ => false,
+    }
+}
+
+enum Style {
+    Orjson,
+    Python(PyOptions),
+}
+
+fn write_number(out: &mut String, number: &Number, style: &Style) {
+    let text = number.to_string();
+    if !is_float(&text) {
+        out.push_str(if text == "-0" { "0" } else { &text });
+        return;
+    }
+    let value: f64 = text.parse().unwrap_or(f64::NAN);
+    match style {
+        Style::Orjson if value.is_finite() => out.push_str(&format_float(value, -5, false)),
+        Style::Orjson => out.push_str("null"),
+        Style::Python(_) if value.is_finite() => out.push_str(&format_float(value, -4, true)),
+        Style::Python(_) => out.push_str(if value.is_nan() {
+            "NaN"
+        } else if value > 0.0 {
+            "Infinity"
+        } else {
+            "-Infinity"
+        }),
+    }
+}
+
+/// A JSON string literal. `ensure_ascii` escapes everything outside printable ASCII as UTF-16 units.
+pub fn write_string(out: &mut String, text: &str, ensure_ascii: bool) {
+    out.push('"');
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if (c as u32) < 0x20 || (ensure_ascii && (c as u32) > 0x7e) => {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn newline(out: &mut String, style: &Style, depth: usize) {
+    if let Style::Python(PyOptions { indent: Some(n), .. }) = style {
+        out.push('\n');
+        out.extend(std::iter::repeat_n(' ', n * depth));
+    }
+}
+
+fn write_value(out: &mut String, value: &Value, style: &Style, depth: usize) {
+    let (ascii, item, key_sep, sort) = match style {
+        Style::Orjson => (false, ",", ":", false),
+        Style::Python(o) => {
+            (o.ensure_ascii, if o.indent.is_some() { "," } else { o.item_separator }, o.key_separator, o.sort_keys)
+        }
+    };
+    match value {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => write_number(out, n, style),
+        Value::String(s) => write_string(out, s, ascii),
+        Value::Array(array) => {
+            out.push('[');
+            for (i, v) in array.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(item);
+                }
+                newline(out, style, depth + 1);
+                write_value(out, v, style, depth + 1);
+            }
+            if !array.is_empty() {
+                newline(out, style, depth);
+            }
+            out.push(']');
+        }
+        Value::Object(map) => {
+            out.push('{');
+            let mut entries: Vec<_> = map.iter().collect();
+            if sort {
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+            }
+            for (i, (k, v)) in entries.into_iter().enumerate() {
+                if i > 0 {
+                    out.push_str(item);
+                }
+                newline(out, style, depth + 1);
+                write_string(out, k, ascii);
+                out.push_str(key_sep);
+                write_value(out, v, style, depth + 1);
+            }
+            if !map.is_empty() {
+                newline(out, style, depth);
+            }
+            out.push('}');
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_python_vectors() {
+        let vectors: Value = serde_json::from_str(include_str!("../tests/fixtures/vectors.json")).unwrap();
+        for case in vectors["json"].as_array().unwrap() {
+            let input = case["input"].as_str().unwrap();
+            let value: Value = serde_json::from_str(input).unwrap();
+            let want = |k: &str| case[k].as_str().unwrap();
+            assert_eq!(dumps_string(&value), want("dumps"), "dumps {input}");
+            assert_eq!(py_dumps(&value, &PyOptions::default()), want("default"), "default {input}");
+            assert_eq!(py_dumps(&value, &PyOptions::compact().unicode()), want("compact"), "compact {input}");
+            assert_eq!(py_dumps(&value, &PyOptions::default().sorted()), want("sorted"), "sorted {input}");
+            assert_eq!(py_dumps(&value, &PyOptions::default().indented(2)), want("indent"), "indent {input}");
+        }
+        for case in vectors["floats"].as_array().unwrap() {
+            let bits: u64 = case[0].as_str().unwrap().parse().unwrap();
+            assert_eq!(py_float_repr(f64::from_bits(bits)), case[1].as_str().unwrap());
+            let value = Value::from(f64::from_bits(bits));
+            assert_eq!(dumps_string(&value), case[2].as_str().unwrap());
+        }
+    }
+
+    #[test]
+    fn non_finite_floats_become_null() {
+        assert_eq!(dumps_string(&Value::from(f64::NAN)), "null");
+        assert_eq!(py_float_repr(f64::NEG_INFINITY), "-inf");
+    }
+}

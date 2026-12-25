@@ -1,0 +1,26 @@
+[package]
+name = "nx-tools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nx-base.workspace = true
+nx-types.workspace = true
+nx-config.workspace = true
+nx-store.workspace = true
+nx-files.workspace = true
+nx-mcp.workspace = true
+nx-lsp.workspace = true
+nx-browser.workspace = true
+nx-llm.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+regex.workspace = true
+fancy-regex.workspace = true
+base64.workspace = true
+futures.workspace = true

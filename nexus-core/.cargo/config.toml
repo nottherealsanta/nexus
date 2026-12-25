@@ -1,0 +1,5 @@
+# Overrides the repository's shared build folder: this workspace keeps its own, so it never waits on or grows
+# ~/.cargo/build/nexus. Cargo reads this from the working directory, so run cargo inside nexus-core.
+[build]
+build-dir = "target/build"
+jobs = 6
