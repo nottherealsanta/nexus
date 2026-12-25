@@ -345,7 +345,6 @@ pub fn judge(found: &Found, exit_code: Option<i32>, timed_out: bool, killed: boo
 
 // Last complete Python function ported: judge.
 
-
 /// Find recognized checks. Recognition requires the ported command recognizer, which is not yet available.
 pub fn find(_command: &str, _directory: &str, _listed: Option<&std::collections::HashMap<String, String>>) -> Result<Found, nx_types::CoreError> {
     Err(nx_types::CoreError::bad_request("check command recognition is unavailable"))
@@ -366,3 +365,48 @@ pub fn fingerprint(_directory: &str) -> Result<Option<Tree>, nx_types::CoreError
 pub struct Tree { pub commit: Option<String>, pub dirty: bool, pub full: String, pub tracked: String }
 
 // Last complete Python function ported: judge.
+/// One check item stored in a run's `items` column.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunItem {
+    pub name: String,
+    pub directory: String,
+    pub targets: Vec<String>,
+    pub widen: Vec<String>,
+}
+
+/// Stored run data needed when determining which runs remain current.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunRecord {
+    pub result: String,
+    pub items: Vec<RunItem>,
+}
+
+/// Whether one item in a later run supersedes an item from an earlier run.
+/// A passing or narrower run never hides a broader failure or unclear result.
+pub fn covers(later: &RunItem, earlier: &RunItem, failed: bool) -> bool {
+    if later.name != earlier.name || later.directory != earlier.directory {
+        return false;
+    }
+    !failed || (earlier.widen.iter().all(|value| later.widen.contains(value))
+        && (later.targets == earlier.targets || later.targets.is_empty()))
+}
+
+/// Return the oldest-first runs that no later finished run supersedes.
+pub fn current(rows: &[RunRecord]) -> Vec<RunRecord> {
+    rows.iter().enumerate().filter_map(|(i, row)| {
+        let failed = row.result != "passed";
+        let superseded = rows.iter().skip(i + 1)
+            .filter(|later| later.result != "running")
+            .flat_map(|later| later.items.iter())
+            .collect::<Vec<_>>();
+        if row.result == "running" || !row.items.iter().all(|earlier| {
+            superseded.iter().any(|later| covers(later, earlier, failed))
+        }) {
+            Some(row.clone())
+        } else {
+            None
+        }
+    }).collect()
+}
+
+// Last Python function ported: _current.
