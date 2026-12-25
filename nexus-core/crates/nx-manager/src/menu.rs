@@ -41,7 +41,8 @@ pub const FILLER: &[&str] = &[
     "i", "say", "said", "so", "well", "uh", "um", "thanks", "thank", "you", "can", "a", "go", "please", "t",
 ];
 pub const DENY_WORDS: &[&str] = &[
-    ["no", "nope", "not", "dont", "don", "never", "deny", "denied", "stop", "cancel", "wait", "refuse", "reject", "block"];
+    "no", "nope", "not", "dont", "don", "never", "deny", "denied", "stop", "cancel", "wait", "refuse", "reject", "block",
+];
 
 #[derive(Clone, Debug)]
 pub struct Binding {
@@ -435,7 +436,8 @@ mod tests {
         assert!(opens_with_request(&split_words("ask the sidebar session to fix it")));
         assert!(!opens_with_request(&split_words("tell me about tests")));
         assert_eq!(polarity(&split_words("yes do it")), Some("yes"));
-        assert_eq!(polarity(&split_words("don't do it")), None); // "do it" and "don't" together are neither
+        assert_eq!(polarity(&split_words("don't do it")), Some("no"));
+        assert_eq!(polarity(&split_words("yes and no")), None);
         assert_eq!(polarity(&split_words("don't")), Some("no"));
         let world = vec![("s1".into(), "sidebar-overflow".into(), "Fix the sidebar overflow bug".into())];
         let named = named_sessions(&split_words("the sidebar overflow session"), &world, false);
