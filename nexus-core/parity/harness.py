@@ -415,7 +415,7 @@ def settle_attention(raw: dict[str, Any]) -> dict[str, Any]:
         if isinstance(value, dict):
             return {k: walk(v, k) for k, v in value.items()}
         if type(value) is int and key in ("id", "event_id", "head", "watermark", "floor", "resumed_from", "first_id", "last_id",
-                                          "event_count", "turn_link_cursor", "payload_cursor", "head_high"):
+                                          "event_count", "event_after", "turn_link_cursor", "payload_cursor", "head_high"):
             return number(value)
         if isinstance(value, str):
             return re.sub(r"\b(log_[0-9a-f]{16}):(\d+)\b", lambda m: f"{m[1]}:{number(int(m[2]))}", value)

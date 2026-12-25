@@ -24,8 +24,8 @@ def scenario(fn=None, *, env: dict[str, str] | None = None):
     return register(fn) if fn else register
 
 
-def call(tool: str, **args) -> tuple[str, dict]:
-    return tool, args
+def call(name: str, /, **args) -> tuple[str, dict]:
+    return name, args
 
 
 def tool_turn(c: Ctx, sid: str, text: str, *calls, then: str = "done") -> None:
@@ -639,7 +639,8 @@ def mcp(c: Ctx) -> None:
     c.get("/api/mcp/echo/prompts")
     c.get("/api/mcp/echo/prompt?name=greet")
     sid = c.session()
-    tool_turn(c, sid, "use mcp", call("code", code="print(await mcp__echo__echo(text='hi'))"))
+    tool_turn(c, sid, "use mcp", call("mcp_tool_search", query="echo"),
+              call("mcp_call", tool="echo/echo", arguments={"text": "hi"}))
     c.transcript(sid)
     c.patch("/api/mcp/echo", {"entry": {"env": {"A": "1"}}})
     c.delete("/api/mcp/echo")

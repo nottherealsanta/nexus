@@ -7399,7 +7399,7 @@
      "status": "completed",
      "started": "<time>",
      "finished": "<time>",
-     "event_after": 25,
+     "event_after": 23,
      "message_id": "<msg:4>",
      "stop": "end_turn",
      "response_id": "resp-2",

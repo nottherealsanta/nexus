@@ -11975,7 +11975,7 @@
      "status": "completed",
      "started": "<time>",
      "finished": "<time>",
-     "event_after": 31,
+     "event_after": 29,
      "message_id": "<msg:4>",
      "stop": "end_turn",
      "response_id": "resp-2",

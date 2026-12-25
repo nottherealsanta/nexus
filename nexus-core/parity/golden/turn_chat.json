@@ -11627,7 +11627,7 @@
      "status": "completed",
      "started": "<time>",
      "finished": "<time>",
-     "event_after": 30,
+     "event_after": 28,
      "message_id": "<msg:4>",
      "stop": "end_turn",
      "response_id": "chat-2",

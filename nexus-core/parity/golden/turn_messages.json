@@ -11794,7 +11794,7 @@
      "status": "completed",
      "started": "<time>",
      "finished": "<time>",
-     "event_after": 34,
+     "event_after": 32,
      "message_id": "<msg:4>",
      "stop": "end_turn",
      "response_id": "msg-2",
