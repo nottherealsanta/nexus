@@ -841,7 +841,7 @@ class Runtime:
                 manager = self.project_mcps.pop(project_id, None)
                 if manager is not None:
                     await manager.close()
-                self.bus.publish("project.deleted", {"id": project_id})
+                await self.bus.apublish("project.deleted", {"id": project_id})
             finally:
                 self.closing_sessions.difference_update(closing_ids)
                 self.closing_projects.discard(project_id)
@@ -2383,7 +2383,7 @@ class Runtime:
                 raise Conflict("a directory change is already pending for this session")
             self.pending_directories[session_id] = change
             if source == "api":  # make the pending state visible immediately
-                self.bus.publish("session.updated", self.session_json(self.session(session_id)),
+                await self.bus.apublish("session.updated", self.session_json(self.session(session_id)),
                                  session_id=session_id)
             return {"status": "pending", **summary, "notice": change["notice"]}
         self._apply_directory_change(session_id, change)
@@ -2464,7 +2464,7 @@ class Runtime:
         except worktrees.WorktreeError as exc:
             raise ToolError(str(exc)) from exc
         data = data | {"session_directory": session.directory}
-        self.bus.publish("worktree.listed", data, session_id=session_id)
+        await self.bus.apublish("worktree.listed", data, session_id=session_id)
         return data
 
     async def list_project_worktrees(self, project_id: str) -> dict[str, Any]:
@@ -2514,7 +2514,7 @@ class Runtime:
             except worktrees.WorktreeError as exc:
                 raise ToolError(str(exc)) from exc
             data["session_directory"] = session.directory
-            self.bus.publish("worktree.created", data, session_id=session_id)
+            await self.bus.apublish("worktree.created", data, session_id=session_id)
             return data
 
     def worktree_removal_blocker(self, target: Path) -> str | None:
@@ -2564,7 +2564,7 @@ class Runtime:
                 except worktrees.WorktreeError as exc:
                     raise ToolError(str(exc)) from exc
                 data["session_directory"] = session.directory
-                self.bus.publish("worktree.deleted", data, session_id=session_id)
+                await self.bus.apublish("worktree.deleted", data, session_id=session_id)
                 return data
             finally:
                 self.removing_worktrees.discard(target)
@@ -2612,9 +2612,9 @@ class Runtime:
                     result = await worktree_merge.integrate(project.path, root, expected_head=expected_head,
                                                             mode=mode, base=reviewed["base"], message=message)
                     result["removed"] = {"worktree": False, "branch": False, "error": None}
-                    self.bus.publish("git.changed", {"project_id": project.id, "worktree": str(base_root),
+                    await self.bus.apublish("git.changed", {"project_id": project.id, "worktree": str(base_root),
                                                      "workspace": str(base_root), "source": "worktree"})
-                    self.bus.publish("files.changed", {"project_id": project.id, "worktree": str(base_root),
+                    await self.bus.apublish("files.changed", {"project_id": project.id, "worktree": str(base_root),
                                                        "workspace": str(base_root), "source": "worktree", "all": True})
                     if remove:
                         try:
@@ -2624,7 +2624,7 @@ class Runtime:
                             result["removed"]["branch"] = True
                         except worktrees.WorktreeError as exc:  # the merge happened; say what was left behind
                             result["removed"]["error"] = str(exc)
-                    self.bus.publish("worktree.integrated", {
+                    await self.bus.apublish("worktree.integrated", {
                         "project_id": project.id, "branch": result["branch"], "base": result["base"],
                         "mode": mode, "head": result["head"], "worktree": str(root), "removed": result["removed"]})
                     return result
@@ -2684,7 +2684,7 @@ class Runtime:
                     raise Conflict("session tree has pending inputs; remove them or set drop_inputs")
                 for item in pending:
                     removed = self.inputs.remove(item["session_id"], item["id"])
-                    self.bus.publish("input.removed", removed, session_id=item["session_id"])
+                    await self.bus.apublish("input.removed", removed, session_id=item["session_id"])
                 self.close_questions(ids, "the session was deleted")
                 root = self.session(session_id)
                 runner = self._hook_runner(root, Path(root.directory))
@@ -3294,7 +3294,7 @@ class Runtime:
         child = await self._fork(session, question, title=question, call_id=None, btw=True)
         agent = self._agent(child, refresh=False)
         inherited_context = json.dumps(agent.provider.body(agent.request()), ensure_ascii=False, indent=2)
-        self.bus.publish("btw.started", {"session": child.id, "question": question,
+        await self.bus.apublish("btw.started", {"session": child.id, "question": question,
                                        "request_id": request_id,
                                        "inherited": child.fork_info()["inherited"]}, session_id=session_id)
         self.prompt(child.id, BTW_MARKER + question)
@@ -3401,7 +3401,7 @@ class Runtime:
         self._handoff_runs[handoff_id] = controller
         self.handoffs.add(session_id)
         self.store.start_handoff(handoff_id, session_id, reason, started_at)
-        self.bus.publish("session.handoff_started", {
+        await self.bus.apublish("session.handoff_started", {
             "session_id": session_id, "handoff_id": handoff_id, "reason": reason, "started_at": started_at,
         }, session_id=session_id)
         created: Session | None = None
@@ -3503,7 +3503,7 @@ class Runtime:
                             self._route_report(created.id, route)
                 data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"],
                         "handoff_id": handoff_id}
-                self.bus.publish("session.handoff", data, session_id=session_id)
+                await self.bus.apublish("session.handoff", data, session_id=session_id)
                 for child_id in interrupts:
                     await self.interrupt(child_id, reason="not carried across handoff")
                 try:
@@ -3512,7 +3512,7 @@ class Runtime:
                     else:
                         self.continue_session(created.id)  # the new session starts working from the summary at once
                 except (Busy, Conflict, ValueError) as exc:
-                    self.bus.publish("session.handoff_failed", {"session_id": created.id, "reason": reason,
+                    await self.bus.apublish("session.handoff_failed", {"session_id": created.id, "reason": reason,
                                                                 "handoff_id": handoff_id,
                                                                 "error": f"the new session did not start: {exc}"},
                                      session_id=created.id)
@@ -3550,7 +3550,7 @@ class Runtime:
         stopped_at = time.time()
         self.handoffs.discard(controller.session_id)
         self.store.update_handoff(controller.id, "stopped", stopped_at=stopped_at, finished_at=stopped_at)
-        self.bus.publish("session.handoff_stopped", {
+        await self.bus.apublish("session.handoff_stopped", {
             "handoff_id": controller.id, "started_at": controller.started_at, "stopped_at": stopped_at,
         }, session_id=controller.session_id)
         await self._flush_deferred_reports(controller.session_id)
@@ -3566,7 +3566,7 @@ class Runtime:
         self.handoffs.discard(controller.session_id)
         self.store.update_handoff(controller.id, "failed", finished_at=time.time(), error=error,
                                   to_session_id=created.id if created is not None else None)
-        self.bus.publish("session.handoff_failed", {
+        await self.bus.apublish("session.handoff_failed", {
             "session_id": controller.session_id, "reason": controller.reason,
             "error": error, "handoff_id": controller.id,
         }, session_id=controller.session_id)
@@ -3608,7 +3608,7 @@ class Runtime:
         if controller is None:
             now = time.time()
             if not self.store.has_event("session.handoff_stopped", {"handoff_id": handoff_id}, session_id=session_id):
-                self.bus.publish("session.handoff_stopped", {
+                await self.bus.apublish("session.handoff_stopped", {
                     "handoff_id": handoff_id, "started_at": row["started_at"], "stopped_at": now,
                 }, session_id=session_id)
             self.store.update_handoff(handoff_id, "stopped", stopped_at=now, finished_at=now)
@@ -3618,7 +3618,7 @@ class Runtime:
             controller.stop_requested = True
             controller.status = "stopping"
             self.store.update_handoff(handoff_id, "stopping")
-            self.bus.publish("session.handoff_stopping", {"handoff_id": handoff_id}, session_id=session_id)
+            await self.bus.apublish("session.handoff_stopping", {"handoff_id": handoff_id}, session_id=session_id)
             task = controller.provider_task
             if task is not None and not task.done():
                 task.cancel()
@@ -3835,7 +3835,7 @@ class Runtime:
                                         tool_call_id=ctx.call_id if source else None)
         except Conflict as exc:
             raise ToolError(str(exc)) from exc
-        self.bus.publish("bash.started", job.json(), session_id=session.id)
+        await self.bus.apublish("bash.started", job.json(), session_id=session.id)
         return bash_tool.started(job)
 
     async def _job_finished(self, job: Job) -> None:
@@ -4631,7 +4631,7 @@ class Runtime:
                   **({"max_steps": max_steps} if max_steps != FORK_MAX_STEPS and not btw else {}),
                   **({"btw": True, "calls": 0, "cache_key": self._agent(parent, refresh=False).conversation_id}
                      if btw else {})}, inherit=inherited)
-        self.bus.publish("session.created", self.session_json(child), session_id=child.id)
+        await self.bus.apublish("session.created", self.session_json(child), session_id=child.id)
         for item in self.store.messages(child.id)[:len(inherited)]:
             self._publish_message(child.id, item)
         return child
@@ -5048,7 +5048,7 @@ class Runtime:
                     self.resume_waiting.pop(parent_id, None)
                 notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
                 meta = self._child_notice(child_id)
-                self.bus.publish("session.notified", {"from": child_id, "text": notice, "notice": meta},
+                await self.bus.apublish("session.notified", {"from": child_id, "text": notice, "notice": meta},
                                  session_id=parent_id)
                 stored = self.store.append_message(
                     parent_id, Message("user", (Text(notice),)), notices=(meta,))
@@ -5296,12 +5296,12 @@ class Runtime:
             result = start()
         except BaseException:
             if self.inputs.list(session_id):
-                self.bus.publish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
+                await self.bus.apublish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
             raise
         # The new turn is running: the queue now waits for it instead of for the user.
         if self.inputs.held(session_id):
             self.inputs.hold(session_id, False)
-            self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
+            await self.bus.apublish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
         return {**result, "mode": "interrupt", "interrupted": True}
 
     async def interrupt_input(self, session_id: str, input_id: str,
@@ -5337,7 +5337,7 @@ class Runtime:
             self.inputs.reserved.discard(input_id)
         if self.inputs.held(session_id):  # idle with a held queue
             self.inputs.hold(session_id, False)
-            self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
+            await self.bus.apublish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
         return {**result, "held": False, "mode": "interrupt", "interrupted": running}
 
     def _start_input(self, session_id: str, item: dict[str, Any]) -> dict[str, Any]:
@@ -5981,11 +5981,11 @@ class Runtime:
                     continue  # an interrupt is about to start it
                 with self.store.db:
                     self.store.db.execute("update pending_input set mode = 'queue', turn_id = null where id = ?", (item["id"],))
-                self.bus.publish("input.updated", self.inputs.get(session_id, item["id"]), session_id=session_id)
+                await self.bus.apublish("input.updated", self.inputs.get(session_id, item["id"]), session_id=session_id)
             if (interrupted or crashed or not closed) and self.inputs.list(session_id):
                 self.inputs.hold(session_id, True)
                 if self.inputs.list(session_id):
-                    self.bus.publish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
+                    await self.bus.apublish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
             # A move queued during the turn lands here if no later call boundary did.
             self._apply_pending_directory(session_id)
             for approval_id, (sid, future, _) in list(self.approvals.items()):
@@ -5994,7 +5994,7 @@ class Runtime:
                     self.approvals.pop(approval_id, None)
                     # Make a vanished wait explicit, so clients and retention do not
                     # treat it as still pending forever.
-                    self.bus.publish("permission.replied", {
+                    await self.bus.apublish("permission.replied", {
                         "id": approval_id, "session_id": session_id, "allow": False,
                         "outcome": "cancelled", "reason": "the turn ended before this approval was answered",
                     }, session_id=session_id)
@@ -6032,12 +6032,12 @@ class Runtime:
                     idle["continuation"] = continuation
                     if continuation.get("reconciliation"):
                         idle["reconciled"] = continuation["reconciliation"]
-                self.bus.publish("session.status", idle, session_id=session_id)
+                await self.bus.apublish("session.status", idle, session_id=session_id)
                 if session is not None and session.parent_id is None:
                     request = (self.store.snapshot(session_id) or {}).get("start_in_worktree")
                     if request is not None and request.get("entered") is None:
                         # The worktree request's state changes from `requested` to `not_entered` with the first turn.
-                        self.bus.publish("session.updated", self.session_json(session), session_id=session_id)
+                        await self.bus.apublish("session.updated", self.session_json(session), session_id=session_id)
                 if completed and self.background_requests and session is not None and session.parent_id is None \
                         and not (self._model_ref(session_id) or "mock/").startswith("mock/"):
                     self.background.add(task := asyncio.ensure_future(self._auto_handoff(session_id)))
@@ -6046,7 +6046,7 @@ class Runtime:
             if session and session.parent_id:
                 parent = self.store.session(session.parent_id)
                 if parent and not self._session_busy(parent):
-                    self.bus.publish("session.status", {"status": "idle"}, session_id=parent.id)
+                    await self.bus.apublish("session.status", {"status": "idle"}, session_id=parent.id)
             if closed:
                 self.store.set_turn_recovery(turn_id, "none")
             self.store.resolve_mutations_for_turn(turn_id, lifetime=self.mutation_lifetime)
@@ -6399,7 +6399,7 @@ class Runtime:
             request["rule"] = verdict.rule
         future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self.approvals[approval_id] = (session_id, future, request)
-        self.bus.publish("permission.asked", request, session_id=session_id)
+        await self.bus.apublish("permission.asked", request, session_id=session_id)
         try:
             allowed = await future
             if not allowed and request.get("note"):
@@ -6411,7 +6411,7 @@ class Runtime:
             if not future.done():
                 future.cancel()
             if removed is not None and not answered:
-                self.bus.publish("permission.replied", {
+                await self.bus.apublish("permission.replied", {
                     "id": approval_id, "session_id": session_id, "allow": False,
                     "outcome": "cancelled", "reason": "the turn ended before this approval was answered",
                 }, session_id=session_id)
@@ -6483,7 +6483,7 @@ class Runtime:
                    "call_id": call_id, "args": display, "grant": grant, "external": "agy"}
         future: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self.approvals[approval_id] = (session_id, future, request)
-        self.bus.publish("permission.asked", request, session_id=session_id)
+        await self.bus.apublish("permission.asked", request, session_id=session_id)
         try:
             return await future
         finally:
@@ -6492,7 +6492,7 @@ class Runtime:
             if not future.done():
                 future.cancel()
             if removed is not None and not answered:
-                self.bus.publish("permission.replied", {
+                await self.bus.apublish("permission.replied", {
                     "id": approval_id, "session_id": session_id, "allow": False,
                     "outcome": "cancelled", "reason": "the turn ended before this approval was answered",
                 }, session_id=session_id)
@@ -6581,7 +6581,7 @@ class Runtime:
             created=question_contract.now(), future=asyncio.get_running_loop().create_future(),
         )
         self.questions[request.id] = request
-        self.bus.publish("question.asked", question_contract.asked_event(request), session_id=session_id)
+        await self.bus.apublish("question.asked", question_contract.asked_event(request), session_id=session_id)
         try:
             answers = await request.future
         except asyncio.CancelledError:

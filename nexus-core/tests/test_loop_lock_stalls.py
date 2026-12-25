@@ -364,3 +364,35 @@ async def test_killing_job_under_lock_keeps_finish_event_and_notice(store, tmp_p
     assert len(runtime.inboxes[session_id]) == 1
     runtime.turns.pop(session_id, None)
     await runtime.jobs.shutdown()
+
+
+def test_async_functions_do_not_publish_durably_on_the_loop():
+    """A durable publish inside an async function must go through the writer thread (`apublish`)."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "nexus"
+    found = []
+    for name in ("runtime.py", "server.py"):
+        path = root / name
+        tree = ast.parse(path.read_text())
+
+        def visit(node, stack, in_lambda=False):
+            if isinstance(node, ast.Lambda):
+                in_lambda = True
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                stack = stack + [node]
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "publish" and not in_lambda):
+                asyncs = [f for f in stack if isinstance(f, ast.AsyncFunctionDef)]
+                if asyncs:
+                    syncs = [f for f in stack[stack.index(asyncs[-1]) + 1:] if isinstance(f, ast.FunctionDef)]
+                    durable = not any(k.arg == "durable" and isinstance(k.value, ast.Constant) and k.value.value is False
+                                      for k in node.keywords)
+                    if durable and not syncs:
+                        found.append(f"{name}:{node.lineno}")
+            for child in ast.iter_child_nodes(node):
+                visit(child, stack, in_lambda)
+
+        visit(tree, [])
+    assert not found, f"loop-side durable bus.publish calls: {found}"

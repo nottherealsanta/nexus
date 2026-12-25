@@ -620,7 +620,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             except ConfigConflict as exc:
                 return JSONResponse({"error": str(exc), "code": "revision_conflict"}, status_code=409)
             config_revision = result["revision"]
-            runtime.bus.publish("config.changed", {"revision": config_revision})
+            await runtime.bus.apublish("config.changed", {"revision": config_revision})
             await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         # Outside the lock: stopping a server can take seconds.
         if any(key.startswith("lsp.") for key in (*set_values, *unset)):
@@ -637,7 +637,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             for problem in runtime.extensions(path).problems:
                 if problem["path"] not in seen:
                     seen.add(problem["path"])
-                    runtime.bus.publish("extension.failed", problem)
+                    await runtime.bus.apublish("extension.failed", problem)
 
     def mcp_signature() -> str:
         servers = config.mcp_servers()
@@ -657,24 +657,24 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             stamp = agents_module.fingerprint(paths)
             if stamp != agent_stamp:
                 agent_stamp = stamp
-                runtime.bus.publish("agents.changed", {})
+                await runtime.bus.apublish("agents.changed", {})
             stamp = extensions_module.fingerprint(paths)
             if stamp != tool_stamp:
                 tool_stamp = stamp
-                runtime.bus.publish("extensions.changed", {})
+                await runtime.bus.apublish("extensions.changed", {})
                 await publish_extension_problems()
             stamp = skills_module.fingerprint([None, *paths])
             if stamp != skill_stamp:
                 skill_stamp = stamp
-                runtime.bus.publish("skills.changed", {})
+                await runtime.bus.apublish("skills.changed", {})
             signature = mcp_signature()
             if signature != mcp_stamp:
                 mcp_stamp = signature
-                runtime.bus.publish("mcp.changed", {})  # running sessions keep their servers; new ones use these
+                await runtime.bus.apublish("mcp.changed", {})  # running sessions keep their servers; new ones use these
             async with config_lock:
                 revision = config.read()["revision"]
                 if revision != config_revision:
-                    runtime.bus.publish("config.changed", {"revision": revision})
+                    await runtime.bus.apublish("config.changed", {"revision": revision})
                     config_revision = revision
                     await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
 
@@ -709,7 +709,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 hub.forget(provider)
                 await asyncio.to_thread(hub.sign_out, provider)
             login_states.pop(provider, None)
-            runtime.bus.publish("provider.login", {"provider": provider, "status": "signed_out"})
+            await runtime.bus.apublish("provider.login", {"provider": provider, "status": "signed_out"})
             if dropped:
                 publish_account(account, "removed")
             return Response(status_code=204)
@@ -747,7 +747,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             await finish(state)
             state = {k: v for k, v in state.items() if v is not None}
             login_states[provider] = state
-            runtime.bus.publish("provider.login", state)
+            await runtime.bus.apublish("provider.login", state)
             return JSONResponse(state)
         state = {"provider": provider, "status": "pending", "message": None}
         login_states[provider] = state
@@ -791,7 +791,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                              verification_uri=None, user_code=None)
             else:
                 await finish(state)
-            runtime.bus.publish("provider.login", dict(state))
+            await runtime.bus.apublish("provider.login", dict(state))
 
         login_tasks[provider] = asyncio.create_task(run())
         return JSONResponse(dict(state), status_code=202)
@@ -1172,7 +1172,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 result = await skills_install.learn(source, dest, overwrite=overwrite)
         except skills_install.LearnError as exc:
             raise ValueError(str(exc)) from exc
-        runtime.bus.publish("skills.changed", {})
+        await runtime.bus.apublish("skills.changed", {})
         if session_id is not None:
             runtime.announce_skills_added(session_id, [item["name"] for item in result["installed"]],
                                           str(dest.resolve()))
@@ -1385,14 +1385,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         spec = voice_status_module._chosen(voice_status_module.TTS, repo)["repos"][0]
 
         async def run() -> None:
-            runtime.bus.publish("voice.progress", {"target": "tts", "state": "downloading", "repo": repo})
+            await runtime.bus.apublish("voice.progress", {"target": "tts", "state": "downloading", "repo": repo})
             try:
                 await asyncio.to_thread(voice_download.download_tts, spec[0], spec[1], spec[2])
                 tts_job["error"] = None
-                runtime.bus.publish("voice.progress", {"target": "tts", "state": "ready", "repo": repo})
+                await runtime.bus.apublish("voice.progress", {"target": "tts", "state": "ready", "repo": repo})
             except Exception as exc:  # noqa: BLE001
                 tts_job["error"] = f"{type(exc).__name__}: {exc}"[:300]
-                runtime.bus.publish("voice.progress", {"target": "tts", "state": "error", "repo": repo, "error": tts_job["error"]})
+                await runtime.bus.apublish("voice.progress", {"target": "tts", "state": "error", "repo": repo, "error": tts_job["error"]})
 
         tts_job["task"] = asyncio.create_task(run())
         return JSONResponse({"state": "downloading"}, status_code=202)
@@ -1802,7 +1802,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise TypeError("enabled must be a boolean")
         async with config_lock:
             config_revision = config.set_lsp_server_enabled(language, enabled)["revision"]
-            runtime.bus.publish("config.changed", {"revision": config_revision})
+            await runtime.bus.apublish("config.changed", {"revision": config_revision})
             await pwa.apply(bool(config.read()["values"]["pwa"]["enabled"]))
         await reconcile_lsp()
         return JSONResponse(await lsp_payload())
@@ -2006,7 +2006,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if project is None:
             runtime.mcp._ready()
             await runtime.mcp.settle()
-            runtime.bus.publish("mcp.changed", {})
+            await runtime.bus.apublish("mcp.changed", {})
         else:
             scope = runtime.project_mcp(project)
             await scope.sync()
@@ -2062,7 +2062,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                         raise Conflict(str(exc)) from None
                     raise
                 config_revision = config.read()["revision"]
-            runtime.bus.publish("config.changed", {"revision": config_revision})
+            await runtime.bus.apublish("config.changed", {"revision": config_revision})
             await mcp_changed(None)
             if create:
                 await mcp_try_connect(runtime.mcp, name)
@@ -2167,7 +2167,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             if cfg.enabled:
                 await owner.restart(name)
             runtime.mcp_logins.states[f"{scope_name}:{name}"] = {"server": name, "status": "signed_out"}
-            runtime.bus.publish("mcp.login", {"server": name, "status": "signed_out"})
+            await runtime.bus.apublish("mcp.login", {"server": name, "status": "signed_out"})
             return Response(status_code=204)
         if cfg.transport == "stdio" or cfg.oauth is None:
             raise ValueError(f"{name} does not use OAuth (a remote server without its own Authorization header does)")
@@ -2192,7 +2192,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             raise NotFound(str(exc)) from exc
         except FileExistsError as exc:
             raise Conflict(str(exc)) from exc
-        runtime.bus.publish("agents.changed", {})
+        await runtime.bus.apublish("agents.changed", {})
         found = runtime.agents(agent_project_path(request))
         return JSONResponse(agent_json(found.get(name), prompt=True, found=found))
 
@@ -2202,7 +2202,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             moved = await asyncio.to_thread(agent_overrides.reset, name)
         except FileNotFoundError as exc:
             raise NotFound(str(exc)) from exc
-        runtime.bus.publish("agents.changed", {})
+        await runtime.bus.apublish("agents.changed", {})
         return JSONResponse({"backup": str(moved)})
 
     async def projects(request: Request) -> Response:
@@ -2366,13 +2366,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             else:
                 result = await git_ops.action(project.path, root, action, value=body.get("value", ""),
                                               fields=body)
-            runtime.bus.publish("git.changed", {"project_id": project.id, "worktree": str(root), "workspace": str(root), "source": "git", "action": action})
+            await runtime.bus.apublish("git.changed", {"project_id": project.id, "worktree": str(root), "workspace": str(root), "source": "git", "action": action})
             files_changed = action in ("switch", "pull", "discard", "sync", "stash_push", "stash_apply",
                                        "stash_pop", "checkout_remote", "resolve")
             if action == "patch" and op == "discard":
                 files_changed = True
             if files_changed:
-                runtime.bus.publish("files.changed", {"project_id": project.id, "worktree": str(root), "workspace": str(root), "source": "git", "all": True})
+                await runtime.bus.apublish("files.changed", {"project_id": project.id, "worktree": str(root), "workspace": str(root), "source": "git", "all": True})
             return JSONResponse(result)
 
     async def project_worktree_review(request: Request) -> Response:
@@ -2429,7 +2429,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                     done = await asyncio.to_thread(files.mutate_path, file_root(request), action, path, destination)
             except files.FsError as exc:
                 return JSONResponse({"error": str(exc), "code": exc.code}, status_code=exc.status)
-            runtime.bus.publish("files.changed", {"project_id": p(request, "id"), "workspace": str(file_root(request)), **done, "source": "user"})
+            await runtime.bus.apublish("files.changed", {"project_id": p(request, "id"), "workspace": str(file_root(request)), **done, "source": "user"})
             return JSONResponse(done)
         if request.query_params.get("count") == "true":
             count = await asyncio.to_thread(files.count_entries, file_root(request), request.query_params.get("path", ""))
@@ -2572,7 +2572,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         except ValueError as exc:
             raise (_missing(exc) or exc) from exc
         files.invalidate_index(root)
-        runtime.bus.publish("files.changed", {"project_id": project.id, "path": path, "revision": done["revision"],
+        await runtime.bus.apublish("files.changed", {"project_id": project.id, "path": path, "revision": done["revision"],
                                               "source": "editor", "workspace": str(root)})
         return JSONResponse(done)
 
@@ -3009,9 +3009,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if request.method == "DELETE":
             held = runtime.inputs.held(sid)
             item = runtime.inputs.remove(sid, iid)
-            runtime.bus.publish("input.removed", item, session_id=sid)
+            await runtime.bus.apublish("input.removed", item, session_id=sid)
             if held and not runtime.inputs.held(sid):
-                runtime.bus.publish("input.held", {"session_id": sid, "held": False}, session_id=sid)
+                await runtime.bus.apublish("input.held", {"session_id": sid, "held": False}, session_id=sid)
             return JSONResponse(item)
         body = await _body(request)
         item = await runtime.read_session(sid, lambda: runtime.inputs.get(sid, iid))
@@ -3028,7 +3028,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if body.get("mode") == "interrupt":
             return JSONResponse(await runtime.interrupt_input(sid, iid, parts))
         item = runtime.inputs.update(sid, iid, mode=body.get("mode"), parts=parts)
-        runtime.bus.publish("input.updated", item, session_id=sid)
+        await runtime.bus.apublish("input.updated", item, session_id=sid)
         return JSONResponse(item)
 
     async def move_input(request: Request) -> Response:
@@ -3038,7 +3038,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if not isinstance(body.get("before"), str):
             raise TypeError("before must be an input id")
         item = runtime.inputs.move(sid, p(request, "iid"), body["before"])
-        runtime.bus.publish("input.updated", item, session_id=sid)
+        await runtime.bus.apublish("input.updated", item, session_id=sid)
         return JSONResponse({"input": item, "inputs": await runtime.read_session(sid, lambda: runtime.inputs.list(sid))})
 
     async def next_input(request: Request) -> Response:
@@ -3265,7 +3265,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 await runtime.kernels.delete(kid)
             except ToolError as exc:
                 raise Busy(str(exc)) from exc
-            runtime.bus.publish("kernel.deleted", {"id": kid})
+            await runtime.bus.apublish("kernel.deleted", {"id": kid})
             return Response(status_code=204)
         return JSONResponse(runtime.kernels.get(kid).json())
 
@@ -3412,7 +3412,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 except ConfigConflict as exc:
                     return JSONResponse({"error": str(exc), "code": "revision_conflict"}, status_code=409)
                 config_revision = result["revision"]
-                runtime.bus.publish("config.changed", {"revision": config_revision})
+                await runtime.bus.apublish("config.changed", {"revision": config_revision})
         result = await start_manager_call(stream_id, client_id, audio=True)
         return JSONResponse({**result, "enabled_now": enabled_now}, headers={"cache-control": "no-store"})
 
