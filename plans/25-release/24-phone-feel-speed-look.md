@@ -60,6 +60,9 @@ phone capability still needs the user's approval ([mobile scope](../05-mobile-an
   the interface.
 - [~] 24.5 Check on the user's phone over the PWA; list what only a device can show. First preview done; test each build in
   WebKit first.
+- [~] 24.6 **Usage on the phone** (user request 2026-12-25; Rune `25/phone-usage`): Settings › **Usage** opens a read-only page with
+  each account's limits, time to reset, reserve, credits, notes and errors from `/api/usage`, and **Refresh**. The row shows the lowest
+  remaining limit.
 
 ## Acceptance
 

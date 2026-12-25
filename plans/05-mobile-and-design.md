@@ -51,6 +51,9 @@ the Manager is off, matching the desktop header's hidden control). The phone kee
 visual revamp on the desktop's current tokens (radii, tab bar, headers, Manager composer controls), no new phone feature.
 Approved (2026-12-24, plan 25/19): failure messages (a denial or send that failed, or whose delivery is unknown) show on the
 phone as one line above the message box, in the desktop's words. Before, the text came back with no explanation.
+Approved (2026-12-25, plan 25/24): the phone shows provider usage, read-only, as a **Usage** page under Settings with the
+desktop's numbers and a Refresh button. Also approved that day with plan 25/25 ("Do 1-6"): the disk space banner, and failed
+and finished sessions in Needs you.
 
 ## 5.1 Mobile cut-down client: Sessions, Manager, Settings
 
