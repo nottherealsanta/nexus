@@ -163,7 +163,10 @@ impl Inner {
                 let mut state = self.lock();
                 if self.failed() {
                     if !state.detach_pending.is_empty() {
-                        tracing::warn!("recorder startup failed; {} detach event(s) discarded", state.detach_pending.len());
+                        tracing::warn!(
+                            "recorder startup failed; {} detach event(s) discarded",
+                            state.detach_pending.len()
+                        );
                     }
                     state.detach_pending.clear();
                     state.detach_job_queued = false;
@@ -513,6 +516,21 @@ impl RecorderHost {
         let sent = state.sender.as_ref().is_some_and(|s| s.send(Box::new(move || inner.drain_detach())).is_ok());
         state.detach_job_queued = sent;
         sent
+    }
+}
+
+/// A fire-and-forget job queued on the recorder worker's background lane.
+pub type BackgroundJob = Box<dyn FnOnce() + Send + 'static>;
+
+/// The scheduler's view of the host: run a job on the recorder worker and await its completion.
+pub trait BackgroundHost: Send + Sync + 'static {
+    fn submit_background(&self, job: BackgroundJob) -> BoxFuture<'static, Result<(), RecorderUnavailable>>;
+}
+
+impl BackgroundHost for RecorderHost {
+    fn submit_background(&self, job: BackgroundJob) -> BoxFuture<'static, Result<(), RecorderUnavailable>> {
+        let queued = self.submit(Lane::Background, job);
+        Box::pin(queued)
     }
 }
 
