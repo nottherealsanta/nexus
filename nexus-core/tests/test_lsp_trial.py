@@ -4,6 +4,7 @@ import importlib.util
 import json
 import re
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -291,6 +292,37 @@ def fake_live(monkeypatch, statuses):
 
     monkeypatch.setattr(trial, "run_one", run_one)
     return queue
+
+
+def test_short_trial_uses_only_the_access_token_of_the_nexus_sign_in(tmp_path, monkeypatch, capsys):
+    preflight = trial.preflight
+    fake_live(monkeypatch, ["ok"] * 12)
+    monkeypatch.setattr(trial, "preflight", preflight)
+    monkeypatch.setattr(trial.shutil, "which", lambda name: "/bin/true" if name != "rustup" else None)
+    monkeypatch.setattr(trial.Path, "home", lambda: tmp_path)
+    given, run_one = [], trial.run_one
+    monkeypatch.setattr(trial, "run_one", lambda item, options, secrets, tui: (
+        given.append(secrets), run_one(item))[1])
+    out = tmp_path / "r.jsonl"
+    short = ["--out", str(out), "--model", trial.MODELS[0], "--runs", "2",
+             "--task", "callers", "--task", "type_trace", "--task", "control"]
+    live = ["run", "--live", "--claude-auth", "nexus", *short]
+    assert trial.main(live) == 2 and "Nexus has no Claude access token" in capsys.readouterr().err
+
+    store = tmp_path / ".nexus" / "claude-direct" / "auth.json"
+    store.parent.mkdir(parents=True)
+    entry = {"access_token": "access", "refresh_token": "refresh", "expires_at": time.time() + 60}
+    store.write_text(json.dumps({"claude-direct": entry}))
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "fake")
+    assert trial.main(live) == 2  # about to expire, and the environment's token is not used instead
+    store.write_text(saved := json.dumps({"claude-direct": {**entry, "expires_at": time.time() + 10 * 3600}}))
+    assert trial.main(live) == 0
+    assert len(given) == 12 and all(s["CLAUDE_CODE_OAUTH_TOKEN"] == "access" for s in given)
+    assert "refresh" not in json.dumps(given) and store.read_text() == saved and "access" not in out.read_text()
+    capsys.readouterr()
+    assert trial.main(["report", *short]) == 0
+    printed = capsys.readouterr().out
+    assert "## Decision: keep it off" in printed and "**2 runs per cell" in printed
 
 
 def test_live_stops_after_two_consecutive_infra_errors(tmp_path, monkeypatch, capsys):

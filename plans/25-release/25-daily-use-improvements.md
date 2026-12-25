@@ -5,26 +5,31 @@
 
 | # | Improvement | State |
 | --- | --- | --- |
-| 1 | Try the real app before a release | Not started; done once by hand |
-| 2 | Full disk: warn early, do not fail everyone | Core on `main`; clients in progress |
+| 1 | Try the real app before a release | Done, on `main` |
+| 2 | Full disk: warn early, do not fail everyone | Done, on `main` |
 | 3 | Core pauses | First round on `main`; ordered publish path planned |
-| 4 | "Needs me": one list across projects | Core on `main`; clients in progress |
-| 5 | Proof with "done" | Core on `main`; clients in progress |
+| 4 | "Needs me": one list across projects | Done, on `main` (list in Rune only) |
+| 5 | Proof with "done" | Done, on `main` |
 | 6 | Fast worktree and model lists | Done, on `main` |
 
 ## 1. Try the real app
 
-- [ ] A scripted run against a scratch Core with a scripted model: web at 1440 and 600, phone at 390, terminal client. Start,
+- [x] `nexus check-apps` ([development.md](../../docs/development.md)), 49 cases in about two minutes after the build. On `main` it found
+  that no Rune web build worked (`scripts/nexus` read two Rune revisions; fixed the same hour). It fails as it should with diagrams
+  missing, a panic on call start and a message sent twice. Manager call start failed 1 of 5 runs, a real
+  bug: a late `/api/manager` reply undid the start. Fixed in Rune `416f258` (30 of 30 with the reply held back, 0 of 30 without).
+- Covers: a scripted run against a scratch Core with a scripted model: web at 1440 and 600, phone at 390, terminal client. Start,
   send, queue, steer, interrupt, untagged Mermaid, Continue, new session ten times, location line in a worktree, Manager call
   start, reload; console free of errors and panics. In WebKit as well as Chrome.
-- [ ] Part of the release step (and `nexus check` if it stays under a few minutes).
+- Decided: part of the release step ([10](10-release.md)), not of `nexus check`: it needs a newer WebKit than the repository's Playwright
+  has, because the Rune web app needs WebAssembly JSPI.
 - Start from `reports/25-live-check-tools` and `reports/25-webkit-tools` (local) and the [live check results](09-integration.md).
 
 ## 2. Full disk
 
 - [x] Core: free space of home and temp checked every minute; `disk` in `GET /api/info` and `nexus doctor`; global event
   `disk.space`; no new turns below 2 GB; a turn stopped by a full disk ends as `disk_full` and can be continued.
-- [ ] Rune and TUI: a banner below 10 GB naming the free space and, on request (`?disk_folders=1`), the largest build
+- [x] Rune and TUI (Rune `b1b0749`, TUI `18a39b7`): a banner below 10 GB naming the free space and, on request (`?disk_folders=1`), the largest build
   folders; **Continue** after `disk_full`. Phone: the banner only.
 
 ## 3. Core pauses
@@ -45,8 +50,9 @@ is stored in Core, so every device agrees. Unseen results are not archived autom
   `POST /api/attention/seen`, event `session.attention {id, attention}`; snapshot with 2,000 sessions about 15 ms. Everything
   that ended before the upgrade counts as seen; a turn cut off by a Core restart is not `failed`. `review` looks at the root's
   folder only (decided for 0.25).
-- [ ] Rune: one list from the header, grouped by reason, across projects; open, mark seen, mark all seen; keyboard.
-- [ ] Phone: failed and finished join Needs you on Sessions. Sidebar marks in Rune and TUI use the same source.
+- [x] Rune (`b1b0749`): one list from the header, grouped by reason, across projects; open, mark seen, mark all seen; keyboard.
+- [x] Phone: failed and finished join Needs you on Sessions; Rune's sidebar marks use the same source.
+- [ ] TUI sidebar marks still use its own memory. After 0.25.
 
 ## 5. Proof with "done"
 
@@ -58,7 +64,7 @@ get it.
   `checks` in turn summaries, `GET /api/session/{id}/checks`, event `session.checks`; project `[checks]`.
 - Read-only over 14 days: 5,152 check runs recognised (40 of 40 sampled were real); about 1,400 failed, most of them in
   commands that exited 0 because of a pipe; about 1,750 unclear.
-- [ ] Rune and TUI turn footer: for example `cargo test passed · ruff failed`, `no checks ran`, `changed since`; the popover
+- [x] Rune and TUI turn footer: for example `cargo test passed · ruff failed`, `no checks ran`, `changed since`; the popover
   shows command, folder, commit and time.
 - [ ] Consider telling agents to stop hiding exit codes behind `| tail` (prompt change, needs the user's OK).
 
