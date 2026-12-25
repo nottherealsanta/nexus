@@ -66,6 +66,69 @@ pub fn py_dumps(value: &Value, options: &PyOptions) -> String {
     out
 }
 
+/// Parse JSON that Python may have written. `json.dumps` writes `NaN`, `Infinity` and lone surrogate
+/// escapes, which `serde_json` refuses and a `Value` cannot hold: the first two become `null` (what orjson
+/// writes for them) and a lone surrogate becomes U+FFFD.
+pub fn loads(text: &str) -> serde_json::Result<Value> {
+    serde_json::from_str(text).or_else(|error| match tolerate(text) {
+        Some(fixed) => serde_json::from_str(&fixed),
+        None => Err(error),
+    })
+}
+
+/// The text with Python's extensions replaced, or `None` when there are none.
+fn tolerate(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let unit = |at: usize| -> Option<u32> {
+        let hex = bytes.get(at..at + 6)?.strip_prefix(b"\\u")?;
+        if !hex.iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        u32::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok()
+    };
+    let mut out = String::new();
+    let (mut copied, mut at, mut in_string) = (0, 0, false);
+    while at < bytes.len() {
+        let replacement = match bytes[at] {
+            b'"' => {
+                in_string = !in_string;
+                at += 1;
+                continue;
+            }
+            b'\\' if in_string => match unit(at) {
+                Some(0xD800..=0xDBFF) if matches!(unit(at + 6), Some(0xDC00..=0xDFFF)) => {
+                    at += 12;
+                    continue;
+                }
+                Some(0xD800..=0xDFFF) => Some((6, "\\ufffd")),
+                _ => {
+                    at += 2;
+                    continue;
+                }
+            },
+            b'N' if !in_string && bytes[at..].starts_with(b"NaN") => Some((3, "null")),
+            b'I' if !in_string && bytes[at..].starts_with(b"Infinity") => Some((8, "null")),
+            b'-' if !in_string && bytes[at..].starts_with(b"-Infinity") => Some((9, "null")),
+            _ => None,
+        };
+        match replacement {
+            Some((length, with)) => {
+                // Both ends of a replaced run are ASCII, so these are character boundaries.
+                out.push_str(&text[copied..at]);
+                out.push_str(with);
+                at += length;
+                copied = at;
+            }
+            None => at += 1,
+        }
+    }
+    if copied == 0 {
+        return None;
+    }
+    out.push_str(&text[copied..]);
+    Some(out)
+}
+
 /// Python's `repr(float)`.
 pub fn py_float_repr(value: f64) -> String {
     if value.is_nan() {
@@ -238,6 +301,14 @@ fn write_value(out: &mut String, value: &Value, style: &Style, depth: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loads_accepts_what_python_writes() {
+        let text = r#"{"a":NaN,"b":[Infinity,-Infinity],"c":"NaN \ud800x \ud83d\ude00 \\ud800"}"#;
+        let value = loads(text).unwrap();
+        assert_eq!(dumps_string(&value), "{\"a\":null,\"b\":[null,null],\"c\":\"NaN \u{fffd}x 😀 \\\\ud800\"}");
+        assert!(loads("{nope").is_err());
+    }
 
     #[test]
     fn matches_python_vectors() {
