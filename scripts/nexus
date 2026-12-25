@@ -847,8 +847,6 @@ check_apps() {
   [ "$only" = 1 ] || { web=1; tui=1; }
   if [ "$build" = 1 ]; then
     (cd "$CORE" && uv sync -q ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"})
-    # nexus-rune's Cargo.toml names `rune` twice, so RUNE_REV holds the revision on two lines.
-    RUNE_REV="${RUNE_REV%%$'\n'*}"
     [ "$web" = 0 ] || rune_build_web dist
     [ "$tui" = 0 ] || { ensure_cargo; (cd "$TUI" && cargo build); }
   fi
