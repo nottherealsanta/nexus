@@ -73,6 +73,7 @@ from . import questions as question_contract
 from . import skills as skill_files
 from . import snapshot as snapshots
 from . import workspace as workspace_control
+from .attention import Attention
 from .autoarchive import AutoArchive
 from .automations import files as automation_files
 from .automations import tool as automation_tool
@@ -479,6 +480,7 @@ class Runtime:
         self.recovered: list[dict[str, Any]] = []
         from .manager.service import ManagerService
         self.manager = ManagerService(self)  # the hidden Manager above all sessions; idle until a call starts
+        self.attention = Attention(self)  # which sessions need the user; observes every event
         self._lsp_manager: Any = None
 
     @property
@@ -574,6 +576,7 @@ class Runtime:
             with self.store.db:
                 self.store.db.execute("update pending_input set event_id = ? where id = ?", (event_id, iid))
         self.store.resolve_pending_mutations(lifetime=self.mutation_lifetime)
+        self.attention.load()
         return self.recovered
 
     def _recover_handoffs(self) -> None:
@@ -608,6 +611,7 @@ class Runtime:
         """Start bounded maintenance without doing a startup database scan."""
         self.retention.note_pressure()
         self.retention.start()
+        self.attention.start()
         self.autoarchive.start()
         self.automations.start()
         self.scheduled_sends.start()
@@ -958,6 +962,7 @@ class Runtime:
             "created": s.created, "updated": s.updated,
             "last_user_message_at": s.last_user_message_at,
             "run_started_at": s.run_started_at,
+            "attention": self.attention.peek(s.id),
             # A child's spend, for its card in the parent; no ledger query for root sessions.
             **({"tokens": None if worker and worker.get("usage") is None else self._spent_tokens(s.id)} if s.parent_id else {}),
         }
@@ -2863,7 +2868,7 @@ class Runtime:
         session in it is running, waiting for an approval or question, holding
         pending input, or running a
         background job: those are activity, not idleness. `older_than` <= 0
-        disables the sweep.
+        disables the sweep. A tree with an unseen result (`attention.py`) stays.
         """
         if older_than <= 0:
             return []
@@ -2878,9 +2883,10 @@ class Runtime:
             ancestors = self.store.ancestors(sid)
             excluded.add(ancestors[-1] if ancestors else sid)
         archived = []
-        for root in self.store.stale_root_sessions(before=moment - older_than, exclude=excluded):
+        held = self.attention.held()
+        for root in self.store.stale_root_sessions(before=moment - older_than, exclude=excluded, limit=500 + len(held)):
             ids = set(self.store.tree_ids(root))
-            if ids & busy:
+            if ids & busy or root in held:
                 continue
             try:
                 self.archive_session(root, archived=True)
@@ -2903,6 +2909,7 @@ class Runtime:
             return busy
 
         busy = loop_busy()
+        held = self.attention.held()
 
         def candidates() -> list[tuple[str, list[str]]]:
             pending = {item["session_id"] for item in self.inputs.list()}
@@ -2910,8 +2917,8 @@ class Runtime:
             for sid in busy | pending:
                 ancestors = self.store.ancestors(sid)
                 excluded.add(ancestors[-1] if ancestors else sid)
-            return [(root, self.store.tree_ids(root))
-                    for root in self.store.stale_root_sessions(before=before, exclude=excluded)]
+            stale = self.store.stale_root_sessions(before=before, exclude=excluded, limit=500 + len(held))
+            return [(root, self.store.tree_ids(root)) for root in stale if root not in held]
 
         roots = await self.read(candidates)
         archived = []
@@ -6345,8 +6352,9 @@ class Runtime:
     def mark_seen(self, session_id: str) -> None:
         """A client is showing this session: tell every client, so none keeps it unread.
 
-        Unread is client-side (nothing is stored), so the event is live only."""
+        What was seen is stored for the root (`attention.py`); the event itself is live only."""
         root = self._root(self.session(session_id))
+        self.attention.seen(root.id)
         self.bus.publish("session.seen", {"session": session_id, "root": root.id},
                          session_id=session_id, durable=False)
 
@@ -6819,6 +6827,7 @@ class Runtime:
             await self.interrupt(session_id, reason="the daemon is shutting down")
         self.close_questions(None, "the daemon is shutting down")
         await self.autoarchive.stop()
+        await self.attention.close()
         await self.automations.stop()
         await self.scheduled_sends.stop()
         await self.retention.stop()

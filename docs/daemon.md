@@ -549,7 +549,8 @@ root unarchived.
 A sweep uses the ordinary archive transition, so each tree gets one
 `session.archived` event and releases its idle owned kernels; stored history remains. Trees with a
 running turn, a pending approval or question, pending input or a live
-background bash job are skipped and retried by a later sweep. The config value
+background bash job are skipped and retried by a later sweep, as are trees with an unseen failed or finished
+result (`nexus/attention.py`, [api.md](api.md#attention); tables `session_seen` and `session_review`). The config value
 is re-read every sweep, so changing it does not require a daemon restart. A
 sweep considers at most 500 roots per pass. Unarchiving refreshes the tree's
 activity time, so an explicitly restored session gets a fresh idle window
