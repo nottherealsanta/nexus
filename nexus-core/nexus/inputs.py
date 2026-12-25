@@ -30,6 +30,8 @@ class Inputs:
 
     def __init__(self, store: Store) -> None:
         self._store = store
+        # Inputs an interrupt is about to start: nothing else may take or change them. In memory only.
+        self.reserved: set[str] = set()
         store.db.executescript("""
         create table if not exists pending_input (
           id text primary key, session_id text not null references session(id) on delete cascade,
@@ -106,8 +108,14 @@ class Inputs:
 
     def _check_unclaimed(self, iid: str) -> None:
         row = self.store.db.execute("select turn_id from pending_input where id = ?", (iid,)).fetchone()
-        if row and row["turn_id"]:
+        if iid in self.reserved or row and row["turn_id"]:
             raise InputBusy("input is already starting a turn")
+
+    def reserve(self, sid: str, iid: str) -> dict[str, Any]:
+        item = self.get(sid, iid)
+        self._check_unclaimed(iid)
+        self.reserved.add(iid)
+        return item
 
     def update(self, sid: str, iid: str, *, mode: str | None = None, parts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         item = self.get(sid, iid)

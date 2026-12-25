@@ -478,3 +478,134 @@ async def test_recovery_does_not_duplicate_delivered_event_after_publish_crash(s
     delivered_again = [event for event in second.store.events(session_id) if event["type"] == "input.delivered"]
     assert len(delivered_again) == 1
     second.store.close()
+
+
+async def _running_with_pending(client, provider, workspace, *pending):
+    session_id = await _session(client, workspace)
+    provider.pause_before_done = True
+    await client.post(f"/api/session/{session_id}/prompt", json={"text": "long"})
+    await asyncio.wait_for(provider.entered.wait(), 3)
+    ids = []
+    for text, mode in pending:
+        response = await client.post(f"/api/session/{session_id}/prompt", json={"text": text, "mode": mode})
+        ids.append(response.json()["input_id"])
+    return session_id, ids
+
+
+async def _interrupt_input(client, session_id, input_id, **extra):
+    return await client.patch(f"/api/session/{session_id}/input/{input_id}", json={"mode": "interrupt", **extra})
+
+
+@pytest.mark.parametrize("mode", ["steer", "queue"])
+async def test_patch_interrupt_runs_that_input_first_and_the_rest_after(setup_inputs, mode):
+    runtime, client, provider, workspace = setup_inputs
+    session_id, ids = await _running_with_pending(client, provider, workspace, ("other steer", "steer"), ("other queued", "queue"))
+    sent = await client.post(f"/api/session/{session_id}/prompt", json={
+        "text": "now [paste]", "mode": mode, "images": [{"data_url": PNG_URL}],
+        "pastes": [{"marker": "[paste]", "text": "pasted body"}]})
+    assert sent.status_code == 202, sent.text
+    input_id = sent.json()["input_id"]
+    before = (await _inputs(client, session_id))["inputs"][-1]
+
+    response = await _interrupt_input(client, session_id, input_id)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["id"] == input_id and body["mode"] == "interrupt" and body["interrupted"] is True
+    assert body["turn_id"] and body["parts"] == before["parts"]
+    await _wait_until(lambda: session_id not in runtime.turns and len(provider.requests) >= 4, "inputs did not drain")
+    assert [_user_texts(req)[-1] for req in provider.requests[2:4]] == ["other steer", "other queued"]
+    assert "pasted body" in _user_texts(provider.requests[1])[-1]
+    assert sum("pasted body" in text for text in _user_texts(provider.requests[-1])) == 1
+    delivered = [e["data"]["id"] for e in await _events(client, session_id) if e["type"] == "input.delivered"]
+    assert delivered == [input_id, *ids]
+    assert await _inputs(client, session_id) == {"inputs": [], "held": False}
+
+
+async def test_patch_interrupt_applies_text_first(setup_inputs):
+    runtime, client, provider, workspace = setup_inputs
+    session_id, [input_id] = await _running_with_pending(client, provider, workspace, ("draft", "steer"))
+    response = await _interrupt_input(client, session_id, input_id, text="edited")
+    assert response.status_code == 200, response.text
+    await _wait_until(lambda: session_id not in runtime.turns and len(provider.requests) >= 2, "did not run")
+    assert _user_texts(provider.requests[1])[-1] == "edited"
+    assert "draft" not in _user_texts(provider.requests[1])
+
+
+async def test_patch_interrupt_idle_with_held_queue_starts_it(setup_inputs):
+    runtime, client, provider, workspace = setup_inputs
+    session_id, [_, second] = await _running_with_pending(client, provider, workspace, ("one", "queue"), ("two", "queue"))
+    await client.post(f"/api/session/{session_id}/interrupt")
+    assert (await _inputs(client, session_id))["held"] is True
+
+    response = await _interrupt_input(client, session_id, second)
+
+    assert response.status_code == 200 and response.json()["interrupted"] is False, response.text
+    await _wait_until(lambda: session_id not in runtime.turns and len(provider.requests) >= 3, "did not drain")
+    assert [_user_texts(req)[-1] for req in provider.requests[1:]] == ["two", "one"]
+    assert await _inputs(client, session_id) == {"inputs": [], "held": False}
+    assert (await _interrupt_input(client, session_id, second)).status_code == 404
+
+
+@pytest.mark.parametrize("refusal", ["external", "archived", "closing"])
+async def test_patch_interrupt_refused_before_cancelling(setup_inputs, monkeypatch, refusal):
+    runtime, client, provider, workspace = setup_inputs
+    session_id, [input_id] = await _running_with_pending(client, provider, workspace, ("keep", "steer"))
+    before = await _inputs(client, session_id)
+    turn = runtime.turns[session_id]
+    with monkeypatch.context() as patched:
+        if refusal == "external":
+            patched.setattr(runtime, "_worker_ref", lambda session: "claude-code/model")
+        elif refusal == "closing":
+            patched.setattr(runtime, "closing_sessions", {session_id})
+        else:
+            real = runtime.session
+            patched.setattr(runtime, "session", lambda sid: replace(real(sid), archived=True))
+        response = await _interrupt_input(client, session_id, input_id, text="changed")
+    assert response.status_code == 409, response.text
+    assert runtime.turns[session_id] is turn and not turn.done()
+    assert await _inputs(client, session_id) == before
+    provider.open_gate()
+    await _wait_until(lambda: session_id not in runtime.turns, "turn did not finish")
+
+
+async def test_patch_interrupt_keeps_the_input_when_the_new_turn_fails(setup_inputs, monkeypatch):
+    runtime, client, provider, workspace = setup_inputs
+    session_id, [input_id] = await _running_with_pending(client, provider, workspace, ("keep", "steer"))
+    before = (await _inputs(client, session_id))["inputs"][0]
+
+    def fail(*_args):
+        raise ValueError("cannot start")
+
+    monkeypatch.setattr(runtime, "_start_input", fail)
+    response = await _interrupt_input(client, session_id, input_id, text="changed")
+
+    assert response.status_code == 400, response.text
+    after = await _inputs(client, session_id)
+    assert after["held"] is True
+    assert after["inputs"] == [{**before, "held": True}]
+    assert not runtime.inputs.reserved
+
+
+async def test_concurrent_patch_interrupts_run_the_input_once(setup_inputs):
+    runtime, client, provider, workspace = setup_inputs
+    session_id, [input_id] = await _running_with_pending(client, provider, workspace, ("once", "queue"))
+    responses = await asyncio.gather(*(_interrupt_input(client, session_id, input_id) for _ in range(2)))
+    codes = sorted(response.status_code for response in responses)
+    assert codes[0] == 200 and codes[1] in (404, 409), codes
+    await _wait_until(lambda: session_id not in runtime.turns and len(provider.requests) >= 2, "did not run")
+    delivered = [m for m in await _messages(client, session_id) if m["role"] == "user" and m["parts"][0]["text"] == "once"]
+    assert len(delivered) == 1 and len(provider.requests) == 2
+
+
+async def test_reserved_input_cannot_be_taken(setup_inputs):
+    runtime, client, provider, workspace = setup_inputs
+    session_id, [input_id] = await _running_with_pending(client, provider, workspace, ("mine", "steer"))
+    runtime.inputs.reserve(session_id, input_id)
+    assert (await client.delete(f"/api/session/{session_id}/input/{input_id}")).status_code == 409
+    assert (await _interrupt_input(client, session_id, input_id)).status_code == 409
+    provider.open_gate()
+    await _wait_until(lambda: session_id not in runtime.turns, "turn did not finish")
+    assert len(provider.requests) == 1
+    assert [(i["id"], i["mode"]) for i in (await _inputs(client, session_id))["inputs"]] == [(input_id, "steer")]
+    runtime.inputs.reserved.clear()
