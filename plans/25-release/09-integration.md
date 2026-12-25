@@ -1,6 +1,15 @@
 # 09 — Integration
 
-**Status:** In progress 2026-12-25. The final pass waits for 24 and the parts of 25 that ship. **After:** 01–08, 14–25.
+**Status:** 2026-12-25: the release candidate passed the gate; waiting only for the user's try of the phone preview.
+**After:** 01–08, 14–25.
+
+**Release gate (2026-12-25, 22:28), candidate `fe3b4df6`** (branch `25/candidate`: `main` `906218b6` plus Rune `25/phone` `4940307`, nexus-nsh
+`88c419d`, changelog and ledger): one uninterrupted `nexus check` on a quiet machine, own worktree and private build folder, exit 0 in 32
+minutes. Core 4,041 passed, 20 skipped; Rust 3,349 passed, 21 ignored; NSH host 17. `nexus check-apps` on the same Rune commit: 49 of 49 (web
+1440 and 600 in Chrome, phone in WebKit, terminal).
+
+**Not verified, for the release notes:** a real iPhone run of the native app, the macOS window (drag by the header) and AutoFill checks, two
+real accounts of one provider, a real Manager voice call on the web, Core's pauses measured on the real Core.
 
 **Combined check (2026-12-25), `fda8716e`** (Rune `c39c3a3`, TUI `7b11bb2`): every step of `nexus check` passed, in two parts:
 Core (3,866 passed), TUI and the terminal emulator in one run that stopped at one Rune test under a load of 55
