@@ -19,7 +19,7 @@ Credentials are not here: `make()` takes a header source from `nexus.llmhub.auth
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from . import Provider
@@ -110,6 +110,41 @@ if os.environ.get("NEXUS10_DEV", "").lower() in {"1", "true", "yes", "on"}:
     )
 
 
+def _dev_base() -> str | None:
+    """Development only (the parity harness): where every provider is served instead, or None."""
+    if os.environ.get("NEXUS10_DEV", "").lower() not in {"1", "true", "yes", "on"}:
+        return None
+    return os.environ.get("NEXUS_DEV_PROVIDER_BASE", "").rstrip("/") or None
+
+
+if base := _dev_base():
+    PROVIDERS.update({key: replace(info, base_url=f"{base}/{key}") for key, info in PROVIDERS.items() if key != "mock"})
+
+
+def _dev_anthropic(auth: HeaderSource, name: str, base_url: str) -> Provider:
+    """The Messages adapter has its URL built in; send it, and what it reports, to `base_url`."""
+    import httpx
+
+    from .anthropic import AnthropicProvider
+    from .types import WireRequest
+
+    url = f"{base_url}/messages"
+
+    async def redirect(request: httpx.Request) -> None:
+        request.url = httpx.URL(url)
+        request.headers["host"] = request.url.netloc.decode("ascii")
+
+    class DevAnthropic(AnthropicProvider):
+        async def stream(self, req):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(300, connect=15), follow_redirects=False,
+                                         event_hooks={"request": [redirect]}) as client:
+                adapter = AnthropicProvider(auth, name=name, client=client)
+                async for event in adapter.stream(req):
+                    yield replace(event, url=url) if isinstance(event, WireRequest) else event
+
+    return DevAnthropic(auth, name=name)
+
+
 COPILOT_RESPONSES = ResponsesQuirks(encrypted_reasoning=True, replay_raw=True, prompt_cache_key=True,
                                     initiator_header=True, vision_header=True)
 
@@ -138,6 +173,8 @@ def make(provider_id: str, auth: HeaderSource, model: str | None = None, *, inst
 
         return MockProvider(model or "hello")
     if info.dialect == "messages":
+        if _dev_base():
+            return _dev_anthropic(auth, name, info.base_url)
         from .anthropic import AnthropicProvider
 
         return AnthropicProvider(auth, name=name)
@@ -145,5 +182,5 @@ def make(provider_id: str, auth: HeaderSource, model: str | None = None, *, inst
         return ResponsesProvider(name, info.base_url, auth, COPILOT_RESPONSES)
     if isinstance(info.quirks, ResponsesQuirks):
         return ResponsesProvider(name, info.base_url, auth, info.quirks)
-    base_url = getattr(auth, "base_url", None) or info.base_url
+    base_url = (None if _dev_base() else getattr(auth, "base_url", None)) or info.base_url
     return ChatProvider(name, base_url, auth, info.quirks)
