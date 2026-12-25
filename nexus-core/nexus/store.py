@@ -565,6 +565,11 @@ DELETE_TABLES = (
 
 log = logging.getLogger(__name__)
 
+# Rows one maintenance call looks through, so a scan that matches nothing still releases the writer lock soon.
+TURN_LINK_WINDOW = 2000
+IMAGE_SCAN_WINDOW = 500
+TOOL_SCAN_WINDOW = 500
+
 
 class StoreError(RuntimeError):
     """The database cannot be opened without risking its contents."""
@@ -1107,7 +1112,8 @@ class Store:
                                 " on conflict(name) do update set value = excluded.value", (str(rows[-1]["id"]),))
         return len(rows)
 
-    def backfill_wire_turn_ids(self, *, limit: int = EVENT_MIGRATION_BATCH) -> int:
+    def backfill_wire_turn_ids(self, *, limit: int = EVENT_MIGRATION_BATCH,
+                               window: int = TURN_LINK_WINDOW) -> int:
         """Attach old diagnostic events to a request turn, resumably and once each.
 
         A durable rowid cursor and `turn_link_checked` marker mean rows that do
@@ -1121,14 +1127,14 @@ class Store:
         rows = self.db.execute(
             "select id, session_id, time from event where id > ? and turn_link_checked = 0"
             " and turn_id is null and type in ('wire_request', 'wire_response', 'wire_event')"
-            " order by id limit ?", (cursor, max(0, limit))).fetchall()
+            " and id <= ? order by id limit ?", (cursor, cursor + window, max(0, limit))).fetchall()
         if not rows:
             # Nothing left in the range: remember the head so the next pass starts
             # from it instead of re-walking the whole suffix every minute.
             with self.db:
                 self.db.execute(
                     "update storage_metrics set turn_link_cursor ="
-                    " (select coalesce(max(id), 0) from event) where id = 1")
+                    " min(?, (select coalesce(max(id), 0) from event)) where id = 1", (cursor + window,))
             return 0
         checked = 0
         with self.db:
@@ -2055,8 +2061,8 @@ class Store:
         failure = max(0.0, failure_seconds, debug_seconds)
         rows = self.db.execute(
             "select e.id, e.session_id, e.time, t.status, t.finished from event e"
-            " join turn t on t.id = e.turn_id"
-            " where e.payload_state = 'full' and e.expires is null"
+            " cross join turn t on t.id = e.turn_id"
+            " where e.payload_state = 'full' and e.payload_bytes >= 0 and e.expires is null"
             " and e.type in ('wire_request', 'wire_response', 'wire_event')"
             " and t.status in ('completed', 'failed', 'interrupted')"
             " and t.recovery != 'pending' and t.finished is not null"
@@ -2071,7 +2077,8 @@ class Store:
         # lifetime, but expiry still skips a protected session.
         unlinked = self.db.execute(
             "select id, time from event where turn_id is null and expires is null"
-            " and payload_state = 'full' and type in ('wire_request', 'wire_response', 'wire_event')"
+            " and payload_state = 'full' and payload_bytes >= 0"
+            " and type in ('wire_request', 'wire_response', 'wire_event')"
             " and time < ? order by id limit ?",
             (time.time() - failure, max(0, limit),)).fetchall()
         with self.db:
@@ -2376,7 +2383,7 @@ class Store:
             parts.append(part)
         return Message(message.role, tuple(parts))
 
-    def externalize_message_images(self, *, limit: int = 20) -> int:
+    def externalize_message_images(self, *, limit: int = 20, window: int = IMAGE_SCAN_WINDOW) -> int:
         """Move inline images of older stored user messages to the artifact store, a few messages per call.
 
         Messages saved before images were stored by reference keep their bytes in `message.parts`; this rewrites
@@ -2387,13 +2394,13 @@ class Store:
         cursor = metric["image_cursor"] if metric else 0
         rows = self.db.execute(
             "select rowid, id, session_id, parts, created from message where rowid > ? and role = 'user'"
-            " and instr(parts, '\"data_url\": \"data:') > 0 order by rowid limit ?",
-            (cursor, max(0, limit))).fetchall()
+            " and instr(parts, '\"data_url\": \"data:') > 0 and rowid <= ? order by rowid limit ?",
+            (cursor, cursor + window, max(0, limit))).fetchall()
         if not rows:
             # New messages are stored by reference, so later passes start from the newest message.
             with self.db:
-                self.db.execute("update storage_metrics set image_cursor = (select coalesce(max(rowid), 0) from message)"
-                                " where id = 1")
+                self.db.execute("update storage_metrics set image_cursor = min(?, (select coalesce(max(rowid), 0)"
+                                " from message)) where id = 1", (cursor + window,))
             return 0
         rewritten = 0
         with self.db:
@@ -3498,15 +3505,21 @@ class Store:
                     return part.get("output")
         return None
 
-    def dedupe_tool_outputs(self, *, limit: int = EVENT_MIGRATION_BATCH) -> int:
+    def dedupe_tool_outputs(self, *, limit: int = EVENT_MIGRATION_BATCH, window: int = TOOL_SCAN_WINDOW) -> int:
         """Drop the second copy of old tool outputs, resumably: an `inserted` row whose output equals its result
         in the tool message keeps none (`_tool_row` reads it from there). Returns the rows cleared."""
         metric = self.db.execute("select tool_output_cursor from storage_metrics where id = 1").fetchone()
         cursor = metric["tool_output_cursor"] if metric else 0
         rows = self.db.execute(
             "select rowid, session_id, call_id, output from turn_tool where rowid > ? and state = 'inserted'"
-            " and output is not null order by rowid limit ?", (cursor, max(0, limit))).fetchall()
+            " and output is not null and rowid <= ? order by rowid limit ?",
+            (cursor, cursor + window, max(0, limit))).fetchall()
         if not rows:
+            # Step over a window with nothing to clear, but never past the newest rows: they may still finish.
+            last = self.db.execute("select coalesce(max(rowid), 0) from turn_tool").fetchone()[0]
+            if cursor + window < last:
+                with self.db:
+                    self.db.execute("update storage_metrics set tool_output_cursor = ? where id = 1", (cursor + window,))
             return 0
         cleared = 0
         with self.db:

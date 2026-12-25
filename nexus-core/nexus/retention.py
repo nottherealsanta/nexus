@@ -45,11 +45,18 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 MIB = 1024 * 1024
 # Old tool rows whose output copy one pass clears; about 0.2 ms each (one lookup in the session's tool messages).
-TOOL_OUTPUT_BATCH = 100
+TOOL_OUTPUT_BATCH = 50
 # Older user messages whose inline images one pass moves to the artifact store (each up to 8 MiB of image bytes).
 IMAGE_MESSAGE_BATCH = 4
 # Updating each wire event can trigger expensive body cleanup under the writer lock.
 WIRE_EXPIRY_CHUNK = 10
+# Rows handled per writer-lock hold by scheduling, pruning and compaction.
+LOCK_CHUNK = 100
+PRUNE_CHUNK = 500
+# Pause between store calls: the lock is not fair, so a writer that retakes it at once can starve a waiter.
+BREATHE_SECONDS = 0.002
+# Cursor windows walked per pass by each of the one-time migrations.
+SCAN_WINDOWS = 8
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,13 +202,32 @@ class Retention:
         store = self.runtime.store
         deliveries: list[dict[str, Any]] = []
 
+        breathed = time.monotonic()
+
+        def breathe() -> None:
+            nonlocal breathed
+            if time.monotonic() - breathed >= BREATHE_SECONDS * 2:
+                time.sleep(BREATHE_SECONDS)
+                breathed = time.monotonic()
+
+        def walk(step: Any) -> int:
+            """Run a windowed migration until it finds work or the pass's window budget is spent."""
+            for _ in range(SCAN_WINDOWS):
+                done = step()
+                breathe()
+                if done:
+                    return done
+            return 0
+
         indexes = store.ensure_payload_indexes(limit=1)
         migration = store.backfill_event_payloads(limit=min(500, settings.batch_size))
-        deduplicated = store.deduplicate_requests(limit=min(50, settings.batch_size))
-        turn_links = store.backfill_wire_turn_ids(limit=min(500, settings.batch_size))
-        tool_outputs = store.dedupe_tool_outputs(limit=min(TOOL_OUTPUT_BATCH, settings.batch_size))
-        images = store.externalize_message_images(limit=IMAGE_MESSAGE_BATCH)
-        chunk = min(settings.chunk_rows, settings.batch_size)
+        breathe()
+        deduplicated = store.deduplicate_requests(limit=min(20, settings.batch_size))
+        breathe()
+        turn_links = walk(lambda: store.backfill_wire_turn_ids(limit=min(LOCK_CHUNK, settings.batch_size)))
+        tool_outputs = walk(lambda: store.dedupe_tool_outputs(limit=min(TOOL_OUTPUT_BATCH, settings.batch_size)))
+        images = walk(lambda: store.externalize_message_images(limit=IMAGE_MESSAGE_BATCH))
+        chunk = min(settings.chunk_rows, settings.batch_size, LOCK_CHUNK)
         scheduled = {"scheduled": 0, "unlinked": 0}
         for _ in range(max(1, settings.batch_size // chunk)):
             one = store.schedule_wire_expiry(
@@ -212,6 +238,7 @@ class Retention:
             )
             scheduled["scheduled"] += one["scheduled"]
             scheduled["unlinked"] += one["unlinked"]
+            breathe()
             if one["scheduled"] < chunk and one["unlinked"] < chunk:
                 break
         protected = store.protected_sessions()
@@ -225,6 +252,7 @@ class Retention:
             for key in ("expired", "expired_bytes", "batches"):
                 wire[key] += one[key]
             wire.update(wire_bytes=one["wire_bytes"], over_budget=one["over_budget"], blocked=one["blocked"])
+            breathe()
             if one["expired"] < expiry_chunk:
                 break
         if not wire["over_budget"]:
@@ -241,7 +269,9 @@ class Retention:
             " order by s.updated limit ?", (now - settings.session_idle_seconds, *protected, settings.event_batches)).fetchall()
         for row in candidates:
             info = store.compact_session(row[0], now=now, idle_seconds=settings.session_idle_seconds,
-                                         protect_sessions=protected, batch_size=settings.batch_size)
+                                         protect_sessions=protected,
+                                         batch_size=min(PRUNE_CHUNK, settings.batch_size))
+            breathe()
             if info:
                 deliveries.append(info.pop("event"))
                 compacted.append(info)
@@ -249,10 +279,12 @@ class Retention:
         events = {"removed": 0, "floor": store.log_floor(), "head": store.log_head(),
                   "protected": sorted(protected), "pinned": bool(store._pins),
                   "batches": 0, "retained_bytes": 0, "over_budget": False}
-        for _ in range(settings.event_batches):
+        prune_batch = min(PRUNE_CHUNK, settings.batch_size)
+        for _ in range(settings.event_batches * max(1, settings.batch_size // prune_batch)):
+            breathe()
             one = store.prune_events(
                 now=now, age_seconds=settings.event_age_seconds, byte_budget=settings.event_bytes,
-                protect_sessions=protected, batch_size=settings.batch_size)
+                protect_sessions=protected, batch_size=prune_batch)
             events["removed"] += one["removed"]
             events["floor"] = one["floor"]
             events["head"] = one["head"]
