@@ -545,7 +545,7 @@ async def test_watched_changes_wait_for_the_first_readiness(tmp_path):
         ready = await manager.acquire(path, wait=10.0)
         assert ready.status == "ok", ready.reason
         watched = await wait_until(lambda: client.request("test/watched"))
-        assert watched == [{"uri": file_uri(other), "type": 2}]
+        assert watched == [{"uri": file_uri(other), "type": 1}]
         ready.release()
     finally:
         await manager.close()

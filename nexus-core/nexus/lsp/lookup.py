@@ -22,6 +22,7 @@ from .client import (
     LspClient,
     LspError,
     file_uri,
+    offset_from_position,
     position_from_offset,
     uri_to_path,
 )
@@ -338,6 +339,8 @@ class _Lookup:
         self.notes: list[str] = []
         self.hidden: set[tuple[Path, int]] = set()
         self.indexing = False
+        self.incomplete: str | None = None  # why an answer may miss something
+        self.current: AcquireResult | None = None
         self.directory: Path | None = None  # a directory given as `path`: which projects to search
 
     # --- shared plumbing ----------------------------------------------------------------------------------
@@ -403,6 +406,9 @@ class _Lookup:
                 self.servers.append(name)
         if result.status == "indexing":
             self.indexing = True
+        if not result.fresh:
+            self.incomplete = "the project could not be checked for changes made on disk in time"
+        self.current = result
         return result
 
     def usable(self, result: AcquireResult) -> LspClient:
@@ -744,6 +750,16 @@ class _Lookup:
                   "implementations": "textDocument/implementation"}[action]
         extra = {"context": {"includeDeclaration": False}} if action == "references" else {}
         locations = _locations(await self.request(client, method, {**params, **extra}))
+        if await self.outdated(client, locations, name, action):
+            if self.current is not None and self.current.refresh is not None:
+                await self.current.refresh()
+            self.files.clear()
+            self.split.clear()
+            locations = _locations(await self.request(client, method, {**params, **extra}))
+            if await self.outdated(client, locations, name, action):
+                self.incomplete = "some results do not match the files on disk; try again"
+        if client.server_status.get("quiescent") is False:
+            self.indexing = True
         if action == "implementations" and locations and path.suffix != ".rs":
             # ty lists the declaration among its implementations; rust-analyzer does not, and there the
             # definition at a call site is itself an implementation.
@@ -753,6 +769,34 @@ class _Lookup:
                          if (target, span["start"]["line"]) not in drop]
         items = [_Item(target, *_lines(span), name, action.removesuffix("s")) for target, span in locations]
         return await self.answer(items, empty="not_found" if action == "definition" else "ok")
+
+    async def outdated(self, client: LspClient, locations: list[tuple[Path, dict[str, Any]]], name: str,
+                       action: str) -> bool:
+        """Whether a location no longer points at what it should in the file on disk."""
+        for target, span in locations:
+            resolved, = await self.resolved([target])
+            if self.permission(resolved) != "allow":
+                continue
+            text = await self.text(target)
+            if text is None:
+                if not await asyncio.to_thread(target.is_file):
+                    return True
+                continue
+            lines = await self.file_lines(target)
+            index = span["start"]["line"]
+            if index >= len(lines):
+                return True
+            line = lines[index][1]
+            start = offset_from_position(line, {"line": 0, "character": span["start"]["character"]},
+                                         client.position_encoding)
+            if start and re.match(r"\w\w", line[start - 1:start + 1]):
+                return True
+            word = re.match(r"\w+", line[start:])
+            if action != "references" or (word and word.group() in (name, "self", "Self", "super", "crate")):
+                continue
+            if not word or not re.search(rf"\bas\s+{re.escape(word.group())}\b", text):
+                return True
+        return False
 
     async def hover(self, client: LspClient, path: Path, text: str, offset: int, name: str,
                     params: dict[str, Any]) -> dict[str, Any]:
@@ -857,7 +901,11 @@ class _Lookup:
                reason: str | None = None) -> dict[str, Any]:
         if self.indexing and status in ("ok", "not_found", "ambiguous"):
             status = "indexing"
+        elif self.incomplete and status in ("ok", "not_found"):
+            status = "partial"
         notes = list(self.notes)
+        if self.incomplete:
+            notes.append(self.incomplete[0].upper() + self.incomplete[1:] + ".")
         if reason and reason.rstrip(".") + "." not in notes:
             notes.append(reason.rstrip(".") + ".")
         if self.hidden:
