@@ -9,6 +9,7 @@
 //! a store call, a publish, or while another lock is taken. No lock is held across a provider call, a tool run or an
 //! approval or question wait.
 
+pub mod common;
 pub mod idempotency;
 pub mod projects;
 pub mod models;

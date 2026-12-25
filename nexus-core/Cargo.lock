@@ -1495,6 +1495,7 @@ dependencies = [
  "nx-voice",
  "regex",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
  "tokio-util",
@@ -1690,6 +1691,7 @@ dependencies = [
  "nx-config",
  "nx-llm",
  "nx-types",
+ "regex",
  "reqwest",
  "serde_json",
  "sha2",
@@ -1705,6 +1707,7 @@ name = "nx-workers"
 version = "0.26.0"
 dependencies = [
  "base64 0.22.1",
+ "futures",
  "getrandom 0.3.4",
  "libc",
  "nx-base",
@@ -1715,6 +1718,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "tokio-util",
  "tracing",
  "vt100",
 ]
