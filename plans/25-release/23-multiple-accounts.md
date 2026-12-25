@@ -58,7 +58,10 @@ origin. A separate account field was rejected: refs are plain strings in session
     `test_message_session_interrupt_runs_before_pending_queue_and_steer`, already failed before this step (under CPU load
     7 of 40 at `166fd3fd`, 8 of 40 at `42b94911`). Likely cause, not proven: `_idle` in `test_children.py` returns in the
     gap between two queued turns. Left: land the pins after the clients are pushed, then one uninterrupted `nexus check`.
-- [ ] 23.7 Live check with two real accounts (needs the user's sign-in and approval)
+  - 2026-12-25: both clients are merged into their `25/final` and pinned on Prime `25/final`; not pushed. The flaky test is
+    fixed (`_idle` waits for a quiet moment).
+- [ ] 23.7 Live check with two real accounts (needs the user's sign-in and approval). The user agreed on 2026-12-25 to publish
+  with this listed as not verified.
 
 ## Acceptance
 

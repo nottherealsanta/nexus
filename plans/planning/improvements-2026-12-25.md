@@ -1,8 +1,9 @@
 # What to improve in Nexus next (research, 2026-12-25)
 
 User request: "Continue to research to improve how nexus work in everyway". Four read-only studies: agent runs over 14 days,
-Core health on this machine, what the user asked for repeatedly over 21 days, and other coding agents. **Nothing here is
-approved to build.** Items already planned elsewhere are linked, not repeated.
+Core health on this machine, what the user asked for repeatedly over 21 days, and other coding agents. **Proposals 1–6 were
+approved by the user the same day and moved to [25/25](../25-release/25-daily-use-improvements.md); 7–9 are not approved.**
+Items already planned elsewhere are linked, not repeated.
 
 ## Ranked proposals
 
