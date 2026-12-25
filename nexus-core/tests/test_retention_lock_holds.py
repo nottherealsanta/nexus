@@ -3,6 +3,7 @@ import threading
 
 import pytest
 
+from nexus.llmhub.types import Message, Text
 from nexus.store import Store
 
 
@@ -63,3 +64,27 @@ def test_protected_scan_does_not_hold_the_writer(store, tmp_path):
         release.set()
         thread.join()
     assert store._session_protected(session.id)
+
+
+def test_compaction_looks_for_unlinked_messages_without_the_writer_and_rechecks_new_ones(store, tmp_path, monkeypatch):
+    project, _ = store.project_for_path(str(tmp_path))
+    session = store.create_session(project, title="t", agent="build", model="")
+    with store.db:
+        store.db.execute("insert into event (session_id, seq, time, type, data) values (?, 1, 1, 'x', '{}')",
+                         (session.id,))
+    scan, locked_elsewhere = store.scan, []
+
+    def add_after_scan(sql, params=()):
+        free = threading.Thread(target=lambda: locked_elsewhere.append(not store._lock.acquire(timeout=1))
+                                or store._lock.release())
+        free.start()
+        free.join()
+        rows = scan(sql, params)
+        if "seq <= ?" in sql:
+            store.append_message(session.id, Message("user", (Text("late"),)))
+        return rows
+
+    monkeypatch.setattr(store, "scan", add_after_scan)
+    assert store.compact_session(session.id, now=10**10) is None
+    assert locked_elsewhere == [False, False]
+    assert store.events(session.id)

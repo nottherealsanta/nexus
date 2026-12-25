@@ -2033,6 +2033,20 @@ class Store:
 
     def compact_session(self, session_id: str, *, now: float, idle_seconds: float = 86400,
                         protect_sessions: set[str] | None = None, batch_size: int = 2000) -> dict[str, Any] | None:
+        """`_compact_session`, after looking for unannounced messages without the writer lock.
+
+        `event_id` is stored after `parts`, so that look reads every large message's overflow pages
+        (seconds on a cold cache). A link is never removed, so under the lock only newer messages are left
+        to check."""
+        seen = self.scan("select coalesce(max(seq), 0) from message where session_id = ?", (session_id,))[0][0]
+        if self.scan("select 1 from message where session_id = ? and seq <= ? and event_id is null limit 1",
+                     (session_id, seen)):
+            return None
+        return self._compact_session(session_id, seen_seq=seen, now=now, idle_seconds=idle_seconds,
+                                     protect_sessions=protect_sessions, batch_size=batch_size)
+
+    def _compact_session(self, session_id: str, *, seen_seq: int, now: float, idle_seconds: float,
+                         protect_sessions: set[str] | None, batch_size: int) -> dict[str, Any] | None:
         """Flush a bounded finished-session batch and announce it in the same transaction.
 
         The global resync floor advances to the last removed id, conservatively
@@ -2042,8 +2056,8 @@ class Store:
         self._migrate_session_lifecycle(session_id)
         if session_id in (protect_sessions or ()) or self._session_protected(session_id):
             return None
-        if self.db.execute("select 1 from message where session_id = ? and event_id is null limit 1",
-                           (session_id,)).fetchone():
+        if self.db.execute("select 1 from message where session_id = ? and seq > ? and event_id is null limit 1",
+                           (session_id, seen_seq)).fetchone():
             return None
         session = self.session(session_id)
         if session is None or (not session.archived and session.updated > now - idle_seconds):
@@ -4077,7 +4091,7 @@ def _serialize_methods(cls: type[Store]) -> None:
     import functools
     import inspect
 
-    skip = {"read_transaction", "close", "_open_reader", "protected_sessions_snapshot", "scan", "schedule_wire_expiry", "log_generation", "is_hidden", "set_wal_truncate"}
+    skip = {"read_transaction", "close", "_open_reader", "protected_sessions_snapshot", "scan", "schedule_wire_expiry", "compact_session", "log_generation", "is_hidden", "set_wal_truncate"}
     for name, fn in list(vars(cls).items()):
         if name.startswith("__") or name in skip or not inspect.isfunction(fn) or inspect.isgeneratorfunction(fn):
             continue
