@@ -59,7 +59,9 @@ async function launch(library, name) {
     return await library.chromium.launch({ channel: "chrome", args: ["--enable-unsafe-webgpu"] })
       .catch(() => library.chromium.launch({ args: ["--enable-unsafe-webgpu"] }));
   } catch (error) {
-    return fail(`${name} could not start. Install it with: node ${playwrightCli} install ${name}\n${error.message.split("\n")[0]}`);
+    const folder = process.env.PLAYWRIGHT_BROWSERS_PATH;
+    const where = folder ? `Browsers are looked for in PLAYWRIGHT_BROWSERS_PATH (${folder}).` : "If its browsers are in another folder, set PLAYWRIGHT_BROWSERS_PATH to it.";
+    return fail(`${name} could not start. Install it with: node ${playwrightCli} install ${name}\n${where}\n${error.message.split("\n")[0]}`);
   }
 }
 

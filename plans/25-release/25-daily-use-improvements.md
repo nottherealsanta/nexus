@@ -5,7 +5,7 @@
 
 | # | Improvement | State |
 | --- | --- | --- |
-| 1 | Try the real app before a release | `nexus check-apps` on `main`; one intermittent case open |
+| 1 | Try the real app before a release | Done, on `main` |
 | 2 | Full disk: warn early, do not fail everyone | Done, on `main` |
 | 3 | Core pauses | First round on `main`; ordered publish path planned |
 | 4 | "Needs me": one list across projects | Done, on `main` (list in Rune only) |
@@ -16,7 +16,8 @@
 
 - [x] `nexus check-apps` ([development.md](../../docs/development.md)), 49 cases in about two minutes after the build. On `main` it found
   that no Rune web build worked (`scripts/nexus` read two Rune revisions; fixed the same hour). It fails as it should with diagrams
-  missing, a panic on call start and a message sent twice. Manager call start failed 1 of 5 runs: being looked at.
+  missing, a panic on call start and a message sent twice. Manager call start failed 1 of 5 runs, a real
+  bug: a late `/api/manager` reply undid the start. Fixed in Rune `416f258` (30 of 30 with the reply held back, 0 of 30 without).
 - Covers: a scripted run against a scratch Core with a scripted model: web at 1440 and 600, phone at 390, terminal client. Start,
   send, queue, steer, interrupt, untagged Mermaid, Continue, new session ten times, location line in a worktree, Manager call
   start, reload; console free of errors and panics. In WebKit as well as Chrome.

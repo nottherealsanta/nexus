@@ -19,6 +19,7 @@
 - Show a worktree icon before the path under the message box, and nothing in an empty session list (Rune and TUI).
 - Fix Mermaid diagrams and code highlighting in the web app: the build left out the files that draw them (Rune web).
 - Fix starting a Manager call crashing the web app (Rune web).
+- Fix the header sometimes offering **Start Manager call** again although the call had started (Rune).
 - Fix a sent message that could stay on screen twice, once as "sending…" (Rune and TUI).
 - Fix Rust lookups that could stay empty when a project file changed while the language server was loading.
 - Warn when the disk is nearly full, start no new turns below 2 GB, and end a turn stopped by a full disk so it can be continued. A banner names the free space and can list the largest build folders (Rune and TUI).
