@@ -73,6 +73,7 @@ class _Item:
     kind: str
     severity: str | None = None
     message: str | None = None  # text that does not come from a source line (diagnostics, hover)
+    column: int = 0  # tells two references on one line apart
 
 
 @dataclass
@@ -895,7 +896,8 @@ class _Lookup:
             here = (path, params["position"]["line"])
             if others or here in declared:
                 locations = others
-        items = [_Item(target, *_lines(span), name, action.removesuffix("s")) for target, span in locations]
+        items = [_Item(target, *_lines(span), name, action.removesuffix("s"), column=span["start"]["character"])
+                 for target, span in locations]
         return await self.answer(items, empty="not_found" if action == "definition" else "ok")
 
     async def without_declarations(self, client: LspClient, locations: list[tuple[Path, dict[str, Any]]],
@@ -1006,8 +1008,7 @@ class _Lookup:
             off.append("build scripts")
         if (options.get("procMacro") or {}).get("enable") is False:
             off.append("proc macros")
-        note = (f"Searched the Cargo workspace at {self.folder(root.resolve())}; "
-                "callers in other workspaces are not included")
+        note = f"Rust: Cargo workspace at {self.folder(root.resolve())} only"
         if off:
             note += f"; {' and '.join(off)} are off"
         if note + "." not in self.notes:
@@ -1016,12 +1017,26 @@ class _Lookup:
     async def answer(self, items: list[_Item], *, empty: str = "ok", status: str = "ok") -> dict[str, Any]:
         unique: dict[tuple[Any, ...], _Item] = {}
         for item in await self.visible(items):
-            unique.setdefault((item.path, item.line, item.name, item.kind, item.severity, item.message), item)
-        ordered = sorted(unique.values(), key=lambda item: (self.display(item.path), item.line, item.end_line))
+            key = (item.path, item.line, item.name, item.kind, item.severity, item.message, item.column)
+            unique.setdefault(key, item)
+        counts: dict[tuple[Any, ...], int] = {}
+        first: dict[tuple[Any, ...], _Item] = {}
+        for key, item in unique.items():
+            counts[key[:-1]] = counts.get(key[:-1], 0) + 1
+            first.setdefault(key[:-1], item)
+        ordered = sorted(first.items(), key=lambda row: (self.display(row[1].path), row[1].line, row[1].end_line))
         rows = []
-        for item in ordered[: self.values["limit"]]:
-            row: dict[str, Any] = {"path": self.display(item.path), "line": item.line, "end_line": item.end_line,
-                                   "name": item.name, "kind": item.kind}
+        shared: dict[str, str] = {}  # what every reference would repeat
+        for key, item in ordered[: self.values["limit"]]:
+            row: dict[str, Any] = {"path": self.display(item.path), "line": item.line}
+            if item.end_line != item.line:
+                row["end_line"] = item.end_line
+            if item.kind == "reference":
+                shared = {"name": item.name, "kind": item.kind}
+            else:
+                row |= {"name": item.name, "kind": item.kind}
+            if counts[key] > 1:
+                row["count"] = counts[key]
             if item.severity is not None:
                 row["severity"] = item.severity
             if self.permission(item.path) == "allow":
@@ -1032,7 +1047,7 @@ class _Lookup:
                     if item.line <= len(lines):
                         row["text"] = _clip(lines[item.line - 1][1].strip(), TEXT_LIMIT)
             rows.append(row)
-        return self.finish(status if ordered else empty, rows, len(ordered))
+        return self.finish(status if ordered else empty, rows, len(unique)) | shared
 
     def finish(self, status: str, items: list[dict[str, Any]] | None = None, total: int = 0, *,
                reason: str | None = None) -> dict[str, Any]:

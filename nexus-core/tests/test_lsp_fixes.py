@@ -50,6 +50,28 @@ async def until_ready(manager, root, **args):
     return result
 
 
+# --- output shape ------------------------------------------------------------------------------------------------
+
+
+async def test_total_counts_every_reference_and_rows_are_trimmed(make):
+    manager, root = make({"b.py": "def two():\n    pass\n", "c.py": "two(); two()\n"})
+    result = await ask(manager, root, action="references", path="b.py", symbol="two")
+    assert result["total"] == 2 and result["items"] == [
+        {"path": "c.py", "line": 1, "count": 2, "text": "two(); two()"}], result
+    assert (result["name"], result["kind"]) == ("two", "reference")
+
+
+@needs_ty
+async def test_real_ty_two_references_on_a_line(tmp_path):
+    root = python_project(tmp_path / "py", {"a.py": "def two():\n    pass\ntwo(); two()\n"})
+    manager = real_manager(tmp_path)
+    try:
+        result = await ask(manager, root, action="references", path="a.py", symbol="two")
+        assert result["total"] == 2 and result["items"][0]["count"] == 2, result
+    finally:
+        await manager.close()
+
+
 # --- a language that is not the file's ---------------------------------------------------------------------------
 
 

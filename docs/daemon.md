@@ -1156,8 +1156,10 @@ or on `stop`; Core shutdown politely shuts every server down and kills whatever 
 Switching a language or all of LSP off (or removing a language) stops its servers: at once when changed through the
 API, and within one maintenance tick (5 s) when `config.toml` is edited by hand.
 While a server runs it holds a `file_watch.py` lease on its root and forwards watched-file changes as
-`workspace/didChangeWatchedFiles`; open documents are brought up to date from disk before each lookup and on
-`edit`/`patch`/`write` notifications.
+`workspace/didChangeWatchedFiles` (created, changed or deleted). Before each lookup, and on `edit`/`patch`/`write`
+notifications, the server's source files and manifests are compared with the disk by mtime and size (0.3 s budget,
+hidden, `node_modules`, `target` and virtualenv folders skipped) and up to 50 changed sources are opened or updated
+as documents, so changes made by `bash` or Git are seen too.
 
 `nexus/file_watch.py` watches a workspace only while a client holds a lease (60 s, renewed every 20 s by a visible
 Files tab or editor; 32 workspaces, 256 leases). It debounces 250 ms, skips Git-ignored paths, also watches a linked

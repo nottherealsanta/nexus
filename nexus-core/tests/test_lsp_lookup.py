@@ -84,7 +84,7 @@ def rules(**by_name: str):
 
 async def ask(manager, root, read_action=None, **args):
     result = await lookup(manager, root, args, read_action=read_action or rules())
-    assert set(result) == {"status", "server", "items", "total", "note"}
+    assert set(result) - {"name", "kind"} == {"status", "server", "items", "total", "note"}
     json.dumps(result)
     return result
 
@@ -189,7 +189,7 @@ async def test_push_only_diagnostics(make):
     manager, root = make(env={"FAKE_MISSING": "diagnosticProvider", "FAKE_PUSH_DIAGNOSTICS": "1"})
     result = await ask(manager, root, action="diagnostics", path="a.py")
     assert result["status"] == "ok"
-    assert result["items"] == [{"path": "a.py", "line": 2, "end_line": 2, "name": "", "kind": "diagnostic",
+    assert result["items"] == [{"path": "a.py", "line": 2, "name": "", "kind": "diagnostic",
                                 "severity": "warning", "text": "pushed on open"}]
 
 
@@ -200,8 +200,11 @@ async def test_implementations_keeps_the_definition_only_in_rust(make, tmp_path,
                                                "end": {"line": 0, "character": 6}}}]}
     manager, root = make({name: "def run(): run()\n"}, script={
         "textDocument/implementation": found, "textDocument/definition": found})
-    result = await ask(manager, root, action="implementations", path=name, symbol="run", line=1,
-                       language="python")
+    config = tmp_path / "config.toml"
+    text = config.read_text()
+    python = text[text.index("[lsp.servers.python]"):]
+    config.write_text(text + python.replace("servers.python", "servers.rust"))
+    result = await ask(manager, root, action="implementations", path=name, symbol="run", line=1)
     assert result["status"] == "ok" and places(result) == expected
 
 
@@ -281,7 +284,7 @@ async def test_limit_total_dedupe_and_read_once(make, monkeypatch):
     await ask(manager, root, action="symbols", path="b.py")
     monkeypatch.setattr(Path, "read_text", read_text)
     result = await ask(manager, root, action="references", path="a.py", symbol="use", line=11, limit=3)
-    assert result["total"] == 10 and places(result) == [("b.py", 1), ("b.py", 2), ("b.py", 3)]
+    assert result["total"] == 11 and places(result) == [("b.py", 1), ("b.py", 2), ("b.py", 3)]
     assert reads.count("b.py") <= 2  # once here, once by the manager's sync
     monkeypatch.setattr(lookup_module, "MAX_FILE_BYTES", 10)
     big = await ask(manager, root, action="symbols", path="a.py")
