@@ -8,7 +8,6 @@ publish.workspace = true
 [dependencies]
 nx-base.workspace = true
 nx-types.workspace = true
-nx-config.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
@@ -16,4 +15,11 @@ tokio-util.workspace = true
 tracing.workspace = true
 regex.workspace = true
 libc.workspace = true
+sha2.workspace = true
+fancy-regex.workspace = true
+caseless.workspace = true
+notify.workspace = true
+trash.workspace = true
+
+[dev-dependencies]
 tempfile.workspace = true
