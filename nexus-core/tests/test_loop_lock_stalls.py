@@ -373,33 +373,32 @@ def test_async_functions_do_not_publish_durably_on_the_loop():
 
     root = Path(__file__).resolve().parents[1] / "nexus"
     found = []
-    for name in ("runtime.py",):
-        path = root / name
-        tree = ast.parse(path.read_text())
+    path = root / "runtime.py"
+    tree = ast.parse(path.read_text())
 
-        def visit(node, stack, in_lambda=False):
-            if isinstance(node, ast.Lambda):
-                in_lambda = True
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                stack = stack + [node]
-            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                    and node.func.attr == "publish" and not in_lambda):
-                asyncs = [f for f in stack if isinstance(f, ast.AsyncFunctionDef)]
-                if asyncs:
-                    syncs = [f for f in stack[stack.index(asyncs[-1]) + 1:] if isinstance(f, ast.FunctionDef)]
-                    durable = not any(k.arg == "durable" and isinstance(k.value, ast.Constant) and k.value.value is False
-                                      for k in node.keywords)
-                    # Events that report current state stay synchronous: queued on the writer they could commit
-                    # after a later synchronous publish of the same state.
-                    first = node.args[0].value if node.args and isinstance(node.args[0], ast.Constant) else ""
-                    state = first.startswith(("session.status", "session.updated", "input.", "permission.",
-                                              "question.")) or first == "provider.login"
-                    if durable and not syncs and not state:
-                        found.append(f"{name}:{node.lineno}")
-            for child in ast.iter_child_nodes(node):
-                visit(child, stack, in_lambda)
+    def visit(node, stack, in_lambda=False):
+        if isinstance(node, ast.Lambda):
+            in_lambda = True
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            stack = stack + [node]
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "publish" and not in_lambda):
+            asyncs = [f for f in stack if isinstance(f, ast.AsyncFunctionDef)]
+            if asyncs:
+                syncs = [f for f in stack[stack.index(asyncs[-1]) + 1:] if isinstance(f, ast.FunctionDef)]
+                durable = not any(k.arg == "durable" and isinstance(k.value, ast.Constant) and k.value.value is False
+                                  for k in node.keywords)
+                # Events that report current state stay synchronous: queued on the writer they could commit
+                # after a later synchronous publish of the same state.
+                first = node.args[0].value if node.args and isinstance(node.args[0], ast.Constant) else ""
+                state = first.startswith(("session.status", "session.updated", "input.", "permission.",
+                                          "question.")) or first == "provider.login"
+                if durable and not syncs and not state:
+                    found.append(f"runtime.py:{node.lineno}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, stack, in_lambda)
 
-        visit(tree, [])
+    visit(tree, [])
     assert not found, f"loop-side durable bus.publish calls: {found}"
 
 
