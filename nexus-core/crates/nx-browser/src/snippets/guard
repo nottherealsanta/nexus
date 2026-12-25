@@ -1,0 +1,93 @@
+def _nexus_guard():
+    g = globals()
+    fn = g.get('switch_tab')
+    if fn is None:
+        return
+    if not getattr(fn, '_nexus', False):
+        orig = fn
+        def switch_tab(*a, **k):
+            t = a[0] if a else next((v for v in k.values() if isinstance(v, str)), None)
+            if t in switch_tab._nexus_blocked:
+                raise RuntimeError('tab ' + str(t) + ' belongs to another session that is working right now; '
+                                   'use another tab (new_tab) or try again when it is idle')
+            out = orig(*a, **k)
+            switch_tab._nexus_pins.append(t)
+            return out
+        switch_tab._nexus = True
+        switch_tab._nexus_pins = []
+        g['switch_tab'] = fn = switch_tab
+    fn._nexus_blocked = set({blocked!r})
+    def show_browser():
+        # Bring the Nexus browser window up on the current page.
+        cdp = g.get('cdp')
+        if not {nexus!r}:
+            print('show_browser() only applies to the Nexus browser, not your Chrome.')
+            return
+        if {headless!r}:
+            print('The Nexus browser is headless on this host, so there is no window to show.')
+            return
+        try:
+            import json, subprocess
+            tab = current_tab()['targetId']
+            win = cdp('Browser.getWindowForTarget', targetId=tab)
+            cdp('Browser.setWindowBounds', windowId=win['windowId'], bounds={{'windowState': 'normal'}})
+            try:
+                cdp('Target.activateTarget', targetId=tab)
+            except Exception:
+                pass
+            try:
+                cdp('Page.bringToFront')
+            except Exception:
+                pass
+            if {app!r}:
+                try:
+                    subprocess.run(['/usr/bin/osascript', '-e',
+                                    'tell application ' + json.dumps({app!r}) + ' to activate'],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+                except Exception:
+                    pass
+            print('The Nexus browser window is now visible on this page.')
+        except Exception as exc:
+            print('Could not show the Nexus browser window: ' + str(exc))
+    def hide_browser():
+        # Minimise the Nexus browser window.
+        cdp = g.get('cdp')
+        if not {nexus!r}:
+            print('hide_browser() only applies to the Nexus browser, not your Chrome.')
+            return
+        if {headless!r}:
+            print('The Nexus browser is headless on this host, so there is no window to hide.')
+            return
+        try:
+            tab = current_tab()['targetId']
+            win = cdp('Browser.getWindowForTarget', targetId=tab)
+            cdp('Browser.setWindowBounds', windowId=win['windowId'], bounds={{'windowState': 'minimized'}})
+            print('The Nexus browser window is now minimised.')
+        except Exception as exc:
+            print('Could not hide the Nexus browser window: ' + str(exc))
+    g['show_browser'] = show_browser
+    g['hide_browser'] = hide_browser
+    c = g.get('cdp')
+    if c is not None and not getattr(c, '_nexus', False):
+        orig_cdp = c
+        def cdp(method, session_id=None, **params):
+            if method in {setters!r}:
+                sid, tab = session_id, None
+                try:
+                    from browser_harness import helpers
+                    sid = sid or helpers._send({{'meta': 'session'}}).get('session_id')
+                    tab = helpers._send({{'meta': 'current_tab'}}).get('targetId')
+                except Exception:
+                    try:
+                        cur = g.get('current_tab')
+                        tab = (cur() or {{}}).get('targetId') if cur is not None else None
+                    except Exception:
+                        tab = None
+                if tab:
+                    cdp._nexus_emulation[tab] = sid
+            return orig_cdp(method, session_id, **params)
+        cdp._nexus = True
+        cdp._nexus_emulation = {{}}
+        g['cdp'] = cdp
+_nexus_guard()
+del _nexus_guard

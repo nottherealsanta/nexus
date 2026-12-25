@@ -49,6 +49,12 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "fs", "io-util", "io-std", "process", "signal"] }
 tokio-util = "0.7"
 toml_edit = "0.23"
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "handshake"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+md-5 = "0.10"
+tar = { version = "0.4", default-features = false }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+plist = "1"
 tracing = { version = "0.1", default-features = false, features = ["std"] }
 
 [profile.dev]

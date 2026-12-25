@@ -1,0 +1,27 @@
+def _nexus_shot():
+    import base64, io, tempfile
+    sid = cdp('Target.attachToTarget', targetId={id!r}, flatten=True)['sessionId']
+    try:
+        raw = base64.b64decode(cdp('Page.captureScreenshot', session_id=sid, _response_timeout=4, format='png')['data'])
+    finally:
+        try:
+            cdp('Target.detachFromTarget', sessionId=sid)
+        except Exception:
+            pass
+    kind = 'png'
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(raw)).convert('RGB')
+        if im.width > {width}:
+            im = im.resize(({width}, max(1, round(im.height * {width} / im.width))))
+        out = io.BytesIO()
+        im.save(out, 'JPEG', quality=70)
+        raw, kind = out.getvalue(), 'jpeg'
+    except Exception:
+        pass
+    f = tempfile.NamedTemporaryFile(delete=False, suffix='.' + kind)
+    f.write(raw)
+    f.close()
+    print('NEXUS-SHOT ' + kind + ' ' + f.name)
+_nexus_shot()
+del _nexus_shot

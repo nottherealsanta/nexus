@@ -1,0 +1,9 @@
+def _nexus_pins():
+    import json
+    fn = globals().get('switch_tab')
+    pins = list(getattr(fn, '_nexus_pins', []))
+    if pins:
+        fn._nexus_pins.clear()
+    print('NEXUS-PINS ' + json.dumps(pins))
+_nexus_pins()
+del _nexus_pins

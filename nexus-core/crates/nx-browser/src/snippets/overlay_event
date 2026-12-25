@@ -1,0 +1,1 @@
+window.dispatchEvent(new CustomEvent('nexus-agent',{detail:'{"k":"%s"}'}))

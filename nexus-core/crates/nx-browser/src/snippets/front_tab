@@ -1,0 +1,4 @@
+def _nexus_front():
+    cdp('Target.activateTarget', targetId={id!r})
+_nexus_front()
+del _nexus_front

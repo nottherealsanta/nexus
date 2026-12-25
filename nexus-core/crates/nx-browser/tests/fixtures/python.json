@@ -1,0 +1,137 @@
+{
+ "guard": "def _nexus_guard():\n    g = globals()\n    fn = g.get('switch_tab')\n    if fn is None:\n        return\n    if not getattr(fn, '_nexus', False):\n        orig = fn\n        def switch_tab(*a, **k):\n            t = a[0] if a else next((v for v in k.values() if isinstance(v, str)), None)\n            if t in switch_tab._nexus_blocked:\n                raise RuntimeError('tab ' + str(t) + ' belongs to another session that is working right now; '\n                                   'use another tab (new_tab) or try again when it is idle')\n            out = orig(*a, **k)\n            switch_tab._nexus_pins.append(t)\n            return out\n        switch_tab._nexus = True\n        switch_tab._nexus_pins = []\n        g['switch_tab'] = fn = switch_tab\n    fn._nexus_blocked = set(['a', \"b'c\"])\n    def show_browser():\n        # Bring the Nexus browser window up on the current page.\n        cdp = g.get('cdp')\n        if not True:\n            print('show_browser() only applies to the Nexus browser, not your Chrome.')\n            return\n        if False:\n            print('The Nexus browser is headless on this host, so there is no window to show.')\n            return\n        try:\n            import json, subprocess\n            tab = current_tab()['targetId']\n            win = cdp('Browser.getWindowForTarget', targetId=tab)\n            cdp('Browser.setWindowBounds', windowId=win['windowId'], bounds={'windowState': 'normal'})\n            try:\n                cdp('Target.activateTarget', targetId=tab)\n            except Exception:\n                pass\n            try:\n                cdp('Page.bringToFront')\n            except Exception:\n                pass\n            if 'Google Chrome':\n                try:\n                    subprocess.run(['/usr/bin/osascript', '-e',\n                                    'tell application ' + json.dumps('Google Chrome') + ' to activate'],\n                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)\n                except Exception:\n                    pass\n            print('The Nexus browser window is now visible on this page.')\n        except Exception as exc:\n            print('Could not show the Nexus browser window: ' + str(exc))\n    def hide_browser():\n        # Minimise the Nexus browser window.\n        cdp = g.get('cdp')\n        if not True:\n            print('hide_browser() only applies to the Nexus browser, not your Chrome.')\n            return\n        if False:\n            print('The Nexus browser is headless on this host, so there is no window to hide.')\n            return\n        try:\n            tab = current_tab()['targetId']\n            win = cdp('Browser.getWindowForTarget', targetId=tab)\n            cdp('Browser.setWindowBounds', windowId=win['windowId'], bounds={'windowState': 'minimized'})\n            print('The Nexus browser window is now minimised.')\n        except Exception as exc:\n            print('Could not hide the Nexus browser window: ' + str(exc))\n    g['show_browser'] = show_browser\n    g['hide_browser'] = hide_browser\n    c = g.get('cdp')\n    if c is not None and not getattr(c, '_nexus', False):\n        orig_cdp = c\n        def cdp(method, session_id=None, **params):\n            if method in ('Emulation.setDeviceMetricsOverride', 'Emulation.setTouchEmulationEnabled', 'Emulation.setEmulatedMedia', 'Emulation.setSafeAreaInsetsOverride'):\n                sid, tab = session_id, None\n                try:\n                    from browser_harness import helpers\n                    sid = sid or helpers._send({'meta': 'session'}).get('session_id')\n                    tab = helpers._send({'meta': 'current_tab'}).get('targetId')\n                except Exception:\n                    try:\n                        cur = g.get('current_tab')\n                        tab = (cur() or {}).get('targetId') if cur is not None else None\n                    except Exception:\n                        tab = None\n                if tab:\n                    cdp._nexus_emulation[tab] = sid\n            return orig_cdp(method, session_id, **params)\n        cdp._nexus = True\n        cdp._nexus_emulation = {}\n        g['cdp'] = cdp\n_nexus_guard()\ndel _nexus_guard\n",
+ "guard_empty": "def _nexus_guard():\n    g = globals()\n    fn = g.get('switch_tab')\n    if fn is None:\n        return\n    if not getattr(fn, '_nexus', False):\n        orig = fn\n        def switch_tab(*a, **k):\n            t = a[0] if a else next((v for v in k.values() if isinstance(v, str)), None)\n            if t in switch_tab._nexus_blocked:\n                raise RuntimeError('tab ' + str(t) + ' belongs to another session that is working right now; '\n                                   'use another tab (new_tab) or try again when it is idle')\n            out = orig(*a, **k)\n            switch_tab._nexus_pins.append(t)\n            return out\n        switch_tab._nexus = True\n        switch_tab._nexus_pins = []\n        g['switch_tab'] = fn = switch_tab\n    fn._nexus_blocked = set([])\n    def show_browser():\n        # Bring the Nexus browser window up on the current page.\n        cdp = g.get('cdp')\n        if not False:\n            print('show_browser() only applies to the Nexus browser, not your Chrome.')\n            return\n        if True:\n            print('The Nexus browser is headless on this host, so there is no window to show.')\n            return\n        try:\n            import json, subprocess\n            tab = current_tab()['targetId']\n            win = cdp('Browser.getWindowForTarget', targetId=tab)\n            cdp('Browser.setWindowBounds', windowId=win['windowId'], bounds={'windowState': 'normal'})\n            try:\n                cdp('Target.activateTarget', targetId=tab)\n            except Exception:\n                pass\n            try:\n                cdp('Page.bringToFront')\n            except Exception:\n                pass\n            if '':\n                try:\n                    subprocess.run(['/usr/bin/osascript', '-e',\n                                    'tell application ' + json.dumps('') + ' to activate'],\n                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)\n                except Exception:\n                    pass\n            print('The Nexus browser window is now visible on this page.')\n        except Exception as exc:\n            print('Could not show the Nexus browser window: ' + str(exc))\n    def hide_browser():\n        # Minimise the Nexus browser window.\n        cdp = g.get('cdp')\n        if not False:\n            print('hide_browser() only applies to the Nexus browser, not your Chrome.')\n            return\n        if True:\n            print('The Nexus browser is headless on this host, so there is no window to hide.')\n            return\n        try:\n            tab = current_tab()['targetId']\n            win = cdp('Browser.getWindowForTarget', targetId=tab)\n            cdp('Browser.setWindowBounds', windowId=win['windowId'], bounds={'windowState': 'minimized'})\n            print('The Nexus browser window is now minimised.')\n        except Exception as exc:\n            print('Could not hide the Nexus browser window: ' + str(exc))\n    g['show_browser'] = show_browser\n    g['hide_browser'] = hide_browser\n    c = g.get('cdp')\n    if c is not None and not getattr(c, '_nexus', False):\n        orig_cdp = c\n        def cdp(method, session_id=None, **params):\n            if method in ('Emulation.setDeviceMetricsOverride', 'Emulation.setTouchEmulationEnabled', 'Emulation.setEmulatedMedia', 'Emulation.setSafeAreaInsetsOverride'):\n                sid, tab = session_id, None\n                try:\n                    from browser_harness import helpers\n                    sid = sid or helpers._send({'meta': 'session'}).get('session_id')\n                    tab = helpers._send({'meta': 'current_tab'}).get('targetId')\n                except Exception:\n                    try:\n                        cur = g.get('current_tab')\n                        tab = (cur() or {}).get('targetId') if cur is not None else None\n                    except Exception:\n                        tab = None\n                if tab:\n                    cdp._nexus_emulation[tab] = sid\n            return orig_cdp(method, session_id, **params)\n        cdp._nexus = True\n        cdp._nexus_emulation = {}\n        g['cdp'] = cdp\n_nexus_guard()\ndel _nexus_guard\n",
+ "close_tabs": "def _nexus_close():\n    for t in ['T1', \"T'2\"]:\n        try:\n            cdp('Target.closeTarget', targetId=t)\n        except Exception:\n            pass\n    print('closed')\n_nexus_close()\ndel _nexus_close",
+ "front_tab": "def _nexus_front():\n    cdp('Target.activateTarget', targetId='T1')\n_nexus_front()\ndel _nexus_front",
+ "shot_tab": "def _nexus_shot():\n    import base64, io, tempfile\n    sid = cdp('Target.attachToTarget', targetId='T1', flatten=True)['sessionId']\n    try:\n        raw = base64.b64decode(cdp('Page.captureScreenshot', session_id=sid, _response_timeout=4, format='png')['data'])\n    finally:\n        try:\n            cdp('Target.detachFromTarget', sessionId=sid)\n        except Exception:\n            pass\n    kind = 'png'\n    try:\n        from PIL import Image\n        im = Image.open(io.BytesIO(raw)).convert('RGB')\n        if im.width > 1280:\n            im = im.resize((1280, max(1, round(im.height * 1280 / im.width))))\n        out = io.BytesIO()\n        im.save(out, 'JPEG', quality=70)\n        raw, kind = out.getvalue(), 'jpeg'\n    except Exception:\n        pass\n    f = tempfile.NamedTemporaryFile(delete=False, suffix='.' + kind)\n    f.write(raw)\n    f.close()\n    print('NEXUS-SHOT ' + kind + ' ' + f.name)\n_nexus_shot()\ndel _nexus_shot",
+ "stop_phone": "def _nexus_stop_phone():\n    try:\n        restart_daemon('npx')\n    except Exception:\n        pass\n    print('stopped')\n_nexus_stop_phone()\ndel _nexus_stop_phone\n",
+ "phone_config": "new_phone_tab._nexus_config = {'session': \"s'1\", 'daemon': 'np\"x', 'url': '', 'visible': 'nx\\\\1é\\n'}\ntry:\n    if new_phone_tab._nexus_state.get(\"s'1\") == 'phone' and new_phone_tab._nexus_config.get('daemon'):\n        new_phone_tab._nexus_route(new_phone_tab._nexus_config['daemon'])\n    else:\n        new_phone_tab._nexus_route(new_phone_tab._nexus_config['visible'])\nexcept Exception:\n    pass\n",
+ "reset_emulation": "def _nexus_reset_emulation():\n    import json, time\n    target = 'T1'\n    g = globals()\n    cdp = g.get('cdp')\n    current = None\n    try:\n        from browser_harness import helpers\n        current = helpers._send({'meta': 'current_tab'}).get('targetId')\n    except Exception:\n        try:\n            fn = g.get('current_tab')\n            current = (fn() or {}).get('targetId') if fn is not None else None\n        except Exception:\n            current = None\n    rec = getattr(cdp, '_nexus_emulation', None)\n    tracked = target in rec if isinstance(rec, dict) else False\n    sid = rec.pop(target, None) if isinstance(rec, dict) else None\n    before = None\n    try:\n        before = g['js']('window.innerWidth')\n    except Exception:\n        pass\n    cleared = []\n    def clear(session_id=None):\n        try:\n            cdp('Emulation.clearDeviceMetricsOverride', session_id=session_id)\n            cleared.append(session_id or 'current')\n        except Exception:\n            pass\n        for method, params in (('Emulation.setTouchEmulationEnabled', {'enabled': False}),\n                               ('Emulation.setEmulatedMedia', {'features': []}),\n                               ('Emulation.setSafeAreaInsetsOverride',\n                                {'insets': {'top': 0, 'left': 0, 'bottom': 0, 'right': 0}})):\n            try:\n                cdp(method, session_id=session_id, **params)\n            except Exception:\n                pass\n    if sid:\n        clear(sid)\n    if current == target:\n        clear(None)\n    time.sleep(0.2)\n    after = None\n    try:\n        after = g['js']('window.innerWidth')\n    except Exception:\n        pass\n    changed = tracked or (before is not None and after is not None and before != after)\n    print('NEXUS-EMULATION ' + json.dumps({'target': target, 'cleared': bool(cleared),\n                                                         'changed': bool(changed), 'sessions': cleared}))\n_nexus_reset_emulation()\ndel _nexus_reset_emulation\n",
+ "overlay": "window.dispatchEvent(new CustomEvent('nexus-agent',{detail:'{\"k\":\"hide\"}'}))",
+ "comment": {
+  "body": {
+   "target": "T1",
+   "url": "http://x/ y",
+   "title": "A \"b\"",
+   "pins": [
+    {
+     "x": 1.5,
+     "y": 2.5,
+     "w": 10,
+     "h": 20,
+     "comment": "  fix \"this\"\n please ",
+     "selector": "#a",
+     "role": "button",
+     "name": "Go",
+     "html": "<a  href=\"x\">\u0001Go</a>",
+     "text": "Go"
+    },
+    {
+     "x": 0,
+     "y": 0,
+     "w": 3,
+     "h": 4,
+     "kind": "region",
+     "comment": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+     "x": 0,
+     "y": 0,
+     "w": 3,
+     "h": 4,
+     "kind": "text",
+     "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+     "selector": "p",
+     "role": "r",
+     "name": "n"
+    },
+    {
+     "x": 0,
+     "y": 0,
+     "w": 3,
+     "h": 4,
+     "kind": "group",
+     "elements": [
+      {
+       "selector": "a.b",
+       "role": "link",
+       "name": "x",
+       "x": 1,
+       "y": 2,
+       "w": 3,
+       "h": 4
+      },
+      {
+       "x": 0.5,
+       "y": 1.5,
+       "w": 2,
+       "h": 2
+      }
+     ]
+    }
+   ],
+   "image": {
+    "mime": "image/jpeg",
+    "data": "QUJD"
+   }
+  },
+  "owner": "Root",
+  "target": "T1",
+  "images": [
+   {
+    "name": "browser-comment.jpg",
+    "data_url": "data:image/jpeg;base64,QUJD"
+   }
+  ],
+  "parts": [
+   {
+    "text": "Browser comment on http://x/ y (\"A 'b'\") in Root's tab:\n1. fix 'this' please ",
+    "label": null,
+    "collapsed": false,
+    "origin": null
+   },
+   {
+    "text": "[element 1: selector #a · role button · \"Go\" · at 2,2 10×20\nhtml: <a href=\"x\">Go</a>]",
+    "label": "element: #a",
+    "collapsed": true,
+    "origin": null
+   },
+   {
+    "text": "\n2. ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc… ",
+    "label": null,
+    "collapsed": false,
+    "origin": null
+   },
+   {
+    "text": "[region 2: at 0,0 3×4]",
+    "label": "region 0,0 3×4",
+    "collapsed": true,
+    "origin": null
+   },
+   {
+    "text": "\n3. ",
+    "label": null,
+    "collapsed": false,
+    "origin": null
+   },
+   {
+    "text": "[text 3: \"word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word\" · at 0,0 3×4\nin selector p · role r · \"n\"]",
+    "label": "text: \"word word word word word word wo…",
+    "collapsed": true,
+    "origin": null
+   },
+   {
+    "text": "\n4. ",
+    "label": null,
+    "collapsed": false,
+    "origin": null
+   },
+   {
+    "text": "[group 4: 2 elements · at 0,0 3×4\n1. selector a.b · role link · \"x\" · at 1,2 3×4\n2. element · at 0,2 2×2]",
+    "label": "group: 2 elements",
+    "collapsed": true,
+    "origin": null
+   }
+  ]
+ }
+}

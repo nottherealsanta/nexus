@@ -1,0 +1,7 @@
+def _nexus_tracked():
+    import json
+    cdp = globals().get('cdp')
+    rec = getattr(cdp, '_nexus_emulation', None)
+    print('NEXUS-TRACKED ' + json.dumps(sorted(rec) if isinstance(rec, dict) else []))
+_nexus_tracked()
+del _nexus_tracked
