@@ -11,11 +11,6 @@ nx-types.workspace = true
 nx-config.workspace = true
 nx-store.workspace = true
 nx-llm.workspace = true
-nx-files.workspace = true
-nx-mcp.workspace = true
-nx-browser.workspace = true
-nx-tools.workspace = true
-nx-voice.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
@@ -24,6 +19,8 @@ tracing.workspace = true
 regex.workspace = true
 caseless.workspace = true
 unicode-normalization.workspace = true
+sha2.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+sha2.workspace = true

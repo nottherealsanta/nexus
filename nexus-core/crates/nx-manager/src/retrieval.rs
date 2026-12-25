@@ -76,7 +76,7 @@ pub const BOOST_PROJECT_NAMED: f64 = 0.5;
 
 // Spoken queries are sentences, while the store requires every word to match as a prefix. These words are dropped
 // before the FTS pass; if a query is only stop words, the original tokens are used instead.
-static STOPWORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+pub(crate) static STOPWORDS: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     "a an the this that these those my me i we you your our it its one ones something thing session sessions chat \
      chats conversation conversations about regarding around of in on at for to from by with without via and or but \
      not no yes is are was were be been being am do does did have has had can could should would will shall may \
