@@ -444,6 +444,8 @@ impl Retention {
                         }
                     }
                 }
+                // Wakes that arrived during the passes above are already served.
+                let _ = futures::FutureExt::now_or_never(self.wake.notified());
                 self.wal_idle(true);
                 let _ = tokio::time::timeout(seconds(self.settings.interval_seconds), self.wake.notified()).await;
             }
