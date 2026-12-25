@@ -1448,7 +1448,6 @@ dependencies = [
  "jiff",
  "libc",
  "nx-base",
- "nx-config",
  "nx-types",
  "regex",
  "reqwest",
@@ -1622,7 +1621,6 @@ version = "0.26.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "bytes",
  "flate2",
  "futures",
  "nx-base",
@@ -1635,7 +1633,6 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
- "tokio-util",
  "tracing",
 ]
 
