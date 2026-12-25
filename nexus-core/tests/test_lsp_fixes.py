@@ -50,6 +50,32 @@ async def until_ready(manager, root, **args):
     return result
 
 
+# --- Rust diagnostics --------------------------------------------------------------------------------------------
+
+
+async def test_real_rust_diagnostics_do_not_read_as_no_errors(tmp_path, monkeypatch):
+    if not _enable_real_rust(monkeypatch):
+        pytest.skip("rust-analyzer/cargo are not installed")
+    root = rust_project(tmp_path / "rs", {"src/lib.rs": (
+        "pub fn take(_s: String) {}\npub fn go() {\n    let s = String::new();\n    take(s);\n    take(s);\n}\n")})
+    manager = real_manager(tmp_path)
+    try:
+        result = await until_ready(manager, root, action="diagnostics", path="src/lib.rs")
+        assert result["status"] == "partial" and "cargo check" in result["note"], result
+    finally:
+        await manager.close()
+
+
+async def test_fake_rust_diagnostics_are_partial(make, tmp_path):
+    manager, root = make({"m.rs": "fn run() {}\n"})
+    config = tmp_path / "config.toml"
+    text = config.read_text()
+    python = text[text.index("[lsp.servers.python]"):]
+    config.write_text(text + python.replace("servers.python", "servers.rust"))
+    result = await ask(manager, root, action="diagnostics", path="m.rs")
+    assert result["status"] == "partial" and "cargo check" in result["note"], result
+
+
 # --- names -------------------------------------------------------------------------------------------------------
 
 

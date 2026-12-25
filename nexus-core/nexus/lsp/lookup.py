@@ -626,6 +626,9 @@ class _Lookup:
                 if result.root:
                     self.rust_note(result.language or "", Path(result.root))
                 if self.values["action"] == "diagnostics":
+                    if result.language == "rust" and not (self.table.specs["rust"].initialization_options
+                                                          or {}).get("checkOnSave"):
+                        self.incomplete = "only rust-analyzer's own checks ran; run `cargo check` for compiler errors"
                     return await self.diagnostics(client, path)
                 if self.values["action"] == "symbols":
                     return await self.document_symbols(client, path)
