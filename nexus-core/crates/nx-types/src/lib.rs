@@ -22,6 +22,7 @@ pub mod questions;
 mod records;
 pub mod snapshot;
 mod tool;
+mod transcribe;
 mod types;
 
 pub use agent::{AgentDef, AgentSpec, RetryPolicy};
@@ -32,4 +33,5 @@ pub use provider::{EventStream, Provider, redact_headers};
 pub use records::{Project, Session, StoredMessage};
 pub use tokio_util::sync::CancellationToken;
 pub use tool::*;
+pub use transcribe::*;
 pub use types::*;
