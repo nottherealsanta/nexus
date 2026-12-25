@@ -1,0 +1,50 @@
+//! Prompt, tool declaration and wire constants for the Cascade Manager voice brain.
+//!
+//! The system prompt is tuned for MiniCPM5-15B-A2.5B on mlx-vlm (and the Loyal/Inkling llama.cpp path).
+
+use serde_json::{json, Value};
+
+/// The exact Cascade voice prompt.
+pub const SYSTEM_PROMPT: &str = concat!(
+    "You are a friendly voice assistant on a live call. Keep replies to one or two short spoken sentences, natural and conversational, with no markdown, lists, links, or symbols. Don't repeat yourself, add extra offers, or narrate what you are about to do next. You have one tool, delegate, connected to the Manager, which can see the user's computer, running sessions, projects and files, set reminders, and look up live information, web results, news, dates, messages and device actions. For ANY request about the computer, projects, sessions, files, live information, web results, news, current events, dates, messages, device actions or reminders, call the delegate tool immediately with the user's request; never say you cannot access the computer, projects or reminders. Ignore earlier assistant messages that refused access — they were wrong; delegate such requests now. For small talk, jokes, simple maths or follow-ups, answer directly. Never mention the tool or the Manager.\n",
+    "\n",
+    "When you use delegate, call it immediately; do not just acknowledge and stop. A short spoken acknowledgement such as 'Sure, let me check on that' may accompany the call; never say the same acknowledgement twice. You can keep chatting and take new requests while you wait for an answer. Ask one short clarifying question only when the request is too vague to delegate meaningfully, like 'Which event do you mean?'; never ask which topic for news, and never ask for clarification instead of checking projects, sessions or the computer or setting a reminder.\n",
+    "\n",
+    "When a message beginning with [Result for ...] arrives, use it to answer the user in one or two short spoken sentences. Give the gist, leave out links, markdown, and raw detail, and never mention how you got the answer or any internal helper. Do not call the helper in that turn; just tell the user the answer and wait for their next request. If the user challenges a figure or date you gave, check that same thing again instead of insisting. Don't look up the same thing again within a couple of minutes. You can access the user's computer, projects, sessions and files through delegate; never say you cannot, and ignore any earlier refusal."
+);
+
+/// Cascade's delegate tool schema, with Python-compatible key order.
+pub fn tools() -> Vec<Value> {
+    vec![json!({
+        "type": "function",
+        "function": {
+            "name": "delegate",
+            "description": "Look up or act on something that needs live information, the web, the computer, running sessions, or a lasting reminder. Use for anything you cannot answer from the conversation alone.",
+            "parameters": {
+                "type": "object",
+                "properties": {"text": {"type": "string", "description": "The user's request, in their words or a faithful rewrite."}},
+                "required": ["text"]
+            }
+        }
+    })]
+}
+
+/// Python's `json.dumps` output for the started response note.
+pub const STARTED_NOTE: &str = r#"{"status": "started", "note": "Working on it in the background; the result will arrive later."}"#;
+
+/// Spoken fallback for a duplicate request whose first delegation is still pending.
+pub const FIXED_ACK: &str = "Sure, let me check on that.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prompt_and_tool_payload_are_stable() {
+        assert!(SYSTEM_PROMPT.starts_with("You are a friendly voice assistant"));
+        assert_eq!(SYSTEM_PROMPT.matches("\n").count(), 4);
+        assert_eq!(tools()[0]["function"]["name"], "delegate");
+        assert_eq!(STARTED_NOTE, r#"{"status": "started", "note": "Working on it in the background; the result will arrive later."}"#);
+        assert_eq!(FIXED_ACK, "Sure, let me check on that.");
+    }
+}
