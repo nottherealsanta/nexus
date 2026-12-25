@@ -623,7 +623,7 @@ pub fn peaks(store: &RecorderStore, recording_id: &str, count: usize) -> Result<
         let mut offset = 0;
         while offset < values.len() && index < count {
             let boundary = (index + 1) * samples / count;
-            let end = values.len().min(position + boundary.saturating_sub(position));
+            let end = values.len().min(offset + boundary.saturating_sub(position));
             let segment = values.get(offset..end).unwrap_or_default();
             if !segment.is_empty() {
                 let high = i32::from(segment.iter().copied().max().unwrap_or(0));

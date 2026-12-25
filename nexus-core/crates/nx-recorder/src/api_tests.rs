@@ -197,6 +197,22 @@ fn peaks_double_scale_and_round_like_python() {
 }
 
 #[test]
+fn peaks_uneven_buckets_across_blocks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = RecorderStore::new(tmp.path().join("recordings"));
+    let created = store.create(crate::store::CreateRecording::default()).unwrap();
+    let id = created["id"].as_str().unwrap().to_owned();
+    let first: Vec<u8> = [0i16, -32768, 100, 200].iter().flat_map(|s| s.to_le_bytes()).collect();
+    let second: Vec<u8> = [300i16, 400, -16000, 500, 600, 700, 800].iter().flat_map(|s| s.to_le_bytes()).collect();
+    store.put_chunk(&id, 0, 0, &first, &crate::fsx::sha256_hex(&first), false).unwrap();
+    store.put_chunk(&id, 1, 4, &second, &crate::fsx::sha256_hex(&second), false).unwrap();
+    store.seal(&id, Some(11)).unwrap();
+    let result = peaks(&store, &id, 3).unwrap();
+    assert_eq!(result["samples"], 11);
+    assert_eq!(result["buckets"], json!([1.0, 0.488, 0.024]));
+}
+
+#[test]
 fn wav_and_export_headers_and_status_assembly() {
     let id = "0123456789abcdef0123456789abcdef";
     let state = json!({"active": true, "sealed": false, "complete": false, "durable_offset": 0, "holes": []});
