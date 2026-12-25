@@ -142,6 +142,11 @@ class Core:
         except (ProcessLookupError, PermissionError):
             pass
         process.wait(10)
+        # A Core can replace itself with a detached one (`/api/restart`); this home is ours, so that one is too.
+        with contextlib.suppress(OSError, ValueError, KeyError):
+            pid = json.loads((self.home / "daemon.json").read_text())["pid"]
+            if pid != process.pid:
+                os.kill(pid, signal.SIGKILL)
 
 
 class Events:

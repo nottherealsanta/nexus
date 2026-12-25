@@ -2282,15 +2282,6 @@
    }
   },
   {
-   "request": "POST /api/restart",
-   "status": 202,
-   "type": "application/json",
-   "body": {
-    "restarting": true,
-    "interrupted": 0
-   }
-  },
-  {
    "events": [
     {
      "event": "server.connected",

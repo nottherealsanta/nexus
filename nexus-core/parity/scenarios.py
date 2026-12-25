@@ -468,7 +468,6 @@ def crash_in_tool(c: Ctx) -> None:
     c.idle(sid)
     c.transcript(sid)
     c.prompt(sid, "after", Reply(text="back"))
-    c.post("/api/restart", {"force": "no"})
 
 
 @scenario
