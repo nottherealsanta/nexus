@@ -61,8 +61,15 @@ def env(tmp_path, monkeypatch):
 
 
 async def _idle(rt):
-    for _ in range(300):
-        if not rt.turns:
+    # rt.turns is briefly empty before a fork's report wakes its parent, so it has to stay empty for a moment.
+    loop = asyncio.get_running_loop()
+    deadline, empty_since = loop.time() + 30, None
+    while loop.time() < deadline:
+        if rt.turns:
+            empty_since = None
+        elif empty_since is None:
+            empty_since = loop.time()
+        elif loop.time() - empty_since >= 0.15:
             return
         await asyncio.sleep(0.01)
     raise AssertionError(f"still running: {list(rt.turns)}")
