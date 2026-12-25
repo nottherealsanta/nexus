@@ -96,8 +96,16 @@ pub trait McpApi: Send + Sync {
     fn check(&self, name: &str) -> CoreResult<()>;
     /// `{"state", "error"}` of a server's connection.
     fn connection_state(&self, name: &str) -> Option<Value>;
-    /// The fenced tool listing for a tool description.
-    fn listing(&self, names: &[String], full: &[String], max_listed: usize) -> String;
+    /// The servers among `names` that are connected now, in the given order, as
+    /// `{"server", "instructions", "tools": [tool, ...]}` rows; other names are left out.
+    fn listing_rows(&self, names: &[String]) -> Vec<Value>;
+    /// `Runtime._mcp_at_start`'s frozen listing: the fenced text for `rows`, or `""` when there are none.
+    ///
+    /// A session lists global and project servers together, so the caller concatenates the global
+    /// manager's `listing_rows(global_up)` and then the project's `listing_rows(project_up)` and passes
+    /// them all to this method of either one. `full` is `[mcp] full_definitions`; `max_listed` is
+    /// `[mcp] max_listed_tools`, counted over all rows together.
+    fn listing(&self, rows: &[Value], full: bool, max_listed: usize) -> String;
     /// `(approval, read_only)` for `server/tool`.
     fn approval(&self, target: &str) -> CoreResult<(String, bool)>;
     /// Call `server/tool`; the MCP `CallToolResult` as `{"is_error", "content": [...]}`.

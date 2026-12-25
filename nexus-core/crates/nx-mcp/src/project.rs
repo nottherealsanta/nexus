@@ -639,8 +639,11 @@ impl McpApi for ProjectMcp {
     fn connection_state(&self, name: &str) -> Option<Value> {
         McpApi::connection_state(&*self.manager, name)
     }
-    fn listing(&self, names: &[String], full: &[String], max_listed: usize) -> String {
-        self.manager.listing_for(names, !full.is_empty(), max_listed)
+    fn listing_rows(&self, names: &[String]) -> Vec<Value> {
+        self.manager.rows(names)
+    }
+    fn listing(&self, rows: &[Value], full: bool, max_listed: usize) -> String {
+        crate::manager::render_listing(rows, full, max_listed)
     }
     fn approval(&self, target: &str) -> CoreResult<(String, bool)> {
         Ok(self.approval_of(target))

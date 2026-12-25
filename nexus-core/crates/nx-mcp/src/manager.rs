@@ -811,14 +811,17 @@ impl McpManager {
         results.into_iter().collect()
     }
 
-    /// The frozen context text for the servers a session starts with (fenced, untrusted).
-    pub fn listing_for(&self, names: &[String], full: bool, max_listed: usize) -> String {
-        let servers: Vec<Arc<Connection>> = names
+    /// The connected servers among `names` (see [`McpApi::listing_rows`]).
+    pub fn rows(&self, names: &[String]) -> Vec<Value> {
+        names
             .iter()
             .filter_map(|n| self.get(n))
             .filter(|c| c.state() == "connected")
-            .collect();
-        listing_connections(&servers, full, max_listed)
+            .map(|c| {
+                let inner = locked(&c.inner);
+                json!({"server": c.config.name, "instructions": inner.instructions, "tools": inner.tools})
+            })
+            .collect()
     }
 
     pub async fn restart(&self, name: &str) -> Result<Value, McpUnavailable> {
@@ -998,44 +1001,49 @@ impl McpManager {
     }
 }
 
-/// The fenced listing of connected servers, in the order given.
-pub fn listing_connections(servers: &[Arc<Connection>], full: bool, max_listed: usize) -> String {
-    let total: usize = servers.iter().map(|c| c.tools().len()).sum();
-    let description = |t: &Value| t["description"].as_str().unwrap_or("").to_string();
-    let name = |t: &Value| t["name"].as_str().unwrap_or("").to_string();
+/// The fenced listing of [`McpManager::rows`], in the order given; `""` without rows.
+pub fn render_listing(rows: &[Value], full: bool, max_listed: usize) -> String {
+    if rows.is_empty() {
+        return String::new();
+    }
+    let text = |v: &Value, key: &str| v[key].as_str().unwrap_or("").to_string();
+    let tools = |row: &Value| row["tools"].as_array().cloned().unwrap_or_default();
+    let total: usize = rows.iter().map(|r| tools(r).len()).sum();
     if full {
-        let rows: Vec<Value> = servers
+        let definitions: Vec<Value> = rows
             .iter()
-            .flat_map(|c| {
-                c.tools()
+            .flat_map(|row| {
+                tools(row)
                     .iter()
                     .map(|t| {
-                        json!({"tool": format!("{}/{}", c.config.name, name(t)), "description": description(t),
-                            "input_schema": bridge::input_schema(t), "may_change_state": !bridge::read_only(t)})
+                        json!({"tool": format!("{}/{}", text(row, "server"), text(t, "name")),
+                            "description": text(t, "description"), "input_schema": bridge::input_schema(t),
+                            "may_change_state": !bridge::read_only(t)})
                     })
                     .collect::<Vec<_>>()
             })
             .collect();
-        let text = py_dumps(&rows.into(), &PyOptions::default().unicode().indented(1));
-        return bridge::fence(&text, "mcp", "tool-definitions", bridge::MAX_LISTING_CHARS);
+        let body = py_dumps(&definitions.into(), &PyOptions::default().unicode().indented(1));
+        return bridge::fence(&body, "mcp", "tool-definitions", bridge::MAX_LISTING_CHARS);
     }
     let mut lines = Vec::new();
-    if total <= max_listed {
-        for c in servers {
-            for t in c.tools() {
-                lines.push(format!("{}/{}: {}", c.config.name, name(&t), first_line(&description(&t), 200)));
+    for row in rows {
+        let server = text(row, "server");
+        if total <= max_listed {
+            for t in tools(row) {
+                lines.push(format!("{server}/{}: {}", text(&t, "name"), first_line(&text(&t, "description"), 200)));
             }
+        } else {
+            let instructions = text(row, "instructions");
+            let about = if instructions.is_empty() { &server } else { &instructions };
+            lines.push(format!("{server} ({} tools): {about}", tools(row).len()));
         }
-    } else {
-        for c in servers {
-            let instructions = locked(&c.inner).instructions.clone();
-            let about = if instructions.is_empty() { c.config.name.clone() } else { instructions };
-            lines.push(format!("{} ({} tools): {about}", c.config.name, c.tools().len()));
-        }
+    }
+    if total > max_listed {
         lines.push(format!("{total} tools in all, more than {max_listed}: find them with `mcp_tool_search`."));
     }
-    let text = if lines.is_empty() { "(no tools)".into() } else { lines.join("\n") };
-    bridge::fence(&text, "mcp", "tool-list", bridge::MAX_LISTING_CHARS)
+    let body = if lines.is_empty() { "(no tools)".into() } else { lines.join("\n") };
+    bridge::fence(&body, "mcp", "tool-list", bridge::MAX_LISTING_CHARS)
 }
 
 #[async_trait]
@@ -1052,9 +1060,11 @@ impl McpApi for McpManager {
     fn connection_state(&self, name: &str) -> Option<Value> {
         self.get(name).map(|c| json!({"state": c.state(), "error": c.error()}))
     }
-    /// A non-empty `full` asks for full definitions.
-    fn listing(&self, names: &[String], full: &[String], max_listed: usize) -> String {
-        self.listing_for(names, !full.is_empty(), max_listed)
+    fn listing_rows(&self, names: &[String]) -> Vec<Value> {
+        self.rows(names)
+    }
+    fn listing(&self, rows: &[Value], full: bool, max_listed: usize) -> String {
+        render_listing(rows, full, max_listed)
     }
     fn approval(&self, target: &str) -> CoreResult<(String, bool)> {
         Ok(self.approval_of(target))

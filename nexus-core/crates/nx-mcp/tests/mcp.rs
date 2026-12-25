@@ -66,7 +66,7 @@ async fn a_stdio_server_connects_lazily_calls_and_dies_without_failing_the_calle
     assert_eq!((found.total, found.errors.len()), (3, 0));
     assert_eq!(manager.approval_of("t/echo"), ("mcp__t__echo".into(), true));
     assert!(!manager.approval_of("t/count").1);
-    let listing = manager.listing_for(&["t".into()], false, 2);
+    let listing = McpApi::listing(&*manager, &McpApi::listing_rows(&*manager, &["t".into()]), false, 2);
     assert!(listing.contains("t (3 tools): Test  server") && listing.starts_with("<untrusted-mcp-data>"));
 
     let save = |_: &str, _: &str, kind: &str| Ok::<_, String>(format!("art_{kind}"));
