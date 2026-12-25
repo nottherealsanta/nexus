@@ -6,7 +6,27 @@ from pathlib import Path
 import pytest
 
 from nexus import worktrees
+from nexus.server import build_app, make_runtime
+from nexus.store import Store
 from nexus.workspace import worktree_text
+
+
+@pytest.mark.parametrize("how", ["publish", "apublish"])
+async def test_a_git_event_expires_the_cached_status_however_it_is_published(repo, tmp_path, how):
+    rt = make_runtime(Store(tmp_path / "events.db"))
+    try:
+        build_app(rt, token="t", url="http://test")
+        target = tmp_path / "wt-one"
+        await worktrees.listing(repo)
+        read_at = lambda path: worktrees._status_cache[worktrees._key(path)][0]  # noqa: E731
+        assert read_at(target) > 0
+        sent = getattr(rt.bus, how)("git.changed", {"project_id": "p", "workspace": str(target)})
+        if asyncio.iscoroutine(sent):
+            await sent
+        assert read_at(target) == float("-inf")
+        assert read_at(tmp_path / "wt-two") > 0
+    finally:
+        await rt.shutdown()
 
 
 def git(path, *args):
