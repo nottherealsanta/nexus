@@ -3840,8 +3840,12 @@ class Runtime:
                                         directory=ctx.workspace, timeout=timeout, on_finish=self._job_finished,
                                         turn_id=source[0] if source else None,
                                         tool_call_id=ctx.call_id if source else None)
-        except Conflict as exc:
-            raise ToolError(str(exc)) from exc
+        except BaseException as exc:
+            if pending:
+                pending.discard()
+            if isinstance(exc, Conflict):
+                raise ToolError(str(exc)) from exc
+            raise
         self.bus.publish("bash.started", job.json(), session_id=session.id)
         if pending:
             self.checks.jobs[job.id] = pending
@@ -3914,7 +3918,7 @@ class Runtime:
             self.bus.publish("input.added", self.inputs.get(head.id, item["id"]), session_id=head.id)
         queued = self.inputs.queued(head.id)
         if queued and head.id not in self.turns:
-            self._start_input(head.id, queued[0])
+            self._start_input(head.id, queued[0], queued=True)
 
     @staticmethod
     def _job_notice(job: Job) -> str:
@@ -5171,7 +5175,7 @@ class Runtime:
     def _begin_turn(self, session: Session, *, user_text: str | Message | NoUserMessage, origin: str,
                     continuation: dict[str, Any] | None = None,
                     mutation: dict[str, Any] | None = None, input_id: str | None = None,
-                    via: str | None = None,
+                    via: str | None = None, queued: bool = False,
                     notices: tuple[dict[str, Any], ...] = (), notice: bool = False) -> dict[str, Any]:
         """Record one turn durably, announce it, and start its task.
 
@@ -5195,7 +5199,8 @@ class Runtime:
             data["continuation"] = continuation
         turn = self.store.start_turn(session_id, data=data, mutation=mutation, input_id=input_id)  # durable before the task exists
         if session.parent_id is None:
-            self.checks.turn_started(session, turn["id"])
+            typed_now = origin == "prompt" and not (notice or queued) and via in (None, "scheduled", "browser")
+            self.checks.turn_started(session, turn["id"], request=typed_now)
         status: dict[str, Any] = {"status": "busy", "turn_id": turn["id"], "origin": origin}
         if continuation is not None:
             status["continuation"] = continuation
@@ -5361,10 +5366,11 @@ class Runtime:
             self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
         return {**result, "held": False, "mode": "interrupt", "interrupted": running}
 
-    def _start_input(self, session_id: str, item: dict[str, Any]) -> dict[str, Any]:
+    def _start_input(self, session_id: str, item: dict[str, Any], *, queued: bool = False) -> dict[str, Any]:
         session = self.session(session_id)
         self._check_turn_start(session)
-        turn = self._begin_turn(session, user_text=self.inputs.message(item), origin="prompt", input_id=item["id"])
+        turn = self._begin_turn(session, user_text=self.inputs.message(item), origin="prompt", input_id=item["id"],
+                                queued=queued)
         return {"status": "busy", "turn_id": turn["id"], "input_id": item["id"], "mode": item["mode"], "state": "pending"}
 
     def release_input(self, session_id: str) -> dict[str, Any]:
@@ -5376,7 +5382,7 @@ class Runtime:
         self.inputs._check_unclaimed(items[0]["id"])
         self.inputs.hold(session_id, False)
         self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
-        return self._start_input(session_id, items[0])
+        return self._start_input(session_id, items[0], queued=True)
 
     @staticmethod
     def _resume_marker(session: Session) -> dict[str, Any] | None:
@@ -6095,7 +6101,7 @@ class Runtime:
             elif queued and self.store.session(session_id) is not None:
                 if leftover:
                     self.inboxes.setdefault(session_id, []).extend(leftover)
-                self._start_input(session_id, queued[0])
+                self._start_input(session_id, queued[0], queued=True)
                 if watcher is not None and self.store.session(watcher) is not None:
                     self._route_report(session_id, watcher)  # the queued follow-up reports too
             elif leftover and self.store.session(session_id) is not None:

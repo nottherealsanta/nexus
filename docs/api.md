@@ -560,23 +560,29 @@ metadata for the turn footer, like duration and cost: it is not in the timeline 
   "checks": [{
     "name": "cargo test", "kind": "test", "also": ["cargo clippy"],
     "command": "cargo test && cargo clippy", "directory": "/path/to/repo",
-    "result": "failed", "reason": "one of cargo test, cargo clippy failed", "exit_code": 101,
+    "scope": "all", "result": "failed", "reason": "one of cargo test, cargo clippy failed", "exit_code": 101,
     "finished": 1793241748.01, "commit": "9f2c…", "dirty": true, "stale": false, "session_id": "ses_…"
   }]
 }
 ```
 
-- The list holds the checks started in the root's session tree from this turn's start until the next root turn starts,
-  the latest one per `name` and `directory`. A command with several checks is one entry, named after the first, with
-  the others in `also`. Running background checks are not listed until they finish.
+- The list holds the checks started in the root's session tree since the last message the user typed that started a
+  turn (so turns woken by a notice or started from the queue keep them), until the turn after this one starts. A
+  command with several checks is one entry, named after the first, with the others in `also`.
+- A later run in the same directory replaces a passed check of the same name. It replaces a `failed` or `unclear`
+  one only when it has the same targets or none; otherwise both stay.
+- `scope`: `all`, `part` (targets or filters narrow it) or `null` (unknown: custom, make and package scripts).
+- A check that has not finished has `result: "running"` and `finished: null`.
+- Order: failed, running, unclear, passed; stale after fresh within each; then oldest first.
 - `kind`: `test`, `lint`, `types`, `build` or `custom` ([project `[checks]`](config.md#project-checks)).
 - `result`: `passed` (exit 0 that can only mean success), `failed` (nonzero, and only a check could have caused it) or
-  `unclear`, with `reason`: a pipeline or a later `;`, `||` or `&` can hide the status, another command may have
+  `unclear`, with `reason`. When the check is in the last pipeline its own recorded exit code decides
+  (`pytest | grep x` passes if pytest did); an earlier pipeline or a later `;`, `||` or `&` can hide the status, another command may have
   failed, the run timed out or was killed, and so on. Output is never read to decide.
 - `commit`, `dirty`: the repository when the check ran; `null` when unknown.
 - `stale`: `true` when the working tree differs now from what the check saw, `null` when that cannot be told (no
   repository, or describing it took over a second).
-- `status`: `ran`; `none` (no check seen although files changed); `not_needed` (no file changed); `unknown` (external
+- `status`: `running` while any listed check is; `ran`; `none` (no check seen although files changed); `not_needed` (no file changed); `unknown` (external
   worker, not a repository, a sub agent in another directory, or a turn without records).
 
 `GET /api/session/{id}/checks` returns `{"session_id": <root>, "turn_id": <its newest turn or null>, "checks": …}` for

@@ -169,6 +169,9 @@ class Check:
     name: str
     directory: str | None  # None: the command moved somewhere that cannot be worked out
     index: int
+    targets: list[str] = field(default_factory=list)  # what narrows it: paths, filters, packages
+    widen: list[str] = field(default_factory=list)  # what makes it cover or demand more
+    scope: str | None = None  # "all" | "part" | None (unknown)
 
 
 @dataclass
@@ -330,6 +333,46 @@ def recognize_words(words: list[str]) -> tuple[str, str, str | None] | None:
     return None
 
 
+_NOISE = {"--", "-q", "-qq", "-v", "-vv", "-s", "-x", "--quiet", "--verbose", "--no-header", "--nocapture",
+          "--locked", "--frozen", "--offline", "--release", "--no-fail-fast", "--fail-fast", "--noEmit", "--check"}
+_NOISE_VALUE = {"--tb", "-j", "--jobs", "--color", "--config", "--message-format", "--durations", "--maxfail",
+                "--timeout", "--target-dir", "--manifest-path"}
+_WIDEN = {"--all-targets", "--workspace", "--all", "--all-features", "--strict", "./..."}
+
+
+def narrowing(kind: str, name: str, words: list[str]) -> tuple[list[str], list[str], str | None]:
+    """`(targets, widen, scope)` of a recognised command. An unknown flag counts as narrowing."""
+    tool, last = name.split()[0], name.split()[-1]
+    bases = [word.rsplit("/", 1)[-1] for word in words]
+    at = next((bases.index(token) for token in (last, tool) if token in bases), 0)
+    targets: list[str] = []
+    widen: list[str] = []
+    args = iter(words[at + 1:])
+    for arg in args:
+        flag = arg.split("=", 1)[0]
+        if flag in _NOISE_VALUE or (tool == "pytest" and flag in ("-n", "-p")):
+            if "=" not in arg:
+                next(args, None)
+        elif arg in ("-D", "-F", "--deny", "--forbid", "--features"):
+            widen.append(f"{arg} {next(args, '')}")
+        elif arg in _WIDEN or flag == "--features":
+            widen.append(arg)
+        elif tool == "tsc" and arg in ("-p", "--project"):
+            if (value := next(args, ".")) != ".":
+                targets.append(f"{arg} {value}")
+        elif not (arg in _NOISE or (arg == "." and tool in ("ruff", "eslint", "pytest"))
+                  or (arg == "check" and tool in ("ruff", "ty")) or (arg == "run" and tool == "vitest")):
+            targets.append(arg)
+    if targets:
+        scope = "part"
+    elif kind == "custom" or tool in ("make", "just", "npm", "pnpm", "yarn", "bun", "nexus", "node") \
+            or (tool == "go" and "./..." not in widen):
+        scope = None
+    else:
+        scope = "all"
+    return sorted(targets), sorted(widen), scope
+
+
 def _move(directory: str | None, target: str) -> str | None:
     if directory is None and not os.path.isabs(os.path.expanduser(target)):
         return None
@@ -371,14 +414,18 @@ def find(command: str, directory: str, listed: dict[str, str] | None = None) -> 
                 found.missing_directory = True
             continue
         at = _move(here, moved) if moved else here
-        hit = None
+        hit, extra = None, []
         for name, prefix in prefixes:
             if prefix and (words[:len(prefix)] == prefix or simple.words[:len(prefix)] == prefix):
                 hit = ("custom", name, None)
+                words = words if words[:len(prefix)] == prefix else simple.words
+                extra = sorted(words[len(prefix):])
                 break
+        narrowed = (extra, [], "part" if extra else None) if hit else None
         hit = hit or recognize_words(words)
         if hit:
-            found.checks.append(Check(hit[0], hit[1], _move(at, hit[2]) if hit[2] else at, index))
+            targets, widen, scope = narrowed or narrowing(hit[0], hit[1], words)
+            found.checks.append(Check(hit[0], hit[1], _move(at, hit[2]) if hit[2] else at, index, targets, widen, scope))
         elif not _harmless(words) and not (index and commands[index - 1].op == "|"
                                             and words[0] in ("tail", "head", "cat", "tee")):
             found.others.add(index)
@@ -417,8 +464,40 @@ def _hidden_by(found: Found) -> str | None:
     return None
 
 
+def _from_codes(found: Found, exit_code: int, codes: list[int]) -> tuple[str, str | None] | None:
+    """The result read from the last pipeline's own exit codes, when they are known to be that pipeline's."""
+    commands = found.commands
+    start = len(commands) - 1
+    while start and commands[start - 1].op == "|":
+        start -= 1
+    if (found.odd or found.negated or (exit_code and found.missing_directory) or len(commands) - start < 2
+            or len(codes) != len(commands) - start or any(s.depth for s in commands[start:])
+            or any(s.op in ("||", "&") for s in commands)):
+        return None
+    # After a failure an earlier pipeline may be the last that ran, and have as many stages.
+    if exit_code and any(s.op == "|" for s in commands[:start]):
+        return None
+    last = [check for check in found.checks if check.index >= start]
+    if not last or any(commands[i].op != "&&" for check in found.checks if check.index < start
+                       for i in range(check.index, start)):
+        return None
+    bad = [(check, codes[check.index - start]) for check in last if codes[check.index - start]]
+    if not bad:
+        return "passed", None
+    code = bad[0][1]
+    if code == 141:
+        return "unclear", "its output was cut off by the next command in the pipe"
+    if code > 128:
+        return "unclear", "killed by a signal"
+    if code in (124, 126, 127):
+        return "unclear", f"exit code {code}: timed out or could not be run"
+    if len(found.checks) > 1:
+        return "failed", "one of " + ", ".join(c.name for c in found.checks) + " failed"
+    return "failed", None
+
+
 def judge(found: Found, exit_code: int | None, *, timed_out: bool = False, killed: bool = False,
-          hidden: str = "") -> tuple[str, str | None]:
+          hidden: str = "", pipestatus: str = "") -> tuple[str, str | None]:
     """`(result, reason)` from the process facts and the command's shape only."""
     if timed_out:
         return "unclear", "timed out"
@@ -428,6 +507,9 @@ def judge(found: Found, exit_code: int | None, *, timed_out: bool = False, kille
         return "unclear", "no exit code"
     if exit_code < 0 or exit_code > 128:
         return "unclear", "killed by a signal"
+    codes = [int(code) for code in pipestatus.split() if code.isdigit()]
+    if known := _from_codes(found, exit_code, codes):
+        return known
     if exit_code == 0:
         reason = hidden.removeprefix(" · ") or _hidden_by(found)
         return ("unclear", reason) if reason else ("passed", None)
@@ -537,6 +619,11 @@ class Pending:
     row: dict[str, Any]
     before: Tree | None
 
+    def discard(self) -> None:
+        """The command never started."""
+        with self.owner.db:
+            self.owner.db.execute("delete from check_run where id = ?", (self.row["id"],))
+
     async def finish(self, exit_code: int | None, **facts: Any) -> None:
         try:
             directory = self.found.checks[0].directory
@@ -554,8 +641,9 @@ class Pending:
             log.exception("could not record a check")
 
     def judged(self, exit_code: int | None, after: Tree | None, *, timed_out: bool = False, killed: bool = False,
-               hidden: str = "") -> dict[str, Any]:
-        result, reason = judge(self.found, exit_code, timed_out=timed_out, killed=killed, hidden=hidden)
+                hidden: str = "", pipestatus: str = "") -> dict[str, Any]:
+        result, reason = judge(self.found, exit_code, timed_out=timed_out, killed=killed, hidden=hidden,
+                               pipestatus=pipestatus)
         commit, dirty, print_ = None, None, None
         if after and self.before:
             # Tracked files changed while it ran: it did not necessarily see what is there now.
@@ -569,8 +657,29 @@ class Pending:
         db = self.owner.db
         with db:
             if db.execute("select 1 from session where id = ?", (row["session_id"],)).fetchone():
-                db.execute(f"insert into check_run ({', '.join(row)}) values ({', '.join('?' * len(row))})",
+                db.execute(f"insert or replace into check_run ({', '.join(row)}) values ({', '.join('?' * len(row))})",
                            tuple(row.values()))
+
+
+def _covers(later: list[Any], earlier: list[Any], failed: bool) -> bool:
+    """Whether one item of a later run supersedes one of an earlier run. A passing or narrower run never hides
+    a broader failure or unclear result."""
+    name, directory, targets, widen, _ = earlier
+    if later[:2] != [name, directory]:
+        return False
+    return not failed or (set(widen) <= set(later[3]) and (later[2] == targets or not later[2]))
+
+
+def _current(rows: list[Any]) -> list[Any]:
+    """The rows (oldest first) that no later finished runs supersede."""
+    items = [json.loads(row["items"]) for row in rows]
+    kept = []
+    for i, row in enumerate(rows):
+        later = [item for j in range(i + 1, len(rows)) if rows[j]["result"] != "running" for item in items[j]]
+        failed = row["result"] != "passed"
+        if row["result"] == "running" or not all(any(_covers(b, a, failed) for b in later) for a in items[i]):
+            kept.append(row)
+    return kept
 
 
 class Checks:
@@ -585,18 +694,21 @@ class Checks:
         create table if not exists check_run (
           id text primary key, session_id text not null references session(id) on delete cascade,
           root text not null, turn_id text, call_id text, kind text not null, name text not null,
-          others text not null, command text not null, directory text not null, started real not null,
-          finished real not null, result text not null, exit_code integer, reason text, commit_oid text,
+          items text not null, command text not null, directory text not null, started real not null,
+          finished real, result text not null, exit_code integer, reason text, commit_oid text,
           dirty integer, fingerprint text
         );
         create index if not exists check_run_root on check_run(root, started);
         create index if not exists check_run_session on check_run(session_id);
         create table if not exists check_turn (
           turn_id text primary key, session_id text not null references session(id) on delete cascade,
-          directory text not null, before text, changed integer
+          directory text not null, started real not null, request integer not null, before text, changed integer
         );
         create index if not exists check_turn_session on check_turn(session_id);
         """)
+        with runtime.store.db:
+            runtime.store.db.execute("update check_run set result = 'unclear', reason = 'Core stopped while it ran' "
+                                     "where result = 'running'")
 
     @property
     def db(self) -> Any:
@@ -624,12 +736,17 @@ class Checks:
                 (session.id,)).fetchone())
             started = time.time()
             before = await asyncio.to_thread(fingerprint, first.directory) if first.directory else None
-            others = [c.name for c in found.checks[1:]]
-            return Pending(self, found, {
+            items = [[c.name, c.directory or str(directory), c.targets, c.widen, c.scope] for c in found.checks]
+            pending = Pending(self, found, {
                 "id": new_id("chk"), "session_id": session.id, "root": root, "turn_id": turn[0] if turn else None,
-                "call_id": call_id, "kind": first.kind, "name": first.name, "others": json.dumps(others),
+                "call_id": call_id, "kind": first.kind, "name": first.name, "items": json.dumps(items),
                 "command": clip(command, MAX_COMMAND), "directory": first.directory or str(directory),
                 "started": started}, before)
+            running = pending.row | {"result": "running", "finished": None,
+                                     "commit_oid": before.commit if before else None,
+                                     "dirty": int(before.dirty) if before else None}
+            await self._db(lambda: pending.save(running))
+            return pending
         except Exception:
             log.exception("could not look for a check in a command")
             return None
@@ -637,14 +754,16 @@ class Checks:
     async def job_finished(self, job: Any) -> None:
         if pending := self.jobs.pop(job.id, None):
             await pending.finish(job.exit_code, timed_out=job.timed_out, killed=job.killed or bool(job.error),
-                                 hidden=job.hidden)
+                                 hidden=job.hidden, pipestatus=job.pipestatus)
 
     # --- Turns -------------------------------------------------------------------------------------------------
 
-    def turn_started(self, session: Any, turn_id: str) -> None:
+    def turn_started(self, session: Any, turn_id: str, *, request: bool) -> None:
+        """`request`: the user typed the message that starts this turn, so earlier checks are no longer its own."""
         with self.db:
-            self.db.execute("insert or replace into check_turn (turn_id, session_id, directory) values (?, ?, ?)",
-                            (turn_id, session.id, session.directory))
+            self.db.execute("insert or replace into check_turn (turn_id, session_id, directory, started, request) "
+                            "select id, ?, ?, started, ? from turn where id = ?",
+                            (session.id, session.directory, int(request), turn_id))
 
         async def first() -> None:
             try:
@@ -711,20 +830,20 @@ class Checks:
         self.cache[directory] = (time.monotonic(), tree)
         return tree
 
-    def _load(self, root: str, turn_id: str) -> tuple[list[Any], str, Any] | None:
-        """The stored part of a rollup: its rows, the status without looking at the tree now, and the turn's row."""
+    def _load(self, root: str, turn_id: str) -> tuple[list[Any], str, str | None] | None:
+        """The stored part of a rollup: its rows, the status without looking at the tree now, and, for a turn
+        still running, the fingerprint to compare the tree with."""
         turn = self.db.execute("select started from turn where id = ? and session_id = ?", (turn_id, root)).fetchone()
         if turn is None:
             return None
-        since = turn[0]
+        since = self.db.execute("select max(started) from check_turn where session_id = ? and request = 1"
+                                " and started <= ?", (root, turn[0])).fetchone()[0] or 0.0
         until = self.db.execute("select min(started) from turn where session_id = ? and started > ?",
-                                (root, since)).fetchone()[0] or float("inf")
-        latest: dict[tuple[str, str], Any] = {}
-        for row in self.db.execute("select * from check_run where root = ? and started >= ? and started < ? "
-                                   "order by started, finished", (root, since, until)).fetchall():
-            latest.pop((row["name"], row["directory"]), None)
-            latest[(row["name"], row["directory"])] = row
-        rows = list(latest.values())
+                                (root, turn[0])).fetchone()[0] or float("inf")
+        rows = _current(self.db.execute("select * from check_run where root = ? and started >= ? and started < ? "
+                                        "order by started, rowid", (root, since, until)).fetchall())
+        if any(row["result"] == "running" for row in rows):
+            return rows, "running", None
         if rows:
             return rows, "ran", None
         sessions = self._tree_sessions(root)
@@ -735,33 +854,45 @@ class Checks:
                 f"select 1 from turn_tool where session_id in ({marks}) and name in (?, ?, ?) and is_error = 0"
                 " and started >= ? and started < ? limit 1", (*sessions, *EDIT_TOOLS, since, until)).fetchone():
             return rows, "none", None
-        mine = self.db.execute("select * from check_turn where turn_id = ?", (turn_id,)).fetchone()
-        if mine is None or mine["before"] is None:
+        turns = self.db.execute("select * from check_turn where session_id = ? and started >= ? and started < ?",
+                                (root, since, until)).fetchall()
+        if any(row["changed"] for row in turns):
+            return rows, "none", None
+        mine = next((row for row in turns if row["turn_id"] == turn_id), None)
+        if mine is None or any(row["before"] is None or (row["changed"] is None and row is not mine) for row in turns):
             return rows, "unknown", None
-        changed = mine["changed"]
-        return rows, "unknown" if changed is None else "none" if changed else "not_needed", mine
+        if mine["changed"] is None:
+            return rows, "unknown", mine["before"] if root in self.runtime.turns else None
+        return rows, "not_needed", None
 
     async def rollup(self, root: str, turn_id: str) -> dict[str, Any] | None:
-        """The checks of one root turn's tree, from its start until the next root turn starts."""
+        """The checks of a root's tree since the user's last message, as of one of its turns."""
         loaded = await self._read(lambda: self._load(root, turn_id))
         if loaded is None:
             return None
-        rows, status, mine = loaded
-        running = mine is not None and mine["changed"] is None and root in self.runtime.turns
-        if running and (tree := await self._now(mine["directory"])):
-            status = "none" if tree.full != mine["before"] else "not_needed"
+        rows, status, before = loaded
+        if before is not None:
+            directory = (await self._read(lambda: self.db.execute(
+                "select directory from check_turn where turn_id = ?", (turn_id,)).fetchone()))[0]
+            if tree := await self._now(directory):
+                status = "none" if tree.full != before else "not_needed"
         checks = []
         for row in rows:
             stale = None
             if row["fingerprint"] is not None and (now := await self._now(row["directory"])) is not None:
                 stale = now.full != row["fingerprint"]
+            items = json.loads(row["items"])
+            scopes = [item[4] for item in items]
             checks.append({
-                "name": row["name"], "kind": row["kind"], "also": json.loads(row["others"]),
+                "name": row["name"], "kind": row["kind"], "also": [item[0] for item in items[1:]],
+                "scope": "part" if "part" in scopes else None if None in scopes else "all",
                 "command": row["command"], "directory": row["directory"], "result": row["result"],
                 "reason": row["reason"], "exit_code": row["exit_code"], "finished": row["finished"],
                 "commit": row["commit_oid"], "dirty": None if row["dirty"] is None else bool(row["dirty"]),
                 "stale": stale, "session_id": row["session_id"],
             })
+        order = ("failed", "running", "unclear", "passed")
+        checks.sort(key=lambda check: (order.index(check["result"]), bool(check["stale"])))  # stable: oldest first
         return {"status": status, "checks": checks}
 
     async def attach(self, session_id: str, turns: list[dict[str, Any]]) -> None:

@@ -135,6 +135,79 @@ def test_directories_kills_and_project_commands(tmp_path):
     assert (check.kind, check.name) == ("custom", "smoke")
 
 
+# command, exit code, the last pipeline's codes, result
+PIPES = [
+    ("pytest | tail -3", 0, "0 0", P),
+    ("pytest | tail -3", 0, "1 0", F),
+    ("pytest | grep passed", 1, "0 1", P),
+    ("pytest | grep FAILED", 0, "1 0", F),
+    ("pytest | head -3", 0, "0 0", P),
+    ("pytest | head -3", 0, "141 0", U),
+    ("cd a && pytest 2>&1 | tail", 0, "0 0", P),
+    ("mkdir new && cd new && pytest | tail", 0, "0 0", P),
+    ("ruff check && pytest | tail", 0, "0 0", P),
+    ("ruff check; pytest | tail", 0, "0 0", U),
+    ("pytest | tail && echo ok", 0, "0", U),
+    ("git log | grep x && pytest | tail", 1, "0 1", U),
+    ("cd a && pytest | grep x", 1, "1", U),
+]
+
+
+@pytest.mark.parametrize(("command", "code", "codes", "result"), PIPES)
+def test_recorded_pipeline_codes(tmp_path, command, code, codes, result):
+    (tmp_path / "a").mkdir()
+    assert checks.judge(checks.find(command, str(tmp_path)), code, pipestatus=codes)[0] == result
+
+
+@pytest.mark.parametrize(("earlier", "later", "hidden"), [
+    ("pytest", "pytest tests/a.py", False),
+    ("pytest tests/a.py", "pytest tests/a.py -q", True),
+    ("pytest tests/a.py", "pytest", True),
+    ("pytest tests/a.py", "pytest tests/b.py", False),
+    ("cargo clippy --all-targets -- -D warnings", "cargo clippy", False),
+    ("cargo clippy", "cargo clippy --all-targets -- -D warnings", True),
+    ("ruff check && pytest", "ruff check", False),
+])
+def test_only_the_same_or_a_broader_run_replaces_a_failure(tmp_path, earlier, later, hidden):
+    def row(command, result):
+        items = [[c.name, c.directory, c.targets, c.widen, c.scope] for c in checks.find(command, str(tmp_path)).checks]
+        return {"items": json.dumps(items), "result": result}
+
+    rows = [row(earlier, F), row(later, P)]
+    assert checks._current(rows) == (rows[1:] if hidden else rows)
+    assert checks._current([rows[0], row(later, "running")])[0] is rows[0]
+
+
+def test_scope(tmp_path):
+    def scope(command):
+        return checks.find(command, str(tmp_path)).checks[0].scope
+
+    assert [scope(c) for c in ("pytest -q", "cargo test --locked", "ruff check .")] == ["all"] * 3
+    assert [scope(c) for c in ("pytest -k x", "cargo test -p core", "npm test -- a")] == ["part"] * 3
+    assert scope("make test") is None and scope("npm test") is None
+
+
+async def test_a_running_background_check_is_listed(tmp_path, workspace):
+    (workspace / ".nexus" / "config.toml").write_text('[checks]\nslow = "sleep 2"\n')
+    _provide(Scripted([[_bash("c1", "sleep 2", background=True)], [Text("done")], [Text("noted")]]))
+    rt = Runtime(remembering(Store(tmp_path / "nexus.db"), "scripted/m"), Bus())
+    project, _ = rt.store.project_for_path(str(workspace))
+    session = rt.store.create_session(project, title="t", agent="build", model="scripted/m", permission="allow")
+    try:
+        rt.prompt(session.id, "go")
+        await until(lambda: not rt.turns)
+        rollup = (await rt.checks.latest(session.id))["checks"]
+        assert (rollup["status"], rollup["checks"][0]["result"]) == ("running", "running")
+        await until(lambda: not rt.turns and all(j.finished for j in rt.jobs.items.values()))
+
+        async def finished():
+            return (await rt.checks.latest(session.id))["checks"]["status"] == "ran"
+
+        await until(finished)
+    finally:
+        await rt.shutdown()
+
+
 def _git(path, *args):
     subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(path), *args], check=True,
                    capture_output=True)
@@ -204,7 +277,7 @@ async def test_foreground_nested_and_background_runs_are_recorded(tmp_path, work
     await asyncio.to_thread(_repository, workspace)
     code = ToolCall("c2", "code", json.dumps({"code": "await bash(command='false')"}))
     rt, session = await _run(tmp_path, workspace, [
-        [_bash("c1", "true unit")], [code], [_bash("c3", "true unit two && true", background=True)], [Text("done")], [Text("noted")]])
+        [_bash("c1", "true unit")], [code], [_bash("c3", "true unit two && true", background=True)], [Text("done")], [Text("noted")], [Text("ok")]])
     try:
         await until(lambda: rt.store.db.execute("select count(*) from check_run").fetchone()[0] == 3)
         rollup = await _turn(rt, session)
@@ -213,7 +286,11 @@ async def test_foreground_nested_and_background_runs_are_recorded(tmp_path, work
         assert (got["unit"]["result"], got["broken"]["result"]) == (P, F)
         assert got["unit"]["command"] == "true unit two && true"  # the latest per name and directory
         assert got["unit"]["stale"] is False and got["unit"]["commit"] and got["unit"]["dirty"] is False
-        # the job's notice starts a new turn, in which nothing ran
+        # the job's notice starts a new turn: the same request, so it still shows the checks
+        assert (await rt.checks.latest(session.id))["checks"] == rollup
+        assert [c["result"] for c in rollup["checks"]] == [F, P]
+        rt.prompt(session.id, "next")
+        await until(lambda: not rt.turns)
         assert (await rt.checks.latest(session.id))["checks"] == {"status": "not_needed", "checks": []}
         rt.checks.watched.clear()
         (workspace / "a.txt").write_text("changed")

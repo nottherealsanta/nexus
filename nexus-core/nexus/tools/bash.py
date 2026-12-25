@@ -90,7 +90,7 @@ async def run(args: dict[str, Any], ctx: ToolContext, *, archive: Callable[..., 
     timeout = timeout_value(seconds(args, "timeout"), foreground=True)
     start = time.time()
     timed_out = False
-    hidden = ""
+    hidden = pipestatus = ""
     pending = await check(command, ctx.workspace, ctx.call_id) if check else None
     fd, status_file = tempfile.mkstemp(prefix="nexus-pipestatus-")
     os.close(fd)
@@ -115,18 +115,20 @@ async def run(args: dict[str, Any], ctx: ToolContext, *, archive: Callable[..., 
         except asyncio.CancelledError:
             # A cancelled call must stop its command too; otherwise it keeps changing the workspace.
             _kill(proc)
-            if pending:
-                pending.abort()
             raise
         text = out.decode("utf-8", "replace")
+        pipestatus = await asyncio.to_thread(Path(status_file).read_text, encoding="utf-8", errors="replace")
         if proc.returncode == 0:
-            pipestatus = await asyncio.to_thread(Path(status_file).read_text, encoding="utf-8", errors="replace")
             hidden = hidden_failures(pipestatus, text)
             status += hidden
+    except BaseException:
+        if pending:
+            pending.abort()
+        raise
     finally:
         os.unlink(status_file)
     if pending:
-        await pending.finish(proc.returncode, timed_out=timed_out, hidden=hidden)
+        await pending.finish(proc.returncode, timed_out=timed_out, hidden=hidden, pipestatus=pipestatus)
     prefix = f"[cwd: {ctx.workspace}]\n" if ctx.cwd_changed else ""
     shown = text if capture or not archive or not re.search(r"\bcargo\b", command) else _collapse(text)
     filtered = None
