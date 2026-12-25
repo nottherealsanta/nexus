@@ -166,7 +166,25 @@ def test_claude_reset_guards():
     assert parse(block([grant(51)])) is None
     assert parse(block([grant(1)] * 201)) is None
     assert parse(block([grant(30), grant(21)])) is None
-    assert parse(block([{ "resets_left": 1}, grant(1)]))["available"] == 1
+    assert parse(block([{"resets_left": 1}, grant(1)]))["available"] == 2
+
+
+@pytest.mark.parametrize("installed,sent", [("2.1.400", "2.1.400"), (None, usage.CLAUDE_CLI_VERSION)])
+async def test_claude_resets_are_requested_as_a_current_cli(monkeypatch, installed, sent):
+    usage._claude_cache.clear()
+    usage._claude_blocked.clear()
+    monkeypatch.setattr(usage, "cli_path", lambda: "/claude")
+    monkeypatch.setattr(usage, "cli_version", lambda executable: installed)
+    def handler(request):
+        # What Claude answers an old version: no grants, reason `cli_version`.
+        current = request.headers["user-agent"] == f"claude-cli/{sent} (external, cli)"
+        return httpx.Response(200, json={"five_hour": {"utilization": 8}, "cedar_ember": {
+            "eligible": current, "ineligible_reason": None if current else "cli_version",
+            "grants": [{"resets_total": 1, "resets_left": 1}] if current else []}})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await usage._claude_fetch(client, "version-test", "")
+    assert result["reset_credits"] == {"available": 1, "expires_at": []}
+    usage._claude_cache.clear()
 
 
 @pytest.mark.parametrize("failure", [False, True])

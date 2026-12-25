@@ -2622,7 +2622,9 @@ paused, started and not ended (`expires_at` repeats each grant's `ends_at` per r
 `seven_day_breakdown` and any `seven_day_*` window without utilization.
 
 Claude usage reads the Claude Code macOS Keychain item first, then the configured `.credentials.json` file. It never
-refreshes or writes credentials; expired credentials are reported. The OAuth request uses Claude CLI headers and retries
+refreshes or writes credentials; expired credentials are reported. The OAuth request uses Claude CLI headers with the
+installed CLI's version (a fixed recent one for extra accounts or without a CLI): Claude reports no resets to an old
+version. It retries
 without `cedar_ember` on HTTP 400 or a 403 other than a `user:profile` scope error; that fallback has no reset inventory.
 Malformed grants are ignored, while more than 200 grants or more than 50 available resets invalidate the inventory.
 On HTTP 429 Core respects `Retry-After` (default five minutes) per credential; the last successful in-memory result is

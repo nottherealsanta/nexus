@@ -49,7 +49,7 @@ import httpx
 from .claude_usage import ExpiredCredentials, interactive_usage, oauth_credentials
 from .llmhub import accounts
 from .llmhub.auth import SIGN_INS, AuthError, sign_in_for
-from .llmhub.auth.claude import child_env, cli_path
+from .llmhub.auth.claude import child_env, cli_path, cli_version
 from .llmhub.auth.claude import status as claude_status
 from .llmhub.providers import PROVIDERS
 
@@ -57,6 +57,8 @@ CODEX_URL = "https://chatgpt.com/backend-api/wham/usage"
 CODEX_RESET_CREDITS_URL = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
 CLAUDE_URL = "https://api.anthropic.com/api/oauth/usage"
 CLAUDE_OAUTH_URL = CLAUDE_URL + "?cedar_ember=1"
+# Claude lists limit resets only for a recent CLI version; used when no installed CLI reports one.
+CLAUDE_CLI_VERSION = "2.1.339"
 DASHBOARD_URLS = {
     "codex": "https://chatgpt.com/settings/usage?tab=overview",
     "claude": "https://claude.ai/settings/usage",
@@ -229,7 +231,8 @@ def parse_claude_reset_credits(data: Any, now: float | None = None) -> dict[str,
     now = time.time() if now is None else now
     available, expires = 0, []
     for grant in grants:
-        if not isinstance(grant, Mapping) or grant.get("paused") is not False:
+        # Claude leaves `paused` out of some grants; the CLI reads that as not paused.
+        if not isinstance(grant, Mapping) or grant.get("paused") not in (None, False):
             continue
         left = grant.get("resets_left")
         total = grant.get("resets_total")
@@ -708,6 +711,11 @@ _claude_cache: dict[str, dict[str, Any]] = {}
 _claude_blocked: dict[str, float] = {}
 
 
+def _claude_cli_version() -> str:
+    executable = cli_path()
+    return (cli_version(executable) if executable else None) or CLAUDE_CLI_VERSION
+
+
 async def _claude_fetch(client: httpx.AsyncClient, token: str, plan: str, pid: str = "claude") -> dict[str, Any]:
     key = f"{pid}:{hashlib.sha256(token.encode()).hexdigest()}"
     def stale() -> dict[str, Any]:
@@ -719,8 +727,10 @@ async def _claude_fetch(client: httpx.AsyncClient, token: str, plan: str, pid: s
         return result
     if _claude_blocked.get(key, 0) > time.time():
         return stale()
+    # Extra accounts never start the CLI, not even for its version.
+    version = await asyncio.to_thread(_claude_cli_version) if pid == "claude" else CLAUDE_CLI_VERSION
     headers = {"authorization": f"Bearer {token}", "accept": "application/json", "content-type": "application/json",
-               "anthropic-beta": "oauth-2025-04-20", "user-agent": "claude-cli/2.1.0 (external, cli)"}
+               "anthropic-beta": "oauth-2025-04-20", "user-agent": f"claude-cli/{version} (external, cli)"}
     response = await client.get(CLAUDE_OAUTH_URL, headers=headers, follow_redirects=False)
     plain = response.status_code == 400 or (response.status_code == 403 and b"user:profile" not in response.content)
     if plain:

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Fix sub agents being launched twice when an agent started several in the same message as another tool call.
+- Show Claude's usage-limit resets in provider usage again: Claude hides them from the old CLI version Nexus reported.
 
 ## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
 
