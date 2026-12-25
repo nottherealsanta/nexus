@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.25.0](https://github.com/nottherealsanta/nexus/compare/v0.24.0...v0.25.0) (2026-12-25)
 
 - Fix sub agents being launched twice when an agent started several in the same message as another tool call.
 - Show Claude's usage-limit resets in provider usage again: Claude hides them from the old CLI version Nexus reported.
@@ -45,6 +45,16 @@
 - Show how long the current sub agent run has taken, not the time since the last steer (Rune and TUI).
 - Send late shell notices and queued messages to the session that continues after a handoff.
 - Fix a session staying busy when interrupted a second time while its turn was ending.
+
+### Not verified
+
+These were not checked before the release:
+
+- The native iPhone app on a real device.
+- Dragging the macOS window by its header, and the macOS AutoFill banner.
+- Two real accounts of the same provider.
+- A real Manager voice call in the web app.
+- How much shorter Core's pauses are in daily use.
 
 ## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
 
