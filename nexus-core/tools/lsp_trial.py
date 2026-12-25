@@ -52,6 +52,7 @@ CREDENTIALS_HELP = """--live needs, for the models being run:
   opendesign: export OPENDESIGN_API_KEY=<a Cloud Key made for this trial> (a static key; nothing rotates)
   claude:     export CLAUDE_CODE_OAUTH_TOKEN=<from `claude setup-token`> (used as is, never refreshed)
               or pass --claude-auth cli-profile to read Claude Code's own sign-in, read-only and never refreshed
+              or pass --claude-auth nexus to use the access token of Nexus's own sign-in, in memory and never refreshed
 Do not copy auth.json into a scratch home: a refresh there can rotate the token and sign the real Nexus out."""
 
 
@@ -73,8 +74,10 @@ def build_plan(mode: str) -> list[dict[str, Any]]:
     return plan
 
 
-def selected_plan(mode: str, models: tuple[str, ...]) -> list[dict[str, Any]]:
-    return [item for item in build_plan(mode) if item["model"] in models]
+def selected_plan(mode: str, models: tuple[str, ...], tasks: tuple[str, ...] = tuple(TASKS),
+                  runs: int = RUNS) -> list[dict[str, Any]]:
+    return [item for item in build_plan(mode)
+            if item["model"] in models and item["task"] in tasks and item["run"] <= runs]
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:
@@ -615,14 +618,25 @@ def run_one(item: dict[str, Any], options: argparse.Namespace, secrets: dict[str
     return record
 
 
+def nexus_token() -> str | None:
+    """The access token of the real Nexus sign-in, read once. The refresh token stays where it is and is never used."""
+    path = Path.home() / ".nexus" / "claude-direct" / "auth.json"
+    try:
+        entry = json.loads(path.read_text())["claude-direct"]
+        return entry["access_token"] if entry["expires_at"] > time.time() + 6 * 3600 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def preflight(options: argparse.Namespace, todo: list[dict[str, Any]], secrets: dict[str, str]) -> str | None:
     if options.live:
         models = {item["model"].split("/")[0] for item in todo}
         missing = []
         if "opendesign" in models and not secrets.get("OPENDESIGN_API_KEY"):
             missing.append("OPENDESIGN_API_KEY is not set")
-        if "claude" in models and options.claude_auth == "env" and not secrets.get("CLAUDE_CODE_OAUTH_TOKEN"):
-            missing.append("CLAUDE_CODE_OAUTH_TOKEN is not set")
+        if "claude" in models and options.claude_auth != "cli-profile" and not secrets.get("CLAUDE_CODE_OAUTH_TOKEN"):
+            missing.append("CLAUDE_CODE_OAUTH_TOKEN is not set" if options.claude_auth == "env" else
+                           "Nexus has no Claude access token that is valid for the next 6 hours")
         if missing:
             return "; ".join(missing) + "\n" + CREDENTIALS_HELP
         if options.fake_lsp:
@@ -640,7 +654,7 @@ def preflight(options: argparse.Namespace, todo: list[dict[str, Any]], secrets: 
 
 def command_run(options: argparse.Namespace) -> int:
     mode = "live" if options.live else "mock"
-    selected = selected_plan(mode, options.models)
+    selected = selected_plan(mode, options.models, options.tasks, options.runs)
     plan = selected[: options.limit]
     out = Path(options.out or Path.home() / "nexus-lsp-trial" / f"{mode}.jsonl").expanduser().resolve()
     records = read_records(out)
@@ -657,6 +671,10 @@ def command_run(options: argparse.Namespace) -> int:
         print("choose --mock (offline) or --live (real, billed model calls)", file=sys.stderr)
         return 2
     secrets = {name: os.environ.pop(name) for name in SECRETS if name in os.environ}
+    if options.live and options.claude_auth == "nexus":
+        secrets.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
+        if token := nexus_token():
+            secrets["CLAUDE_CODE_OAUTH_TOKEN"] = token
     if problem := preflight(options, todo, secrets):
         print(problem, file=sys.stderr)
         return 2
@@ -750,8 +768,9 @@ def decide(rows: list[dict[str, Any]], expected: int) -> dict[str, Any]:
             "correct": correct, "steps_on": on, "steps_off": off, "drop": drop, "worse_tasks": worse}
 
 
-def report(records: list[dict[str, Any]], models: tuple[str, ...] = MODELS) -> str:
-    records = [r for r in records if r["model"] in models]
+def report(records: list[dict[str, Any]], models: tuple[str, ...] = MODELS, tasks: tuple[str, ...] = tuple(TASKS),
+           runs: int = RUNS) -> str:
+    records = [r for r in records if r["model"] in models and r["task"] in tasks and r["run"] <= runs]
     if not records:
         return "No results."
     mode = records[0]["mode"]
@@ -788,7 +807,7 @@ def report(records: list[dict[str, Any]], models: tuple[str, ...] = MODELS) -> s
                 gap = abs(sum(r["grade"]["correct"] for r in on) - sum(r["grade"]["correct"] for r in off))
                 if overlap or gap == 1:
                     unclear.append(f"{task}/{model.split('/')[1]}")
-    result = decide(rows, len(selected_plan(mode, models)))
+    result = decide(rows, len(selected_plan(mode, models, tasks, runs)))
     lines += ["", f"## Decision: {result['verdict']}"]
     if "reason" in result:
         lines.append(result["reason"])
@@ -798,7 +817,7 @@ def report(records: list[dict[str, Any]], models: tuple[str, ...] = MODELS) -> s
                      f"on/off: {result['steps_on']}/{result['steps_off']} (drop {result['drop']:.0%})")
         if result["worse_tasks"]:
             lines.append(f"- less correct with lsp on: {', '.join(result['worse_tasks'])}")
-    lines += ["", f"**{RUNS} runs per cell are too few to tell small differences.** "
+    lines += ["", f"**{runs} runs per cell are too few to tell small differences.** "
               + (f"Too close to tell (step ranges overlap, or one run decides correctness): {', '.join(unclear)}."
                  if unclear else "No cell has overlapping step ranges or a one-run correctness gap.")]
     counts = {arm: (sum(bool(r.get("capped")) for r in rows if r["arm"] == arm),
@@ -822,7 +841,7 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--limit", type=int, help="only the first N sessions of the plan")
     run.add_argument("--retry-infra", action="store_true", help="repeat sessions that failed for infrastructure reasons")
     run.add_argument("--out", help="JSONL results (default ~/nexus-lsp-trial/<mode>.jsonl)")
-    run.add_argument("--claude-auth", choices=("env", "cli-profile"), default="env")
+    run.add_argument("--claude-auth", choices=("env", "cli-profile", "nexus"), default="env")
     run.add_argument("--tui-source", help="local nexus-tui repository to fetch the pinned commit from")
     run.add_argument("--fake-lsp", action="store_true", help="mock only: the test suite's fake language server")
     run.add_argument("--scratch", help="parent directory for scratch homes and checkouts")
@@ -832,6 +851,10 @@ def parser() -> argparse.ArgumentParser:
     for command in (run, report_command):
         command.add_argument("--model", action="append", choices=MODELS, dest="models",
                              help="only this model (repeatable; default all)")
+        command.add_argument("--task", action="append", choices=tuple(TASKS), dest="tasks",
+                             help="only this task (repeatable; default all)")
+        command.add_argument("--runs", type=int, choices=range(1, RUNS + 1), default=RUNS,
+                             help=f"runs per task, model and arm (default {RUNS})")
     return top
 
 
@@ -841,8 +864,9 @@ def main(argv: list[str] | None = None) -> int:
         return child()
     options = parser().parse_args(argv)
     options.models = tuple(m for m in MODELS if m in (options.models or MODELS))
+    options.tasks = tuple(t for t in TASKS if t in (options.tasks or TASKS))
     if options.command == "report":
-        print(report(read_records(Path(options.out).expanduser()), options.models))
+        print(report(read_records(Path(options.out).expanduser()), options.models, options.tasks, options.runs))
         return 0
     return command_run(options)
 
