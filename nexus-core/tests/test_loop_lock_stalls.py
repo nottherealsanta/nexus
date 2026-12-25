@@ -415,3 +415,20 @@ async def test_create_session_ready_does_not_wait_on_the_loop(store, tmp_path, m
     session = await task
     holder.join()
     assert any(e["type"] == "session.created" for e in store.events(session.id))
+
+
+async def test_file_watch_events_do_not_wait_on_the_loop(store, tmp_path):
+    from nexus.bus import Bus
+    from nexus.file_watch import FileWatches
+
+    bus = Bus()
+    bus.attach(store)
+    watches = FileWatches(bus.apublish)
+    holder = hold_in_thread(store._lock, 0.6)
+    task = asyncio.create_task(watches._event(("p", str(tmp_path)), "git.changed"))
+    started = time.perf_counter()
+    await asyncio.sleep(0.2)
+    assert time.perf_counter() - started < 0.45
+    assert not task.done()
+    await task
+    holder.join()

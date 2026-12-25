@@ -565,7 +565,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
-    file_watches = FileWatches(runtime.bus.publish)
+    file_watches = FileWatches(runtime.bus.apublish)
     push = PushService()
     pwa = PwaHost(runtime.bus)
 
@@ -646,24 +646,27 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def watch_config() -> None:
         nonlocal config_revision
+        def stamps(paths: list[str]) -> tuple[Any, Any, Any]:
+            return (agents_module.fingerprint(paths), extensions_module.fingerprint(paths),
+                    skills_module.fingerprint([None, *paths]))
+
         paths = await project_paths(runtime)
-        agent_stamp = agents_module.fingerprint(paths)
-        tool_stamp = extensions_module.fingerprint(paths)
-        skill_stamp = skills_module.fingerprint([None, *paths])
+        agent_stamp, tool_stamp, skill_stamp = await asyncio.to_thread(stamps, paths)
         mcp_stamp = mcp_signature()
         while True:
             await asyncio.sleep(2)
             paths = await project_paths(runtime)
-            stamp = agents_module.fingerprint(paths)
+            agents_now, tools_now, skills_now = await asyncio.to_thread(stamps, paths)
+            stamp = agents_now
             if stamp != agent_stamp:
                 agent_stamp = stamp
                 await runtime.bus.apublish("agents.changed", {})
-            stamp = extensions_module.fingerprint(paths)
+            stamp = tools_now
             if stamp != tool_stamp:
                 tool_stamp = stamp
                 await runtime.bus.apublish("extensions.changed", {})
                 await publish_extension_problems()
-            stamp = skills_module.fingerprint([None, *paths])
+            stamp = skills_now
             if stamp != skill_stamp:
                 skill_stamp = stamp
                 await runtime.bus.apublish("skills.changed", {})
@@ -927,7 +930,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def info(request: Request) -> Response:
         generation = runtime.store.log_generation()
-        disk = code_on_disk()
+        disk = await asyncio.to_thread(code_on_disk)
         head, floor, retention_status = await runtime.read(
             lambda: (runtime.store.log_head(), runtime.store.log_floor(), runtime.retention.metrics()))
         return JSONResponse({
@@ -1207,7 +1210,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def voice_status(request: Request) -> Response:
         from .voice import status as voice_status_module
-        result = voice_status_module.status()
+        result = await asyncio.to_thread(voice_status_module.status)
         stt = result["stt"]
         if voice.downloading:
             stt.update(state="downloading", error=None)
