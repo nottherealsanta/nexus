@@ -843,6 +843,17 @@ check_all() {
   printf '› Rune client tests\n'
   if command -v rustup >/dev/null 2>&1; then
     rune_cargo test
+    printf '› Rune web lint (calls that crash in the browser)\n'
+    local tc
+    tc="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNE/rust-toolchain.toml")"
+    rustup component add clippy --toolchain "$tc" >/dev/null 2>&1 || true
+    rustup target add wasm32-unknown-unknown --toolchain "$tc" >/dev/null 2>&1 || true
+    local lint
+    # Its many style warnings are not a gate; only errors (nexus-rune/clippy.toml) fail.
+    if ! lint="$(rune_cargo clippy --quiet --locked --target wasm32-unknown-unknown 2>&1)"; then
+      printf '%s\n' "$lint" | grep -A8 '^error' >&2 || printf '%s\n' "$lint" | tail -20 >&2
+      die "the Rune web lint failed"
+    fi
   else
     printf '  skipped: rustup is missing (Rune pins its toolchain in nexus-rune/rust-toolchain.toml)\n'
   fi
