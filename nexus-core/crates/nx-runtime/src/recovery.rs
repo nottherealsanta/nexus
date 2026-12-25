@@ -134,3 +134,64 @@ pub fn request_summary(request: Option<&Value>) -> Value {
         "stop": request.get("stop"), "response_id": request.get("response_id"),
         "message_id": request.get("message_id")})
 }
+
+impl crate::Runtime {
+    /// Reconcile durable state before the daemon accepts new work.
+    ///
+    /// Pending inputs are held instead of being replayed: a restart does not
+    /// prove that their original turn can safely consume them.
+    pub fn recover(&self) -> Result<Vec<Value>, nx_types::CoreError> {
+        self.recover_pending_inputs()?;
+        self.recover_handoffs()?;
+        let summaries = self.recover_unfinished_turns()?;
+        self.deliver_pending_reports()?;
+        self.recover_pending_mutations()?;
+        self.load_attention()?;
+        Ok(summaries)
+    }
+
+    /// Resolve handoffs interrupted before or after their child-session commit point.
+    pub(crate) fn recover_handoffs(&self) -> Result<(), nx_types::CoreError> {
+        let now = self.recovery_now();
+        for row in self.unfinished_handoffs()? {
+            let session_id = row.get("session_id").and_then(Value::as_str).unwrap_or_default();
+            if !self.recovery_session_exists(session_id)? {
+                continue; // deletion of the source session covers its handoff events
+            }
+            let continuation = self.continuation_of(session_id)?;
+            let created = match continuation.as_deref() {
+                Some(id) => self.recovery_session_created(id)?,
+                None => None,
+            };
+            let started = row.get("started_at").and_then(Value::as_f64).unwrap_or_default();
+            let handoff_id = row.get("id").and_then(Value::as_str).unwrap_or_default();
+            if let Some((child_id, created_at)) = created.filter(|(_, created)| *created >= started) {
+                // The child row is the durable commit point; do not emit failure after it exists.
+                self.update_handoff(handoff_id, "completed", Some(now), Some(child_id), None, None)?;
+                let _ = created_at;
+                continue;
+            }
+            if row.get("reason").and_then(Value::as_str) == Some("auto") {
+                let error = "the daemon restarted while the handoff was running";
+                if !self.recovery_has_event(session_id, "session.handoff_failed", handoff_id)? {
+                    // This event is idempotently checked against the durable log before publishing.
+                    self.publish_recovery_event("session.handoff_failed", json!({
+                        "session_id": session_id, "reason": "auto", "error": error,
+                        "handoff_id": handoff_id,
+                    }), session_id)?;
+                }
+                self.update_handoff(handoff_id, "failed", Some(now), None, None, Some(error))?;
+            } else {
+                if !self.recovery_has_event(session_id, "session.handoff_stopped", handoff_id)? {
+                    self.publish_recovery_event("session.handoff_stopped", json!({
+                        "handoff_id": handoff_id,
+                        "started_at": started,
+                        "stopped_at": now,
+                    }), session_id)?;
+                }
+                self.update_handoff(handoff_id, "stopped", Some(now), None, Some(now), None)?;
+            }
+        }
+        Ok(())
+    }
+}
