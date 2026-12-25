@@ -192,6 +192,7 @@ async def test_an_expired_token_is_refreshed_without_asking_the_user(env):
         await client.post("/api/mcp", json={"name": "r", "entry": {"url": remote.url}})
         assert (await sign_in(client, remote))["status"] == "signed_in"
         await asyncio.sleep(2.2)  # the access token has expired; a refresh token is stored
+        remote.provider.ttl = 3600  # the refreshed token must outlive the restart
         row = (await client.post("/api/mcp/r/restart")).json()
         assert row["state"] == "connected" and row["auth"] == "signed_in", row
         assert remote.provider.refreshes >= 1

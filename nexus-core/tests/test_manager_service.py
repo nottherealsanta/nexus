@@ -500,19 +500,19 @@ async def test_running_work_pauses_the_idle_countdown_until_a_full_idle_period_a
     monkeypatch.setattr(runtime_module, "provider_for", lambda ref: (Slow(), "m"))
     project = h.project()
     seed(h.store, project, title="Work", user="x", answer="y", now=time.time())
-    h.manager.call_idle_seconds = 0.15
+    h.manager.call_idle_seconds = 0.5
     h.open_stream()
     await h.start()
     await h.say("go on", wait=False)
     await until(lambda: h.manager.turn is not None, what="the turn to start")
-    await asyncio.sleep(0.25)
+    await asyncio.sleep(0.7)
     assert h.manager.call.active
+    released_at = time.monotonic()  # before the turn can end, so a slow machine only adds to the wait
     gate.set()
     await h.settle()
-    ended_at = time.monotonic()
     assert h.manager.call.active
     await until(lambda: not h.manager.call.active, timeout=3, what="the idle call to end")
-    assert time.monotonic() - ended_at >= 0.1
+    assert time.monotonic() - released_at >= 0.45
 
 
 async def test_pending_delegation_blocks_the_idle_end(h):
