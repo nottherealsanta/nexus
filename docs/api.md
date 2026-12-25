@@ -689,17 +689,30 @@ Which sessions need the user, and why: the same answer for every client, also af
 for some waits, otherwise the root). `state`, highest first:
 
 - `waiting`: an approval, question or blocked sub agent anywhere in the tree.
-- `failed`: the root's latest turn failed, or stopped other than by the user's interrupt (a daemon restart counts),
-  and has not been seen.
+- `failed`: the root's latest turn failed, or stopped other than by the user's interrupt, and has not been seen. A
+  turn cut short by a Core restart is not a failure (it can be continued); if the continuation fails, that shows.
 - `finished`: the latest turn completed after the root was last seen and nothing in the tree runs.
-- `review`: seen and idle, and the session's directory is a linked worktree that is dirty or ahead of the main
-  checkout's branch and not integrated. Checked after each turn, on that worktree's `git.changed` (which needs a
-  file watch), after integration and at daemon start. Never for archived sessions.
+- `review`: seen and idle, and the root session's directory is in a linked worktree that is dirty or ahead of the
+  main checkout's branch and not integrated. Only the root's folder is checked, not worktrees its sub agents work
+  in. Checked after each turn, on that worktree's `git.changed` (which needs a file watch), after integration and at
+  daemon start. Never for archived sessions. `reason` is for example `2 uncommitted changes, 1 commit ahead`.
 
 After a handoff only the newest continuation has a value. Archived sessions keep `failed`/`finished` until seen.
-Everything that existed when this was introduced counts as seen. `GET /api/attention` lists `waiting` oldest first,
-then `failed`, `finished` and `review`, each newest first. `session.attention` `{id, attention}` is published only
-when a value changes.
+On the first start after the upgrade everything that had already ended counts as seen. Values are cached: reading
+one is a memory lookup, and a change reaches rows shortly after the event that caused it, announced by
+`session.attention` `{id, attention}` (only when the value changes).
+
+`GET /api/attention` takes no parameters and lists all projects: `waiting` oldest first, then `failed`, `finished`
+and `review`, each newest first. `title`, `agent` and `project_id` are those of the root `session_id`:
+
+```json
+[{"session_id": "ses_root", "project_id": "prj_1", "title": "Fix login", "agent": "build",
+  "attention": {"state": "failed", "since": 1766650000.0, "reason": "boom", "session_id": "ses_root"}}]
+```
+
+`POST /api/attention/seen` takes `{"ids": ["ses_root"]}`, or `{}` for "mark all seen" (`"ids": null` is the same;
+`[]` marks nothing). It answers `{"seen": ["ses_root"]}`: the roots that were `failed` or `finished`, sorted by id.
+Other ids are ignored; `waiting` and `review` are not changed by it. A marked root may then show `review`.
 
 ### Workspace controls
 

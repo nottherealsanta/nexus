@@ -3074,10 +3074,11 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def session_seen(request: Request) -> Response:
         runtime.mark_seen(p(request, "id"))
+        await runtime.attention.settle()
         return Response(status_code=204)
 
     async def attention_list(request: Request) -> Response:
-        return JSONResponse(runtime.attention.listing())
+        return JSONResponse(await runtime.read(runtime.attention.listing))
 
     async def attention_seen(request: Request) -> Response:
         body = await _body(request)
@@ -3085,8 +3086,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)):
             raise TypeError("ids must be a list of session ids")
         marked = runtime.attention.unseen_ids(ids)
+        runtime.attention.seen(*marked)
         for sid in marked:
-            runtime.mark_seen(sid)
+            runtime.bus.publish("session.seen", {"session": sid, "root": sid}, session_id=sid, durable=False)
+        await runtime.attention.settle()
         return JSONResponse({"seen": marked})
 
     async def messages(request: Request) -> Response:

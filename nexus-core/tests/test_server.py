@@ -412,6 +412,7 @@ async def test_session_events_are_stored_and_paged(setup):
     session = (await client.post("/api/session", json={"directory": str(workspace)})).json()
     await client.post(f"/api/session/{session['id']}/prompt", json={"text": "hello"})
     await _wait_idle(rt, session["id"])
+    await rt.attention.settle()
     page = (await client.get(f"/api/session/{session['id']}/event")).json()
     types = [e["type"] for e in page["events"] if e["type"] != "session.attention"]  # follows the turn
     assert types[0] == "session.created" and types[-1] == "session.status" and "part_done" in types and not page["more"]

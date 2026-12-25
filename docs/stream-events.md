@@ -359,6 +359,12 @@ invalidate the Files tab, the Git tab and an open editor.
 
 ## Archive events
 
+`session.attention` `{id, attention}` says that a root session's [attention](api.md#attention) changed. It is stored
+in that root's event log, follows the event that caused it (for a turn: after the idle `session.status`), and
+carries the whole new value: `{"id": "ses_root", "attention": {"state": "finished", "since": 1766650000.0,
+"reason": "finished", "session_id": "ses_root"}}`, or `{"id": "ses_root", "attention": null}`.
+`session.seen` `{session, root}` is live only and says a client showed the session.
+
 `session.archived` and `session.unarchived` mark a whole root tree's transition.
 Data: `{root, sessions: [ids], archived, revisions: {id: revision}}`. The transition bumps each session's revision and `revisions` carries the new values, so a client's next `If-Match` write is current. The event is stored in the root
 session's event log; `sessions` includes the root and every descendant. An

@@ -62,8 +62,7 @@ def _new(store, project, title="s", **kw):
 async def _run(rt, session, text="go"):
     rt.prompt(session.id, text)
     await until(lambda: not rt.turns)
-    await asyncio.sleep(0)
-    await rt.attention.settle()
+    await rt.attention.settle_all()
 
 
 def _state(rt, session):
@@ -121,7 +120,7 @@ async def test_waiting_outranks_and_comes_from_a_sub_agent(env):
     future = asyncio.get_running_loop().create_future()
     rt.approvals["per_1"] = (child.id, future, {"id": "per_1", "tool": "bash"})
     rt.bus.publish("permission.asked", rt.approvals["per_1"][2], session_id=child.id)
-    await asyncio.sleep(0)
+    await rt.attention.settle()
     value = rt.attention.peek(root.id)
     assert (value["state"], value["session_id"], value["reason"]) == ("waiting", child.id, "approval: bash")
     assert rt.attention.peek(child.id) is None
@@ -129,10 +128,10 @@ async def test_waiting_outranks_and_comes_from_a_sub_agent(env):
     assert "per_1" in rt.approvals and _state(rt, root) == "waiting"
     rt.approvals.clear()
     rt.bus.publish("permission.replied", {"id": "per_1"}, session_id=child.id)
-    await asyncio.sleep(0)
+    await rt.attention.settle()
     assert _state(rt, root) == "finished"
     rt._escalate(child, {"needed": "a key", "why": "no access"})
-    await asyncio.sleep(0)
+    await rt.attention.settle()
     assert _state(rt, root) == "waiting"
     future.cancel()
 
@@ -146,11 +145,11 @@ async def test_only_the_newest_continuation_carries_it(env):
     with store.db:
         store.db.execute("update session set carried_to = ? where id = ?", (new.id, carried.id))
     rt.bus.publish("session.updated", {"id": new.id}, session_id=new.id)
-    await asyncio.sleep(0)
+    await rt.attention.settle()
     assert _state(rt, old) is None
     rt.questions["qst_1"] = type("Question", (), {"session_id": carried.id})()
     rt.bus.publish("question.asked", {}, session_id=carried.id)
-    await asyncio.sleep(0)
+    await rt.attention.settle()
     assert _state(rt, new) == "waiting" and _state(rt, old) is None
     rt.questions.clear()
 
@@ -162,29 +161,49 @@ async def test_automation_and_auto_archive(env):
     await _run(rt, unseen)
     await _run(rt, seen)
     rt.mark_seen(seen.id)
+    await rt.attention.settle()
     later = 10**10
     assert rt.archive_stale_sessions(older_than=1, now=later) == [seen.id]
     assert await rt.archive_stale_sessions_async(older_than=1, now=later) == []
     rt.archive_session(unseen.id, archived=True)  # by hand: still listed until seen
-    await asyncio.sleep(0)
+    await rt.attention.settle()
     assert _state(rt, unseen) == "finished"
     assert rt.manager.states([store.session(unseen.id)])[unseen.id] == "archived"
     rt.archive_session(unseen.id, archived=False)
     assert rt.manager.states([store.session(unseen.id)])[unseen.id] == "finished_unread"
     rt.mark_seen(unseen.id)
+    await rt.attention.settle()
     assert rt.manager.states([store.session(unseen.id)])[unseen.id] == "idle"
 
 
 async def test_upgrade_counts_existing_results_as_seen(env):
     rt, store, project, *_ = env
-    session = _new(store, project)
+    session, failed = _new(store, project), _new(store, project, "failed")
     await _run(rt, session)
+    store.finish_turn(store.start_turn(failed.id)["id"], "failed", error={"message": "boom"})
     with store.db:
         store.db.execute("drop table session_seen")
     rt.attention = Attention(rt)
     assert rt.attention.listing() == []
     await _run(rt, session)
     assert _state(rt, session) == "finished"
+
+
+async def test_a_turn_recovered_after_the_upgrade_is_not_failed(env):
+    _, store, project, *_, tmp = env
+    cut = _new(store, project)
+    store.start_turn(cut.id)  # running when the old Core died
+    with store.db:
+        store.db.execute("drop table session_seen")
+    for _ in range(2):  # the first start after the upgrade, and a later restart
+        other = Runtime(Store(tmp / "nexus.db"), Bus())
+        other.recover()
+        assert store.turns_for_session(cut.id)[-1]["status"] == "interrupted"
+        assert other.attention.peek(cut.id) is None
+        store.start_turn(cut.id)
+    # A continuation that really fails is reported.
+    store.finish_turn(store.turns_for_session(cut.id)[-1]["id"], "failed", error={"message": "boom"})
+    assert Runtime(Store(tmp / "nexus.db"), Bus()).attention.peek(cut.id)["state"] == "failed"
 
 
 def _git(cwd, *args):
@@ -206,7 +225,9 @@ async def test_review_of_a_linked_worktree(env):
     await _run(rt, main)
     assert _state(rt, session) == "finished"  # unseen outranks review
     rt.mark_seen(session.id)
+    await rt.attention.settle()
     rt.mark_seen(main.id)
+    await rt.attention.settle()
     value = rt.attention.peek(session.id)
     assert (value["state"], value["reason"]) == ("review", "1 uncommitted change")
     assert _state(rt, main) is None
@@ -214,14 +235,14 @@ async def test_review_of_a_linked_worktree(env):
 
     async def changed():
         rt.bus.publish("git.changed", {"workspace": str(tree)})
-        await rt.attention.settle()
+        await rt.attention.settle_all()
 
     _git(tree, "add", "a.txt")
     _git(tree, "commit", "-m", "two")
     await changed()
     assert rt.attention.peek(session.id)["reason"] == "1 commit ahead"
     rt.bus.publish("worktree.integrated", {"worktree": str(tree)})  # a squash leaves the branch ahead
-    await rt.attention.settle()
+    await rt.attention.settle_all()
     assert _state(rt, session) is None
     await changed()
     assert _state(rt, session) is None
@@ -229,5 +250,5 @@ async def test_review_of_a_linked_worktree(env):
     await changed()
     assert _state(rt, session) == "review"
     rt.archive_session(session.id, archived=True)
-    await asyncio.sleep(0)
+    await rt.attention.settle()
     assert _state(rt, session) is None

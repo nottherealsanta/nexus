@@ -611,7 +611,7 @@ class Runtime:
         """Start bounded maintenance without doing a startup database scan."""
         self.retention.note_pressure()
         self.retention.start()
-        self.attention.load()  # on the loop now: recheck review candidates changed while stopped
+        self.attention.start()
         self.autoarchive.start()
         self.automations.start()
         self.scheduled_sends.start()
