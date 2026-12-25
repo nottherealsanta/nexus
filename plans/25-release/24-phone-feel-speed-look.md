@@ -14,6 +14,17 @@ phone capability still needs the user's approval ([mobile scope](../05-mobile-an
 
 - [ ] 24.1 **Speed, measured first.** Cold and warm start of the PWA, download size, time to first useful screen, frame
   times while scrolling and streaming. Fix the largest measured costs; record before and after.
+  - Measured 2026-12-25 (headless Chrome, CPU 4x, 20 Mbit/s, 40 ms; medians of 3; no real iPhone yet): Sessions list after
+    5.2 s cold and 1.0–1.45 s warm. Each launch loads the last conversation three times (1.35 MB on the wire) and all its
+    images (5.8 MB in that session) behind the list. The program is 9.1 MB on the wire, fetched after each new build.
+    Running sessions keep about 35 frames/s going while nothing is touched.
+  - [ ] 24.1a Load a conversation only when it is shown, once, and only images near the screen
+  - [ ] 24.1b Draw the last known Sessions list at once, marked as updating, then replace it; drop the second `/api/info`
+  - [ ] 24.1c Service worker serves the script files it already caches
+  - [ ] 24.1d Fewer frames while idle: small status animations at a low rate, none when hidden
+  - Later, after the new look: the stall when opening a long conversation (up to 0.37 s). Not planned: precompressing the
+    program (saves about 0.6 s only on the first open of a new build) because its server is in frozen NSH; fonts on
+    demand (risk of flashing text).
 - [ ] 24.2 **Feel, inventory first.** Page push and back that follows the finger, sheets that drag closed, scrolling with
   momentum and edge behavior, press feedback, keyboard movement. What Rune already offers, what is missing.
   - Inventory done 2026-12-25: the pinned framework already offers finger-following drags, velocity, sheets and live
