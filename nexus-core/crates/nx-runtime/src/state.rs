@@ -63,6 +63,8 @@ pub struct State {
     pub vision: HashMap<String, bool>,
     /// Session id -> a validated, not-yet-applied move.
     pub pending_directories: HashMap<String, Value>,
+    /// Idempotency key -> its lock and owner/waiter count.
+    pub mutation_locks: HashMap<String, (Arc<tokio::sync::Mutex<()>>, usize)>,
 }
 
 /// A tool call waiting for the user's answer.

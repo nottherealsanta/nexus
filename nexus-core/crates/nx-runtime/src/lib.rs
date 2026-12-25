@@ -37,6 +37,8 @@ pub mod perf;
 pub mod core_api;
 pub mod services;
 mod state;
+#[cfg(test)]
+pub mod test_support;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
