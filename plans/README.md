@@ -22,7 +22,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 
 | # | File | State | Next step |
 | --- | --- | --- | --- |
-| 25 | [Release 0.25.0: Nexus as an IDE and Rune UI/UX](25-release/README.md) | Paused by the user 2026-12-25. Steps 00–08, 13–15, 17–18 and 20–22 done; 09, 16, 19 and 23–25 open; nothing of 12-25 is on `main` yet | [Handoff](25-release/handoff-2026-12-25.md): make `25/final` green, repeat two live checks, land it, then the phone and language-server branches |
+| 25 | [Release 0.25.0: Nexus as an IDE and Rune UI/UX](25-release/README.md) | In progress. Steps 00–08, 13–15, 17–18 and 20–22 done; 09, 16.5, 19 and 23–25 open; the finished work of 12-25 is on `main` | Phone branches (24), client parts of 25, the Sonnet trial (16.5), then the release gate |
 | 24 | [Release 0.24.0: UI fixes, phone revamp, README, video](24-release/README.md) | Released `v0.24.0` (2026-12-21); remaining work moved to 25 | — |
 | 94 | [Response speed metrics](94-response-speed-metrics.md) | Core landed; client steps pending | Add live speed and per-request `output_tps` to TUI and Rune together |
 | 93 | [Settings design refresh](93-settings-design.md) | First Appearance slice in progress | Validate both clients and review paired screenshots |
@@ -44,7 +44,7 @@ When an item lands: tick it in its file and update the docs it touches. Keep "no
 | 79 | [Trust and recovery](79-trust-and-recovery.md) | Planning | Audit dispatch and crash cases; no change to defaults |
 | 80 | [Workload trials](80-workload-trials.md) | Planning | Start with disposable repository, sources and local app |
 | 73 | [Share `code` data between root and sub agents](73-code-shared-tree-data.md) | Planning, decisions taken | Steps 1–5; coordinate `kernels.py` with 72 |
-| 71 | [Core loop and store-lock stalls](71-core-loop-stalls.md) | In progress; 2026-12-25 round (retention, session creation, scans) on `25/final` | Measure on the real Core, then the ordered publish path after 0.25 |
+| 71 | [Core loop and store-lock stalls](71-core-loop-stalls.md) | In progress; 2026-12-25 round (retention, session creation, scans) on `main` | Measure on the real Core, then the ordered publish path after 0.25 |
 | 68 | [Three browser modes, shared control, Agentation-style comments](68-browser-modes.md) | Planning, decisions taken | Step 1 with the current Rune-tab work, then steps 2 → 3 → 4 |
 | 67 | [CEF browser engine, launched by Core](67-cef-browser.md) | In progress: steps 1–6 and 8 done on macOS | Step 7 (Linux and Windows builds); real-hardware checks |
 | 65 | [Auto model pick for subagent pools](65-auto-model-pick.md) | Planning, decisions taken | Step 1 (usage access + scorer) when approved |

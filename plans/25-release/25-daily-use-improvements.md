@@ -1,16 +1,16 @@
 # 25/25 — Six improvements from the 2026-12-25 research
 
-**Status:** Approved by the user 2026-12-25 ("Do 1-6"); paused the same day. Evidence and ranking:
+**Status:** Approved by the user 2026-12-25 ("Do 1-6"). All Core parts are on `main`; clients started. Evidence and ranking:
 [research](../planning/improvements-2026-12-25.md).
 
 | # | Improvement | State |
 | --- | --- | --- |
 | 1 | Try the real app before a release | Not started; done once by hand |
-| 2 | Full disk: warn early, do not fail everyone | Core on `25/final`; clients not started |
-| 3 | Core pauses | First round on `25/final`; ordered publish path planned |
-| 4 | "Needs me": one list across projects | Core half WIP on `25/needs-me`; clients not started |
-| 5 | Proof with "done" | Core on `25/final`; clients not started |
-| 6 | Fast worktree and model lists | Done on `25/final` |
+| 2 | Full disk: warn early, do not fail everyone | Core on `main`; clients in progress |
+| 3 | Core pauses | First round on `main`; ordered publish path planned |
+| 4 | "Needs me": one list across projects | Core on `main`; clients in progress |
+| 5 | Proof with "done" | Core on `main`; clients in progress |
+| 6 | Fast worktree and model lists | Done, on `main` |
 
 ## 1. Try the real app
 
@@ -41,10 +41,10 @@ Decided design: a session needs you when it is `waiting` (approval, question, bl
 not looked at since, or ready for `review` (idle, in a worktree that is changed or ahead and not merged), in that order. Seen
 is stored in Core, so every device agrees. Unseen results are not archived automatically.
 
-- [~] Core (`nexus/attention.py`): `attention` on session rows, `GET /api/attention`, `POST /api/attention/seen`, event
-  `session.attention {id, attention}`; 7 tests pass; snapshot with 2,000 sessions 13 to 14 ms. Open: the last suite run had 13
-  failures and 2 errors, not triaged (some are missing submodules); `review` looks at the root's folder only; recovered turns
-  may show as failed after the upgrade.
+- [x] Core (`nexus/attention.py`, contract in `docs/api.md`): `attention` on session rows, `GET /api/attention`,
+  `POST /api/attention/seen`, event `session.attention {id, attention}`; snapshot with 2,000 sessions about 15 ms. Everything
+  that ended before the upgrade counts as seen; a turn cut off by a Core restart is not `failed`. `review` looks at the root's
+  folder only (decided for 0.25).
 - [ ] Rune: one list from the header, grouped by reason, across projects; open, mark seen, mark all seen; keyboard.
 - [ ] Phone: failed and finished join Needs you on Sessions. Sidebar marks in Rune and TUI use the same source.
 

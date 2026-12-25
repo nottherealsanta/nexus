@@ -254,19 +254,21 @@ Every action, path form, symbol kind, freshness, concurrency, limit and permissi
 Passed: honest `indexing`, time limits, parallel sessions and worktrees, crash and restart, shutdown, permissions. Peak memory:
 ty 143 MB, rust-analyzer 2.3 GB (`nexus-tui`) and 2.9 GB (`nexus-rune`); first Rust lookup 5–12 s, later ones under 1.2 s.
 
-Fixes on `25/lsp-fixes` (`11bf957d`, not merged):
+Fixes, merged to `main` 2026-12-25:
 
 - [x] New, renamed and deleted files reach the server (ty never saw new ones)
 - [x] Changes made outside Nexus's edit tools are found before a lookup (median 2.4 ms on `nexus-core`)
 - [x] Python references include import lines
 - [x] `implementations` on a call site keeps the definition
 - [x] Inherited members, `pkg.mod.CONSTANT`, `Class.method` queries, Rust fields and re-exports resolve
-- [~] Rust `diagnostics` answers `partial` and points to `cargo check`; its real-server test still fails 7 of 25 times
+- [x] Rust `diagnostics` always answers `partial` and points to `cargo check`; a timeout while loading says `indexing`
+  (30 of 30 runs, and 14 of 14 under load)
 - [x] A file of another language is refused without starting a server
 - [x] Every reference is counted; smaller output
-- [ ] Full suite after the last fix; `test_file_mutations` count budget failure not looked at
-- [ ] Rerun the matrix (`reports/lsp-full-test-2026-12-25/`, local): the concurrency scripts crashed, the large Rust project
-  and the TUI correctness run were not repeated
+- [x] Full suite; the `test_file_mutations` failure was a test that replaced the clock for the whole process
+- [x] Matrix rerun (`reports/lsp-full-test-2026-12-25/rerun/`, local), large Rust projects included: 4 of 12 Python symbols were
+  incomplete but `ok`; `references` now answers `partial` with the number of other `.name` lines it cannot tie to the symbol
+- Limits: that check covers `references` only, and it is over-cautious for method names several classes share
 
 ### 16.6 More languages
 

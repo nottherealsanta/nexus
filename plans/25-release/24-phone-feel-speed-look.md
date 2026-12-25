@@ -35,11 +35,12 @@ phone capability still needs the user's approval ([mobile scope](../05-mobile-an
   - [ ] 24.1f **Build settings.** Brotli size: `z` 9.27 MB, `z` + SIMD + wasm-opt 9.47, `s` 11.18, `2` 12.70, `3` 12.75. The
     iPhone gets about 0.9 MB/s, so stay near 9 MB: `z` with speed settings only for the drawing crates is untested. Frame
     times per setting were not compared. The setting lives in `scripts/nexus` (`rune_build_web`).
-  - [~] 24.1g **Loading** (`25/phone-load` and nexus-nsh `25/pwa-precompressed`, WIP). Found on the iPhone: 14 s of a small
-    "Loading…", and the program downloaded twice on a first visit. Written: one download, updates in the background with
-    "Update ready", a loading screen with real progress and **Try again**, brotli 11 files (9.14 to 7.61 MB). **Never run in a
-    browser yet**; the app side is not confirmed to compile. The change to frozen NSH's host is minimal and needs a mention
-    to the user.
+  - [x] 24.1g **Loading** (Rune `25/phone-load` `84243db`, nexus-nsh `25/pwa-precompressed` `88c419d`; merges after design A).
+    Found on the iPhone: 14 s of a small "Loading…", and the program downloaded twice on a first visit. Now, in Chrome and
+    Playwright WebKit at 0.9 MB/s: one download with real progress (9.8 s brotli, 13.4 s gzip), later starts about 0.25 s
+    without a download, updates in the background, **Try again**. With unsent text **Reload** does not switch builds: drafts
+    are not saved across a reload. Repeat first visit, second visit and Reload on the combined phone build. The small change to
+    frozen NSH's host was mentioned to the user.
 - [ ] 24.2 **Feel, inventory first.** Page push and back that follows the finger, sheets that drag closed, scrolling with
   momentum and edge behavior, press feedback, keyboard movement. What Rune already offers, what is missing.
   - Inventory done 2026-12-25: the pinned framework already offers finger-following drags, velocity, sheets and live

@@ -4,6 +4,11 @@ Status 2026-12-12: **in progress.** Steps 1 and 2 are merged to `main` (`3668f3c
 
 ## Round of 2026-12-25 (branch `25/core-stalls`)
 
+That round made a handoff's new session visible before its summary was saved; fixed in `6f66a1cf` (handoff creates the session
+and its first messages without yielding). Open, for after 0.25: a prompt sent while `session.handoff` is being published can log
+a false "the new session did not start", and with sub agents (a contended `report_lock`) the new session can still show empty
+for a moment.
+
 Retention was the writer behind the worst waits. Longest lock hold per maintenance call on the 1.1 GB bench fixture
 (cold copy, four passes), before to after: image migration 1428 to 5 ms, turn-link backfill 499 to 6 ms, tool-output
 dedupe 250 to 9 ms, protected-session scan 133 ms to off the lock, wire-expiry scheduling 116 to 2 ms, reclaim 63 to

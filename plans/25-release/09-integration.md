@@ -1,7 +1,6 @@
 # 09 — Integration
 
-**Status:** Paused 2026-12-25; resume from the [handoff](handoff-2026-12-25.md). The final pass waits for 16, 24 and the parts of
-25 that ship. **After:** 01–08, 14–25.
+**Status:** In progress 2026-12-25. The final pass waits for 16.5, 24 and the parts of 25 that ship. **After:** 01–08, 14–25.
 
 **Combined check (2026-12-25), `fda8716e`** (Rune `c39c3a3`, TUI `7b11bb2`): every step of `nexus check` passed, in two parts:
 Core (3,866 passed), TUI and the terminal emulator in one run that stopped at one Rune test under a load of 55
@@ -15,7 +14,12 @@ worktree, Manager dots position and twinkle, empty session list, Settings and Us
   revision comes from `nexus-rune/Cargo.toml`.
 - Starting a Manager call crashed the web app (`Instant::now` on wasm, since 12-19). Fixed; `nexus check` now lints for it.
 - Waiting messages unreadable at 600 px and on the phone. Fixed: the message has its own line.
-- **Not repeated live after the fixes:** diagram, Manager call start, red dots during a call.
+- Repeated live the same day on the built web app at 1440 and 390 px: Manager call start, red dots, Send, Steer, Interrupt,
+  Continue and reload pass. Diagrams still drew unreliably on a cold load (never on the phone layout) because nothing redrew
+  when their layout was ready; fixed in Rune `52dc33d`, then 4 of 4 cold loads at each width. Not checked: Interrupt with a new
+  message at 390, and whether code highlighting can miss the same redraw.
+
+**Landed 2026-12-25:** `23762b8d` on `main`. Core 4,040 passed, 20 skipped; ruff clean. Not the release gate.
 
 **Early gate (2026-12-24):** `scripts/nexus check` on Prime `80203a9c` (Rune `d8c8d78`, TUI `8ac5c88`), uninterrupted, 29 min 8 s,
 exit 0, with a private `CARGO_BUILD_BUILD_DIR`. Not a clean record of one commit: 16.3 was merged into this checkout at 10:12,
