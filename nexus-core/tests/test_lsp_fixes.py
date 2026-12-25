@@ -50,6 +50,28 @@ async def until_ready(manager, root, **args):
     return result
 
 
+# --- a language that is not the file's ---------------------------------------------------------------------------
+
+
+async def test_language_that_is_not_the_files_is_unsupported_and_starts_nothing(make):
+    manager, root = make()
+    result = await ask(manager, root, action="symbols", path="a.py", language="rust")
+    assert result["status"] == "unsupported" and "not a rust file" in result["note"], result
+    assert manager.entries == {}
+
+
+async def test_real_python_file_asked_as_rust_starts_no_server(tmp_path, monkeypatch):
+    if not _enable_real_rust(monkeypatch):
+        pytest.skip("rust-analyzer/cargo are not installed")
+    root = python_project(tmp_path / "py", {"a.py": "x = 1\n"})
+    manager = real_manager(tmp_path)
+    try:
+        result = await ask(manager, root, action="hover", path="a.py", symbol="x", language="rust")
+        assert result["status"] == "unsupported" and manager.entries == {}, result
+    finally:
+        await manager.close()
+
+
 # --- Rust diagnostics --------------------------------------------------------------------------------------------
 
 

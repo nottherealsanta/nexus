@@ -617,6 +617,10 @@ class _Lookup:
                 if action == "diagnostics" or action == "symbols" and not self.values["query"]:
                     need = "diagnostics" if action == "diagnostics" else "a symbols outline (without query)"
                     raise _Stop("unsupported", f"{need} needs one file; pass a file as path, not a directory")
+            spec = self.table.specs.get(self.values["language"] or "")
+            if path is not None and spec is not None and path.suffix.lower() not in spec.extensions:
+                raise _Stop("unsupported", f"{self.display(path)} is not a {spec.language} file; "
+                                           "leave out language= or pass a matching file")
             if path is None:
                 if self.values["action"] == "symbols":
                     return await self.project_symbols()
