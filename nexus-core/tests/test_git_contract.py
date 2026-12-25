@@ -97,12 +97,12 @@ async def test_status_contract_head_upstream_counts_operation_conflicts_and_exis
     (repo / "local.txt").write_text("local\n")
     git(repo, "add", "local.txt")
     git(repo, "commit", "-qm", "local ahead")
-    peer = make_peer(tmp_path, repo, "peer-status")
+    peer = await asyncio.to_thread(make_peer, tmp_path, repo, "peer-status")
     (peer / "remote.txt").write_text("remote\n")
     git(peer, "add", "remote.txt")
     git(peer, "commit", "-qm", "remote behind")
-    git(peer, "push", "-q")
-    git(repo, "fetch", "-q")
+    await asyncio.to_thread(git, peer, "push", "-q")
+    await asyncio.to_thread(git, repo, "fetch", "-q")
     status = await git_ops.status(repo, repo)
     assert status["ahead"] == 1 and status["behind"] == 1
 
@@ -412,13 +412,13 @@ async def test_stage_all_unstage_all_amend_signoff_create_and_checkout_remote(re
     with pytest.raises(WorktreeError):
         await git_ops.action(repo, repo, "create", value="bad", fields={"from": "no-such-ref"})
 
-    peer = make_peer(tmp_path, repo, "peer-remote")
+    peer = await asyncio.to_thread(make_peer, tmp_path, repo, "peer-remote")
     git(peer, "checkout", "-qb", "remote-feature")
     (peer / "feature.txt").write_text("feature\n")
     git(peer, "add", "feature.txt")
     git(peer, "commit", "-qm", "feature")
-    git(peer, "push", "-qu", "origin", "remote-feature")
-    git(repo, "fetch", "-q")
+    await asyncio.to_thread(git, peer, "push", "-qu", "origin", "remote-feature")
+    await asyncio.to_thread(git, repo, "fetch", "-q")
     result = await git_ops.action(repo, repo, "checkout_remote", fields={"branch": "origin/remote-feature"})
     assert result["status"]["head"]["branch"] == "remote-feature"
     assert result["status"]["upstream"] == "origin/remote-feature"
