@@ -1,0 +1,739 @@
+"""Scenarios: each drives one Core over HTTP. What `Ctx` records is compared between Cores.
+
+Keep them deterministic: script every model reply, wait for a state before the next step, never sleep for a result.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+import threading
+from pathlib import Path
+
+from fake_provider import Reply
+from harness import CHAT, MESSAGES, RESPONSES, Ctx
+
+SCENARIOS: dict = {}
+
+
+def scenario(fn=None, *, env: dict[str, str] | None = None):
+    def register(f):
+        f.env = env
+        SCENARIOS[f.__name__] = f
+        return f
+
+    return register(fn) if fn else register
+
+
+def call(tool: str, **args) -> tuple[str, dict]:
+    return tool, args
+
+
+def tool_turn(c: Ctx, sid: str, text: str, *calls, then: str = "done") -> None:
+    c.prompt(sid, text, Reply(tools=list(calls)), Reply(text=then))
+
+
+def git(path: Path, *args: str, c: Ctx) -> None:
+    subprocess.run(["git", *args], cwd=path, env=c.core.env, check=True, capture_output=True)
+
+
+def repository(c: Ctx) -> None:
+    git(c.work, "init", "-q", c=c)
+    git(c.work, "add", "-A", c=c)
+    git(c.work, "commit", "-qm", "initial", c=c)
+
+
+def project(c: Ctx) -> str:
+    return c.post("/api/project", {"path": str(c.work), "name": "work"})["id"]
+
+
+def pending(c: Ctx, path: str) -> list:
+    return c.wait(path, lambda: c.raw("GET", path).json())
+
+
+@scenario
+def info(c: Ctx) -> None:
+    c.get("/api/info")
+    for headers in ({"authorization": ""}, {"authorization": "Bearer wrong"}):
+        for path in ("/api/info", "/api/session", "/api/event"):
+            c.get(path, headers=headers)
+    c.get("/api/nothing")
+    c.delete("/api/info")
+    c.get("/api/session/ses_0000000000000000000")
+    c.post("/api/session", content=b"{not json", headers={"content-type": "application/json"})
+    c.post("/api/session", [1])
+    c.get("/inspector", show=False)
+    c.get("/api/debug/perf", show=False)
+    c.get("/api/services")
+    c.get("/api/search/service", show=False)
+    c.get("/api/lsp")
+    c.get("/api/extension")
+
+
+@scenario
+def misc(c: Ctx) -> None:
+    repository(c)
+    pid = project(c)
+    sid = c.session()
+    c.get(f"/api/session/{sid}/git")
+    c.get(f"/api/session/{sid}/switch-cost?model={CHAT}")
+    c.get(f"/api/draft/agent?project={pid}&agent=build")
+    c.post(f"/api/session/{sid}/shell", {"command": "echo from-the-user"})
+    c.idle(sid)
+    c.post(f"/api/session/{sid}/input/next", {})
+    c.post(f"/api/session/{sid}/diagnostics", {"keep": True})
+    c.get(f"/api/session/{sid}/inspect/record?kind=turn&id=none")
+    c.get("/api/artifact/none")
+    c.get("/api/bash/none")
+    c.delete("/api/bash/none")
+    c.get("/api/usage", show=False)
+    c.get("/api/push/vapid", show=False)
+    subscription = {"endpoint": "https://push.example.invalid/1", "keys": {"p256dh": "x", "auth": "y"}}
+    c.post("/api/push/subscriptions", subscription)
+    c.delete("/api/push/subscriptions", json=subscription)
+    c.get("/api/voice/playback", show=False)
+    c.get("/api/wake/listener", show=False)
+    c.post("/api/manager/session", {}, show=False)
+    server = c.root / "mcp_server.py"
+    server.write_text(MCP_SERVER)
+    entry = {"command": "python3", "args": [str(server)]}
+    c.post("/api/mcp", {"name": "echo", "entry": entry})
+    c.put("/api/mcp/echo", {"entry": entry})
+    c.post("/api/mcp/echo/restart", {})
+    c.main.quiet()
+    base = f"/api/project/{pid}/mcp"
+    c.post(base, {"name": "local", "entry": entry})
+    for what in ("resources", "resource?uri=mem://a", "prompts", "prompt?name=greet"):
+        c.get(f"{base}/local/{what}")
+        c.main.quiet()
+    c.put(f"{base}/local", {"entry": entry})
+    c.patch(f"{base}/local", {"entry": {"env": {"A": "1"}}})
+    c.post(f"{base}/local/restart", {})
+
+
+@scenario
+def projects(c: Ctx) -> None:
+    other = c.root / "other"
+    other.mkdir()
+    first = project(c)
+    second = c.post("/api/project", {"path": str(other)})["id"]
+    c.post("/api/project", {"path": str(c.root / "missing")})
+    c.get("/api/project")
+    c.get(f"/api/project/{first}")
+    c.patch(f"/api/project/{first}", {"name": "renamed"})
+    c.post(f"/api/project/{second}/move", {"before": first})
+    c.get("/api/project")
+    c.post(f"/api/project/{second}/remove", {})
+    c.delete(f"/api/project/{first}")
+    c.get("/api/project")
+
+
+@scenario
+def sessions(c: Ctx) -> None:
+    pid = project(c)
+    sid = c.session(title="first")
+    other = c.post("/api/session", {"project": pid, "permission": "ask", "effort": "high", "model": CHAT})["id"]
+    c.get("/api/session")
+    c.get(f"/api/session?project={pid}")
+    c.get(f"/api/session/{sid}")
+    c.patch(f"/api/session/{sid}", {"title": "renamed", "effort": "low", "permission": "allow"})
+    c.post(f"/api/session/{sid}/model", {"model": MESSAGES})
+    c.post(f"/api/session/{sid}/agent", {"agent": "nope"})
+    c.post(f"/api/session/{sid}/seen")
+    c.post(f"/api/session/{sid}/workspace-tools")
+    c.post(f"/api/session/{sid}/archive", {})
+    c.get("/api/session")
+    c.get("/api/session?archived=only")
+    c.post(f"/api/session/{sid}/unarchive", {})
+    c.delete(f"/api/session/{other}")
+    c.get("/api/session")
+    c.get("/api/snapshot")
+    c.get("/api/attention")
+    c.post("/api/attention/seen", {})
+    c.get("/api/search?q=renamed")
+    c.get(f"/api/session/{sid}/usage")
+    c.get(f"/api/session/{sid}/turn")
+    c.get(f"/api/session/{sid}/input")
+    c.get(f"/api/session/{sid}/grant")
+    c.get(f"/api/session/{sid}/artifact")
+    c.get(f"/api/session/{sid}/diagnostics")
+    c.get(f"/api/session/{sid}/snapshot")
+    c.get(f"/api/session/{sid}/context")
+    c.get(f"/api/session/{sid}/open")
+    c.get(f"/api/session/{sid}/inspect")
+    c.get(f"/api/session/{sid}/inspect/head")
+    c.post("/api/draft/context", {"project": pid})
+    for stream in ("none", c.main.items[0]["data"]["stream_id"]):
+        c.post("/api/client/view", {"client_id": "c1", "stream_id": stream, "project": pid, "session": sid, "panel": None})
+    c.post("/api/presence", {"client": "c1", "active": True})
+
+
+@scenario
+def config(c: Ctx) -> None:
+    current = c.get("/api/config")
+    changed = c.patch("/api/config", {"expected_revision": current["revision"],
+                                      "set": {"ui.detail": "high", "defaults.permission": "ask"}})
+    c.patch("/api/config", {"expected_revision": current["revision"], "set": {"ui.detail": "low"}})
+    c.patch("/api/config", {"expected_revision": changed["revision"], "set": {"ui.detail": 7}})
+    c.patch("/api/config", {"expected_revision": changed["revision"], "unset": ["ui.detail"]})
+    c.get("/api/config")
+    c.note("config.toml", (c.home / "config.toml").read_text())
+
+
+@scenario
+def catalog_listing(c: Ctx) -> None:
+    c.get("/api/agent")
+    c.get("/api/agent/build")
+    c.get("/api/agent/nope")
+    c.post("/api/agent/build/customize", {})
+    c.post("/api/agent/build/reset", {})
+    c.get("/api/model")
+    c.get("/api/model?provider=openai")
+    c.post("/api/model/last", {"agent": "build", "model": RESPONSES, "effort": "low"})
+    c.get("/api/model/last")
+    c.get("/api/provider")
+
+
+def plain(c: Ctx, model: str) -> None:
+    sid = c.session(model, effort="high")
+    c.prompt(sid, "hello", Reply(text="Hello there.", reasoning="Think about it."))
+    c.prompt(sid, "again", Reply(text="Again."))
+    c.transcript(sid)
+    c.get(f"/api/session/{sid}")
+    c.get(f"/api/session/{sid}/event")
+    c.get(f"/api/session/{sid}/turn")
+    c.get(f"/api/session/{sid}/usage")
+
+
+@scenario
+def turn_responses(c: Ctx) -> None:
+    plain(c, RESPONSES)
+
+
+@scenario
+def turn_chat(c: Ctx) -> None:
+    plain(c, CHAT)
+
+
+@scenario
+def turn_messages(c: Ctx) -> None:
+    plain(c, MESSAGES)
+
+
+def file_tools(c: Ctx, model: str) -> None:
+    sid = c.session(model)
+    tool_turn(c, sid, "read", call("read", path="hello.txt"))
+    tool_turn(c, sid, "list", call("read", path="."))
+    tool_turn(c, sid, "write", call("write", path="new.txt", content="one\ntwo\n"))
+    tool_turn(c, sid, "edit", call("edit", path="new.txt", old_string="two", new_string="three"))
+    tool_turn(c, sid, "patch", call("patch", patch="*** Begin Patch\n*** Update File: new.txt\n@@\n-one\n+uno\n*** Add File: added.txt\n+x\n*** End Patch"))
+    tool_turn(c, sid, "bash", call("bash", command="printf 'out\\n'; echo err >&2; exit 3"))
+    tool_turn(c, sid, "grep", call("grep", pattern="needle"))
+    tool_turn(c, sid, "glob", call("glob", pattern="**/*.py"))
+    tool_turn(c, sid, "code", call("code", code="r = await read(path='hello.txt')\nprint(r)\nlen(r)"))
+    c.transcript(sid)
+    c.get(f"/api/session/{sid}/turn")
+    c.get(f"/api/session/{sid}/checks")
+    c.get("/api/bash")
+    for kernel in c.get("/api/kernel?summary=1"):
+        c.get(f"/api/kernel/{kernel['id']}", show=False)
+        c.delete(f"/api/kernel/{kernel['id']}")
+
+
+@scenario
+def tools_responses(c: Ctx) -> None:
+    file_tools(c, RESPONSES)
+
+
+@scenario
+def tools_messages(c: Ctx) -> None:
+    sid = c.session(MESSAGES)
+    tool_turn(c, sid, "read", call("read", path="hello.txt"))
+    tool_turn(c, sid, "bash", call("bash", command="echo hi"))
+    c.transcript(sid)
+
+
+@scenario
+def tools_chat(c: Ctx) -> None:
+    sid = c.session(CHAT)
+    tool_turn(c, sid, "read", call("read", path="hello.txt"))
+    tool_turn(c, sid, "bash", call("bash", command="echo hi"))
+    c.transcript(sid)
+
+
+@scenario
+def parallel_and_errors(c: Ctx) -> None:
+    sid = c.session()
+    tool_turn(c, sid, "parallel", call("read", path="hello.txt"), call("grep", pattern="needle"), call("glob", pattern="*.txt"))
+    tool_turn(c, sid, "errors", call("read", path="nope.txt"), call("nonexistent_tool"), ("bash", "{broken"),
+              call("edit", path="hello.txt", old_string="zzz", new_string="y"))
+    c.transcript(sid)
+
+
+@scenario
+def approvals(c: Ctx) -> None:
+    sid = c.session(permission="ask")
+    for reply in ({"reply": "allow"}, {"reply": "deny", "note": "not that"}, {"reply": "allow", "scope": "session"}):
+        c.fake.add(Reply(tools=[call("bash", command="echo approved")]), Reply(text="done"))
+        c.post(f"/api/session/{sid}/prompt", {"text": "run"})
+        request = pending(c, f"/api/session/{sid}/permission")[0]
+        c.get(f"/api/session/{sid}/permission")
+        c.post(f"/api/session/{sid}/permission/{request['id']}", reply)
+        c.idle(sid)
+    c.post(f"/api/session/{sid}/permission/{request['id']}", {"reply": "allow"})
+    c.get(f"/api/session/{sid}/grant")
+    c.delete(f"/api/session/{sid}/grant")
+    c.transcript(sid)
+
+
+@scenario
+def questions(c: Ctx) -> None:
+    sid = c.session()
+    question = {"id": "color", "question": "Which?", "options": [{"id": "r", "label": "Red"}, {"id": "b", "label": "Blue"}]}
+    c.fake.add(Reply(tools=[call("ask", questions=[question])]), Reply(text="done"))
+    c.post(f"/api/session/{sid}/prompt", {"text": "ask me"})
+    request = pending(c, f"/api/session/{sid}/question")[0]
+    c.get("/api/question")
+    c.post(f"/api/session/{sid}/question/{request['id']}", {"answers": []})
+    c.post(f"/api/session/{sid}/question/{request['id']}", {"answers": [{"question_id": "color", "selected": ["r"]}]})
+    c.wait("answer", lambda: not c.raw("GET", f"/api/session/{sid}/question").json() or None)
+    c.idle(sid)
+    c.transcript(sid)
+
+
+@scenario
+def steer_and_queue(c: Ctx) -> None:
+    sid = c.session()
+    hold = threading.Event()
+    c.fake.add(Reply(text="working on it", hold=hold), Reply(text="steered"), Reply(text="queued"))
+    c.post(f"/api/session/{sid}/prompt", {"text": "start"})
+    c.wait("request", lambda: len(c.fake.requests) == 1)
+    c.post(f"/api/session/{sid}/prompt", {"text": "busy send"})
+    first = c.post(f"/api/session/{sid}/prompt", {"text": "queued one", "mode": "queue"})
+    second = c.post(f"/api/session/{sid}/prompt", {"text": "queued two", "mode": "queue"})
+    c.post(f"/api/session/{sid}/prompt", {"text": "look here", "mode": "steer"})
+    c.get(f"/api/session/{sid}/input")
+    c.patch(f"/api/session/{sid}/input/{first['input_id']}", {"text": "queued one edited"})
+    c.post(f"/api/session/{sid}/input/{second['input_id']}/move", {"before": first["input_id"]})
+    c.delete(f"/api/session/{sid}/input/{second['input_id']}")
+    hold.set()
+    c.wait("queue", lambda: len(c.fake.requests) >= 3)
+    c.idle(sid)
+    c.transcript(sid)
+
+
+@scenario
+def interrupt(c: Ctx) -> None:
+    sid = c.session()
+    hold = threading.Event()
+    c.fake.add(Reply(text="partial answer that stops", hold=hold))
+    c.post(f"/api/session/{sid}/prompt", {"text": "start"})
+    c.wait("delta", lambda: any(e.get("event", "").endswith("delta") for e in c.main.items))
+    c.post(f"/api/session/{sid}/interrupt")
+    c.idle(sid)
+    hold.set()
+    c.transcript(sid)
+    c.post(f"/api/session/{sid}/interrupt")
+    c.fake.add(Reply(tools=[call("bash", command="sleep 30")]))
+    c.post(f"/api/session/{sid}/prompt", {"text": "long tool"})
+    c.wait("tool", lambda: c.raw("GET", "/api/bash").json() or len(c.fake.requests) == 2)
+    c.main.quiet(1.0)
+    c.prompt(sid, "instead", Reply(text="switched"), mode="interrupt")
+    c.transcript(sid)
+
+
+@scenario
+def retry(c: Ctx) -> None:
+    sid = c.session()
+    c.prompt(sid, "server error", Reply(status=500, headers={"retry-after": "0"}), Reply(text="recovered"))
+    c.prompt(sid, "rate limit", Reply(status=429, headers={"retry-after": "0"}), Reply(text="recovered"))
+    c.prompt(sid, "dropped", Reply(text="this stream is cut", drop=True), Reply(text="whole"))
+    c.prompt(sid, "fatal", Reply(status=400, error="bad request from provider"))
+    c.post(f"/api/session/{sid}/continue", {})
+    c.idle(sid)
+    c.transcript(sid)
+    c.get(f"/api/session/{sid}/turn")
+    c.get("/api/attention")
+
+
+@scenario
+def children(c: Ctx) -> None:
+    sid = c.session()
+    c.fake.add(Reply(tools=[call("session", agent="scout", prompt="CHILDTASK look around", wait=True)], match="delegate please"),
+               Reply(text="child report"), Reply(text="parent done"))
+    c.post(f"/api/session/{sid}/prompt", {"text": "delegate please"})
+    c.wait("replies", lambda: len(c.fake.requests) >= 3)
+    c.idle(sid)
+    for child in c.get(f"/api/session/{sid}/children"):
+        c.transcript(child["id"])
+    c.get(f"/api/session?parent={sid}")
+    c.get(f"/api/session/{sid}/tree")
+    c.get(f"/api/session/{sid}/subagent-usage")
+    c.transcript(sid)
+    c.post("/api/session", {"parent": sid, "title": "manual child"})
+
+
+@scenario
+def fork_handoff(c: Ctx) -> None:
+    sid = c.session()
+    c.prompt(sid, "remember this", Reply(text="noted"))
+    messages = c.get(f"/api/session/{sid}/message")
+    message = next(m["id"] for m in (messages if isinstance(messages, list) else messages["messages"]) if m.get("role") == "user")
+    c.post(f"/api/session/{sid}/fork", {"message_id": message})
+    c.post(f"/api/session/{sid}/fork", {"message_id": message}, headers={"idempotency-key": "fork-1"})
+    c.post(f"/api/session/{sid}/fork", {"message_id": message}, headers={"idempotency-key": "fork-1"})
+    c.fake.add(Reply(text="answer aside"))
+    aside = c.post(f"/api/session/{sid}/btw", {"question": "what was it?", "request_id": "b1"})
+    c.idle(aside["session"])
+    c.post(f"/api/session/{aside['session']}/prompt", {"text": "and then?"})
+    c.idle(aside["session"])
+    c.get(f"/api/session/{aside['session']}/btw")
+    c.fake.add(Reply(tools=[call("fork", prompt="check it", wait=True)], match="fork now"), Reply(text="fork report"), Reply(text="after fork"))
+    c.post(f"/api/session/{sid}/prompt", {"text": "fork now"})
+    c.wait("replies", lambda: len(c.fake.requests) >= 5)
+    c.idle(sid)
+    c.fake.add(Reply(text="Summary: the user asked to remember this."), Reply(text="continued"))
+    made = c.post(f"/api/session/{sid}/handoff", {})
+    c.main.quiet(2.0)
+    c.get("/api/session")
+    if isinstance(made, dict) and made.get("id", "").startswith("ses_"):
+        c.idle(made["id"])
+        c.transcript(made["id"])
+    c.post(f"/api/session/{sid}/handoff/none/stop", {})
+    c.post(f"/api/session/{sid}/handoff/none/remove", {})
+
+
+@scenario
+def export(c: Ctx) -> None:
+    sid = c.session(title="exported")
+    tool_turn(c, sid, "read it", call("read", path="hello.txt"))
+    for fmt in ("markdown", "json"):
+        for scope in ("session", "tree"):
+            c.get(f"/api/session/{sid}/export?format={fmt}&scope={scope}")
+    c.get(f"/api/session/{sid}/export?format=pdf")
+
+
+@scenario
+def events_resume(c: Ctx) -> None:
+    sid = c.session()
+    c.prompt(sid, "one", Reply(text="1"))
+    hello = c.main.items[0]["data"]
+    for label, path, headers in (("cursor", f"/api/event?cursor={hello['generation']}:0", None),
+                                 ("session", f"/api/event?session={sid}&cursor={hello['generation']}:3", None),
+                                 ("last-event-id", "/api/event", {"last-event-id": f"{hello['generation']}:5"})):
+        stream = c.subscribe(path, headers)
+        stream.quiet(1.0)
+        c.note(label, {"status": stream.status, "type": stream.headers.get("content-type"), "events": stream.items})
+        stream.close()
+    c.get("/api/event?cursor=garbage")
+    c.get(f"/api/event?cursor={hello['generation']}:999999")
+    c.get("/api/event?cursor=other:1")
+    c.get("/api/event?session=ses_0000000000000000000")
+
+
+def restart_during(c: Ctx, *, crash: bool) -> None:
+    sid = c.session()
+    hold = threading.Event()
+    c.prompt(sid, "before", Reply(text="fine"))
+    c.fake.add(Reply(text="interrupted by a restart", hold=hold))
+    c.post(f"/api/session/{sid}/prompt", {"text": "during"})
+    c.wait("delta", lambda: sum(e.get("event", "").endswith("delta") for e in c.main.items) >= 2)
+    c.main.quiet(1.0)
+    c.restart(crash=crash)
+    hold.set()
+    c.idle(sid)
+    c.transcript(sid)
+    c.get(f"/api/session/{sid}")
+    c.prompt(sid, "after", Reply(text="back"))
+    c.transcript(sid)
+
+
+@scenario
+def restart(c: Ctx) -> None:
+    restart_during(c, crash=False)
+
+
+@scenario
+def crash(c: Ctx) -> None:
+    restart_during(c, crash=True)
+
+
+@scenario
+def crash_in_tool(c: Ctx) -> None:
+    sid = c.session()
+    c.fake.add(Reply(tools=[call("bash", command="echo started > marker; sleep 30")]))
+    c.post(f"/api/session/{sid}/prompt", {"text": "long"})
+    c.wait("marker", lambda: (c.work / "marker").exists())
+    c.main.quiet(1.5)
+    c.restart(crash=True)
+    c.idle(sid)
+    c.transcript(sid)
+    c.prompt(sid, "after", Reply(text="back"))
+    c.post("/api/restart", {"force": "no"})
+
+
+@scenario
+def files(c: Ctx) -> None:
+    repository(c)
+    pid = project(c)
+    sid = c.session()
+    (c.work / "hello.txt").write_text("alpha\nBETA\ngamma\n")
+    (c.work / "untracked.txt").write_text("new\n")
+    base = f"/api/project/{pid}"
+    c.get(f"{base}/files")
+    c.get(f"{base}/file?path=hello.txt")
+    c.get(f"{base}/file/raw?path=hello.txt")
+    c.post(f"{base}/files/exists", {"paths": ["hello.txt", "nope"], "session": sid})
+    c.get(f"{base}/files/search?q=main")
+    c.get(f"{base}/files/grep?q=needle")
+    loaded = c.get(f"{base}/file?path=src/main.py")
+    c.put(f"{base}/file?path=src/main.py", {"content": "changed\n", "expected_revision": loaded.get("revision")})
+    c.put(f"{base}/file?path=src/main.py", {"content": "again\n", "expected_revision": "stale"})
+    c.post(f"{base}/files", {"action": "create_file", "path": "made.txt"})
+    c.post(f"{base}/files", {"action": "rename", "path": "made.txt", "to": "moved.txt"})
+    for route in ("git", "git/diff?path=hello.txt", "git/file?path=hello.txt&ref=HEAD", "git/live", "git/log",
+                  "git/blame?path=src/main.py", "git/stash", "git/output", "prompts"):
+        c.get(f"{base}/{route}")
+    commit = c.get(f"{base}/git/log?limit=1", show=False)
+    sha = (commit.get("commits") or [{}])[0].get("sha") or (commit.get("commits") or [{}])[0].get("hash")
+    c.get(f"{base}/git/commit?sha={sha}")
+    c.get(f"{base}/git/commit/diff?sha={sha}&path=hello.txt")
+    c.post(f"{base}/git/action", {"action": "stage", "paths": ["hello.txt"]}, headers={"idempotency-key": "git-1"})
+    c.post(f"{base}/git/action", {"action": "commit", "value": "second", "confirmed_live": []}, headers={"idempotency-key": "git-2"})
+    c.get(f"{base}/git")
+    c.get(f"/api/session/{sid}/git/diff?path=untracked.txt")
+    path = str(c.work / "hello.txt")
+    c.get(f"/api/fs/stat?path={path}")
+    c.get(f"/api/fs/list?path={c.work}/src")
+    loaded = c.get(f"/api/fs/file?path={path}")
+    c.put("/api/fs/file", {"path": path, "content": "rewritten\n", "revision": loaded.get("revision")})
+    c.get(f"/api/fs/raw?path={path}")
+    c.post("/api/fs/mutate", {"action": "rename", "path": path, "to": str(c.work / "renamed.txt")})
+    c.post("/api/recent-files", {"path": str(c.work / "renamed.txt"), "project_id": pid, "directory": str(c.work)})
+    c.get("/api/recent-files")
+    c.post(f"{base}/watch", {"client_id": "c1", "action": "renew"})
+
+
+@scenario
+def worktrees(c: Ctx) -> None:
+    repository(c)
+    pid = project(c)
+    sid = c.session()
+    target = str(c.root / "tree-one")
+    c.post(f"/api/session/{sid}/worktrees", {"action": "create", "path": target, "branch": "topic"})
+    c.get(f"/api/session/{sid}/worktrees")
+    c.get(f"/api/project/{pid}/worktrees")
+    (Path(target) / "change.txt").write_text("from the worktree\n")
+    git(Path(target), "add", "-A", c=c)
+    git(Path(target), "commit", "-qm", "topic work", c=c)
+    review = c.get(f"/api/project/{pid}/worktree/review?worktree={target}&base=main")
+    c.post(f"/api/project/{pid}/worktree/integrate", {"worktree": target, "base": "main", "mode": "merge",
+                                                      "expected_head": (review or {}).get("head"), "message": "merge topic", "remove": False},
+           headers={"idempotency-key": "integrate-1"})
+    c.post(f"/api/session/{sid}/directory", {"directory": target})
+    c.post(f"/api/session/{sid}/directory", {"directory": str(c.work)})
+    c.post(f"/api/session/{sid}/worktrees", {"action": "delete", "path": target})
+    c.post("/api/session", {"directory": str(c.work), "worktree": True, "model": RESPONSES})
+
+
+@scenario
+def terminals(c: Ctx) -> None:
+    pid = project(c)
+    sid = c.session()
+    made = c.post("/api/terminal", {"project_id": pid, "session_id": sid, "workspace": str(c.work), "cols": 80, "rows": 24, "client_id": "c1"},
+                  show=False)
+    c.get(f"/api/terminal?project_id={pid}", show=False)
+    tid = made.get("id") if isinstance(made, dict) else None
+    if not tid:
+        c.note("create failed", made)
+        return
+    c.patch(f"/api/terminal/{tid}", {"name": "mine"}, show=False)
+    attached = c.post(f"/api/terminal/{tid}/attach", {"client_id": "c1"}, show=False)
+    c.note("attach keys", sorted(attached))
+    aid = attached["attachment_id"]
+    c.ids.append(("terminal", tid))
+    c.ids.append(("attachment", aid))
+    c.post(f"/api/terminal/{tid}/control", {"attachment_id": aid, "action": "take"}, show=False)
+    c.post(f"/api/terminal/{tid}/resize", {"attachment_id": aid, "cols": 100, "rows": 30}, show=False)
+    c.get(f"/api/terminal/{tid}", show=False)
+    c.delete(f"/api/terminal/{tid}", show=False)
+    c.get("/api/terminal/term_missing")
+
+
+@scenario
+def skills(c: Ctx) -> None:
+    folder = c.work / ".agents" / "skills" / "greet"
+    folder.mkdir(parents=True)
+    (folder / "SKILL.md").write_text("---\nname: greet\ndescription: How to greet.\n---\nSay hello politely.\n")
+    pid = project(c)
+    sid = c.session()
+    c.get(f"/api/skill?project={pid}")
+    c.get(f"/api/skill/greet?project={pid}")
+    c.get("/api/skill/nope")
+    tool_turn(c, sid, "use the skill", call("skill", name="greet"))
+    source = c.root / "source" / "wave"
+    source.mkdir(parents=True)
+    (source / "SKILL.md").write_text("---\nname: wave\ndescription: How to wave.\n---\nWave.\n")
+    preview = c.post("/api/skill/preview", {"source": str(source), "scope": "global"})
+    c.ids.append(("fetch", preview["fetch_id"]))
+    c.post("/api/skill/install", {"source": str(source), "fetch_id": preview.get("fetch_id"), "skills": ["wave"], "scope": "global"})
+    c.get("/api/skill")
+    c.transcript(sid)
+
+
+@scenario
+def hooks(c: Ctx) -> None:
+    script = c.root / "hook.py"
+    script.write_text("import json,sys\ndata=json.load(sys.stdin)\ncommand=data.get('tool_input',{}).get('command','')\n"
+                      "if 'forbidden' in command: print(json.dumps({'decision':'block','message':'no'}))\n"
+                      "else: print(json.dumps({'decision':'allow','context':'hook saw it'}))\n")
+    with (c.home / "config.toml").open("a") as config:
+        for event in ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "TurnEnd"):
+            config.write(f"\n[[hooks.{event}]]\nname = \"{event}\"\ncommand = {json.dumps(["python3", str(script)])}\n")
+    c.restart()
+    sid = c.session()
+    tool_turn(c, sid, "run", call("bash", command="echo fine"))
+    tool_turn(c, sid, "run", call("bash", command="echo forbidden"))
+    c.transcript(sid)
+
+
+MCP_SERVER = '''import json, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    if "id" not in m:
+        continue
+    method, p = m["method"], m.get("params") or {}
+    if method == "initialize":
+        r = {"protocolVersion": p["protocolVersion"], "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+             "serverInfo": {"name": "echo", "version": "1"}}
+    elif method == "tools/list":
+        r = {"tools": [{"name": "echo", "description": "Echo text.", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]}
+    elif method == "tools/call":
+        r = {"content": [{"type": "text", "text": "echo: " + p["arguments"].get("text", "")}]}
+    elif method == "resources/list":
+        r = {"resources": [{"uri": "mem://a", "name": "a"}]}
+    elif method == "resources/read":
+        r = {"contents": [{"uri": p["uri"], "text": "resource a"}]}
+    elif method == "prompts/list":
+        r = {"prompts": [{"name": "greet"}]}
+    elif method == "prompts/get":
+        r = {"messages": [{"role": "user", "content": {"type": "text", "text": "greet"}}]}
+    else:
+        r = None
+    reply = {"result": r} if r is not None else {"error": {"code": -32601, "message": "no"}}
+    print(json.dumps({"jsonrpc": "2.0", "id": m["id"], **reply}), flush=True)
+'''
+
+
+@scenario
+def mcp(c: Ctx) -> None:
+    server = c.root / "mcp_server.py"
+    server.write_text(MCP_SERVER)
+    pid = project(c)
+    entry = {"command": "python3", "args": [str(server)]}
+    c.get("/api/mcp")
+    c.post("/api/mcp", {"name": "echo", "entry": entry})
+    c.get("/api/mcp")
+    c.get("/api/mcp/echo")
+    c.get("/api/mcp/echo/resources")
+    c.get("/api/mcp/echo/resource?uri=mem://a")
+    c.get("/api/mcp/echo/prompts")
+    c.get("/api/mcp/echo/prompt?name=greet")
+    sid = c.session()
+    tool_turn(c, sid, "use mcp", call("code", code="print(await mcp_echo_echo(text='hi'))"))
+    c.transcript(sid)
+    c.patch("/api/mcp/echo", {"entry": {"env": {"A": "1"}}})
+    c.delete("/api/mcp/echo")
+    c.post(f"/api/project/{pid}/mcp", {"name": "local", "entry": entry})
+    c.get(f"/api/project/{pid}/mcp")
+    c.get(f"/api/project/{pid}/mcp/local")
+    c.delete(f"/api/project/{pid}/mcp/local")
+
+
+@scenario
+def automations(c: Ctx) -> None:
+    pid = project(c)
+    content = f"---\nevery: 24h\nmodel: {RESPONSES}\n---\nDo the nightly thing.\n"
+    made = c.post("/api/automation", {"name": "nightly", "scope": "project", "project": pid, "content": content})
+    c.get("/api/automation")
+    aid = made.get("id") if isinstance(made, dict) else None
+    if aid:
+        c.get(f"/api/automation/{aid}")
+        c.put(f"/api/automation/{aid}", {"content": content.replace("thing", "task")})
+        c.post(f"/api/automation/{aid}/pause", {})
+        c.post(f"/api/automation/{aid}/resume", {})
+        c.fake.add(Reply(text="nightly done"))
+        c.post(f"/api/automation/{aid}/run", {})
+        c.wait("run", lambda: c.fake.requests)
+        c.main.quiet(1.5)
+        c.get(f"/api/automation/{aid}")
+        c.delete(f"/api/automation/{aid}")
+    later = {"text": "send me later", "project": pid, "model": RESPONSES, "deliver_at": "2035-01-01T00:00:00Z"}
+    first = c.post("/api/scheduled-sends", later)
+    second = c.post("/api/scheduled-sends", {**later, "text": "cancel me", "deliver_at": "2036-01-01T00:00:00Z"})
+    c.get("/api/scheduled-sends")
+    c.delete(f"/api/scheduled-sends/{second['scheduled_send']['id']}")
+    c.fake.add(Reply(text="delivered"))
+    before = len(c.fake.requests)
+    c.post(f"/api/scheduled-sends/{first['scheduled_send']['id']}/send-now", {})
+    c.wait("send", lambda: len(c.fake.requests) > before)
+    c.main.quiet(1.5)
+    c.get("/api/scheduled-sends?all=1")
+
+
+@scenario
+def manager(c: Ctx) -> None:
+    current = c.get("/api/config", show=False)
+    c.patch("/api/config", {"expected_revision": current["revision"],
+                            "set": {"manager.enabled": True, "manager.model": RESPONSES}}, show=False)
+    status = c.get("/api/manager")
+    version = (status.get("consent") or {}).get("version")
+    c.post("/api/manager/consent", {"accept": True, "version": version})
+    stream = c.main.items[0]["data"]["stream_id"]
+    c.post("/api/manager/start", {"stream_id": stream, "client_id": "c1", "audio": False})
+    c.fake.add(Reply(text="Nothing is running."))
+    c.post("/api/manager/say", {"stream_id": stream, "text": "what is going on?", "source": "typed"})
+    c.wait("reply", lambda: c.fake.requests)
+    c.main.quiet(2.0)
+    c.get("/api/manager")
+    c.get("/api/manager/episode")
+    c.get("/api/manager/context")
+    c.get("/api/manager/audit")
+    c.get("/api/manager/session")
+    soul = c.get("/api/manager/soul")
+    c.put("/api/manager/soul", {"text": "Be brief.", "revision": soul.get("revision")})
+    memory = c.get("/api/manager/memory")
+    c.put("/api/manager/memory", {"text": "User likes tests.", "revision": memory.get("revision")})
+    c.post("/api/manager/activity", {"stream_id": stream, "speaking": False, "listening": True})
+    c.post("/api/manager/cancel", {"stream_id": stream})
+    c.post("/api/manager/stop", {"stream_id": stream})
+
+
+@scenario
+def recorder(c: Ctx) -> None:
+    stream = c.main.items[0]["data"]["stream_id"]
+    c.post("/api/client/view", {"client_id": "c1", "stream_id": stream, "project": None, "session": None, "panel": None})
+    owner = {"x-recorder-recovery": "r" * 48, "idempotency-key": "rec-1"}
+    body = {"stream_id": stream, "client_id": "c1", "title": "memo"}
+    made = c.post("/api/recordings", body, headers=owner)
+    c.post("/api/recordings", body, headers=owner)
+    rid = (made.get("recording") or made).get("id")
+    lease = made.get("lease") or made.get("lease_token")
+    if not rid or not lease:
+        c.note("create failed", made)
+        return
+    c.ids += [("recording", rid), ("lease", lease)]
+    live = {"x-recorder-lease": lease, "x-recorder-stream": stream, "x-recorder-client": "c1"}
+    c.put(f"/api/recordings/{rid}/chunks/0", content=b"\0\0" * 16000,
+          headers={**live, "content-type": "application/octet-stream", "x-sample-start": "0"})
+    c.post(f"/api/recordings/{rid}/heartbeat", {"stream_id": stream, "client_id": "c1"}, headers=live)
+    c.post(f"/api/recordings/{rid}/stop", {"final_sample_count": 16000}, headers=live)
+    c.main.quiet(2.0)
+    c.get(f"/api/recordings/{rid}")
+    c.get("/api/recordings")
+    c.patch(f"/api/recordings/{rid}", {"title": "renamed"})
+    c.get(f"/api/recordings/{rid}/peaks?buckets=4")
+    c.get(f"/api/recordings/{rid}/audio.wav")
+    c.get(f"/api/recordings/{rid}/transcript")
+    c.get(f"/api/recordings/{rid}/transcript.txt")
+    c.delete(f"/api/recordings/{rid}")
+    c.get("/api/voice", show=False)
