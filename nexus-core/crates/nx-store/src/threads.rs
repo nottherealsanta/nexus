@@ -159,6 +159,10 @@ impl Store {
         lock(&self.0.shared.pins).ranges.remove(&token);
     }
 
+    pub fn pinned_count(&self) -> usize {
+        lock(&self.0.shared.pins).ranges.len()
+    }
+
     /// Maintenance is idle (threshold bytes) or busy (`None`): the checkpointer truncates a WAL above it.
     pub fn set_wal_truncate(&self, threshold: Option<u64>) {
         lock(&self.0.shared.checkpoint).truncate_above = threshold;

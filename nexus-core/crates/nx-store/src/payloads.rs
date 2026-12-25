@@ -236,14 +236,15 @@ pub fn prepare_body(data: &Value, request: bool) -> PreparedBody {
     PreparedBody { sha, nodes: builder.nodes, raw_bytes, encoded: HashMap::new() }
 }
 
-fn stored(db: &Connection, sha: &str) -> Result<bool> {
+pub(crate) fn stored(db: &Connection, sha: &str) -> Result<bool> {
     Ok(db.prepare_cached("select 1 from event_body where sha = ?")?.exists([sha])?)
 }
 
 /// Compress the components not stored yet, before the write that stores them.
-pub fn compress_missing(db: &Connection, prepared: &mut PreparedBody) -> Result<()> {
+/// `is_stored` is asked per component, so the caller holds the database lock only for that lookup.
+pub fn compress_missing(prepared: &mut PreparedBody, is_stored: impl Fn(&str) -> Result<bool>) -> Result<()> {
     for node in &prepared.nodes {
-        if !prepared.encoded.contains_key(&node.sha) && !stored(db, &node.sha)? {
+        if !prepared.encoded.contains_key(&node.sha) && !is_stored(&node.sha)? {
             prepared.encoded.insert(node.sha.clone(), encode_body(&node.raw)?);
         }
     }

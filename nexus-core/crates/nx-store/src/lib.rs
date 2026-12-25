@@ -1,12 +1,20 @@
 //! The SQLite store, event bus, payloads, artifacts and maintenance.
 
 pub mod artifacts;
+pub mod bus;
 pub mod db;
+pub mod db_maintenance;
 mod error;
+pub mod eventlog;
 mod events;
+pub mod export;
+pub mod inputs;
+pub mod inspector_data;
+pub mod live;
 mod maintenance;
 pub mod payloads;
 mod projects;
+pub mod retention;
 mod search;
 mod sessions;
 mod threads;

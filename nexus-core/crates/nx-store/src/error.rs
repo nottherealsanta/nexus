@@ -14,6 +14,14 @@ pub enum Error {
     /// Python's `KeyError`.
     #[error("{0}")]
     Key(String),
+    /// No such record (`LookupError`).
+    #[error("{0}")]
+    NotFound(String),
+    #[error("{0}")]
+    InputNotFound(String),
+    /// An input is already starting a turn.
+    #[error("{0}")]
+    InputBusy(String),
     /// `StoreError`: the database cannot be opened or worked on without risking its contents.
     #[error("{0}")]
     Store(String),
@@ -43,6 +51,9 @@ impl From<Error> for CoreError {
     fn from(e: Error) -> Self {
         match e {
             Error::Value(m) | Error::Key(m) => CoreError::Invalid(m),
+            Error::NotFound(m) => CoreError::NotFound(m),
+            Error::InputNotFound(m) => CoreError::InputNotFound(m),
+            Error::InputBusy(m) => CoreError::InputBusy(m),
             other => CoreError::Internal(other.to_string()),
         }
     }
