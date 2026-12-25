@@ -329,7 +329,7 @@ fn phonetic(value: &str) -> String {
 }
 
 /// Best score and matching method for one query token against one field token.
-fn token_similarity(query: &str, candidate: &str, min_similarity: f64) -> (f64, &'static str) {
+pub(crate) fn token_similarity(query: &str, candidate: &str, min_similarity: f64) -> (f64, &'static str) {
     if query == candidate {
         return (1.0, "exact");
     }

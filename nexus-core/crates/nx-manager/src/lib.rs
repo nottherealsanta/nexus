@@ -4,6 +4,7 @@ pub mod consent;
 pub mod context;
 pub mod digest;
 pub mod files;
+pub mod menu;
 pub mod prompt;
 pub mod redact;
 pub mod retrieval;
