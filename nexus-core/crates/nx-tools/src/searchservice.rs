@@ -484,7 +484,7 @@ impl Service {
             let ok = bindings.is_null()
                 || bindings[format!("{CONTAINER_PORT}/tcp")]
                     .as_array()
-                    .is_some_and(|b| b.iter().any(|b| b["HostPort"] == port.to_string()));
+                    .is_some_and(|b| b.iter().any(|b| b["HostPort"].as_str() == Some(port.to_string().as_str())));
             (&data["Mounts"], "Source", ok)
         };
         if data.is_null() || (kind == "container" && !mounts.is_array()) {
