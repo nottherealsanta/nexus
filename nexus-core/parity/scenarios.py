@@ -639,7 +639,7 @@ def mcp(c: Ctx) -> None:
     c.get("/api/mcp/echo/prompts")
     c.get("/api/mcp/echo/prompt?name=greet")
     sid = c.session()
-    tool_turn(c, sid, "use mcp", call("code", code="print(await mcp_echo_echo(text='hi'))"))
+    tool_turn(c, sid, "use mcp", call("code", code="print(await mcp__echo__echo(text='hi'))"))
     c.transcript(sid)
     c.patch("/api/mcp/echo", {"entry": {"env": {"A": "1"}}})
     c.delete("/api/mcp/echo")

@@ -375,14 +375,14 @@
        "type": "tool_call",
        "id": "call-1-0",
        "name": "code",
-       "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}",
+       "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}",
        "origin": "openai",
        "raw": {
         "type": "function_call",
         "id": "fc-1-0",
         "call_id": "call-1-0",
         "name": "code",
-        "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+        "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
        }
       }
      ]
@@ -397,7 +397,7 @@
       {
        "type": "tool_result",
        "call_id": "call-1-0",
-       "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp_echo_echo' is not defined",
+       "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp__echo__echo' is not defined",
        "is_error": true,
        "media": [],
        "raw": null,
@@ -2488,7 +2488,7 @@
         "type": "response.function_call_arguments.delta",
         "output_index": 0,
         "item_id": "fc-1-0",
-        "delta": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+        "delta": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
        }
       },
       "id": 15,
@@ -2505,7 +2505,7 @@
       "data": {
        "type": "tool_args_delta",
        "id": "call-1-0",
-       "delta": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}",
+       "delta": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}",
        "request_id": "<req:1>",
        "seq": 2,
        "part_index": 0
@@ -2532,7 +2532,7 @@
          "id": "fc-1-0",
          "call_id": "call-1-0",
          "name": "code",
-         "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+         "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
         }
        }
       },
@@ -2554,14 +2554,14 @@
         "type": "tool_call",
         "id": "call-1-0",
         "name": "code",
-        "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}",
+        "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}",
         "origin": "openai",
         "raw": {
          "type": "function_call",
          "id": "fc-1-0",
          "call_id": "call-1-0",
          "name": "code",
-         "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+         "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
         }
        },
        "request_id": "<req:1>",
@@ -2594,7 +2594,7 @@
            "id": "fc-1-0",
            "call_id": "call-1-0",
            "name": "code",
-           "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+           "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
           }
          ],
          "usage": {
@@ -2687,14 +2687,14 @@
          "type": "tool_call",
          "id": "call-1-0",
          "name": "code",
-         "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}",
+         "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}",
          "origin": "openai",
          "raw": {
           "type": "function_call",
           "id": "fc-1-0",
           "call_id": "call-1-0",
           "name": "code",
-          "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+          "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
          }
         }
        ]
@@ -2717,18 +2717,18 @@
         "type": "tool_call",
         "id": "call-1-0",
         "name": "code",
-        "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}",
+        "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}",
         "origin": "openai",
         "raw": {
          "type": "function_call",
          "id": "fc-1-0",
          "call_id": "call-1-0",
          "name": "code",
-         "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+         "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
         }
        },
        "args": {
-        "code": "print(await mcp_echo_echo(text='hi'))"
+        "code": "print(await mcp__echo__echo(text='hi'))"
        }
       },
       "id": 22,
@@ -2748,11 +2748,11 @@
        "number": 1,
        "session_id": "<ses:1>",
        "call_id": "call-1-0",
-       "code": "print(await mcp_echo_echo(text='hi'))",
+       "code": "print(await mcp__echo__echo(text='hi'))",
        "started": "<time>",
        "calls": [],
        "duration_s": "<duration_s>",
-       "error": "NameError: name 'mcp_echo_echo' is not defined",
+       "error": "NameError: name 'mcp__echo__echo' is not defined",
        "stdout": "",
        "value": null
       },
@@ -2774,20 +2774,20 @@
         "type": "tool_call",
         "id": "call-1-0",
         "name": "code",
-        "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}",
+        "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}",
         "origin": "openai",
         "raw": {
          "type": "function_call",
          "id": "fc-1-0",
          "call_id": "call-1-0",
          "name": "code",
-         "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+         "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
         }
        },
        "result": {
         "type": "tool_result",
         "call_id": "call-1-0",
-        "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp_echo_echo' is not defined",
+        "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp__echo__echo' is not defined",
         "is_error": true,
         "media": [],
         "raw": null,
@@ -2816,7 +2816,7 @@
         {
          "type": "tool_result",
          "call_id": "call-1-0",
-         "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp_echo_echo' is not defined",
+         "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp__echo__echo' is not defined",
          "is_error": true,
          "media": [],
          "raw": null,
@@ -2924,12 +2924,12 @@
           "id": "fc-1-0",
           "call_id": "call-1-0",
           "name": "code",
-          "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}"
+          "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}"
          },
          {
           "type": "function_call_output",
           "call_id": "call-1-0",
-          "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp_echo_echo' is not defined"
+          "output": "kernel <krn:1> · In [1] · <kernel_s> · 0 calls\nNameError: name 'mcp__echo__echo' is not defined"
          }
         ],
         "tools": [
@@ -4875,7 +4875,7 @@
     ],
     [
      "content-length",
-     "38228"
+     "38232"
     ]
    ],
    "body": "{\"model\":\"gpt-6-test\",\"instructions\":\"You are an AI agent running in Nexus, a coding agent harness. Help the user accomplish their goals using the tools you have available.\\n
@@ -4923,50 +4923,50 @@
     ⏎ restrictions.\\n\\n# Environment\\nWorkspace: <TMP>/work\\nToday: <date>\\n\\n
     ⏎ # Instructions file\\nPath: <TMP>/work/AGENTS.md\\nStatus: not found\\nNo instructions file was loaded: this path does not exist, and no parent directory up to the Git root has one. Nested direc
     ⏎ tories are not searched.\",\"input\":[{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"use mcp\"}]},{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_i
-    ⏎ d\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call-1-0\",\"output\":\"kerne
-    ⏎ l <krn:1> · In [1] · <kernel_s> · 0 calls\\nNameError: name 'mcp_echo_echo' is not defined\"}],\"tools\":[{\"type\":\"function\",\"name\":\"read\",\"description\":\"Read a text file (with line n
-    ⏎ umbers), view an image file (PNG, JPEG, GIF, WebP), or list a directory. Paths are relative to the workspace. Use `offset` and `limit` for large files. Prefer one larger read over many small sli
-    ⏎ ces, and use `grep` to find specific content in large files.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"max_dim\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1800,\"default\":12
-    ⏎ 00,\"description\":\"Maximum image side in pixels.\"},\"path\":{\"type\":\"string\",\"description\":\"File or directory path.\"},\"offset\":{\"type\":\"integer\",\"description\":\"First line to 
-    ⏎ read, 1-based. Default 1.\"},\"limit\":{\"type\":\"integer\",\"description\":\"Number of lines. Default 2000.\"}},\"required\":[\"path\"]},\"strict\":false},{\"type\":\"function\",\"name\":\"gre
-    ⏎ p\",\"description\":\"Search file contents for text or a regular expression. Returns `path:line:text` (one header then `line:text` for one file), sorted by path. Content searches over more than 
-    ⏎ one file show at most 10 matching lines per file with a notice for the rest; searching a single file shows all matches. Respects .gitignore; skips binary and hidden files. A match is not a read:
-    ⏎  read the file before you change it.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\":\"Text or regular expression.\"},\"path\":{\"type\":\"
-    ⏎ string\",\"description\":\"Directory or single file to search. Default: the workspace.\"},\"glob\":{\"type\":\"string\",\"description\":\"Only search files matching this glob, e.g. `*.py`.\"},\"
-    ⏎ regex\":{\"type\":\"boolean\",\"description\":\"Treat pattern as a regular expression. Default true.\"},\"case_insensitive\":{\"type\":\"boolean\",\"description\":\"Default false.\"},\"include_h
-    ⏎ idden\":{\"type\":\"boolean\",\"description\":\"Search dot-prefixed files. Default false.\"},\"output\":{\"type\":\"string\",\"enum\":[\"content\",\"files\",\"count\"],\"description\":\"Matching
-    ⏎  lines (default), unique files or line count within max_matches.\"},\"max_matches\":{\"type\":\"integer\",\"description\":\"Default 100, at most 2000.\"}},\"required\":[\"pattern\"]},\"strict\":
-    ⏎ false},{\"type\":\"function\",\"name\":\"glob\",\"description\":\"List files and directories whose path matches a shell glob such as `src/**/*.py`. Paths are relative to the workspace (absolute 
-    ⏎ when `path` is outside it); results are sorted. Respects .gitignore and skips hidden files.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\"
-    ⏎ :\"Glob relative to `path`; `**` spans directories. A trailing `/` matches directories only.\"},\"path\":{\"type\":\"string\",\"description\":\"Directory to search under. Default: the workspace.
-    ⏎ \"},\"include_hidden\":{\"type\":\"boolean\",\"description\":\"Include dot-prefixed entries. Default false.\"}},\"required\":[\"pattern\"]},\"strict\":false},{\"type\":\"function\",\"name\":\"ba
-    ⏎ sh\",\"description\":\"Run a bash command. Every call starts fresh in the workspace directory (a `cd` does not carry over to the next call), so never `cd` to the workspace itself; `cd sub && …` 
-    ⏎ is fine. stdout and stderr are combined; commands have no stdin. If an earlier stage of a pipeline fails (`cmd | tail`), the status line says so. Do not wrap commands in `timeout` (missing on ma
-    ⏎ cOS); use the timeout parameter. Use it for git, tests, linters and builds, and for anything the other tools cannot do. Read files with `read` (offset, limit) and search with `grep`/`glob`, not 
-    ⏎ `cat`/`head`/`tail`/`sed -n`. Start git review with `git diff --stat`, then diff only the files you need; do not re-diff unchanged work. Run tests and builds with quiet flags; their output is fi
-    ⏎ ltered to the decisive lines and the full text is kept in `outputs[\\\"bash:<call id>\\\"]` (alias `outputs[\\\"bash:last\\\"]`) in `code` — search it there instead of re-running. If you can lau
-    ⏎ nch sub agents, give long test or build runs whose output you only need summarized to a `quick` sub agent. Never change a file from the shell (`sed -i`, redirects, heredocs, python scripts that 
-    ⏎ rewrite it); use `edit`, `patch` or `write`. A script is acceptable only for a mechanical change across many files or an encoding transform those tools cannot express. Foreground timeout default
-    ⏎ s to 120 seconds, maximum 600. Use background=true for servers or longer work; it returns a job id immediately. Read it with bash_output and stop it with bash_kill. Do not wait with long sleep c
-    ⏎ ommands.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"timeout\":{\"type\":\"number\",\"description\":\"Seconds; foreground default 120, maximum 600. 
-    ⏎ Background jobs have no default timeout.\"},\"background\":{\"type\":\"boolean\",\"description\":\"Return a job id at once instead of waiting.\"}},\"required\":[\"command\"]},\"strict\":false},{
-    ⏎ \"type\":\"function\",\"name\":\"bash_output\",\"description\":\"Read a bash job or retained foreground log. Wait for output or completion with wait; you are notified when background jobs finish
-    ⏎ . Use offset and limit (at most 30000 characters) to page through long output.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"job_id\":{\"type\":\"string\"},\"wait\":{\"type\":\"number\
-    ⏎ ",\"minimum\":0,\"maximum\":600,\"description\":\"Wait up to this many seconds.\"},\"offset\":{\"type\":\"integer\",\"description\":\"Start character (default: continue last read; 0 replays).\"}
-    ⏎ ,\"limit\":{\"type\":\"integer\",\"description\":\"Characters to return (default and maximum 30000).\"}},\"required\":[\"job_id\"]},\"strict\":false},{\"type\":\"function\",\"name\":\"bash_kill\
-    ⏎ ",\"description\":\"Stop a background bash job started with background=true.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"job_id\":{\"type\":\"string\"}},\"required\":[\"job_id\"]},\"
-    ⏎ strict\":false},{\"type\":\"function\",\"name\":\"edit\",\"description\":\"Replace text in one existing file. Exact matching is preferred; typography, trailing whitespace and CRLF differences ar
-    ⏎ e tolerated when exact text is absent. Matches must be unique unless replace_all is true. Use edits for ordered atomic replacements in one file, or patch for several files. After a `read`, repla
-    ⏎ ce whole line ranges with `version` + `lines` instead of restating old text.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"old_string\":{\"type\":\"strin
-    ⏎ g\",\"description\":\"The text to replace; include enough context for a unique match.\"},\"new_string\":{\"type\":\"string\",\"description\":\"The replacement text.\"},\"replace_all\":{\"type\":
-    ⏎ \"boolean\",\"description\":\"Replace every occurrence. Default false.\"},\"version\":{\"type\":\"string\",\"description\":\"The [version …] value `read` printed for this file; with `lines`.\"},
-    ⏎ \"lines\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":64,\"description\":\"1-based inclusive line ranges as of `version`, not overlapping; end = start - 1 inserts before start; text \\\"\\\"
-    ⏎  deletes the range.\",\"items\":{\"type\":\"object\",\"properties\":{\"start\":{\"type\":\"integer\"},\"end\":{\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"start\",\"end
-    ⏎ \",\"text\"],\"additionalProperties\":false}},\"edits\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":64,\"items\":{\"type\":\"object\",\"properties\":{\"old_string\":{\"type\":\"string\"},\"n
-    ⏎ ew_string\":{\"type\":\"string\"},\"replace_all\":{\"type\":\"boolean\"}},\"required\":[\"old_string\",\"new_string\"],\"additionalProperties\":false}}},\"required\":[\"path\"],\"anyOf\":[{\"req
-    ⏎ uired\":[\"old_string\",\"new_string\"]},{\"required\":[\"edits\"]},{\"required\":[\"version\",\"lines\"]}],\"additionalProperties\":false},\"strict\":false},{\"type\":\"function\",\"name\":\"pa
-    ⏎ tch\",\"description\":\"Change several places or several files at once, in apply_patch format. A patch is checked fully before anything is written, so it applies completely or not at all. Each f
-    ⏎ ile section is one of:\\n*** Begin Patch\\n*** Update File: path\\n@@ optional anchor line\\n
+    ⏎ d\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"},{\"type\":\"function_call_output\",\"call_id\":\"call-1-0\",\"output\":\"ker
+    ⏎ nel <krn:1> · In [1] · <kernel_s> · 0 calls\\nNameError: name 'mcp__echo__echo' is not defined\"}],\"tools\":[{\"type\":\"function\",\"name\":\"read\",\"description\":\"Read a text file (with li
+    ⏎ ne numbers), view an image file (PNG, JPEG, GIF, WebP), or list a directory. Paths are relative to the workspace. Use `offset` and `limit` for large files. Prefer one larger read over many small
+    ⏎  slices, and use `grep` to find specific content in large files.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"max_dim\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":1800,\"default\
+    ⏎ ":1200,\"description\":\"Maximum image side in pixels.\"},\"path\":{\"type\":\"string\",\"description\":\"File or directory path.\"},\"offset\":{\"type\":\"integer\",\"description\":\"First line
+    ⏎  to read, 1-based. Default 1.\"},\"limit\":{\"type\":\"integer\",\"description\":\"Number of lines. Default 2000.\"}},\"required\":[\"path\"]},\"strict\":false},{\"type\":\"function\",\"name\":\
+    ⏎ "grep\",\"description\":\"Search file contents for text or a regular expression. Returns `path:line:text` (one header then `line:text` for one file), sorted by path. Content searches over more t
+    ⏎ han one file show at most 10 matching lines per file with a notice for the rest; searching a single file shows all matches. Respects .gitignore; skips binary and hidden files. A match is not a r
+    ⏎ ead: read the file before you change it.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"description\":\"Text or regular expression.\"},\"path\":{\"type\
+    ⏎ ":\"string\",\"description\":\"Directory or single file to search. Default: the workspace.\"},\"glob\":{\"type\":\"string\",\"description\":\"Only search files matching this glob, e.g. `*.py`.\"
+    ⏎ },\"regex\":{\"type\":\"boolean\",\"description\":\"Treat pattern as a regular expression. Default true.\"},\"case_insensitive\":{\"type\":\"boolean\",\"description\":\"Default false.\"},\"inclu
+    ⏎ de_hidden\":{\"type\":\"boolean\",\"description\":\"Search dot-prefixed files. Default false.\"},\"output\":{\"type\":\"string\",\"enum\":[\"content\",\"files\",\"count\"],\"description\":\"Matc
+    ⏎ hing lines (default), unique files or line count within max_matches.\"},\"max_matches\":{\"type\":\"integer\",\"description\":\"Default 100, at most 2000.\"}},\"required\":[\"pattern\"]},\"stric
+    ⏎ t\":false},{\"type\":\"function\",\"name\":\"glob\",\"description\":\"List files and directories whose path matches a shell glob such as `src/**/*.py`. Paths are relative to the workspace (absol
+    ⏎ ute when `path` is outside it); results are sorted. Respects .gitignore and skips hidden files.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"pattern\":{\"type\":\"string\",\"descripti
+    ⏎ on\":\"Glob relative to `path`; `**` spans directories. A trailing `/` matches directories only.\"},\"path\":{\"type\":\"string\",\"description\":\"Directory to search under. Default: the worksp
+    ⏎ ace.\"},\"include_hidden\":{\"type\":\"boolean\",\"description\":\"Include dot-prefixed entries. Default false.\"}},\"required\":[\"pattern\"]},\"strict\":false},{\"type\":\"function\",\"name\":
+    ⏎ \"bash\",\"description\":\"Run a bash command. Every call starts fresh in the workspace directory (a `cd` does not carry over to the next call), so never `cd` to the workspace itself; `cd sub &&
+    ⏎  …` is fine. stdout and stderr are combined; commands have no stdin. If an earlier stage of a pipeline fails (`cmd | tail`), the status line says so. Do not wrap commands in `timeout` (missing o
+    ⏎ n macOS); use the timeout parameter. Use it for git, tests, linters and builds, and for anything the other tools cannot do. Read files with `read` (offset, limit) and search with `grep`/`glob`, 
+    ⏎ not `cat`/`head`/`tail`/`sed -n`. Start git review with `git diff --stat`, then diff only the files you need; do not re-diff unchanged work. Run tests and builds with quiet flags; their output i
+    ⏎ s filtered to the decisive lines and the full text is kept in `outputs[\\\"bash:<call id>\\\"]` (alias `outputs[\\\"bash:last\\\"]`) in `code` — search it there instead of re-running. If you can
+    ⏎  launch sub agents, give long test or build runs whose output you only need summarized to a `quick` sub agent. Never change a file from the shell (`sed -i`, redirects, heredocs, python scripts t
+    ⏎ hat rewrite it); use `edit`, `patch` or `write`. A script is acceptable only for a mechanical change across many files or an encoding transform those tools cannot express. Foreground timeout def
+    ⏎ aults to 120 seconds, maximum 600. Use background=true for servers or longer work; it returns a job id immediately. Read it with bash_output and stop it with bash_kill. Do not wait with long sle
+    ⏎ ep commands.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"command\":{\"type\":\"string\"},\"timeout\":{\"type\":\"number\",\"description\":\"Seconds; foreground default 120, maximum 6
+    ⏎ 00. Background jobs have no default timeout.\"},\"background\":{\"type\":\"boolean\",\"description\":\"Return a job id at once instead of waiting.\"}},\"required\":[\"command\"]},\"strict\":fals
+    ⏎ e},{\"type\":\"function\",\"name\":\"bash_output\",\"description\":\"Read a bash job or retained foreground log. Wait for output or completion with wait; you are notified when background jobs fi
+    ⏎ nish. Use offset and limit (at most 30000 characters) to page through long output.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"job_id\":{\"type\":\"string\"},\"wait\":{\"type\":\"num
+    ⏎ ber\",\"minimum\":0,\"maximum\":600,\"description\":\"Wait up to this many seconds.\"},\"offset\":{\"type\":\"integer\",\"description\":\"Start character (default: continue last read; 0 replays)
+    ⏎ .\"},\"limit\":{\"type\":\"integer\",\"description\":\"Characters to return (default and maximum 30000).\"}},\"required\":[\"job_id\"]},\"strict\":false},{\"type\":\"function\",\"name\":\"bash_k
+    ⏎ ill\",\"description\":\"Stop a background bash job started with background=true.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"job_id\":{\"type\":\"string\"}},\"required\":[\"job_id\"]
+    ⏎ },\"strict\":false},{\"type\":\"function\",\"name\":\"edit\",\"description\":\"Replace text in one existing file. Exact matching is preferred; typography, trailing whitespace and CRLF difference
+    ⏎ s are tolerated when exact text is absent. Matches must be unique unless replace_all is true. Use edits for ordered atomic replacements in one file, or patch for several files. After a `read`, r
+    ⏎ eplace whole line ranges with `version` + `lines` instead of restating old text.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"old_string\":{\"type\":\"s
+    ⏎ tring\",\"description\":\"The text to replace; include enough context for a unique match.\"},\"new_string\":{\"type\":\"string\",\"description\":\"The replacement text.\"},\"replace_all\":{\"typ
+    ⏎ e\":\"boolean\",\"description\":\"Replace every occurrence. Default false.\"},\"version\":{\"type\":\"string\",\"description\":\"The [version …] value `read` printed for this file; with `lines`.
+    ⏎ \"},\"lines\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":64,\"description\":\"1-based inclusive line ranges as of `version`, not overlapping; end = start - 1 inserts before start; text \\\"
+    ⏎ \\\" deletes the range.\",\"items\":{\"type\":\"object\",\"properties\":{\"start\":{\"type\":\"integer\"},\"end\":{\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"start\",\
+    ⏎ "end\",\"text\"],\"additionalProperties\":false}},\"edits\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":64,\"items\":{\"type\":\"object\",\"properties\":{\"old_string\":{\"type\":\"string\"}
+    ⏎ ,\"new_string\":{\"type\":\"string\"},\"replace_all\":{\"type\":\"boolean\"}},\"required\":[\"old_string\",\"new_string\"],\"additionalProperties\":false}}},\"required\":[\"path\"],\"anyOf\":[{\
+    ⏎ "required\":[\"old_string\",\"new_string\"]},{\"required\":[\"edits\"]},{\"required\":[\"version\",\"lines\"]}],\"additionalProperties\":false},\"strict\":false},{\"type\":\"function\",\"name\":
+    ⏎ \"patch\",\"description\":\"Change several places or several files at once, in apply_patch format. A patch is checked fully before anything is written, so it applies completely or not at all. Ea
+    ⏎ ch file section is one of:\\n*** Begin Patch\\n*** Update File: path\\n@@ optional anchor line\\n
     ⏎  context\\n-removed\\n+added\\n*** Add File: path\\n+line\\n*** Delete File: path\\n
     ⏎ *** End Patch\",\"parameters\":{\"type\":\"object\",\"properties\":{\"patch\":{\"type\":\"string\",\"description\":\"The complete patch text.\"}},\"required\":[\"patch\"],\"additionalProperties\
     ⏎ ":false},\"strict\":false},{\"type\":\"function\",\"name\":\"write\",\"description\":\"Create a file, or replace a file's entire contents. Prefer `edit` or `patch` for changes to existing files.
@@ -6073,9 +6073,9 @@
      "seq": 19,
      "time": "<time>",
      "type": "part_done",
-     "data": "{\"type\":\"part_done\",\"part\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\",\"origin\":
-    ⏎ \"openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}},\"re
-    ⏎ quest_id\":\"<req:1>\",\"seq\":3,\"part_index\":0}",
+     "data": "{\"type\":\"part_done\",\"part\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\",\"origin\
+    ⏎ ":\"openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}},
+    ⏎ \"request_id\":\"<req:1>\",\"seq\":3,\"part_index\":0}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -6136,8 +6136,8 @@
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:2>\",\"session_id\":\"<ses:1>\",\"seq\":2,\"created\":<epoch>,\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"code\",\"arguments\"
-    ⏎ :\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\",\"origin\":\"openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"argume
-    ⏎ nts\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}}]}",
+    ⏎ :\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\",\"origin\":\"openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"argu
+    ⏎ ments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}}]}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -6152,9 +6152,9 @@
      "seq": 25,
      "time": "<time>",
      "type": "tool_start",
-     "data": "{\"type\":\"tool_start\",\"call\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\",\"origin\"
-    ⏎ :\"openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}},\"a
-    ⏎ rgs\":{\"code\":\"print(await mcp_echo_echo(text='hi'))\"}}",
+     "data": "{\"type\":\"tool_start\",\"call\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\",\"origin
+    ⏎ \":\"openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}}
+    ⏎ ,\"args\":{\"code\":\"print(await mcp__echo__echo(text='hi'))\"}}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -6169,8 +6169,8 @@
      "seq": 26,
      "time": "<time>",
      "type": "code.cell",
-     "data": "{\"kernel_id\":\"<krn:1>\",\"number\":1,\"session_id\":\"<ses:1>\",\"call_id\":\"call-1-0\",\"code\":\"print(await mcp_echo_echo(text='hi'))\",\"started\":<epoch>,\"calls\":[],\"duration
-    ⏎ _s\":<measured>,\"error\":\"NameError: name 'mcp_echo_echo' is not defined\",\"stdout\":\"\",\"value\":null}",
+     "data": "{\"kernel_id\":\"<krn:1>\",\"number\":1,\"session_id\":\"<ses:1>\",\"call_id\":\"call-1-0\",\"code\":\"print(await mcp__echo__echo(text='hi'))\",\"started\":<epoch>,\"calls\":[],\"durati
+    ⏎ on_s\":<measured>,\"error\":\"NameError: name 'mcp__echo__echo' is not defined\",\"stdout\":\"\",\"value\":null}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -6185,10 +6185,10 @@
      "seq": 27,
      "time": "<time>",
      "type": "tool_end",
-     "data": "{\"type\":\"tool_end\",\"call\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\",\"origin\":\
-    ⏎ "openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}},\"res
-    ⏎ ult\":{\"type\":\"tool_result\",\"call_id\":\"call-1-0\",\"output\":\"kernel <krn:1> \\u00b7 In [1] \\u00b7 <kernel_s> \\u00b7 0 calls\\n
-    ⏎ NameError: name 'mcp_echo_echo' is not defined\",\"is_error\":true,\"media\":[],\"raw\":null,\"diff\":null}}",
+     "data": "{\"type\":\"tool_end\",\"call\":{\"type\":\"tool_call\",\"id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\",\"origin\"
+    ⏎ :\"openai\",\"raw\":{\"type\":\"function_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}},\
+    ⏎ "result\":{\"type\":\"tool_result\",\"call_id\":\"call-1-0\",\"output\":\"kernel <krn:1> \\u00b7 In [1] \\u00b7 <kernel_s> \\u00b7 0 calls\\n
+    ⏎ NameError: name 'mcp__echo__echo' is not defined\",\"is_error\":true,\"media\":[],\"raw\":null,\"diff\":null}}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -6204,7 +6204,7 @@
      "time": "<time>",
      "type": "message.added",
      "data": "{\"id\":\"<msg:3>\",\"session_id\":\"<ses:1>\",\"seq\":3,\"created\":<epoch>,\"role\":\"tool\",\"parts\":[{\"type\":\"tool_result\",\"call_id\":\"call-1-0\",\"output\":\"kernel <krn:1> \
-    ⏎ \u00b7 In [1] \\u00b7 <kernel_s> \\u00b7 0 calls\\nNameError: name 'mcp_echo_echo' is not defined\",\"is_error\":true,\"media\":[],\"raw\":null,\"diff\":null}]}",
+    ⏎ \u00b7 In [1] \\u00b7 <kernel_s> \\u00b7 0 calls\\nNameError: name 'mcp__echo__echo' is not defined\",\"is_error\":true,\"media\":[],\"raw\":null,\"diff\":null}]}",
      "payload_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "payload_state": "full",
@@ -7184,7 +7184,7 @@
      "sha": "<sha:5>",
      "encoding": "zlib",
      "body": "{\"type\":\"wire_event\",\"name\":\"response.function_call_arguments.delta\",\"data\":{\"type\":\"response.function_call_arguments.delta\",\"output_index\":0,\"item_id\":\"fc-1-0\",\"del
-    ⏎ ta\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}}",
+    ⏎ ta\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}}",
      "raw_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "refs": 1,
@@ -7195,7 +7195,7 @@
      "sha": "<sha:6>",
      "encoding": "zlib",
      "body": "{\"type\":\"wire_event\",\"name\":\"response.output_item.done\",\"data\":{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"id\":\"fc-1-0\"
-    ⏎ ,\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}}}",
+    ⏎ ,\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}}}",
      "raw_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "refs": 1,
@@ -7206,8 +7206,8 @@
      "sha": "<sha:7>",
      "encoding": "zlib",
      "body": "{\"type\":\"wire_event\",\"name\":\"response.completed\",\"data\":{\"type\":\"response.completed\",\"response\":{\"id\":\"resp-1\",\"status\":\"completed\",\"output\":[{\"type\":\"functi
-    ⏎ on_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}],\"usage\":{\"input_tokens\":100,\"output_
-    ⏎ tokens\":20,\"total_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":40},\"output_tokens_details\":{\"reasoning_tokens\":0}}}}}",
+    ⏎ on_call\",\"id\":\"fc-1-0\",\"call_id\":\"call-1-0\",\"name\":\"code\",\"arguments\":\"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}],\"usage\":{\"input_tokens\":100,\"outpu
+    ⏎ t_tokens\":20,\"total_tokens\":120,\"input_tokens_details\":{\"cached_tokens\":40},\"output_tokens_details\":{\"reasoning_tokens\":0}}}}}",
      "raw_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "refs": 1,
@@ -7218,7 +7218,7 @@
      "sha": "<sha:43>",
      "encoding": "tree-v1:zlib",
      "body": "[\"dict\",[[\"type\",[\"value\",\"function_call\"]],[\"id\",[\"value\",\"fc-1-0\"]],[\"call_id\",[\"value\",\"call-1-0\"]],[\"name\",[\"value\",\"code\"]],[\"arguments\",[\"value\",\"{\\
-    ⏎ \"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"]]]]",
+    ⏎ \"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"]]]]",
      "raw_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "refs": 1,
@@ -7229,7 +7229,7 @@
      "sha": "<sha:44>",
      "encoding": "tree-v1:zlib",
      "body": "[\"dict\",[[\"type\",[\"value\",\"function_call_output\"]],[\"call_id\",[\"value\",\"call-1-0\"]],[\"output\",[\"value\",\"kernel <krn:1> · In [1] · <kernel_s> · 0 calls\\n
-    ⏎ NameError: name 'mcp_echo_echo' is not defined\"]]]]",
+    ⏎ NameError: name 'mcp__echo__echo' is not defined\"]]]]",
      "raw_bytes": "<bytes>",
      "stored_bytes": "<bytes>",
      "refs": 1,
@@ -7579,8 +7579,8 @@
      "session_id": "<ses:1>",
      "seq": 2,
      "role": "assistant",
-     "parts": "[{\"type\": \"tool_call\", \"id\": \"call-1-0\", \"name\": \"code\", \"arguments\": \"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\", \"origin\": \"openai\", \"raw\": {
-    ⏎ \"type\": \"function_call\", \"id\": \"fc-1-0\", \"call_id\": \"call-1-0\", \"name\": \"code\", \"arguments\": \"{\\\"code\\\": \\\"print(await mcp_echo_echo(text='hi'))\\\"}\"}}]",
+     "parts": "[{\"type\": \"tool_call\", \"id\": \"call-1-0\", \"name\": \"code\", \"arguments\": \"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\", \"origin\": \"openai\", \"raw\":
+    ⏎  {\"type\": \"function_call\", \"id\": \"fc-1-0\", \"call_id\": \"call-1-0\", \"name\": \"code\", \"arguments\": \"{\\\"code\\\": \\\"print(await mcp__echo__echo(text='hi'))\\\"}\"}}]",
      "created": "<time>",
      "event_id": 21,
      "delivery": null,
@@ -7593,7 +7593,7 @@
      "seq": 3,
      "role": "tool",
      "parts": "[{\"type\": \"tool_result\", \"call_id\": \"call-1-0\", \"output\": \"kernel <krn:1> \\u00b7 In [1] \\u00b7 <kernel_s> \\u00b7 0 calls\\n
-    ⏎ NameError: name 'mcp_echo_echo' is not defined\", \"is_error\": true, \"media\": [], \"raw\": null, \"diff\": null}]",
+    ⏎ NameError: name 'mcp__echo__echo' is not defined\", \"is_error\": true, \"media\": [], \"raw\": null, \"diff\": null}]",
      "created": "<time>",
      "event_id": 25,
      "delivery": null,
@@ -8221,7 +8221,7 @@
      "call_id": "call-1-0",
      "name": "code",
      "message_id": "<msg:2>",
-     "arguments": "{\"code\": \"print(await mcp_echo_echo(text='hi'))\"}",
+     "arguments": "{\"code\": \"print(await mcp__echo__echo(text='hi'))\"}",
      "state": "inserted",
      "started": "<time>",
      "finished": "<time>",
