@@ -189,4 +189,89 @@ impl crate::Runtime {
     }
 }
 
-// Last Python function ported: recording_title.
+// Handoff settlement/report helpers are kept on Runtime so every exit path makes
+// the durable row, event stream, deferred reports and live controller agree.
+impl crate::Runtime {
+    /// Record a stop that won before the new session entered its commit phase.
+    pub(crate) async fn settle_handoff_stopped(
+        &self,
+        controller: &HandoffRun,
+    ) -> Result<(), nx_types::CoreError> {
+        if matches!(controller.status(), HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed) {
+            return Ok(());
+        }
+        let stopped_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|error| nx_types::CoreError::Internal(error.to_string()))?
+            .as_secs_f64();
+        self.store.update_handoff(
+            &controller.id, "stopped", Some(stopped_at), Some(stopped_at), None, None,
+        )?;
+        self.bus.publish(
+            "session.handoff_stopped",
+            serde_json::json!({"handoff_id": controller.id, "started_at": controller.started_at, "stopped_at": stopped_at}),
+            Some(&controller.session_id),
+        )?;
+        self.flush_deferred_reports(&controller.session_id).await?;
+        controller.finish(HandoffRunState::Stopped);
+        Ok(())
+    }
+
+    /// Persist and publish a failed handoff once; repeated cleanup is harmless.
+    pub(crate) async fn fail_handoff(
+        &self,
+        controller: &HandoffRun,
+        error: &str,
+        to_session_id: Option<&str>,
+    ) -> Result<(), nx_types::CoreError> {
+        if matches!(controller.status(), HandoffRunState::Completed | HandoffRunState::Stopped | HandoffRunState::Failed) {
+            return Ok(());
+        }
+        let error = if error.is_empty() { "error" } else { error };
+        let finished_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|cause| nx_types::CoreError::Internal(cause.to_string()))?
+            .as_secs_f64();
+        self.store.update_handoff(
+            &controller.id, "failed", None, Some(finished_at), to_session_id, Some(error),
+        )?;
+        self.bus.publish(
+            "session.handoff_failed",
+            serde_json::json!({"session_id": controller.session_id, "reason": controller.reason,
+                "error": error, "handoff_id": controller.id}),
+            Some(&controller.session_id),
+        )?;
+        self.flush_deferred_reports(&controller.session_id).await?;
+        controller.finish(HandoffRunState::Failed);
+        Ok(())
+    }
+
+    /// Return the public representation of a persisted handoff row.
+    pub(crate) fn handoff_truth(
+        &self,
+        row: &serde_json::Value,
+    ) -> Result<serde_json::Value, nx_types::CoreError> {
+        let status = row.get("status").and_then(serde_json::Value::as_str).unwrap_or_default();
+        match status {
+            "completed" => {
+                let mut payload = serde_json::json!({"id": row.get("id"), "status": "completed"});
+                if let Some(to_session) = row.get("to_session_id").and_then(serde_json::Value::as_str) {
+                    if let Some(session) = self.store.session(to_session)? {
+                        payload["session"] = self.session_json(&session, None);
+                    }
+                }
+                Ok(payload)
+            }
+            "failed" => {
+                let mut payload = serde_json::json!({"id": row.get("id"), "status": "failed"});
+                if let Some(error) = row.get("error").filter(|value| !value.is_null() && value.as_str() != Some("")) {
+                    payload["error"] = error.clone();
+                }
+                Ok(payload)
+            }
+            _ => Ok(serde_json::json!({"id": row.get("id"), "status": "stopped"})),
+        }
+    }
+}
+
+// Last Python function ported: _handoff_truth.
