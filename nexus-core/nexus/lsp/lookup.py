@@ -895,6 +895,8 @@ class _Lookup:
             self.indexing = True
         if action == "references" and python and locations:
             locations, _ = await self.without_declarations(client, locations, params)
+        if action == "references" and python:
+            await self.check_untied(locations, name)
         if action == "implementations" and locations and path.suffix != ".rs":
             # ty lists the declaration among its implementations; rust-analyzer does not, and there the
             # definition at a call site is itself an implementation.
@@ -905,6 +907,28 @@ class _Lookup:
         items = [_Item(target, *_lines(span), name, action.removesuffix("s"), column=span["start"]["character"])
                  for target, span in locations]
         return await self.answer(items, empty="not_found" if action == "definition" else "ok")
+
+    async def check_untied(self, locations: list[tuple[Path, dict[str, Any]]], name: str) -> None:
+        """A server cannot follow `.name` on an untyped value, so such uses keep the answer from being `ok`."""
+        if self.current is None or not self.current.root:
+            return
+        root = Path(self.current.root)
+        files = await _files_containing(root, f".{name}", {".py", ".pyi"}, word=False)
+        if files is None:
+            return
+        targets = await self.resolved([target for target, _ in locations])
+        found = {(target, span["start"]["line"]) for target, (_, span) in zip(targets, locations, strict=True)}
+        use = re.compile(rf"\.{re.escape(name)}\b")
+        untied = 0
+        for path in await self.resolved([root / file for file in files]):
+            if self.permission(path) != "allow" or await self.text(path) is None:
+                continue
+            untied += sum(bool(use.search(line)) and (path, number) not in found
+                          and not line.lstrip().startswith(("#", "import ", "from "))
+                          for number, (_, line) in enumerate(await self.file_lines(path)))
+        if untied:
+            self.incomplete = (f"{untied} other line(s) use `.{name}` without a type that ties them to this symbol "
+                               "or not; check them with grep")
 
     async def without_declarations(self, client: LspClient, locations: list[tuple[Path, dict[str, Any]]],
                                    params: dict[str, Any]) -> tuple[list[tuple[Path, dict[str, Any]]], set]:

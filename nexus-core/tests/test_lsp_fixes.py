@@ -129,6 +129,23 @@ async def test_timeout_while_the_server_is_loading_is_indexing(make, monkeypatch
     assert result["status"] == "indexing" and "timed out" in result["note"], result
 
 
+@needs_ty
+async def test_real_ty_reference_through_an_untyped_value_is_not_ok(tmp_path):
+    root = python_project(tmp_path / "py", {
+        "a.py": "class Service:\n    def publish(self):\n        pass\n\n\nService().publish()\n",
+        "b.py": "def run(service):\n    service.publish()\n"})
+    manager = real_manager(tmp_path)
+    try:
+        args = {"action": "references", "path": "a.py", "symbol": "Service.publish"}
+        result = await ask(manager, root, **args)
+        assert result["status"] == "partial" and "1 other line(s) use `.publish`" in result["note"], result
+        (root / "b.py").write_text("from a import Service\n\n\ndef run(service: Service):\n    service.publish()\n")
+        result = await ask(manager, root, **args)
+        assert result["status"] == "ok" and result["total"] == 2, result
+    finally:
+        await manager.close()
+
+
 async def test_server_cancelled_is_retried(make):
     manager, root = make(script={"textDocument/references": {
         "error": {"code": -32802, "message": "server cancelled the request"}, "times": 1}})

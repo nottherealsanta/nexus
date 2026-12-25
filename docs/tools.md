@@ -1370,7 +1370,9 @@ Before a lookup the server is told of files created, changed or deleted on disk 
 result still does not match the line on disk after one retry, the status is `partial`. Rust
 `diagnostics` are always `partial`: only rust-analyzer's own checks run, so use `cargo check`
 for compiler errors. A file that is not of the given `language` is `unsupported`. Python
-`references` include import lines. A name is resolved through inherited members, trait
+`references` include import lines and are `partial` when other lines use `.name` without being
+among the results (the server cannot follow a member through an untyped value; some of those lines
+may belong to something else), so check them with `grep`. A name is resolved through inherited members, trait
 defaults, fields and module paths (`pkg.mod.NAME`); a re-export does not make it ambiguous.
 
 Permissions are checked as `lsp` and, when `path` is given, also as `read` on it: a
