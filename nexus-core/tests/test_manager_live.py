@@ -492,7 +492,8 @@ async def test_a_spoken_bye_on_a_user_turn_done_captions_and_ends_after_the_fare
     assert not voice._accept_input
     t.on_event(TurnDone("assistant", "Bye-bye."))
     await until(lambda: not h.manager.call.active, what="the call to end after the farewell")
-    assert any(e["data"].get("active") is False for e in h.of("manager.state"))
+    await until(lambda: any(e["data"].get("active") is False for e in h.of("manager.state")),
+                what="the ended state event")
     await until(lambda: t.closed, what="the voice transport to close")
 
 

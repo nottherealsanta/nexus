@@ -64,7 +64,7 @@ from pathlib import Path
 from typing import Any
 
 from . import agents as agent_files
-from . import artifacts, cargo_env, handoff_tail, oneshot, permissions, read_repeat, worktrees
+from . import artifacts, cargo_env, diskspace, handoff_tail, oneshot, permissions, read_repeat, worktrees
 from . import browser as browser_control
 from . import extensions as extension_files
 from . import firecrawl as firecrawl_service
@@ -73,6 +73,7 @@ from . import questions as question_contract
 from . import skills as skill_files
 from . import snapshot as snapshots
 from . import workspace as workspace_control
+from .attention import Attention
 from .autoarchive import AutoArchive
 from .automations import files as automation_files
 from .automations import tool as automation_tool
@@ -418,6 +419,8 @@ class Runtime:
         self.live_partials: dict[str, LivePartial] = {}
         from .inputs import Inputs
         self.inputs = Inputs(store)
+        from .checks import Checks
+        self.checks = Checks(self)
         self.bus = bus
         self.turns: dict[str, asyncio.Task[None]] = {}
         self.warmers: dict[str, CacheWarmer] = {}  # session id -> its prompt-cache refresh scheduler
@@ -447,6 +450,8 @@ class Runtime:
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
         self.errors: dict[str, str] = {}  # session id -> how its last turn failed
         self.error_details: dict[str, dict[str, Any]] = {}  # session id -> that failure's full error (status, body)
+        self._disk_full_turns: set[str] = set()  # turns a full disk may have left unclosed
+        self._disk_full_prompts: dict[str, tuple[Message, str | None]] = {}  # accepted prompts not yet saved
         self._parents: dict[str, str | None] = {}  # session id -> parent id (never changes)
         self.removing_worktrees: set[Path] = set()
         self.closing_sessions: set[str] = set()
@@ -475,6 +480,7 @@ class Runtime:
         self.recovered: list[dict[str, Any]] = []
         from .manager.service import ManagerService
         self.manager = ManagerService(self)  # the hidden Manager above all sessions; idle until a call starts
+        self.attention = Attention(self)  # which sessions need the user; observes every event
         self._lsp_manager: Any = None
 
     @property
@@ -570,6 +576,7 @@ class Runtime:
             with self.store.db:
                 self.store.db.execute("update pending_input set event_id = ? where id = ?", (event_id, iid))
         self.store.resolve_pending_mutations(lifetime=self.mutation_lifetime)
+        self.attention.load()
         return self.recovered
 
     def _recover_handoffs(self) -> None:
@@ -604,6 +611,7 @@ class Runtime:
         """Start bounded maintenance without doing a startup database scan."""
         self.retention.note_pressure()
         self.retention.start()
+        self.attention.start()
         self.autoarchive.start()
         self.automations.start()
         self.scheduled_sends.start()
@@ -841,7 +849,7 @@ class Runtime:
                 manager = self.project_mcps.pop(project_id, None)
                 if manager is not None:
                     await manager.close()
-                self.bus.publish("project.deleted", {"id": project_id})
+                await self.bus.apublish("project.deleted", {"id": project_id})
             finally:
                 self.closing_sessions.difference_update(closing_ids)
                 self.closing_projects.discard(project_id)
@@ -954,6 +962,7 @@ class Runtime:
             "created": s.created, "updated": s.updated,
             "last_user_message_at": s.last_user_message_at,
             "run_started_at": s.run_started_at,
+            "attention": self.attention.peek(s.id),
             # A child's spend, for its card in the parent; no ledger query for root sessions.
             **({"tokens": None if worker and worker.get("usage") is None else self._spent_tokens(s.id)} if s.parent_id else {}),
         }
@@ -1856,6 +1865,37 @@ class Runtime:
                        continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
                        connected_providers: set[str] | None = None) -> Session:
         """`start_in_worktree`: a `worktrees.start_offer` result; the session gets the worktree nudge (plan 48)."""
+        store_fields, snapshot = self._plan_new_session(
+            project, title=title, model=model, permission=permission, effort=effort, agent=agent, parent=parent,
+            parent_call_id=parent_call_id, launched_by=launched_by, disabled_tools=disabled_tools,
+            directory=directory, continued_from=continued_from, start_in_worktree=start_in_worktree,
+            connected_providers=connected_providers)
+        session = self._insert_session(self.store, project, store_fields, snapshot, start_in_worktree)
+        self.bus.publish("session.created", self.session_json(session), session_id=session.id)
+        if start_in_worktree is not None:
+            # Before the user's first message: what the model is asked to do comes first in its context.
+            stored = self.store.append_message(session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
+            self._publish_message(session.id, stored)
+        return session
+
+    @staticmethod
+    def _insert_session(store: Store, project: Project, fields: dict[str, Any], snapshot: dict[str, Any],
+                        start_in_worktree: dict[str, Any] | None) -> Session:
+        session = store.create_session(project, **fields)
+        if start_in_worktree is not None:
+            snapshot["start_in_worktree"] = {
+                key: start_in_worktree.get(key) for key in ("repository", "checkout", "branch", "head", "dirty", "changes")
+            } | {"entered": None}
+            store.set_snapshot(session.id, snapshot)
+        return session
+
+    def _plan_new_session(self, project: Project, *, title: str | None, model: str | None, permission: str | None,
+                          effort: str | None = None, agent: str | None = None, parent: Session | None = None,
+                          parent_call_id: str | None = None, launched_by: str = "user",
+                          disabled_tools: list[str] | None = None, directory: str | None = None,
+                          continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
+                          connected_providers: set[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Everything about a new session that is decided before it is written."""
         if project.id in self.closing_projects:
             raise Conflict("project is being deleted")
         if start_in_worktree is not None and not start_in_worktree.get("available"):
@@ -1912,22 +1952,10 @@ class Runtime:
             external = [r for r in fallbacks["models"] if r.partition("/")[0] in ("claude-code", "agy")]
             fallbacks["models"] = [r for r in fallbacks["models"] if r not in external]
             fallbacks["skipped"].extend(external)
-        session = self.store.create_session(project, title=title or "New session", agent=agent, model=model or "",
-                                            permission=permission or "allow", effort=effort or None, parent=parent,
-                                            parent_call_id=parent_call_id, launched_by=launched_by,
-                                            disabled_tools=disabled_tools, snapshot=snapshot,
-                                            directory=directory, continued_from=continued_from)
-        if start_in_worktree is not None:
-            snapshot["start_in_worktree"] = {
-                key: start_in_worktree.get(key) for key in ("repository", "checkout", "branch", "head", "dirty", "changes")
-            } | {"entered": None}
-            self.store.set_snapshot(session.id, snapshot)
-        self.bus.publish("session.created", self.session_json(session), session_id=session.id)
-        if start_in_worktree is not None:
-            # Before the user's first message: what the model is asked to do comes first in its context.
-            stored = self.store.append_message(session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
-            self._publish_message(session.id, stored)
-        return session
+        return {"title": title or "New session", "agent": agent, "model": model or "",
+                "permission": permission or "allow", "effort": effort or None, "parent": parent,
+                "parent_call_id": parent_call_id, "launched_by": launched_by, "disabled_tools": disabled_tools,
+                "snapshot": snapshot, "directory": directory, "continued_from": continued_from}, snapshot
 
     def _switch_notices(self, session: Session, before: set[str], after: set[str]) -> list[str]:
         """One JSON notice per skill or MCP server the user switched. Only what the session started with can be switched.
@@ -1957,8 +1985,11 @@ class Runtime:
         return out
 
     async def create_session_ready(self, project: Project, *, before_create: Callable[[], None] | None = None,
-                                   **fields: Any) -> Session:
-        """`create_session` after every enabled, switched-on MCP server is online (a failure does not block the session)."""
+                                   inline: bool = False, **fields: Any) -> Session:
+        """`create_session` after every enabled, switched-on MCP server is online (a failure does not block the session).
+
+        `inline` writes on the loop, for a caller that must add the first messages before anything else can run.
+        """
         worktree = fields.pop("worktree", False)
         if not isinstance(worktree, bool):
             raise TypeError("worktree must be true or false")
@@ -1978,7 +2009,22 @@ class Runtime:
             fields["connected_providers"] = set(await asyncio.to_thread(connected))
         if before_create is not None:
             before_create()
-        return self.create_session(project, **fields)
+        if inline:
+            return self.create_session(project, **fields)
+        start_in_worktree = fields.get("start_in_worktree")
+        store_fields, snapshot = self._plan_new_session(project, **fields)
+
+        async def commit() -> Session:
+            session = await self._store.w.run(self._insert_session, project, store_fields, snapshot, start_in_worktree)
+            await self.bus.apublish("session.created", self.session_json(session), session_id=session.id)
+            if start_in_worktree is not None:
+                stored = await self._store.w.append_message(
+                    session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
+                await self._apublish_message(session.id, stored)
+            return session
+
+        # Once started, the session is created and announced even if the caller is cancelled.
+        return await asyncio.shield(commit())
 
     async def connect_mcp(self, project: Project, disabled: set[str] | frozenset[str]) -> None:
         """Bring the global and this project's enabled servers online in parallel.
@@ -2457,21 +2503,29 @@ class Runtime:
                 self._forward_notice(session_id, change["notice"])
         self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
 
-    async def list_worktrees(self, session_id: str) -> dict[str, Any]:
+    def _worktree_notify(self, project_id: str) -> worktrees.Notify:
+        """Tell clients to read the listing again after a background status refresh changed it."""
+        def announce() -> None:
+            path = self.project(project_id).path
+            self.bus.publish("git.changed", {"project_id": project_id, "worktree": path, "workspace": path,
+                                             "source": worktrees.STATUS_SOURCE})
+        return project_id, announce
+
+    async def list_worktrees(self, session_id: str, *, fresh: bool = False) -> dict[str, Any]:
         session = self.session(session_id)
         try:
-            data = await worktrees.listing(session.directory)
+            data = await worktrees.listing(session.directory, self._worktree_notify(session.project_id), fresh=fresh)
         except worktrees.WorktreeError as exc:
             raise ToolError(str(exc)) from exc
         data = data | {"session_directory": session.directory}
-        self.bus.publish("worktree.listed", data, session_id=session_id)
+        await self.bus.apublish("worktree.listed", data, session_id=session_id)
         return data
 
     async def list_project_worktrees(self, project_id: str) -> dict[str, Any]:
         """Worktrees of a project's own checkout, for a client with no session yet."""
         project = self.project(project_id)
         try:
-            data = await worktrees.listing(project.path)
+            data = await worktrees.listing(project.path, self._worktree_notify(project.id))
         except worktrees.WorktreeError as exc:
             raise ToolError(str(exc)) from exc
         return data | {"project_directory": project.path}
@@ -2514,7 +2568,7 @@ class Runtime:
             except worktrees.WorktreeError as exc:
                 raise ToolError(str(exc)) from exc
             data["session_directory"] = session.directory
-            self.bus.publish("worktree.created", data, session_id=session_id)
+            await self.bus.apublish("worktree.created", data, session_id=session_id)
             return data
 
     def worktree_removal_blocker(self, target: Path) -> str | None:
@@ -2564,7 +2618,7 @@ class Runtime:
                 except worktrees.WorktreeError as exc:
                     raise ToolError(str(exc)) from exc
                 data["session_directory"] = session.directory
-                self.bus.publish("worktree.deleted", data, session_id=session_id)
+                await self.bus.apublish("worktree.deleted", data, session_id=session_id)
                 return data
             finally:
                 self.removing_worktrees.discard(target)
@@ -2611,10 +2665,11 @@ class Runtime:
                 try:
                     result = await worktree_merge.integrate(project.path, root, expected_head=expected_head,
                                                             mode=mode, base=reviewed["base"], message=message)
+                    worktrees.invalidate(root, base_root)
                     result["removed"] = {"worktree": False, "branch": False, "error": None}
-                    self.bus.publish("git.changed", {"project_id": project.id, "worktree": str(base_root),
+                    await self.bus.apublish("git.changed", {"project_id": project.id, "worktree": str(base_root),
                                                      "workspace": str(base_root), "source": "worktree"})
-                    self.bus.publish("files.changed", {"project_id": project.id, "worktree": str(base_root),
+                    await self.bus.apublish("files.changed", {"project_id": project.id, "worktree": str(base_root),
                                                        "workspace": str(base_root), "source": "worktree", "all": True})
                     if remove:
                         try:
@@ -2624,7 +2679,7 @@ class Runtime:
                             result["removed"]["branch"] = True
                         except worktrees.WorktreeError as exc:  # the merge happened; say what was left behind
                             result["removed"]["error"] = str(exc)
-                    self.bus.publish("worktree.integrated", {
+                    await self.bus.apublish("worktree.integrated", {
                         "project_id": project.id, "branch": result["branch"], "base": result["base"],
                         "mode": mode, "head": result["head"], "worktree": str(root), "removed": result["removed"]})
                     return result
@@ -2636,7 +2691,7 @@ class Runtime:
     async def _worktree_tool(self, session_id: str, args: dict[str, Any]) -> str:
         action = args.get("action")
         if action == "list":
-            data = await self.list_worktrees(session_id)
+            data = await self.list_worktrees(session_id, fresh=True)  # the agent never reads a cached status
         elif action in ("create", "delete"):
             path = args.get("path")
             branch = args.get("branch")
@@ -2813,7 +2868,7 @@ class Runtime:
         session in it is running, waiting for an approval or question, holding
         pending input, or running a
         background job: those are activity, not idleness. `older_than` <= 0
-        disables the sweep.
+        disables the sweep. A tree with an unseen result (`attention.py`) stays.
         """
         if older_than <= 0:
             return []
@@ -2828,9 +2883,10 @@ class Runtime:
             ancestors = self.store.ancestors(sid)
             excluded.add(ancestors[-1] if ancestors else sid)
         archived = []
-        for root in self.store.stale_root_sessions(before=moment - older_than, exclude=excluded):
+        held = self.attention.held()
+        for root in self.store.stale_root_sessions(before=moment - older_than, exclude=excluded, limit=500 + len(held)):
             ids = set(self.store.tree_ids(root))
-            if ids & busy:
+            if ids & busy or root in held:
                 continue
             try:
                 self.archive_session(root, archived=True)
@@ -2853,6 +2909,7 @@ class Runtime:
             return busy
 
         busy = loop_busy()
+        held = self.attention.held()
 
         def candidates() -> list[tuple[str, list[str]]]:
             pending = {item["session_id"] for item in self.inputs.list()}
@@ -2860,8 +2917,8 @@ class Runtime:
             for sid in busy | pending:
                 ancestors = self.store.ancestors(sid)
                 excluded.add(ancestors[-1] if ancestors else sid)
-            return [(root, self.store.tree_ids(root))
-                    for root in self.store.stale_root_sessions(before=before, exclude=excluded)]
+            stale = self.store.stale_root_sessions(before=before, exclude=excluded, limit=500 + len(held))
+            return [(root, self.store.tree_ids(root)) for root in stale if root not in held]
 
         roots = await self.read(candidates)
         archived = []
@@ -3294,7 +3351,7 @@ class Runtime:
         child = await self._fork(session, question, title=question, call_id=None, btw=True)
         agent = self._agent(child, refresh=False)
         inherited_context = json.dumps(agent.provider.body(agent.request()), ensure_ascii=False, indent=2)
-        self.bus.publish("btw.started", {"session": child.id, "question": question,
+        await self.bus.apublish("btw.started", {"session": child.id, "question": question,
                                        "request_id": request_id,
                                        "inherited": child.fork_info()["inherited"]}, session_id=session_id)
         self.prompt(child.id, BTW_MARKER + question)
@@ -3401,7 +3458,7 @@ class Runtime:
         self._handoff_runs[handoff_id] = controller
         self.handoffs.add(session_id)
         self.store.start_handoff(handoff_id, session_id, reason, started_at)
-        self.bus.publish("session.handoff_started", {
+        await self.bus.apublish("session.handoff_started", {
             "session_id": session_id, "handoff_id": handoff_id, "reason": reason, "started_at": started_at,
         }, session_id=session_id)
         created: Session | None = None
@@ -3458,8 +3515,9 @@ class Runtime:
                     controller.status = "committing"
 
                 try:
+                    # inline, and no yield until its first messages are saved: nothing may see it empty or prompt it first.
                     created = await self.create_session_ready(
-                        project, before_create=before_create,
+                        project, before_create=before_create, inline=True,
                         title=session.title, model=session.model or None, permission=session.permission,
                         effort=session.effort, agent=session.agent,
                         disabled_tools=self._handoff_disabled(project, session),
@@ -3503,7 +3561,7 @@ class Runtime:
                             self._route_report(created.id, route)
                 data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"],
                         "handoff_id": handoff_id}
-                self.bus.publish("session.handoff", data, session_id=session_id)
+                await self.bus.apublish("session.handoff", data, session_id=session_id)
                 for child_id in interrupts:
                     await self.interrupt(child_id, reason="not carried across handoff")
                 try:
@@ -3512,7 +3570,7 @@ class Runtime:
                     else:
                         self.continue_session(created.id)  # the new session starts working from the summary at once
                 except (Busy, Conflict, ValueError) as exc:
-                    self.bus.publish("session.handoff_failed", {"session_id": created.id, "reason": reason,
+                    await self.bus.apublish("session.handoff_failed", {"session_id": created.id, "reason": reason,
                                                                 "handoff_id": handoff_id,
                                                                 "error": f"the new session did not start: {exc}"},
                                      session_id=created.id)
@@ -3550,7 +3608,7 @@ class Runtime:
         stopped_at = time.time()
         self.handoffs.discard(controller.session_id)
         self.store.update_handoff(controller.id, "stopped", stopped_at=stopped_at, finished_at=stopped_at)
-        self.bus.publish("session.handoff_stopped", {
+        await self.bus.apublish("session.handoff_stopped", {
             "handoff_id": controller.id, "started_at": controller.started_at, "stopped_at": stopped_at,
         }, session_id=controller.session_id)
         await self._flush_deferred_reports(controller.session_id)
@@ -3566,7 +3624,7 @@ class Runtime:
         self.handoffs.discard(controller.session_id)
         self.store.update_handoff(controller.id, "failed", finished_at=time.time(), error=error,
                                   to_session_id=created.id if created is not None else None)
-        self.bus.publish("session.handoff_failed", {
+        await self.bus.apublish("session.handoff_failed", {
             "session_id": controller.session_id, "reason": controller.reason,
             "error": error, "handoff_id": controller.id,
         }, session_id=controller.session_id)
@@ -3608,7 +3666,7 @@ class Runtime:
         if controller is None:
             now = time.time()
             if not self.store.has_event("session.handoff_stopped", {"handoff_id": handoff_id}, session_id=session_id):
-                self.bus.publish("session.handoff_stopped", {
+                await self.bus.apublish("session.handoff_stopped", {
                     "handoff_id": handoff_id, "started_at": row["started_at"], "stopped_at": now,
                 }, session_id=session_id)
             self.store.update_handoff(handoff_id, "stopped", stopped_at=now, finished_at=now)
@@ -3618,7 +3676,7 @@ class Runtime:
             controller.stop_requested = True
             controller.status = "stopping"
             self.store.update_handoff(handoff_id, "stopping")
-            self.bus.publish("session.handoff_stopping", {"handoff_id": handoff_id}, session_id=session_id)
+            await self.bus.apublish("session.handoff_stopping", {"handoff_id": handoff_id}, session_id=session_id)
             task = controller.provider_task
             if task is not None and not task.done():
                 task.cancel()
@@ -3828,17 +3886,28 @@ class Runtime:
             "select x.turn_id from turn_tool x join turn t on t.id = x.turn_id "
             "where x.session_id = ? and x.call_id = ? and t.status = 'running' "
             "order by x.started desc limit 1", (session.id, ctx.call_id)).fetchone() if ctx.call_id else None
+        await self.checks.ready(root.id)
+        pending = await self.checks.begin(session, root.id, command, ctx.workspace, ctx.call_id)
         try:
             job = await self.jobs.start(session_id=session.id, root=root.id, command=command,
                                         directory=ctx.workspace, timeout=timeout, on_finish=self._job_finished,
                                         turn_id=source[0] if source else None,
                                         tool_call_id=ctx.call_id if source else None)
-        except Conflict as exc:
-            raise ToolError(str(exc)) from exc
-        self.bus.publish("bash.started", job.json(), session_id=session.id)
+        except BaseException as exc:
+            if pending:
+                pending.discard()
+            if isinstance(exc, Conflict):
+                raise ToolError(str(exc)) from exc
+            raise
+        await self.bus.apublish("bash.started", job.json(), session_id=session.id)
+        if pending:
+            self.checks.jobs[job.id] = pending
+            if job.finished is not None:
+                await self.checks.job_finished(job)
         return bash_tool.started(job)
 
     async def _job_finished(self, job: Job) -> None:
+        await self.checks.job_finished(job)
         data = job.json() | {"output": clip(job.output, 30_000)}
         await self.bus.apublish("bash.finished", data, session_id=job.session_id)
         self._deliver_job_notice(job)
@@ -3902,7 +3971,7 @@ class Runtime:
             self.bus.publish("input.added", self.inputs.get(head.id, item["id"]), session_id=head.id)
         queued = self.inputs.queued(head.id)
         if queued and head.id not in self.turns:
-            self._start_input(head.id, queued[0])
+            self._start_input(head.id, queued[0], queued=True)
 
     @staticmethod
     def _job_notice(job: Job) -> str:
@@ -4050,7 +4119,10 @@ class Runtime:
                 if "code" in names and ctx.store_output is None:
                     ctx = replace(ctx, store_output=lambda key, text: self.kernels.store_output(
                         session.id, key, text, caller=session.id))
-                return await bash_tool.run(args, ctx, archive=archive if "bash_output" in names else None)
+                await self.checks.ready(root.id)
+                return await bash_tool.run(
+                    args, ctx, archive=archive if "bash_output" in names else None,
+                    check=lambda command, cwd, call_id: self.checks.begin(session, root.id, command, cwd, call_id))
             if args.get("capture"):
                 raise ToolError("use capture=True on foreground bash or bash_output")
             return await self._start_job(session, root, args, ctx)
@@ -4254,7 +4326,8 @@ class Runtime:
             approve=approve,
             inbox=lambda: self.inboxes.pop(session.id, []),
             steering=lambda: [(iid, message_from_json({"role": "user", "parts": json.loads(parts)}))
-                              for iid, parts in self.store.pending_steers(session.id)],
+                              for iid, parts in self.store.pending_steers(session.id)
+                              if iid not in self.inputs.reserved],
             refresh=(lambda active: self._refresh_call(active, session.id)) if refresh else None,
             file_lock=self.file_lock,
             cwd_changed=cwd_changed,
@@ -4630,7 +4703,7 @@ class Runtime:
                   **({"max_steps": max_steps} if max_steps != FORK_MAX_STEPS and not btw else {}),
                   **({"btw": True, "calls": 0, "cache_key": self._agent(parent, refresh=False).conversation_id}
                      if btw else {})}, inherit=inherited)
-        self.bus.publish("session.created", self.session_json(child), session_id=child.id)
+        await self.bus.apublish("session.created", self.session_json(child), session_id=child.id)
         for item in self.store.messages(child.id)[:len(inherited)]:
             self._publish_message(child.id, item)
         return child
@@ -5047,7 +5120,7 @@ class Runtime:
                     self.resume_waiting.pop(parent_id, None)
                 notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
                 meta = self._child_notice(child_id)
-                self.bus.publish("session.notified", {"from": child_id, "text": notice, "notice": meta},
+                await self.bus.apublish("session.notified", {"from": child_id, "text": notice, "notice": meta},
                                  session_id=parent_id)
                 stored = self.store.append_message(
                     parent_id, Message("user", (Text(notice),)), notices=(meta,))
@@ -5127,7 +5200,9 @@ class Runtime:
             "duration": max(0.0, round(child.updated - child.created, 3)),
         }
 
-    def _check_turn_start(self, session: Session, *, handing_off: bool = False) -> None:
+    def _check_turn_start(self, session: Session, *, handing_off: bool = False, allow_running: bool = False) -> None:
+        if diskspace.critical():
+            raise Conflict(diskspace.refusal_message(), code="disk_full")
         if session.id in self.handoffs and not handing_off:
             raise Conflict(f"session {session.id} is being handed off; a new session opens when the summary is ready")
         if ref := self._worker_ref(session):
@@ -5140,7 +5215,7 @@ class Runtime:
                 f"session {session.id} is archived; unarchive its root tree (session {root.id}) before starting a turn "
                 f"(nexus session unarchive {root.id} or POST /api/session/{root.id}/unarchive)"
             )
-        if session.id in self.turns:
+        if session.id in self.turns and not allow_running:
             try:
                 current = asyncio.current_task()
             except RuntimeError:
@@ -5153,7 +5228,7 @@ class Runtime:
     def _begin_turn(self, session: Session, *, user_text: str | Message | NoUserMessage, origin: str,
                     continuation: dict[str, Any] | None = None,
                     mutation: dict[str, Any] | None = None, input_id: str | None = None,
-                    via: str | None = None,
+                    via: str | None = None, queued: bool = False,
                     notices: tuple[dict[str, Any], ...] = (), notice: bool = False) -> dict[str, Any]:
         """Record one turn durably, announce it, and start its task.
 
@@ -5166,6 +5241,8 @@ class Runtime:
         session_id = session.id
         self.errors.pop(session_id, None)
         self.error_details.pop(session_id, None)
+        if diskspace.critical():
+            raise Conflict(diskspace.refusal_message(), code="disk_full")
         if origin != "continuation":
             self._clear_resume_state(session_id)
         data: dict[str, Any] = {"origin": origin}
@@ -5174,6 +5251,9 @@ class Runtime:
         if continuation is not None:
             data["continuation"] = continuation
         turn = self.store.start_turn(session_id, data=data, mutation=mutation, input_id=input_id)  # durable before the task exists
+        if session.parent_id is None:
+            typed_now = origin == "prompt" and not (notice or queued) and via in (None, "scheduled", "browser")
+            self.checks.turn_started(session, turn["id"], request=typed_now)
         status: dict[str, Any] = {"status": "busy", "turn_id": turn["id"], "origin": origin}
         if continuation is not None:
             status["continuation"] = continuation
@@ -5258,22 +5338,28 @@ class Runtime:
     async def interrupt_prompt(self, session_id: str, text: str, *, images: list[dict[str, Any]] | None = None,
                                pastes: list[dict[str, Any]] | None = None, mutation: dict[str, Any] | None = None,
                                typed: bool = False, via: str | None = None,
-                               suppress_report: bool = False) -> dict[str, Any]:
+                               suppress_report: bool = False,
+                               start: Callable[[], dict[str, Any]] | None = None) -> dict[str, Any]:
         """Interrupt the running turn (as Esc does) and start a turn with this message, which runs first.
 
         Pending steers and queued messages stay and run after it. Idle, this is `send`. Checked before
         anything is cancelled, so a refused message never costs the user their running turn.
         `suppress_report` clears the route so the interrupted turn sends no report to its launcher (the new
-        turn reports instead); the caller restores the route."""
+        turn reports instead); the caller restores the route. `start` starts the new turn in place of sending
+        `text` (a pending input, see `interrupt_input`); its caller has checked it."""
         session = self.session(session_id)
         if session_id in self.closing_sessions:
             raise Conflict("session is being deleted")
+        given = start is not None
+        if start is None:
+            def start() -> dict[str, Any]:
+                return self.prompt(session_id, text, images=images, pastes=pastes, mutation=mutation, mode="send",
+                                   typed=typed, via=via)
         if session_id not in self.turns:
-            return self.prompt(session_id, text, images=images, pastes=pastes, mutation=mutation, mode="send",
-                               typed=typed, via=via)
+            return start()
         if session.archived:
             raise Conflict("cannot add input to an archived session")
-        if not text.strip() and not images:
+        if not given and not text.strip() and not images:
             raise ValueError("text or images must not be empty")
         if self._worker_ref(session):
             raise Conflict("External-worker turns cannot be interrupted and replaced; queue the message instead")
@@ -5286,8 +5372,7 @@ class Runtime:
         try:
             if session_id in self.turns:  # something else (a notice) started a turn in the gap
                 await self.interrupt(session_id)
-            result = self.prompt(session_id, text, images=images, pastes=pastes, mutation=mutation, mode="send",
-                                 typed=typed, via=via)
+            result = start()
         except BaseException:
             if self.inputs.list(session_id):
                 self.bus.publish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
@@ -5298,10 +5383,47 @@ class Runtime:
             self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
         return {**result, "mode": "interrupt", "interrupted": True}
 
-    def _start_input(self, session_id: str, item: dict[str, Any]) -> dict[str, Any]:
+    async def interrupt_input(self, session_id: str, input_id: str,
+                              parts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """`interrupt_prompt` for a message that is already pending, with `parts` replacing its content.
+
+        The input is reserved while the running turn is cancelled, and stays pending and unchanged unless
+        the new turn starts."""
+        session = self.session(session_id)
+        item = self.inputs.reserve(session_id, input_id)
+        try:
+            if self._worker_ref(session):
+                raise Conflict("External-worker turns cannot be interrupted and replaced; queue the message instead")
+            self._check_turn_start(session, allow_running=True)
+            running = session_id in self.turns
+
+            def start() -> dict[str, Any]:
+                self._check_turn_start(self.session(session_id))
+                self.inputs.reserved.discard(input_id)  # no await from here until the turn has claimed it
+                updated = None if parts is None else self.inputs.update(session_id, input_id, parts=parts)
+                try:
+                    started = self._start_input(session_id, updated or item)
+                except BaseException:
+                    if updated is not None:
+                        self.inputs.update(session_id, input_id, parts=item["parts"])
+                    raise
+                if updated is not None:
+                    self.bus.publish("input.updated", updated, session_id=session_id)
+                return {**(updated or item), "turn_id": started["turn_id"]}
+
+            result = await self.interrupt_prompt(session_id, "", start=start)
+        finally:
+            self.inputs.reserved.discard(input_id)
+        if self.inputs.held(session_id):  # idle with a held queue
+            self.inputs.hold(session_id, False)
+            self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
+        return {**result, "held": False, "mode": "interrupt", "interrupted": running}
+
+    def _start_input(self, session_id: str, item: dict[str, Any], *, queued: bool = False) -> dict[str, Any]:
         session = self.session(session_id)
         self._check_turn_start(session)
-        turn = self._begin_turn(session, user_text=self.inputs.message(item), origin="prompt", input_id=item["id"])
+        turn = self._begin_turn(session, user_text=self.inputs.message(item), origin="prompt", input_id=item["id"],
+                                queued=queued)
         return {"status": "busy", "turn_id": turn["id"], "input_id": item["id"], "mode": item["mode"], "state": "pending"}
 
     def release_input(self, session_id: str) -> dict[str, Any]:
@@ -5310,9 +5432,10 @@ class Runtime:
         items = self.inputs.list_read(session_id)
         if not items:
             raise ValueError("no queued input")
+        self.inputs._check_unclaimed(items[0]["id"])
         self.inputs.hold(session_id, False)
         self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
-        return self._start_input(session_id, items[0])
+        return self._start_input(session_id, items[0], queued=True)
 
     @staticmethod
     def _resume_marker(session: Session) -> dict[str, Any] | None:
@@ -5352,11 +5475,6 @@ class Runtime:
             raise Conflict(
                 f"session {session_id} has unfinished durable turn {unfinished['id']}; restart the daemon so "
                 "startup recovery reconciles it before continuing"
-            )
-        if not self.store.has_messages(session_id):
-            raise ValueError(
-                f"session {session_id} has no stored messages to continue; send a prompt first "
-                f"(POST /api/session/{session_id}/prompt or `nexus run --session {session_id} \"…\"`)"
             )
         link: dict[str, Any] = {"predecessor": predecessor(self.store, session_id)}
         try:
@@ -5411,8 +5529,20 @@ class Runtime:
         if self._worker_ref(session):
             raise Conflict("External workers cannot continue without a user message; send a follow-up instead")
         self._check_turn_start(session)
+        self._flush_disk_full_prompt(session_id)
         unfinished = next((turn for turn in self.store.turns_for_session(session_id)
                            if turn["status"] == "running" or turn["recovery"] == "pending"), None)
+        if unfinished is not None and unfinished["id"] in self._disk_full_turns \
+                and unfinished["id"] not in self.turns:
+            # The disk-full failure could not close or settle the turn; with space free again, do it now.
+            error = {"kind": "disk_full", "message": diskspace.turn_message()}
+            self.store.finish_turn(unfinished["id"], "failed", error=error)
+            self.store.set_turn_recovery(unfinished["id"], "none")
+            self._disk_full_turns.discard(unfinished["id"])
+            with suppress(Exception):
+                self.publish_turn_summary_sync(session_id, unfinished["id"], recovery="none")
+            unfinished = next((turn for turn in self.store.turns_for_session(session_id)
+                               if turn["status"] == "running" or turn["recovery"] == "pending"), None)
         if unfinished is not None:
             raise Conflict(
                 f"session {session_id} has unfinished durable turn {unfinished['id']}; restart the daemon so "
@@ -5453,6 +5583,7 @@ class Runtime:
         """`turn_summaries` with the query off the loop; the live partial is attached back on it."""
         page = await self.read_session(session_id, lambda: self.store.turn_summaries(session_id, **kwargs))
         self._overlay_live(session_id, page["turns"])
+        await self.checks.attach(session_id, page["turns"])
         return page
 
     def _overlay_live(self, session_id: str, turns: list[dict[str, Any]]) -> None:
@@ -5486,6 +5617,7 @@ class Runtime:
                     **self.store.open_bundle(session_id, limit=limit)}
         bundle = await self.read(view)
         self._overlay_live(session_id, bundle["turns"])
+        await self.checks.attach(session_id, bundle["turns"])
         return {**bundle, "approvals": self.pending_approvals(session_id), "questions": self.pending_questions(session_id)}
 
     async def older_history_async(self, session_id: str, *, before: int, limit: int) -> dict[str, Any]:
@@ -5529,6 +5661,7 @@ class Runtime:
         completed = False
         interrupted = False
         crashed = False  # an unexpected exception; queued inputs are held, as for an interrupt
+        prompt_stored = False  # the turn's own user message (or delivered input) is in the store
         # Each event's writes and durable publishes run on the store's writer thread (plan 50 R1), in order. An
         # event's bookkeeping is one shielded task (`current`): an interrupt lands between events, as when it all
         # ran synchronously on the loop, and cleanup waits for it (`settle`) before its synchronous store calls.
@@ -5570,6 +5703,16 @@ class Runtime:
                 store.mark_attempt_started(attempt_id, commit=False)
             return request_id
 
+        def tolerant(label: str, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+            """A cleanup write that may fail again while the disk is full; anything else still raises."""
+            try:
+                return func(*args, **kwargs)
+            except Exception as again:
+                if not diskspace.is_disk_full_error(again):
+                    raise
+                logging.getLogger(__name__).warning("turn %s: %s failed while the disk is full", turn_id, label)
+                return None
+
         async def image_capability(ref: str) -> bool:
             if start_diag_done:
                 return await self.image_input(ref)
@@ -5592,7 +5735,7 @@ class Runtime:
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
                 nonlocal last_partial_save, first_byte_recorded, step, input_id, via
-                nonlocal attempt_output_tokens, attempt_reasoning_tokens, start_diag_done
+                nonlocal attempt_output_tokens, attempt_reasoning_tokens, start_diag_done, prompt_stored
                 speed_event: dict[str, Any] | None = None
                 if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)):
                     chars = len(getattr(event, "text", "")) + len(getattr(event, "delta", ""))
@@ -5628,6 +5771,7 @@ class Runtime:
                         items, stored = await w.run(deliver_inputs)
                         if phase_started is not None:
                             note_phase("prompt_persist", time.monotonic() - phase_started)
+                        prompt_stored = True
                         agent.messages[-1] = stored.message
                         for iid, item in zip(iids, items):
                             published = await self.bus.apublish(
@@ -5643,6 +5787,7 @@ class Runtime:
                                                         notices=event.notices)
                         if phase_started is not None:
                             note_phase("prompt_persist", time.monotonic() - phase_started)
+                        prompt_stored = True
                         via = None
                     await self._apublish_message(session_id, stored)
                 else:
@@ -5865,35 +6010,74 @@ class Runtime:
             self.store.finish_turn(turn_id, "failed", steps=step, error=error)
             closed = True
         except Exception as exc:
-            # A Nexus bug or a failing store (a full disk on 11-12). Log it, and close the turn's calls
-            # so the next prompt is not refused by the provider for tool calls without results. If
-            # these writes fail too, the fallback below and startup recovery still apply.
-            crashed = True
-            logging.getLogger(__name__).exception("turn %s of session %s failed unexpectedly", turn_id, session_id)
-            failure = f"{type(exc).__name__}: {exc}"[:300]
-            error = {"kind": "internal", "message": f"Nexus failed during this turn: {failure}"}
-            if active_request is not None:
-                self.store.interrupt_request(active_request, reason=error["message"], reasoning_seconds=clock.seconds())
-            if active_attempt is not None:
-                self.store.finish_attempt(active_attempt, "failed", error=error["message"])
-            self._close_dangling_calls(session_id, started, finished, turn_id, failure=failure)
-            self._fail(session_id, error)
-            self.store.finish_turn(turn_id, "failed", steps=step, error=error)
-            closed = True
+            if diskspace.is_disk_full_error(exc):
+                # A full disk is expected to be temporary: end the turn as `disk_full` with a plain message
+                # and keep the accepted prompt and every saved message, so Continue works once space is free.
+                crashed = True
+                logging.getLogger(__name__).warning("turn %s of session %s stopped: disk full (%s)",
+                                                    turn_id, session_id, exc)
+                error = {"kind": "disk_full", "message": diskspace.turn_message()}
+                if active_request is not None:
+                    tolerant("interrupt_request", self.store.interrupt_request, active_request,
+                             reason=error["message"], reasoning_seconds=clock.seconds())
+                if active_attempt is not None:
+                    tolerant("finish_attempt", self.store.finish_attempt, active_attempt, "failed",
+                             error=error["message"])
+                tolerant("closing calls", self._close_dangling_calls, session_id, started, finished, turn_id,
+                         failure="the disk was full")
+                if not prompt_stored and not isinstance(user_text, NoUserMessage):
+                    message = Message("user", (Text(user_text),)) if isinstance(user_text, str) else user_text
+                    self._disk_full_prompts[session_id] = (message, via)
+                    stored_message = tolerant("saving the accepted prompt", self.store.append_message, session_id,
+                                              message, origin=via)
+                    if stored_message is not None:
+                        self._disk_full_prompts.pop(session_id, None)
+                        tolerant("publishing the accepted prompt", self._publish_message, session_id, stored_message)
+                        prompt_stored = True
+                self.errors[session_id] = error["message"]
+                self.error_details[session_id] = error
+                self._disk_full_turns.add(turn_id)
+                try:
+                    self._fail(session_id, error)
+                except Exception as again:
+                    if not diskspace.is_disk_full_error(again):
+                        raise
+                    with suppress(Exception):
+                        self.bus.publish("session.error", error, session_id=session_id, durable=False)
+                    self.automations.run_failed(session_id, error)
+                if tolerant("finishing turn", self.store.finish_turn, turn_id, "failed", steps=step,
+                            error=error) is not None:
+                    closed = True
+            else:
+                # A Nexus bug or a failing store (a full disk on 11-12). Log it, and close the turn's calls
+                # so the next prompt is not refused by the provider for tool calls without results. If
+                # these writes fail too, the fallback below and startup recovery still apply.
+                crashed = True
+                logging.getLogger(__name__).exception("turn %s of session %s failed unexpectedly", turn_id, session_id)
+                failure = f"{type(exc).__name__}: {exc}"[:300]
+                error = {"kind": "internal", "message": f"Nexus failed during this turn: {failure}"}
+                if active_request is not None:
+                    self.store.interrupt_request(active_request, reason=error["message"], reasoning_seconds=clock.seconds())
+                if active_attempt is not None:
+                    self.store.finish_attempt(active_attempt, "failed", error=error["message"])
+                self._close_dangling_calls(session_id, started, finished, turn_id, failure=failure)
+                self._fail(session_id, error)
+                self.store.finish_turn(turn_id, "failed", steps=step, error=error)
+                closed = True
         finally:
             if partial is not None:
                 partial.reasoning_seconds = clock.peek()
-                self.store.save_partial(partial.request_id, partial.json())
+                tolerant("saving partial", self.store.save_partial, partial.request_id, partial.json())
             self.live_partials.pop(session_id, None)
             if not closed:  # an unexpected failure still closes the durable turn visibly
                 if active_request is not None:
-                    self.store.interrupt_request(active_request, reason="the turn ended without a recorded outcome",
-                                                 reasoning_seconds=clock.seconds())
+                    tolerant("interrupt_request", self.store.interrupt_request, active_request,
+                             reason="the turn ended without a recorded outcome", reasoning_seconds=clock.seconds())
                 if active_attempt is not None:
-                    self.store.finish_attempt(active_attempt, "failed", error="the turn ended without a recorded outcome")
-                self.store.finish_turn(
-                    turn_id, "interrupted", steps=step,
-                    error={"kind": "internal", "message": "the turn ended without a recorded outcome"})
+                    tolerant("finish_attempt", self.store.finish_attempt, active_attempt, "failed",
+                             error="the turn ended without a recorded outcome")
+                tolerant("finishing turn", self.store.finish_turn, turn_id, "interrupted", steps=step,
+                         error={"kind": "internal", "message": "the turn ended without a recorded outcome"})
             # Before idle, so a client has the closed turn when it sees the session idle.
             # A clean close's bookkeeping (`recovery` back to none) lands below; a crash
             # before it leaves the turn to startup recovery, which publishes again.
@@ -5934,6 +6118,8 @@ class Runtime:
                     self.store.db.execute("update pending_input set turn_id = null where id = ? and state = 'pending'", (input_id,))
             # Steers that arrived at the terminal boundary did not reach the model.
             for item in self.inputs.list(session_id, "steer"):
+                if item["id"] in self.inputs.reserved:
+                    continue  # an interrupt is about to start it
                 with self.store.db:
                     self.store.db.execute("update pending_input set mode = 'queue', turn_id = null where id = ?", (item["id"],))
                 self.bus.publish("input.updated", self.inputs.get(session_id, item["id"]), session_id=session_id)
@@ -5962,10 +6148,13 @@ class Runtime:
                 self._move_to_continuation(session_id, leftover)
                 leftover = []
             queued = self.inputs.queued(session_id)
-            if queued and self.store.session(session_id) is not None:
+            if queued and self.store.session(session_id) is not None and diskspace.critical() and not completed:
+                self.inputs.hold(session_id, True)
+                self.bus.publish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
+            elif queued and self.store.session(session_id) is not None:
                 if leftover:
                     self.inboxes.setdefault(session_id, []).extend(leftover)
-                self._start_input(session_id, queued[0])
+                self._start_input(session_id, queued[0], queued=True)
                 if watcher is not None and self.store.session(watcher) is not None:
                     self._route_report(session_id, watcher)  # the queued follow-up reports too
             elif leftover and self.store.session(session_id) is not None:
@@ -6002,9 +6191,13 @@ class Runtime:
                 parent = self.store.session(session.parent_id)
                 if parent and not self._session_busy(parent):
                     self.bus.publish("session.status", {"status": "idle"}, session_id=parent.id)
+            recovery_done = False
             if closed:
-                self.store.set_turn_recovery(turn_id, "none")
-            self.store.resolve_mutations_for_turn(turn_id, lifetime=self.mutation_lifetime)
+                recovery_done = tolerant("closing recovery", self.store.set_turn_recovery, turn_id, "none") is not None
+            if recovery_done:
+                self._disk_full_turns.discard(turn_id)
+            tolerant("resolving mutations", self.store.resolve_mutations_for_turn, turn_id,
+                     lifetime=self.mutation_lifetime)
             self.retention.note_terminal()
 
     @staticmethod
@@ -6032,6 +6225,11 @@ class Runtime:
         """
         summary = await self.store.r.run(lambda store: self._turn_summary(store, session_id, turn_id, recovery))
         if summary is not None:
+            try:
+                await self.checks.turn_finished(session_id, turn_id)
+                await self.checks.attach(session_id, [summary])
+            except Exception:
+                logging.getLogger(__name__).exception("could not add checks to a turn summary")
             await self.bus.apublish("turn.summary", summary, session_id=session_id)
 
     def _model_ref(self, session_id: str) -> str | None:
@@ -6040,6 +6238,18 @@ class Runtime:
         if session is None:
             return None
         return self.resolve_model(session, self.snapshot_for(session)["agent"])[0]
+
+    def _flush_disk_full_prompt(self, session_id: str) -> None:
+        pending = self._disk_full_prompts.pop(session_id, None)
+        if pending is None:
+            return
+        message, via = pending
+        try:
+            stored = self.store.append_message(session_id, message, origin=via)
+        except Exception:
+            self._disk_full_prompts[session_id] = pending
+            raise
+        self._publish_message(session_id, stored)
 
     def _fail(self, session_id: str, error: dict[str, Any]) -> None:
         self.errors[session_id] = error["message"]
@@ -6142,8 +6352,9 @@ class Runtime:
     def mark_seen(self, session_id: str) -> None:
         """A client is showing this session: tell every client, so none keeps it unread.
 
-        Unread is client-side (nothing is stored), so the event is live only."""
+        What was seen is stored for the root (`attention.py`); the event itself is live only."""
         root = self._root(self.session(session_id))
+        self.attention.seen(root.id)
         self.bus.publish("session.seen", {"session": session_id, "root": root.id},
                          session_id=session_id, durable=False)
 
@@ -6616,11 +6827,13 @@ class Runtime:
             await self.interrupt(session_id, reason="the daemon is shutting down")
         self.close_questions(None, "the daemon is shutting down")
         await self.autoarchive.stop()
+        await self.attention.close()
         await self.automations.stop()
         await self.scheduled_sends.stop()
         await self.retention.stop()
         await self.jobs.shutdown()
         await self.kernels.shutdown()
+        await self.checks.stop()
         lsp_close = [self._lsp_manager.close()] if self._lsp_manager is not None else []
         await asyncio.gather(self.mcp.close(), self.browser.close(), firecrawl_service.close(),
                              *lsp_close,

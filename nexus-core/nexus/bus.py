@@ -40,7 +40,7 @@ import json
 import threading
 import time
 from collections import deque
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any, Protocol
 
 from . import payloads
@@ -89,6 +89,9 @@ class Bus:
         # Events committed on the store's writer thread, waiting for the loop to deliver them. Appended under the
         # lock in commit (id) order; every loop-side delivery drains this first, so delivery order is id order.
         self._pending: deque[dict[str, Any]] = deque()
+        # Called on the loop with (type, data) of every delivered event before any subscriber gets it, however it
+        # was published: a cache they drop is already gone when a client reloads. They must be quick.
+        self.observers: list[Callable[[str, Any], None]] = []
 
     def attach(self, log: EventLog) -> None:
         """Attach storage for durable publishes."""
@@ -277,6 +280,8 @@ class Bus:
     # -- delivery --------------------------------------------------------------
 
     def _deliver(self, event: dict[str, Any]) -> None:
+        for observer in self.observers:
+            observer(event["type"], event["data"])
         for queue in list(self._subscribers):
             if queue.qsize() >= self.queue_max:
                 last = self._subscribers.pop(queue)

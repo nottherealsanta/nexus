@@ -114,6 +114,8 @@ async def test_open_matches_the_legacy_reads_and_keeps_a_running_turn(setup):  #
         await client.post(f"/api/session/{sid}/prompt", json={"text": text})
         await _wait_idle(rt, sid)
     _fill(rt.store, sid, 2, running_last=True)
+    rt.bus.publish("session.updated", {"id": sid}, session_id=sid)  # _fill writes turns without events
+    await rt.attention.settle()
     bundle = (await client.get(f"/api/session/{sid}/open")).json()
     legacy = (await client.get(f"/api/session/{sid}/turn")).json()
     assert bundle["turns"] == legacy["turns"] and bundle["floor"] == legacy["floor"]

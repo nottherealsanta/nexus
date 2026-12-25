@@ -216,6 +216,8 @@ def test_startup_failure_is_logged_and_reported_by_status(home_dir, monkeypatch,
     with caplog.at_level("WARNING"):
         _real_startup()
         _wait_for(lambda: "refused to start" in (searchservice.status()["detail"] or ""))
+        # The detail is set just before the line is logged, on the startup thread.
+        _wait_for(lambda: "web search could not be started" in caplog.text)
     assert searchservice.status()["detail"] == "the container runtime refused to start"
     assert "web search could not be started: the container runtime refused to start" in caplog.text
 

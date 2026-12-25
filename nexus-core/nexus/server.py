@@ -91,10 +91,13 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/session/{id}/prompt | `{text?, images?, mode?}` → 202; `send` is 409 while a turn runs, `steer`/`queue` return an input id, `interrupt` cancels the turn and runs this first (idle: `send`) |
 | POST | /api/session/{id}/continue | start a turn from the stored context with no new user message → 202 |
 | POST | /api/session/{id}/interrupt | cancel the running turn → 204 |
-| POST | /api/session/{id}/seen | a client is showing the session: publish a live-only `session.seen` so every client clears its unread mark → 204 |
+| POST | /api/session/{id}/seen | a client is showing the session: store it for the root and publish a live-only `session.seen` → 204 |
+| GET | /api/attention | the sessions that need the user, across projects (docs/api.md) |
+| POST | /api/attention/seen | `{ids?}`: mark these, or all, failed/finished results seen → `{seen: [id]}` |
 | GET | /api/session/{id}/message | saved messages, in order |
 | GET | /api/session/{id}/event | stored events: `?after=<event id>&limit=&type=a,b` (the durable log) |
 | GET | /api/session/{id}/turn | turn summaries (usage, model, timings, retries) and the spend ledger: `?after=` or `?before=<turn id>&limit=` |
+| GET | /api/session/{id}/checks | tests, linters and builds that ran for the newest turn of the session's tree, and whether each is stale |
 | GET | /api/session/{id}/children | direct children |
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
@@ -175,7 +178,7 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
-from . import agent_overrides, export, fs_api, git_ops
+from . import agent_overrides, diskspace, export, fs_api, git_ops, worktrees
 from . import agents as agents_module
 from . import extensions as extensions_module
 from . import mcp as mcp_module
@@ -565,7 +568,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
-    file_watches = FileWatches(runtime.bus.publish)
+    runtime.bus.observers.append(worktrees.invalidate_event)
+    file_watches = FileWatches(runtime.bus.apublish)
     push = PushService()
     pwa = PwaHost(runtime.bus)
 
@@ -646,24 +650,27 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def watch_config() -> None:
         nonlocal config_revision
+        def stamps(paths: list[str]) -> tuple[Any, Any, Any]:
+            return (agents_module.fingerprint(paths), extensions_module.fingerprint(paths),
+                    skills_module.fingerprint([None, *paths]))
+
         paths = await project_paths(runtime)
-        agent_stamp = agents_module.fingerprint(paths)
-        tool_stamp = extensions_module.fingerprint(paths)
-        skill_stamp = skills_module.fingerprint([None, *paths])
+        agent_stamp, tool_stamp, skill_stamp = stamps(paths)  # baseline: before anything can change under it
         mcp_stamp = mcp_signature()
         while True:
             await asyncio.sleep(2)
             paths = await project_paths(runtime)
-            stamp = agents_module.fingerprint(paths)
+            agents_now, tools_now, skills_now = await asyncio.to_thread(stamps, paths)
+            stamp = agents_now
             if stamp != agent_stamp:
                 agent_stamp = stamp
                 runtime.bus.publish("agents.changed", {})
-            stamp = extensions_module.fingerprint(paths)
+            stamp = tools_now
             if stamp != tool_stamp:
                 tool_stamp = stamp
                 runtime.bus.publish("extensions.changed", {})
                 await publish_extension_problems()
-            stamp = skills_module.fingerprint([None, *paths])
+            stamp = skills_now
             if stamp != skill_stamp:
                 skill_stamp = stamp
                 runtime.bus.publish("skills.changed", {})
@@ -927,13 +934,15 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def info(request: Request) -> Response:
         generation = runtime.store.log_generation()
-        disk = code_on_disk()
+        disk = await asyncio.to_thread(code_on_disk)
         head, floor, retention_status = await runtime.read(
             lambda: (runtime.store.log_head(), runtime.store.log_floor(), runtime.retention.metrics()))
+        folders = request.query_params.get("disk_folders", "").lower() in ("1", "true", "yes")
         return JSONResponse({
             "name": "nexus", "version": VERSION, "api_version": API_VERSION, "code": code_fingerprint,
             "code_disk": disk, "stale": disk != code_fingerprint,
             "pid": os.getpid(), "home": str(home()), "url": url,
+            "disk": await diskspace.status(include_folders=folders),
             "log": {"generation": generation, "head": head, "head_cursor": format_cursor(generation, head),
                     "floor": floor,
                     "floor_cursor": format_cursor(generation, floor)},
@@ -1056,12 +1065,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def models(request: Request) -> Response:
         data, source = await catalog.load()
         wanted = request.query_params.get("provider")
+        pids = [pid for pid in await asyncio.to_thread(connected) if not wanted or pid == wanted]
+        listed = await asyncio.gather(*(catalog.list_models(data, pid) for pid in pids))
         # External-worker models keep `zmx: true` as the API flag; clients list them in subagent pools only,
         # never in a root picker.
         out = [to_json(m) | {"ref": m.ref, "provider_label": accounts.label_of(pid), "provider_base": accounts.base_of(pid)}
                | ({"zmx": True} if pid in ("claude-code", "agy") else {})
-               for pid in await asyncio.to_thread(connected) if not wanted or pid == wanted
-               for m in await catalog.list_models(data, pid)]
+               for pid, models in zip(pids, listed, strict=True) for m in models]
         out.sort(key=lambda m: (_version(m["name"]), m.get("released") or ""), reverse=True)
         return JSONResponse({"source": source, "models": out})
 
@@ -1207,7 +1217,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def voice_status(request: Request) -> Response:
         from .voice import status as voice_status_module
-        result = voice_status_module.status()
+        result = await asyncio.to_thread(voice_status_module.status)
         stt = result["stt"]
         if voice.downloading:
             stt.update(state="downloading", error=None)
@@ -2869,6 +2879,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             sid, after=query.get("after") or None, before=query.get("before") or None,
             limit=min(int(query.get("limit") or TURN_PAGE), TURN_PAGE_MAX)))
 
+    async def checks(request: Request) -> Response:
+        """Which checks ran for the newest turn of this session's tree, and whether they still apply."""
+        return JSONResponse(await runtime.checks.latest(p(request, "id")))
+
     async def snapshot(request: Request) -> Response:
         """A consistent view to rebuild client state, plus an event watermark.
 
@@ -2895,6 +2909,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return data
         data = await runtime.read(view)
         data.pop("_selected")
+        for session in data["sessions"]:
+            session["attention"] = runtime.attention.peek(session["id"])
         data["approvals"] = [request_ for sid_, _, request_ in runtime.approvals.values()]
         data["questions"] = runtime.pending_questions()
         return await ajson(data, headers={"x-nexus-log-generation": data["watermark"]["generation"],
@@ -3025,6 +3041,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 parts.insert(0, {"type": "text", "text": text})
             if not parts:
                 raise ValueError("input cannot be empty")
+        if body.get("mode") == "interrupt":
+            return JSONResponse(await runtime.interrupt_input(sid, iid, parts))
         item = runtime.inputs.update(sid, iid, mode=body.get("mode"), parts=parts)
         runtime.bus.publish("input.updated", item, session_id=sid)
         return JSONResponse(item)
@@ -3056,7 +3074,23 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def session_seen(request: Request) -> Response:
         runtime.mark_seen(p(request, "id"))
+        await runtime.attention.settle()
         return Response(status_code=204)
+
+    async def attention_list(request: Request) -> Response:
+        return JSONResponse(await runtime.read(runtime.attention.listing))
+
+    async def attention_seen(request: Request) -> Response:
+        body = await _body(request)
+        ids = body.get("ids")
+        if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)):
+            raise TypeError("ids must be a list of session ids")
+        marked = runtime.attention.unseen_ids(ids)
+        runtime.attention.seen(*marked)
+        for sid in marked:
+            runtime.bus.publish("session.seen", {"session": sid, "root": sid}, session_id=sid, durable=False)
+        await runtime.attention.settle()
+        return JSONResponse({"seen": marked})
 
     async def messages(request: Request) -> Response:
         sid = p(request, "id")
@@ -3581,6 +3615,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/model", route(models)),
         Route("/api/model/last", route(last_model), methods=["GET", "POST"]),
         Route("/api/snapshot", route(snapshot)),
+        Route("/api/attention", route(attention_list)),
+        Route("/api/attention/seen", route(attention_seen), methods=["POST"]),
         Route("/api/agent", route(agent_list)),
         Route("/api/agent/{name}", route(agent_one)),
         Route("/api/agent/{name}/customize", route(agent_customize), methods=["POST"]),
@@ -3716,6 +3752,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/session/{id}/event", route(stored_events)),
         Route("/api/session/{id}/diagnostics", route(diagnostics), methods=["GET", "POST"]),
         Route("/api/session/{id}/turn", route(turns)),
+        Route("/api/session/{id}/checks", route(checks)),
         Route("/api/session/{id}/open", route(open_session)),
         Route("/api/session/{id}/inspect", route(native_inspector)),
         Route("/api/session/{id}/inspect/head", route(native_inspector_head)),
@@ -3784,6 +3821,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         usage_watcher = asyncio.create_task(usage_cache.run())
         perf_watcher = asyncio.create_task(perf.watch())
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
+        disk_watcher = asyncio.create_task(diskspace.monitor(runtime.bus.publish))
         push_watcher = asyncio.create_task(watch_push())
         wake_watcher = asyncio.create_task(wake.run())
         live_warm_watcher = asyncio.create_task(runtime.manager.live_warm_pool.run())
@@ -3810,6 +3848,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             usage_watcher.cancel()
             perf_watcher.cancel()
             catalog_warm.cancel()
+            disk_watcher.cancel()
             push_watcher.cancel()
             wake_watcher.cancel()
             live_warm_watcher.cancel()
@@ -3824,6 +3863,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 await wake_watcher
             await push.close()
             await pwa.shutdown()
+            with suppress(asyncio.CancelledError):
+                await disk_watcher
             with suppress(asyncio.CancelledError):
                 await watcher
             # `recorder.close()` closes the scheduler first, so no recorder inference can still be queued when

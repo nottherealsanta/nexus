@@ -121,8 +121,21 @@ def env(tmp_path, monkeypatch):
     return rt, client, providers, workspace
 
 
-async def _idle(rt):
-    await until(lambda: not rt.turns, "every turn to finish")
+async def _idle(rt, settle=0.15):
+    # rt.turns is briefly empty between two queued turns and before a child's report wakes its parent, so it has to
+    # stay empty for a moment.
+    empty_since = None
+
+    def settled():
+        nonlocal empty_since
+        if rt.turns:
+            empty_since = None
+            return False
+        now = asyncio.get_running_loop().time()
+        empty_since = now if empty_since is None else empty_since
+        return now - empty_since >= settle
+
+    await until(settled, "every turn to finish")
 
 
 async def _texts(client, session_id):
@@ -944,9 +957,11 @@ async def test_message_session_interrupt_runs_before_pending_queue_and_steer(env
     await rt._message_child(parent["id"], {"session": child["id"], "message": "later", "mode": "queue"})
     await rt._message_child(parent["id"], {"session": child["id"], "message": "steered", "mode": "steer"})
     await rt._message_child(parent["id"], {"session": child["id"], "message": "now", "mode": "interrupt"})
+    requests = providers["child"].requests
+    # rt.turns is briefly empty between two queued turns, so idle alone can be seen too early.
+    await until(lambda: len(requests) >= 4, "the child's four requests")
     await _idle(rt)
 
-    requests = providers["child"].requests
     assert len(requests) == 4
     assert "now" in _user_texts(requests[1])[-1]
     assert "later" not in _request_texts(requests[1]) and "steered" not in _request_texts(requests[1])

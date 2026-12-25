@@ -3,7 +3,7 @@
 The clients and the Manager need one answer to "what does this session need?".
 Store has only archive state and durable turn rows; Runtime has the live facts
 (busy turns, pending approvals and questions, escalations and the last failure),
-and unread is a client-side notion that Core does not persist. This module
+and `attention.py` stores what the user has seen. This module
 combines exactly those facts and never writes anything.
 
 Precedence, highest first:
@@ -37,9 +37,8 @@ Current sources and their limits:
 * ``Runtime.errors`` also holds user interruptions. ``failed`` must exclude an
   error whose kind is ``interrupted``; use the durable ``turn.error.kind`` or
   the ``session.error`` event, not key presence in ``errors`` alone.
-* Unread is not persisted anywhere in Core: the TUI and NSH each keep their own
-  set based on what the user has viewed. Pass ``unread`` when a client has
-  reported it; otherwise a non-archived idle-looking session is ``UNKNOWN``,
+* ``unread`` comes from ``Runtime.attention`` (a root whose attention is
+  ``finished``). Without it a non-archived idle-looking session is ``UNKNOWN``,
   never a false ``idle``.
 * Escalations are transient Runtime state cleared when the parent's report is
   delivered. There is no durable escalation queue to read.

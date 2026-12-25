@@ -565,6 +565,11 @@ DELETE_TABLES = (
 
 log = logging.getLogger(__name__)
 
+# Rows one maintenance call looks through, so a scan that matches nothing still releases the writer lock soon.
+TURN_LINK_WINDOW = 1000
+IMAGE_SCAN_WINDOW = 200
+TOOL_SCAN_WINDOW = 500
+
 
 class StoreError(RuntimeError):
     """The database cannot be opened without risking its contents."""
@@ -807,6 +812,7 @@ class Store:
         self.db.execute("pragma synchronous = normal")  # WAL + normal: safe across crashes, fast per-event commits
         self.db.execute("pragma wal_autocheckpoint = 0")  # storeio.WalCheckpointer checkpoints off the loop
         self.db.execute("pragma cache_size = -65536")  # 64 MB writer cache: small delete batches touch many cold pages
+        self.db.execute("pragma temp_store = memory")  # statement journals in RAM: a full temp volume must not read as "unable to open database file"
         self._pins: dict[int, tuple[int, int]] = {}
         self._pin_seq = 0
         self._delete_progress: dict[tuple[str, ...], tuple[int, int, int]] = {}
@@ -1107,7 +1113,8 @@ class Store:
                                 " on conflict(name) do update set value = excluded.value", (str(rows[-1]["id"]),))
         return len(rows)
 
-    def backfill_wire_turn_ids(self, *, limit: int = EVENT_MIGRATION_BATCH) -> int:
+    def backfill_wire_turn_ids(self, *, limit: int = EVENT_MIGRATION_BATCH,
+                               window: int = TURN_LINK_WINDOW) -> int:
         """Attach old diagnostic events to a request turn, resumably and once each.
 
         A durable rowid cursor and `turn_link_checked` marker mean rows that do
@@ -1121,14 +1128,14 @@ class Store:
         rows = self.db.execute(
             "select id, session_id, time from event where id > ? and turn_link_checked = 0"
             " and turn_id is null and type in ('wire_request', 'wire_response', 'wire_event')"
-            " order by id limit ?", (cursor, max(0, limit))).fetchall()
+            " and id <= ? order by id limit ?", (cursor, cursor + window, max(0, limit))).fetchall()
         if not rows:
             # Nothing left in the range: remember the head so the next pass starts
             # from it instead of re-walking the whole suffix every minute.
             with self.db:
                 self.db.execute(
                     "update storage_metrics set turn_link_cursor ="
-                    " (select coalesce(max(id), 0) from event) where id = 1")
+                    " min(?, (select coalesce(max(id), 0) from event)) where id = 1", (cursor + window,))
             return 0
         checked = 0
         with self.db:
@@ -1975,6 +1982,36 @@ class Store:
             " where coalesce(d.migrated, 0) = 0"))
         return out
 
+    def protected_sessions_snapshot(self) -> set[str]:
+        """`protected_sessions` for maintenance, scanned on this thread's read connection: the scans take
+        hundreds of milliseconds on a large database and must not hold the writer lock. The writer is used
+        only while legacy sessions still await adoption."""
+        def read(reader: Store) -> set[str] | None:
+            if reader.db.execute("select 1 from session s left join session_diagnostics d on s.id = d.session_id"
+                                 " where coalesce(d.migrated, 0) = 0 limit 1").fetchone():
+                return None
+            return reader.protected_sessions()
+
+        out = self._threads.read_job(read)
+        return self.protected_sessions() if out is None else out
+
+    def scan(self, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        """A maintenance scan on this thread's read connection, so it never holds the writer lock. It sees
+        the last commit: callers must recheck in their write whatever may have changed since."""
+        return self._threads.read_job(lambda reader: reader.db.execute(sql, params).fetchall())
+
+    def _session_protected(self, session_id: str) -> bool:
+        """Whether `protected_sessions` would hold this one session: indexed lookups, not table scans."""
+        self._migrate_session_lifecycle(session_id)
+        return self.db.execute(
+            "select exists (select 1 from turn_tool where session_id = ?1 and state != 'inserted')"
+            " or exists (select 1 from turn where session_id = ?1 and (status = 'running' or recovery = 'pending'))"
+            " or exists (select 1 from turn_request where session_id = ?1 and status = 'started')"
+            " or exists (select 1 from wait_record where session_id = ?1 and asked is not null and replied is null)"
+            " or exists (select 1 from bash_job where session_id = ?1 and started is not null and finished is null)"
+            " or exists (select 1 from session_diagnostics where session_id = ?1 and keep = 1)",
+            (session_id,)).fetchone()[0] == 1
+
     def _has_open_lifecycle(self, session_id: str) -> bool:
         self._migrate_session_lifecycle(session_id)
         return bool(self.unfinished_bash_jobs(session_id) or self.db.execute(
@@ -1997,6 +2034,20 @@ class Store:
 
     def compact_session(self, session_id: str, *, now: float, idle_seconds: float = 86400,
                         protect_sessions: set[str] | None = None, batch_size: int = 2000) -> dict[str, Any] | None:
+        """`_compact_session`, after looking for unannounced messages without the writer lock.
+
+        `event_id` is stored after `parts`, so that look reads every large message's overflow pages
+        (seconds on a cold cache). A link is never removed, so under the lock only newer messages are left
+        to check."""
+        seen = self.scan("select coalesce(max(seq), 0) from message where session_id = ?", (session_id,))[0][0]
+        if self.scan("select 1 from message where session_id = ? and seq <= ? and event_id is null limit 1",
+                     (session_id, seen)):
+            return None
+        return self._compact_session(session_id, seen_seq=seen, now=now, idle_seconds=idle_seconds,
+                                     protect_sessions=protect_sessions, batch_size=batch_size)
+
+    def _compact_session(self, session_id: str, *, seen_seq: int, now: float, idle_seconds: float,
+                         protect_sessions: set[str] | None, batch_size: int) -> dict[str, Any] | None:
         """Flush a bounded finished-session batch and announce it in the same transaction.
 
         The global resync floor advances to the last removed id, conservatively
@@ -2004,23 +2055,26 @@ class Store:
         Canonical messages, snapshots and execution records are never rewritten.
         """
         self._migrate_session_lifecycle(session_id)
-        if session_id in ((protect_sessions or set()) | self.protected_sessions()):
+        if session_id in (protect_sessions or ()) or self._session_protected(session_id):
             return None
-        if self.db.execute("select 1 from message where session_id = ? and event_id is null limit 1",
-                           (session_id,)).fetchone():
+        if self.db.execute("select 1 from message where session_id = ? and seq > ? and event_id is null limit 1",
+                           (session_id, seen_seq)).fetchone():
             return None
         session = self.session(session_id)
         if session is None or (not session.archived and session.updated > now - idle_seconds):
             return None
         # Include event times: a resumed session's new diagnostics get a full window.
-        latest = self.db.execute("select max(time) from event where session_id = ? and type != 'session.compacted'",
-                                 (session_id,)).fetchone()[0]
+        # Events are appended in time order, so the newest id carries the latest time (an index step, not a scan).
+        newest = self.db.execute("select time from event where session_id = ? and type != 'session.compacted'"
+                                 " order by id desc limit 1", (session_id,)).fetchone()
+        latest = newest[0] if newest else None
         if latest is None or (not session.archived and latest > now - idle_seconds):
             return None
         ids = [r[0] for r in self.db.execute(
             "select id from event where session_id = ? and type != 'session.compacted' order by id limit ?",
             (session_id, max(1, batch_size)))]
-        bounds = self.db.execute("select min(id), max(id) from event where session_id = ?", (session_id,)).fetchone()
+        bounds = self.db.execute("select (select min(id) from event where session_id = ?1),"
+                                 " (select max(id) from event where session_id = ?1)", (session_id,)).fetchone()
         if not ids or any(start <= bounds[1] and end >= bounds[0] for start, end in self._pins.values()):
             return None
         info = {"session_id": session_id, "first_id": ids[0], "last_id": ids[-1], "removed": len(ids), "time": now}
@@ -2053,14 +2107,14 @@ class Store:
         """
         success = max(0.0, success_seconds, debug_seconds)
         failure = max(0.0, failure_seconds, debug_seconds)
-        rows = self.db.execute(
+        rows = self.scan(
             "select e.id, e.session_id, e.time, t.status, t.finished from event e"
-            " join turn t on t.id = e.turn_id"
-            " where e.payload_state = 'full' and e.expires is null"
+            " cross join turn t on t.id = e.turn_id"
+            " where e.payload_state = 'full' and e.payload_bytes >= 0 and e.expires is null"
             " and e.type in ('wire_request', 'wire_response', 'wire_event')"
             " and t.status in ('completed', 'failed', 'interrupted')"
             " and t.recovery != 'pending' and t.finished is not null"
-            " order by e.id limit ?", (max(0, limit),)).fetchall()
+            " order by e.id limit ?", (max(0, limit),))
         with self.db:
             for row in rows:
                 ttl = success if row["status"] == "completed" else failure
@@ -2069,11 +2123,12 @@ class Store:
         # Events written before turn ids existed, or by an older daemon, have no
         # turn link. They remain eligible after the conservative (failure)
         # lifetime, but expiry still skips a protected session.
-        unlinked = self.db.execute(
+        unlinked = self.scan(
             "select id, time from event where turn_id is null and expires is null"
-            " and payload_state = 'full' and type in ('wire_request', 'wire_response', 'wire_event')"
+            " and payload_state = 'full' and payload_bytes >= 0"
+            " and type in ('wire_request', 'wire_response', 'wire_event')"
             " and time < ? order by id limit ?",
-            (time.time() - failure, max(0, limit),)).fetchall()
+            (time.time() - failure, max(0, limit),))
         with self.db:
             for row in unlinked:
                 self.db.execute("update event set expires = ? where id = ? and expires is null",
@@ -2215,7 +2270,7 @@ class Store:
                     "select id, session_id from turn where status != 'running' and recovery != 'pending'"
                     " order by started desc"):
                 keep[row["session_id"]] = keep.get(row["session_id"], 0) + 1
-            protected = self.protected_sessions()
+            protected = {sid for sid in {row["session_id"] for row in turns} if self._session_protected(sid)}
             for row in turns:
                 if row["session_id"] in protected:
                     continue
@@ -2376,7 +2431,7 @@ class Store:
             parts.append(part)
         return Message(message.role, tuple(parts))
 
-    def externalize_message_images(self, *, limit: int = 20) -> int:
+    def externalize_message_images(self, *, limit: int = 20, window: int = IMAGE_SCAN_WINDOW) -> int:
         """Move inline images of older stored user messages to the artifact store, a few messages per call.
 
         Messages saved before images were stored by reference keep their bytes in `message.parts`; this rewrites
@@ -2387,13 +2442,13 @@ class Store:
         cursor = metric["image_cursor"] if metric else 0
         rows = self.db.execute(
             "select rowid, id, session_id, parts, created from message where rowid > ? and role = 'user'"
-            " and instr(parts, '\"data_url\": \"data:') > 0 order by rowid limit ?",
-            (cursor, max(0, limit))).fetchall()
+            " and instr(parts, '\"data_url\": \"data:') > 0 and rowid <= ? order by rowid limit ?",
+            (cursor, cursor + window, max(0, limit))).fetchall()
         if not rows:
             # New messages are stored by reference, so later passes start from the newest message.
             with self.db:
-                self.db.execute("update storage_metrics set image_cursor = (select coalesce(max(rowid), 0) from message)"
-                                " where id = 1")
+                self.db.execute("update storage_metrics set image_cursor = min(?, (select coalesce(max(rowid), 0)"
+                                " from message)) where id = 1", (cursor + window,))
             return 0
         rewritten = 0
         with self.db:
@@ -3498,15 +3553,21 @@ class Store:
                     return part.get("output")
         return None
 
-    def dedupe_tool_outputs(self, *, limit: int = EVENT_MIGRATION_BATCH) -> int:
+    def dedupe_tool_outputs(self, *, limit: int = EVENT_MIGRATION_BATCH, window: int = TOOL_SCAN_WINDOW) -> int:
         """Drop the second copy of old tool outputs, resumably: an `inserted` row whose output equals its result
         in the tool message keeps none (`_tool_row` reads it from there). Returns the rows cleared."""
         metric = self.db.execute("select tool_output_cursor from storage_metrics where id = 1").fetchone()
         cursor = metric["tool_output_cursor"] if metric else 0
         rows = self.db.execute(
             "select rowid, session_id, call_id, output from turn_tool where rowid > ? and state = 'inserted'"
-            " and output is not null order by rowid limit ?", (cursor, max(0, limit))).fetchall()
+            " and output is not null and rowid <= ? order by rowid limit ?",
+            (cursor, cursor + window, max(0, limit))).fetchall()
         if not rows:
+            # Step over a window with nothing to clear, but never past the newest rows: they may still finish.
+            last = self.db.execute("select coalesce(max(rowid), 0) from turn_tool").fetchone()[0]
+            if cursor + window < last:
+                with self.db:
+                    self.db.execute("update storage_metrics set tool_output_cursor = ? where id = 1", (cursor + window,))
             return 0
         cleared = 0
         with self.db:
@@ -4031,7 +4092,7 @@ def _serialize_methods(cls: type[Store]) -> None:
     import functools
     import inspect
 
-    skip = {"read_transaction", "close", "_open_reader", "log_generation", "is_hidden", "set_wal_truncate"}
+    skip = {"read_transaction", "close", "_open_reader", "protected_sessions_snapshot", "scan", "schedule_wire_expiry", "compact_session", "log_generation", "is_hidden", "set_wal_truncate"}
     for name, fn in list(vars(cls).items()):
         if name.startswith("__") or name in skip or not inspect.isfunction(fn) or inspect.isgeneratorfunction(fn):
             continue

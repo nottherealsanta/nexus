@@ -163,6 +163,34 @@ def test_plan_is_48_interleaved_sessions():
     assert {p["arm"] for p in plan[::2]} == {"on", "off"}
 
 
+def test_model_filter_covers_plan_credentials_projection_and_report(tmp_path, monkeypatch, capsys):
+    sonnet = ["--model", trial.MODELS[0]]
+    out = tmp_path / "r.jsonl"
+    assert trial.main(["run", "--dry-run", "--live", "--out", str(out), *sonnet]) == 0
+    printed = capsys.readouterr().out
+    assert "24 sessions planned (live), 24 to run" in printed and "deepseek" not in printed
+    with pytest.raises(SystemExit):
+        trial.main(["run", "--dry-run", "--model", "other/model", "--out", str(out)])
+    options = trial.parser().parse_args(["run", "--live"])
+    options.fake_lsp = False
+    monkeypatch.setattr(trial.shutil, "which", lambda name: "/bin/true" if name != "rustup" else None)
+    todo = trial.selected_plan("live", trial.MODELS[:1])
+    assert trial.preflight(options, todo, {"CLAUDE_CODE_OAUTH_TOKEN": "fake"}) is None
+
+    fake_live(monkeypatch, ["ok"] * 24)
+    assert trial.main(["run", "--live", "--limit", "2", "--out", str(out), *sonnet]) == 0
+    printed = capsys.readouterr().out
+    assert "Projection for the 22 remaining sessions" in printed and "deepseek" not in printed
+    assert trial.main(["run", "--live", "--out", str(out), *sonnet]) == 0
+    records = trial.read_records(out)
+    assert len(trial.latest(records)) == 24
+    assert "## Decision: incomplete" not in trial.report(records, trial.MODELS[:1])
+    assert "24 of 48 sessions" in trial.report(records)
+    capsys.readouterr()
+    assert trial.main(["report", "--out", str(out), *sonnet]) == 0
+    assert "## Decision: keep it off" in capsys.readouterr().out
+
+
 def test_resume_skips_finished_and_repeats_infra_only_with_the_flag(tmp_path):
     plan = trial.build_plan("mock")[:3]
     path = tmp_path / "r.jsonl"

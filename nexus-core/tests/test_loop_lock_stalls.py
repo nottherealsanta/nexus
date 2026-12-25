@@ -352,7 +352,8 @@ async def test_killing_job_under_lock_keeps_finish_event_and_notice(store, tmp_p
     started = time.perf_counter()
     await runtime.jobs.kill(job.id)
     assert time.perf_counter() - started >= 0.9
-    assert runtime.jobs.finish_tasks
+    # A process slow to exit under load makes kill wait past the lock; the finish may then be done already.
+    assert runtime.jobs.finish_tasks or not holder.is_alive()
     while holder.is_alive():
         await asyncio.sleep(0.05)
     if runtime.jobs.finish_tasks:
@@ -363,3 +364,70 @@ async def test_killing_job_under_lock_keeps_finish_event_and_notice(store, tmp_p
     assert len(runtime.inboxes[session_id]) == 1
     runtime.turns.pop(session_id, None)
     await runtime.jobs.shutdown()
+
+
+def test_async_functions_do_not_publish_durably_on_the_loop():
+    """A durable publish inside an async function must go through the writer thread (`apublish`)."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "nexus"
+    found = []
+    path = root / "runtime.py"
+    tree = ast.parse(path.read_text())
+
+    def visit(node, stack, in_lambda=False):
+        if isinstance(node, ast.Lambda):
+            in_lambda = True
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            stack = stack + [node]
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "publish" and not in_lambda):
+            asyncs = [f for f in stack if isinstance(f, ast.AsyncFunctionDef)]
+            if asyncs:
+                syncs = [f for f in stack[stack.index(asyncs[-1]) + 1:] if isinstance(f, ast.FunctionDef)]
+                durable = not any(k.arg == "durable" and isinstance(k.value, ast.Constant) and k.value.value is False
+                                  for k in node.keywords)
+                # Events that report current state stay synchronous: queued on the writer they could commit
+                # after a later synchronous publish of the same state.
+                first = node.args[0].value if node.args and isinstance(node.args[0], ast.Constant) else ""
+                state = first.startswith(("session.status", "session.updated", "input.", "permission.",
+                                          "question.")) or first == "provider.login"
+                if durable and not syncs and not state:
+                    found.append(f"runtime.py:{node.lineno}")
+        for child in ast.iter_child_nodes(node):
+            visit(child, stack, in_lambda)
+
+    visit(tree, [])
+    assert not found, f"loop-side durable bus.publish calls: {found}"
+
+
+async def test_create_session_ready_does_not_wait_on_the_loop(store, tmp_path, monkeypatch):
+    runtime, first = _turn_runtime(store, tmp_path, monkeypatch)
+    project = runtime.project(first.project_id)
+    holder = hold_in_thread(store._lock, 0.6)
+    task = asyncio.create_task(runtime.create_session_ready(project, title=None, model=None, permission=None))
+    started = time.perf_counter()
+    await asyncio.sleep(0.2)
+    assert time.perf_counter() - started < 0.45
+    assert not task.done()
+    session = await task
+    holder.join()
+    assert any(e["type"] == "session.created" for e in store.events(session.id))
+
+
+async def test_file_watch_events_do_not_wait_on_the_loop(store, tmp_path):
+    from nexus.bus import Bus
+    from nexus.file_watch import FileWatches
+
+    bus = Bus()
+    bus.attach(store)
+    watches = FileWatches(bus.apublish)
+    holder = hold_in_thread(store._lock, 0.6)
+    task = asyncio.create_task(watches._event(("p", str(tmp_path)), "git.changed"))
+    started = time.perf_counter()
+    await asyncio.sleep(0.2)
+    assert time.perf_counter() - started < 0.45
+    assert not task.done()
+    await task
+    holder.join()

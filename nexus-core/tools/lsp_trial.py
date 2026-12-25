@@ -5,6 +5,8 @@
     uv run python tools/lsp_trial.py run --live --limit 2    # real, billed model calls
     uv run python tools/lsp_trial.py report --out FILE
 
+`--model REF` (repeatable, both commands) limits the trial to those models; the default is all of MODELS.
+
 Each session is one child process with its own scratch NEXUS10_HOME, an in-process Core (no server, so no
 automations, Manager, PWA or push), and a fresh checkout of the pinned commit in `lsp_trial_data/tasks.json`.
 
@@ -69,6 +71,10 @@ def build_plan(mode: str) -> list[dict[str, Any]]:
                     plan.append({"key": f"{mode}:{model}:{task}:{arm}:{run}", "mode": mode, "model": model,
                                  "task": task, "arm": arm, "run": run})
     return plan
+
+
+def selected_plan(mode: str, models: tuple[str, ...]) -> list[dict[str, Any]]:
+    return [item for item in build_plan(mode) if item["model"] in models]
 
 
 def read_records(path: Path) -> list[dict[str, Any]]:
@@ -634,7 +640,8 @@ def preflight(options: argparse.Namespace, todo: list[dict[str, Any]], secrets: 
 
 def command_run(options: argparse.Namespace) -> int:
     mode = "live" if options.live else "mock"
-    plan = build_plan(mode)[: options.limit]
+    selected = selected_plan(mode, options.models)
+    plan = selected[: options.limit]
     out = Path(options.out or Path.home() / "nexus-lsp-trial" / f"{mode}.jsonl").expanduser().resolve()
     records = read_records(out)
     if any(r.get("mode") != mode for r in records):
@@ -670,8 +677,9 @@ def command_run(options: argparse.Namespace) -> int:
                   f"sessions not run. Last reason: {reason}", flush=True)
             break
     if ran:
-        print(projection(ran, build_plan(mode), latest(read_records(out))))
-    failed = [r for r in latest(read_records(out)).values() if r.get("status") != "ok"]
+        print(projection(ran, selected, latest(read_records(out))))
+    failed = [r for r in latest(read_records(out)).values()
+              if r["model"] in options.models and r.get("status") != "ok"]
     if failed:
         print(f"{len(failed)} infrastructure failures; repeat them only with --retry-infra")
     print(f"results: {out}")
@@ -689,13 +697,14 @@ def projection(ran: list[dict[str, Any]], plan: list[dict[str, Any]], done: dict
                      f"cached={record.get('cached_tokens', 0):,} output={record.get('output_tokens', 0):,} "
                      f"cost={'unknown' if cost is None else f'${cost:.3f}'} {record['status']}")
     remaining = [item for item in plan if item["key"] not in done]
-    measured = [r for r in done.values() if r.get("status") == "ok"]
+    models = tuple(dict.fromkeys(item["model"] for item in plan))
+    measured = [r for r in done.values() if r["model"] in models and r.get("status") == "ok"]
     if not remaining or not measured:
         lines.append(f"{len(remaining)} sessions remain" + ("; no good session to project from" if remaining else ""))
         return "\n".join(lines)
     lines.append(f"Projection for the {len(remaining)} remaining sessions "
                  f"(rough: averages of {len(measured)} finished ones, tasks differ in size):")
-    for model in MODELS:
+    for model in models:
         left = sum(item["model"] == model for item in remaining)
         own = [r for r in measured if r["model"] == model]
         basis = own or measured
@@ -741,7 +750,8 @@ def decide(rows: list[dict[str, Any]], expected: int) -> dict[str, Any]:
             "correct": correct, "steps_on": on, "steps_off": off, "drop": drop, "worse_tasks": worse}
 
 
-def report(records: list[dict[str, Any]]) -> str:
+def report(records: list[dict[str, Any]], models: tuple[str, ...] = MODELS) -> str:
+    records = [r for r in records if r["model"] in models]
     if not records:
         return "No results."
     mode = records[0]["mode"]
@@ -755,7 +765,7 @@ def report(records: list[dict[str, Any]]) -> str:
     lines += [header, "|" + "---|" * 14]
     unclear = []
     for task in TASKS:
-        for model in MODELS:
+        for model in models:
             cells = {arm: [r for r in rows if (r["task"], r["model"], r["arm"]) == (task, model, arm)]
                      for arm in ARMS}
             for arm, group in cells.items():
@@ -778,7 +788,7 @@ def report(records: list[dict[str, Any]]) -> str:
                 gap = abs(sum(r["grade"]["correct"] for r in on) - sum(r["grade"]["correct"] for r in off))
                 if overlap or gap == 1:
                     unclear.append(f"{task}/{model.split('/')[1]}")
-    result = decide(rows, len(build_plan(mode)))
+    result = decide(rows, len(selected_plan(mode, models)))
     lines += ["", f"## Decision: {result['verdict']}"]
     if "reason" in result:
         lines.append(result["reason"])
@@ -817,7 +827,11 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--fake-lsp", action="store_true", help="mock only: the test suite's fake language server")
     run.add_argument("--scratch", help="parent directory for scratch homes and checkouts")
     run.set_defaults(max_steps=MAX_STEPS, timeout=TIMEOUT_S, mock_fault=None)
-    commands.add_parser("report").add_argument("--out", required=True)
+    report_command = commands.add_parser("report")
+    report_command.add_argument("--out", required=True)
+    for command in (run, report_command):
+        command.add_argument("--model", action="append", choices=MODELS, dest="models",
+                             help="only this model (repeatable; default all)")
     return top
 
 
@@ -826,8 +840,9 @@ def main(argv: list[str] | None = None) -> int:
     if argv == ["_child"]:
         return child()
     options = parser().parse_args(argv)
+    options.models = tuple(m for m in MODELS if m in (options.models or MODELS))
     if options.command == "report":
-        print(report(read_records(Path(options.out).expanduser())))
+        print(report(read_records(Path(options.out).expanduser()), options.models))
         return 0
     return command_run(options)
 

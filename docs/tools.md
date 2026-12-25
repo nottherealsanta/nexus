@@ -925,6 +925,9 @@ package progress rows are summarized; warnings, errors and test results are not 
 `timeout` on bash and `wait` on bash_output. Tool records carry structured shell status, exit code or signal,
 job id and pipeline warning. Nonzero exit is not a tool failure.
 
+Core also records which commands were tests, linters, type checks or builds and how they ended (foreground,
+background and inside `code`), for the turn footer; see [api.md](api.md#checks). It changes no tool output or schema.
+
 ## Background bash jobs
 
 A background job runs in the caller's directory in its own process group,
@@ -1347,6 +1350,30 @@ the function is bound in older sessions too. It returns a dict (`status`, `serve
 hooks (matcher `lsp`), approval, one `code.call` event (its `output` is the dict as
 JSON text) and cancellation. Cancelling a cell cancels the lookup, not the language
 server. Each caller of a shared kernel uses its own directory, rules and approval.
+
+`path` may be a directory. `definition`, `references`, `implementations`, `hover` and
+`symbols` with a query (or `symbol`) then search the language projects under or
+containing it, chosen by a text search inside the directory; results may come from
+anywhere in those projects, and several definitions return `ambiguous`. A `symbols`
+outline and `diagnostics` need a file and return `unsupported`. A path that does not
+exist returns `not_found`; malformed arguments still raise.
+
+**Result shape.** `status` is `ok`, `partial` (the answer may miss something; the note says
+why), `indexing`, `ambiguous`, `not_found`, `unsupported` or `unavailable`. Each item has
+`path`, `line` and `text`; `end_line` only when it differs from `line`; `count` when the line
+holds more than one reference; `severity` on diagnostics. `name` and `kind` are on each item,
+except for `references`, where they are once at the top. `total` counts every reference, not
+every line.
+
+Before a lookup the server is told of files created, changed or deleted on disk by anything
+(renames are a delete and a create). The comparison has 0.3 s; if it does not finish, or a
+result still does not match the line on disk after one retry, the status is `partial`. Rust
+`diagnostics` are always `partial`: only rust-analyzer's own checks run, so use `cargo check`
+for compiler errors. A file that is not of the given `language` is `unsupported`. Python
+`references` include import lines and are `partial` when other lines use `.name` without being
+among the results (the server cannot follow a member through an untyped value; some of those lines
+may belong to something else), so check them with `grep`. A name is resolved through inherited members, trait
+defaults, fields and module paths (`pkg.mod.NAME`); a re-export does not make it ambiguous.
 
 Permissions are checked as `lsp` and, when `path` is given, also as `read` on it: a
 deny on either refuses (a session grant for `lsp` does not override it), and an ask on

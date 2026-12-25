@@ -73,6 +73,7 @@ async def test_snapshot_has_a_watermark_state_and_a_bounded_session_view(daemon)
     await _idle(rt, session["id"])
     await client.call("POST", f"/api/session/{session['id']}/prompt", {"text": "second"})
     await _idle(rt, session["id"])
+    await rt.attention.settle()  # session.attention follows the turn
 
     snapshot = await client.snapshot(session["id"], message_limit=2)
     assert snapshot["watermark"]["generation"] == rt.store.log_generation()

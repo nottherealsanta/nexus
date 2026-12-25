@@ -42,6 +42,41 @@ log = logging.getLogger(__name__)
 FAILURE_WINDOW = 60.0
 LEASE_RENEW_SECONDS = 15.0
 INITIALIZE_TIMEOUT = 20.0
+SYNC_BUDGET = 0.3  # seconds a lookup may spend comparing the project with the disk
+FIRST_SCAN_BUDGET = 5.0
+MAX_OPENED_CHANGES = 50  # more changed files than this are only announced, not opened
+SETTLE_SECONDS = 0.15  # rust-analyzer loads announced files on another thread
+UNSCANNED_DIRS = frozenset({"node_modules", "target", "venv", "__pycache__", "site-packages"})
+CREATED, CHANGED, DELETED = 1, 2, 3
+
+
+def _stamp(path: Path | str) -> tuple[int, int] | None:
+    try:
+        info = os.stat(path)
+    except OSError:
+        return None
+    return info.st_mtime_ns, info.st_size
+
+
+def _scan(root: Path, relevant: Callable[[Path], bool], budget: float) -> tuple[dict[Path, tuple[int, int]], bool]:
+    """The server's files under `root` with their mtime and size, and whether all were seen. Blocking."""
+    deadline = time.monotonic() + budget
+    found: dict[Path, tuple[int, int]] = {}
+    pending = [str(root)]
+    while pending:
+        if time.monotonic() > deadline:
+            return found, False
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for item in entries:
+                    if item.is_dir(follow_symlinks=False):
+                        if not item.name.startswith(".") and item.name not in UNSCANNED_DIRS:
+                            pending.append(item.path)
+                    elif relevant(Path(item.path)) and (stamp := _stamp(item.path)) is not None:
+                        found[Path(item.path)] = stamp
+        except OSError:
+            continue
+    return found, True
 
 
 def _unknown_status(reason: str, language: str | None = None, root: str | None = None) -> AcquireResult:
@@ -86,6 +121,8 @@ class AcquireResult:
     server: str | None = None
     reason: str | None = None
     _release: Callable[[], None] | None = field(default=None, repr=False, compare=False)
+    fresh: bool = True  # False when the project could not be compared with the disk in time
+    refresh: Callable[[], Any] | None = field(default=None, repr=False, compare=False)
 
     def release(self) -> None:
         callback = self._release
@@ -145,6 +182,9 @@ class _Entry:
     quiescent: bool = False
     lock_failure: str | None = None
     progress_seen: bool = False
+    loaded: bool = False  # a server_status server has been ready once
+    held_changes: dict[str, int] = field(default_factory=dict)  # uri -> change type, until loaded
+    files: dict[Path, tuple[int, int]] = field(default_factory=dict)  # what the server was last told of
     progress_ended: bool = False
     progress_active: set[Any] = field(default_factory=set)
     sync_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -339,6 +379,7 @@ class LspManager:
                 entry.ready = True
                 entry.indexing = False
                 entry.reason = None
+                self._loaded(entry)
                 return _StartOutcome("ok")
             entry.ready = False
             entry.indexing = True
@@ -363,6 +404,19 @@ class LspManager:
         entry.reason = ("waiting for progress completion" if entry.progress_seen
                         else "waiting for progress to start")
         return _StartOutcome("indexing", entry.reason)
+
+    def _loaded(self, entry: _Entry) -> None:
+        """First readiness: send the watched-file changes held back during the initial load."""
+        entry.loaded = True
+        if entry.held_changes and entry.client is not None:
+            changes = [{"uri": uri, "type": kind} for uri, kind in entry.held_changes.items()]
+            entry.held_changes = {}
+            self._track_watch_task(self._notify_watched(entry.client, changes))
+
+    @staticmethod
+    async def _notify_watched(client: LspClient, changes: list[dict[str, Any]]) -> None:
+        with contextlib.suppress(LspError, OSError, TimeoutError):
+            await client.notify("workspace/didChangeWatchedFiles", {"changes": changes})
 
     async def _wait_ready(self, entry: _Entry, deadline: float, limit: float) -> _StartOutcome:
         loop = asyncio.get_running_loop()
@@ -399,6 +453,8 @@ class LspManager:
         )
         entry.client = client
         try:
+            entry.files, _complete = await asyncio.to_thread(
+                _scan, entry.root.resolve(), lambda path: self._watched_relevant(entry, path), FIRST_SCAN_BUDGET)
             await client.start()
             capabilities = {
                 **DEFAULT_CLIENT_CAPABILITIES,
@@ -578,24 +634,61 @@ class LspManager:
             if client is None or client.returncode is not None:
                 continue
             root = entry.root.resolve()
-            watched: list[dict[str, Any]] = []
+            changes: dict[Path, int] = {}
             for path in resolved_paths:
-                if not self._watched_relevant(entry, path):
+                if not self._watched_relevant(entry, path) or not path.is_relative_to(root):
                     continue
-                try:
-                    path.relative_to(root)
-                except ValueError:
-                    continue
-                uri = file_uri(path)
-                if uri in client.documents:
-                    await self._sync_path_entry(entry, path)
-                    if not path.is_file():
-                        watched.append({"uri": uri, "type": 3})
+                stamp = _stamp(path)
+                if stamp is None:
+                    entry.files.pop(path, None)
+                    changes[path] = DELETED
                 else:
-                    watched.append({"uri": uri, "type": 2 if path.is_file() else 3})
-            if watched:
-                with contextlib.suppress(LspError, OSError, TimeoutError):
-                    await client.notify("workspace/didChangeWatchedFiles", {"changes": watched})
+                    changes[path] = CHANGED if path in entry.files or file_uri(path) in client.documents else CREATED
+                    entry.files[path] = stamp
+            await self._apply_changes(entry, changes)
+
+    async def _apply_changes(self, entry: _Entry, changes: dict[Path, int]) -> None:
+        client = entry.client
+        if not changes or client is None or client.returncode is not None:
+            return
+        # rust-analyzer told of a Cargo.lock change during its first load can report quiescent with an
+        # empty crate graph for good.
+        holding = entry.spec.ready == "server_status" and not entry.loaded
+        for path, kind in changes.items():
+            # An opened document takes effect before the next request; an announcement alone may not.
+            opened = file_uri(path) in client.documents
+            source = path.suffix.lower() in entry.spec.extensions
+            if opened or (source and kind != DELETED and not holding and len(changes) <= MAX_OPENED_CHANGES):
+                await self._sync_path_entry(entry, path)
+        watched = [{"uri": file_uri(path), "type": kind} for path, kind in changes.items()]
+        if holding:
+            entry.held_changes.update((change["uri"], change["type"]) for change in watched)
+        else:
+            await self._notify_watched(client, watched)
+
+    async def _refresh(self, entry: _Entry) -> tuple[bool, bool]:
+        """Tell the server what changed on disk; returns (everything was compared, the file set or a manifest moved)."""
+        root = entry.root.resolve()
+        try:
+            async with asyncio.timeout(SYNC_BUDGET * 3):
+                found, complete = await asyncio.to_thread(
+                    _scan, root, lambda path: self._watched_relevant(entry, path), SYNC_BUDGET)
+                changes: dict[Path, int] = {}
+                for path, stamp in found.items():
+                    known = entry.files.get(path)
+                    if known != stamp:
+                        changes[path] = CREATED if known is None else CHANGED
+                        entry.files[path] = stamp
+                if complete:
+                    for path in [path for path in entry.files if path not in found]:
+                        del entry.files[path]
+                        changes[path] = DELETED
+                await self._apply_changes(entry, changes)
+        except TimeoutError:
+            return False, True
+        moved = any(kind != CHANGED or path.suffix.lower() not in entry.spec.extensions
+                    for path, kind in changes.items())
+        return complete, moved
 
     def _watch_published(self, kind: str, data: dict[str, Any]) -> None:
         if kind not in ("files.changed", "git.changed"):
@@ -867,6 +960,15 @@ class LspManager:
                                  reason="the language server was stopped")
         if entry.client is not None:
             await self._sync_path_entry(entry, path)
+        fresh = True
+        if outcome.status == "ok" and entry.client is not None:
+            fresh, moved = await self._refresh(entry)
+            if moved and entry.spec.ready == "server_status":
+                await asyncio.sleep(SETTLE_SECONDS)
+                outcome = await self._wait_ready(entry, deadline, limit)
+                if outcome.status == "unavailable":
+                    return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
+                                         server=entry.server_path, reason=outcome.reason)
         async with self._lock:
             if entry.stopping or self.entries.get(entry.key) is not entry:
                 return AcquireResult(status="unavailable", language=entry.language, root=str(entry.root),
@@ -876,7 +978,10 @@ class LspManager:
                     status="indexing", language=entry.language, root=str(entry.root), server=entry.server_path,
                     reason=entry.stale_reason or "the language server is stale after a bulk file change",
                 )
-            return self._result_for(entry, outcome)
+            result = self._result_for(entry, outcome)
+            result.fresh = fresh
+            result.refresh = lambda: self._refresh(entry)
+            return result
 
     # --- status, stop and shutdown ---------------------------------------------------------------------------
 

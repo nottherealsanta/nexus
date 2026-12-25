@@ -299,10 +299,28 @@ def check_rust_builds() -> list[Row]:
                  f"remove with `rm -rf {cargo_env.cargo_home() / 'build'}/{cargo_env.PREFIX}*` (rebuilt on the next cargo build)")]
 
 
+def check_disk() -> Row:
+    """Free space on the home's and the temporary folder's volumes; low space names the largest build folders."""
+    from . import diskspace
+
+    measured = diskspace.measure()
+    state = diskspace.classify(measured.get("free_bytes"))
+    volumes = "; ".join(f"{volume['name']} {volume['path']}: {diskspace.format_bytes(volume['free_bytes'])} free"
+                        for volume in measured["volumes"])
+    if state == "ok":
+        return _row("disk", "ok", volumes)
+    folders = diskspace.scan_build_folders()
+    if folders:
+        volumes += "; largest Nexus build folders: " + ", ".join(
+            f"{item['path']} ({diskspace.format_bytes(item['bytes'])})" for item in folders)
+    return _row("disk", "fail" if state == "critical" else "warn", volumes + " (remove with `rm -rf ~/.cargo/build/nexus-*`)")
+
+
 def run() -> list[Row]:
     found = daemon.discover()
     return [check_daemon(found), check_sign_ins(), check_catalog(), check_config(), check_agents(), check_containers(), check_search(),
-            check_firecrawl(), check_browser(), check_mcp(found), *check_lsp(found), *check_voice(), check_rg(), *check_zmx(), *check_rust_builds()]
+            check_firecrawl(), check_browser(), check_mcp(found), *check_lsp(found), *check_voice(), check_rg(), *check_zmx(),
+            check_disk(), *check_rust_builds()]
 
 
 RELEASES_URL = "https://api.github.com/repos/nottherealsanta/nexus/releases/latest"

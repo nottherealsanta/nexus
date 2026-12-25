@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from nexus.llmhub.catalog import models_for
@@ -189,3 +191,38 @@ def test_ledger_totals_price_a_session_from_models_dev():
     assert totals["input"] == 1_000_000 and totals["requests"] == 2
     assert totals["cost"] == pytest.approx({"input": 1.8, "cached": 0.12, "output": 1.5, "total": 3.42})
     assert ledger_totals(data, {"claude/unknown": row})["cost"] is None
+
+
+def _fake_catalog(tmp_path, monkeypatch, catalog):
+    import json
+
+    path = tmp_path / "models.dev.json"
+    path.write_text(json.dumps(CATALOG))
+    monkeypatch.setattr(catalog, "cache_path", lambda: path)
+    return path
+
+
+async def test_opendesign_discovery_is_cached_and_keyed_by_credentials(tmp_path, monkeypatch):
+    from nexus.llmhub import catalog
+
+    _fake_catalog(tmp_path, monkeypatch, catalog)
+    monkeypatch.setenv("OPENDESIGN_API_KEY", "first-key")
+    calls: list[str] = []
+
+    async def discover(api_key, base_url=None, **kwargs):
+        calls.append(api_key)
+        await asyncio.sleep(0.02)
+        return [catalog.ModelInfo("opendesign", "m1", "m1", None, None, True, (), None, None, None, None)]
+
+    monkeypatch.setattr(catalog, "discover_opendesign", discover)
+    data, _ = await catalog.load()
+    one, two = await asyncio.gather(catalog.list_models(data, "opendesign"), catalog.list_models(data, "opendesign"))
+    assert [m.id for m in one] == [m.id for m in two] == ["m1"]
+    assert calls == ["first-key"]  # concurrent callers share one discovery
+    assert len(await catalog.list_models(data, "opendesign")) == 1
+    assert calls == ["first-key"]
+    monkeypatch.setenv("OPENDESIGN_API_KEY", "second-key")
+    assert len(await catalog.list_models(data, "opendesign")) == 1
+    assert calls == ["first-key", "second-key"]
+    monkeypatch.delenv("OPENDESIGN_API_KEY")
+    assert await catalog.list_models(data, "opendesign") == []

@@ -1241,10 +1241,10 @@ class ManagerService:
     def facts(self, sessions: list[Session]) -> dict[str, SessionFacts]:
         """Live facts for each session; roots roll their whole tree up, as the clients' rail counts do.
 
-        Core has no unread source (it is a client-side notion), so ``unread`` is reported as ``False``:
-        a settled session is ``idle``, and ``finished_unread`` is never produced here.
+        ``unread`` is `attention.py`'s ``finished``: a result no client has shown yet.
         """
         runtime = self.runtime
+        unread = runtime.attention.finished()
         approvals = Counter(sid for sid, _, _ in runtime.approvals.values())
         questions = Counter(q.session_id for q in runtime.questions.values())
         escalated = {sid for sid, blocks in runtime.escalations.items() if blocks}
@@ -1272,7 +1272,7 @@ class ManagerService:
                 pending_approvals=sum(approvals[m] for m in members),
                 pending_questions=sum(questions[m] for m in members),
                 escalations=sum(1 for m in members if m in escalated),
-                failed=session.id in failed, busy=any(m in busy for m in members), unread=False)
+                failed=session.id in failed, busy=any(m in busy for m in members), unread=session.id in unread)
         return facts
 
     def states(self, sessions: list[Session]) -> dict[str, str]:

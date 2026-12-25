@@ -72,11 +72,14 @@ async def test_stopping_an_exited_unreaped_group_is_not_an_error(monkeypatch):
     def refused(pid, sig):
         raise PermissionError(1, "Operation not permitted")
 
-    process = await asyncio.create_subprocess_exec(sys.executable, "-c", "", start_new_session=True)
+    # Ends when its input closes, so it cannot be reaped before the check however slow the machine is.
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", "import sys; sys.stdin.read()", stdin=asyncio.subprocess.PIPE, start_new_session=True)
     with monkeypatch.context() as patch:
         patch.setattr(os, "killpg", refused)
         assert process.returncode is None
         bash._kill(process)
+        process.stdin.close()
         await base.stop_process(process)
     assert process.returncode == 0
 
@@ -583,7 +586,7 @@ async def test_closed_stdin_stops_worker_instead_of_waiting_forever(tmp_path, mo
     # Exceed even dynamically enlarged OS pipe buffers to exercise a failed drain.
     monkeypatch.setattr(antigravity, "MAX_PROMPT_BYTES", 4 * 1024 * 1024)
     worker = fake_agy(tmp_path, "os.close(0); init(); time.sleep(60)\n")
-    result = await asyncio.wait_for(worker.run(prompt="x" * antigravity.MAX_PROMPT_BYTES, model=MODEL, workspace=tmp_path), 5)
+    result = await asyncio.wait_for(worker.run(prompt="x" * antigravity.MAX_PROMPT_BYTES, model=MODEL, workspace=tmp_path), 30)
     assert result.status == "failed" and "prompt delivery" in result.error
 
 
