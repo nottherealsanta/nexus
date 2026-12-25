@@ -3025,6 +3025,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 parts.insert(0, {"type": "text", "text": text})
             if not parts:
                 raise ValueError("input cannot be empty")
+        if body.get("mode") == "interrupt":
+            return JSONResponse(await runtime.interrupt_input(sid, iid, parts))
         item = runtime.inputs.update(sid, iid, mode=body.get("mode"), parts=parts)
         runtime.bus.publish("input.updated", item, session_id=sid)
         return JSONResponse(item)

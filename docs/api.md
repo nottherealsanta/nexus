@@ -322,7 +322,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/session/{id}/fork` | `{"message_id": "msg_…"}` and required `Idempotency-Key` | 201 `{session, draft}`. Creates an idle session from the settled transcript strictly before that user message; the selected message is returned unchanged as an unsent editable draft. Rejects non-user/unsafe boundaries and busy or unreconciled sources. Pending inputs are neither copied nor run. `draft.compose` is `{text, pastes, images}` in the shapes `POST …/prompt` accepts: `text` carries one marker per collapsed paste (`pastes` holds the full content), `images` carry `data_url` bytes; the `[Image A]` labels are dropped. |
 | GET | `/api/session/{id}/input` | | `{inputs, held}` |
 | POST | `/api/session/{id}/input/next` | | release a held queue and send its next item |
-| PATCH | `/api/session/{id}/input/{iid}` | `{text?, mode?}` | edit text, or promote `queue` to `steer`. The id, mode, images and collapsed pastes are kept (only the plain text parts are replaced). 404 once the input is dispatched (no longer pending), 409 while it is being claimed for a turn |
+| PATCH | `/api/session/{id}/input/{iid}` | `{text?, mode?}` | edit text, promote `queue` to `steer`, or `mode: "interrupt"` to run it now ([Pending inputs](#pending-inputs-steer-and-queue)). The id, mode, images and collapsed pastes are kept (only the plain text parts are replaced). 404 once the input is dispatched (no longer pending), 409 while it is being claimed for a turn |
 | DELETE | `/api/session/{id}/input/{iid}` | | remove it and return its parts |
 | POST | `/api/session/{id}/input/{iid}/move` | `{before}` | reorder pending input |
 | POST | `/api/session/{id}/continue` | `{}` | 202 with turn provenance; starts a turn from the stored context and adds no user message. 409 busy/archived/unreconciled, 400 empty, 404 unknown |
@@ -2386,6 +2386,16 @@ another model step. Queued inputs start subsequent turns in order.
 `GET /api/session/{id}/input` returns `{inputs, held}`. `PATCH
 /api/session/{id}/input/{iid}` edits `text` or promotes `mode` from queue to
 steer; `DELETE` removes the input and returns its parts for draft restoration.
+
+`PATCH` with `{mode: "interrupt", text?}` takes a pending `steer` or `queue` input,
+applies `text` first, interrupts the running turn as `POST …/interrupt` does, and
+starts a turn with that input. Other pending inputs stay and run after it. An idle
+session just starts it, even when the queue is held. The 200 response is the input
+(`{id, session_id, parts, created, position, state: "pending", held: false,
+origin?}`) plus `mode: "interrupt", turn_id, interrupted` (false when nothing was
+running). It leaves the list with the usual `input.delivered`. External workers,
+archived and closing sessions get 409 before anything is cancelled. If it is
+refused or the new turn cannot start, the input stays pending.
 `POST .../input/{iid}/move` with `{before: iid}` reorders pending input.
 `POST /api/session/{id}/input/next` releases a held queue and sends its next item.
 Pending inputs and held sessions are included in `/api/snapshot`.

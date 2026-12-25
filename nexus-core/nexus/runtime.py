@@ -4254,7 +4254,8 @@ class Runtime:
             approve=approve,
             inbox=lambda: self.inboxes.pop(session.id, []),
             steering=lambda: [(iid, message_from_json({"role": "user", "parts": json.loads(parts)}))
-                              for iid, parts in self.store.pending_steers(session.id)],
+                              for iid, parts in self.store.pending_steers(session.id)
+                              if iid not in self.inputs.reserved],
             refresh=(lambda active: self._refresh_call(active, session.id)) if refresh else None,
             file_lock=self.file_lock,
             cwd_changed=cwd_changed,
@@ -5127,7 +5128,7 @@ class Runtime:
             "duration": max(0.0, round(child.updated - child.created, 3)),
         }
 
-    def _check_turn_start(self, session: Session, *, handing_off: bool = False) -> None:
+    def _check_turn_start(self, session: Session, *, handing_off: bool = False, allow_running: bool = False) -> None:
         if session.id in self.handoffs and not handing_off:
             raise Conflict(f"session {session.id} is being handed off; a new session opens when the summary is ready")
         if ref := self._worker_ref(session):
@@ -5140,7 +5141,7 @@ class Runtime:
                 f"session {session.id} is archived; unarchive its root tree (session {root.id}) before starting a turn "
                 f"(nexus session unarchive {root.id} or POST /api/session/{root.id}/unarchive)"
             )
-        if session.id in self.turns:
+        if session.id in self.turns and not allow_running:
             try:
                 current = asyncio.current_task()
             except RuntimeError:
@@ -5258,22 +5259,28 @@ class Runtime:
     async def interrupt_prompt(self, session_id: str, text: str, *, images: list[dict[str, Any]] | None = None,
                                pastes: list[dict[str, Any]] | None = None, mutation: dict[str, Any] | None = None,
                                typed: bool = False, via: str | None = None,
-                               suppress_report: bool = False) -> dict[str, Any]:
+                               suppress_report: bool = False,
+                               start: Callable[[], dict[str, Any]] | None = None) -> dict[str, Any]:
         """Interrupt the running turn (as Esc does) and start a turn with this message, which runs first.
 
         Pending steers and queued messages stay and run after it. Idle, this is `send`. Checked before
         anything is cancelled, so a refused message never costs the user their running turn.
         `suppress_report` clears the route so the interrupted turn sends no report to its launcher (the new
-        turn reports instead); the caller restores the route."""
+        turn reports instead); the caller restores the route. `start` starts the new turn in place of sending
+        `text` (a pending input, see `interrupt_input`); its caller has checked it."""
         session = self.session(session_id)
         if session_id in self.closing_sessions:
             raise Conflict("session is being deleted")
+        given = start is not None
+        if start is None:
+            def start() -> dict[str, Any]:
+                return self.prompt(session_id, text, images=images, pastes=pastes, mutation=mutation, mode="send",
+                                   typed=typed, via=via)
         if session_id not in self.turns:
-            return self.prompt(session_id, text, images=images, pastes=pastes, mutation=mutation, mode="send",
-                               typed=typed, via=via)
+            return start()
         if session.archived:
             raise Conflict("cannot add input to an archived session")
-        if not text.strip() and not images:
+        if not given and not text.strip() and not images:
             raise ValueError("text or images must not be empty")
         if self._worker_ref(session):
             raise Conflict("External-worker turns cannot be interrupted and replaced; queue the message instead")
@@ -5286,8 +5293,7 @@ class Runtime:
         try:
             if session_id in self.turns:  # something else (a notice) started a turn in the gap
                 await self.interrupt(session_id)
-            result = self.prompt(session_id, text, images=images, pastes=pastes, mutation=mutation, mode="send",
-                                 typed=typed, via=via)
+            result = start()
         except BaseException:
             if self.inputs.list(session_id):
                 self.bus.publish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
@@ -5297,6 +5303,42 @@ class Runtime:
             self.inputs.hold(session_id, False)
             self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
         return {**result, "mode": "interrupt", "interrupted": True}
+
+    async def interrupt_input(self, session_id: str, input_id: str,
+                              parts: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """`interrupt_prompt` for a message that is already pending, with `parts` replacing its content.
+
+        The input is reserved while the running turn is cancelled, and stays pending and unchanged unless
+        the new turn starts."""
+        session = self.session(session_id)
+        item = self.inputs.reserve(session_id, input_id)
+        try:
+            if self._worker_ref(session):
+                raise Conflict("External-worker turns cannot be interrupted and replaced; queue the message instead")
+            self._check_turn_start(session, allow_running=True)
+            running = session_id in self.turns
+
+            def start() -> dict[str, Any]:
+                self._check_turn_start(self.session(session_id))
+                self.inputs.reserved.discard(input_id)  # no await from here until the turn has claimed it
+                updated = None if parts is None else self.inputs.update(session_id, input_id, parts=parts)
+                try:
+                    started = self._start_input(session_id, updated or item)
+                except BaseException:
+                    if updated is not None:
+                        self.inputs.update(session_id, input_id, parts=item["parts"])
+                    raise
+                if updated is not None:
+                    self.bus.publish("input.updated", updated, session_id=session_id)
+                return {**(updated or item), "turn_id": started["turn_id"]}
+
+            result = await self.interrupt_prompt(session_id, "", start=start)
+        finally:
+            self.inputs.reserved.discard(input_id)
+        if self.inputs.held(session_id):  # idle with a held queue
+            self.inputs.hold(session_id, False)
+            self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
+        return {**result, "held": False, "mode": "interrupt", "interrupted": running}
 
     def _start_input(self, session_id: str, item: dict[str, Any]) -> dict[str, Any]:
         session = self.session(session_id)
@@ -5310,6 +5352,7 @@ class Runtime:
         items = self.inputs.list_read(session_id)
         if not items:
             raise ValueError("no queued input")
+        self.inputs._check_unclaimed(items[0]["id"])
         self.inputs.hold(session_id, False)
         self.bus.publish("input.held", {"session_id": session_id, "held": False}, session_id=session_id)
         return self._start_input(session_id, items[0])
@@ -5934,6 +5977,8 @@ class Runtime:
                     self.store.db.execute("update pending_input set turn_id = null where id = ? and state = 'pending'", (input_id,))
             # Steers that arrived at the terminal boundary did not reach the model.
             for item in self.inputs.list(session_id, "steer"):
+                if item["id"] in self.inputs.reserved:
+                    continue  # an interrupt is about to start it
                 with self.store.db:
                     self.store.db.execute("update pending_input set mode = 'queue', turn_id = null where id = ?", (item["id"],))
                 self.bus.publish("input.updated", self.inputs.get(session_id, item["id"]), session_id=session_id)
