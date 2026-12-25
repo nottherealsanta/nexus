@@ -1,0 +1,285 @@
+//! Consistent read models: the state snapshot, turn summaries and the open bundle.
+
+use std::collections::HashMap;
+
+use rusqlite::params_from_iter;
+use serde_json::{Map, Value, json};
+
+use crate::db::{Db, marks, parse};
+use crate::error::{Error, Result};
+use crate::events::{message_columns, message_json};
+use crate::turns::{Columns, field, json_column, str_of, usage_json};
+use crate::worker_labels::display_worker;
+
+pub const TURN_PAGE: usize = 50;
+pub const TURN_PAGE_MAX: usize = 200;
+/// Turns one open or older-history page returns, at most.
+pub const OPEN_TURNS_MAX: usize = 500;
+
+impl Db {
+    /// Projects, sessions and an optional bounded session view at one log head.
+    pub fn state_snapshot(&self, session_id: Option<&str>, message_limit: usize) -> Result<Value> {
+        self.read_transaction(|| {
+            let (head, floor, generation) = (self.log_head()?, self.log_floor()?, self.log_generation().to_owned());
+            let projects = self.maps("select * from project where hidden = 0 order by position, created, id", [])?;
+            // `worker` (an external worker child's launch facts, frozen in its snapshot) rides on the row so a
+            // client that rebuilds from this snapshot labels the child as `session.updated` does.
+            let mut sessions = self.maps(
+                "select s.*, json_extract(ss.data, '$.worker') as worker, (select max(m.created) from message m  where m.session_id = s.id and m.role = 'user' and m.notices is null) as last_user_message_at, (select max(t.started) from turn t  where t.session_id = s.id and coalesce(json_extract(t.data, '$.notice'), 0) = 0  and coalesce((select m.notices from message m   where m.session_id = t.session_id and m.seq > t.start_seq and m.role = 'user'   order by m.seq limit 1), '') = '') as run_started_at from session s left join session_snapshot ss on ss.session_id = s.id where s.kind in ('user', 'manager') order by s.updated desc",
+                [],
+            )?;
+            for item in &mut sessions {
+                if str_of(item, "kind") == "manager" {
+                    item.insert("project_id".into(), Value::Null);
+                }
+                let worker = json_column(item, "worker", Value::Null)?;
+                item.insert("worker".into(), display_worker(worker));
+            }
+            let mut selected = Value::Null;
+            if let Some(session) = session_id {
+                let page = self.messages_page(session, None, message_limit)?;
+                selected = json!({"session_id": session, "messages": page["messages"],
+                                  "messages_limit": message_limit, "messages_more": page["more"],
+                                  "oldest_seq": page["oldest_seq"]});
+            }
+            Ok(json!({
+                "watermark": {"generation": generation, "head": head, "floor": floor,
+                              "head_cursor": format!("{generation}:{head}")},
+                "projects": projects, "sessions": sessions, "selected": selected,
+            }))
+        })
+    }
+
+    /// One page of turn summaries, oldest to newest, with the session's ledger.
+    pub fn turn_summaries(
+        &self,
+        session_id: &str,
+        after: Option<&str>,
+        before: Option<&str>,
+        limit: usize,
+    ) -> Result<Value> {
+        if after.is_some() && before.is_some() {
+            return Err(Error::value("give after or before, not both"));
+        }
+        if !(1..=TURN_PAGE_MAX).contains(&limit) {
+            return Err(Error::value(format!("limit must be 1..{TURN_PAGE_MAX}")));
+        }
+        self.read_transaction(|| {
+            let anchor = match after.or(before) {
+                Some(id) => Some(
+                    self.one("select started, id from turn where id = ? and session_id = ?", [id, session_id], |r| {
+                        Ok((r.get::<_, f64>(0)?, r.get::<_, String>(1)?))
+                    })?
+                    .ok_or_else(|| Error::value(format!("unknown turn {id} in session {session_id}")))?,
+                ),
+                None => None,
+            };
+            let fetch = limit as i64 + 1;
+            let (rows, more_before, more_after) = match (&anchor, after) {
+                (Some((started, id)), Some(_)) => {
+                    let mut rows = self.maps(
+                        "select * from turn where session_id = ? and (started, id) > (?, ?) order by started, id limit ?",
+                        (session_id, started, id, fetch),
+                    )?;
+                    let more = rows.len() > limit;
+                    rows.truncate(limit);
+                    (rows, true, more)
+                }
+                (anchor, _) => {
+                    let mut rows = match anchor {
+                        Some((started, id)) => self.maps(
+                            "select * from turn where session_id = ? and (started, id) < (?, ?) order by started desc, id desc limit ?",
+                            (session_id, started, id, fetch),
+                        )?,
+                        None => self.maps(
+                            "select * from turn where session_id = ? order by started desc, id desc limit ?",
+                            (session_id, fetch),
+                        )?,
+                    };
+                    let more = rows.len() > limit;
+                    rows.truncate(limit);
+                    rows.reverse();
+                    (rows, more, anchor.is_some())
+                }
+            };
+            Ok(json!({"turns": self.summaries(&rows)?, "more_before": more_before, "more_after": more_after,
+                      "floor": self.floor_of(session_id)?, "usage": self.session_usage(session_id)?}))
+        })
+    }
+
+    /// `{"seq": n}`: messages below `n` have no turn summary; null when every message has one.
+    fn floor_of(&self, session_id: &str) -> Result<Value> {
+        let first: Option<i64> =
+            self.scalar("select min(start_seq) from turn where session_id = ?", [session_id])?;
+        let mut covered = match first {
+            Some(seq) => seq,
+            None => self.last_message_seq(session_id)?, // no turn rows: no message has a summary
+        };
+        // Only the handoff summary and its carried tail precede the first turn: they never had one.
+        if covered > 0
+            && !self.exists(
+                "select 1 from message where session_id = ? and seq <= ? and coalesce(delivery, '') != 'handoff' and coalesce(origin, '') != 'handoff_tail' limit 1",
+                (session_id, covered),
+            )?
+        {
+            covered = 0;
+        }
+        Ok(if covered > 0 { json!({"seq": covered + 1}) } else { Value::Null })
+    }
+
+    /// Summaries of the turns that cover messages from `min_seq` up, oldest first, as
+    /// `{"turns", "more_before"}`.
+    pub fn turns_for_messages(
+        &self,
+        session_id: &str,
+        min_seq: Option<i64>,
+        before: Option<i64>,
+        limit: usize,
+    ) -> Result<Value> {
+        let lower: Option<i64> = match min_seq {
+            Some(seq) => self.scalar(
+                "select max(start_seq) from turn where session_id = ? and start_seq < ?",
+                (session_id, seq),
+            )?,
+            None => None,
+        };
+        let mut rows = self.maps(
+            "select * from turn where session_id = ?1 and (?2 is null or start_seq >= ?2) and (?3 is null or start_seq < ?3) order by started desc, id desc limit ?4",
+            (session_id, lower, before, limit as i64 + 1),
+        )?;
+        let cut = rows.len() > limit;
+        rows.truncate(limit);
+        rows.reverse();
+        let mut more_before = cut;
+        if !more_before && let Some(first) = rows.first() {
+            more_before = self.exists(
+                "select 1 from turn where session_id = ? and (started, id) < (?, ?) limit 1",
+                (session_id, field(first, "started").as_f64(), str_of(first, "id")),
+            )?;
+        }
+        Ok(json!({"turns": self.summaries(&rows)?, "more_before": more_before}))
+    }
+
+    /// The newest `limit` messages, the turn summaries covering them, the floor and the ledger.
+    pub fn open_bundle(&self, session_id: &str, limit: usize) -> Result<Value> {
+        self.read_transaction(|| {
+            let page = self.messages_page(session_id, None, limit)?;
+            let turns =
+                self.turns_for_messages(session_id, page["oldest_seq"].as_i64(), None, OPEN_TURNS_MAX)?;
+            Ok(json!({"messages": page["messages"], "messages_more": page["more"], "oldest_seq": page["oldest_seq"],
+                      "turns": turns["turns"], "turns_more_before": turns["more_before"],
+                      "floor": self.floor_of(session_id)?, "usage": self.session_usage(session_id)?}))
+        })
+    }
+
+    /// A page of messages before `before` with the turns covering them (older history on scroll).
+    pub fn older_bundle(&self, session_id: &str, before: i64, limit: usize) -> Result<Value> {
+        self.read_transaction(|| {
+            let mut page = self.messages_page(session_id, Some(before), limit)?;
+            let empty = page["messages"].as_array().is_none_or(Vec::is_empty);
+            let turns = if empty {
+                json!({"turns": [], "more_before": false})
+            } else {
+                self.turns_for_messages(session_id, page["oldest_seq"].as_i64(), Some(before), OPEN_TURNS_MAX)?
+            };
+            page["turns"] = turns["turns"].clone();
+            page["turns_more_before"] = turns["more_before"].clone();
+            page["floor"] = self.floor_of(session_id)?;
+            Ok(page)
+        })
+    }
+
+    /// One turn's summary, the same entry `turn_summaries` returns.
+    pub fn turn_summary(&self, turn_id: &str) -> Result<Option<Value>> {
+        self.read_transaction(|| {
+            let rows = self.maps("select * from turn where id = ?", [turn_id])?;
+            Ok(self.summaries(&rows)?.pop())
+        })
+    }
+
+    /// Every message of a session as the API shows it.
+    pub fn messages_json(&self, session_id: &str) -> Result<Vec<Value>> {
+        self.rows("select * from message where session_id = ? order by seq", [session_id], message_columns)?
+            .into_iter()
+            .map(message_json)
+            .collect()
+    }
+
+    /// Summaries for turn rows, in their order, with three queries for all of them.
+    fn summaries(&self, rows: &[Columns]) -> Result<Vec<Value>> {
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<&str> = rows.iter().map(|r| str_of(r, "id")).collect();
+        let marks = marks(ids.len());
+        let pick = |row: &Columns, names: &[&str], into: &mut Map<String, Value>| {
+            for name in names {
+                into.insert((*name).into(), field(row, name));
+            }
+        };
+
+        // Attempts by request id, in attempt order.
+        let mut attempts: HashMap<String, Vec<Value>> = HashMap::new();
+        for row in self.maps(
+            &format!("select * from turn_attempt where turn_id in ({marks}) order by attempt, started, id"),
+            params_from_iter(&ids),
+        )? {
+            attempts.entry(str_of(&row, "request_id").to_owned()).or_default().push(json!({
+                "n": field(&row, "attempt"), "status": field(&row, "status"), "delay": field(&row, "delay"),
+                "started": field(&row, "started"), "finished": field(&row, "finished"),
+                "error": field(&row, "error"), "usage": usage_json(&row),
+            }));
+        }
+        let mut requests: HashMap<String, Vec<Value>> = HashMap::new();
+        for row in self.maps(
+            &format!("select * from turn_request where turn_id in ({marks}) order by step, started, id"),
+            params_from_iter(&ids),
+        )? {
+            let mut out = Map::new();
+            pick(&row, &["id", "step", "status", "model", "effort", "started", "finished", "stop"], &mut out);
+            out.insert("error".into(), json_column(&row, "error", Value::Null)?);
+            out.insert("message_id".into(), field(&row, "message_id"));
+            out.insert("usage".into(), usage_json(&row));
+            out.insert("reasoning_seconds".into(), field(&row, "reasoning_seconds"));
+            out.insert("attempts".into(), attempts.remove(str_of(&row, "id")).unwrap_or_default().into());
+            pick(&row, &["first_output_at", "output_tps"], &mut out);
+            out.insert("partial".into(), json_column(&row, "partial", Value::Null)?);
+            pick(&row, &["http_status", "ttfb"], &mut out);
+            requests.entry(str_of(&row, "turn_id").to_owned()).or_default().push(out.into());
+        }
+        let mut tools: HashMap<String, Vec<Value>> = HashMap::new();
+        for row in self.maps(
+            &format!("select turn_id, call_id, name, state, started, finished, is_error from turn_tool where turn_id in ({marks}) order by rowid"),
+            params_from_iter(&ids),
+        )? {
+            tools.entry(str_of(&row, "turn_id").to_owned()).or_default().push(json!({
+                "call_id": field(&row, "call_id"), "name": field(&row, "name"), "state": field(&row, "state"),
+                "started": field(&row, "started"), "finished": field(&row, "finished"),
+                "is_error": field(&row, "is_error").as_i64().unwrap_or(0) != 0,
+            }));
+        }
+        rows.iter()
+            .map(|row| {
+                let ended = match row.get("ended").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    Some(text) => parse(text)?,
+                    None => Value::Null,
+                };
+                let turn_requests = requests.remove(str_of(row, "id")).unwrap_or_default();
+                let stop = if ended.is_null() {
+                    turn_requests.last().map_or(Value::Null, |r| r["stop"].clone())
+                } else {
+                    ended["stop"].clone()
+                };
+                let mut out = Map::new();
+                pick(row, &["id", "status", "started", "finished", "start_seq", "steps"], &mut out);
+                out.insert("stop".into(), stop);
+                out.insert("ended".into(), ended);
+                out.insert("error".into(), json_column(row, "error", Value::Null)?);
+                out.insert("recovery".into(), field(row, "recovery"));
+                out.insert("requests".into(), turn_requests.into());
+                out.insert("tools".into(), tools.remove(str_of(row, "id")).unwrap_or_default().into());
+                Ok(out.into())
+            })
+            .collect()
+    }
+}

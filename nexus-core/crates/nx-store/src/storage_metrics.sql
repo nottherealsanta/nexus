@@ -1,0 +1,20 @@
+create table if not exists storage_metrics (
+  id integer primary key check (id = 1),
+  event_count integer not null default 0,
+  payload_bytes integer not null default 0,
+  expired_bytes integer not null default 0,
+  wire_bytes integer not null default 0,
+  body_count integer not null default 0,
+  body_bytes integer not null default 0,
+  pending_events integer not null default 0,
+  payload_cursor integer not null default 0,
+  turn_link_cursor integer not null default 0,
+  indexes_ready integer not null default 0,
+  search_cursor integer not null default 0,
+  search_coverage_cursor integer not null default 0,
+  search_dedupe_ready integer not null default 0,
+  search_ready integer not null default 0,
+  search_row_ready integer not null default 0,
+  tool_output_cursor integer not null default 0,
+  image_cursor integer not null default 0
+);
