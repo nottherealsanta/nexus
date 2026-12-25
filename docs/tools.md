@@ -1348,6 +1348,13 @@ hooks (matcher `lsp`), approval, one `code.call` event (its `output` is the dict
 JSON text) and cancellation. Cancelling a cell cancels the lookup, not the language
 server. Each caller of a shared kernel uses its own directory, rules and approval.
 
+`path` may be a directory. `definition`, `references`, `implementations`, `hover` and
+`symbols` with a query (or `symbol`) then search the language projects under or
+containing it, chosen by a text search inside the directory; results may come from
+anywhere in those projects, and several definitions return `ambiguous`. A `symbols`
+outline and `diagnostics` need a file and return `unsupported`. A path that does not
+exist returns `not_found`; malformed arguments still raise.
+
 Permissions are checked as `lsp` and, when `path` is given, also as `read` on it: a
 deny on either refuses (a session grant for `lsp` does not override it), and an ask on
 either prompts once. Result files are checked against the `read` rules without

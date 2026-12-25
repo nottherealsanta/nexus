@@ -338,6 +338,7 @@ class _Lookup:
         self.notes: list[str] = []
         self.hidden: set[tuple[Path, int]] = set()
         self.indexing = False
+        self.directory: Path | None = None  # a directory given as `path`: which projects to search
 
     # --- shared plumbing ----------------------------------------------------------------------------------
 
@@ -470,18 +471,21 @@ class _Lookup:
         names = {spec.language for spec in specs}
         running = [(entry.language, entry.root) for entry in self.manager.entries.values()
                    if entry.language in names and not entry.stopping]
-        candidates = await asyncio.to_thread(self.scan, specs, running)
+        base = self.directory or self.workspace
+        candidates = await asyncio.to_thread(self.scan, specs, running, base)
         if not candidates:
-            raise _Stop("unavailable", "no project for an enabled language was found in the workspace")
+            where = "in the workspace" if self.directory is None else f"at {self.folder(base)}"
+            raise _Stop("unavailable", f"no project for an enabled language was found {where}")
         narrowed = True
         if len(candidates) > 1:
             extensions = {extension for spec in specs for extension in spec.extensions}
-            files = await _files_containing(self.workspace, text, extensions, word=word)
+            files = await _files_containing(base, text, extensions, word=word)
             if files is None:
                 narrowed = False
             else:
                 running_keys = {(name, root.resolve()) for name, root in running}
-                candidates = await asyncio.to_thread(self.narrow, candidates, specs, running_keys, files)
+                candidates = await asyncio.to_thread(
+                    self.narrow, candidates, specs, running_keys, [base / name for name in files])
                 if not candidates:
                     raise _Stop("not_found", "no project file contains the name")
         searched = candidates[:MAX_PROJECTS]
@@ -495,12 +499,11 @@ class _Lookup:
         return searched
 
     def narrow(self, candidates: list[_Project], specs: list[ServerSpec], running: set[tuple[str, Path]],
-               files: list[str]) -> list[_Project]:
+               files: list[Path]) -> list[_Project]:
         """Projects owning a matching file: running ones first, then by number of files. Blocking."""
         roots = {(project.language, project.root): project for project in candidates}
         counts: dict[tuple[str, Path], int] = {}
-        for name in files:
-            path = self.workspace / name
+        for path in files:
             for spec in specs:
                 if path.suffix.lower() not in spec.extensions:
                     continue
@@ -512,17 +515,25 @@ class _Lookup:
         ordered = sorted(counts, key=lambda key: (key not in running, -counts[key], str(key[1]), key[0]))
         return [roots[key] for key in ordered]
 
-    def scan(self, specs: list[ServerSpec], running: list[tuple[str, Path]]) -> list[_Project]:
-        """Running roots first, then marker folders up to two levels down. Blocking."""
+    def scan(self, specs: list[ServerSpec], running: list[tuple[str, Path]], base: Path) -> list[_Project]:
+        """Running roots first, then marker folders up to two levels down. Blocking.
+
+        A directory given as `path` also takes the project that contains it.
+        """
         found: dict[tuple[str, Path], _Project] = {}
 
         def add(language: str, root: Path) -> None:
             found.setdefault((language, root), _Project(language, root))
 
         for language, root in sorted(running):
-            if root.resolve().is_relative_to(self.workspace):
+            if root.resolve().is_relative_to(base):
                 add(language, root.resolve())
-        level, scanned = [self.workspace], 0
+        if self.directory is not None:
+            for spec in specs:
+                root = find_root(spec, base)
+                if any((root / marker).exists() for marker in spec.root_markers):
+                    add(spec.language, root.resolve())
+        level, scanned = [base], 0
         for depth in range(3):
             below: list[Path] = []
             for directory in level:
@@ -590,9 +601,15 @@ class _Lookup:
     # --- actions ------------------------------------------------------------------------------------------
 
     async def run(self) -> dict[str, Any]:
-        path = await self.argument_path()
         try:
+            path = await self.argument_path()
             self.table = await self.manager._table()
+            if self.directory is not None:
+                action = self.values["action"]
+                self.values["query"] = self.values["query"] or self.values["symbol"]
+                if action == "diagnostics" or action == "symbols" and not self.values["query"]:
+                    need = "diagnostics" if action == "diagnostics" else "a symbols outline (without query)"
+                    raise _Stop("unsupported", f"{need} needs one file; pass a file as path, not a directory")
             if path is None:
                 if self.values["action"] == "symbols":
                     return await self.project_symbols()
@@ -615,23 +632,27 @@ class _Lookup:
             return self.finish("unavailable", reason=str(error) or type(error).__name__)
 
     async def argument_path(self) -> Path | None:
+        """The file given as `path`, or None without one; a directory is kept in `self.directory`."""
         raw = self.values["path"]
         self.workspace, = await self.resolved([self.workspace])
         if raw is None:
             return None
 
-        def locate() -> tuple[Path, Path, bool]:
+        def locate() -> tuple[Path, Path, bool, bool]:
             path = Path(raw).expanduser()
             if not path.is_absolute():
                 path = self.workspace / path
-            return path, path.resolve(), path.is_file()
+            return path, path.resolve(), path.is_file(), path.is_dir()
 
-        lexical, path, exists = await asyncio.to_thread(locate)
+        lexical, path, is_file, is_directory = await asyncio.to_thread(locate)
         both = (self.permission(lexical), self.permission(path))
         if "deny" in both:
             raise ToolError("lsp: reading this path is denied by the permission rules")
-        if not exists:
-            raise ToolError(f"lsp: no such file: {raw}")
+        if is_directory:
+            self.directory = path
+            return None
+        if not is_file:
+            raise _Stop("not_found", f"no such file or directory: {raw}")
         if "ask" in both:
             self.actions[path] = "ask"
         return path

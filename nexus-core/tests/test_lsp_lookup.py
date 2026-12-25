@@ -107,8 +107,7 @@ async def server_log(manager, method="test/lookups"):
     {"action": "symbols", "path": 1}, {"action": "symbols", "query": ""},
     {"action": "definition", "symbol": "x", "line": 0}, {"action": "definition", "symbol": "x", "line": "1"},
     {"action": "definition", "symbol": "x", "line": True}, {"action": "symbols", "path": "a.py", "limit": 0},
-    {"action": "symbols", "path": "a.py", "limit": 501}, {"action": "symbols", "path": "missing.py"},
-    {"action": "symbols", "path": "."},
+    {"action": "symbols", "path": "a.py", "limit": 501},
 ])
 async def test_bad_arguments(make, args):
     manager, root = make()
@@ -350,6 +349,61 @@ async def test_hover_checks_the_definition(make, action, hidden, has_text):
 
 
 # --- failures ----------------------------------------------------------------------------------------------------
+# (directory and missing paths first)
+
+
+@pytest.mark.parametrize("args,expected", [
+    ({"action": "references", "symbol": "Needle"}, [("z/use.py", 1)]),
+    ({"action": "definition", "symbol": "Needle"}, [("z/m.py", 1)]),
+    ({"action": "implementations", "symbol": "Needle"}, []),
+    ({"action": "hover", "symbol": "Needle"}, [("z/m.py", 1)]),
+    ({"action": "symbols", "query": "needl"}, [("z/m.py", 1)]),
+])
+async def test_directory_path_looks_up_in_its_project(make, args, expected):
+    files = projects(z="def Needle():\n    pass\n", other="def Needle():\n    pass\n")
+    files["z/use.py"] = "Needle()\n"
+    manager, root = make(files)
+    result = await ask(manager, root, path="z", **args)
+    assert result["status"] == "ok", result
+    # The fake server reads every file below its root, which here is the project.
+    assert places(result) == expected and roots(manager, root) == {"z"}
+
+
+async def test_directory_inside_a_project_takes_the_containing_one(make):
+    files = projects(p="x = 1\n", q="def Needle():\n    pass\n")
+    files |= {"p/lib.py": "def Needle():\n    pass\n", "p/sub/use.py": "Needle()\n"}
+    manager, root = make(files)
+    result = await ask(manager, root, action="definition", path="p/sub", symbol="Needle")
+    assert result["status"] == "ok" and places(result) == [("p/lib.py", 1)], result
+    assert roots(manager, root) == {"p"}
+
+
+async def test_directory_with_several_definitions_is_ambiguous(make):
+    manager, root = make(projects(**{"d/one": "def twin():\n    pass\n", "d/two": "def twin():\n    pass\n",
+                                     "out": "def twin():\n    pass\n"}))
+    result = await ask(manager, root, action="references", path="d", symbol="twin")
+    assert result["status"] == "ambiguous", result
+    assert places(result) == [("d/one/m.py", 1), ("d/two/m.py", 1)] and roots(manager, root) == {"d/one", "d/two"}
+
+
+@pytest.mark.parametrize("args,status", [
+    ({"action": "symbols", "path": "."}, "unsupported"),
+    ({"action": "diagnostics", "path": "."}, "unsupported"),
+    ({"action": "symbols", "path": "missing.py"}, "not_found"),
+    ({"action": "references", "path": "nowhere", "symbol": "use"}, "not_found"),
+])
+async def test_directory_or_missing_path_that_cannot_be_used(make, args, status):
+    manager, root = make()
+    result = await ask(manager, root, **args)
+    assert result["status"] == status and ("file" in result["note"]) and result["items"] == []
+    assert manager.entries == {}
+
+
+async def test_denied_directory_is_refused(make):
+    manager, root = make(projects(secret="def use():\n    pass\n"))
+    with pytest.raises(ToolError, match="denied"):
+        await ask(manager, root, rules(secret="deny"), action="definition", path="secret", symbol="use")
+    assert manager.entries == {}
 
 
 async def test_cancellation_leaves_the_server_usable(make):
@@ -593,5 +647,8 @@ async def test_real_rust(tmp_path, monkeypatch):
         print("REAL rust references:", references)
         assert references["status"] == "ok" and places(references) == [("src/other.rs", 2)], references
         assert "Cargo workspace" in references["note"] and "proc macros are off" in references["note"]
+        by_directory = await ask(manager, root.parent, action="references", path="rs", symbol="hello")
+        print("REAL rust directory references:", by_directory)
+        assert by_directory["status"] == "ok" and places(by_directory) == [("rs/src/other.rs", 2)], by_directory
     finally:
         await manager.close()
