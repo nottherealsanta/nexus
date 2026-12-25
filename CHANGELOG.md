@@ -21,8 +21,9 @@
 - Fix starting a Manager call crashing the web app (Rune web).
 - Fix a sent message that could stay on screen twice, once as "sending…" (Rune and TUI).
 - Fix Rust lookups that could stay empty when a project file changed while the language server was loading.
-- Warn when the disk is nearly full, start no new turns below 2 GB, and end a turn stopped by a full disk so it can be continued (Core; the clients' banner follows).
-- Record which tests, linters and builds ran for a request, whether they passed and whether the code changed since (Core).
+- Warn when the disk is nearly full, start no new turns below 2 GB, and end a turn stopped by a full disk so it can be continued. A banner names the free space and can list the largest build folders (Rune and TUI).
+- Add **Needs me**: one list across projects of sessions that wait for you, failed, finished or are ready for review, with **Mark seen**. Results you have not seen stay marked on every device and are not archived; on the phone they join Needs you (Rune).
+- Show under each reply which tests, linters and builds really ran, whether they passed and whether the code changed since (Rune and TUI).
 - Make worktree and model lists answer at once instead of after a second or more.
 - Shorten Core pauses: background clean-up no longer holds the database for up to seconds.
 - Refresh the desktop and phone design, including the composer, waiting notice, code blocks and phone Settings (Rune).

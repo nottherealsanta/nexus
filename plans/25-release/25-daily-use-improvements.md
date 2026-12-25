@@ -5,11 +5,11 @@
 
 | # | Improvement | State |
 | --- | --- | --- |
-| 1 | Try the real app before a release | Not started; done once by hand |
-| 2 | Full disk: warn early, do not fail everyone | Core on `main`; clients in progress |
+| 1 | Try the real app before a release | Script started 2026-12-25; done twice by hand |
+| 2 | Full disk: warn early, do not fail everyone | Done, on `main` |
 | 3 | Core pauses | First round on `main`; ordered publish path planned |
-| 4 | "Needs me": one list across projects | Core on `main`; clients in progress |
-| 5 | Proof with "done" | Core on `main`; clients in progress |
+| 4 | "Needs me": one list across projects | Done, on `main` (list in Rune only) |
+| 5 | Proof with "done" | Done, on `main` |
 | 6 | Fast worktree and model lists | Done, on `main` |
 
 ## 1. Try the real app
@@ -24,7 +24,7 @@
 
 - [x] Core: free space of home and temp checked every minute; `disk` in `GET /api/info` and `nexus doctor`; global event
   `disk.space`; no new turns below 2 GB; a turn stopped by a full disk ends as `disk_full` and can be continued.
-- [ ] Rune and TUI: a banner below 10 GB naming the free space and, on request (`?disk_folders=1`), the largest build
+- [x] Rune and TUI (Rune `b1b0749`, TUI `18a39b7`): a banner below 10 GB naming the free space and, on request (`?disk_folders=1`), the largest build
   folders; **Continue** after `disk_full`. Phone: the banner only.
 
 ## 3. Core pauses
@@ -45,8 +45,9 @@ is stored in Core, so every device agrees. Unseen results are not archived autom
   `POST /api/attention/seen`, event `session.attention {id, attention}`; snapshot with 2,000 sessions about 15 ms. Everything
   that ended before the upgrade counts as seen; a turn cut off by a Core restart is not `failed`. `review` looks at the root's
   folder only (decided for 0.25).
-- [ ] Rune: one list from the header, grouped by reason, across projects; open, mark seen, mark all seen; keyboard.
-- [ ] Phone: failed and finished join Needs you on Sessions. Sidebar marks in Rune and TUI use the same source.
+- [x] Rune (`b1b0749`): one list from the header, grouped by reason, across projects; open, mark seen, mark all seen; keyboard.
+- [x] Phone: failed and finished join Needs you on Sessions; Rune's sidebar marks use the same source.
+- [ ] TUI sidebar marks still use its own memory. After 0.25.
 
 ## 5. Proof with "done"
 
@@ -58,7 +59,7 @@ get it.
   `checks` in turn summaries, `GET /api/session/{id}/checks`, event `session.checks`; project `[checks]`.
 - Read-only over 14 days: 5,152 check runs recognised (40 of 40 sampled were real); about 1,400 failed, most of them in
   commands that exited 0 because of a pipe; about 1,750 unclear.
-- [ ] Rune and TUI turn footer: for example `cargo test passed · ruff failed`, `no checks ran`, `changed since`; the popover
+- [x] Rune and TUI turn footer: for example `cargo test passed · ruff failed`, `no checks ran`, `changed since`; the popover
   shows command, folder, commit and time.
 - [ ] Consider telling agents to stop hiding exit codes behind `| tail` (prompt change, needs the user's OK).
 
