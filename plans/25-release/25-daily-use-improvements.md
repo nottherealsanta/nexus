@@ -5,7 +5,7 @@
 
 | # | Improvement | State |
 | --- | --- | --- |
-| 1 | Try the real app before a release | Script started 2026-12-25; done twice by hand |
+| 1 | Try the real app before a release | `nexus check-apps` on `main`; one intermittent case open |
 | 2 | Full disk: warn early, do not fail everyone | Done, on `main` |
 | 3 | Core pauses | First round on `main`; ordered publish path planned |
 | 4 | "Needs me": one list across projects | Done, on `main` (list in Rune only) |
@@ -14,10 +14,14 @@
 
 ## 1. Try the real app
 
-- [ ] A scripted run against a scratch Core with a scripted model: web at 1440 and 600, phone at 390, terminal client. Start,
+- [x] `nexus check-apps` ([development.md](../../docs/development.md)), 49 cases in about two minutes after the build. On `main` it found
+  that no Rune web build worked (`scripts/nexus` read two Rune revisions; fixed the same hour). It fails as it should with diagrams
+  missing, a panic on call start and a message sent twice. Manager call start failed 1 of 5 runs: being looked at.
+- Covers: a scripted run against a scratch Core with a scripted model: web at 1440 and 600, phone at 390, terminal client. Start,
   send, queue, steer, interrupt, untagged Mermaid, Continue, new session ten times, location line in a worktree, Manager call
   start, reload; console free of errors and panics. In WebKit as well as Chrome.
-- [ ] Part of the release step (and `nexus check` if it stays under a few minutes).
+- Decided: part of the release step ([10](10-release.md)), not of `nexus check`: it needs a newer WebKit than the repository's Playwright
+  has, because the Rune web app needs WebAssembly JSPI.
 - Start from `reports/25-live-check-tools` and `reports/25-webkit-tools` (local) and the [live check results](09-integration.md).
 
 ## 2. Full disk

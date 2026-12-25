@@ -1,6 +1,7 @@
 # 25/24 — Phone: native feel, speed and character
 
-**Status:** Paused 2026-12-25, about half built ([handoff](handoff-2026-12-25.md)). **Required for 0.25** (user, 2026-12-25), so
+**Status:** In progress 2026-12-25: smoothness, design A on every screen, loading and Usage are built and reviewed; being combined on
+Rune `25/phone`, with sheets and keyboard on `25/phone-sheets`. Then the user's preview. **Required for 0.25** (user, 2026-12-25), so
 09 waits for it. The user tried the preview (feel and faster opening, old look) on the iPhone: "looks good". Merge order:
 `25/phone-feel`, `25/phone-smooth`, `25/phone-look`, `25/phone-load` (all in nexus-rune).
 
@@ -54,9 +55,8 @@ phone capability still needs the user's approval ([mobile scope](../05-mobile-an
   that: no boxes, one text edge, own messages marked by a bar, live dot matrix beside running sessions, the Manager's field at
   full width and violet when speaking. Sheets: `reports/25-phone-design/` (local). Spec: `docs/phone-design.md` on
   `25/phone-look`. The user has not seen version 2 yet.
-- [~] 24.4 Build it (`25/phone-look`, WIP). Done: 1 shared parts, 2 Sessions, 3 conversation. Built, not retested: 4 approval
-  and question sheets. Started: 6–7 (titles only). Not started: 5 draggable sheets, 8 keyboard; New session, Files, Settings
-  pages, Manager field. Three theme tokens are defined in Rune for now (scrim, speaking violet, working green); move them to
+- [~] 24.4 Build it. Done on Rune `25/phone` (`5f20d5e`, 1,645 tests; desktop images identical): every screen. In progress: 5
+  draggable sheets, 8 keyboard. Three theme tokens are defined in Rune for now (scrim, speaking violet, working green); move them to
   the interface.
 - [~] 24.5 Check on the user's phone over the PWA; list what only a device can show. First preview done; test each build in
   WebKit first.
