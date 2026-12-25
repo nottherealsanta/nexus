@@ -25,6 +25,8 @@
 #   nexus ps                  Core daemon status only
 #   nexus logs                follow the Core daemon log
 #   nexus check               tests, lints and shared-file checks
+#   nexus check-apps [flags]  drive the built web, phone and terminal apps against a scratch Core with a scripted
+#                             model (`--web`, `--phone`, `--tui`, `--browser chromium|webkit`, `--no-build`, `--keep`)
 #   nexus test                Core, TUI and shared Mermaid tests
 #   nexus fmt                 format the TUI and Mermaid crates and regenerate shared files
 #   nexus components [status] each component submodule: pinned and checked-out sha, dirty state, Cargo pin mismatches
@@ -829,6 +831,29 @@ status_all() {
   core status
 }
 
+### Try the built apps (scripts/check-apps): build what the chosen surfaces need, then run the cases.
+check_apps() {
+  ensure_uv
+  command -v node >/dev/null 2>&1 || die "node is not on PATH"
+  local build=1 web=0 tui=0 only=0 arg
+  for arg in "$@"; do
+    case "$arg" in
+      --no-build) build=0 ;;
+      --web|--phone) web=1; only=1 ;;
+      --tui) tui=1; only=1 ;;
+    esac
+  done
+  [ "$only" = 1 ] || { web=1; tui=1; }
+  if [ "$build" = 1 ]; then
+    (cd "$CORE" && uv sync -q ${CORE_EXTRA[@]+"${CORE_EXTRA[@]}"})
+    # nexus-rune's Cargo.toml names `rune` twice, so RUNE_REV holds the revision on two lines.
+    RUNE_REV="${RUNE_REV%%$'\n'*}"
+    [ "$web" = 0 ] || rune_build_web dist
+    [ "$tui" = 0 ] || { ensure_cargo; (cd "$TUI" && cargo build); }
+  fi
+  exec node "$ROOT/scripts/check-apps/run.mjs" "$@"
+}
+
 check_all() {
   ensure_uv
   ensure_cargo
@@ -1156,6 +1181,7 @@ case "${1:-}" in
     tail -f "$log"
     ;;
   check)               shift; check_all "$@" ;;
+  check-apps)          shift; check_apps "$@" ;;
   test)                shift; test_all "$@" ;;
   fmt)                 shift; fmt_all "$@" ;;
   components)          shift; components "$@" ;;
