@@ -18,7 +18,7 @@ async def test_a_git_event_expires_the_cached_status_however_it_is_published(rep
         build_app(rt, token="t", url="http://test")
         target = tmp_path / "wt-one"
         await worktrees.listing(repo)
-        read_at = lambda path: worktrees._status_cache[worktrees._key(path)][0]  # noqa: E731
+        read_at = lambda path: worktrees._status_cache[worktrees._key(path)][0]
         assert read_at(target) > 0
         sent = getattr(rt.bus, how)("git.changed", {"project_id": "p", "workspace": str(target)})
         if asyncio.iscoroutine(sent):

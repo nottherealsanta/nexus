@@ -461,6 +461,27 @@ async def test_auto_handoff_after_a_turn_that_fills_the_window(env, monkeypatch)
     assert len(rt.store.sessions()) == 2
 
 
+async def test_handoff_session_is_never_seen_empty(env):
+    rt, client, _provider, workspace = env
+    sid = await _session(client, workspace)
+    await _turn(rt, client, sid)
+    seen = []
+
+    async def watch():
+        while not seen:
+            for session in rt.store.sessions():
+                if session.continued_from == sid:
+                    seen.append([m.delivery for m in rt.store.messages(session.id)[:1]])
+            await asyncio.sleep(0)
+
+    watcher = asyncio.ensure_future(watch())
+    response = await client.post(f"/api/session/{sid}/handoff")
+    assert response.status_code == 201, response.text
+    await watcher
+    assert seen == [["handoff"]]
+    await _until(lambda: response.json()["to"] not in rt.turns, "the handoff turn did not finish")
+
+
 async def test_auto_handoff_can_be_turned_off(env, monkeypatch):
     rt, client, provider, workspace = env
     monkeypatch.setattr(Runtime, "background_requests", True)
