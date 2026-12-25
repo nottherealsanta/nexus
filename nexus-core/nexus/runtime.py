@@ -2459,10 +2459,18 @@ class Runtime:
                 self._forward_notice(session_id, change["notice"])
         self.bus.publish("session.updated", self.session_json(self.session(session_id)), session_id=session_id)
 
+    def _worktree_notify(self, project_id: str) -> worktrees.Notify:
+        """Tell clients to read the listing again after a background status refresh changed it."""
+        def announce() -> None:
+            path = self.project(project_id).path
+            self.bus.publish("git.changed", {"project_id": project_id, "worktree": path, "workspace": path,
+                                             "source": worktrees.STATUS_SOURCE})
+        return project_id, announce
+
     async def list_worktrees(self, session_id: str) -> dict[str, Any]:
         session = self.session(session_id)
         try:
-            data = await worktrees.listing(session.directory)
+            data = await worktrees.listing(session.directory, self._worktree_notify(session.project_id))
         except worktrees.WorktreeError as exc:
             raise ToolError(str(exc)) from exc
         data = data | {"session_directory": session.directory}
@@ -2473,7 +2481,7 @@ class Runtime:
         """Worktrees of a project's own checkout, for a client with no session yet."""
         project = self.project(project_id)
         try:
-            data = await worktrees.listing(project.path)
+            data = await worktrees.listing(project.path, self._worktree_notify(project.id))
         except worktrees.WorktreeError as exc:
             raise ToolError(str(exc)) from exc
         return data | {"project_directory": project.path}
