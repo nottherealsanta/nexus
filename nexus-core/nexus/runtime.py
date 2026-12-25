@@ -2611,6 +2611,7 @@ class Runtime:
                 try:
                     result = await worktree_merge.integrate(project.path, root, expected_head=expected_head,
                                                             mode=mode, base=reviewed["base"], message=message)
+                    worktrees.invalidate(root, base_root)
                     result["removed"] = {"worktree": False, "branch": False, "error": None}
                     self.bus.publish("git.changed", {"project_id": project.id, "worktree": str(base_root),
                                                      "workspace": str(base_root), "source": "worktree"})
