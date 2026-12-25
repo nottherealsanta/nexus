@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "nexus-nsh/e2e"))
+sys.dont_write_bytecode = True  # leave the nexus-nsh checkout clean
 
 import scripted_core
 from nexus import diskspace
