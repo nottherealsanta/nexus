@@ -73,3 +73,64 @@ pub fn validate_tool_executors(
         ))
     }
 }
+
+impl crate::Runtime {
+    /// Return the per-session warmer, creating it on first use.
+    pub(crate) fn _cache_warmer(
+        &self,
+        session_id: &str,
+    ) -> std::sync::Arc<nx_llm::cache_warmer::CacheWarmer> {
+        self.state()
+            .warmers
+            .entry(session_id.to_owned())
+            .or_insert_with(|| std::sync::Arc::new(nx_llm::cache_warmer::CacheWarmer::default()))
+            .clone()
+    }
+
+    /// Stop the session's warmer, if one has been created.
+    pub(crate) async fn _stop_cache_warmer(&self, session_id: &str) {
+        let warmer = self.state().warmers.get(session_id).cloned();
+        if let Some(warmer) = warmer {
+            warmer.stop().await;
+        }
+    }
+
+    /// Arm a warmer from the real request's retention policy and dispatch time.
+    pub(crate) async fn arm_cache_warmer(
+        &self,
+        session_id: &str,
+        retention: &str,
+        refresh: nx_llm::cache_warmer::Refresh,
+    ) {
+        let warmer = self._cache_warmer(session_id);
+        warmer.waiting(false).await;
+        let dispatched = warmer.now();
+        warmer.arm(retention, dispatched, refresh).await;
+    }
+
+    /// Mark whether the turn is blocked inside a tool, then update its warmer.
+    pub(crate) async fn block_cache_warmer(&self, session_id: &str, blocked: bool) {
+        self.state().cache_blocked.insert(session_id.to_owned(), blocked);
+        self._cache_waiting(session_id).await;
+    }
+
+    /// Warm only while the turn is blocked in a tool, or it ended with notifying children.
+    pub(crate) async fn _cache_waiting(&self, session_id: &str) {
+        let (warmer, blocked, turn_active, notifying_child) = {
+            let state = self.state();
+            (
+                state.warmers.get(session_id).cloned(),
+                state.cache_blocked.get(session_id).copied().unwrap_or(false),
+                state.turns.contains_key(session_id),
+                state.notify.values().any(|parent| parent == session_id),
+            )
+        };
+        if let Some(warmer) = warmer {
+            warmer
+                .waiting(cache_should_wait(blocked, turn_active, notifying_child))
+                .await;
+        }
+    }
+}
+
+// Last Python function ported: _cache_waiting.
