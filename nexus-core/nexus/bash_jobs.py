@@ -107,6 +107,7 @@ class Job:
     # foreground tool reports it (plan 44): " · pipeline exit codes 1 0".
     hidden: str = ""
     status_file: str | None = None
+    pipestatus: str = ""  # the last pipeline's exit codes, as the shell reported them
     task: asyncio.Task[None] | None = None
     watchdog: asyncio.Task[None] | None = None
     silent: bool = False  # no finish notice (session/project deletion, daemon shutdown)
@@ -309,9 +310,10 @@ class Jobs:
         if path is None:
             return
         try:
-            if job.exit_code == 0 and not job.killed and not job.timed_out:
-                text = await asyncio.to_thread(Path(path).read_text, encoding="utf-8", errors="replace")
-                job.hidden = hidden_failures(text, job.output)
+            if not job.killed and not job.timed_out:
+                job.pipestatus = await asyncio.to_thread(Path(path).read_text, encoding="utf-8", errors="replace")
+                if job.exit_code == 0:
+                    job.hidden = hidden_failures(job.pipestatus, job.output)
         except OSError:
             pass
         finally:

@@ -812,6 +812,7 @@ class Store:
         self.db.execute("pragma synchronous = normal")  # WAL + normal: safe across crashes, fast per-event commits
         self.db.execute("pragma wal_autocheckpoint = 0")  # storeio.WalCheckpointer checkpoints off the loop
         self.db.execute("pragma cache_size = -65536")  # 64 MB writer cache: small delete batches touch many cold pages
+        self.db.execute("pragma temp_store = memory")  # statement journals in RAM: a full temp volume must not read as "unable to open database file"
         self._pins: dict[int, tuple[int, int]] = {}
         self._pin_seq = 0
         self._delete_progress: dict[tuple[str, ...], tuple[int, int, int]] = {}

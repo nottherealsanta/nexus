@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from .. import diskspace
 from ..config import ConfigFile
 from ..llmhub.types import Message, Request, Text
 from . import files
@@ -266,6 +267,9 @@ class AutomationService:
             return []
         self.reload()
         await self.check_limits()  # a run past its limit stops before its automation's next check looks for it
+        if diskspace.critical():
+            self.last_error = diskspace.refusal_message()
+            return []  # due automations wait until space is freed
         now = self.clock()
         started: list[str] = []
         for automation in list(self.found.automations.values()):
@@ -295,6 +299,8 @@ class AutomationService:
         return task
 
     async def run_now(self, automation_id: str) -> dict[str, Any]:
+        if diskspace.critical():
+            raise RuntimeError(diskspace.refusal_message())
         automation = self.get(automation_id)
         if automation_id in self.inflight:
             raise RuntimeError(f"automation {automation_id} is already checking")
@@ -487,6 +493,8 @@ class AutomationService:
         return [[matches[i] for i in group] for group in groups]
 
     async def start_run(self, automation: files.Automation, firing_id: str, matches: list[dict[str, Any]]) -> str:
+        if diskspace.critical():
+            raise RuntimeError(diskspace.refusal_message())
         runtime = self.runtime
         project_id = automation.project_id or self._project_for_directory(automation.directory)
         project = runtime.project(project_id) if project_id else runtime.open_project(automation.directory)

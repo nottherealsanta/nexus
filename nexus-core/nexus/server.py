@@ -95,6 +95,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/session/{id}/message | saved messages, in order |
 | GET | /api/session/{id}/event | stored events: `?after=<event id>&limit=&type=a,b` (the durable log) |
 | GET | /api/session/{id}/turn | turn summaries (usage, model, timings, retries) and the spend ledger: `?after=` or `?before=<turn id>&limit=` |
+| GET | /api/session/{id}/checks | tests, linters and builds that ran for the newest turn of the session's tree, and whether each is stale |
 | GET | /api/session/{id}/children | direct children |
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
@@ -175,7 +176,7 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
-from . import agent_overrides, export, fs_api, git_ops
+from . import agent_overrides, diskspace, export, fs_api, git_ops, worktrees
 from . import agents as agents_module
 from . import extensions as extensions_module
 from . import mcp as mcp_module
@@ -565,6 +566,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
+    runtime.bus.observers.append(worktrees.invalidate_event)
     file_watches = FileWatches(runtime.bus.apublish)
     push = PushService()
     pwa = PwaHost(runtime.bus)
@@ -933,10 +935,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         disk = await asyncio.to_thread(code_on_disk)
         head, floor, retention_status = await runtime.read(
             lambda: (runtime.store.log_head(), runtime.store.log_floor(), runtime.retention.metrics()))
+        folders = request.query_params.get("disk_folders", "").lower() in ("1", "true", "yes")
         return JSONResponse({
             "name": "nexus", "version": VERSION, "api_version": API_VERSION, "code": code_fingerprint,
             "code_disk": disk, "stale": disk != code_fingerprint,
             "pid": os.getpid(), "home": str(home()), "url": url,
+            "disk": await diskspace.status(include_folders=folders),
             "log": {"generation": generation, "head": head, "head_cursor": format_cursor(generation, head),
                     "floor": floor,
                     "floor_cursor": format_cursor(generation, floor)},
@@ -1059,12 +1063,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def models(request: Request) -> Response:
         data, source = await catalog.load()
         wanted = request.query_params.get("provider")
+        pids = [pid for pid in await asyncio.to_thread(connected) if not wanted or pid == wanted]
+        listed = await asyncio.gather(*(catalog.list_models(data, pid) for pid in pids))
         # External-worker models keep `zmx: true` as the API flag; clients list them in subagent pools only,
         # never in a root picker.
         out = [to_json(m) | {"ref": m.ref, "provider_label": accounts.label_of(pid), "provider_base": accounts.base_of(pid)}
                | ({"zmx": True} if pid in ("claude-code", "agy") else {})
-               for pid in await asyncio.to_thread(connected) if not wanted or pid == wanted
-               for m in await catalog.list_models(data, pid)]
+               for pid, models in zip(pids, listed, strict=True) for m in models]
         out.sort(key=lambda m: (_version(m["name"]), m.get("released") or ""), reverse=True)
         return JSONResponse({"source": source, "models": out})
 
@@ -2872,6 +2877,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             sid, after=query.get("after") or None, before=query.get("before") or None,
             limit=min(int(query.get("limit") or TURN_PAGE), TURN_PAGE_MAX)))
 
+    async def checks(request: Request) -> Response:
+        """Which checks ran for the newest turn of this session's tree, and whether they still apply."""
+        return JSONResponse(await runtime.checks.latest(p(request, "id")))
+
     async def snapshot(request: Request) -> Response:
         """A consistent view to rebuild client state, plus an event watermark.
 
@@ -3721,6 +3730,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/session/{id}/event", route(stored_events)),
         Route("/api/session/{id}/diagnostics", route(diagnostics), methods=["GET", "POST"]),
         Route("/api/session/{id}/turn", route(turns)),
+        Route("/api/session/{id}/checks", route(checks)),
         Route("/api/session/{id}/open", route(open_session)),
         Route("/api/session/{id}/inspect", route(native_inspector)),
         Route("/api/session/{id}/inspect/head", route(native_inspector_head)),
@@ -3789,6 +3799,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         usage_watcher = asyncio.create_task(usage_cache.run())
         perf_watcher = asyncio.create_task(perf.watch())
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
+        disk_watcher = asyncio.create_task(diskspace.monitor(runtime.bus.publish))
         push_watcher = asyncio.create_task(watch_push())
         wake_watcher = asyncio.create_task(wake.run())
         live_warm_watcher = asyncio.create_task(runtime.manager.live_warm_pool.run())
@@ -3815,6 +3826,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             usage_watcher.cancel()
             perf_watcher.cancel()
             catalog_warm.cancel()
+            disk_watcher.cancel()
             push_watcher.cancel()
             wake_watcher.cancel()
             live_warm_watcher.cancel()
@@ -3829,6 +3841,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 await wake_watcher
             await push.close()
             await pwa.shutdown()
+            with suppress(asyncio.CancelledError):
+                await disk_watcher
             with suppress(asyncio.CancelledError):
                 await watcher
             # `recorder.close()` closes the scheduler first, so no recorder inference can still be queued when

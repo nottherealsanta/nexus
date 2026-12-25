@@ -177,7 +177,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | DELETE | `/api/kernel/{id}` | | 204; 409 while busy |
 | GET | `/api/config` | | `{revision, values, defaults, schema, errors, workers_unavailable}` for the initial settings; `workers_unavailable` is why external workers cannot run on this machine (non-POSIX), else null. `zmx_unavailable` is the older key with the same value |
 | PATCH | `/api/config` | `{expected_revision, set, unset}` | updated config in the GET shape, including `workers_unavailable`/`zmx_unavailable` because clients replace their config object from this response; stale revision is 409 |
-| GET | `/api/info` | | `{name, version, api_version: {major, minor}, code, code_disk, stale, pid, home, url, log: {generation, head, head_cursor, floor, floor_cursor}, retention, retention_status, retry, idempotency}`: `code` is the hash of the Python modules this daemon loaded, `code_disk` is the checkout's hash now, and `stale` says they differ |
+| GET | `/api/info` | `?disk_folders=1` | `{name, version, api_version: {major, minor}, code, code_disk, stale, pid, home, url, disk, log: {generation, head, head_cursor, floor, floor_cursor}, retention, retention_status, retry, idempotency}`: `code` is the hash of the Python modules this daemon loaded, `code_disk` is the checkout's hash now, and `stale` says they differ. `disk` is `{state: "ok" or "warning" or "critical", previous_state, free_bytes, path, warning_bytes, critical_bytes, volumes: [{name: "home" or "temp", path, free_bytes, total_bytes}], message, checked_at}` (free space of the home's and temporary folder's volumes, checked about once a minute). `disk_folders=1` adds `build_folders: [{path, bytes}]` (the largest Nexus-made folders under the Cargo home's `build`; the scan walks every file, so it is on request only) |
 | POST | `/api/restart` | `{force?}` | 202 `{restarting: true, interrupted}` and the daemon replaces itself with the code on disk; 409 `turns_running` with `turns` while a turn runs and `force` is not true |
 | GET | `/api/debug/perf` | | request timings per route, slow requests, event-loop stalls and what was in flight; see [Performance](#performance) |
 | GET | `/api/snapshot` | `?session=`, `?message_limit=` | projects, sessions, running turns, pending waits, optional bounded session view and an event watermark |
@@ -191,7 +191,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/provider/{base}/account` | `{label?}` | 201 with the new pending provider row; 400 for an invalid label or a provider that cannot have extra accounts; 404 for an unknown provider |
 | PATCH | `/api/provider/{id}/account` | `{label}` | 200 with the renamed row; 400 for an invalid label or a non-extra account; 404 for an unknown account |
 | DELETE | `/api/provider/{id}/account` | | 204; removes the extra account and its credentials; 400 for a non-extra account, 404 if unknown; account changes publish `provider.account` with `{provider, base, label, action}` (`added`, `renamed`, `removed`) |
-| GET | `/api/model` | `?provider=` | `{source, models: [ModelInfo + ref]}` for connected providers; each model also has `provider_label` and `provider_base`; external-worker models add `zmx: true` (the compatibility flag) and are offered only in subagent pools |
+| GET | `/api/model` | `?provider=` | `{source, models: [ModelInfo + ref]}` for connected providers; each model also has `provider_label` and `provider_base`; external-worker models add `zmx: true` (the compatibility flag) and are offered only in subagent pools. Providers load concurrently; OpenDesign's live model list is cached for 5 minutes by credential, account and catalog file, refreshed in the background after a minute |
 | GET | `/api/model/last` | `?agent=` | `{model, source}`: remembered choice, not the agent-file model. `agent` (last selected for it, in any project), `last` (last selected anywhere) or `none` with `""` ([daemon.md](daemon.md#model-selection)) |
 | POST | `/api/model/last` | `{agent, model, effort?}` | Remember an explicit root-model choice (and optional effort) before a session exists. |
 | GET | `/api/draft/agent` | `?project=` | `{agent}`: the agent last selected for a root session (a session created with `agent`, an agent switch on a root session, or `POST /api/model/last`), in any project; `""` when none was or it cannot run a root session in the project. What a new-session draft starts with. |
@@ -265,7 +265,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/project/{id}/move` | exactly one of `{before: id\|null}` or `{after: id\|null}` | `{projects}`: every visible project in the new order. `before: null` is the end, `after: null` the start |
 | POST | `/api/project/{id}/remove` | | `{id, removed: true, sessions_kept}`; unregisters the project and keeps its sessions stored, never touching files; 409 while a session is running or has pending work |
 | DELETE | `/api/project/{id}` | | 204; **permanently deletes** the project and its sessions (the rail uses `remove` instead) |
-| GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git |
+| GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git. Paths, branches and `main` come from Git's worktree list at once; `dirty`/`changes` are computed concurrently (limit 4) and cached per worktree for up to 5 s (background refresh after 2 s, invalidated by file/git watch events and Nexus's own Git actions; concurrent listings share one computation) |
 | GET | `/api/project/{id}/git` | `?worktree=` | registered checkout status, changed paths and line counts, head/upstream/ahead/behind, operation, conflicts, stash count ([Git control-plane API](git.md)) |
 | GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each, plus complete-diff `staged_id`/`unstaged_id`; an untracked file's synthesized new-file patch is in `unstaged` |
 | GET | `/api/project/{id}/git/file` | `?path=`, `?ref=`, `?worktree=` | one file's text at `HEAD`, `:index`, a branch, tag or commit: `{path, ref, commit, exists, text, size, reason}`; `text` is null with a reason for binary or over 1 MiB text |
@@ -318,14 +318,14 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | GET | `/api/session/{id}/git` | | branch, ahead/behind and changed paths ([Project files and Git](#project-files-and-git)) |
 | GET | `/api/session/{id}/git/diff` | `?path=` | separate staged and unstaged diffs; untracked contents are not included |
 | POST | `/api/session/{id}/shell` | `{command}` | 200 `{status, exit_code}`; runs `bash -c` in the session directory (composer `!` mode), adds command and output to context as a user message, never starts a turn |
-| POST | `/api/session/{id}/prompt` | `{text?, images?, pastes?, mode?: "send"\|"steer"\|"queue"\|"interrupt"}` | 202. `send` (default) returns `{status: "busy", turn_id, origin, idempotency_key?}` and is 409 while a turn runs. `steer` and `queue` return `{input_id, mode, state: "pending"}`; while a turn runs they wait, and while idle the daemon starts that input immediately `interrupt` cancels the running turn exactly as `POST …/interrupt` does (denying a waiting approval, cancelling a question, stopping subagents), then starts a turn with this message and returns the `send` body plus `mode: "interrupt", interrupted: true`. Pending steers and queued messages stay and run after it (nothing is returned to the composer). Idle, it is `send`. It is checked first (empty text is 400, archived 409, external worker 409), so a refused message never costs the running turn; it is idempotent under `Idempotency-Key` like `send` ([Pending inputs](#pending-inputs-steer-and-queue), [Image prompts](#image-prompts), [Collapsed text pastes](#collapsed-text-pastes)) |
+| POST | `/api/session/{id}/prompt` | `{text?, images?, pastes?, mode?: "send"\|"steer"\|"queue"\|"interrupt"}` | 202. While the disk is below its critical threshold a new turn is refused with 409 and a plain message naming the free space. `send` (default) returns `{status: "busy", turn_id, origin, idempotency_key?}` and is 409 while a turn runs. `steer` and `queue` return `{input_id, mode, state: "pending"}`; while a turn runs they wait, and while idle the daemon starts that input immediately `interrupt` cancels the running turn exactly as `POST …/interrupt` does (denying a waiting approval, cancelling a question, stopping subagents), then starts a turn with this message and returns the `send` body plus `mode: "interrupt", interrupted: true`. Pending steers and queued messages stay and run after it (nothing is returned to the composer). Idle, it is `send`. It is checked first (empty text is 400, archived 409, external worker 409), so a refused message never costs the running turn; it is idempotent under `Idempotency-Key` like `send` ([Pending inputs](#pending-inputs-steer-and-queue), [Image prompts](#image-prompts), [Collapsed text pastes](#collapsed-text-pastes)) |
 | POST | `/api/session/{id}/fork` | `{"message_id": "msg_…"}` and required `Idempotency-Key` | 201 `{session, draft}`. Creates an idle session from the settled transcript strictly before that user message; the selected message is returned unchanged as an unsent editable draft. Rejects non-user/unsafe boundaries and busy or unreconciled sources. Pending inputs are neither copied nor run. `draft.compose` is `{text, pastes, images}` in the shapes `POST …/prompt` accepts: `text` carries one marker per collapsed paste (`pastes` holds the full content), `images` carry `data_url` bytes; the `[Image A]` labels are dropped. |
 | GET | `/api/session/{id}/input` | | `{inputs, held}` |
 | POST | `/api/session/{id}/input/next` | | release a held queue and send its next item |
 | PATCH | `/api/session/{id}/input/{iid}` | `{text?, mode?}` | edit text, promote `queue` to `steer`, or `mode: "interrupt"` to run it now ([Pending inputs](#pending-inputs-steer-and-queue)). The id, mode, images and collapsed pastes are kept (only the plain text parts are replaced). 404 once the input is dispatched (no longer pending), 409 while it is being claimed for a turn |
 | DELETE | `/api/session/{id}/input/{iid}` | | remove it and return its parts |
 | POST | `/api/session/{id}/input/{iid}/move` | `{before}` | reorder pending input |
-| POST | `/api/session/{id}/continue` | `{}` | 202 with turn provenance; starts a turn from the stored context and adds no user message. 409 busy/archived/unreconciled, 400 empty, 404 unknown |
+| POST | `/api/session/{id}/continue` | `{}` | 202 with turn provenance; starts a turn from the stored context and adds no user message. 409 busy/archived/unreconciled or disk below critical (plain message naming the free space), 400 empty, 404 unknown |
 | POST | `/api/session/{id}/interrupt` | | 204 |
 | POST | `/api/session/{id}/seen` | | 204; a client is showing the session. Publishes a live-only `session.seen` so every client clears its unread mark |
 | GET | `/api/session/{id}/open` | `?limit=` (messages, 1..500, default 200) | One bounded bundle to open a session: `{session, starting, messages, messages_more, oldest_seq, turns, turns_more_before, floor, usage, approvals, questions}`; see [Open a session](#open-a-session) |
@@ -547,6 +547,47 @@ After every turn closes (completed, failed or interrupted) the daemon publishes
 a durable `turn.summary` event whose `data` is that turn's entry, before the
 `session.status` idle event. Startup recovery publishes one for each turn it
 closes. A client replaces its copy of that turn with it.
+
+### Checks
+
+Which tests, linters, type checks and builds really ran, how they ended, and on which code. A root session's turn
+entries (`GET …/turn`, `…/open` and the `turn.summary` event) carry `checks`; sub agent sessions' turns do not. It is
+metadata for the turn footer, like duration and cost: it is not in the timeline and never reaches the model.
+
+```json
+"checks": {
+  "status": "ran",
+  "checks": [{
+    "name": "cargo test", "kind": "test", "also": ["cargo clippy"],
+    "command": "cargo test && cargo clippy", "directory": "/path/to/repo",
+    "scope": "all", "result": "failed", "reason": "one of cargo test, cargo clippy failed", "exit_code": 101,
+    "finished": 1793241748.01, "commit": "9f2c…", "dirty": true, "stale": false, "session_id": "ses_…"
+  }]
+}
+```
+
+- The list holds the checks started in the root's session tree since the last message the user typed that started a
+  turn (so turns woken by a notice or started from the queue keep them), until the turn after this one starts. A
+  command with several checks is one entry, named after the first, with the others in `also`.
+- A later run in the same directory replaces a passed check of the same name. It replaces a `failed` or `unclear`
+  one only when it has the same targets or none; otherwise both stay.
+- `scope`: `all`, `part` (targets or filters narrow it) or `null` (unknown: custom, make and package scripts).
+- A check that has not finished has `result: "running"` and `finished: null`.
+- Order: failed, running, unclear, passed; stale after fresh within each; then oldest first.
+- `kind`: `test`, `lint`, `types`, `build` or `custom` ([project `[checks]`](config.md#project-checks)).
+- `result`: `passed` (exit 0 that can only mean success), `failed` (nonzero, and only a check could have caused it) or
+  `unclear`, with `reason`. When the check is in the last pipeline its own recorded exit code decides
+  (`pytest | grep x` passes if pytest did); an earlier pipeline or a later `;`, `||` or `&` can hide the status, another command may have
+  failed, the run timed out or was killed, and so on. Output is never read to decide.
+- `commit`, `dirty`: the repository when the check ran; `null` when unknown.
+- `stale`: `true` when the working tree differs now from what the check saw, `null` when that cannot be told (no
+  repository, or describing it took over a second).
+- `status`: `running` while any listed check is; `ran`; `none` (no check seen although files changed); `not_needed` (no file changed); `unknown` (external
+  worker, not a repository, a sub agent in another directory, or a turn without records).
+
+`GET /api/session/{id}/checks` returns `{"session_id": <root>, "turn_id": <its newest turn or null>, "checks": …}` for
+the session's tree. While someone is subscribed, later changes (staleness, a background check finishing) to recently
+read sessions arrive within a few seconds as a live-only `session.checks` event with the same three fields.
 
 ### Open a session
 
@@ -1304,7 +1345,8 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `session.directory_changed` | `{from, to, branch, repository, worktree, source, project_id, frozen_directory, instructions}` |
 | `worktree.listed` | `{repository, main, session_directory, worktrees: [...]}` |
 | `worktree.created` / `worktree.deleted` | `{path, branch, head, repository, main, session_directory}` |
-| `session.error` | `{kind: "provider" or "auth" or "request" or "interrupted", message, status?, body?}` |
+| `disk.space` | Global event (no `session_id`): `{state: "warning" or "critical" or "ok", previous_state: "ok" or "warning" or "critical" or null, free_bytes, path, warning_bytes, critical_bytes, volumes: [{name, path, free_bytes, total_bytes}], message, checked_at, build_folders?: [{path, bytes}]}`. Published once when free space falls below 10 GB (warning) or 2 GB (critical) and once when it recovers (hysteresis above the warning threshold, no repeats); `build_folders` is present in the warning/critical event |
+| `session.error` | `{kind: "provider" or "auth" or "request" or "interrupted" or "disk_full", message, status?, body?}`. `disk_full` means a storage write failed for lack of space; `message` is plain text saying the turn can be continued once space is free |
 | `bus.overflow` | `{dropped_after, generation, head}`: stream control, never stored; resume from your cursor or resync |
 | `oneshot` | `{kind: "handoff" or "title", request, text, usage, model?}`: a tool-free request and reply, stored, never model context. Historical `btw` events remain readable |
 | `btw.started` | On the parent: `{session, request_id, question, inherited}` correlates a modal with its hidden child, without adding a message |
