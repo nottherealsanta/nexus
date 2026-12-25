@@ -1,0 +1,517 @@
+{
+ "defaults": {
+  "defaults": {
+   "effort": "",
+   "agent": "",
+   "permission": "allow"
+  },
+  "agents": {
+   "models": {},
+   "fallbacks": {},
+   "efforts": {}
+  },
+  "workers": {
+   "claude_backend": "sdk",
+   "antigravity": false
+  },
+  "zmx": {
+   "claude_backend": "sdk",
+   "antigravity": false
+  },
+  "tools": {
+   "disabled": [],
+   "permission": {},
+   "shared_rust_builds": true
+  },
+  "context": {
+   "handoff_percent": 80,
+   "child_handoff_tokens": 350000,
+   "child_handoff_percent": 60,
+   "handoff_tail_turns": 3,
+   "handoff_tail_tokens": 20000,
+   "title_models": [
+    "copilot/gpt-6-luna",
+    "codex/gpt-6-luna"
+   ]
+  },
+  "sessions": {
+   "auto_archive_idle_seconds": 3600,
+   "keep_cache_warm": true
+  },
+  "automations": {
+   "enabled": true,
+   "check_model": ""
+  },
+  "usage": {
+   "refresh_minutes": 10
+  },
+  "ui": {
+   "detail": "medium",
+   "time_format": "24h",
+   "reduced_motion": false,
+   "favorite_models": [],
+   "onboarded": false
+  },
+  "links": {
+   "open_in": "nexus"
+  },
+  "web": {
+   "search_url": "http://127.0.0.1:18765/search",
+   "fetch_timeout_s": 15
+  },
+  "browser": {
+   "engine": "auto",
+   "always_allow_user": false,
+   "show_window": false,
+   "user_browser": "Google Chrome",
+   "user_browser_path": "",
+   "user_browser_profile": ""
+  },
+  "mcp": {
+   "full_definitions": false,
+   "max_listed_tools": 25
+  },
+  "lsp": {
+   "enabled": false,
+   "idle_minutes": 10,
+   "max_servers": 6,
+   "max_memory_mb": 0
+  },
+  "pwa": {
+   "enabled": false
+  },
+  "voice": {
+   "stt_model": ""
+  },
+  "speech": {
+   "tts_model": "gradium/phonon-40m-en",
+   "voice": "default"
+  },
+  "wake": {
+   "acknowledgements": [
+    "Yes?",
+    "Mm-hm?",
+    "I'm here.",
+    "Go ahead."
+   ]
+  },
+  "manager": {
+   "enabled": false,
+   "mode": "duplex",
+   "duplex_url": "ws://127.0.0.1:8765/voice",
+   "cascade_url": "http://100.96.162.55:8081/v1",
+   "cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+   "cascade_backend": "mlx",
+   "cascade_reasoning_effort": "",
+   "cascade_extra_body": {
+    "enable_thinking": false,
+    "temperature": 0.7,
+    "top_p": 0.8,
+    "top_k": 20,
+    "presence_penalty": 1.5
+   },
+   "cascade_context_tokens": 16384,
+   "live_warm": false,
+   "record_calls": false,
+   "model": "copilot/gpt-6-luna",
+   "effort": "medium",
+   "idle_episode_minutes": 30,
+   "max_episode_tokens": 24000,
+   "proactive": "attention",
+   "proactive_interval_seconds": 20,
+   "approvals": "spoken",
+   "talk": "tap"
+  }
+ },
+ "schema": {
+  "workers.claude_backend": {
+   "type": "string",
+   "enum": [
+    "sdk",
+    "cli"
+   ],
+   "description": "Legacy setting; Claude Code PTY workers are unavailable"
+  },
+  "workers.antigravity": {
+   "type": "boolean",
+   "description": "Run Antigravity subagents on the CLI over ACP; CLI permissions apply, not Nexus rules"
+  },
+  "zmx.claude_backend": {
+   "type": "string",
+   "enum": [
+    "sdk",
+    "zmx"
+   ],
+   "description": "Legacy alias for workers.claude_backend; PTY workers are unavailable"
+  },
+  "zmx.antigravity": {
+   "type": "boolean",
+   "description": "Alias for workers.antigravity"
+  },
+  "ui.detail": {
+   "type": "string",
+   "enum": [
+    "low",
+    "medium",
+    "high"
+   ]
+  },
+  "ui.time_format": {
+   "type": "string",
+   "enum": [
+    "24h",
+    "12h",
+    "system"
+   ],
+   "description": "how clients show clock times: 24h (default), 12h, or follow the system"
+  },
+  "ui.reduced_motion": {
+   "type": "boolean"
+  },
+  "links.open_in": {
+   "type": "string",
+   "enum": [
+    "nexus",
+    "system"
+   ],
+   "description": "where timeline links open by default"
+  },
+  "ui.onboarded": {
+   "type": "boolean",
+   "description": "the first-run onboarding was finished or skipped; both clients open it until this is true"
+  },
+  "ui.favorite_models": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "provider/model refs the model picker lists first, even while filtering"
+  },
+  "usage.refresh_minutes": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 1440,
+   "description": "minutes between provider usage refreshes"
+  },
+  "agents.models": {
+   "type": "object",
+   "description": "per-child-agent model refs; a new subagent picks one with equal probability"
+  },
+  "agents.fallbacks": {
+   "type": "object",
+   "description": "per-child-agent ordered fallback model refs"
+  },
+  "agents.efforts": {
+   "type": "object",
+   "description": "per-child-agent, per-model reasoning effort: {agent: {provider/model: effort}}; a subagent running that model uses it"
+  },
+  "defaults.effort": {
+   "type": "string"
+  },
+  "defaults.agent": {
+   "type": "string"
+  },
+  "defaults.permission": {
+   "type": "string",
+   "enum": [
+    "allow",
+    "ask"
+   ]
+  },
+  "tools.disabled": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "tools.shared_rust_builds": {
+   "type": "boolean",
+   "description": "Rust builds in every worktree of a repository share one intermediate build folder under ~/.cargo/build (CARGO_BUILD_BUILD_DIR); skipped when you set your own build or target dir"
+  },
+  "tools.permission": {
+   "type": "object",
+   "description": "rule = allow | ask | deny, e.g. \"bash(git push*)\" = \"deny\"; deny always wins, otherwise the last matching rule decides"
+  },
+  "context.handoff_percent": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100,
+   "description": "after a turn that leaves a root session at least this full, continue in a new session from a handoff summary; 0 turns the automatic handoff off"
+  },
+  "context.child_handoff_tokens": {
+   "type": "integer",
+   "minimum": 0,
+   "description": "after a turn that leaves a named child with at least this many input tokens, continue it in a new child session from a handoff summary; 0 turns this limit off"
+  },
+  "context.child_handoff_percent": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 100,
+   "description": "after a turn that leaves a named child at least this full, continue it in a new child session from a handoff summary; 0 turns this limit off"
+  },
+  "context.handoff_tail_turns": {
+   "type": "integer",
+   "minimum": 0,
+   "description": "up to this many recent turns of the old session follow a handoff summary verbatim in whole units; 0 turns off the carried tail"
+  },
+  "context.handoff_tail_tokens": {
+   "type": "integer",
+   "minimum": 0,
+   "description": "carry no more than this many estimated tokens of the old session's tail after a handoff summary in whole units; 0 turns off the carried tail"
+  },
+  "context.title_models": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "provider/model refs tried in order to write a session title; if none works the first words of the first message stay as the title"
+  },
+  "sessions.auto_archive_idle_seconds": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 315360000,
+   "description": "archive a whole root session tree after it has been idle this long; 0 turns automatic archiving off"
+  },
+  "sessions.keep_cache_warm": {
+   "type": "boolean",
+   "description": "while a session waits, resend its last Anthropic request with zero output to keep the prompt cache warm; off stops the refreshes"
+  },
+  "automations.enabled": {
+   "type": "boolean",
+   "description": "run automations (docs/automations.md); off stops every scheduled check without changing the files"
+  },
+  "automations.check_model": {
+   "type": "string",
+   "description": "provider/model for plain-words conditions and batch: auto when a file names none; empty uses context.title_models in turn"
+  },
+  "web.search_url": {
+   "type": "string",
+   "description": "SearXNG /search endpoint for web_search"
+  },
+  "web.fetch_timeout_s": {
+   "type": "number",
+   "minimum": 1,
+   "maximum": 60
+  },
+  "browser.always_allow_user": {
+   "type": "boolean",
+   "description": "Allow the selected user browser without asking each session"
+  },
+  "browser.engine": {
+   "type": "string",
+   "enum": [
+    "auto",
+    "cef",
+    "chrome-for-testing",
+    "system"
+   ],
+   "description": "Which browser the agent's Nexus browser uses: auto (CEF, then Chrome for Testing, then a system browser), cef, chrome-for-testing, or system. Read at every browser call"
+  },
+  "browser.user_browser": {
+   "type": "string",
+   "description": "Selected Chromium browser"
+  },
+  "browser.user_browser_path": {
+   "type": "string",
+   "description": "Custom browser executable path"
+  },
+  "browser.user_browser_profile": {
+   "type": "string",
+   "description": "Custom browser user-data directory"
+  },
+  "browser.show_window": {
+   "type": "boolean",
+   "description": "off (default): the Nexus browser is launched headed and minimised on a display host (headless on a displayless one); on: the window is restored at launch. Read at every browser call"
+  },
+  "mcp.full_definitions": {
+   "type": "boolean",
+   "description": "new sessions put every MCP tool's full definition in the context; off lists names and descriptions (or only servers past max_listed_tools) and the model uses mcp_tool_search"
+  },
+  "mcp.max_listed_tools": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 1000,
+   "description": "with full_definitions off: at most this many tools (all servers together) are listed by name"
+  },
+  "pwa.enabled": {
+   "type": "boolean",
+   "description": "serve the Rune phone app on loopback and through Tailscale HTTPS; off until you turn it on"
+  },
+  "voice.stt_model": {
+   "type": "string",
+   "description": "Hugging Face repo for speech to text, read from the HF cache; selects the Cohere MLX engine or the Parakeet Photon engine"
+  },
+  "speech.tts_model": {
+   "type": "string",
+   "description": "Hugging Face repo for text to speech, read from the HF cache"
+  },
+  "speech.voice": {
+   "type": "string",
+   "description": "the assistant's voice: default, or an English Phonon voice name such as Easton (nexus/voice/voices.py)"
+  },
+  "wake.acknowledgements": {
+   "type": "array",
+   "items": {
+    "type": "string",
+    "maxLength": 40
+   },
+   "description": "short phrases spoken when the wake word is detected, one at random; empty turns the acknowledgement off"
+  },
+  "manager.enabled": {
+   "type": "boolean",
+   "description": "the Manager, a voice agent above all sessions (docs/manager.md); off until its soak passes"
+  },
+  "manager.mode": {
+   "type": "string",
+   "enum": [
+    "duplex",
+    "live",
+    "cascade"
+   ],
+   "description": "which voice front end runs: the WebSocket duplex service, GPT-Live, or Core's cascade voice (local STT/TTS with a remote LLM)"
+  },
+  "manager.duplex_url": {
+   "type": "string",
+   "description": "WebSocket URL (ws or wss, no credentials) of the independent full-duplex voice service"
+  },
+  "manager.cascade_url": {
+   "type": "string",
+   "description": "OpenAI-compatible HTTP(S) base URL of the remote cascade LLM (no credentials)"
+  },
+  "manager.cascade_model": {
+   "type": "string",
+   "description": "model id sent to the cascade LLM server"
+  },
+  "manager.cascade_backend": {
+   "type": "string",
+   "enum": [
+    "mlx",
+    "llamacpp"
+   ],
+   "description": "cascade LLM server backend: mlx-vlm (default; APC result prefetch) or llama.cpp (Loyal)"
+  },
+  "manager.cascade_reasoning_effort": {
+   "type": "string",
+   "enum": [
+    "",
+    "none",
+    "minimal",
+    "low",
+    "medium",
+    "high",
+    "xhigh",
+    "max"
+   ],
+   "description": "top-level reasoning_effort sent to the mlx cascade backend; empty string omits it (default)"
+  },
+  "manager.cascade_extra_body": {
+   "type": "object",
+   "description": "JSON object merged into every mlx cascade request (replies, result prefetch and compaction summaries)"
+  },
+  "manager.cascade_context_tokens": {
+   "type": "integer",
+   "minimum": 1024,
+   "maximum": 262144,
+   "description": "cascade voice context budget in tokens; past 75% the oldest turns are summarised"
+  },
+  "manager.live_warm": {
+   "type": "boolean",
+   "description": "prepare a local WebRTC offer while the Manager is enabled in live mode; the provider connects when a call starts"
+  },
+  "manager.record_calls": {
+   "type": "boolean",
+   "description": "record GPT-Live calls (input/output wav and events.jsonl, max 30 minutes) under ~/.nexus/manager-recordings; off by default"
+  },
+  "manager.model": {
+   "type": "string",
+   "description": "provider/model the Manager always runs on; an unavailable model fails visibly, never falls back"
+  },
+  "manager.effort": {
+   "type": "string",
+   "enum": [
+    "low",
+    "medium",
+    "high",
+    "xhigh"
+   ],
+   "description": "reasoning effort used for Manager turns"
+  },
+  "manager.idle_episode_minutes": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 1440,
+   "description": "legacy setting; Manager sessions no longer roll over after idle time"
+  },
+  "manager.max_episode_tokens": {
+   "type": "integer",
+   "minimum": 2000,
+   "maximum": 200000,
+   "description": "legacy setting; Manager sessions use compaction instead of token-based rollover"
+  },
+  "manager.proactive": {
+   "type": "string",
+   "enum": [
+    "off",
+    "attention",
+    "all"
+   ],
+   "description": "retired; the Manager no longer speaks unprompted"
+  },
+  "manager.proactive_interval_seconds": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 600,
+   "description": "retired; the Manager no longer speaks unprompted"
+  },
+  "manager.approvals": {
+   "type": "string",
+   "enum": [
+    "spoken"
+   ],
+   "description": "how the Manager answers approvals: a spoken yes is enough (D1)"
+  },
+  "manager.talk": {
+   "type": "string",
+   "enum": [
+    "tap"
+   ],
+   "description": "tap to talk; hands-free comes later"
+  },
+  "mcp.servers": {
+   "type": "object",
+   "masked_fields": [
+    "env",
+    "headers",
+    "credential fields"
+   ]
+  },
+  "lsp.enabled": {
+   "type": "boolean",
+   "description": "run language servers for code lookups; off until the 0.25 trial (plan 16)"
+  },
+  "lsp.idle_minutes": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 1440,
+   "description": "stop a language server after this many idle minutes (Rust defaults to 5 when this is unchanged)"
+  },
+  "lsp.max_servers": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 64,
+   "description": "maximum number of language server processes running at once"
+  },
+  "lsp.max_memory_mb": {
+   "type": "integer",
+   "minimum": 1,
+   "maximum": 1000000,
+   "description": "stop the least recently used idle language servers before a start while their total RSS is above this; defaults to a quarter of the machine's memory"
+  },
+  "lsp.servers": {
+   "type": "object",
+   "masked_fields": [
+    "env"
+   ]
+  }
+ }
+}
