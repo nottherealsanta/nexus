@@ -1422,7 +1422,6 @@ dependencies = [
  "libc",
  "notify",
  "nx-base",
- "nx-config",
  "nx-types",
  "regex",
  "serde_json",

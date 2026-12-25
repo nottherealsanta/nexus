@@ -138,9 +138,8 @@ impl Drop for CdpClient {
 
 impl CdpClient {
     pub async fn connect(url: &str, timeout: Duration) -> Result<Arc<Self>, CdpError> {
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(64 * 1024 * 1024))
-            .max_frame_size(Some(64 * 1024 * 1024));
+        let config =
+            WebSocketConfig::default().max_message_size(Some(64 * 1024 * 1024)).max_frame_size(Some(64 * 1024 * 1024));
         let connecting = tokio_tungstenite::connect_async_with_config(url, Some(config), false);
         let (socket, _) = tokio::time::timeout(timeout, connecting)
             .await
@@ -225,7 +224,8 @@ fn dispatch(inner: &Arc<Inner>, message: Value) {
         // Ends by itself: the request times out or the connection closes.
         tokio::spawn(async move {
             let params = json!({"enabled": true});
-            let _ = request(&inner, "Emulation.setFocusEmulationEnabled", params, Some(&session), DEFAULT_TIMEOUT).await;
+            let _ =
+                request(&inner, "Emulation.setFocusEmulationEnabled", params, Some(&session), DEFAULT_TIMEOUT).await;
         });
     }
 }
