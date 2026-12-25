@@ -212,11 +212,8 @@ impl HostScheduler for Closing {
 
 #[tokio::test]
 async fn only_the_scheduler_close_may_use_the_background_lane_while_closing() {
-    let scheduler = Arc::new(Closing {
-        host: Mutex::default(),
-        gate: tokio::sync::Notify::new(),
-        results: Mutex::default(),
-    });
+    let scheduler =
+        Arc::new(Closing { host: Mutex::default(), gate: tokio::sync::Notify::new(), results: Mutex::default() });
     let host = RecorderHost::new(Arc::new(Fake::default()), Some(scheduler.clone()), limits()).unwrap();
     host.start().unwrap();
     let close = host.close();
