@@ -6,6 +6,7 @@ native watcher falls back to a visible three-second invalidation poll.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -88,8 +89,10 @@ class FileWatches:
         self._expire()
         return any(lease[:2] == key for lease in self.leases)
 
-    def _event(self, key: tuple[str, str], kind: str, **data: Any) -> None:
-        self.publish(kind, {"project_id": key[0], "workspace": key[1], "source": "disk", **data})
+    async def _event(self, key: tuple[str, str], kind: str, **data: Any) -> None:
+        sent = self.publish(kind, {"project_id": key[0], "workspace": key[1], "source": "disk", **data})
+        if inspect.isawaitable(sent):
+            await sent
 
     async def _changes(self, key: tuple[str, str], changed: set[tuple[Any, str]]) -> None:
         root = Path(key[1])
@@ -112,11 +115,11 @@ class FileWatches:
             visible = [name for name in selected if name not in excluded]
             if visible or len(names) > MAX_PATHS:
                 files.invalidate_index(root)
-                self._event(key, "files.changed", paths=visible, omitted=max(0, len(names) - MAX_PATHS))
+                await self._event(key, "files.changed", paths=visible, omitted=max(0, len(names) - MAX_PATHS))
                 git_changed = True
         if git_changed:
             files.invalidate_index(root)  # an ignore rule, the index or a checkout can change what is visible
-            self._event(key, "git.changed")
+            await self._event(key, "git.changed")
 
     async def _run(self, key: tuple[str, str]) -> None:
         current = asyncio.current_task()
@@ -141,10 +144,10 @@ class FileWatches:
                         await self._changes(key, changes)
             except (OSError, RuntimeError):
                 self.modes[key] = "polling"
-                self._event(key, "files.watch", status="polling", poll_seconds=POLL_SECONDS)
+                await self._event(key, "files.watch", status="polling", poll_seconds=POLL_SECONDS)
                 while self._alive(key):
-                    self._event(key, "files.changed", paths=[], polling=True)
-                    self._event(key, "git.changed", polling=True)
+                    await self._event(key, "files.changed", paths=[], polling=True)
+                    await self._event(key, "git.changed", polling=True)
                     await asyncio.sleep(POLL_SECONDS)
         finally:
             if self.tasks.get(key) is current:

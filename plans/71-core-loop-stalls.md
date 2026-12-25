@@ -2,6 +2,56 @@
 
 Status 2026-12-12: **in progress.** Steps 1 and 2 are merged to `main` (`3668f3cb`, `f4edbd5a`): the loop lock-wait detector below is live, and per-step steering and the read-only input queries no longer wait for the writer. **Next: the ranked fixes in "Live check 2026-12-12" below, starting with `turn_summary`.** For later checks follow "Checking in a new session".
 
+## Round of 2026-12-25 (branch `25/core-stalls`)
+
+Retention was the writer behind the worst waits. Longest lock hold per maintenance call on the 1.1 GB bench fixture
+(cold copy, four passes), before to after: image migration 1428 to 5 ms, turn-link backfill 499 to 6 ms, tool-output
+dedupe 250 to 9 ms, protected-session scan 133 ms to off the lock, wire-expiry scheduling 116 to 2 ms, reclaim 63 to
+30 ms. `compact_session` held it for seconds on a cold cache while looking for unannounced messages (fixed: that look is
+now off the lock; 200 calls p95 about 5 ms, max 9 ms). `create_session_ready`, async runtime publishes and
+file-watch events now commit on the writer thread. Bench loop-stall totals were not comparable (load average 12 to 32,
+and the in-process client decodes 16 MB responses on the measured loop).
+
+Still on the loop: synchronous publishes in `_begin_turn`, `prompt`, `_publish_message`, state-event publishes,
+`code` kernel publish callbacks and most `server.py` routes; `session_json` reads that are not read methods;
+`update_session`, terminal saves, `begin_external_mutation`; gzip (already level 1); the startup source fingerprint.
+So "the loop never waits for the writer lock" does not yet hold.
+
+## Ordered async publish (not started; not for this release)
+
+The remaining loop waits are synchronous durable publishes, mainly in turn start and turn end.
+
+**Where order matters** (a later event replaces or depends on an earlier one for the same session):
+`session.status` and `session.updated` (latest wins; busy after idle must not reverse); `input.added`, `input.updated`,
+`input.removed`, `input.held`, `input.delivered`; `permission.asked`/`replied` and `question.asked`/`replied`
+(a reply must follow its ask; `_record_lifecycle` upserts either way, clients do not); `message.added` (also
+`link_message_event`, and message order is the model's context); `turn.summary` before the idle status;
+`bash.started` before `bash.finished`; `session.created` before anything else of that session.
+
+**Why the two attempts were reverted.** Turning `publish` into `await apublish` queues the commit on the writer
+thread, while every synchronous `publish` still commits at once. With the writer busy, a later synchronous event
+commits first and gets the lower id (idle after busy). It also splits check-then-publish: state read before the
+await can be stale when committed; `_run`'s end then published idle and yielded before `set_turn_recovery`, so
+a finished turn looked idle with recovery `pending`; a cancel during the await skips the code after it (an
+approval registered before the `try` would leak). Server routes were also put back because tests replace
+`bus.publish` to observe them; that is a test seam, not an ordering problem.
+
+**Design sketch.** One publish queue owned by the bus. `enqueue(event) -> future` is synchronous and
+non-blocking, assigns the order on the loop and submits the commit to the single writer thread (FIFO, so id order
+is call order). Every loop-side durable publish goes through it, so nothing can overtake. The payload is built at
+enqueue time (a snapshot of state then). Callers that need durability before acting `await` the future, shielded;
+delivery stays on the loop in id order (`_pending`). `persist`, `publish_threadsafe` and store writes that
+must be atomic with an event (turn start with its mutation key, input claim) join the same queue as one job.
+A failed commit must stop later events of that session from being committed as if it had succeeded. Reads that
+expect their own write (`log_head` in `open`, `has_event`, pending approvals) need a flush barrier.
+
+**Order of steps.**
+1. Tests first: per-session id order and state-after-await under a held writer lock.
+2. Add the queue inside `Bus`; `publish` keeps committing inline but refuses to overtake queued jobs.
+3. Move whole paths at once, never single events: turn end, then turn start and `prompt`, then inputs, then
+   permission and question, then server routes and callbacks (`code` kernel, MCP, logins).
+4. Remove inline commit when no loop caller is left; keep it for startup recovery only.
+
 ## Live check 2026-12-12 (pid 76379, 23 minutes of normal use, `main` at `bf9b9d6c`)
 
 `/api/debug/perf`: 11 loop stalls (late ≥100 ms: 11, ≥250 ms: 3, ≥1 s: 1; max 1149 ms). Only **one** was a writer-lock wait; the rest were slow work running *on* the loop with the lock already held, which the lock-wait detector does not see. Read the perf `stalls[].stacks`, not only the `event loop waited` lines.

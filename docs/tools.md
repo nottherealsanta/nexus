@@ -925,6 +925,9 @@ package progress rows are summarized; warnings, errors and test results are not 
 `timeout` on bash and `wait` on bash_output. Tool records carry structured shell status, exit code or signal,
 job id and pipeline warning. Nonzero exit is not a tool failure.
 
+Core also records which commands were tests, linters, type checks or builds and how they ended (foreground,
+background and inside `code`), for the turn footer; see [api.md](api.md#checks). It changes no tool output or schema.
+
 ## Background bash jobs
 
 A background job runs in the caller's directory in its own process group,

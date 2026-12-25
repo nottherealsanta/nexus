@@ -1,6 +1,21 @@
 # 09 — Integration
 
-**Status:** Early pass done 2026-12-24; the final pass waits for 16.3–16.5. **After:** 01–08, 14–21.
+**Status:** Paused 2026-12-25; resume from the [handoff](handoff-2026-12-25.md). The final pass waits for 16, 24 and the parts of
+25 that ship. **After:** 01–08, 14–25.
+
+**Combined check (2026-12-25), `fda8716e`** (Rune `c39c3a3`, TUI `7b11bb2`): every step of `nexus check` passed, in two parts:
+Core (3,866 passed), TUI and the terminal emulator in one run that stopped at one Rune test under a load of 55
+(`wake_elsewhere_keeps_the_blinking_dark_blue_dot_grid`, then 3 of 3 alone), and the rest separately. Not the release gate.
+After it the Core branches of step 25 were merged; the suite is red there and not triaged (handoff).
+
+**Live check of the built apps (2026-12-25, scratch Core, Chrome at 1440/600/390, and the TUI).** Passed: Steer and Interrupt
+(each message ran once), Continue, ten first messages in a row and two identical ones, location line and its actions in a
+worktree, Manager dots position and twinkle, empty session list, Settings and Usage pages. Found:
+- No Mermaid or highlighting on the web: `scripts/nexus` built with an older Rune revision than the client. Fixed: the
+  revision comes from `nexus-rune/Cargo.toml`.
+- Starting a Manager call crashed the web app (`Instant::now` on wasm, since 12-19). Fixed; `nexus check` now lints for it.
+- Waiting messages unreadable at 600 px and on the phone. Fixed: the message has its own line.
+- **Not repeated live after the fixes:** diagram, Manager call start, red dots during a call.
 
 **Early gate (2026-12-24):** `scripts/nexus check` on Prime `80203a9c` (Rune `d8c8d78`, TUI `8ac5c88`), uninterrupted, 29 min 8 s,
 exit 0, with a private `CARGO_BUILD_BUILD_DIR`. Not a clean record of one commit: 16.3 was merged into this checkout at 10:12,

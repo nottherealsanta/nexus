@@ -275,6 +275,12 @@ SQLite work must not run on the event loop. The store has **one write connection
   `project()`, the idempotency lookup `mutation()` waiting up to 2.1 s). Synchronous writes on the loop still wait.
   The per-step steering enumeration (`Store.pending_steers`) is such a read method; `Inputs.has_pending`, `list_read` and `queued` (`has_pending_input`, `pending_inputs`, `queued_inputs`) are too; claiming a steer
   (`Inputs.claim_many`) stays a write that re-checks the input is still pending.
+- **Maintenance holds the lock briefly.** Retention works in small batches with a short pause between them; one-time
+  migrations walk a bounded cursor window per call; its large scans run on a read connection (`Store.scan`,
+  `protected_sessions_snapshot`) and each destructive step rechecks in its own write. Async code in `runtime.py`
+  publishes with `apublish`, except events that report current state (`session.status`, `session.updated`,
+  `input.*`, permission and question events): queued on the writer, those could commit after a later synchronous
+  publish of the same state.
 - **Loop lock-wait detector.** `storeio.acquire` is how the loop and `LockedConnection` take the lock: a
   non-blocking try first, and only when contended on a thread running an event loop does it time the wait. A wait of
   `LOOP_LOCK_WAIT_WARN` (50 ms) or more logs one `nexus.storeio` warning, `event loop waited N ms for the store writer
@@ -803,8 +809,10 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
 - **Failures.** Provider, sign-in and request errors end the turn with
   `session.error`. Saved messages stay as they are.
 - **Unexpected failures.** Any other exception (a Nexus bug, or a store write
-  failing on a full disk) is logged with its traceback and ends the turn as
-  `failed` with `kind: "internal"` and the exception text. Tool calls left
+  failing for another reason) is logged with its traceback and ends the turn as
+  `failed` with `kind: "internal"` and the exception text. A write that fails
+  because the disk is full ends as `kind: "disk_full"` instead (see
+  [Disk space](#disk-space)). Tool calls left
   without a result are closed as for an interrupt, but the results say
   "Nexus failed during this turn (…)", and a running sub agent is not stopped.
   Queued inputs are held, as after an interrupt. Without this, the next prompt
@@ -816,6 +824,36 @@ Each session records `launched_by` (`user`, `agent`, or `automation` for an auto
 - **Sign-ins.** One sign-in object per provider for the daemon's lifetime, so
   OAuth access tokens are reused instead of refreshed every turn.
   `nexus login` writes `auth.json` and the daemon reads it on the next refresh.
+
+## Disk space
+
+`nexus/diskspace.py` checks free space on the home's volume and the temporary folder's volume
+about once a minute off the event loop (`shutil.disk_usage` in a thread). The latest reading is
+in `GET /api/info` as `disk` (`state`, `free_bytes`, `path`, thresholds, both volumes, a plain
+`message`, `checked_at`); `GET /api/info?disk_folders=1` and `nexus doctor` also scan the
+Nexus-made build folders under the Cargo home's `build` (`~/.cargo/build/nexus-*`) and name the
+largest — the scan walks every file, so it only runs when asked or when space crosses a
+threshold. Thresholds are 10 GB for `warning` and 2 GB for `critical`; recovery from `warning`
+to `ok` needs 5% headroom above 10 GB so space hovering at the line does not flap. For tests and
+small volumes `NEXUS_DISK_WARNING_GB` and `NEXUS_DISK_CRITICAL_GB` (GiB) override them.
+
+The monitor publishes one global `disk.space` event when the state falls to `warning` or
+`critical` (including the largest build folders) and one when it recovers to `ok`; there are no
+repeated events while the state stays the same. Below `critical` Core refuses to start new turns
+(`POST /api/session/{id}/prompt`, `/continue`, queued inputs waking) and automations (`tick` skips
+due firings; `run_now` fails) with a plain message naming the free space; running turns are not
+interrupted.
+
+A storage write that fails for lack of space (`SQLITE_FULL`, `SQLITE_IOERR`, or SQLite's
+"unable to open database file" temp-file failure; `OSError` with `ENOSPC`) ends the running turn
+as `failed` with `session.error` `kind: "disk_full"` and a plain, continuable message. Saved
+messages and tool calls stay in order, cleanup writes that fail again are tolerated, the
+accepted prompt is kept if it had not been written yet, and `POST …/continue` flushes it and
+settles any turn record the failure left open once space is free. The store writer sets
+`pragma temp_store = memory` so a SQLite statement journal never needs a temporary file on a
+full temp volume (the journal is tiny; large sorts are not part of a store write path).
+`scripts/simulate_disk_full.py` exercises a size-limited file, the temp-store comparison and a
+turn against a size-capped database without filling the real disk.
 
 ## Turn summaries and the spend ledger
 
