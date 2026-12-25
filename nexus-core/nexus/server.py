@@ -91,7 +91,9 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | POST | /api/session/{id}/prompt | `{text?, images?, mode?}` → 202; `send` is 409 while a turn runs, `steer`/`queue` return an input id, `interrupt` cancels the turn and runs this first (idle: `send`) |
 | POST | /api/session/{id}/continue | start a turn from the stored context with no new user message → 202 |
 | POST | /api/session/{id}/interrupt | cancel the running turn → 204 |
-| POST | /api/session/{id}/seen | a client is showing the session: publish a live-only `session.seen` so every client clears its unread mark → 204 |
+| POST | /api/session/{id}/seen | a client is showing the session: store it for the root and publish a live-only `session.seen` → 204 |
+| GET | /api/attention | the sessions that need the user, across projects (docs/api.md) |
+| POST | /api/attention/seen | `{ids?}`: mark these, or all, failed/finished results seen → `{seen: [id]}` |
 | GET | /api/session/{id}/message | saved messages, in order |
 | GET | /api/session/{id}/event | stored events: `?after=<event id>&limit=&type=a,b` (the durable log) |
 | GET | /api/session/{id}/turn | turn summaries (usage, model, timings, retries) and the spend ledger: `?after=` or `?before=<turn id>&limit=` |
@@ -2905,6 +2907,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             return data
         data = await runtime.read(view)
         data.pop("_selected")
+        for session in data["sessions"]:
+            session["attention"] = runtime.attention.peek(session["id"])
         data["approvals"] = [request_ for sid_, _, request_ in runtime.approvals.values()]
         data["questions"] = runtime.pending_questions()
         return await ajson(data, headers={"x-nexus-log-generation": data["watermark"]["generation"],
@@ -3069,6 +3073,19 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def session_seen(request: Request) -> Response:
         runtime.mark_seen(p(request, "id"))
         return Response(status_code=204)
+
+    async def attention_list(request: Request) -> Response:
+        return JSONResponse(runtime.attention.listing())
+
+    async def attention_seen(request: Request) -> Response:
+        body = await _body(request)
+        ids = body.get("ids")
+        if ids is not None and (not isinstance(ids, list) or not all(isinstance(i, str) for i in ids)):
+            raise TypeError("ids must be a list of session ids")
+        marked = runtime.attention.unseen_ids(ids)
+        for sid in marked:
+            runtime.mark_seen(sid)
+        return JSONResponse({"seen": marked})
 
     async def messages(request: Request) -> Response:
         sid = p(request, "id")
@@ -3593,6 +3610,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/model", route(models)),
         Route("/api/model/last", route(last_model), methods=["GET", "POST"]),
         Route("/api/snapshot", route(snapshot)),
+        Route("/api/attention", route(attention_list)),
+        Route("/api/attention/seen", route(attention_seen), methods=["POST"]),
         Route("/api/agent", route(agent_list)),
         Route("/api/agent/{name}", route(agent_one)),
         Route("/api/agent/{name}/customize", route(agent_customize), methods=["POST"]),

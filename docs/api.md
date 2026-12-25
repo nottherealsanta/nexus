@@ -327,7 +327,9 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/session/{id}/input/{iid}/move` | `{before}` | reorder pending input |
 | POST | `/api/session/{id}/continue` | `{}` | 202 with turn provenance; starts a turn from the stored context and adds no user message. 409 busy/archived/unreconciled or disk below critical (plain message naming the free space), 400 empty, 404 unknown |
 | POST | `/api/session/{id}/interrupt` | | 204 |
-| POST | `/api/session/{id}/seen` | | 204; a client is showing the session. Publishes a live-only `session.seen` so every client clears its unread mark |
+| POST | `/api/session/{id}/seen` | | 204; a client is showing the session. Stores it for the root and publishes a live-only `session.seen` so every client clears its unread mark |
+| GET | `/api/attention` | | `[{session_id, project_id, title, agent, attention}]`, all projects ([Attention](#attention)) |
+| POST | `/api/attention/seen` | `{ids?}` | `{seen: [ids]}`: marks these, or all, `failed`/`finished` roots seen. Never answers approvals or questions |
 | GET | `/api/session/{id}/open` | `?limit=` (messages, 1..500, default 200) | One bounded bundle to open a session: `{session, starting, messages, messages_more, oldest_seq, turns, turns_more_before, floor, usage, approvals, questions}`; see [Open a session](#open-a-session) |
 | GET | `/api/session/{id}/message` | | `[Message]` in order; with `limit`/`before` a page ([Message paging](#message-paging-k6)); with `before` and `turns=1` the page plus the turns covering it |
 | GET | `/api/session/{id}/event` | `?after=<event id>&limit=` (≤ 5000) `&type=a,b` | `{events, counts, more, floor, head, generation, history_truncated}`: the retained stored event log |
@@ -630,6 +632,33 @@ whole tree has had no activity for `[sessions] auto_archive_idle_seconds`
 `session.archived` event. Trees that are running, waiting for an approval or
 question, holding pending input or running a background job are left alone
 ([config.md](config.md#sessions-settings), [daemon.md](daemon.md#session-archiving)).
+Trees whose [attention](#attention) is `failed` or `finished` are left alone too.
+
+### Attention
+
+Which sessions need the user, and why: the same answer for every client, also after a restart. Every session row in
+`GET /api/snapshot` and every session object (`GET /api/session/{id}`, `session.updated`) has `attention`, which is
+`null` (always for sub agents and non-user sessions) or:
+
+```json
+{"state": "waiting", "since": 1766650000.0, "reason": "approval: bash", "session_id": "ses_..."}
+```
+
+`since` is epoch seconds, `reason` at most 200 characters, and `session_id` the session that causes it (a sub agent
+for some waits, otherwise the root). `state`, highest first:
+
+- `waiting`: an approval, question or blocked sub agent anywhere in the tree.
+- `failed`: the root's latest turn failed, or stopped other than by the user's interrupt (a daemon restart counts),
+  and has not been seen.
+- `finished`: the latest turn completed after the root was last seen and nothing in the tree runs.
+- `review`: seen and idle, and the session's directory is a linked worktree that is dirty or ahead of the main
+  checkout's branch and not integrated. Checked after each turn, on that worktree's `git.changed` (which needs a
+  file watch), after integration and at daemon start. Never for archived sessions.
+
+After a handoff only the newest continuation has a value. Archived sessions keep `failed`/`finished` until seen.
+Everything that existed when this was introduced counts as seen. `GET /api/attention` lists `waiting` oldest first,
+then `failed`, `finished` and `review`, each newest first. `session.attention` `{id, attention}` is published only
+when a value changes.
 
 ### Workspace controls
 
@@ -1279,6 +1308,7 @@ Older Cores omit both fields; clients then fall back to creation order and `curr
 | `session.deleted` | `{id}`: a global tombstone stored without the session's history |
 | `session.archived` / `session.unarchived` | `{root, sessions: [ids], archived, revisions: {id: revision}}`: one transition for a whole tree, stored in the root's event log; it bumps each session's revision, and `revisions` carries the new values |
 | `session.seen` | `{session, root}`, live only (never stored): a client showed the session, so every client drops its unread mark for it and its root |
+| `session.attention` | `{id, attention}`: a root's [attention](#attention) changed (`null` when nothing is needed) |
 | `session.status` | `{status: "busy" or "idle", turn_id?, origin?: "prompt" or "continuation", continuation?, reconciled?, turn_finished?}` before and after each turn and when child activity changes the parent's status. A parent remains busy while a child runs; `turn_finished: true` marks its own turn ending while its status remains busy. A recovered turn's idle also carries `reason` and `turn_id` |
 | `message.added` | `Message`, once it is saved |
 | `permission.asked` | pending approval |
@@ -1729,8 +1759,8 @@ client_attached, pending, counts}`. `style` is the wire route (`codex`), `peer` 
 // Row: {n, session_id, handle, title, project, state, why?}; n numbers across the whole card (1, 2, 3 ...)
 ```
 
-`state` is one of `needs_approval`, `needs_answer`, `blocked`, `failed`, `working`, `archived`, `idle` (the
-Manager never produces `finished_unread`: Core has no unread source). Clients draw title and state from their own
+`state` is one of `needs_approval`, `needs_answer`, `blocked`, `failed`, `working`, `archived`, `finished_unread`
+(an unseen result, [Attention](#attention)), `idle`. Clients draw title and state from their own
 store when they have the session. `focused` is true for every card a tool call produces; the unfocused proactive
 cards of M4 will set it false. A card that picks a row opens that session through the client's normal navigation.
 
