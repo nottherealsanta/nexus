@@ -6,7 +6,7 @@
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 
 use nx_base::compat::{is_py_space, py_strip};
 use serde_json::{Map, Value, json};
@@ -437,21 +437,7 @@ impl ConfigFile {
 
     /// `{"revision", "values", "defaults", "schema", "errors"}`.
     pub fn read(&self) -> Result<Value, ConfigError> {
-        static CACHE: LazyLock<std::sync::Mutex<Option<(PathBuf, Vec<u8>, Arc<Value>)>>> = LazyLock::new(Default::default);
-        let doc = self.document()?;
-        // Validating model refs can consult accounts.json, so only files without them would be safe to
-        // key on bytes alone; the computation is small, the cache covers the common repeated read.
-        let cached = CACHE.lock().ok().and_then(|c| {
-            c.as_ref().filter(|(p, raw, _)| *p == self.path && *raw == doc.raw).map(|(_, _, v)| v.clone())
-        });
-        if let Some(value) = cached {
-            return Ok((*value).clone());
-        }
-        let value = compute(&doc);
-        if let Ok(mut cache) = CACHE.lock() {
-            *cache = Some((self.path.clone(), doc.raw, Arc::new(value.clone())));
-        }
-        Ok(value)
+        Ok(compute(&self.document()?))
     }
 
     /// `(full_definitions, max_listed_tools)`; a wrong value falls back to its default.

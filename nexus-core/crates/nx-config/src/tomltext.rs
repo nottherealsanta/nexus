@@ -305,7 +305,7 @@ fn insert_line(text: &str, at: usize, line: &str) -> String {
 }
 
 /// Add the sections of a new table after the last section of its nearest existing ancestor.
-fn insert_table(text: &str, path: &[String], block: &str) -> String {
+fn insert_table(text: &str, path: &[String], block: &str, may_touch: bool) -> String {
     let doc = scan(text);
     let mut at = text.len();
     let mut tight = false;
@@ -314,7 +314,7 @@ fn insert_table(text: &str, path: &[String], block: &str) -> String {
         if let Some(last) = doc.headers.iter().rfind(|h| h.path.starts_with(prefix)) {
             at = last.section.end;
             // A header with nothing under it takes the new table directly below.
-            tight = depth + 1 == path.len() && last.path == prefix && last.body >= last.section.end;
+            tight = may_touch && depth + 1 == path.len() && last.path == prefix && last.body >= last.section.end;
             break;
         }
     }
@@ -409,6 +409,11 @@ pub fn set(text: &str, path: &[String], value: Option<&Value>) -> Result<String,
                 render_value(value)?,
                 slice(text, kv.value.end..text.len())
             )),
+            // A value that becomes a table gets its own header, a blank line below what is left.
+            Some(Value::Object(map)) => {
+                let rest = remove(text, path).0;
+                Ok(insert_table(&rest, path, &render_table(path, map, false)?, false))
+            }
             Some(value) => set(&remove(text, path).0, path, Some(value)),
             None => Ok(remove(text, path).0),
         };
@@ -447,7 +452,7 @@ pub fn set(text: &str, path: &[String], value: Option<&Value>) -> Result<String,
             }
             _ => return Err(()),
         };
-        return Ok(insert_table(text, path, &block));
+        return Ok(insert_table(text, path, &block, true));
     }
     let line = format!("{} = {}", render_key(last), render_value(value)?);
     if parent.is_empty() {
@@ -471,5 +476,5 @@ pub fn set(text: &str, path: &[String], value: Option<&Value>) -> Result<String,
         return Ok(format!("{}[{}]\n{line}\n\n{}", slice(text, 0..at), header_text(parent), slice(text, at..text.len())));
     }
     let block = render_table(parent, &Map::from_iter([(last.clone(), value.clone())]), false)?;
-    Ok(insert_table(text, parent, &block))
+    Ok(insert_table(text, parent, &block, true))
 }

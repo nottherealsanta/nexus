@@ -1,0 +1,7900 @@
+{
+"edits": [
+{
+"source": "",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": ""
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[mcp.servers]\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "a=1\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "a=1\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "a=1\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "a=1\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "a=1\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "a=1\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "a=1\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "a=1\n\n[mcp.servers]\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "a=1\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "a=1\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "a=1\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "a=1\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "a=1\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "a=1\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "a=1\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "a=1\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "a=1\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "a=1\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "# c\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "# c\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "# c\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "# c\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "# c\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "# c\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "# c\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "# c\n\n[mcp.servers]\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "# c\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "# c\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "# c\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "# c\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "# c\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "# c\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "# c\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "# c\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "# c\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "# c\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[x]\na=1\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[x]\na=1\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[x]\na=1\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[x]\na=1\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[x]\na=1\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[x]\na=1"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[x]\na=1\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[x]\na=1\n[mcp.servers]\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[x]\na=1\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[x]\na=1\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[x]\na=1",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[x]\na=1\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[x]\na=1\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[x]\na=1\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[x]\na=1\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[x]\na=1\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[x]\na=1\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[x]\na=1\n\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[x]\na=1\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[x]\na=1\n\n[mcp.servers]\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[x]\na=1\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[x]\na=1\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[x]\na=1\n\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[x]\na=1\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\ndetail = \"low\"\n\n\n[web]\nb=2\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n\n[web]\nb=2\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[mcp.servers]\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[ui]\ndetail = \"low\"\n\n[web]\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[ui]\n\n[web]\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[ui]\n\n[web]\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[ui]\n\n[web]\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[ui]\n\n[web]\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[ui]\n\n[web]\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[ui]\n\n[web]\n\n[mcp.servers]\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[ui]\n\n[web]\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[ui]\n\n[web]\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[ui]\n\n[web]\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[ui]\n\n[web]\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[ui]\ndetail = \"low\"\n\n[ui.sub]\nz=1\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[ui.sub]\nz=1\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[ui.sub]\nz=1\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[ui.sub]\nz=1\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[ui.sub]\nz=1\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[ui.sub]\nz=1\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[ui.sub]\nz=1\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[ui.sub]\nz=1\n\n[mcp.servers]\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[ui.sub]\nz=1\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[ui.sub]\nz=1\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[ui.sub]\nz=1\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "ui = {a=1,detail = \"low\"}\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "ui = {a=1,favorite_models = [\"codex/b\", \"claude/c\"]}\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "ui = {a=1}\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "ui = {a=1}\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "ui = {a=1}\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "ui = {a=1}\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "ui = {a=1}\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "ui = {a=1}\n\n[mcp.servers]\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "ui = {a=1}\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "ui = {a=1}\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "ui = {a=1}\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "ui = {a=1}\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "ui.a = 1\nui.detail = \"low\"\n[web]\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "ui.a = 1\nui.favorite_models = [\"codex/b\", \"claude/c\"]\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "ui.a = 1\n[web]\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "ui.a = 1\n[web]\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "ui.a = 1\n[web]\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "ui.a = 1\n[web]\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "ui.a = 1\n[web]\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "ui.a = 1\n[web]\n\n[mcp.servers]\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "ui.a = 1\n[web]\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "ui.a = 1\n[web]\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "ui.a = 1\n[web]\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[tools.permission]\nbash='ask'\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[tools.permission]\nbash='ask'\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[tools]\ndisabled = [\"bash\"]\n\n[tools.permission]\nbash='ask'\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[tools.permission]\nbash='ask'\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": ""
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[tools.permission]\nbash='ask'\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[tools.permission]\nbash='ask'\n\n[mcp.servers]\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[tools.permission]\nbash='ask'\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[tools.permission]\nbash='ask'\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[tools.permission]\nbash='ask'\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[tools]\nx=1\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[tools]\nx=1\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[mcp.servers]\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[tools]\nx=1\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[tools]\nx=1\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[tools]\nx=1\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n[z]\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[tools]\nx=1\ndisabled = [\"bash\"]\n\n[z]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[tools]\nx=1\n\n[z]\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[mcp.servers]\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[tools]\nx=1\n\n[z]\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[tools]\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[tools]\npermission = {a='b'} # c\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[tools]\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[mcp.servers]\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[tools]\npermission = {a='b'} # c\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[mcp.servers]\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"text": ""
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "masked secret has no existing value"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"text": "[mcp.servers.a]\nurl = \"http://x\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail=\"low\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[mcp.servers]\n[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"text": "[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[mcp.servers.a]\ncommand='x'\n\n[mcp.servers.gh]\nurl = \"http://x\"\n[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "masked secret has no existing value"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"text": "[mcp.servers.a]\nurl = \"http://x\"\n[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[mcp]\n\n[ui]\ndetail=\"low\"\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[mcp]\n\n[ui]\ndetail='low'\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[mcp]\n\n[ui]\ndetail='low'\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[mcp]\n\n[ui]\ndetail='low'\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[mcp]\n\n[ui]\ndetail='low'\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[mcp]\n\n[ui]\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[mcp]\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[mcp]\n\n[mcp.servers]\n[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[mcp]\n\n[ui]\ndetail='low'\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[mcp]\n\n[mcp.servers.gh]\nurl = \"http://x\"\n[ui]\ndetail='low'\n"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[mcp]\n\n[ui]\ndetail='low'\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[lsp]\nenabled=true\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[mcp.servers]\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[lsp]\nenabled=true\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[lsp]\nenabled=true\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[lsp]\nenabled=true\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[ui]\ndetail = \"low\"\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[ui]\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[tools]\ndisabled = [\"bash\"]\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[mcp.servers]\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"error": "a"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[mcp.servers.gh]\nurl = \"http://x\"\n"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"error": "a"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"error": "b"
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "[[hooks.TurnEnd]]\ncommand=['a']\n\n[lsp.servers.py]\nenabled = true\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"ui.detail": "low"
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = \"low\"   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"ui.favorite_models": [
+"codex/b",
+"claude/c"
+],
+"web.fetch_timeout_s": 2.5
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\"codex/b\", \"claude/c\"]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n\n[web]\nfetch_timeout_s = 2.5\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"tools.permission": {
+"bash(git push*)": "deny",
+"web_fetch": "ask"
+}
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\n\"bash(git push*)\" = \"deny\"\nweb_fetch = \"ask\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"tools.disabled": [
+"bash"
+],
+"defaults.permission": "ask"
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = [\"bash\"]\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n\n[defaults]\npermission = \"ask\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"agents.efforts": {
+"quick": {
+"codex/m": "low"
+}
+},
+"manager.cascade_extra_body": {
+"a": 1,
+"b": {
+"c": true
+}
+}
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n\n[agents.efforts.quick]\n\"codex/m\" = \"low\"\n\n[manager.cascade_extra_body]\na = 1\n\n[manager.cascade_extra_body.b]\nc = true\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{},
+[
+"ui.detail",
+"tools.permission",
+"workers.antigravity"
+]
+],
+"text": "# Nexus settings\n[ui]   # look\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"mcp.servers": {
+"b": {
+"command": "z",
+"args": [
+"1"
+]
+}
+}
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.b]\ncommand = \"z\"\nargs = [\"1\"]\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"mcp.servers": {}
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers]\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"zmx.claude_backend": "sdk",
+"wake.acknowledgements": [
+"  hi ",
+""
+]
+},
+[]
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n\n[workers]\nclaude_backend = \"sdk\"\n\n[wake]\nacknowledgements = [\"hi\"]\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"ui.detail": "nope"
+},
+[]
+],
+"error": "invalid setting: ui.detail"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"patch",
+{
+"nothing.here": 1
+},
+[]
+],
+"error": "invalid setting: nothing.here"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"edit",
+"a",
+null,
+false
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"edit",
+"gh",
+{
+"url": "http://x"
+},
+true
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[mcp.servers.gh]\nurl = \"http://x\"\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"edit",
+"a",
+{
+"command": "y",
+"env": {
+"KEY": "********"
+}
+},
+false
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = \"y\"\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"edit",
+"a",
+{
+"url": "http://x"
+},
+false
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\nurl = \"http://x\"\n\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"edit",
+"b",
+null,
+false
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n"
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"op": [
+"lsp",
+"py",
+null,
+false
+],
+"text": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n\n[lsp.servers.py]\nenabled = true\n"
+}
+],
+"reads": [
+{
+"source": "",
+"read": {
+"revision": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "a=1\n",
+"read": {
+"revision": "fe3209d6d4f51935b391288a43df48d9ddece1a992597ae53387ca16611a9179",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "# c\n",
+"read": {
+"revision": "f1caac39f93cd4a96202d4d2d0dc3d578116a73b654a1a754a0d62f52d2522f3",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[x]\na=1",
+"read": {
+"revision": "5f2226c96df60341f83c730c93ec1bd58d3d42cad454c5ddafd26d008d2a56c3",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[x]\na=1\n\n",
+"read": {
+"revision": "c56416a83f7d1d06d48088abbbff5d0d45d6dc53dea00bd43ed0439304c26974",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[ui]\na=1\n# tail\n\n\n[web]\nb=2\n",
+"read": {
+"revision": "684fc02424aad6e314cfd6419b28be73ad32969c76e8bebcf1f39340be28e0f0",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"ui.a: unknown setting",
+"web.b: unknown setting"
+]
+}
+},
+{
+"source": "[ui]\n\n[web]\n",
+"read": {
+"revision": "ea07bce53f5a8de5e31346192938f0b4bb7723487197729a9afbce465ec44b88",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[ui.sub]\nz=1\n",
+"read": {
+"revision": "4a96702917b452c504ddff0bdd3c51e74d7648279eee4c9a88f308bd03b4477c",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"ui.sub: unknown setting"
+]
+}
+},
+{
+"source": "ui = {a=1}\n",
+"read": {
+"revision": "7f5db6a7b5ae1f800cf44e49448ab1470064a9426e6398bceaf19243374f7dd5",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"ui.a: unknown setting"
+]
+}
+},
+{
+"source": "ui.a = 1\n[web]\n",
+"read": {
+"revision": "0e80edebb17d6617d56155d3b03a9badd0682b7f1eceea81447f048f4a78eb66",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"ui.a: unknown setting"
+]
+}
+},
+{
+"source": "[tools.permission]\nbash='ask'\n",
+"read": {
+"revision": "96fcd19948b596e8384289238b308b73304c441f3f76ade44a5d28f1c5022845",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {
+"bash": "ask"
+},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[tools]\nx=1\n",
+"read": {
+"revision": "840c32ab067e25d15aa87cc61179bd1986d2781efcef2b98d366fcdf1d7883a9",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"tools.x: unknown setting"
+]
+}
+},
+{
+"source": "[tools]\nx=1\n\n[z]\n",
+"read": {
+"revision": "da2ecd06cac90bc64a5dc381908d6a480d43ee6b42a84bd965af33c17079e9a2",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"tools.x: unknown setting"
+]
+}
+},
+{
+"source": "[tools]\npermission = {a='b'} # c\n",
+"read": {
+"revision": "09ec791f55e7fd502417e7757386671d77c2a6414844ff2763fd352cdc10e97f",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {
+"a": "b"
+},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"tools.permission: 'a': action must be one of allow, ask, deny"
+]
+}
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n",
+"read": {
+"revision": "c4349a0dc0dc2144441656215c2a99cfc14caf4e3bc4252550a34e0aa0c481a2",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {
+"a": {
+"command": "x"
+}
+}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[mcp.servers.a]\ncommand='x'\n[ui]\ndetail='low'\n",
+"read": {
+"revision": "a2baae5e5566be42ab31626950b73d33da7e6eef26bde4e77a5b57a02c254031",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "low",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {
+"a": {
+"command": "x"
+}
+}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[mcp]\n\n[ui]\ndetail='low'\n",
+"read": {
+"revision": "4792a276b43b4cb08c22782737ffeba28e7bce7310f110da188da236b8583ed1",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "low",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[lsp]\nenabled=true\n",
+"read": {
+"revision": "6136c972e69b97416b8c4ee5306772ca7d4eedad16bdabf3b395dccccb9fbf82",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": true,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "[[hooks.TurnEnd]]\ncommand=['a']\n",
+"read": {
+"revision": "05da6d2fd3ed4cf7cae852d33d7acb33e067f0226db1c218f0873aa677c1a54f",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {
+"TurnEnd": [
+{
+"command": [
+"a"
+]
+}
+]
+}
+},
+"errors": []
+}
+},
+{
+"source": "# Nexus settings\n[ui]   # look\ndetail = 'high'   # keep\nfavorite_models = [\n  \"codex/a\",  # first\n]\n\n# about tools\n[tools]\ndisabled = []\n\n[tools.permission]\nbash = \"ask\"  # careful\n\"bash(git status*)\" = \"allow\"\n\n[mcp.servers.a]\ncommand = 'x' # c\n\n[mcp.servers.a.env]\nKEY = \"secret\"\n\n# about b\n[mcp.servers.b]\nurl = \"https://b.example\"\nheaders = { Authorization = \"Bearer t\" }\n\n[zmx]\nantigravity = true\n\n[[hooks.PreToolUse]]\ncommand = [\"guard\"] # h\nmatcher = \"bash\"\n",
+"read": {
+"revision": "bd660a7e35aaac99fcd2cbb17565a2c81e11bfc3d017a700506fe4d8d21e046b",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": true
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": true
+},
+"tools": {
+"disabled": [],
+"permission": {
+"bash": "ask",
+"bash(git status*)": "allow"
+},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "high",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [
+"codex/a"
+],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {
+"a": {
+"command": "x",
+"env": {
+"KEY": "********"
+}
+},
+"b": {
+"url": "https://b.example",
+"headers": {
+"Authorization": "********"
+}
+}
+}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {
+"PreToolUse": [
+{
+"command": [
+"guard"
+],
+"matcher": "bash"
+}
+]
+}
+},
+"errors": []
+}
+},
+{
+"source": "[ui]\ndetail = 3\nfoo = 1\n[browser]\nuse_my_chrome = true\n[manager]\nmode='lfm'\n[wake]\nacknowledgements=[1]\n",
+"read": {
+"revision": "9674e40cb270b99c6192e3b5382b3e9c8c3a226fe92a20e9219a58eff2ce8a12",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": true,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"ui.foo: unknown setting",
+"ui.detail: invalid value",
+"wake.acknowledgements: invalid value"
+]
+}
+},
+{
+"source": "defaults = 3\n[tools.permission]\n'bash(' = 'deny'\nread = 'deny'\n[mcp]\nservers = 1\n[[hooks.Nope]]\n",
+"read": {
+"revision": "53e1fb92515584a4281db98bcd9322e3a6a36b8c2ff2a5d1a813a8833a427b4b",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {
+"bash(": "deny",
+"read": "deny"
+},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {
+"Nope": [
+{}
+]
+}
+},
+"errors": [
+"defaults: expected a table",
+"tools.permission: 'bash(': missing closing ')'",
+"mcp.servers: expected a table",
+"hooks.Nope: unknown event (one of SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, TurnEnd, SessionEnd)"
+]
+}
+},
+{
+"source": "[workers]\nclaude_backend='cli'\n[zmx]\nantigravity=true\n",
+"read": {
+"revision": "b2fdade6c936743c7fc551570224e4dccd535988f8d559526bff08ee5431225f",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "cli",
+"antigravity": true
+},
+"zmx": {
+"claude_backend": "zmx",
+"antigravity": true
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": []
+}
+},
+{
+"source": "not = [toml",
+"read": {
+"revision": "60cbdde250231c8b009b3a2a53dade140cc926d1ea966631ea043b6db94dc9b4",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"config file is not valid UTF-8 TOML"
+]
+}
+},
+{
+"source": "[context]\ntitle_models=['nope/x']\n[manager]\nmodel='agy/x'\nduplex_url='ws://u@h/'\ncascade_url='http://h:70000'\n",
+"read": {
+"revision": "34582a7e0882fa38dccb0b1ea40adec6e6384c6d7467e68e7d70eccbd0275df9",
+"values": {
+"defaults": {
+"effort": "",
+"agent": "",
+"permission": "allow"
+},
+"agents": {
+"models": {},
+"fallbacks": {},
+"efforts": {}
+},
+"workers": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"zmx": {
+"claude_backend": "sdk",
+"antigravity": false
+},
+"tools": {
+"disabled": [],
+"permission": {},
+"shared_rust_builds": true
+},
+"context": {
+"handoff_percent": 80,
+"child_handoff_tokens": 350000,
+"child_handoff_percent": 60,
+"handoff_tail_turns": 3,
+"handoff_tail_tokens": 20000,
+"title_models": [
+"copilot/gpt-6-luna",
+"codex/gpt-6-luna"
+]
+},
+"sessions": {
+"auto_archive_idle_seconds": 3600,
+"keep_cache_warm": true
+},
+"automations": {
+"enabled": true,
+"check_model": ""
+},
+"usage": {
+"refresh_minutes": 10
+},
+"ui": {
+"detail": "medium",
+"time_format": "24h",
+"reduced_motion": false,
+"favorite_models": [],
+"onboarded": false
+},
+"links": {
+"open_in": "nexus"
+},
+"web": {
+"search_url": "http://127.0.0.1:18765/search",
+"fetch_timeout_s": 15
+},
+"browser": {
+"engine": "auto",
+"always_allow_user": false,
+"show_window": false,
+"user_browser": "Google Chrome",
+"user_browser_path": "",
+"user_browser_profile": ""
+},
+"mcp": {
+"full_definitions": false,
+"max_listed_tools": 25,
+"servers": {}
+},
+"lsp": {
+"enabled": false,
+"idle_minutes": 10,
+"max_servers": 6,
+"max_memory_mb": 0,
+"servers": {}
+},
+"pwa": {
+"enabled": false
+},
+"voice": {
+"stt_model": ""
+},
+"speech": {
+"tts_model": "gradium/phonon-40m-en",
+"voice": "default"
+},
+"wake": {
+"acknowledgements": [
+"Yes?",
+"Mm-hm?",
+"I'm here.",
+"Go ahead."
+]
+},
+"manager": {
+"enabled": false,
+"mode": "duplex",
+"duplex_url": "ws://127.0.0.1:8765/voice",
+"cascade_url": "http://100.96.162.55:8081/v1",
+"cascade_model": "/Users/santa/repos/voice-cascade-bench/minicpm5-mlx",
+"cascade_backend": "mlx",
+"cascade_reasoning_effort": "",
+"cascade_extra_body": {
+"enable_thinking": false,
+"temperature": 0.7,
+"top_p": 0.8,
+"top_k": 20,
+"presence_penalty": 1.5
+},
+"cascade_context_tokens": 16384,
+"live_warm": false,
+"record_calls": false,
+"model": "copilot/gpt-6-luna",
+"effort": "medium",
+"idle_episode_minutes": 30,
+"max_episode_tokens": 24000,
+"proactive": "attention",
+"proactive_interval_seconds": 20,
+"approvals": "spoken",
+"talk": "tap"
+},
+"hooks": {}
+},
+"errors": [
+"context.title_models: invalid value",
+"manager.duplex_url: invalid value",
+"manager.cascade_url: invalid value",
+"manager.model: invalid value"
+]
+}
+}
+]
+}
