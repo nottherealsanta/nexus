@@ -228,6 +228,48 @@ async fn oauth_signs_in_stores_tokens_privately_and_refreshes_them() {
     manager.close().await;
 }
 
+#[tokio::test]
+async fn the_older_sse_transport_answers_on_its_event_stream() {
+    type Sender = tokio::sync::mpsc::UnboundedSender<String>;
+    let stream: Arc<Mutex<Option<Sender>>> = Default::default();
+    let (open, post_to) = (stream.clone(), stream);
+    let app = Router::new()
+        .route(
+            "/sse",
+            get(move || async move {
+                let (sender, receiver) = tokio::sync::mpsc::unbounded_channel::<String>();
+                sender.send("event: endpoint\ndata: /messages\n\n".into()).unwrap();
+                *open.lock().unwrap() = Some(sender);
+                let events = futures::stream::unfold(receiver, |mut r| async move {
+                    r.recv().await.map(|m| (Ok::<_, std::convert::Infallible>(m), r))
+                });
+                ([(header::CONTENT_TYPE, "text/event-stream")], axum::body::Body::from_stream(events))
+            }),
+        )
+        .route(
+            "/messages",
+            post(move |Json(request): Json<Value>| async move {
+                if let Some(id) = request.get("id") {
+                    let result = match request["method"].as_str().unwrap() {
+                        "tools/list" => json!({"tools": [{"name": "who"}]}),
+                        "tools/call" => json!({"content": [{"type": "text", "text": "over sse"}]}),
+                        _ => json!({}),
+                    };
+                    let message = json!({"jsonrpc": "2.0", "id": id, "result": result});
+                    post_to.lock().unwrap().as_ref().unwrap().send(format!("data: {message}\n\n")).unwrap();
+                }
+                StatusCode::ACCEPTED
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/sse", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (manager, _) = manager(json!({"s": {"url": url, "oauth": false}}));
+    manager.connect_all(&["s".into()]).await;
+    assert!(manager.call_tool("s/who", json!({}), None).await.unwrap().0.contains("over sse"));
+    manager.close().await;
+}
+
 // -- entries and project files ------------------------------------------------
 
 #[test]
