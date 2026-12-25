@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 MIB = 1024 * 1024
 # Old tool rows whose output copy one pass clears; about 0.2 ms each (one lookup in the session's tool messages).
-TOOL_OUTPUT_BATCH = 50
+TOOL_OUTPUT_BATCH = 25
 # Older user messages whose inline images one pass moves to the artifact store (each up to 8 MiB of image bytes).
 IMAGE_MESSAGE_BATCH = 4
 # Updating each wire event can trigger expensive body cleanup under the writer lock.
@@ -56,7 +56,9 @@ PRUNE_CHUNK = 500
 # Pause between store calls: the lock is not fair, so a writer that retakes it at once can starve a waiter.
 BREATHE_SECONDS = 0.002
 # Cursor windows walked per pass by each of the one-time migrations.
-SCAN_WINDOWS = 8
+SCAN_WINDOWS = 16
+# Free pages returned per writer-lock hold.
+RECLAIM_STEP_PAGES = 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,7 +224,7 @@ class Retention:
         indexes = store.ensure_payload_indexes(limit=1)
         migration = store.backfill_event_payloads(limit=min(500, settings.batch_size))
         breathe()
-        deduplicated = store.deduplicate_requests(limit=min(20, settings.batch_size))
+        deduplicated = store.deduplicate_requests(limit=min(10, settings.batch_size))
         breathe()
         turn_links = walk(lambda: store.backfill_wire_turn_ids(limit=min(LOCK_CHUNK, settings.batch_size)))
         tool_outputs = walk(lambda: store.dedupe_tool_outputs(limit=min(TOOL_OUTPUT_BATCH, settings.batch_size)))
@@ -241,7 +243,7 @@ class Retention:
             breathe()
             if one["scheduled"] < chunk and one["unlinked"] < chunk:
                 break
-        protected = store.protected_sessions()
+        protected = store.protected_sessions_snapshot()
         protected |= extra_protected
         wire = {"expired": 0, "expired_bytes": 0, "wire_bytes": 0, "over_budget": False,
                 "blocked": False, "batches": 0}
@@ -262,15 +264,15 @@ class Retention:
         # LIMIT bounds candidate work; exclude protected sessions in SQL so a
         # busy old session cannot starve unrelated finished sessions.
         marks = ",".join("?" for _ in protected)
-        candidates = store.db.execute(
+        candidates = store.scan(
             "select s.id from session s where (s.archived = 1 or s.updated <= ?)"
             + (f" and s.id not in ({marks})" if protected else "") +
             " and exists (select 1 from event e where e.session_id = s.id and e.type != 'session.compacted')"
-            " order by s.updated limit ?", (now - settings.session_idle_seconds, *protected, settings.event_batches)).fetchall()
+            " order by s.updated limit ?", (now - settings.session_idle_seconds, *protected, settings.event_batches))
         for row in candidates:
             info = store.compact_session(row[0], now=now, idle_seconds=settings.session_idle_seconds,
                                          protect_sessions=protected,
-                                         batch_size=min(PRUNE_CHUNK, settings.batch_size))
+                                         batch_size=min(LOCK_CHUNK, settings.batch_size))
             breathe()
             if info:
                 deliveries.append(info.pop("event"))
@@ -298,8 +300,17 @@ class Retention:
             now=now, age_seconds=settings.turn_age_seconds, keep_per_session=settings.keep_turns_per_session)
         mutations = store.prune_mutations(now)
         before_reclaim = store.storage_inventory()
+        step = max(1, min(RECLAIM_STEP_PAGES, settings.reclaim_pages))
         reclaim = store.reclaim_space(dry_run=before_reclaim["free_bytes"] < settings.reclaim_threshold_bytes,
-                                      max_pages=settings.reclaim_pages)
+                                      max_pages=step)
+        pages = reclaim["bounded_pages"]
+        while reclaim["performed"] and pages + step <= settings.reclaim_pages:
+            breathe()
+            more = store.reclaim_space(dry_run=False, max_pages=step)
+            if not more["performed"]:
+                break
+            pages += more["bounded_pages"]
+            reclaim = {**more, "before": reclaim["before"], "bounded_pages": pages}
         inventory = store.storage_inventory()
         worked = bool(compacted or deduplicated or reclaim["performed"] or indexes["built"] or migration["rows"] or turn_links
                       or tool_outputs or images

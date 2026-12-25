@@ -1,4 +1,6 @@
 """Plan 71: one-time migrations walk a bounded window per call, so no call holds the writer lock for a whole table."""
+import threading
+
 import pytest
 
 from nexus.store import Store
@@ -39,3 +41,25 @@ def test_image_and_turn_link_migrations_scan_one_window(store):
     assert cursor(store, "image_cursor") == 10
     assert store.backfill_wire_turn_ids(limit=5, window=10) == 0
     assert cursor(store, "turn_link_cursor") == 10
+
+
+def test_protected_scan_does_not_hold_the_writer(store, tmp_path):
+    project, _ = store.project_for_path(str(tmp_path))
+    session = store.create_session(project, title="t", agent="build", model="")
+    store.start_turn(session.id)
+    held, release = threading.Event(), threading.Event()
+
+    def holder():
+        with store._lock:
+            held.set()
+            release.wait(5)
+
+    thread = threading.Thread(target=holder)
+    thread.start()
+    assert held.wait(5)
+    try:
+        assert store.protected_sessions_snapshot() == {session.id}
+    finally:
+        release.set()
+        thread.join()
+    assert store._session_protected(session.id)

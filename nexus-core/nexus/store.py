@@ -566,8 +566,8 @@ DELETE_TABLES = (
 log = logging.getLogger(__name__)
 
 # Rows one maintenance call looks through, so a scan that matches nothing still releases the writer lock soon.
-TURN_LINK_WINDOW = 2000
-IMAGE_SCAN_WINDOW = 500
+TURN_LINK_WINDOW = 1000
+IMAGE_SCAN_WINDOW = 200
 TOOL_SCAN_WINDOW = 500
 
 
@@ -1981,6 +1981,36 @@ class Store:
             " where coalesce(d.migrated, 0) = 0"))
         return out
 
+    def protected_sessions_snapshot(self) -> set[str]:
+        """`protected_sessions` for maintenance, scanned on this thread's read connection: the scans take
+        hundreds of milliseconds on a large database and must not hold the writer lock. The writer is used
+        only while legacy sessions still await adoption."""
+        def read(reader: Store) -> set[str] | None:
+            if reader.db.execute("select 1 from session s left join session_diagnostics d on s.id = d.session_id"
+                                 " where coalesce(d.migrated, 0) = 0 limit 1").fetchone():
+                return None
+            return reader.protected_sessions()
+
+        out = self._threads.read_job(read)
+        return self.protected_sessions() if out is None else out
+
+    def scan(self, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
+        """A maintenance scan on this thread's read connection, so it never holds the writer lock. It sees
+        the last commit: callers must recheck in their write whatever may have changed since."""
+        return self._threads.read_job(lambda reader: reader.db.execute(sql, params).fetchall())
+
+    def _session_protected(self, session_id: str) -> bool:
+        """Whether `protected_sessions` would hold this one session: indexed lookups, not table scans."""
+        self._migrate_session_lifecycle(session_id)
+        return self.db.execute(
+            "select exists (select 1 from turn_tool where session_id = ?1 and state != 'inserted')"
+            " or exists (select 1 from turn where session_id = ?1 and (status = 'running' or recovery = 'pending'))"
+            " or exists (select 1 from turn_request where session_id = ?1 and status = 'started')"
+            " or exists (select 1 from wait_record where session_id = ?1 and asked is not null and replied is null)"
+            " or exists (select 1 from bash_job where session_id = ?1 and started is not null and finished is null)"
+            " or exists (select 1 from session_diagnostics where session_id = ?1 and keep = 1)",
+            (session_id,)).fetchone()[0] == 1
+
     def _has_open_lifecycle(self, session_id: str) -> bool:
         self._migrate_session_lifecycle(session_id)
         return bool(self.unfinished_bash_jobs(session_id) or self.db.execute(
@@ -2010,7 +2040,7 @@ class Store:
         Canonical messages, snapshots and execution records are never rewritten.
         """
         self._migrate_session_lifecycle(session_id)
-        if session_id in ((protect_sessions or set()) | self.protected_sessions()):
+        if session_id in (protect_sessions or ()) or self._session_protected(session_id):
             return None
         if self.db.execute("select 1 from message where session_id = ? and event_id is null limit 1",
                            (session_id,)).fetchone():
@@ -2019,14 +2049,17 @@ class Store:
         if session is None or (not session.archived and session.updated > now - idle_seconds):
             return None
         # Include event times: a resumed session's new diagnostics get a full window.
-        latest = self.db.execute("select max(time) from event where session_id = ? and type != 'session.compacted'",
-                                 (session_id,)).fetchone()[0]
+        # Events are appended in time order, so the newest id carries the latest time (an index step, not a scan).
+        newest = self.db.execute("select time from event where session_id = ? and type != 'session.compacted'"
+                                 " order by id desc limit 1", (session_id,)).fetchone()
+        latest = newest[0] if newest else None
         if latest is None or (not session.archived and latest > now - idle_seconds):
             return None
         ids = [r[0] for r in self.db.execute(
             "select id from event where session_id = ? and type != 'session.compacted' order by id limit ?",
             (session_id, max(1, batch_size)))]
-        bounds = self.db.execute("select min(id), max(id) from event where session_id = ?", (session_id,)).fetchone()
+        bounds = self.db.execute("select (select min(id) from event where session_id = ?1),"
+                                 " (select max(id) from event where session_id = ?1)", (session_id,)).fetchone()
         if not ids or any(start <= bounds[1] and end >= bounds[0] for start, end in self._pins.values()):
             return None
         info = {"session_id": session_id, "first_id": ids[0], "last_id": ids[-1], "removed": len(ids), "time": now}
@@ -2059,14 +2092,14 @@ class Store:
         """
         success = max(0.0, success_seconds, debug_seconds)
         failure = max(0.0, failure_seconds, debug_seconds)
-        rows = self.db.execute(
+        rows = self.scan(
             "select e.id, e.session_id, e.time, t.status, t.finished from event e"
             " cross join turn t on t.id = e.turn_id"
             " where e.payload_state = 'full' and e.payload_bytes >= 0 and e.expires is null"
             " and e.type in ('wire_request', 'wire_response', 'wire_event')"
             " and t.status in ('completed', 'failed', 'interrupted')"
             " and t.recovery != 'pending' and t.finished is not null"
-            " order by e.id limit ?", (max(0, limit),)).fetchall()
+            " order by e.id limit ?", (max(0, limit),))
         with self.db:
             for row in rows:
                 ttl = success if row["status"] == "completed" else failure
@@ -2075,12 +2108,12 @@ class Store:
         # Events written before turn ids existed, or by an older daemon, have no
         # turn link. They remain eligible after the conservative (failure)
         # lifetime, but expiry still skips a protected session.
-        unlinked = self.db.execute(
+        unlinked = self.scan(
             "select id, time from event where turn_id is null and expires is null"
             " and payload_state = 'full' and payload_bytes >= 0"
             " and type in ('wire_request', 'wire_response', 'wire_event')"
             " and time < ? order by id limit ?",
-            (time.time() - failure, max(0, limit),)).fetchall()
+            (time.time() - failure, max(0, limit),))
         with self.db:
             for row in unlinked:
                 self.db.execute("update event set expires = ? where id = ? and expires is null",
@@ -2222,7 +2255,7 @@ class Store:
                     "select id, session_id from turn where status != 'running' and recovery != 'pending'"
                     " order by started desc"):
                 keep[row["session_id"]] = keep.get(row["session_id"], 0) + 1
-            protected = self.protected_sessions()
+            protected = {sid for sid in {row["session_id"] for row in turns} if self._session_protected(sid)}
             for row in turns:
                 if row["session_id"] in protected:
                     continue
@@ -4044,7 +4077,7 @@ def _serialize_methods(cls: type[Store]) -> None:
     import functools
     import inspect
 
-    skip = {"read_transaction", "close", "_open_reader", "log_generation", "is_hidden", "set_wal_truncate"}
+    skip = {"read_transaction", "close", "_open_reader", "protected_sessions_snapshot", "scan", "schedule_wire_expiry", "log_generation", "is_hidden", "set_wal_truncate"}
     for name, fn in list(vars(cls).items()):
         if name.startswith("__") or name in skip or not inspect.isfunction(fn) or inspect.isgeneratorfunction(fn):
             continue
