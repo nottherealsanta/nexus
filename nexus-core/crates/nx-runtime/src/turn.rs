@@ -1,19 +1,24 @@
-//! runtime.py 5630-6377: turn execution, failure, interrupt.
+//! Turn cancellation and lifecycle operations.
 
-use nx_types::CoreResult;
+use nx_types::CoreError;
 
 use crate::Runtime;
 
 impl Runtime {
-    /// Cancel the session's turn and wait until its bookkeeping has finished.
-    pub async fn interrupt(&self, session_id: &str, _reason: &str) -> CoreResult<bool> {
+    /// Cancel a running turn and wait until its owner has completed durable cleanup.
+    ///
+    /// The turn task owns its bookkeeping; callers only request cancellation and wait for its done signal.
+    pub async fn interrupt(&self, session_id: &str) -> Result<bool, CoreError> {
         let Some(turn) = self.state().turns.get(session_id).cloned() else {
             return Ok(false);
         };
-        turn.cancel.cancel();
         let mut done = turn.done;
-        // An error means the task is gone, which is also finished.
-        let _ = done.wait_for(|done| *done).await;
+        turn.cancel.cancel();
+        while !*done.borrow() {
+            if done.changed().await.is_err() {
+                break;
+            }
+        }
         Ok(true)
     }
 }
