@@ -944,9 +944,11 @@ async def test_message_session_interrupt_runs_before_pending_queue_and_steer(env
     await rt._message_child(parent["id"], {"session": child["id"], "message": "later", "mode": "queue"})
     await rt._message_child(parent["id"], {"session": child["id"], "message": "steered", "mode": "steer"})
     await rt._message_child(parent["id"], {"session": child["id"], "message": "now", "mode": "interrupt"})
+    requests = providers["child"].requests
+    # rt.turns is briefly empty between two queued turns, so idle alone can be seen too early.
+    await until(lambda: len(requests) >= 4, "the child's four requests")
     await _idle(rt)
 
-    requests = providers["child"].requests
     assert len(requests) == 4
     assert "now" in _user_texts(requests[1])[-1]
     assert "later" not in _request_texts(requests[1]) and "steered" not in _request_texts(requests[1])
