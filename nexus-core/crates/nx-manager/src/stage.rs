@@ -4,6 +4,7 @@
 //! The Manager's `show` tool names *what* to show and Core fills the facts from the source, so a card can never
 //! carry words the Manager invented in a session's name. One card at a time: `show` replaces, `clear` removes,
 //! and everything is bounded with the clipping stated in the card (`more`, `clipped`).
+#![allow(clippy::type_complexity)]
 
 use std::sync::Mutex;
 
@@ -139,10 +140,7 @@ fn render_args(args: &Value) -> String {
 
 /// The pending permission request as the user needs to see it: the tool and the exact call.
 pub fn approval(session_id: &str, handle: &str, approval_id: &str, request: &Value) -> Value {
-    let tool = match request.get("tool").and_then(Value::as_str).filter(|t| !t.is_empty()) {
-        Some(tool) => tool,
-        None => "tool",
-    };
+    let tool = request.get("tool").and_then(Value::as_str).filter(|t| !t.is_empty()).unwrap_or("tool");
     let empty = Map::new();
     let args = request.get("args").and_then(Value::as_object).unwrap_or(&empty);
     let args_value = Value::Object(args.clone());

@@ -10,7 +10,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
 
 use nx_base::compat::{is_py_space, py_repr, py_strip};
 use nx_types::{Session, StoredMessage, ToolCall, ToolError, ToolOutput, ToolSpec};
@@ -212,7 +211,6 @@ fn text_of(message: &nx_types::Message) -> String {
 /// The Manager's tools, bound to one service.
 pub struct ManagerTools {
     pending_target: std::sync::Mutex<Option<Session>>,
-    stats_allowed: AtomicBool,
 }
 
 impl Default for ManagerTools {
@@ -223,7 +221,7 @@ impl Default for ManagerTools {
 
 impl ManagerTools {
     pub fn new() -> Self {
-        Self { pending_target: std::sync::Mutex::new(None), stats_allowed: AtomicBool::new(false) }
+        Self { pending_target: std::sync::Mutex::new(None) }
     }
 
     /// The catalog as tool specs, with MCP tools when `mcp` is given (the frozen snapshot's servers).
@@ -521,7 +519,7 @@ impl ManagerTools {
     }
 
     /// The common frame of every act: authority, rate cap, audit row, honest failure.
-    async fn act<'a, F>(
+    async fn act<F>(
         &self,
         svc: &ManagerService,
         tool: &str,
@@ -651,7 +649,7 @@ impl ManagerTools {
                 None => counts.push((row.project.clone(), 1)),
             }
         }
-        counts.sort_by(|a, b| b.1.cmp(&a.1));
+        counts.sort_by_key(|item| std::cmp::Reverse(item.1));
         let projects = counts.iter().take(8).map(|(n, c)| format!("{n} ({c})")).collect::<Vec<_>>().join(", ");
         let mut lines = vec![format!("Projects: {}", if projects.is_empty() { "none".into() } else { projects })];
         for (name, label) in

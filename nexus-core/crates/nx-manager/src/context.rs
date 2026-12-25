@@ -160,7 +160,7 @@ pub fn snapshot_text(rows: &[WorldRow], finished_window_hours: f64, now: f64) ->
         lines.push("Projects: none yet".into());
     } else {
         let mut shown: Vec<(String, usize)> = projects.into_iter().collect();
-        shown.sort_by(|a, b| b.1.cmp(&a.1));
+        shown.sort_by_key(|item| std::cmp::Reverse(item.1));
         let extra = shown.len().saturating_sub(8);
         let mut text = shown
             .iter()

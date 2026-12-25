@@ -8,6 +8,7 @@
 //!
 //! The live voice front (GPT-Live, Duplex, Cascade) lives in `nx-voice`; the Manager reaches it only through
 //! [`VoiceFront`], which `nx-runtime` supplies as a [`LiveFactory`].
+#![allow(clippy::result_large_err, clippy::type_complexity)]
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -252,7 +253,7 @@ pub(crate) fn lock_state(service: &ManagerService) -> std::sync::MutexGuard<'_, 
 
 fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut data: Map<String, Value>) {
     let shared = {
-        let mut state = crate::retrieval::lock(state);
+        let state = crate::retrieval::lock(state);
         let Some(call) = state.call.clone().filter(|c| c.active) else { return };
         if kind == "manager.speech"
             && let Some(live) = state.live.clone()
@@ -281,6 +282,7 @@ fn publish_via(state: &Mutex<State>, events: &dyn EventSink, kind: &str, mut dat
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn preview_via(state: &Mutex<State>, events: &dyn EventSink, call_id: &str, text: &str, source: &str, tool: Option<Value>, force: bool, clock: &crate::retrieval::Clock) {
     let clean = redact(text);
     let lines: Vec<String> = clean.lines().flat_map(|line| wrap_text(line, 100)).collect();
@@ -406,7 +408,7 @@ impl ManagerService {
     }
 
     pub fn note_activity(&self, call_id: Option<&str>) {
-        let mut state = lock_state(self);
+        let state = lock_state(self);
         let Some(call) = state.call.as_ref().filter(|c| c.active) else { return };
         if call_id.is_some_and(|id| id != call.call_id) {
             return;
@@ -1125,12 +1127,11 @@ impl ManagerService {
             let unavailable: Map<String, Value> = names
                 .iter()
                 .filter(|n| {
-                    let state = self.runtime.mcp().connection_state(n);
-                    let connected = state.as_ref().and_then(|s| s.get("state")).and_then(Value::as_str) == Some("connected");
-                    if connected {
-                        return false;
-                    }
-                    true
+                    self.runtime
+                        .mcp()
+                        .connection_state(n)
+                        .and_then(|s| s.get("state").and_then(Value::as_str).map(|st| st != "connected"))
+                        .unwrap_or(true)
                 })
                 .map(|n| {
                     let error = self
@@ -1152,7 +1153,7 @@ impl ManagerService {
         };
         let mut defs: Vec<Value> = definitions.clone();
         if !names.is_empty() {
-            for definition in definitions_for_mcp(&mcp["listing"].as_str().unwrap_or("")) {
+            for definition in definitions_for_mcp(mcp["listing"].as_str().unwrap_or("")) {
                 defs.push(definition);
             }
         }
@@ -1516,7 +1517,7 @@ impl ManagerService {
                 Some("failed") => {
                     let error = record.get("error").cloned().unwrap_or(Value::Null);
                     let (code, message, fix) = error_for(&error);
-                    self.fail(call, turn, code, &message, &fix);
+                    self.fail(call, turn, code, &message, fix);
                 }
                 Some("completed") => {
                     let changed = {
@@ -1695,7 +1696,8 @@ impl ManagerService {
     }
 
     pub async fn shutdown(&self) {
-        if let Some(call) = lock_state(self).call.clone().filter(|c| c.active) {
+        let active = lock_state(self).call.clone().filter(|c| c.active);
+        if let Some(call) = active {
             let retired = self.retire(&call, false);
             self.teardown(retired).await;
         }
@@ -1808,12 +1810,6 @@ fn definitions_for_mcp(listing: &str) -> Vec<Value> {
             "tool": {"type": "string"}, "arguments": {"type": "object"}},
             "required": ["tool"], "additionalProperties": false},
     })]
-}
-
-impl Call {
-    fn c_id_eq(&self, other: &Call) -> bool {
-        self.call_id == other.call_id
-    }
 }
 
 #[derive(Debug)]

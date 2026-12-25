@@ -1,4 +1,5 @@
 //! Topic lines: one sentence per session saying what it is about, stored on the session and indexed for search.
+#![allow(clippy::type_complexity)]
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -160,7 +161,7 @@ impl Topics {
     pub async fn ensure(&self, session_id: &str, force: bool) -> Option<String> {
         let id = session_id.to_owned();
         let session = self.store.r(move |db| db.session(&id)).await.ok().flatten();
-        let Some(session) = session else { return None };
+        let session = session?;
         if self.writer.is_none() || lock(&self.running).contains(session_id) {
             return session.topic;
         }
@@ -226,7 +227,7 @@ impl Topics {
             }
             todo.push(session_id.clone());
         }
-        let mut handles = Vec::new();
+        let handles = Vec::new();
         for session_id in todo {
             let this = self.clone();
             let handle = tokio::spawn(async move {
