@@ -1,6 +1,6 @@
 # 09 — Integration
 
-**Status:** 2026-12-25: the release candidate passed the gate; waiting only for the user's try of the phone preview.
+**Status:** Done 2026-12-25: the release candidate passed the gate and was released as `v0.25.0`.
 **After:** 01–08, 14–25.
 
 **Release gate (2026-12-25, 22:28), candidate `fe3b4df6`** (branch `25/candidate`: `main` `906218b6` plus Rune `25/phone` `4940307`, nexus-nsh

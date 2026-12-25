@@ -1,8 +1,6 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** Paused 2026-12-25; 16.0–16.4 done, wrong answers found in 16.5a, nearly all fixed on `25/lsp-fixes`. LSP stays off by
-default. The user approved implementation on 2026-12-23 and asked for a complete test on 2026-12-25; the 48-run comparison
-needs keys from the user.
+**Status:** 16.0–16.5 done; released in `v0.25.0` (2026-12-25), off by default. 16.6 (more languages) is open.
 **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one

@@ -1,6 +1,6 @@
 # 25/25 — Six improvements from the 2026-12-25 research
 
-**Status:** Approved by the user 2026-12-25 ("Do 1-6"). All Core parts are on `main`; clients started. Evidence and ranking:
+**Status:** Approved by the user 2026-12-25 ("Do 1-6"). Released in `v0.25.0`; the unticked items below are left. Evidence and ranking:
 [research](../planning/improvements-2026-12-25.md).
 
 | # | Improvement | State |

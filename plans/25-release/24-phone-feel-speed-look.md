@@ -1,9 +1,7 @@
 # 25/24 — Phone: native feel, speed and character
 
-**Status:** In progress 2026-12-25: smoothness, design A on every screen, loading and Usage are built and reviewed; being combined on
-Rune `25/phone`, with sheets and keyboard on `25/phone-sheets`. Then the user's preview. **Required for 0.25** (user, 2026-12-25), so
-09 waits for it. The user tried the preview (feel and faster opening, old look) on the iPhone: "looks good". Merge order:
-`25/phone-feel`, `25/phone-smooth`, `25/phone-look`, `25/phone-load` (all in nexus-rune).
+**Status:** Released in `v0.25.0` (2026-12-25), Rune `4940307`: smoothness, design A on every screen, loading, sheets, keyboard and
+Usage. The user gave the go for the release after the preview. The native iPhone app was not run on a device.
 
 User request (2026-12-25): "Make the phone UI much much better please". Asked what bothers them most, the user chose:
 it doesn't feel native (motion, scrolling, gestures, keyboard), it is slow to open or laggy, and it looks plain or boxy.

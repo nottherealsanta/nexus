@@ -7,8 +7,8 @@ Created 2026-12-21 from the user's request:
 > file link selection (if within workspace: folders open in the left sidebar, if not it should open the system's), and
 > other IDE-like aspects; better git version control (more like VS Code).
 
-**In progress (2026-12-25).** The finished work of that day is on `main`; open: phone (24), client parts of 25 and the release
-gate. Background: [handoff](handoff-2026-12-25.md).
+**Released** as `v0.25.0` (2026-12-25). Open: the device checks (12), CI and the feature lists ([10](10-release.md)), and the
+unticked items of 19, 23 and 25. Background: [handoff](handoff-2026-12-25.md).
 Start with the [inventory](#steps) for status and the [execution order](#execution-order) for parallel assignments,
 handoffs and release gates. Each numbered file holds the detailed scope and acceptance checks. Update the table when
 a step lands. Phone work in 18–19 covers existing screens and flows only ([mobile scope](../05-mobile-and-design.md#mobile-scope)).
@@ -82,8 +82,8 @@ the command palette).
 | 06 | [06-diff-viewer.md](06-diff-viewer.md) | Side-by-side/inline diff, word-level, gutter markers, tool-edit tabs, compare files | 00; 01/02 for compare | Done 2026-12-23 (Rune) |
 | 07 | [07-git-scm.md](07-git-scm.md) | VS Code-like Source Control: staged/changes sections, hunk staging, commit box, sync, history, blame, stash, conflicts | 06 | Done 2026-12-23, Rune only ([git.md](../../docs/git.md)); by-hand checks listed in 07 for step 09 |
 | 08 | [08-ide-chrome.md](08-ide-chrome.md) | Explorer actions, breadcrumbs, split editors, folder roots; editor LSP design only | 05; 01 for external roots | Done 2026-12-23, Rune only: explorer, breadcrumbs, group focus and zen. Editor LSP design is the user's |
-| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–23 | In progress. Built web app checked live twice, four defects fixed; Core suite green on `main`. One uninterrupted `nexus check` open |
-| 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Not started. The user agreed to publish with the device checks listed as not verified, once the check passes and 16 is settled |
+| 09 | [09-integration.md](09-integration.md) | Pins, suites, `nexus check`, screenshots, Rune journey checks, docs | 01–08, 14–23 | Done 2026-12-25: one uninterrupted `nexus check` passed |
+| 10 | [10-release.md](10-release.md) | Release 0.25.0 | 09 | Released `v0.25.0` 2026-12-25; device checks listed as not verified. CI and feature lists left |
 | 12 | [12-carried-checks.md](12-carried-checks.md) | iOS real-device run and macOS AutoFill banner check, left open in 0.24 | — (moved from 24/05, 24/11) | Not started; needs the user's hardware |
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Done; checked live 2026-12-25 |
 | 14 | [14-tui-remove-manager.md](14-tui-remove-manager.md) | Remove TUI Manager controls, calls and cards; keep Settings, dictation and timeline labels | — | Done 2026-12-23; user-approved TUI exception |
@@ -96,8 +96,8 @@ the command palette).
 | 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | Done 2026-12-23 at `2dbc911b` (772 of 940 commits): the newer `e03219e4` crashes in debug builds after a runtime rewrite of the same day. Take the rest after 0.25. Device checks remain for 09 |
 | 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | Done 2026-12-23; follow-up 22.11 (second interrupt during turn cleanup) fixed 2026-12-24 |
 | 23 | [23-multiple-accounts.md](23-multiple-accounts.md) | Several accounts per provider: a second Claude account appears as "Claude 2" (Core, Rune; labels in the TUI) | 16.4 for client files | On `main` with both clients 2026-12-25; live check with two accounts open (may ship as not verified) |
-| 24 | [24-phone-feel-speed-look.md](24-phone-feel-speed-look.md) | Phone: native feel, start-up speed and a less boxy look | 18, 19 | In progress: feel, fast opening and loading done on branches; smoothness being finished, then design A. Required for 0.25 |
-| 25 | [25-daily-use-improvements.md](25-daily-use-improvements.md) | Six approved improvements: real-app check, full disk, Core pauses, "Needs me", proof with "done", fast lists | — | Core parts of 2–6 on `main`; client parts started 2026-12-25; 1 not started |
+| 24 | [24-phone-feel-speed-look.md](24-phone-feel-speed-look.md) | Phone: native feel, start-up speed and a less boxy look | 18, 19 | Released 2026-12-25; the native iPhone app is not checked on a device |
+| 25 | [25-daily-use-improvements.md](25-daily-use-improvements.md) | Six approved improvements: real-app check, full disk, Core pauses, "Needs me", proof with "done", fast lists | — | Released 2026-12-25; follow-ups listed in the file |
 
 ## Execution order
 
