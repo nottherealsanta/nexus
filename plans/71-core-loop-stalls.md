@@ -7,7 +7,8 @@ Status 2026-12-12: **in progress.** Steps 1 and 2 are merged to `main` (`3668f3c
 Retention was the writer behind the worst waits. Longest lock hold per maintenance call on the 1.1 GB bench fixture
 (cold copy, four passes), before to after: image migration 1428 to 5 ms, turn-link backfill 499 to 6 ms, tool-output
 dedupe 250 to 9 ms, protected-session scan 133 ms to off the lock, wire-expiry scheduling 116 to 2 ms, reclaim 63 to
-30 ms. `compact_session` still had one 283 ms outlier in 16 calls. `create_session_ready`, async runtime publishes and
+30 ms. `compact_session` held it for seconds on a cold cache while looking for unannounced messages (fixed: that look is
+now off the lock; 200 calls p95 about 5 ms, max 9 ms). `create_session_ready`, async runtime publishes and
 file-watch events now commit on the writer thread. Bench loop-stall totals were not comparable (load average 12 to 32,
 and the in-process client decodes 16 MB responses on the measured loop).
 
