@@ -23,11 +23,16 @@
 - Fix a sent message that could stay on screen twice, once as "sending…" (Rune and TUI).
 - Fix Rust lookups that could stay empty when a project file changed while the language server was loading.
 - Warn when the disk is nearly full, start no new turns below 2 GB, and end a turn stopped by a full disk so it can be continued. A banner names the free space and can list the largest build folders (Rune and TUI).
-- Add **Needs me**: one list across projects of sessions that wait for you, failed, finished or are ready for review, with **Mark seen**. Results you have not seen stay marked on every device and are not archived; on the phone they join Needs you (Rune).
+- Add **Needs me**: one list across projects of sessions that wait for you, failed, finished or are ready for review, with **Mark seen**. Results you have not seen stay marked on every device and are not archived; on the phone they are listed as New results (Rune).
 - Show under each reply which tests, linters and builds really ran, whether they passed and whether the code changed since (Rune and TUI).
 - Make worktree and model lists answer at once instead of after a second or more.
 - Shorten Core pauses: background clean-up no longer holds the database for up to seconds.
-- Refresh the desktop and phone design, including the composer, waiting notice, code blocks and phone Settings (Rune).
+- Refresh the desktop design, including the composer, waiting notice and code blocks (Rune).
+- Redesign the phone app: open pages without boxes, large titles, a live dot pattern beside running sessions and the Manager's field at full width (Rune phone).
+- Make the phone app feel native: pages slide and follow your finger back, menus are sheets you can drag closed, and the conversation keeps its place when you leave it or the keyboard opens (Rune phone).
+- Open the phone app in about a quarter of a second after the first visit, download it once with real progress and **Try again**, and fetch updates in the background until you press **Reload** (Rune phone).
+- Scroll and stream smoothly in long conversations on the phone (Rune phone).
+- Show provider usage on the phone, under Settings (Rune phone).
 - Quote selected timeline text into the composer with a button or `⌘⇧.` (Rune).
 - Keep drafts and answers with their own session, stop dictation when leaving the composer, and say when a send or a decision fails (Rune).
 - Keep your place when changing timeline detail or loading older history, and remember the detail level (Rune).
