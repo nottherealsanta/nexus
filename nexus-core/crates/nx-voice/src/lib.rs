@@ -6,6 +6,7 @@ pub mod engine;
 pub mod hf_cache;
 pub mod install;
 pub mod live;
+pub mod manager;
 pub mod model;
 pub mod speech;
 pub mod status;
