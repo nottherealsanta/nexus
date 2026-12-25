@@ -1,6 +1,6 @@
 # 09 — Integration
 
-**Status:** In progress 2026-12-25. The final pass waits for 16.5, 24 and the parts of 25 that ship. **After:** 01–08, 14–25.
+**Status:** In progress 2026-12-25. The final pass waits for 24 and the parts of 25 that ship. **After:** 01–08, 14–25.
 
 **Combined check (2026-12-25), `fda8716e`** (Rune `c39c3a3`, TUI `7b11bb2`): every step of `nexus check` passed, in two parts:
 Core (3,866 passed), TUI and the terminal emulator in one run that stopped at one Rune test under a load of 55

@@ -232,9 +232,19 @@ uv run python tools/lsp_trial.py run --live             # the rest; finished ses
 uv run python tools/lsp_trial.py report --out ~/nexus-lsp-trial/live.jsonl
 ```
 
-**Changed by the user 2026-12-25: Sonnet only**, so 24 sessions (4 tasks, LSP on and off, 3 runs each) and no
-`OPENDESIGN_API_KEY`. The same decision rule applies to Sonnet alone; a cheap model stays untested. Run it on the code with
-`25/lsp-fixes` merged, with `--model claude/claude-sonnet-5-6` added to the commands above.
+**Result (2026-12-25): language servers stay off by default.** The user cut the trial to 12 short Sonnet 5.6 sessions with
+Nexus's own sign-in (`--claude-auth nexus --model claude/claude-sonnet-5-6 --task callers --task type_trace --task control
+--runs 2`), run on `main` with the fixes of 16.5a. All 12 were correct, $0.48 together, no server left running.
+
+| Task (median of 2) | Steps on / off | Time on / off | Cost on / off | Used `lsp` |
+| --- | --- | --- | --- | --- |
+| callers | 4.5 / 5 | 15.4 / 19.1 s | $0.066 / $0.075 | 2 of 2 |
+| type_trace | 3 / 2 | 13.5 / 7.5 s | $0.034 / $0.024 | 1 of 2 |
+| control (text search) | 2.5 / 2 | 5.1 / 4.7 s | $0.020 / $0.019 | 0 of 2 |
+
+The rule needed 25% fewer median steps on the lookup tasks; they rose from 3 to 3.5. Two runs per case cannot show a small
+difference, and Sonnet already solves these tasks without it: this says nothing about harder lookups, the signature change (left
+out as too long) or cheap models. It stays available in Settings.
 
 **First live sessions (2026-12-25, user's request; not the trial).** Two new Sonnet 5.6 sessions on the real Core, LSP on,
 prompts from the harness in a checkout of the pinned commits, `lsp` not mentioned: `callers` 20 of 20 in 11.9 s and

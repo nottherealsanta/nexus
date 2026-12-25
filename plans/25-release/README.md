@@ -7,8 +7,8 @@ Created 2026-12-21 from the user's request:
 > file link selection (if within workspace: folders open in the left sidebar, if not it should open the system's), and
 > other IDE-like aspects; better git version control (more like VS Code).
 
-**In progress (2026-12-25).** The finished work of that day is on `main`; open: phone (24), client parts of 25, the Sonnet trial
-(16.5) and the release gate. Background: [handoff](handoff-2026-12-25.md).
+**In progress (2026-12-25).** The finished work of that day is on `main`; open: phone (24), client parts of 25 and the release
+gate. Background: [handoff](handoff-2026-12-25.md).
 Start with the [inventory](#steps) for status and the [execution order](#execution-order) for parallel assignments,
 handoffs and release gates. Each numbered file holds the detailed scope and acceptance checks. Update the table when
 a step lands. Phone work in 18–19 covers existing screens and flows only ([mobile scope](../05-mobile-and-design.md#mobile-scope)).
@@ -88,7 +88,7 @@ the command palette).
 | 13 | [13-double-launch-fix.md](13-double-launch-fix.md) | Core: sub agents launched twice when another tool call comes first in the same message | — | Done; checked live 2026-12-25 |
 | 14 | [14-tui-remove-manager.md](14-tui-remove-manager.md) | Remove TUI Manager controls, calls and cards; keep Settings, dictation and timeline labels | — | Done 2026-12-23; user-approved TUI exception |
 | 15 | [15-ripgrep-setting.md](15-ripgrep-setting.md) | Core finds `rg` outside `PATH`; Settings shows status and install command | — | Done 2026-12-23 |
-| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | 15 for shared lookup and Settings | 16.0–16.4 done and the wrong answers of the complete test fixed, on `main`. Off by default. 16.5 (24 Sonnet runs) needs a Claude sign-in |
+| 16 | [16-lsp-kernel.md](16-lsp-kernel.md) | Agent language-server lookups through the `code` kernel only | 15 for shared lookup and Settings | Done 2026-12-25. Off by default: 12 Sonnet runs showed no fewer steps. 16.6 (more languages) after the release |
 | 17 | [17-quote-selection.md](17-quote-selection.md) | Rune only: select timeline text, then a button at its top right or `⌘⇧.` adds it to the composer as a `>` quote | — | Done 2026-12-23 |
 | 18 | [18-rune-visual-polish.md](18-rune-visual-polish.md) | Rune UI: visual hierarchy, controls and motion on web, macOS and existing phone screens | 21 | Desktop and phone designs approved by the user and landed 2026-12-24 (Rune `d8c8d78`); the desktop changes are Rune only (approved TUI exception). Real-window and device checks open for 09 |
 | 19 | [19-rune-ux.md](19-rune-ux.md) | Rune UX: draft isolation, approvals, navigation and recovery on desktop and phone | 21 | In progress 2026-12-24: draft isolation, failed decisions, dictation stop, phone failure messages and desktop interaction checks landed; phone checks after 18 and device journeys open |
