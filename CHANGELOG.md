@@ -39,6 +39,13 @@
 - Send late shell notices and queued messages to the session that continues after a handoff.
 - Fix a session staying busy when interrupted a second time while its turn was ending.
 
+## [0.25.0](https://github.com/nottherealsanta/nexus/compare/v0.24.0...v0.25.0) (2026-12-25)
+
+
+### Features
+
+* **files:** duplicate, trash, host mutations and terminal subfolders ([a8812e5](https://github.com/nottherealsanta/nexus/commit/a8812e5d05808060e03e927fb68617e3d8ea451b))
+
 ## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
 
 - Improve TUI rendering performance with coalesced updates, cached Markdown/layout, and shared timeline rows; render streaming Markdown and bound live thought previews.
