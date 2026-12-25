@@ -232,6 +232,10 @@ uv run python tools/lsp_trial.py run --live             # the rest; finished ses
 uv run python tools/lsp_trial.py report --out ~/nexus-lsp-trial/live.jsonl
 ```
 
+**Changed by the user 2026-12-25: Sonnet only**, so 24 sessions (4 tasks, LSP on and off, 3 runs each) and no
+`OPENDESIGN_API_KEY`. The same decision rule applies to Sonnet alone; a cheap model stays untested. Run it on the code with
+`25/lsp-fixes` merged, with `--model claude/claude-sonnet-5-6` added to the commands above.
+
 **First live sessions (2026-12-25, user's request; not the trial).** Two new Sonnet 5.6 sessions on the real Core, LSP on,
 prompts from the harness in a checkout of the pinned commits, `lsp` not mentioned: `callers` 20 of 20 in 11.9 s and
 `type_trace` 16 of 16 in 16.4 s, both 4 steps, nothing missing or extra. Both called `lsp` unprompted and checked it with
