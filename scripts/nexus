@@ -215,7 +215,8 @@ RUNE="$ROOT/nexus-rune"
 RUNE_REF="$ROOT/references/rune"
 # The web build script must come from the Rune revision the client is built with: an older one leaves out
 # files the client loads later (the Mermaid and highlighting modules).
-RUNE_REV="$(sed -n 's/^rune = {.*rev = "\([0-9a-f]\{40\}\)".*/\1/p' "$RUNE/Cargo.toml" 2>/dev/null || true)"
+# Cargo.toml names `rune` again for macOS (Cargo requires one revision for both), so the first line decides.
+RUNE_REV="$(sed -n '/^rune = {.*rev = "[0-9a-f]\{40\}"/{s/.*rev = "\([0-9a-f]\{40\}\)".*/\1/p;q;}' "$RUNE/Cargo.toml" 2>/dev/null || true)"
 
 # Rune pins its own toolchain (rust-toolchain.toml); a Homebrew rustc earlier on PATH has no wasm target.
 rune_cargo() {
