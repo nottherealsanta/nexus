@@ -130,6 +130,7 @@ impl AgentLoop {
             let mut stream = self.provider.stream(request);
             let mut response_parts = Vec::new();
             let mut calls = Vec::new();
+            let mut partial_text = String::new();
             let mut stop = String::from("other");
             loop {
                 let next = tokio::select! {
@@ -138,6 +139,7 @@ impl AgentLoop {
                 };
                 let Some(item) = next else { break };
                 let event = item.map_err(|error| error.to_string())?;
+                if let Event::TextDelta { text } = &event { partial_text.push_str(text); }
                 if let Event::PartDone(part) = &event {
                     if let nx_types::Part::ToolCall(call) = part { calls.push(call.clone()); }
                     response_parts.push(part.clone());
@@ -145,7 +147,17 @@ impl AgentLoop {
                 if let Event::Done { stop: reason, .. } = &event { stop = format!("{reason:?}").to_lowercase(); }
                 callbacks.publish_event(LoopEvent::Provider(event)).await?;
             }
-            if cancel.is_cancelled() { break; }
+            if cancel.is_cancelled() {
+                // Keep only user-visible text from an unfinished response; reasoning and tool calls are not replayable.
+                let text = partial_text.trim_end().to_owned();
+                if !text.is_empty() {
+                    self.commit(Message {
+                        role: Role::Assistant,
+                        parts: vec![Part::Text(nx_types::Text { text, ..Default::default() })],
+                    }, callbacks).await?;
+                }
+                break;
+            }
             let assistant = Message { role: Role::Assistant, parts: response_parts };
             self.commit(assistant, callbacks).await?;
             if calls.is_empty() {
@@ -161,16 +173,22 @@ impl AgentLoop {
                     ToolResult { call_id: call.id.clone(), output: STEP_LIMIT_REFUSAL.into(), is_error: true, ..ToolResult::default() }
                 } else {
                     tokio::select! {
-                        _ = cancel.cancelled() => break,
+                        _ = cancel.cancelled() => ToolResult {
+                            call_id: call.id.clone(),
+                            output: "interrupted by the user before this tool result was available".into(),
+                            is_error: true,
+                            ..ToolResult::default()
+                        },
                         result = executor.execute(call.clone(), args) => result,
                     }
                 };
                 callbacks.publish_event(LoopEvent::ToolEnd { call, result: result.clone() }).await?;
                 results.push(result);
             }
-            if cancel.is_cancelled() { break; }
+            // Commit a result for every assistant tool call, including calls whose executor was interrupted.
             let tool_message = Message { role: Role::Tool, parts: results.into_iter().map(Part::ToolResult).collect() };
-            self.commit(tool_message, callbacks).await?;
+            if !tool_message.parts.is_empty() { self.commit(tool_message, callbacks).await?; }
+            if cancel.is_cancelled() { break; }
         }
         let stop = if cancel.is_cancelled() { "cancelled" } else { "max_steps" }.to_string();
         callbacks.publish_event(LoopEvent::TurnEnd { stop: stop.clone(), steps }).await?;
