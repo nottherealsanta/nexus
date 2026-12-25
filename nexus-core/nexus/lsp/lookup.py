@@ -499,7 +499,8 @@ class _Lookup:
             f"{project.language} at {self.folder(project.root)}" for project in searched)
         if len(candidates) > MAX_PROJECTS:
             note += f"; {len(candidates) - MAX_PROJECTS} more were skipped"
-        self.notes.append(note + ".")
+        if note + "." not in self.notes:
+            self.notes.append(note + ".")
         if not narrowed:
             self.notes.append("Projects were not narrowed by text search.")
         return searched
@@ -664,9 +665,10 @@ class _Lookup:
         return path
 
     async def document_symbols(self, client: LspClient, path: Path) -> dict[str, Any]:
-        query = (self.values["query"] or self.values["symbol"] or "").lower()
+        query = (self.values["query"] or self.values["symbol"] or "").lower().replace("::", ".")
         items = [await self.symbol_item(path, symbol) for symbol in await self.outline(client, path)
-                 if query in symbol.name.lower()]
+                 if query in (".".join([*map(_container_name, symbol.containers), symbol.name])
+                              if "." in query else symbol.name).lower()]
         return await self.answer(items, empty="not_found")
 
     async def project_symbols(self) -> dict[str, Any]:
@@ -675,19 +677,23 @@ class _Lookup:
         return await self.answer(items, empty="not_found")
 
     async def pathless(self) -> dict[str, Any]:
-        *containers, name = self.values["symbol"].split(".")
+        *containers, name = re.split(r"\.|::", self.values["symbol"])
+        if containers[:1] == ["crate"]:
+            containers = containers[1:]
         found: list[_Match] = []
-        for match in await self.search(name, exact=True):
-            if containers:
-                if match.container:
-                    parts = tuple(part for part in re.split(r"\.|::", match.container) if part)
-                    if not _containers_match(parts, containers):
-                        continue
-                elif not await self.outline_match(match, containers):
-                    continue
-            found.append(match)
+        for match in await (self.search_exact(name) if containers else self.search(name, exact=True)):
+            if not containers or await self.qualifies(match, containers):
+                found.append(match)
+        if not found and containers:
+            found = await self.members_of(containers, name)
+        if len(found) > 1:
+            # A re-export or import line is not another definition.
+            own = [match for match in found if not await self.reexport(match.item)]
+            found = own or found
         if not found:
-            return self.finish("not_found")
+            return self.finish("not_found", reason=(
+                f"{self.values['symbol']} was not found. Try symbols with query={name!r}, pass path= the file "
+                "that defines it, or use grep"))
         if len(found) > 1:
             items = [await self.symbol_item(match.item.path, match.symbol) for match in found]
             return await self.answer(items, status="ambiguous")
@@ -702,17 +708,111 @@ class _Lookup:
                 return self.finish("not_found", reason=f"could not find the name {name} in its file")
             return await self.at(client, path, text, found_name[1], name)
 
-    async def outline_match(self, match: _Match, containers: list[str]) -> bool:
+    async def search_exact(self, name: str) -> list[_Match]:
+        try:
+            return await self.search(name, exact=True)
+        except _Stop as stop:
+            if stop.status != "not_found":
+                raise
+            return []
+
+    async def qualifies(self, match: _Match, containers: list[str]) -> bool:
+        """Whether the match is `containers.name`, by its classes and the module its file is."""
+        if match.container:
+            parts = tuple(part for part in re.split(r"\.|::", match.container) if part)
+            if _containers_match(parts, containers):
+                return True
         async with await self.acquire(match.project.root, match.project.language) as result:
             client = self.usable(result)
             await self.open(client, match.item.path, match.project.language)
+            relative = match.item.path.relative_to(match.project.root.resolve()) \
+                if match.item.path.is_relative_to(match.project.root.resolve()) else Path(match.item.path.name)
+            unnamed = ("lib", "main", "mod") if match.project.language == "rust" else ("__init__",)
+            module = [part for part in relative.with_suffix("").parts if part not in unnamed]
             return any(node.name == match.symbol.name and node.start == match.symbol.start
-                       and _containers_match(node.containers, containers)
+                       and _containers_match((*module, *node.containers), containers)
                        for node in await self.outline(client, match.item.path))
+
+    async def reexport(self, item: _Item) -> bool:
+        if self.permission(item.path) != "allow":
+            return False
+        lines = await self.file_lines(item.path)
+        before = "\n".join(line for _, line in lines[max(0, item.line - 30):item.line])
+        statements = list(re.finditer(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:use|from\s+\S+\s+import|import)\b", before))
+        if not statements:
+            return False
+        tail = before[statements[-1].end():]
+        # On the statement's own line, or inside its still open brackets.
+        return "\n" not in tail or tail.count("{") + tail.count("(") > tail.count("}") + tail.count(")")
+
+    async def members_of(self, containers: list[str], name: str) -> list[_Match]:
+        """`Owner.name` for what a symbol search leaves out: fields and inherited members."""
+        found: dict[tuple[Path, int], _Match] = {}
+        for owner in await self.search_exact(containers[-1]):
+            if containers[:-1] and not await self.qualifies(owner, containers[:-1]):
+                continue
+            async with await self.acquire(owner.project.root, owner.project.language) as result:
+                client = self.usable(result)
+                for path, node in await self.members(client, owner.item.path, owner.project.language,
+                                                     owner.symbol, name):
+                    item = _Item(path, (node.selection if node.selection is not None else node.start) + 1,
+                                 node.end + 1, node.name, node.kind)
+                    found.setdefault((path, node.start), _Match(owner.project, item, node, None))
+        return list(found.values())
+
+    async def members(self, client: LspClient, path: Path, language: str, owner: _Symbol, name: str,
+                      depth: int = 0) -> list[tuple[Path, _Symbol]]:
+        """The member `name` of a class or type: its own, else the nearest one of its bases or traits."""
+        await self.open(client, path, language)
+        outline = await self.outline(client, path)
+        type_name = _container_name(owner.name)
+        own = [(path, node) for node in outline if node.name == name and node.containers
+               and _container_name(node.containers[-1]) == type_name]
+        if own or depth >= 5 or self.permission(path) != "allow":
+            return own
+        text = await self.text(path)
+        if text is None:
+            return []
+        lines = await self.file_lines(path)
+        positions: list[int] = []
+        if language == "rust":
+            for node in outline:
+                if not (node.name.startswith("impl") and " for " in node.name
+                        and _container_name(node.name) == type_name):
+                    continue
+                start, line = lines[node.start if node.selection is None else node.selection]
+                trait = re.search(r"\b(\w+)\s*(?:<[^<>]*>)?\s+for\s", line)
+                if trait:
+                    positions.append(start + trait.start(1))
+        else:
+            start = lines[owner.start][0]
+            header = re.compile(rf"class\s+{re.escape(type_name)}\s*\(([^)]*)\)").search(text, start)
+            if header:
+                for base in re.finditer(r"[^,]+", header[1]):
+                    words = list(re.finditer(r"\w+", base[0].split("[")[0]))
+                    if words and "=" not in base[0]:
+                        positions.append(header.start(1) + base.start() + words[-1].start())
+        found: list[tuple[Path, _Symbol]] = []
+        for offset in positions:
+            declared = _locations(await self.request(client, "textDocument/definition", {
+                "textDocument": {"uri": file_uri(path)},
+                "position": position_from_offset(text, offset, client.position_encoding)}))
+            for target, span in declared:
+                target, = await self.resolved([target])
+                if self.permission(target) == "deny":
+                    continue
+                await self.open(client, target, language)
+                for node in await self.outline(client, target):
+                    line = node.start if node.selection is None else node.selection
+                    if node.start <= span["start"]["line"] <= max(line, node.start) + 3 \
+                            and span["start"]["line"] <= node.end and node.kind in ("class", "interface", "struct"):
+                        found += await self.members(client, target, language, node, name, depth + 1)
+                        break
+        return found
 
     async def in_file(self, client: LspClient, path: Path) -> dict[str, Any]:
         symbol = self.values["symbol"]
-        *containers, name = symbol.split(".")
+        *containers, name = re.split(r"\.|::", symbol)
         text = await self.text(path)
         if text is None:
             return self.finish("unavailable", reason="the file is not UTF-8 text or is too large")
@@ -732,10 +832,27 @@ class _Lookup:
                 return await self.answer(items, status="ambiguous")
             if symbols and (found := _find_name(await self.file_lines(path), symbols[0])):
                 offset = found[1]
+            if offset is None and containers and self.current is not None and self.current.language:
+                language = self.current.language
+                inherited: list[tuple[Path, _Symbol]] = []
+                for owner in await self.outline(client, path):
+                    if owner.name == containers[-1] and _containers_match(owner.containers, containers[:-1]):
+                        inherited += await self.members(client, path, language, owner, name)
+                if len(inherited) > 1:
+                    items = [await self.symbol_item(target, node) for target, node in inherited]
+                    return await self.answer(items, status="ambiguous")
+                if inherited:
+                    target, node = inherited[0]
+                    found = _find_name(await self.file_lines(target), node)
+                    target_text = await self.text(target)
+                    if found and target_text is not None:
+                        return await self.at(client, target, target_text, found[1], name)
             if offset is None and (match := _word(symbol).search(text)):
                 offset = match.end() - len(name)
         if offset is None:
-            return self.finish("not_found", reason=f"{symbol} was not found in the file")
+            return self.finish("not_found", reason=(
+                f"{symbol} was not found in the file. Pass the file that defines it or a line= holding the name, "
+                "or use symbols with path= to list names"))
         return await self.at(client, path, text, offset, name)
 
     async def at(self, client: LspClient, path: Path, text: str, offset: int, name: str) -> dict[str, Any]:

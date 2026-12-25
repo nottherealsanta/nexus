@@ -50,6 +50,58 @@ async def until_ready(manager, root, **args):
     return result
 
 
+# --- names -------------------------------------------------------------------------------------------------------
+
+
+@needs_ty
+async def test_real_ty_inherited_module_and_qualified_names(tmp_path):
+    root = python_project(tmp_path / "py", {
+        "pkg/__init__.py": "from .mod import CONSTANT\n",
+        "pkg/mod.py": "CONSTANT = 42\n\nclass Base:\n    def inherited(self):\n        return 1\n\n"
+                      "class Greeter(Base):\n    pass\n",
+        "use.py": "from pkg.mod import Greeter\n\nGreeter().inherited()\n"})
+    manager = real_manager(tmp_path)
+    try:
+        for path in ({}, {"path": "pkg/mod.py"}):
+            found = await ask(manager, root, action="definition", symbol="Greeter.inherited", **path)
+            assert places(found) == [("pkg/mod.py", 4)], found
+            found = await ask(manager, root, action="references", symbol="Greeter.inherited", **path)
+            assert places(found) == [("use.py", 3)], found
+        constant = await ask(manager, root, action="definition", symbol="pkg.mod.CONSTANT")
+        assert places(constant) == [("pkg/mod.py", 1)], constant
+        outline = await ask(manager, root, action="symbols", path="pkg/mod.py", query="Base.inherited")
+        assert places(outline) == [("pkg/mod.py", 4)], outline
+        missing = await ask(manager, root, action="definition", symbol="Greeter.nothing")
+        assert missing["status"] == "not_found" and "Try symbols" in missing["note"], missing
+    finally:
+        await manager.close()
+
+
+async def test_real_rust_fields_reexports_and_trait_defaults(tmp_path, monkeypatch):
+    if not _enable_real_rust(monkeypatch):
+        pytest.skip("rust-analyzer/cargo are not installed")
+    root = rust_project(tmp_path / "rs", {
+        "src/lib.rs": "pub mod sub;\npub use sub::sub_fn;\npub struct Point {\n    pub x: u32,\n}\n"
+                      "pub trait Greet {\n    fn hi(&self) {}\n}\npub struct En;\nimpl Greet for En {}\n",
+        "src/sub.rs": "pub fn sub_fn() {}\n"})
+    manager = real_manager(tmp_path)
+    try:
+        for symbol, place in (("sub_fn", ("src/sub.rs", 1)), ("Point.x", ("src/lib.rs", 4)),
+                              ("En.hi", ("src/lib.rs", 7))):
+            found = await until_ready(manager, root, action="definition", symbol=symbol)
+            assert found["status"] == "ok" and places(found) == [place], (symbol, found)
+    finally:
+        await manager.close()
+
+
+async def test_qualified_query_and_not_found_hint(make):
+    manager, root = make()
+    outline = await ask(manager, root, action="symbols", path="a.py", query="Other.hello")
+    assert places(outline) == [("a.py", 7)], outline
+    missing = await ask(manager, root, action="definition", symbol="Greeter.nothing")
+    assert missing["status"] == "not_found" and "Try symbols" in missing["note"], missing
+
+
 # --- references and implementations ------------------------------------------------------------------------------
 
 
