@@ -72,11 +72,14 @@ async def test_stopping_an_exited_unreaped_group_is_not_an_error(monkeypatch):
     def refused(pid, sig):
         raise PermissionError(1, "Operation not permitted")
 
-    process = await asyncio.create_subprocess_exec(sys.executable, "-c", "", start_new_session=True)
+    # Ends when its input closes, so it cannot be reaped before the check however slow the machine is.
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-c", "import sys; sys.stdin.read()", stdin=asyncio.subprocess.PIPE, start_new_session=True)
     with monkeypatch.context() as patch:
         patch.setattr(os, "killpg", refused)
         assert process.returncode is None
         bash._kill(process)
+        process.stdin.close()
         await base.stop_process(process)
     assert process.returncode == 0
 

@@ -275,6 +275,12 @@ SQLite work must not run on the event loop. The store has **one write connection
   `project()`, the idempotency lookup `mutation()` waiting up to 2.1 s). Synchronous writes on the loop still wait.
   The per-step steering enumeration (`Store.pending_steers`) is such a read method; `Inputs.has_pending`, `list_read` and `queued` (`has_pending_input`, `pending_inputs`, `queued_inputs`) are too; claiming a steer
   (`Inputs.claim_many`) stays a write that re-checks the input is still pending.
+- **Maintenance holds the lock briefly.** Retention works in small batches with a short pause between them; one-time
+  migrations walk a bounded cursor window per call; its large scans run on a read connection (`Store.scan`,
+  `protected_sessions_snapshot`) and each destructive step rechecks in its own write. Async code in `runtime.py`
+  publishes with `apublish`, except events that report current state (`session.status`, `session.updated`,
+  `input.*`, permission and question events): queued on the writer, those could commit after a later synchronous
+  publish of the same state.
 - **Loop lock-wait detector.** `storeio.acquire` is how the loop and `LockedConnection` take the lock: a
   non-blocking try first, and only when contended on a thread running an event loop does it time the wait. A wait of
   `LOOP_LOCK_WAIT_WARN` (50 ms) or more logs one `nexus.storeio` warning, `event loop waited N ms for the store writer

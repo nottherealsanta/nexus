@@ -1,6 +1,8 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** In progress; 16.0–16.4 done. The user approved implementation on 2026-12-23. The 16.5 harness is ready; the user runs the live trial later (2026-12-24), and LSP stays off by default until then.
+**Status:** Paused 2026-12-25; 16.0–16.4 done, wrong answers found in 16.5a, nearly all fixed on `25/lsp-fixes`. LSP stays off by
+default. The user approved implementation on 2026-12-23 and asked for a complete test on 2026-12-25; the 48-run comparison
+needs keys from the user.
 **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
@@ -240,6 +242,27 @@ prompts from the harness in a checkout of the pinned commits, `lsp` not mentione
 - rust-analyzer used 2.3 GB for `nexus-tui`; ty used 0.2 GB. Idle servers stop after 10 minutes.
 - Before this, rust-analyzer could answer empty for good when a project file changed during its first load (7 of 120
   starts); fixed the same day (`5be7fb79`), so the trial should run on that commit or later.
+
+### 16.5a Complete functional test (2026-12-25)
+
+Every action, path form, symbol kind, freshness, concurrency, limit and permission case against real ty and rust-analyzer.
+**Verdict: do not turn on by default yet.** Rust answers were right; Python could be incomplete or old and still say `ok`.
+Passed: honest `indexing`, time limits, parallel sessions and worktrees, crash and restart, shutdown, permissions. Peak memory:
+ty 143 MB, rust-analyzer 2.3 GB (`nexus-tui`) and 2.9 GB (`nexus-rune`); first Rust lookup 5–12 s, later ones under 1.2 s.
+
+Fixes on `25/lsp-fixes` (`11bf957d`, not merged):
+
+- [x] New, renamed and deleted files reach the server (ty never saw new ones)
+- [x] Changes made outside Nexus's edit tools are found before a lookup (median 2.4 ms on `nexus-core`)
+- [x] Python references include import lines
+- [x] `implementations` on a call site keeps the definition
+- [x] Inherited members, `pkg.mod.CONSTANT`, `Class.method` queries, Rust fields and re-exports resolve
+- [~] Rust `diagnostics` answers `partial` and points to `cargo check`; its real-server test still fails 7 of 25 times
+- [x] A file of another language is refused without starting a server
+- [x] Every reference is counted; smaller output
+- [ ] Full suite after the last fix; `test_file_mutations` count budget failure not looked at
+- [ ] Rerun the matrix (`reports/lsp-full-test-2026-12-25/`, local): the concurrency scripts crashed, the large Rust project
+  and the TUI correctness run were not repeated
 
 ### 16.6 More languages
 

@@ -24,4 +24,5 @@ twice before the fix).
 - [x] Test fails before and passes after the fix.
 - [x] `nexus check`: Core (3,406 passed), TUI, Rune and shared crates pass. Its only failure was the link check, because
       this file was not in git yet.
-- [ ] Core restarted by the user, and one live message with another tool call followed by two launches starts exactly two.
+- [x] Core restarted by the user, and one live message with another tool call followed by launches starts exactly as many:
+      2026-12-25, one message with two file edits and then three launches started exactly three.

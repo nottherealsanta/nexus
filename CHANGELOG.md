@@ -21,6 +21,10 @@
 - Fix starting a Manager call crashing the web app (Rune web).
 - Fix a sent message that could stay on screen twice, once as "sending…" (Rune and TUI).
 - Fix Rust lookups that could stay empty when a project file changed while the language server was loading.
+- Warn when the disk is nearly full, start no new turns below 2 GB, and end a turn stopped by a full disk so it can be continued (Core; the clients' banner follows).
+- Record which tests, linters and builds ran for a request, whether they passed and whether the code changed since (Core).
+- Make worktree and model lists answer at once instead of after a second or more.
+- Shorten Core pauses: background clean-up no longer holds the database for up to seconds.
 - Refresh the desktop and phone design, including the composer, waiting notice, code blocks and phone Settings (Rune).
 - Quote selected timeline text into the composer with a button or `⌘⇧.` (Rune).
 - Keep drafts and answers with their own session, stop dictation when leaving the composer, and say when a send or a decision fails (Rune).

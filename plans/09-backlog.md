@@ -259,7 +259,8 @@ Phone items apply only to the three mobile tabs.
 
 ## 9.21 A full disk fails every running agent at once (found 2026-12-25)
 
-- [x] On 2026-12-05 15:59, 12-10 09:23 and 12-19 15:35 a write to `event_body_child` failed with SQLite "unable to open
+- [~] Core part done 2026-12-25 on `25/final`; clients open ([25/25](25-release/25-daily-use-improvements.md#2-full-disk)).
+  On 2026-12-05 15:59, 12-10 09:23 and 12-19 15:35 a write to `event_body_child` failed with SQLite "unable to open
   database file" or "database or disk is full", and every running turn ended as an internal error (20 turns). A full disk
   is the likely cause (two of the three episodes say so; free space was not logged). Core gives no warning before or
   after. Wanted: check free space on the home's and the temporary folder's volume about once a minute; warn in the

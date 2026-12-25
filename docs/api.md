@@ -265,7 +265,7 @@ Bad view/limit/cursor/session/filter is 400; an unknown session is 404.
 | POST | `/api/project/{id}/move` | exactly one of `{before: id\|null}` or `{after: id\|null}` | `{projects}`: every visible project in the new order. `before: null` is the end, `after: null` the start |
 | POST | `/api/project/{id}/remove` | | `{id, removed: true, sessions_kept}`; unregisters the project and keeps its sessions stored, never touching files; 409 while a session is running or has pending work |
 | DELETE | `/api/project/{id}` | | 204; **permanently deletes** the project and its sessions (the rail uses `remove` instead) |
-| GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git. Paths, branches and `main` come from Git's worktree list at once; `dirty`/`changes` are computed concurrently (limit 4) and cached per worktree for up to 5 s (background refresh after 2 s, invalidated by file/git watch events and Nexus's own Git actions; concurrent listings share one computation) |
+| GET | `/api/project/{id}/worktrees` | | the project checkout's worktrees (`repository`, `main`, `worktrees[]`, `project_directory`); 400 outside Git. Paths, branches and `main` come from Git's worktree list at once; `dirty`/`changes` are computed concurrently (limit 4) and cached per worktree. The last known value is returned at once when it is under 60 s old and refreshed in the background if over 2 s old. A worktree never read, invalidated (file/git watch events, Nexus's own Git actions) or older than 60 s is waited for at most 300 ms, then returned as last known (`dirty: null` if never read). If the refresh then finds a different value, one global `git.changed` with `source: "worktree_status"` asks clients to read again. Concurrent listings share one computation; deletion, integration, worktree offers and the model's `worktree` tool always read fresh) |
 | GET | `/api/project/{id}/git` | `?worktree=` | registered checkout status, changed paths and line counts, head/upstream/ahead/behind, operation, conflicts, stash count ([Git control-plane API](git.md)) |
 | GET | `/api/project/{id}/git/diff` | `?path=`, `?worktree=` | staged and unstaged diffs for one path, capped at 1 MiB each, plus complete-diff `staged_id`/`unstaged_id`; an untracked file's synthesized new-file patch is in `unstaged` |
 | GET | `/api/project/{id}/git/file` | `?path=`, `?ref=`, `?worktree=` | one file's text at `HEAD`, `:index`, a branch, tag or commit: `{path, ref, commit, exists, text, size, reason}`; `text` is null with a reason for binary or over 1 MiB text |
@@ -549,6 +549,47 @@ After every turn closes (completed, failed or interrupted) the daemon publishes
 a durable `turn.summary` event whose `data` is that turn's entry, before the
 `session.status` idle event. Startup recovery publishes one for each turn it
 closes. A client replaces its copy of that turn with it.
+
+### Checks
+
+Which tests, linters, type checks and builds really ran, how they ended, and on which code. A root session's turn
+entries (`GET …/turn`, `…/open` and the `turn.summary` event) carry `checks`; sub agent sessions' turns do not. It is
+metadata for the turn footer, like duration and cost: it is not in the timeline and never reaches the model.
+
+```json
+"checks": {
+  "status": "ran",
+  "checks": [{
+    "name": "cargo test", "kind": "test", "also": ["cargo clippy"],
+    "command": "cargo test && cargo clippy", "directory": "/path/to/repo",
+    "scope": "all", "result": "failed", "reason": "one of cargo test, cargo clippy failed", "exit_code": 101,
+    "finished": 1793241748.01, "commit": "9f2c…", "dirty": true, "stale": false, "session_id": "ses_…"
+  }]
+}
+```
+
+- The list holds the checks started in the root's session tree since the last message the user typed that started a
+  turn (so turns woken by a notice or started from the queue keep them), until the turn after this one starts. A
+  command with several checks is one entry, named after the first, with the others in `also`.
+- A later run in the same directory replaces a passed check of the same name. It replaces a `failed` or `unclear`
+  one only when it has the same targets or none; otherwise both stay.
+- `scope`: `all`, `part` (targets or filters narrow it) or `null` (unknown: custom, make and package scripts).
+- A check that has not finished has `result: "running"` and `finished: null`.
+- Order: failed, running, unclear, passed; stale after fresh within each; then oldest first.
+- `kind`: `test`, `lint`, `types`, `build` or `custom` ([project `[checks]`](config.md#project-checks)).
+- `result`: `passed` (exit 0 that can only mean success), `failed` (nonzero, and only a check could have caused it) or
+  `unclear`, with `reason`. When the check is in the last pipeline its own recorded exit code decides
+  (`pytest | grep x` passes if pytest did); an earlier pipeline or a later `;`, `||` or `&` can hide the status, another command may have
+  failed, the run timed out or was killed, and so on. Output is never read to decide.
+- `commit`, `dirty`: the repository when the check ran; `null` when unknown.
+- `stale`: `true` when the working tree differs now from what the check saw, `null` when that cannot be told (no
+  repository, or describing it took over a second).
+- `status`: `running` while any listed check is; `ran`; `none` (no check seen although files changed); `not_needed` (no file changed); `unknown` (external
+  worker, not a repository, a sub agent in another directory, or a turn without records).
+
+`GET /api/session/{id}/checks` returns `{"session_id": <root>, "turn_id": <its newest turn or null>, "checks": …}` for
+the session's tree. While someone is subscribed, later changes (staleness, a background check finishing) to recently
+read sessions arrive within a few seconds as a live-only `session.checks` event with the same three fields.
 
 ### Open a session
 

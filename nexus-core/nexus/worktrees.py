@@ -17,11 +17,13 @@ import asyncio
 import os
 import signal
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 GIT_TIMEOUT = 120.0
+STATUS_SOURCE = "worktree_status"  # `git.changed` published when a background refresh found a new value
 ENV = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0"}
 for _inherited in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_NAMESPACE"):
     ENV.pop(_inherited, None)  # a daemon's environment must not redirect every command to another repository
@@ -284,17 +286,24 @@ async def _entries(directory: str | Path) -> tuple[Path, list[Worktree]]:
     return main, worktrees
 
 
-# Status cache: the listing returns paths and branches at once and reuses a worktree's last known
-# status for up to STATUS_TTL_S. A stale entry starts a background refresh; an invalidation (a watch
-# event or one of Nexus's own Git actions) drops it, so the next listing waits for a fresh status.
-# Deletion, integration and worktree offers call `_status` directly and never read this cache.
-STATUS_TTL_S = 5.0
+# Status cache: a listing serves each worktree's last known status at once (up to STATUS_MAX_AGE_S old) and
+# refreshes it in the background. A worktree never read, invalidated (a watch event or one of Nexus's own Git
+# actions) or older than that is waited for at most STATUS_WAIT_S, then served as last known (or null). When a
+# refresh then finds a value a caller was not given, the caller's `notify` runs once. Nothing refreshes without
+# a listing. Deletion, integration, worktree offers and listings an agent reads (`fresh`) never read this cache.
+STATUS_MAX_AGE_S = 60.0
 STATUS_REFRESH_S = 2.0
+STATUS_WAIT_S = 0.3
 STATUS_CONCURRENCY = 4
 
-_status_cache: dict[str, tuple[float, bool | None, int]] = {}
-_status_inflight: dict[str, asyncio.Task[tuple[bool | None, int]]] = {}
+Status = tuple[bool | None, int]
+Notify = tuple[str, Callable[[], None]]  # (scope, callback): one callback per scope and batch of refreshes
+
+_status_cache: dict[str, tuple[float, bool | None, int]] = {}  # read time (-inf once invalidated) and status
+_status_inflight: dict[str, asyncio.Task[Status]] = {}
 _status_gen: dict[str, int] = {}
+_status_served: dict[str, tuple[Status, dict[str, Callable[[], None]]]] = {}  # given out before a refresh ended
+_status_changed: dict[str, Callable[[], None]] = {}
 _status_loop: asyncio.AbstractEventLoop | None = None
 _status_semaphore: asyncio.Semaphore | None = None
 
@@ -309,6 +318,8 @@ def _reset_for_loop() -> asyncio.Semaphore:
     if _status_loop is not loop:
         _status_loop, _status_semaphore = loop, asyncio.Semaphore(STATUS_CONCURRENCY)
         _status_inflight.clear()
+        _status_served.clear()
+        _status_changed.clear()
     assert _status_semaphore is not None
     return _status_semaphore
 
@@ -326,6 +337,9 @@ def _status_task(path: Path) -> asyncio.Task[tuple[bool | None, int]]:
             result = await _status(path)
         if _status_gen.get(key, 0) == generation:
             _status_cache[key] = (time.monotonic(), result[0], result[1])
+            served = _status_served.pop(key, None)
+            if served is not None and served[0] != result:
+                _status_changed.update(served[1])
         return result
 
     task = asyncio.create_task(run())
@@ -336,6 +350,11 @@ def _status_task(path: Path) -> asyncio.Task[tuple[bool | None, int]]:
             _status_inflight.pop(key, None)
         if not done.cancelled():
             done.exception()  # consumed here: a background refresh's failure must not warn
+        if not _status_inflight:  # one notification for the whole batch
+            callbacks = list(_status_changed.values())
+            _status_changed.clear()
+            for callback in callbacks:
+                callback()
 
     task.add_done_callback(finished)
     return task
@@ -349,7 +368,7 @@ def invalidate(*roots: str | Path | None) -> None:
                                    for prefix in prefixes)
 
     for key in [key for key in _status_cache if match(key)]:
-        _status_cache.pop(key, None)
+        _status_cache[key] = (float("-inf"), *_status_cache[key][1:])  # kept: the last known value
         _status_gen[key] = _status_gen.get(key, 0) + 1
     for key in [key for key in _status_inflight if match(key)]:
         _status_inflight.pop(key, None)
@@ -358,6 +377,8 @@ def invalidate(*roots: str | Path | None) -> None:
 
 def invalidate_event(kind: str, data: Any) -> None:
     """Invalidate from a bus event: file/git watches and Nexus's own worktree changes."""
+    if isinstance(data, dict) and data.get("source") == STATUS_SOURCE:
+        return  # our own announcement of a refreshed value; invalidating on it would loop
     if kind in ("worktree.created", "worktree.deleted", "worktree.integrated"):
         invalidate()
     elif kind in ("git.changed", "files.changed"):
@@ -366,31 +387,59 @@ def invalidate_event(kind: str, data: Any) -> None:
         invalidate(*roots) if roots else invalidate()
 
 
-async def _cached_statuses(paths: list[Path]) -> dict[str, tuple[bool | None, int]]:
+async def _cached_statuses(paths: list[Path], notify: Notify | None) -> dict[str, Status]:
     now = time.monotonic()
-    out: dict[str, tuple[bool | None, int]] = {}
-    waiting: list[Path] = []
+    out: dict[str, Status] = {}
+    waiting: dict[str, asyncio.Task[Status]] = {}
+
+    def serve_last(key: str) -> None:
+        entry = _status_cache.get(key)
+        out[key] = (entry[1], entry[2]) if entry is not None else (None, 0)
+        if notify is not None:
+            _status_served.setdefault(key, (out[key], {}))[1][notify[0]] = notify[1]
+
     for path in paths:
         key = _key(path)
+        if not path.is_dir():
+            out[key] = (None, 0)
+            continue
         entry = _status_cache.get(key)
-        if entry is not None and path.is_dir():
-            age = now - entry[0]
-            if age < STATUS_TTL_S:
+        age = None if entry is None else now - entry[0]
+        if age is not None and age < STATUS_MAX_AGE_S:
+            if age >= STATUS_REFRESH_S:
+                _status_task(path)
+                serve_last(key)
+            else:
                 out[key] = (entry[1], entry[2])
-                if age >= STATUS_REFRESH_S:
-                    _status_task(path)  # refreshed in the background; the caller never waits for it
-                continue
-        waiting.append(path)
+        else:
+            waiting[key] = _status_task(path)
     if waiting:
-        results = await asyncio.gather(*(_status_task(path) for path in waiting), return_exceptions=True)
-        for path, result in zip(waiting, results, strict=True):
-            out[_key(path)] = (None, 0) if isinstance(result, BaseException) else result
+        await asyncio.wait(set(waiting.values()), timeout=STATUS_WAIT_S)
+        for key, task in waiting.items():
+            if not task.done():
+                serve_last(key)
+            else:
+                out[key] = (None, 0) if task.cancelled() or task.exception() is not None else task.result()
     return out
 
 
-async def _worktrees(directory: str | Path) -> tuple[Path, list[Worktree]]:
+async def _fresh_statuses(paths: list[Path]) -> dict[str, Status]:
+    """Every status read now, sharing no earlier read; only the concurrency limit is shared."""
+    semaphore = _reset_for_loop()
+
+    async def read(path: Path) -> Status:
+        async with semaphore:
+            return await _status(path)
+
+    results = await asyncio.gather(*(read(path) for path in paths))
+    return {_key(path): result for path, result in zip(paths, results, strict=True)}
+
+
+async def _worktrees(directory: str | Path, notify: Notify | None = None, *,
+                     fresh: bool = False) -> tuple[Path, list[Worktree]]:
     main, worktrees = await _entries(directory)
-    statuses = await _cached_statuses([item.path for item in worktrees if not item.bare])
+    paths = [item.path for item in worktrees if not item.bare]
+    statuses = await (_fresh_statuses(paths) if fresh else _cached_statuses(paths, notify))
     for index, item in enumerate(worktrees):
         if not item.bare:
             dirty, changes = statuses.get(_key(item.path), (None, 0))
@@ -398,9 +447,9 @@ async def _worktrees(directory: str | Path) -> tuple[Path, list[Worktree]]:
     return main, worktrees
 
 
-async def listing(directory: str | Path) -> dict[str, Any]:
+async def listing(directory: str | Path, notify: Notify | None = None, *, fresh: bool = False) -> dict[str, Any]:
     """Every registered worktree with branch, head and working-tree state."""
-    main, worktrees = await _worktrees(directory)
+    main, worktrees = await _worktrees(directory, notify, fresh=fresh)
     return {
         "repository": str(main),
         "main": str(main),

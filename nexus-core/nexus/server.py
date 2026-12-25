@@ -97,6 +97,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/session/{id}/message | saved messages, in order |
 | GET | /api/session/{id}/event | stored events: `?after=<event id>&limit=&type=a,b` (the durable log) |
 | GET | /api/session/{id}/turn | turn summaries (usage, model, timings, retries) and the spend ledger: `?after=` or `?before=<turn id>&limit=` |
+| GET | /api/session/{id}/checks | tests, linters and builds that ran for the newest turn of the session's tree, and whether each is stale |
 | GET | /api/session/{id}/children | direct children |
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
@@ -567,14 +568,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
-    bus_publish = runtime.bus.publish
-
-    def publish_with_invalidation(type_: str, data: Any = None, **kw: Any) -> Any:
-        worktrees.invalidate_event(type_, data or {})
-        return bus_publish(type_, data, **kw)
-
-    runtime.bus.publish = publish_with_invalidation  # type: ignore[method-assign]
-    file_watches = FileWatches(publish_with_invalidation)
+    runtime.bus.observers.append(worktrees.invalidate_event)
+    file_watches = FileWatches(runtime.bus.apublish)
     push = PushService()
     pwa = PwaHost(runtime.bus)
 
@@ -655,24 +650,27 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def watch_config() -> None:
         nonlocal config_revision
+        def stamps(paths: list[str]) -> tuple[Any, Any, Any]:
+            return (agents_module.fingerprint(paths), extensions_module.fingerprint(paths),
+                    skills_module.fingerprint([None, *paths]))
+
         paths = await project_paths(runtime)
-        agent_stamp = agents_module.fingerprint(paths)
-        tool_stamp = extensions_module.fingerprint(paths)
-        skill_stamp = skills_module.fingerprint([None, *paths])
+        agent_stamp, tool_stamp, skill_stamp = stamps(paths)  # baseline: before anything can change under it
         mcp_stamp = mcp_signature()
         while True:
             await asyncio.sleep(2)
             paths = await project_paths(runtime)
-            stamp = agents_module.fingerprint(paths)
+            agents_now, tools_now, skills_now = await asyncio.to_thread(stamps, paths)
+            stamp = agents_now
             if stamp != agent_stamp:
                 agent_stamp = stamp
                 runtime.bus.publish("agents.changed", {})
-            stamp = extensions_module.fingerprint(paths)
+            stamp = tools_now
             if stamp != tool_stamp:
                 tool_stamp = stamp
                 runtime.bus.publish("extensions.changed", {})
                 await publish_extension_problems()
-            stamp = skills_module.fingerprint([None, *paths])
+            stamp = skills_now
             if stamp != skill_stamp:
                 skill_stamp = stamp
                 runtime.bus.publish("skills.changed", {})
@@ -936,7 +934,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def info(request: Request) -> Response:
         generation = runtime.store.log_generation()
-        disk = code_on_disk()
+        disk = await asyncio.to_thread(code_on_disk)
         head, floor, retention_status = await runtime.read(
             lambda: (runtime.store.log_head(), runtime.store.log_floor(), runtime.retention.metrics()))
         folders = request.query_params.get("disk_folders", "").lower() in ("1", "true", "yes")
@@ -1219,7 +1217,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
 
     async def voice_status(request: Request) -> Response:
         from .voice import status as voice_status_module
-        result = voice_status_module.status()
+        result = await asyncio.to_thread(voice_status_module.status)
         stt = result["stt"]
         if voice.downloading:
             stt.update(state="downloading", error=None)
@@ -2881,6 +2879,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             sid, after=query.get("after") or None, before=query.get("before") or None,
             limit=min(int(query.get("limit") or TURN_PAGE), TURN_PAGE_MAX)))
 
+    async def checks(request: Request) -> Response:
+        """Which checks ran for the newest turn of this session's tree, and whether they still apply."""
+        return JSONResponse(await runtime.checks.latest(p(request, "id")))
+
     async def snapshot(request: Request) -> Response:
         """A consistent view to rebuild client state, plus an event watermark.
 
@@ -3747,6 +3749,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/session/{id}/event", route(stored_events)),
         Route("/api/session/{id}/diagnostics", route(diagnostics), methods=["GET", "POST"]),
         Route("/api/session/{id}/turn", route(turns)),
+        Route("/api/session/{id}/checks", route(checks)),
         Route("/api/session/{id}/open", route(open_session)),
         Route("/api/session/{id}/inspect", route(native_inspector)),
         Route("/api/session/{id}/inspect/head", route(native_inspector_head)),
