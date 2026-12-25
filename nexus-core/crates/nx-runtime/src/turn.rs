@@ -38,6 +38,27 @@ impl Drop for TurnTaskGuard {
 }
 
 impl Runtime {
+    /// Run one prepared provider turn inside an already-committed durable turn.
+    ///
+    /// Agent construction and concrete tool execution are supplied by the caller; callbacks own the ordered
+    /// persistence-before-publish boundary. This method deliberately holds no runtime state lock across awaits.
+    pub async fn run_turn_loop<C, X>(
+        &self,
+        mut agent: crate::agent_loop::AgentLoop,
+        user: nx_types::Message,
+        executor: &X,
+        callbacks: &C,
+        cancel: nx_types::CancellationToken,
+    ) -> CoreResult<crate::agent_loop::TurnOutcome>
+    where
+        C: crate::agent_loop::LoopCallbacks,
+        X: crate::agent_loop::ToolExecutor,
+    {
+        agent.turn(user, executor, callbacks, cancel).await.map_err(|error| {
+            nx_types::CoreError::Internal(format!("turn execution failed: {error}").into())
+        })
+    }
+
     /// Start a turn body after its durable turn row has been committed by the caller.
     ///
     /// The future owns all event bookkeeping. Cancellation drops it, while this guard always clears
