@@ -17,6 +17,8 @@
 - Add a **Continue** button in place of the context meter after an interrupted or failed turn (Rune).
 - Move the Manager's dots to the right of the header: hovering twinkles blue to start a call and turns red to end one (Rune).
 - Show a worktree icon before the path under the message box, and nothing in an empty session list (Rune and TUI).
+- Fix Mermaid diagrams and code highlighting in the web app: the build left out the files that draw them (Rune web).
+- Fix starting a Manager call crashing the web app (Rune web).
 - Fix a sent message that could stay on screen twice, once as "sending…" (Rune and TUI).
 - Fix Rust lookups that could stay empty when a project file changed while the language server was loading.
 - Refresh the desktop and phone design, including the composer, waiting notice, code blocks and phone Settings (Rune).

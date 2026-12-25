@@ -32,6 +32,9 @@ def test_dev_web_starts_watch_build_and_serves_it(tmp_path):
     (root / "nexus-rune").mkdir()
     (root / "nexus-rune" / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "test"\n')
     (root / "nexus-rune" / "Cargo.lock").write_text('[[package]]\nname = "wasm-bindgen"\nversion = "1.0"\n')
+    revision = "0123456789abcdef0123456789abcdef01234567"
+    (root / "nexus-rune" / "Cargo.toml").write_text(
+        f'[dependencies]\nrune = {{ git = "https://github.com/anomalyco/rune", rev = "{revision}" }}\n')
     (root / "nexus-rune" / "dist-dev").mkdir()
     (root / "nexus-rune" / "dist-dev" / ".stamp").write_text("old")
     (root / "nexus-nsh" / "scripts").mkdir(parents=True)
@@ -44,13 +47,14 @@ printf 'watched Rune' > dist-dev/index.html
 printf 'first' > dist-dev/.stamp
 while :; do sleep 1; done''')
     bindir = tmp_path / "bin"
-    stub(bindir / "git", "exit 0")
+    stub(bindir / "git", 'printf "%s\\n" "$*" >> "$TEST_GIT"')
     stub(bindir / "rustup", 'case "$1" in which) echo /usr/bin/cargo ;; *) exit 0 ;; esac')
     stub(bindir / "wasm-bindgen", 'echo "wasm-bindgen 1.0"')
     stub(bindir / "uv", f'if [ "$1" = python ]; then echo "{sys.executable}"; fi')
     home = tmp_path / "home"
     env = {**os.environ, "HOME": str(tmp_path), "NEXUS10_HOME": str(home), "NEXUS_NSH_NO_START": "1",
            "TEST_ARGS": str(tmp_path / "args"), "TEST_WATCH_PID": str(tmp_path / "watch-pid"),
+           "TEST_GIT": str(tmp_path / "git"),
            "PATH": f"{bindir}:{os.environ['PATH']}"}
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -71,6 +75,8 @@ while :; do sleep 1; done''')
                 time.sleep(0.1)
         assert body == b"watched Rune"
         assert (tmp_path / "args").read_text().strip() == "nexus-rune --out dist-dev --dev --watch"
+        # The build script comes from the Rune revision the client uses, or late-loaded files go missing.
+        assert f"checkout --quiet {revision}" in (tmp_path / "git").read_text()
     finally:
         proc.terminate()
         proc.wait(timeout=10)

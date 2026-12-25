@@ -213,7 +213,9 @@ native() {
 ### (wasm, served by the NSH host so the token stays out of the page) or as a native macOS window.
 RUNE="$ROOT/nexus-rune"
 RUNE_REF="$ROOT/references/rune"
-RUNE_REV="e071ec4728a010273abf2df91dfb159c34649d19"
+# The web build script must come from the Rune revision the client is built with: an older one leaves out
+# files the client loads later (the Mermaid and highlighting modules).
+RUNE_REV="$(sed -n 's/^rune = {.*rev = "\([0-9a-f]\{40\}\)".*/\1/p' "$RUNE/Cargo.toml" 2>/dev/null || true)"
 
 # Rune pins its own toolchain (rust-toolchain.toml); a Homebrew rustc earlier on PATH has no wasm target.
 rune_cargo() {
@@ -237,6 +239,7 @@ rune_fresh() {
 rune_build_web() {
   local out="$1" pwa="${2:-0}" mode="${3:-release}" tc bindgen
   printf '› building the Rune web client (first build takes a few minutes)\n'
+  [ -n "$RUNE_REV" ] || die "rune web: no Rune revision in $RUNE/Cargo.toml"
   [ -x "$RUNE_REF/scripts/web-build.sh" ] || git clone --quiet https://github.com/anomalyco/rune.git "$RUNE_REF"
   git -C "$RUNE_REF" cat-file -e "$RUNE_REV" 2>/dev/null || git -C "$RUNE_REF" fetch --quiet origin
   git -C "$RUNE_REF" checkout --quiet "$RUNE_REV"
