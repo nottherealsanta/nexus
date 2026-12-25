@@ -403,6 +403,92 @@ async fn the_cdp_client_matches_replies_and_focuses_new_pages() {
     assert!(matches!(cdp.send_to("Later", json!({}), None, five).await, Err(CdpError::Failed(_))));
 }
 
+/// A page for hit testing and pausing: the first evaluate of a command can be made stale.
+#[derive(Default)]
+struct PageCdp {
+    listeners: Listeners,
+    calls: Mutex<Vec<(String, Value)>>,
+    stale: AtomicBool,
+    refuse_rate: AtomicBool,
+}
+
+#[async_trait]
+impl Cdp for PageCdp {
+    async fn send_to(&self, method: &str, params: Value, _: Option<&str>, _: Duration) -> Result<Value, CdpError> {
+        self.calls.lock().unwrap().push((method.into(), params.clone()));
+        let expression = params["expression"].as_str().unwrap_or_default();
+        Ok(match method {
+            "Target.attachToTarget" => json!({"sessionId": "S1"}),
+            "Page.getFrameTree" => json!({"frameTree": {"frame": {"id": "F"}}}),
+            "Page.createIsolatedWorld" => json!({"executionContextId": 7}),
+            "Animation.setPlaybackRate" if self.refuse_rate.load(Ordering::Relaxed) => {
+                return Err(CdpError::Failed("unavailable".into()));
+            }
+            "Runtime.evaluate" if expression.starts_with("globalThis.__nexusHitTest") => {
+                if self.stale.swap(false, Ordering::Relaxed) {
+                    return Err(CdpError::Failed("stale context".into()));
+                }
+                json!({"result": {"value": {"hit": true}}})
+            }
+            "Runtime.evaluate" if expression.contains("getAnimations") => json!({"result": {"value": 3}}),
+            "Runtime.evaluate" => {
+                let resume = expression.ends_with("(\"resume\")");
+                json!({"result": {"value": {"paused": !resume, "media": 2, "svg": 1, "images": 1,
+                                            "timers": if resume { 4 } else { 0 }, "frames": 0}}})
+            }
+            _ => json!({}),
+        })
+    }
+    fn listeners(&self) -> &Listeners {
+        &self.listeners
+    }
+}
+
+#[tokio::test]
+async fn hit_testing_retries_a_stale_world_and_pausing_follows_the_page() {
+    use nx_browser::page::{AnimationPause, HitTest};
+    let cdp = Arc::new(PageCdp::default());
+    let hit = Arc::new(HitTest::new(cdp.clone()));
+    cdp.stale.store(true, Ordering::Relaxed);
+    let result = hit.command("T1", &json!({"action": "point", "x": 1})).await.unwrap();
+    assert_eq!(result["hit"], true);
+    assert!(result["roundtrip_ms"].is_number());
+
+    let pause = AnimationPause::new(cdp.clone(), hit);
+    assert_eq!(pause.command("T1", "state").await.unwrap()["paused"], false);
+    let paused = pause.command("T1", "pause").await.unwrap();
+    assert_eq!(
+        paused.to_string(),
+        r#"{"paused":true,"animations":3,"media":2,"svg":1,"images":1,"timers":0,"frames":0}"#
+    );
+    let resumed = pause.command("T1", "resume").await.unwrap();
+    assert_eq!((resumed["timers"].as_i64(), resumed["media"].as_i64()), (Some(4), Some(2)));
+    pause.command("T1", "pause").await.unwrap();
+    let navigated =
+        |frame: Value| json!({"method": "Page.frameNavigated", "sessionId": "S1", "params": {"frame": frame}});
+    cdp.listeners.emit(&navigated(json!({"id": "sub", "parentId": "F"})));
+    assert_eq!(pause.command("T1", "state").await.unwrap()["paused"], true);
+    cdp.listeners.emit(&navigated(json!({"id": "F"})));
+    assert_eq!(pause.command("T1", "state").await.unwrap()["paused"], false);
+    cdp.refuse_rate.store(true, Ordering::Relaxed);
+    assert!(pause.command("T1", "pause").await.is_err());
+    assert_eq!(pause.command("T1", "state").await.unwrap()["paused"], false);
+    assert!(pause.command("T1", "freeze").await.is_err());
+}
+
+#[test]
+fn an_explicit_missing_engine_never_falls_back() {
+    let home = tempfile::tempdir().unwrap();
+    let dirs = Dirs { home: home.path().into(), engine_root: home.path().join("engine") };
+    if std::env::var_os(launcher::ENGINE_ENV).is_none() {
+        let error = launcher::resolve_engine(&dirs, "cef").unwrap_err();
+        assert!(error.0.starts_with("browser.engine is 'cef'"), "{error}");
+    }
+    assert!(launcher::engine_binary(&dirs, Some("/no/such")).is_err());
+    let status = launcher::engine_status(&dirs, "chrome-for-testing");
+    assert_eq!((status["selected"].as_str(), status["resolved"].is_null()), (Some("chrome-for-testing"), true));
+}
+
 /// Serves each body once, in order.
 async fn http(bodies: Vec<Vec<u8>>) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
