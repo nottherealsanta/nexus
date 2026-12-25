@@ -207,11 +207,11 @@ pub type Narrator = Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Fut
 
 /// One call's and one turn's mutable state. Never held across an await.
 #[derive(Default)]
-pub(crate) struct State {
-    pub(crate) call: Option<Call>,
-    pub(crate) turn: Option<TurnState>,
+pub struct State {
+    pub call: Option<Call>,
+    pub turn: Option<TurnState>,
     /// Pending approval/question id -> (fingerprint, utterance index).
-    pub(crate) presented: HashMap<String, (String, i64)>,
+    pub presented: HashMap<String, (String, i64)>,
     baseline: Option<HashMap<String, (String, String)>>,
     pending_baseline: Option<BTreeMap<String, (String, String)>>,
     baseline_episode: Option<String>,
@@ -219,7 +219,7 @@ pub(crate) struct State {
     pub(crate) told_view_set: bool,
     queue: VecDeque<Utterance>,
     voice_carry: Vec<(String, String)>,
-    pub(crate) live: Option<Arc<dyn VoiceFront>>,
+    pub live: Option<Arc<dyn VoiceFront>>,
     pub(crate) live_starting: bool,
     voice_work: HashSet<String>,
     last_activity: f64,
@@ -399,6 +399,11 @@ impl ManagerService {
             cascade_model: text("cascade_model", config::CASCADE_MODEL_DEFAULT),
             live_warm: get("live_warm").and_then(Value::as_bool).unwrap_or(false),
         }
+    }
+
+    /// Borrow the Manager's call and turn state. Never called across an await.
+    pub fn with_state<R>(&self, f: impl FnOnce(&mut State) -> R) -> R {
+        f(&mut lock_state(self))
     }
 
     /// True while a Manager turn or delegated voice work is in flight (independent of speaking).
