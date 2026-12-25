@@ -158,7 +158,9 @@ async fn clone(source: &Source, url: &str, into: &Path) -> Result<(), String> {
         .arg(url)
         .arg(into)
         .env_clear()
-        .envs(["PATH", "HOME", "SSH_AUTH_SOCK", "LANG", "TMPDIR"].iter().filter_map(|k| Some((*k, std::env::var_os(k)?))))
+        .envs(
+            ["PATH", "HOME", "SSH_AUTH_SOCK", "LANG", "TMPDIR"].iter().filter_map(|k| Some((*k, std::env::var_os(k)?))),
+        )
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ALLOW_PROTOCOL", "https:ssh:git")
         .env("GIT_ASKPASS", "true")
@@ -243,10 +245,7 @@ fn copy(source: &Path, target: &Path) -> Result<usize, String> {
                 total += info.len();
                 if files > MAX_FILES || total > MAX_BYTES {
                     let skill = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    return Err(format!(
-                        "{skill} is larger than {MAX_FILES} files or {} MiB",
-                        MAX_BYTES / 1024 / 1024
-                    ));
+                    return Err(format!("{skill} is larger than {MAX_FILES} files or {} MiB", MAX_BYTES / 1024 / 1024));
                 }
                 std::fs::copy(&path, into.join(name)).map_err(io)?;
             }
@@ -370,12 +369,7 @@ pub fn preview(stage: &Staged, dest: &Path) -> Vec<Value> {
         .collect()
 }
 
-fn install(
-    stage: &Staged,
-    dest: &Path,
-    names: Option<&[String]>,
-    overwrite: bool,
-) -> Result<Value, String> {
+fn install(stage: &Staged, dest: &Path, names: Option<&[String]>, overwrite: bool) -> Result<Value, String> {
     let source = &stage.source;
     let available: Vec<&str> = stage.found.iter().map(|f| f.name.as_str()).collect();
     let folder = |f: &Found| f.directory.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

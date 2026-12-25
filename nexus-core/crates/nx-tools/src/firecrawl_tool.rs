@@ -76,9 +76,8 @@ fn boolean(args: &Value, name: &str) -> Result<bool, ToolError> {
 }
 
 fn patterns(args: &Value, name: &str) -> Result<Vec<String>, ToolError> {
-    let bad = || {
-        ToolError(format!("{name} must be a list of at most {MAX_PATTERNS} regular expressions (path patterns)"))
-    };
+    let bad =
+        || ToolError(format!("{name} must be a list of at most {MAX_PATTERNS} regular expressions (path patterns)"));
     let Some(value) = args.get(name) else { return Ok(Vec::new()) };
     let list = value.as_array().filter(|l| l.len() <= MAX_PATTERNS).ok_or_else(bad)?;
     let items: Vec<String> = list
@@ -162,7 +161,8 @@ async fn map(server: &Server, args: &Value) -> Result<String, ToolError> {
     if status >= 400 || payload["success"] != true {
         return Err(fail(&payload, status));
     }
-    let found = payload["links"].as_array().ok_or_else(|| ToolError::new("firecrawl: the result had no links in it"))?;
+    let found =
+        payload["links"].as_array().ok_or_else(|| ToolError::new("firecrawl: the result had no links in it"))?;
     let mut links: Vec<String> = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for item in found {
@@ -239,9 +239,9 @@ async fn crawl(server: &'static Server, args: &Value) -> Result<String, ToolErro
     }
     let short = Duration::from_secs(30);
     let (status, started) = server.request("POST", "/v2/crawl", Some(&body), short).await?;
-    let job = started["id"].as_str().filter(|j| {
-        (8..=64).contains(&j.len()) && j.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
-    });
+    let job = started["id"]
+        .as_str()
+        .filter(|j| (8..=64).contains(&j.len()) && j.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-')));
     let (Some(job), true) = (job, status < 400 && started["success"] == true) else {
         return Err(fail(&started, status));
     };
@@ -268,8 +268,7 @@ async fn crawl(server: &'static Server, args: &Value) -> Result<String, ToolErro
     drop(cancel);
     let empty = Vec::new();
     let errors = result["errors"].as_array().unwrap_or(&empty);
-    let documents: Vec<&Value> =
-        result["data"].as_array().unwrap_or(&empty).iter().filter(|d| d.is_object()).collect();
+    let documents: Vec<&Value> = result["data"].as_array().unwrap_or(&empty).iter().filter(|d| d.is_object()).collect();
     if documents.is_empty() {
         let why = errors.first().filter(|e| e.is_object()).map(|e| {
             let message = Some(text(&e["error"])).filter(|m| !m.is_empty()).unwrap_or_else(|| py::repr(e));
@@ -285,7 +284,8 @@ async fn crawl(server: &'static Server, args: &Value) -> Result<String, ToolErro
 }
 
 fn render_crawl(url: &str, documents: &[&Value], failed: usize, state: &Value, stopped: bool, limit: i64) -> String {
-    let mut header = vec![format!("Crawl of: {}", display_url(url)), format!("Pages: {} (limit {limit})", documents.len())];
+    let mut header =
+        vec![format!("Crawl of: {}", display_url(url)), format!("Pages: {} (limit {limit})", documents.len())];
     if failed > 0 {
         header.push(format!("Pages that failed: {failed}"));
     }

@@ -65,7 +65,7 @@ struct State {
     names: Vec<String>,
     kept_outputs_chars: usize,
     kept_stdout_chars: usize,
-    stored: Vec<(String, usize)>, // `outputs` keys (oldest first) and chars
+    stored: Vec<(String, usize)>,   // `outputs` keys (oldest first) and chars
     aliases: Vec<(String, String)>, // "bash:last" / "code:last" -> the key it points at
     has_outputs: bool,
     last_used: f64,
@@ -319,14 +319,13 @@ impl Kernels {
                 locked(&self.0.registry).forget(&kernel.id);
                 return Err(ToolError(format!(
                     "{}; kernel {} and its variables were lost",
-                    sidecar::STOPPED, kernel.id
+                    sidecar::STOPPED,
+                    kernel.id
                 )));
             }
             state.generation = Some(generation);
         }
-        self.request(kernel, json!({"op": "restore", "limits": limits()}))
-            .await
-            .map_err(|f| ToolError(f.message))?;
+        self.request(kernel, json!({"op": "restore", "limits": limits()})).await.map_err(|f| ToolError(f.message))?;
         if let Some(slot) = slot {
             locked(&kernel.state).slot = Some(slot);
         }
@@ -400,7 +399,9 @@ impl Kernels {
         let kid = match args.get("kernel_id") {
             None | Some(Value::Null) => None,
             Some(v) => Some(
-                v.as_str().filter(|s| !s.is_empty()).ok_or_else(|| ToolError::new("kernel_id must be a non-empty string"))?,
+                v.as_str()
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| ToolError::new("kernel_id must be a non-empty string"))?,
             ),
         };
         let timeout = match args.get("timeout_s") {
@@ -485,9 +486,7 @@ impl Kernels {
             Some(Err(e)) => {
                 self.retire(&kernel).await;
                 discard("kernel checkpoint failed; state discarded");
-                Err(ToolError(format!(
-                    "kernel state transfer failed; kernel discarded; do not replay tool calls: {e}"
-                )))
+                Err(ToolError(format!("kernel state transfer failed; kernel discarded; do not replay tool calls: {e}")))
             }
             Some(Ok(())) => {
                 let outcome = self.cell(&kernel, &code, &run, deadline, &cancel).await;
@@ -634,12 +633,8 @@ impl Kernels {
             s.counter
         };
         let started = nx_base::time::now();
-        let mut available: Vec<(String, Arc<dyn Tool>)> = run
-            .tools
-            .iter()
-            .filter(|t| t.spec().name != "code")
-            .map(|t| (t.spec().name.clone(), t.clone()))
-            .collect();
+        let mut available: Vec<(String, Arc<dyn Tool>)> =
+            run.tools.iter().filter(|t| t.spec().name != "code").map(|t| (t.spec().name.clone(), t.clone())).collect();
         let mut parsed = HashSet::new();
         for tool in &run.kernel_tools {
             let name = tool.spec().name.clone();
@@ -666,9 +661,8 @@ impl Kernels {
 
         let generation = locked(&kernel.state).generation;
         let message = json!({"op": "feed", "kernel": kernel.id, "code": code, "names": names});
-        let exchange = generation
-            .ok_or_else(|| ToolError::new(sidecar::STOPPED))
-            .and_then(|g| self.0.host.send(g, message));
+        let exchange =
+            generation.ok_or_else(|| ToolError::new(sidecar::STOPPED)).and_then(|g| self.0.host.send(g, message));
         match exchange {
             Err(e) => (error, dead) = (Some(e.0), true),
             Ok(mut exchange) => loop {
@@ -729,7 +723,8 @@ impl Kernels {
                             });
                             drop(records);
                             let tool = available.iter().find(|a| a.0 == name).map(|a| a.1.clone());
-                            let id = run.ctx.call_id.clone().filter(|c| !c.is_empty()).unwrap_or_else(|| kernel.id.clone());
+                            let id =
+                                run.ctx.call_id.clone().filter(|c| !c.is_empty()).unwrap_or_else(|| kernel.id.clone());
                             let call = ToolCall {
                                 id: format!("{id}:{number}:{index}"),
                                 name: name.clone(),
@@ -846,7 +841,8 @@ impl Kernels {
                 }
             }
         } else if large && !printed.over_budget() {
-            stdout.push_str("\nFull stdout was not kept: the retention budget was exceeded or the kernel was discarded.");
+            stdout
+                .push_str("\nFull stdout was not kept: the retention budget was exceeded or the kernel was discarded.");
         }
         if printed.large || large {
             stdout.push_str("\nHint: print excerpts or use re or splitlines() to filter large results.");
@@ -866,10 +862,8 @@ impl Kernels {
                 s.variables = found["variables"].clone();
             }
         }
-        let mut lines = vec![
-            format!("kernel {} · In [{number}] · {duration:.2} s · {} calls", kernel.id, calls.len()),
-            stdout,
-        ];
+        let mut lines =
+            vec![format!("kernel {} · In [{number}] · {duration:.2} s · {} calls", kernel.id, calls.len()), stdout];
         if let Some(value) = &value_text {
             lines.push(format!("Out [{number}]: {value}"));
         }

@@ -69,7 +69,8 @@ fn matches(text: &str, old: &str) -> (Vec<(usize, usize)>, bool) {
         if needle.is_empty() {
             continue;
         }
-        let span = |byte: usize| haystack.spans.binary_search_by_key(&byte, |s| s.0).unwrap_or_else(|i| i.saturating_sub(1));
+        let span =
+            |byte: usize| haystack.spans.binary_search_by_key(&byte, |s| s.0).unwrap_or_else(|i| i.saturating_sub(1));
         let found: Vec<_> = haystack
             .text
             .match_indices(&needle)
@@ -194,11 +195,8 @@ fn replace_now(shown: &str, path: &Path, edits: &[Map<String, Value>]) -> Result
             )));
         }
         // Preserve CRLF files when a fallback matched a prompt using LF line endings.
-        let new = if fuzzy && crlf_only(&text) {
-            new.replace("\r\n", "\n").replace('\n', "\r\n")
-        } else {
-            new.to_owned()
-        };
+        let new =
+            if fuzzy && crlf_only(&text) { new.replace("\r\n", "\n").replace('\n', "\r\n") } else { new.to_owned() };
         for &(start, end) in found.iter().rev() {
             // Spans from normalized matching never overlap, so earlier offsets stay valid.
             text.replace_range(start..end, &new);
@@ -407,11 +405,8 @@ pub async fn run(args: Value, ctx: ToolContext) -> Result<ToolOutput, ToolError>
     if args.get("patch").is_some_and(|p| !p.is_null()) {
         return Err(ToolError::new("edit takes path, old_string and new_string; for a patch use the `patch` tool"));
     }
-    let args = arguments(
-        &args,
-        "path old_string new_string replace_all version lines edits",
-        &[("new_str", "new_string")],
-    )?;
+    let args =
+        arguments(&args, "path old_string new_string replace_all version lines edits", &[("new_str", "new_string")])?;
     let given = args.get("path").and_then(Value::as_str).unwrap_or_default().to_owned();
     let path = resolve(&ctx, &given, false)?;
     let shown = display(&ctx, &path, &given);

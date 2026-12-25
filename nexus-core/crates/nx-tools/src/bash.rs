@@ -33,13 +33,24 @@ pub const PIPESTATUS_TRAP: &str =
 /// Runtime checks around a foreground command (`checks.begin`).
 #[async_trait]
 pub trait CommandCheck: Send + Sync {
-    async fn begin(&self, command: &str, cwd: &Path, call_id: Option<&str>) -> Result<Option<Box<dyn PendingCheck>>, ToolError>;
+    async fn begin(
+        &self,
+        command: &str,
+        cwd: &Path,
+        call_id: Option<&str>,
+    ) -> Result<Option<Box<dyn PendingCheck>>, ToolError>;
 }
 
 #[async_trait]
 pub trait PendingCheck: Send {
     fn abort(self: Box<Self>);
-    async fn finish(self: Box<Self>, code: i32, timed_out: bool, hidden: &str, pipestatus: &str) -> Result<(), ToolError>;
+    async fn finish(
+        self: Box<Self>,
+        code: i32,
+        timed_out: bool,
+        hidden: &str,
+        pipestatus: &str,
+    ) -> Result<(), ToolError>;
 }
 
 /// Where long foreground output is retained for `bash_output`.
@@ -47,6 +58,11 @@ pub struct Archive {
     pub jobs: Arc<Jobs>,
     pub session_id: String,
     pub root: String,
+}
+
+/// SIGKILL the process group led by `pid`; a process that already exited is fine.
+pub fn kill_process(pid: u32) {
+    Group(Some(pid)).kill();
 }
 
 /// SIGKILL a command's process group unless disarmed.
@@ -169,7 +185,8 @@ fn capture(args: &Value, ctx: &ToolContext) -> Result<bool, ToolError> {
 
 fn collapse(text: &str) -> String {
     static PROGRESS: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        Regex::new(r"(?m)^ *(?:Compiling|Downloaded|Checking|Fresh) [\w-]+ v\d+\.\d+\.\d+[\w.+-]*(?: \([^\n]*\))?\n").ok()
+        Regex::new(r"(?m)^ *(?:Compiling|Downloaded|Checking|Fresh) [\w-]+ v\d+\.\d+\.\d+[\w.+-]*(?: \([^\n]*\))?\n")
+            .ok()
     });
     let Some(progress) = PROGRESS.as_ref() else { return text.to_owned() };
     let count = progress.find_iter(text).count();
@@ -255,7 +272,8 @@ pub async fn run(
             return Err(error);
         }
     };
-    let mut status = if timed_out { format!("killed after {}s timeout", py::g(timeout)) } else { format!("exit code {code}") };
+    let mut status =
+        if timed_out { format!("killed after {}s timeout", py::g(timeout)) } else { format!("exit code {code}") };
     let mut hidden = String::new();
     if !timed_out && code == 0 {
         hidden = hidden_failures(&pipestatus, &text);
@@ -265,7 +283,8 @@ pub async fn run(
         pending.finish(code, timed_out, &hidden, &pipestatus).await?;
     }
     let prefix = if ctx.cwd_changed { format!("[cwd: {}]\n", ctx.workspace.display()) } else { String::new() };
-    let mut shown = if capture || archive.is_none() || !mentions_cargo(command) { text.clone() } else { collapse(&text) };
+    let mut shown =
+        if capture || archive.is_none() || !mentions_cargo(command) { text.clone() } else { collapse(&text) };
     let mut filtered = false;
     if !capture {
         // Test/build filter: runs after cargo progress folding and before the clip.
@@ -283,9 +302,17 @@ pub async fn run(
     let changed = shown != text || cut;
     let total = py::len(&text);
     let job: Option<Arc<Job>> = match &archive {
-        Some(a) if changed || (if capture { total } else { body_chars }) > MAX_OUTPUT_CHARS => {
-            Some(a.jobs.archive(&a.session_id, &a.root, &ctx.workspace, command, start, &text, code, timed_out, &hidden)?)
-        }
+        Some(a) if changed || (if capture { total } else { body_chars }) > MAX_OUTPUT_CHARS => Some(a.jobs.archive(
+            &a.session_id,
+            &a.root,
+            &ctx.workspace,
+            command,
+            start,
+            &text,
+            code,
+            timed_out,
+            &hidden,
+        )?),
         _ => None,
     };
     let job_id = job.as_ref().map(|j| j.id.clone());
@@ -314,11 +341,8 @@ pub async fn run(
             Some(d) if d > 0 => format!("; retained prefix, {} characters dropped", py::commas(d)),
             _ => String::new(),
         };
-        let mut note = format!(
-            "[{verb} {} → {} chars",
-            py::commas(total),
-            py::commas(body_chars.min(BASH_OUTPUT_CHARS))
-        );
+        let mut note =
+            format!("[{verb} {} → {} chars", py::commas(total), py::commas(body_chars.min(BASH_OUTPUT_CHARS)));
         match (&reference, &job_id) {
             (Some(reference), id) => {
                 note.push_str(&format!("; full output in code as {}", reference.expr));
@@ -373,12 +397,7 @@ async fn execute(
     let code = return_code(finished.map_err(fail)?);
     group.0 = None;
     let pipestatus = tokio::fs::read(&status_file.0).await.map_err(fail)?;
-    Ok((
-        code,
-        timed_out,
-        String::from_utf8_lossy(&out).into_owned(),
-        String::from_utf8_lossy(&pipestatus).into_owned(),
-    ))
+    Ok((code, timed_out, String::from_utf8_lossy(&out).into_owned(), String::from_utf8_lossy(&pipestatus).into_owned()))
 }
 
 pub fn started(job: &Job) -> String {
@@ -471,11 +490,8 @@ pub fn report(job: &Job, offset: usize, limit: usize, capture: bool) -> ToolOutp
     if state.dropped > 0 {
         header.push_str(&format!(" · {} chars dropped (output limit reached)", state.dropped));
     }
-    let mut lines = vec![
-        header,
-        format!("command: {}", clip(&job.command, 500)),
-        format!("directory: {}", job.directory),
-    ];
+    let mut lines =
+        vec![header, format!("command: {}", clip(&job.command, 500)), format!("directory: {}", job.directory)];
     if let Some(error) = state.error.as_deref().filter(|e| !e.is_empty()) {
         lines.push(format!("error: {error}"));
     }

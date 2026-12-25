@@ -83,7 +83,8 @@ pub fn g(value: f64) -> String {
     if !(-4..6).contains(&exponent) {
         let text = format!("{value:.5e}");
         let (mantissa, exp) = text.split_once('e').unwrap_or((&text, "0"));
-        let mantissa = if mantissa.contains('.') { mantissa.trim_end_matches('0').trim_end_matches('.') } else { mantissa };
+        let mantissa =
+            if mantissa.contains('.') { mantissa.trim_end_matches('0').trim_end_matches('.') } else { mantissa };
         let exp: i32 = exp.parse().unwrap_or(0);
         return format!("{mantissa}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs());
     }
@@ -287,7 +288,12 @@ pub fn unified_diff(a: &[&str], b: &[&str], from: &str, to: &str) -> Vec<String>
 }
 
 /// `difflib.get_close_matches`.
-pub fn close_matches<'a>(word: &str, possibilities: impl IntoIterator<Item = &'a str>, n: usize, cutoff: f64) -> Vec<&'a str> {
+pub fn close_matches<'a>(
+    word: &str,
+    possibilities: impl IntoIterator<Item = &'a str>,
+    n: usize,
+    cutoff: f64,
+) -> Vec<&'a str> {
     let b: Vec<char> = word.chars().collect();
     let letters: HashSet<char> = b.iter().copied().collect();
     let mut scored: Vec<(f64, &str)> = Vec::new();

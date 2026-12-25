@@ -53,11 +53,8 @@ pub fn paste_parts(text: &str, pastes: &Value) -> Result<Vec<Text>, String> {
     let mut parts = Vec::new();
     let mut pos = 0;
     while pos < text.len() && !entries.is_empty() {
-        let found = entries
-            .iter()
-            .enumerate()
-            .filter_map(|(index, e)| text[pos..].find(e.0).map(|at| (pos + at, index)))
-            .min();
+        let found =
+            entries.iter().enumerate().filter_map(|(index, e)| text[pos..].find(e.0).map(|at| (pos + at, index))).min();
         let Some((at, index)) = found else { break };
         if at > pos {
             parts.push(Text::new(&text[pos..at]));

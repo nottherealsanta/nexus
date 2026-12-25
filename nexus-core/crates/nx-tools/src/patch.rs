@@ -44,6 +44,11 @@ impl Op {
     }
 }
 
+/// The `(path, move_to)` of every operation, for callers that track which files a patch touches.
+pub fn parse_patch(text: &str) -> Result<Vec<(String, Option<String>)>, ToolError> {
+    Ok(parse(text)?.into_iter().map(|op| (op.path, op.move_to)).collect())
+}
+
 fn parse(text: &str) -> Result<Vec<Op>, ToolError> {
     if py::len(text) > MAX_PATCH_CHARS {
         return Err(ToolError::new("patch is too large"));
@@ -91,7 +96,8 @@ fn parse(text: &str) -> Result<Vec<Op>, ToolError> {
                     let anchor = (!anchor.is_empty()).then(|| anchor.to_owned());
                     op.hunks.push(Hunk { anchor, ..Hunk::default() });
                 } else if current == "*** End of File" {
-                    let hunk = op.hunks.last_mut().ok_or_else(|| ToolError::new("'*** End of File' before any hunk"))?;
+                    let hunk =
+                        op.hunks.last_mut().ok_or_else(|| ToolError::new("'*** End of File' before any hunk"))?;
                     hunk.end_of_file = true;
                 } else {
                     if op.hunks.is_empty() {
@@ -206,7 +212,10 @@ fn apply_hunks(path: &str, text: &str, hunks: &[Hunk]) -> Result<(String, Vec<St
                 if more {
                     rows.push_str(", …");
                 }
-                notes.push(format!("{path}: hunk {number} context also matches lines {rows}; applied at line {}", at + 1));
+                notes.push(format!(
+                    "{path}: hunk {number} context also matches lines {rows}; applied at line {}",
+                    at + 1
+                ));
             }
             at
         };
@@ -241,11 +250,12 @@ fn apply(ops: &[Op], ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
     let mut created: Vec<(PathBuf, String)> = Vec::new();
     let mut summary = Vec::new();
     let mut diffs = Vec::new(); // per file, for clients and the inspector only; never sent to the model
-    let put = |writes: &mut Vec<(PathBuf, Option<String>)>, path: PathBuf, content: Option<String>| {
-        match writes.iter_mut().find(|w| w.0 == path) {
-            Some(entry) => entry.1 = content,
-            None => writes.push((path, content)),
-        }
+    let put = |writes: &mut Vec<(PathBuf, Option<String>)>, path: PathBuf, content: Option<String>| match writes
+        .iter_mut()
+        .find(|w| w.0 == path)
+    {
+        Some(entry) => entry.1 = content,
+        None => writes.push((path, content)),
     };
     for op in ops {
         let path = resolve(ctx, &op.path, false)?;
@@ -299,7 +309,9 @@ fn apply(ops: &[Op], ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
     for (path, shown) in &created {
         if path.exists() {
             // Appeared while the rest of the patch was validated.
-            return Err(ToolError(format!("Add File {shown}: destination appeared while the patch was being validated")));
+            return Err(ToolError(format!(
+                "Add File {shown}: destination appeared while the patch was being validated"
+            )));
         }
     }
     for (path, content) in &writes {
@@ -311,7 +323,8 @@ fn apply(ops: &[Op], ctx: &ToolContext) -> Result<ToolOutput, ToolError> {
             std::fs::create_dir_all(parent).map_err(io_error(parent))?;
         }
         if created.iter().any(|c| c.0 == *path) {
-            let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(io_error(path))?;
+            let mut file =
+                std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(io_error(path))?;
             file.write_all(content.as_bytes()).map_err(io_error(path))?;
         } else {
             std::fs::write(path, content).map_err(io_error(path))?;

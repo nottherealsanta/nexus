@@ -51,7 +51,8 @@ pub fn sanitize(text: &str, limit: usize) -> String {
 fn split(text: &str) -> Result<(Vec<&str>, String), String> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let lines = py::splitlines_keep(text);
-    let fence = |line: &str| line.trim_end_matches(['\r', '\n']).trim_end_matches(nx_base::compat::is_py_space) == "---";
+    let fence =
+        |line: &str| line.trim_end_matches(['\r', '\n']).trim_end_matches(nx_base::compat::is_py_space) == "---";
     if !lines.first().is_some_and(|l| fence(l)) {
         return Err("SKILL.md must start with a `---` frontmatter block".into());
     }
@@ -181,9 +182,9 @@ fn parse_block(lines: &[&str]) -> Result<Map<String, Value>, String> {
         } else if !nested.is_empty() {
             let items: Vec<&str> = body().copied().collect();
             let list = !items.is_empty()
-                && items.iter().all(|x| {
-                    x.trim_start_matches(nx_base::compat::is_py_space).starts_with("- ") || strip(x) == "-"
-                });
+                && items
+                    .iter()
+                    .all(|x| x.trim_start_matches(nx_base::compat::is_py_space).starts_with("- ") || strip(x) == "-");
             if list {
                 items.iter().map(|x| scalar(&x.trim_start_matches(nx_base::compat::is_py_space)[1..])).collect()
             } else {
@@ -205,9 +206,7 @@ fn parse_block(lines: &[&str]) -> Result<Map<String, Value>, String> {
 fn tools(value: Option<&Value>) -> Vec<String> {
     let items: Vec<String> = match value {
         Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
-        Some(Value::String(text)) => {
-            text.split(|c: char| c.is_whitespace() || c == ',').map(str::to_owned).collect()
-        }
+        Some(Value::String(text)) => text.split(|c: char| c.is_whitespace() || c == ',').map(str::to_owned).collect(),
         _ => Vec::new(),
     };
     let mut seen: Vec<String> = Vec::new();
@@ -250,14 +249,11 @@ pub fn parse(data: &[u8]) -> Result<Parsed, String> {
         .ok_or("description is required (what the skill does and when to use it)")?;
     let extra: Map<String, Value> =
         meta.iter().filter(|(k, _)| !KNOWN.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect();
-    let mut warnings: Vec<String> = extra
-        .keys()
-        .map(|k| format!("unknown key {} is kept but Nexus does not use it", py::repr_str(k)))
-        .collect();
+    let mut warnings: Vec<String> =
+        extra.keys().map(|k| format!("unknown key {} is kept but Nexus does not use it", py::repr_str(k))).collect();
     if py::len(&sanitize(description, 1_000_000)) > MAX_DESCRIPTION_CHARS {
-        warnings.push(format!(
-            "description is longer than {MAX_DESCRIPTION_CHARS} characters; the index shows the start"
-        ));
+        warnings
+            .push(format!("description is longer than {MAX_DESCRIPTION_CHARS} characters; the index shows the start"));
     }
     Ok(Parsed {
         name,

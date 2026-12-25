@@ -104,7 +104,12 @@ impl Host {
             }
             *readers.lock().unwrap_or_else(PoisonError::into_inner) = None;
         });
-        Ok(Connection { input, waiting, generation: self.generations.fetch_add(1, Ordering::Relaxed) + 1, _process: process })
+        Ok(Connection {
+            input,
+            waiting,
+            generation: self.generations.fetch_add(1, Ordering::Relaxed) + 1,
+            _process: process,
+        })
     }
 
     /// The running process, starting one when needed. The generation changes on every restart.
@@ -121,10 +126,8 @@ impl Host {
     /// Send `message` (an object; `id` is added) to the process of `generation`.
     pub fn send(&self, generation: u64, mut message: Value) -> Result<Exchange, ToolError> {
         let guard = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
-        let connection = guard
-            .as_ref()
-            .filter(|c| c.generation == generation)
-            .ok_or_else(|| ToolError::new(STOPPED))?;
+        let connection =
+            guard.as_ref().filter(|c| c.generation == generation).ok_or_else(|| ToolError::new(STOPPED))?;
         let id = self.ids.fetch_add(1, Ordering::Relaxed) + 1;
         let (sender, messages) = mpsc::unbounded_channel();
         connection

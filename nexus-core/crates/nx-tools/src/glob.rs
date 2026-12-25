@@ -93,12 +93,8 @@ pub async fn run(args: Value, ctx: ToolContext) -> Result<ToolOutput, ToolError>
     let mut lines: Vec<String> = matches.iter().take(MAX_MATCHES).cloned().collect();
     if matches.len() > MAX_MATCHES || cut {
         let counted = if cut { format!("at least {}", matches.len()) } else { matches.len().to_string() };
-        let stopped =
-            if cut { format!("; the walk stopped at {} entries", entries.len()) } else { String::new() };
-        lines.push(format!(
-            "[showing {} of {counted} matches{stopped}; narrow the pattern or path]",
-            lines.len()
-        ));
+        let stopped = if cut { format!("; the walk stopped at {} entries", entries.len()) } else { String::new() };
+        lines.push(format!("[showing {} of {counted} matches{stopped}; narrow the pattern or path]", lines.len()));
     } else if lines.is_empty() {
         lines.push("no matches".into());
     }

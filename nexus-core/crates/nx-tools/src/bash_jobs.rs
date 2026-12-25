@@ -194,6 +194,11 @@ impl Job {
         }
     }
 
+    /// Release every waiting `bash_output` call now (a steering message arrived).
+    pub fn wake(&self) {
+        self.changed.notify_waiters();
+    }
+
     /// Wait until there is output past `offset`, the job ends, or `seconds` pass.
     pub async fn wait(&self, offset: usize, seconds: f64) {
         let notified = self.changed.notified();
@@ -333,12 +338,8 @@ impl Jobs {
 
     /// Newest first.
     pub fn list(&self, root: Option<&str>) -> Vec<Arc<Job>> {
-        let mut jobs: Vec<_> = locked(&self.registry)
-            .items
-            .iter()
-            .filter(|j| root.is_none_or(|r| j.root == r))
-            .cloned()
-            .collect();
+        let mut jobs: Vec<_> =
+            locked(&self.registry).items.iter().filter(|j| root.is_none_or(|r| j.root == r)).cloned().collect();
         jobs.sort_by(|a, b| b.started.total_cmp(&a.started));
         jobs
     }

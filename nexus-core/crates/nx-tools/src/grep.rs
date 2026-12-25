@@ -303,8 +303,8 @@ async fn scan(workspace: &Path, root: &Path, search: Search) -> Result<Matches, 
                 return Err(too_long());
             }
             let mut data = Vec::new();
-            let read = std::fs::File::open(workspace.join(&rel))
-                .and_then(|f| f.take(MAX_FILE_BYTES).read_to_end(&mut data));
+            let read =
+                std::fs::File::open(workspace.join(&rel)).and_then(|f| f.take(MAX_FILE_BYTES).read_to_end(&mut data));
             if read.is_err() || data.iter().take(8192).any(|&b| b == 0) {
                 continue;
             }

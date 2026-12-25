@@ -61,7 +61,8 @@ pub fn status() -> Value {
     let Some(found) = version(&path) else {
         return json!({"state": "broken", "path": shown, "version": null, "detail": format!("{shown} does not run")});
     };
-    let detail = (!found.ends_with(VERSION)).then(|| format!("Nexus pins {VERSION}; this is {found}. It is used as it is."));
+    let detail =
+        (!found.ends_with(VERSION)).then(|| format!("Nexus pins {VERSION}; this is {found}. It is used as it is."));
     json!({"state": "ready", "path": shown, "version": found, "detail": detail})
 }
 
@@ -199,7 +200,9 @@ impl Server {
                     return Ok(ready);
                 }
                 Ok(r) => probe = format!("health returned HTTP {}", r.status().as_u16()),
-                Err(e) => probe = format!("health probe: {}", if e.is_timeout() { "ReadTimeout" } else { "ConnectError" }),
+                Err(e) => {
+                    probe = format!("health probe: {}", if e.is_timeout() { "ReadTimeout" } else { "ConnectError" })
+                }
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }

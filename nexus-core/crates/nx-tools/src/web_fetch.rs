@@ -115,9 +115,10 @@ pub(crate) async fn run_with(
         .ok_or_else(|| ToolError(format!("limit must be an integer in [1, {MAX_WINDOW}]")))?;
     let timeout = match args.get("timeout_s") {
         None | Some(Value::Null) => settings.web_fetch_timeout_s().min(MAX_TIMEOUT),
-        Some(v) => v.as_f64().filter(|t| *t > 0.0 && *t <= MAX_TIMEOUT).ok_or_else(|| {
-            ToolError(format!("timeout_s must be greater than 0 and at most {}", py::g(MAX_TIMEOUT)))
-        })?,
+        Some(v) => v
+            .as_f64()
+            .filter(|t| *t > 0.0 && *t <= MAX_TIMEOUT)
+            .ok_or_else(|| ToolError(format!("timeout_s must be greater than 0 and at most {}", py::g(MAX_TIMEOUT))))?,
     };
     options.timeout = Duration::from_secs_f64(timeout.max(0.0));
     let response = net::get(url, options).await.map_err(|e| ToolError(format!("web_fetch: {}", e.0)))?;

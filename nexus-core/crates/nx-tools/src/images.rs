@@ -15,10 +15,8 @@ pub fn image_parts(images: &Value) -> Result<Vec<Image>, String> {
     if images.is_null() {
         return Ok(Vec::new());
     }
-    let images = images
-        .as_array()
-        .filter(|i| i.len() <= MAX_IMAGES)
-        .ok_or("images must be a list of at most eight images")?;
+    let images =
+        images.as_array().filter(|i| i.len() <= MAX_IMAGES).ok_or("images must be a list of at most eight images")?;
     // `b64decode(validate=True)` accepts loose trailing bits.
     let config = GeneralPurposeConfig::new()
         .with_decode_allow_trailing_bits(true)

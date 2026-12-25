@@ -155,8 +155,7 @@ pub fn filter_build_output(command: &str, text: &str) -> Option<String> {
     if py::len(text) <= MIN_INPUT_CHARS {
         return None;
     }
-    let tokens = shlex_split(command)
-        .unwrap_or_else(|| command.split_whitespace().map(str::to_owned).collect());
+    let tokens = shlex_split(command).unwrap_or_else(|| command.split_whitespace().map(str::to_owned).collect());
     if !recognize(&tokens) {
         return None;
     }

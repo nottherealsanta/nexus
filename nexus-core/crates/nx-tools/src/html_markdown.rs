@@ -75,7 +75,9 @@ fn is_hidden(attrs: &[(String, String)]) -> bool {
         regex(r"(?:^|;)(?:display:none|visibility:hidden|visibility:collapse|opacity:0(?:\.0+)?)(?:!important)?(?:;|$)")
     });
     static CHROME: LazyLock<Option<Regex>> = LazyLock::new(|| {
-        regex(r"(?i)(?:^|[-_\s])(nav|navigation|navbar|breadcrumb|breadcrumbs|cookie|cookie-banner|header|footer|sidebar|hidden)(?:$|[-_\s])")
+        regex(
+            r"(?i)(?:^|[-_\s])(nav|navigation|navbar|breadcrumb|breadcrumbs|cookie|cookie-banner|header|footer|sidebar|hidden)(?:$|[-_\s])",
+        )
     });
     let get = |key: &str| attrs.iter().find(|a| a.0 == key).map(|a| a.1.as_str());
     let lower = |key: &str| trim(get(key).unwrap_or("")).to_lowercase();
@@ -245,8 +247,7 @@ impl Parser {
                 close
             } else {
                 parse_tag(rest).map(|tag| {
-                    let attrs: Vec<(String, String)> =
-                        tag.attrs.into_iter().map(|(k, v)| (k, unescape(&v))).collect();
+                    let attrs: Vec<(String, String)> = tag.attrs.into_iter().map(|(k, v)| (k, unescape(&v))).collect();
                     self.start(&tag.name, &attrs);
                     if tag.closed {
                         if !is_void(&tag.name) {
@@ -367,7 +368,8 @@ impl Writer<'_> {
             Child::Text(text) => return collapse(text),
             Child::Node(id) => &self.nodes[*id],
         };
-        let content = if node.tag == "img" || is_dropped(&node.tag) { String::new() } else { self.inline(&node.children) };
+        let content =
+            if node.tag == "img" || is_dropped(&node.tag) { String::new() } else { self.inline(&node.children) };
         let wrapped = |mark: &str| {
             if trim(&content).is_empty() { content.clone() } else { format!("{mark}{}{mark}", trim(&content)) }
         };
@@ -427,8 +429,7 @@ impl Writer<'_> {
                 format!("{fence}\n{code}\n{fence}\n\n")
             }
             "ul" | "ol" => {
-                let mut number: i64 =
-                    node.start.as_deref().map_or(1, |s| trim(s).parse().unwrap_or(1)).max(1);
+                let mut number: i64 = node.start.as_deref().map_or(1, |s| trim(s).parse().unwrap_or(1)).max(1);
                 let mut out = String::new();
                 for child in &node.children {
                     let Child::Node(child) = child else { continue };
@@ -457,7 +458,9 @@ impl Writer<'_> {
             "hr" => "---\n\n".into(),
             "table" => self.table(id),
             _ if is_dropped(tag) => String::new(),
-            "a" | "b" | "strong" | "i" | "em" | "del" | "s" | "code" | "br" | "img" => self.inline_one(&Child::Node(id)),
+            "a" | "b" | "strong" | "i" | "em" | "del" | "s" | "code" | "br" | "img" => {
+                self.inline_one(&Child::Node(id))
+            }
             _ => self.render_children(&node.children, indent),
         }
     }

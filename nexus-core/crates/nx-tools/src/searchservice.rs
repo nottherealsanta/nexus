@@ -102,9 +102,7 @@ static SERVICE: LazyLock<Mutex<Option<Arc<Service>>>> = LazyLock::new(Mutex::def
 
 /// The process's service (`[web] search_url` defaults until [`configure`]).
 pub fn service() -> Arc<Service> {
-    locked(&SERVICE)
-        .get_or_insert_with(|| Arc::new(Service::new(|| "http://127.0.0.1:18765/search".into())))
-        .clone()
+    locked(&SERVICE).get_or_insert_with(|| Arc::new(Service::new(|| "http://127.0.0.1:18765/search".into()))).clone()
 }
 
 /// The daemon's service, reading the configured URL.
@@ -117,8 +115,9 @@ pub fn configure(url: impl Fn() -> String + Send + Sync + 'static) -> Arc<Servic
 fn which(name: &str, path: Option<&std::ffi::OsString>) -> Option<PathBuf> {
     match path {
         Some(path) => std::env::split_paths(path).map(|d| d.join(name)).find(|p| p.is_file()),
-        None => std::env::var_os("PATH")
-            .and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|p| p.is_file())),
+        None => {
+            std::env::var_os("PATH").and_then(|p| std::env::split_paths(&p).map(|d| d.join(name)).find(|p| p.is_file()))
+        }
     }
 }
 
@@ -247,10 +246,18 @@ impl Service {
             return row("running", None, Value::Null);
         }
         if !local {
-            return row("unavailable", None, json!("[web] search_url is not a local address; Nexus can only start the local service"));
+            return row(
+                "unavailable",
+                None,
+                json!("[web] search_url is not a local address; Nexus can only start the local service"),
+            );
         }
         if port.is_none() {
-            return row("unavailable", None, json!("[web] search_url needs an explicit loopback port (for example http://127.0.0.1:18765/search)"));
+            return row(
+                "unavailable",
+                None,
+                json!("[web] search_url needs an explicit loopback port (for example http://127.0.0.1:18765/search)"),
+            );
         }
         let Some(kind) = kind else {
             return row("unavailable", None, json!("neither Apple container nor Docker is installed"));
@@ -436,18 +443,15 @@ impl Service {
     }
 
     fn env_value(env: &str, key: &str) -> Option<String> {
-        env.lines()
-            .filter_map(|l| l.strip_prefix(key))
-            .map(str::trim)
-            .find(|v| !v.is_empty())
-            .map(str::to_owned)
+        env.lines().filter_map(|l| l.strip_prefix(key)).map(str::trim).find(|v| !v.is_empty()).map(str::to_owned)
     }
 
     fn secret(folder: &Path) -> Result<(), String> {
         use std::io::Write;
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         let env = folder.join(".env");
-        let previous = if env.exists() { std::fs::read_to_string(&env).map_err(|e| e.to_string())? } else { String::new() };
+        let previous =
+            if env.exists() { std::fs::read_to_string(&env).map_err(|e| e.to_string())? } else { String::new() };
         if Self::env_value(&previous, "SEARXNG_SECRET=").is_none() {
             let newline = if previous.is_empty() || previous.ends_with('\n') { "" } else { "\n" };
             let text = format!("{previous}{newline}SEARXNG_SECRET={}\n", nx_base::ids::token_hex(32));
@@ -500,9 +504,8 @@ impl Service {
         Self::secret(&folder)?;
         let env = std::fs::read_to_string(folder.join(".env")).map_err(|e| e.to_string())?;
         let image = Self::env_value(&env, "SEARXNG_IMAGE=").unwrap_or_else(|| DEFAULT_IMAGE.into());
-        let port = host_port(&(self.url)())
-            .1
-            .ok_or_else(|| "[web] search_url needs an explicit loopback port".to_owned())?;
+        let port =
+            host_port(&(self.url)()).1.ok_or_else(|| "[web] search_url needs an explicit loopback port".to_owned())?;
         let fail = |step: &Step| {
             let text = if step.stderr.is_empty() { &step.stdout } else { &step.stderr };
             let last = text.trim().lines().last().map(str::to_owned);

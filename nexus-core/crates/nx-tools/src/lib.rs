@@ -114,7 +114,20 @@ fn build(names: &[&str], settings: &Arc<dyn Settings>) -> Vec<Arc<dyn Tool>> {
 /// `DEFAULT_TOOLS`.
 pub fn default_tools(settings: Arc<dyn Settings>) -> Vec<Arc<dyn Tool>> {
     build(
-        &["read", "grep", "glob", "bash", "edit", "patch", "write", "web_search", "web_fetch", "firecrawl", "ask", "code"],
+        &[
+            "read",
+            "grep",
+            "glob",
+            "bash",
+            "edit",
+            "patch",
+            "write",
+            "web_search",
+            "web_fetch",
+            "firecrawl",
+            "ask",
+            "code",
+        ],
         &settings,
     )
 }
