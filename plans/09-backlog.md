@@ -250,6 +250,13 @@ Phone items apply only to the three mobile tabs.
   `nexus-tui/src/mermaid.rs`). Route around boxes, or use the raster drawing when a lane would cross one. Older than
   0.25. Example: `P[Tailnet proxy] --> G[Gated apps]` passing through `C[Cloudflare]`.
 
+## 9.20 Shared Rust build folder can run another worktree's program (reported 2026-12-25)
+
+- [ ] Two sub agents working in separate Rune worktrees reported that tests which launch the app ran a different worktree's
+  build through the shared `CARGO_BUILD_BUILD_DIR` (`nexus-core/nexus/cargo_env.py`), once giving a false full pass
+  (1593 passed; a private folder then showed 7 failures). Reproduce it, then give each worktree its own launched binary.
+  Until then, use a private build folder for any result that decides a merge.
+
 ## 9.18 Inspector hardening (old 14.1)
 
 - [ ] Add a background `job` Timing lane; jobs record turn/tool ids but live only in daemon memory.

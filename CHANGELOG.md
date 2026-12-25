@@ -12,6 +12,13 @@
 - Expand the editor with Find in Files, multiple cursors, line editing, Live and Rich Markdown modes and editor settings (Rune).
 - Create, rename, duplicate, move and trash files and folders in the Explorer (Rune).
 - Open images, video, audio and PDFs from any folder, with image zoom and pan (Rune).
+- Interrupt with a message you already sent as a steer: queued messages have **Steer**, steers have **Interrupt**, and `i` does it in the TUI (Rune and TUI).
+- Draw Mermaid diagrams that an agent wrote in a code block without the `mermaid` tag (Rune and TUI).
+- Add a **Continue** button in place of the context meter after an interrupted or failed turn (Rune).
+- Move the Manager's dots to the right of the header: hovering twinkles blue to start a call and turns red to end one (Rune).
+- Show a worktree icon before the path under the message box, and nothing in an empty session list (Rune and TUI).
+- Fix a sent message that could stay on screen twice, once as "sending…" (Rune and TUI).
+- Fix Rust lookups that could stay empty when a project file changed while the language server was loading.
 - Refresh the desktop and phone design, including the composer, waiting notice, code blocks and phone Settings (Rune).
 - Quote selected timeline text into the composer with a button or `⌘⇧.` (Rune).
 - Keep drafts and answers with their own session, stop dictation when leaving the composer, and say when a send or a decision fails (Rune).
