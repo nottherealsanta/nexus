@@ -522,8 +522,7 @@ impl RecorderStore {
 
     fn write_meta(&self, rec_dir: &Path, meta: &Meta) -> Result<()> {
         let payload = canonical_line(&Value::Object(meta.clone()));
-        let temporary =
-            rec_dir.join(format!(".meta.json.{}.{}.tmp", std::process::id(), nx_base::ids::token_hex(4)));
+        let temporary = rec_dir.join(format!(".meta.json.{}.{}.tmp", std::process::id(), nx_base::ids::token_hex(4)));
         let result = fsx::write_new(&temporary, &payload)
             .and_then(|()| fsx::rename(&temporary, &rec_dir.join("meta.json")))
             .and_then(|()| fsx::fsync_dir(rec_dir));
@@ -734,10 +733,9 @@ impl RecorderStore {
         if request.title.as_ref().is_some_and(|t| t.chars().count() > 500) {
             return Err(RecorderError::invalid("bad_metadata", "title is too long"));
         }
-        for (name, value) in [
-            ("idempotency_sha256", &request.idempotency_sha256),
-            ("recovery_sha256", &request.recovery_sha256),
-        ] {
+        for (name, value) in
+            [("idempotency_sha256", &request.idempotency_sha256), ("recovery_sha256", &request.recovery_sha256)]
+        {
             if value.as_ref().is_some_and(|v| !is_hex(v, 64)) {
                 return Err(RecorderError::invalid(
                     "bad_metadata",
@@ -853,9 +851,8 @@ impl RecorderStore {
             };
             items.push(document);
         }
-        let key = |v: &Value| {
-            (v["created_at"].as_str().unwrap_or("").to_owned(), v["id"].as_str().unwrap_or("").to_owned())
-        };
+        let key =
+            |v: &Value| (v["created_at"].as_str().unwrap_or("").to_owned(), v["id"].as_str().unwrap_or("").to_owned());
         items.sort_by_cached_key(|v| std::cmp::Reverse(key(v)));
         items.truncate(limit.min(50));
         Ok(items)
@@ -984,9 +981,12 @@ impl RecorderStore {
         };
         let refusal = if let Some(existing) = cp.records.iter().find(|c| c.seq == sequence) {
             if (existing.start, existing.samples, &existing.sha256) != (start, samples, &digest) {
-                Some(Err(RecorderError::conflict("chunk_conflict", "chunk is already committed with different content")
-                    .with("durable_offset", cp.durable_offset)
-                    .with("sequence", sequence)))
+                Some(Err(RecorderError::conflict(
+                    "chunk_conflict",
+                    "chunk is already committed with different content",
+                )
+                .with("durable_offset", cp.durable_offset)
+                .with("sequence", sequence)))
             } else {
                 match chunk_probe(&rec_dir, existing, true) {
                     Ok(Ok(_)) => Some(Ok(receipt(&cp, true))),
@@ -1001,13 +1001,19 @@ impl RecorderStore {
             let sealed = meta_flag(&meta, "sealed");
             let last = final_count(&meta);
             if sealed && !recovery {
-                Some(Err(RecorderError::conflict("recording_sealed", "recording is sealed; only recovery uploads are accepted")
-                    .with("durable_offset", cp.durable_offset)
-                    .with("final_sample_count", last)))
+                Some(Err(RecorderError::conflict(
+                    "recording_sealed",
+                    "recording is sealed; only recovery uploads are accepted",
+                )
+                .with("durable_offset", cp.durable_offset)
+                .with("final_sample_count", last)))
             } else if sealed && last.is_some_and(|last| start.saturating_add(samples) > last) {
-                Some(Err(RecorderError::conflict("beyond_sealed", "recovery chunk extends past the sealed final sample count")
-                    .with("durable_offset", cp.durable_offset)
-                    .with("final_sample_count", last)))
+                Some(Err(RecorderError::conflict(
+                    "beyond_sealed",
+                    "recovery chunk extends past the sealed final sample count",
+                )
+                .with("durable_offset", cp.durable_offset)
+                .with("final_sample_count", last)))
             } else if sequence != cp.next_sequence || start != cp.durable_offset {
                 Some(Err(RecorderError::conflict("noncontiguous", "chunk does not continue the durable recording")
                     .with("durable_offset", cp.durable_offset)
@@ -1051,7 +1057,7 @@ impl RecorderStore {
         new_cp.verified = true;
         let new_cp = new_cp.build(final_count(&meta));
         let result = receipt(&new_cp, false);
-        let checkpoint_due = new_cp.chunks % META_CHECKPOINT_CHUNKS == 0 || meta_flag(&meta, "sealed");
+        let checkpoint_due = new_cp.chunks.is_multiple_of(META_CHECKPOINT_CHUNKS) || meta_flag(&meta, "sealed");
         let hint = if checkpoint_due { Some(new_cp.clone()) } else { None };
         checkpoints.insert(recording_id.to_owned(), new_cp);
         if let Some(cp) = hint {
@@ -1082,9 +1088,10 @@ impl RecorderStore {
             return result;
         }
         if last < cp.durable_offset {
-            let error = RecorderError::conflict("final_count_before_durable", "final sample count is before durable audio")
-                .with("durable_offset", cp.durable_offset)
-                .with("final_sample_count", last);
+            let error =
+                RecorderError::conflict("final_count_before_durable", "final sample count is before durable audio")
+                    .with("durable_offset", cp.durable_offset)
+                    .with("final_sample_count", last);
             checkpoints.insert(recording_id.to_owned(), cp);
             return Err(error);
         }
@@ -1205,11 +1212,8 @@ impl RecorderStore {
         let meta = self.read_meta(&rec_dir, recording_id)?;
         // A full pass rather than a cache lookup: export must not emit bad bytes first.
         let cp = self.scan(&rec_dir, &meta, false, true, false)?;
-        let stream = WavStream {
-            header: Some(wav_header(cp.durable_offset)?),
-            rec_dir,
-            prefix: cp.prefix.clone().into_iter(),
-        };
+        let stream =
+            WavStream { header: Some(wav_header(cp.durable_offset)?), rec_dir, prefix: cp.prefix.clone().into_iter() };
         checkpoints.insert(recording_id.to_owned(), cp);
         Ok(stream)
     }
@@ -1221,8 +1225,7 @@ impl RecorderStore {
             fsx::private_directory(&self.rec_dir(recording_id)?.join("exports"), false)?
         };
         let target = exports.join("audio.wav");
-        let temporary =
-            exports.join(format!(".audio.wav.{}.{}.tmp", std::process::id(), nx_base::ids::token_hex(4)));
+        let temporary = exports.join(format!(".audio.wav.{}.{}.tmp", std::process::id(), nx_base::ids::token_hex(4)));
         let written = (|| -> Result<()> {
             let mut file = fsx::open_private(&temporary, OpenOptions::new().write(true).create_new(true), true)?;
             for block in self.stream_wav(recording_id)? {
@@ -1274,3 +1277,7 @@ impl Iterator for WavStream {
         Some(RecorderStore::verified_chunk(&self.rec_dir, &chunk))
     }
 }
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

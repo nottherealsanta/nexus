@@ -19,27 +19,6 @@ pub(crate) const READ_BLOCK: usize = 64 * 1024;
 /// path -> (dev, inode) whose parent entry was fsynced in this process.
 static DURABLE_DIRS: LazyLock<Mutex<HashMap<PathBuf, (u64, u64)>>> = LazyLock::new(Mutex::default);
 
-/// Test-only fault injection and barrier recording, per thread.
-#[cfg(test)]
-pub(crate) mod faults {
-    use std::cell::RefCell;
-    use std::io;
-    use std::path::Path;
-
-    type Hook = Box<dyn FnMut(&'static str, &Path) -> io::Result<()>>;
-    thread_local!(static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) });
-
-    pub(crate) fn set(hook: impl FnMut(&'static str, &Path) -> io::Result<()> + 'static) {
-        HOOK.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
-    }
-    pub(crate) fn clear() {
-        HOOK.with(|h| *h.borrow_mut() = None);
-    }
-    pub(crate) fn hit(op: &'static str, path: &Path) -> io::Result<()> {
-        HOOK.with(|h| h.borrow_mut().as_mut().map_or(Ok(()), |hook| hook(op, path)))
-    }
-}
-
 /// A named durability step: `write`, `fsync_file`, `rename` or `fsync_dir`.
 pub(crate) fn fault(op: &'static str, path: &Path) -> io::Result<()> {
     #[cfg(test)]
@@ -293,4 +272,25 @@ pub(crate) fn is_hex(text: &str, len: usize) -> bool {
 pub(crate) fn unlink_quietly(path: &Path) {
     // Best effort: a leftover temporary is removed again by the next recovery.
     let _ = fs::remove_file(path);
+}
+
+/// Test-only fault injection and barrier recording, per thread.
+#[cfg(test)]
+pub(crate) mod faults {
+    use std::cell::RefCell;
+    use std::io;
+    use std::path::Path;
+
+    type Hook = Box<dyn FnMut(&'static str, &Path) -> io::Result<()>>;
+    thread_local!(static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) });
+
+    pub(crate) fn set(hook: impl FnMut(&'static str, &Path) -> io::Result<()> + 'static) {
+        HOOK.with(|h| *h.borrow_mut() = Some(Box::new(hook)));
+    }
+    pub(crate) fn clear() {
+        HOOK.with(|h| *h.borrow_mut() = None);
+    }
+    pub(crate) fn hit(op: &'static str, path: &Path) -> io::Result<()> {
+        HOOK.with(|h| h.borrow_mut().as_mut().map_or(Ok(()), |hook| hook(op, path)))
+    }
 }

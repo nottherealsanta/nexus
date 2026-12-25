@@ -91,11 +91,11 @@ fn tokens(s: &str) -> Vec<String> {
             let start = i;
             i += 1;
             while i < chars.len() {
-                if chars[i].is_alphanumeric() || chars[i] == '_' {
-                    i += 1;
-                } else if (chars[i] == '\'' || chars[i] == '’')
-                    && i + 1 < chars.len()
-                    && (chars[i + 1].is_alphanumeric() || chars[i + 1] == '_')
+                if chars[i].is_alphanumeric()
+                    || chars[i] == '_'
+                    || ((chars[i] == '\'' || chars[i] == '’')
+                        && i + 1 < chars.len()
+                        && (chars[i + 1].is_alphanumeric() || chars[i + 1] == '_'))
                 {
                     i += 1;
                 } else {
@@ -597,10 +597,10 @@ impl Transcript {
     {
         let mut iter = documents.into_iter();
         let first = iter.next().map(|v| TranscriptSegment::from_document(&v)).transpose()?;
-        if config.generation == 0 {
-            if let Some(x) = &first {
-                config.generation = x.generation;
-            }
+        if config.generation == 0
+            && let Some(x) = &first
+        {
+            config.generation = x.generation;
         }
         let transcript = Self::new(config)?;
         if let Some(c) = checkpoint {
@@ -644,8 +644,7 @@ impl Transcript {
             ));
         }
         let mut run = Vec::new();
-        let mut expected = keys[0];
-        for k in keys {
+        for (expected, k) in (keys[0]..).zip(keys) {
             if k != expected {
                 break;
             }
@@ -653,7 +652,6 @@ impl Transcript {
             if k >= id {
                 break;
             }
-            expected += 1;
         }
         if run.is_empty() {
             return Err(invalid("invalid_paging", "no contiguous segment can be paged"));
@@ -842,7 +840,7 @@ mod tests {
         let t = Transcript::new(TranscriptConfig::default()).expect("config");
         let mut a = seg(0, 1, 0, 100, "draft", "provisional");
         assert!(t.apply(a.clone()).expect("apply").applied());
-        let mut b = seg(0, 2, 0, 100, "hello", "final");
+        let b = seg(0, 2, 0, 100, "hello", "final");
         assert!(t.apply(b.clone()).expect("apply").applied());
         assert_eq!(t.apply(b.clone()).expect("duplicate").reason, "duplicate");
         a.revision = 1;

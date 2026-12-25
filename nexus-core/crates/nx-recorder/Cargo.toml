@@ -8,7 +8,6 @@ publish.workspace = true
 [dependencies]
 nx-base.workspace = true
 nx-types.workspace = true
-nx-config.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true

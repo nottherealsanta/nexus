@@ -19,7 +19,7 @@ pub struct RecorderError {
     pub kind: ErrorKind,
     pub code: String,
     pub message: String,
-    pub details: Map<String, Value>,
+    pub details: Box<Map<String, Value>>,
 }
 
 pub type Result<T, E = RecorderError> = std::result::Result<T, E>;
@@ -31,7 +31,7 @@ impl RecorderError {
         if message.is_empty() {
             message.clone_from(&code);
         }
-        Self { kind, code, message, details: Map::new() }
+        Self { kind, code, message, details: Box::default() }
     }
     pub fn base(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Recorder, code, message)
