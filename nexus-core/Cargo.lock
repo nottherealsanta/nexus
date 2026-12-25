@@ -1127,11 +1127,14 @@ name = "nx-recorder"
 version = "0.26.0"
 dependencies = [
  "async-trait",
+ "futures",
+ "libc",
  "nx-base",
  "nx-config",
  "nx-types",
- "nx-voice",
  "serde_json",
+ "sha2",
+ "tempfile",
  "tokio",
  "tokio-util",
  "tracing",

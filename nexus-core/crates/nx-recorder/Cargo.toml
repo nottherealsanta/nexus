@@ -9,9 +9,14 @@ publish.workspace = true
 nx-base.workspace = true
 nx-types.workspace = true
 nx-config.workspace = true
-nx-voice.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
+futures.workspace = true
+libc.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
