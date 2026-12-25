@@ -37,6 +37,10 @@ MAX_BYTES = 64 * 1024 * 1024
 # lookups (and every GET /context) does not retry an unreachable models.dev.
 DOWNLOAD_RETRY_S = 5 * 60
 NOT_AGENT_MODELS = ("realtime", "audio", "transcribe", "tts", "search-preview", "embedding")
+OPENDESIGN_MODELS_URL = "https://amr-link.open-design.ai/v1"
+DISCOVERY_TTL_S = 300.0  # a listed model set is reused this long (a sign-in, account or catalog change makes a new key)
+DISCOVERY_REFRESH_S = 60.0  # older than this, the cached list is returned at once and refreshed in the background
+DISCOVERY_RETRY_S = 15.0  # an empty answer (usually an unreachable endpoint) is retried sooner
 
 
 @dataclass(frozen=True, slots=True)
@@ -365,7 +369,7 @@ def _positive_int(value: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else None
 
 
-async def discover_opendesign(api_key: str, base_url: str = "https://amr-link.open-design.ai/v1", *,
+async def discover_opendesign(api_key: str, base_url: str | None = None, *,
                              client: httpx.AsyncClient | None = None,
                              catalog_data: dict[str, Any] | None = None) -> list[ModelInfo]:
     """Models the OpenDesign API lists (`GET /v1/models`, OpenAI list format).
@@ -379,6 +383,7 @@ async def discover_opendesign(api_key: str, base_url: str = "https://amr-link.op
             catalog_data, _ = await load()
         except (OSError, ValueError, TypeError, httpx.HTTPError):
             catalog_data = {}
+    base_url = base_url or OPENDESIGN_MODELS_URL
     own = client or httpx.AsyncClient(timeout=httpx.Timeout(5.0, connect=2.0))
     try:
         response = await own.get(f"{base_url.rstrip('/')}/models",
@@ -432,6 +437,63 @@ async def discover_opendesign(api_key: str, base_url: str = "https://amr-link.op
     return out
 
 
+_discovery_cache: dict[tuple[Any, ...], tuple[float, list[ModelInfo]]] = {}
+_discovery_inflight: dict[tuple[Any, ...], asyncio.Task[list[ModelInfo]]] = {}
+_discovery_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _discover_task(key: tuple[Any, ...], api_key: str,
+                   catalog_data: dict[str, Any]) -> asyncio.Task[list[ModelInfo]]:
+    global _discovery_loop
+    loop = asyncio.get_running_loop()
+    if _discovery_loop is not loop:
+        _discovery_loop = loop
+        _discovery_inflight.clear()
+    task = _discovery_inflight.get(key)
+    if task is not None and not task.done():
+        return task
+
+    async def run() -> list[ModelInfo]:
+        found = await discover_opendesign(api_key, catalog_data=catalog_data)
+        if _discovery_inflight.get(key) is asyncio.current_task():
+            now = time.monotonic()
+            for old in [k for k, v in _discovery_cache.items() if k != key and now - v[0] >= DISCOVERY_TTL_S]:
+                _discovery_cache.pop(old, None)
+            _discovery_cache[key] = (now, found)
+        return found
+
+    task = asyncio.create_task(run())
+    _discovery_inflight[key] = task
+
+    def finished(done: asyncio.Task[list[ModelInfo]]) -> None:
+        if _discovery_inflight.get(key) is done:
+            _discovery_inflight.pop(key, None)
+        if not done.cancelled():
+            done.exception()  # consumed here: a background refresh's failure must not warn
+
+    task.add_done_callback(finished)
+    return task
+
+
+async def _discover_cached(provider_id: str, api_key: str, catalog_data: dict[str, Any]) -> list[ModelInfo]:
+    """One provider's live model list, cached by credential, catalog file and account.
+
+    The first listing waits; a cached listing returns at once and refreshes in the background when
+    older than DISCOVERY_REFRESH_S. Signing out, a new key, another account or a changed catalog
+    file gives another key, so stale credentials or models are never served.
+    """
+    key = (provider_id, api_key, str(cache_path()), _identity(cache_path()), id(catalog_data))
+    entry = _discovery_cache.get(key)
+    if entry is not None:
+        age = time.monotonic() - entry[0]
+        ttl = DISCOVERY_TTL_S if entry[1] else DISCOVERY_RETRY_S
+        if age < ttl:
+            if age >= DISCOVERY_REFRESH_S:
+                _discover_task(key, api_key, catalog_data)
+            return list(entry[1])
+    return list(await asyncio.shield(_discover_task(key, api_key, catalog_data)))
+
+
 async def list_models(data: dict[str, Any], provider_id: str) -> list[ModelInfo]:
     """`models_for`, plus the providers that list their models themselves."""
     if provider_id == "agy":
@@ -447,7 +509,7 @@ async def list_models(data: dict[str, Any], provider_id: str) -> list[ModelInfo]
         if not auth.logged_in():
             return []
         headers = await auth.headers()
-        found = await discover_opendesign(headers["authorization"].removeprefix("Bearer "), catalog_data=data)
+        found = await _discover_cached(provider_id, headers["authorization"].removeprefix("Bearer "), data)
         return [replace(m, provider=provider_id) for m in found]
     return models_for(data, provider_id)
 

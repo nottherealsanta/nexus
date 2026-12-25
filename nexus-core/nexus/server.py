@@ -175,7 +175,7 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
-from . import agent_overrides, export, fs_api, git_ops
+from . import agent_overrides, export, fs_api, git_ops, worktrees
 from . import agents as agents_module
 from . import extensions as extensions_module
 from . import mcp as mcp_module
@@ -565,7 +565,14 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     terminal_service = TerminalService(runtime.store.db)
     from .file_watch import FileWatches
 
-    file_watches = FileWatches(runtime.bus.publish)
+    bus_publish = runtime.bus.publish
+
+    def publish_with_invalidation(type_: str, data: Any = None, **kw: Any) -> Any:
+        worktrees.invalidate_event(type_, data or {})
+        return bus_publish(type_, data, **kw)
+
+    runtime.bus.publish = publish_with_invalidation  # type: ignore[method-assign]
+    file_watches = FileWatches(publish_with_invalidation)
     push = PushService()
     pwa = PwaHost(runtime.bus)
 
@@ -1056,12 +1063,13 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
     async def models(request: Request) -> Response:
         data, source = await catalog.load()
         wanted = request.query_params.get("provider")
+        pids = [pid for pid in await asyncio.to_thread(connected) if not wanted or pid == wanted]
+        listed = await asyncio.gather(*(catalog.list_models(data, pid) for pid in pids))
         # External-worker models keep `zmx: true` as the API flag; clients list them in subagent pools only,
         # never in a root picker.
         out = [to_json(m) | {"ref": m.ref, "provider_label": accounts.label_of(pid), "provider_base": accounts.base_of(pid)}
                | ({"zmx": True} if pid in ("claude-code", "agy") else {})
-               for pid in await asyncio.to_thread(connected) if not wanted or pid == wanted
-               for m in await catalog.list_models(data, pid)]
+               for pid, models in zip(pids, listed, strict=True) for m in models]
         out.sort(key=lambda m: (_version(m["name"]), m.get("released") or ""), reverse=True)
         return JSONResponse({"source": source, "models": out})
 
