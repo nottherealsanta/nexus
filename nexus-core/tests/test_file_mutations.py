@@ -1,4 +1,5 @@
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,7 +34,8 @@ def test_mutations_and_confined_paths(tmp_path: Path):
 def test_count_budget_fails_without_reporting_a_partial_count(tmp_path: Path, monkeypatch):
     (tmp_path / "a").touch()
     times = iter([0.0, 4.0])
-    monkeypatch.setattr(files.time, "monotonic", lambda: next(times))
+    # Replace only `files`' clock: other threads of the test process read `time.monotonic` too.
+    monkeypatch.setattr(files, "time", SimpleNamespace(monotonic=lambda: next(times)))
     with pytest.raises(ValueError, match="too large to count"):
         count_entries(tmp_path, "")
 

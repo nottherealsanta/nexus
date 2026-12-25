@@ -21,7 +21,9 @@ from .client import (
     JsonRpcError,
     LspClient,
     LspError,
+    LspTimeoutError,
     file_uri,
+    offset_from_position,
     position_from_offset,
     uri_to_path,
 )
@@ -36,6 +38,7 @@ MAX_LIMIT = 500
 TIME_LIMIT = 30.0
 ACQUIRE_WAIT = 20.0
 RETRY_DELAY = 0.25
+SERVER_CANCELLED = -32802
 PUSH_DIAGNOSTICS_WAIT = 3.0
 MAX_FILE_BYTES = 2 * 1024 * 1024
 MAX_PROJECTS = 4
@@ -72,6 +75,7 @@ class _Item:
     kind: str
     severity: str | None = None
     message: str | None = None  # text that does not come from a source line (diagnostics, hover)
+    column: int = 0  # tells two references on one line apart
 
 
 @dataclass
@@ -338,6 +342,8 @@ class _Lookup:
         self.notes: list[str] = []
         self.hidden: set[tuple[Path, int]] = set()
         self.indexing = False
+        self.incomplete: str | None = None  # why an answer may miss something
+        self.current: AcquireResult | None = None
         self.directory: Path | None = None  # a directory given as `path`: which projects to search
 
     # --- shared plumbing ----------------------------------------------------------------------------------
@@ -403,6 +409,9 @@ class _Lookup:
                 self.servers.append(name)
         if result.status == "indexing":
             self.indexing = True
+        if not result.fresh:
+            self.incomplete = "the project could not be checked for changes made on disk in time"
+        self.current = result
         return result
 
     def usable(self, result: AcquireResult) -> LspClient:
@@ -425,12 +434,12 @@ class _Lookup:
         return await self.retry(lambda timeout: client.request(method, params, timeout=timeout))
 
     async def retry(self, send: Callable[[float], Awaitable[Any]]) -> Any:
-        """rust-analyzer answers "content modified" while it is still loading."""
+        """rust-analyzer answers "content modified" or "server cancelled" while it is still loading."""
         while True:
             try:
                 return await send(max(0.1, self.remaining()))
             except JsonRpcError as error:
-                if error.code != CONTENT_MODIFIED:
+                if error.code not in (CONTENT_MODIFIED, SERVER_CANCELLED):
                     raise
                 if self.remaining() <= RETRY_DELAY:
                     raise _Stop("indexing", "the language server is still updating (content modified)") from None
@@ -493,7 +502,8 @@ class _Lookup:
             f"{project.language} at {self.folder(project.root)}" for project in searched)
         if len(candidates) > MAX_PROJECTS:
             note += f"; {len(candidates) - MAX_PROJECTS} more were skipped"
-        self.notes.append(note + ".")
+        if note + "." not in self.notes:
+            self.notes.append(note + ".")
         if not narrowed:
             self.notes.append("Projects were not narrowed by text search.")
         return searched
@@ -584,7 +594,7 @@ class _Lookup:
             except _Stop as stop:
                 failures.append(stop)
             except (LspError, OSError) as error:
-                failures.append(_Stop("unavailable", str(error)))
+                failures.append(_Stop(self.failure_status(error), str(error)))
         if failures:
             if not answered:
                 statuses = [failure.status for failure in failures]
@@ -610,6 +620,10 @@ class _Lookup:
                 if action == "diagnostics" or action == "symbols" and not self.values["query"]:
                     need = "diagnostics" if action == "diagnostics" else "a symbols outline (without query)"
                     raise _Stop("unsupported", f"{need} needs one file; pass a file as path, not a directory")
+            spec = self.table.specs.get(self.values["language"] or "")
+            if path is not None and spec is not None and path.suffix.lower() not in spec.extensions:
+                raise _Stop("unsupported", f"{self.display(path)} is not a {spec.language} file; "
+                                           "leave out language= or pass a matching file")
             if path is None:
                 if self.values["action"] == "symbols":
                     return await self.project_symbols()
@@ -619,6 +633,9 @@ class _Lookup:
                 if result.root:
                     self.rust_note(result.language or "", Path(result.root))
                 if self.values["action"] == "diagnostics":
+                    if result.language == "rust":  # compiler errors are pushed, never part of the pulled report
+                        self.incomplete = ("only rust-analyzer's own checks are included; "
+                                           "run `cargo check` for compiler errors")
                     return await self.diagnostics(client, path)
                 if self.values["action"] == "symbols":
                     return await self.document_symbols(client, path)
@@ -629,7 +646,11 @@ class _Lookup:
             status = "unsupported" if error.code == -32601 else "unavailable"
             return self.finish(status, reason=str(error))
         except (LspError, OSError) as error:
-            return self.finish("unavailable", reason=str(error) or type(error).__name__)
+            return self.finish(self.failure_status(error), reason=str(error) or type(error).__name__)
+
+    def failure_status(self, error: Exception) -> str:
+        # A server that is still loading may simply not have answered yet.
+        return "indexing" if self.indexing and isinstance(error, LspTimeoutError) else "unavailable"
 
     async def argument_path(self) -> Path | None:
         """The file given as `path`, or None without one; a directory is kept in `self.directory`."""
@@ -658,9 +679,10 @@ class _Lookup:
         return path
 
     async def document_symbols(self, client: LspClient, path: Path) -> dict[str, Any]:
-        query = (self.values["query"] or self.values["symbol"] or "").lower()
+        query = (self.values["query"] or self.values["symbol"] or "").lower().replace("::", ".")
         items = [await self.symbol_item(path, symbol) for symbol in await self.outline(client, path)
-                 if query in symbol.name.lower()]
+                 if query in (".".join([*map(_container_name, symbol.containers), symbol.name])
+                              if "." in query else symbol.name).lower()]
         return await self.answer(items, empty="not_found")
 
     async def project_symbols(self) -> dict[str, Any]:
@@ -669,19 +691,23 @@ class _Lookup:
         return await self.answer(items, empty="not_found")
 
     async def pathless(self) -> dict[str, Any]:
-        *containers, name = self.values["symbol"].split(".")
+        *containers, name = re.split(r"\.|::", self.values["symbol"])
+        if containers[:1] == ["crate"]:
+            containers = containers[1:]
         found: list[_Match] = []
-        for match in await self.search(name, exact=True):
-            if containers:
-                if match.container:
-                    parts = tuple(part for part in re.split(r"\.|::", match.container) if part)
-                    if not _containers_match(parts, containers):
-                        continue
-                elif not await self.outline_match(match, containers):
-                    continue
-            found.append(match)
+        for match in await (self.search_exact(name) if containers else self.search(name, exact=True)):
+            if not containers or await self.qualifies(match, containers):
+                found.append(match)
+        if not found and containers:
+            found = await self.members_of(containers, name)
+        if len(found) > 1:
+            # A re-export or import line is not another definition.
+            own = [match for match in found if not await self.reexport(match.item)]
+            found = own or found
         if not found:
-            return self.finish("not_found")
+            return self.finish("not_found", reason=(
+                f"{self.values['symbol']} was not found. Try symbols with query={name!r}, pass path= the file "
+                "that defines it, or use grep"))
         if len(found) > 1:
             items = [await self.symbol_item(match.item.path, match.symbol) for match in found]
             return await self.answer(items, status="ambiguous")
@@ -696,17 +722,111 @@ class _Lookup:
                 return self.finish("not_found", reason=f"could not find the name {name} in its file")
             return await self.at(client, path, text, found_name[1], name)
 
-    async def outline_match(self, match: _Match, containers: list[str]) -> bool:
+    async def search_exact(self, name: str) -> list[_Match]:
+        try:
+            return await self.search(name, exact=True)
+        except _Stop as stop:
+            if stop.status != "not_found":
+                raise
+            return []
+
+    async def qualifies(self, match: _Match, containers: list[str]) -> bool:
+        """Whether the match is `containers.name`, by its classes and the module its file is."""
+        if match.container:
+            parts = tuple(part for part in re.split(r"\.|::", match.container) if part)
+            if _containers_match(parts, containers):
+                return True
         async with await self.acquire(match.project.root, match.project.language) as result:
             client = self.usable(result)
             await self.open(client, match.item.path, match.project.language)
+            relative = match.item.path.relative_to(match.project.root.resolve()) \
+                if match.item.path.is_relative_to(match.project.root.resolve()) else Path(match.item.path.name)
+            unnamed = ("lib", "main", "mod") if match.project.language == "rust" else ("__init__",)
+            module = [part for part in relative.with_suffix("").parts if part not in unnamed]
             return any(node.name == match.symbol.name and node.start == match.symbol.start
-                       and _containers_match(node.containers, containers)
+                       and _containers_match((*module, *node.containers), containers)
                        for node in await self.outline(client, match.item.path))
+
+    async def reexport(self, item: _Item) -> bool:
+        if self.permission(item.path) != "allow":
+            return False
+        lines = await self.file_lines(item.path)
+        before = "\n".join(line for _, line in lines[max(0, item.line - 30):item.line])
+        statements = list(re.finditer(r"(?m)^[ \t]*(?:pub(?:\([^)]*\))?\s+)?(?:use|from\s+\S+\s+import|import)\b", before))
+        if not statements:
+            return False
+        tail = before[statements[-1].end():]
+        # On the statement's own line, or inside its still open brackets.
+        return "\n" not in tail or tail.count("{") + tail.count("(") > tail.count("}") + tail.count(")")
+
+    async def members_of(self, containers: list[str], name: str) -> list[_Match]:
+        """`Owner.name` for what a symbol search leaves out: fields and inherited members."""
+        found: dict[tuple[Path, int], _Match] = {}
+        for owner in await self.search_exact(containers[-1]):
+            if containers[:-1] and not await self.qualifies(owner, containers[:-1]):
+                continue
+            async with await self.acquire(owner.project.root, owner.project.language) as result:
+                client = self.usable(result)
+                for path, node in await self.members(client, owner.item.path, owner.project.language,
+                                                     owner.symbol, name):
+                    item = _Item(path, (node.selection if node.selection is not None else node.start) + 1,
+                                 node.end + 1, node.name, node.kind)
+                    found.setdefault((path, node.start), _Match(owner.project, item, node, None))
+        return list(found.values())
+
+    async def members(self, client: LspClient, path: Path, language: str, owner: _Symbol, name: str,
+                      depth: int = 0) -> list[tuple[Path, _Symbol]]:
+        """The member `name` of a class or type: its own, else the nearest one of its bases or traits."""
+        await self.open(client, path, language)
+        outline = await self.outline(client, path)
+        type_name = _container_name(owner.name)
+        own = [(path, node) for node in outline if node.name == name and node.containers
+               and _container_name(node.containers[-1]) == type_name]
+        if own or depth >= 5 or self.permission(path) != "allow":
+            return own
+        text = await self.text(path)
+        if text is None:
+            return []
+        lines = await self.file_lines(path)
+        positions: list[int] = []
+        if language == "rust":
+            for node in outline:
+                if not (node.name.startswith("impl") and " for " in node.name
+                        and _container_name(node.name) == type_name):
+                    continue
+                start, line = lines[node.start if node.selection is None else node.selection]
+                trait = re.search(r"\b(\w+)\s*(?:<[^<>]*>)?\s+for\s", line)
+                if trait:
+                    positions.append(start + trait.start(1))
+        else:
+            start = lines[owner.start][0]
+            header = re.compile(rf"class\s+{re.escape(type_name)}\s*\(([^)]*)\)").search(text, start)
+            if header:
+                for base in re.finditer(r"[^,]+", header[1]):
+                    words = list(re.finditer(r"\w+", base[0].split("[")[0]))
+                    if words and "=" not in base[0]:
+                        positions.append(header.start(1) + base.start() + words[-1].start())
+        found: list[tuple[Path, _Symbol]] = []
+        for offset in positions:
+            declared = _locations(await self.request(client, "textDocument/definition", {
+                "textDocument": {"uri": file_uri(path)},
+                "position": position_from_offset(text, offset, client.position_encoding)}))
+            for target, span in declared:
+                target, = await self.resolved([target])
+                if self.permission(target) == "deny":
+                    continue
+                await self.open(client, target, language)
+                for node in await self.outline(client, target):
+                    line = node.start if node.selection is None else node.selection
+                    if node.start <= span["start"]["line"] <= max(line, node.start) + 3 \
+                            and span["start"]["line"] <= node.end and node.kind in ("class", "interface", "struct"):
+                        found += await self.members(client, target, language, node, name, depth + 1)
+                        break
+        return found
 
     async def in_file(self, client: LspClient, path: Path) -> dict[str, Any]:
         symbol = self.values["symbol"]
-        *containers, name = symbol.split(".")
+        *containers, name = re.split(r"\.|::", symbol)
         text = await self.text(path)
         if text is None:
             return self.finish("unavailable", reason="the file is not UTF-8 text or is too large")
@@ -726,10 +846,27 @@ class _Lookup:
                 return await self.answer(items, status="ambiguous")
             if symbols and (found := _find_name(await self.file_lines(path), symbols[0])):
                 offset = found[1]
+            if offset is None and containers and self.current is not None and self.current.language:
+                language = self.current.language
+                inherited: list[tuple[Path, _Symbol]] = []
+                for owner in await self.outline(client, path):
+                    if owner.name == containers[-1] and _containers_match(owner.containers, containers[:-1]):
+                        inherited += await self.members(client, path, language, owner, name)
+                if len(inherited) > 1:
+                    items = [await self.symbol_item(target, node) for target, node in inherited]
+                    return await self.answer(items, status="ambiguous")
+                if inherited:
+                    target, node = inherited[0]
+                    found = _find_name(await self.file_lines(target), node)
+                    target_text = await self.text(target)
+                    if found and target_text is not None:
+                        return await self.at(client, target, target_text, found[1], name)
             if offset is None and (match := _word(symbol).search(text)):
                 offset = match.end() - len(name)
         if offset is None:
-            return self.finish("not_found", reason=f"{symbol} was not found in the file")
+            return self.finish("not_found", reason=(
+                f"{symbol} was not found in the file. Pass the file that defines it or a line= holding the name, "
+                "or use symbols with path= to list names"))
         return await self.at(client, path, text, offset, name)
 
     async def at(self, client: LspClient, path: Path, text: str, offset: int, name: str) -> dict[str, Any]:
@@ -742,17 +879,94 @@ class _Lookup:
             return await self.hover(client, path, text, offset, name, params)
         method = {"definition": "textDocument/definition", "references": "textDocument/references",
                   "implementations": "textDocument/implementation"}[action]
-        extra = {"context": {"includeDeclaration": False}} if action == "references" else {}
+        # ty leaves import lines out without the declaration, so ask for it and drop the declaration ourselves.
+        python = path.suffix.lower() in (".py", ".pyi")
+        extra = {"context": {"includeDeclaration": python}} if action == "references" else {}
         locations = _locations(await self.request(client, method, {**params, **extra}))
+        if await self.outdated(client, locations, name, action):
+            if self.current is not None and self.current.refresh is not None:
+                await self.current.refresh()
+            self.files.clear()
+            self.split.clear()
+            locations = _locations(await self.request(client, method, {**params, **extra}))
+            if await self.outdated(client, locations, name, action):
+                self.incomplete = "some results do not match the files on disk; try again"
+        if client.server_status.get("quiescent") is False:
+            self.indexing = True
+        if action == "references" and python and locations:
+            locations, _ = await self.without_declarations(client, locations, params)
+        if action == "references" and python:
+            await self.check_untied(locations, name)
         if action == "implementations" and locations and path.suffix != ".rs":
             # ty lists the declaration among its implementations; rust-analyzer does not, and there the
             # definition at a call site is itself an implementation.
-            declared = _locations(await self.request(client, "textDocument/definition", params))
-            drop = {(target, span["start"]["line"]) for target, span in declared}
-            locations = [(target, span) for target, span in locations
-                         if (target, span["start"]["line"]) not in drop]
-        items = [_Item(target, *_lines(span), name, action.removesuffix("s")) for target, span in locations]
+            others, declared = await self.without_declarations(client, locations, params)
+            here = (path, params["position"]["line"])
+            if others or here in declared:
+                locations = others
+        items = [_Item(target, *_lines(span), name, action.removesuffix("s"), column=span["start"]["character"])
+                 for target, span in locations]
         return await self.answer(items, empty="not_found" if action == "definition" else "ok")
+
+    async def check_untied(self, locations: list[tuple[Path, dict[str, Any]]], name: str) -> None:
+        """A server cannot follow `.name` on an untyped value, so such uses keep the answer from being `ok`."""
+        if self.current is None or not self.current.root:
+            return
+        root = Path(self.current.root)
+        files = await _files_containing(root, f".{name}", {".py", ".pyi"}, word=False)
+        if files is None:
+            self.incomplete = f"the project could not be searched for other `.{name}` uses; check with grep"
+            return
+        targets = await self.resolved([target for target, _ in locations])
+        found = {(target, span["start"]["line"]) for target, (_, span) in zip(targets, locations, strict=True)}
+        use = re.compile(rf"\.{re.escape(name)}\b")
+        untied = 0
+        for path in await self.resolved([root / file for file in files]):
+            if self.permission(path) != "allow" or await self.text(path) is None:
+                continue
+            untied += sum(bool(use.search(line)) and (path, number) not in found
+                          and not line.lstrip().startswith(("#", "import ", "from "))
+                          for number, (_, line) in enumerate(await self.file_lines(path)))
+        if untied:
+            self.incomplete = (f"{untied} other line(s) use `.{name}` without a type that ties them to this symbol "
+                               "or not; check them with grep")
+
+    async def without_declarations(self, client: LspClient, locations: list[tuple[Path, dict[str, Any]]],
+                                   params: dict[str, Any]) -> tuple[list[tuple[Path, dict[str, Any]]], set]:
+        declared = _locations(await self.request(client, "textDocument/definition", params))
+        targets = await self.resolved([target for target, _ in declared])
+        drop = {(target, span["start"]["line"]) for target, (_, span) in zip(targets, declared, strict=True)}
+        found = await self.resolved([target for target, _ in locations])
+        return [entry for target, entry in zip(found, locations, strict=True)
+                if (target, entry[1]["start"]["line"]) not in drop], drop
+
+    async def outdated(self, client: LspClient, locations: list[tuple[Path, dict[str, Any]]], name: str,
+                       action: str) -> bool:
+        """Whether a location no longer points at what it should in the file on disk."""
+        for target, span in locations:
+            resolved, = await self.resolved([target])
+            if self.permission(resolved) != "allow":
+                continue
+            text = await self.text(target)
+            if text is None:
+                if not await asyncio.to_thread(target.is_file):
+                    return True
+                continue
+            lines = await self.file_lines(target)
+            index = span["start"]["line"]
+            if index >= len(lines):
+                return True
+            line = lines[index][1]
+            start = offset_from_position(line, {"line": 0, "character": span["start"]["character"]},
+                                         client.position_encoding)
+            if start and re.match(r"\w\w", line[start - 1:start + 1]):
+                return True
+            word = re.match(r"\w+", line[start:])
+            if action != "references" or (word and word.group() in (name, "self", "Self", "super", "crate")):
+                continue
+            if not word or not re.search(rf"\bas\s+{re.escape(word.group())}\b", text):
+                return True
+        return False
 
     async def hover(self, client: LspClient, path: Path, text: str, offset: int, name: str,
                     params: dict[str, Any]) -> dict[str, Any]:
@@ -825,8 +1039,7 @@ class _Lookup:
             off.append("build scripts")
         if (options.get("procMacro") or {}).get("enable") is False:
             off.append("proc macros")
-        note = (f"Searched the Cargo workspace at {self.folder(root.resolve())}; "
-                "callers in other workspaces are not included")
+        note = f"Rust: Cargo workspace at {self.folder(root.resolve())} only"
         if off:
             note += f"; {' and '.join(off)} are off"
         if note + "." not in self.notes:
@@ -835,12 +1048,26 @@ class _Lookup:
     async def answer(self, items: list[_Item], *, empty: str = "ok", status: str = "ok") -> dict[str, Any]:
         unique: dict[tuple[Any, ...], _Item] = {}
         for item in await self.visible(items):
-            unique.setdefault((item.path, item.line, item.name, item.kind, item.severity, item.message), item)
-        ordered = sorted(unique.values(), key=lambda item: (self.display(item.path), item.line, item.end_line))
+            key = (item.path, item.line, item.name, item.kind, item.severity, item.message, item.column)
+            unique.setdefault(key, item)
+        counts: dict[tuple[Any, ...], int] = {}
+        first: dict[tuple[Any, ...], _Item] = {}
+        for key, item in unique.items():
+            counts[key[:-1]] = counts.get(key[:-1], 0) + 1
+            first.setdefault(key[:-1], item)
+        ordered = sorted(first.items(), key=lambda row: (self.display(row[1].path), row[1].line, row[1].end_line))
         rows = []
-        for item in ordered[: self.values["limit"]]:
-            row: dict[str, Any] = {"path": self.display(item.path), "line": item.line, "end_line": item.end_line,
-                                   "name": item.name, "kind": item.kind}
+        shared: dict[str, str] = {}  # what every reference would repeat
+        for key, item in ordered[: self.values["limit"]]:
+            row: dict[str, Any] = {"path": self.display(item.path), "line": item.line}
+            if item.end_line != item.line:
+                row["end_line"] = item.end_line
+            if item.kind == "reference":
+                shared = {"name": item.name, "kind": item.kind}
+            else:
+                row |= {"name": item.name, "kind": item.kind}
+            if counts[key] > 1:
+                row["count"] = counts[key]
             if item.severity is not None:
                 row["severity"] = item.severity
             if self.permission(item.path) == "allow":
@@ -851,13 +1078,17 @@ class _Lookup:
                     if item.line <= len(lines):
                         row["text"] = _clip(lines[item.line - 1][1].strip(), TEXT_LIMIT)
             rows.append(row)
-        return self.finish(status if ordered else empty, rows, len(ordered))
+        return self.finish(status if ordered else empty, rows, len(unique)) | shared
 
     def finish(self, status: str, items: list[dict[str, Any]] | None = None, total: int = 0, *,
                reason: str | None = None) -> dict[str, Any]:
         if self.indexing and status in ("ok", "not_found", "ambiguous"):
             status = "indexing"
+        elif self.incomplete and status in ("ok", "not_found"):
+            status = "partial"
         notes = list(self.notes)
+        if self.incomplete:
+            notes.append(self.incomplete[0].upper() + self.incomplete[1:] + ".")
         if reason and reason.rstrip(".") + "." not in notes:
             notes.append(reason.rstrip(".") + ".")
         if self.hidden:

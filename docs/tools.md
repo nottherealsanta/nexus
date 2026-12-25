@@ -1358,6 +1358,23 @@ anywhere in those projects, and several definitions return `ambiguous`. A `symbo
 outline and `diagnostics` need a file and return `unsupported`. A path that does not
 exist returns `not_found`; malformed arguments still raise.
 
+**Result shape.** `status` is `ok`, `partial` (the answer may miss something; the note says
+why), `indexing`, `ambiguous`, `not_found`, `unsupported` or `unavailable`. Each item has
+`path`, `line` and `text`; `end_line` only when it differs from `line`; `count` when the line
+holds more than one reference; `severity` on diagnostics. `name` and `kind` are on each item,
+except for `references`, where they are once at the top. `total` counts every reference, not
+every line.
+
+Before a lookup the server is told of files created, changed or deleted on disk by anything
+(renames are a delete and a create). The comparison has 0.3 s; if it does not finish, or a
+result still does not match the line on disk after one retry, the status is `partial`. Rust
+`diagnostics` are always `partial`: only rust-analyzer's own checks run, so use `cargo check`
+for compiler errors. A file that is not of the given `language` is `unsupported`. Python
+`references` include import lines and are `partial` when other lines use `.name` without being
+among the results (the server cannot follow a member through an untyped value; some of those lines
+may belong to something else), so check them with `grep`. A name is resolved through inherited members, trait
+defaults, fields and module paths (`pkg.mod.NAME`); a re-export does not make it ambiguous.
+
 Permissions are checked as `lsp` and, when `path` is given, also as `read` on it: a
 deny on either refuses (a session grant for `lsp` does not override it), and an ask on
 either prompts once. Result files are checked against the `read` rules without
