@@ -7,4 +7,5 @@ pub mod ids;
 pub mod json;
 pub mod net;
 pub mod paths;
+pub mod sidecar;
 pub mod time;
