@@ -4,8 +4,6 @@
 //! pattern pass, not a guarantee: it catches the common token shapes and `key = value` assignments for
 //! secret-looking names.
 //!
-//! Word boundaries are ASCII (`(?-u:\b)`), which masks a superset of what Python's Unicode boundaries do, and
-//! whitespace includes the separators `\x1c`-`\x1f` that Python's `\s` matches.
 
 use std::sync::LazyLock;
 
@@ -15,18 +13,18 @@ pub const MARK: &str = "[redacted]";
 
 const PATTERNS: [&str; 8] = [
     r"(?s)-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)",
-    r"(?-u:\b)sk-[A-Za-z0-9_\-]{16,}",
-    r"(?-u:\b)(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}",
-    r"(?-u:\b)github_pat_[A-Za-z0-9_]{20,}",
-    r"(?-u:\b)AKIA[0-9A-Z]{16}(?-u:\b)",
-    r"(?-u:\b)xox[abprs]-[A-Za-z0-9\-]{10,}",
-    r"(?-u:\b)eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
-    r"(?i)(?-u:\b)bearer[\s\x1c-\x1f]+[A-Za-z0-9._~+/\-]{16,}=*",
+    r"\bsk-[A-Za-z0-9_\-]{16,}",
+    r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}",
+    r"\bgithub_pat_[A-Za-z0-9_]{20,}",
+    r"\bAKIA[0-9A-Z]{16}\b",
+    r"\bxox[abprs]-[A-Za-z0-9\-]{10,}",
+    r"\beyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}",
+    r"(?i)\bbearer\s+[A-Za-z0-9._~+/\-]{16,}=*",
 ];
 
 const ASSIGN: &str = concat!(
-    r"(?i)(?-u:\b)((?:[a-z0-9_.\-]*)(?:api[_-]?key|secret|token|passwd|password|credential)s?[a-z0-9_.\-]*)",
-    r#"(["']?[\s\x1c-\x1f]*[:=][\s\x1c-\x1f]*)(?:"(?:\\[^\n]|[^"\\\n]){4,}"|'(?:\\[^\n]|[^'\\\n]){4,}'|[^\s\x1c-\x1f"',;]{6,})"#
+    r#"(?i)\b((?:[a-z0-9_.\-]*)(?:api[_-]?key|secret|token|passwd|password|credential)s?[a-z0-9_.\-]*)"#,
+    r#"(["']?\s*[:=]\s*)(?:"(?:\\[^\n]|[^"\\\n]){4,}"|'(?:\\[^\n]|[^'\\\n]){4,}'|[^\s"',;]{6,})"#
 );
 
 static COMPILED: LazyLock<Option<(Vec<Regex>, Regex)>> = LazyLock::new(|| {

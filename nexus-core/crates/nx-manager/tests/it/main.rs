@@ -1,5 +1,6 @@
 //! Needs `nexus-core/.venv` (or `NX_PYTHON`) and fails without it; `NX_SKIP_DIFFERENTIAL=1` skips.
 
+mod essentials;
 mod retrieval;
 
 use std::path::{Path, PathBuf};
