@@ -841,7 +841,7 @@ class Runtime:
                 manager = self.project_mcps.pop(project_id, None)
                 if manager is not None:
                     await manager.close()
-                self.bus.publish("project.deleted", {"id": project_id})
+                await self.bus.apublish("project.deleted", {"id": project_id})
             finally:
                 self.closing_sessions.difference_update(closing_ids)
                 self.closing_projects.discard(project_id)
@@ -1856,6 +1856,37 @@ class Runtime:
                        continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
                        connected_providers: set[str] | None = None) -> Session:
         """`start_in_worktree`: a `worktrees.start_offer` result; the session gets the worktree nudge (plan 48)."""
+        store_fields, snapshot = self._plan_new_session(
+            project, title=title, model=model, permission=permission, effort=effort, agent=agent, parent=parent,
+            parent_call_id=parent_call_id, launched_by=launched_by, disabled_tools=disabled_tools,
+            directory=directory, continued_from=continued_from, start_in_worktree=start_in_worktree,
+            connected_providers=connected_providers)
+        session = self._insert_session(self.store, project, store_fields, snapshot, start_in_worktree)
+        self.bus.publish("session.created", self.session_json(session), session_id=session.id)
+        if start_in_worktree is not None:
+            # Before the user's first message: what the model is asked to do comes first in its context.
+            stored = self.store.append_message(session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
+            self._publish_message(session.id, stored)
+        return session
+
+    @staticmethod
+    def _insert_session(store: Store, project: Project, fields: dict[str, Any], snapshot: dict[str, Any],
+                        start_in_worktree: dict[str, Any] | None) -> Session:
+        session = store.create_session(project, **fields)
+        if start_in_worktree is not None:
+            snapshot["start_in_worktree"] = {
+                key: start_in_worktree.get(key) for key in ("repository", "checkout", "branch", "head", "dirty", "changes")
+            } | {"entered": None}
+            store.set_snapshot(session.id, snapshot)
+        return session
+
+    def _plan_new_session(self, project: Project, *, title: str | None, model: str | None, permission: str | None,
+                          effort: str | None = None, agent: str | None = None, parent: Session | None = None,
+                          parent_call_id: str | None = None, launched_by: str = "user",
+                          disabled_tools: list[str] | None = None, directory: str | None = None,
+                          continued_from: str | None = None, start_in_worktree: dict[str, Any] | None = None,
+                          connected_providers: set[str] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Everything about a new session that is decided before it is written."""
         if project.id in self.closing_projects:
             raise Conflict("project is being deleted")
         if start_in_worktree is not None and not start_in_worktree.get("available"):
@@ -1912,22 +1943,10 @@ class Runtime:
             external = [r for r in fallbacks["models"] if r.partition("/")[0] in ("claude-code", "agy")]
             fallbacks["models"] = [r for r in fallbacks["models"] if r not in external]
             fallbacks["skipped"].extend(external)
-        session = self.store.create_session(project, title=title or "New session", agent=agent, model=model or "",
-                                            permission=permission or "allow", effort=effort or None, parent=parent,
-                                            parent_call_id=parent_call_id, launched_by=launched_by,
-                                            disabled_tools=disabled_tools, snapshot=snapshot,
-                                            directory=directory, continued_from=continued_from)
-        if start_in_worktree is not None:
-            snapshot["start_in_worktree"] = {
-                key: start_in_worktree.get(key) for key in ("repository", "checkout", "branch", "head", "dirty", "changes")
-            } | {"entered": None}
-            self.store.set_snapshot(session.id, snapshot)
-        self.bus.publish("session.created", self.session_json(session), session_id=session.id)
-        if start_in_worktree is not None:
-            # Before the user's first message: what the model is asked to do comes first in its context.
-            stored = self.store.append_message(session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
-            self._publish_message(session.id, stored)
-        return session
+        return {"title": title or "New session", "agent": agent, "model": model or "",
+                "permission": permission or "allow", "effort": effort or None, "parent": parent,
+                "parent_call_id": parent_call_id, "launched_by": launched_by, "disabled_tools": disabled_tools,
+                "snapshot": snapshot, "directory": directory, "continued_from": continued_from}, snapshot
 
     def _switch_notices(self, session: Session, before: set[str], after: set[str]) -> list[str]:
         """One JSON notice per skill or MCP server the user switched. Only what the session started with can be switched.
@@ -1978,7 +1997,20 @@ class Runtime:
             fields["connected_providers"] = set(await asyncio.to_thread(connected))
         if before_create is not None:
             before_create()
-        return self.create_session(project, **fields)
+        start_in_worktree = fields.get("start_in_worktree")
+        store_fields, snapshot = self._plan_new_session(project, **fields)
+
+        async def commit() -> Session:
+            session = await self._store.w.run(self._insert_session, project, store_fields, snapshot, start_in_worktree)
+            await self.bus.apublish("session.created", self.session_json(session), session_id=session.id)
+            if start_in_worktree is not None:
+                stored = await self._store.w.append_message(
+                    session.id, Message("user", (Text(worktree_notice(start_in_worktree)),)))
+                await self._apublish_message(session.id, stored)
+            return session
+
+        # Once started, the session is created and announced even if the caller is cancelled.
+        return await asyncio.shield(commit())
 
     async def connect_mcp(self, project: Project, disabled: set[str] | frozenset[str]) -> None:
         """Bring the global and this project's enabled servers online in parallel.
@@ -2464,7 +2496,7 @@ class Runtime:
         except worktrees.WorktreeError as exc:
             raise ToolError(str(exc)) from exc
         data = data | {"session_directory": session.directory}
-        self.bus.publish("worktree.listed", data, session_id=session_id)
+        await self.bus.apublish("worktree.listed", data, session_id=session_id)
         return data
 
     async def list_project_worktrees(self, project_id: str) -> dict[str, Any]:
@@ -2514,7 +2546,7 @@ class Runtime:
             except worktrees.WorktreeError as exc:
                 raise ToolError(str(exc)) from exc
             data["session_directory"] = session.directory
-            self.bus.publish("worktree.created", data, session_id=session_id)
+            await self.bus.apublish("worktree.created", data, session_id=session_id)
             return data
 
     def worktree_removal_blocker(self, target: Path) -> str | None:
@@ -2564,7 +2596,7 @@ class Runtime:
                 except worktrees.WorktreeError as exc:
                     raise ToolError(str(exc)) from exc
                 data["session_directory"] = session.directory
-                self.bus.publish("worktree.deleted", data, session_id=session_id)
+                await self.bus.apublish("worktree.deleted", data, session_id=session_id)
                 return data
             finally:
                 self.removing_worktrees.discard(target)
@@ -2612,9 +2644,9 @@ class Runtime:
                     result = await worktree_merge.integrate(project.path, root, expected_head=expected_head,
                                                             mode=mode, base=reviewed["base"], message=message)
                     result["removed"] = {"worktree": False, "branch": False, "error": None}
-                    self.bus.publish("git.changed", {"project_id": project.id, "worktree": str(base_root),
+                    await self.bus.apublish("git.changed", {"project_id": project.id, "worktree": str(base_root),
                                                      "workspace": str(base_root), "source": "worktree"})
-                    self.bus.publish("files.changed", {"project_id": project.id, "worktree": str(base_root),
+                    await self.bus.apublish("files.changed", {"project_id": project.id, "worktree": str(base_root),
                                                        "workspace": str(base_root), "source": "worktree", "all": True})
                     if remove:
                         try:
@@ -2624,7 +2656,7 @@ class Runtime:
                             result["removed"]["branch"] = True
                         except worktrees.WorktreeError as exc:  # the merge happened; say what was left behind
                             result["removed"]["error"] = str(exc)
-                    self.bus.publish("worktree.integrated", {
+                    await self.bus.apublish("worktree.integrated", {
                         "project_id": project.id, "branch": result["branch"], "base": result["base"],
                         "mode": mode, "head": result["head"], "worktree": str(root), "removed": result["removed"]})
                     return result
@@ -3294,7 +3326,7 @@ class Runtime:
         child = await self._fork(session, question, title=question, call_id=None, btw=True)
         agent = self._agent(child, refresh=False)
         inherited_context = json.dumps(agent.provider.body(agent.request()), ensure_ascii=False, indent=2)
-        self.bus.publish("btw.started", {"session": child.id, "question": question,
+        await self.bus.apublish("btw.started", {"session": child.id, "question": question,
                                        "request_id": request_id,
                                        "inherited": child.fork_info()["inherited"]}, session_id=session_id)
         self.prompt(child.id, BTW_MARKER + question)
@@ -3401,7 +3433,7 @@ class Runtime:
         self._handoff_runs[handoff_id] = controller
         self.handoffs.add(session_id)
         self.store.start_handoff(handoff_id, session_id, reason, started_at)
-        self.bus.publish("session.handoff_started", {
+        await self.bus.apublish("session.handoff_started", {
             "session_id": session_id, "handoff_id": handoff_id, "reason": reason, "started_at": started_at,
         }, session_id=session_id)
         created: Session | None = None
@@ -3503,7 +3535,7 @@ class Runtime:
                             self._route_report(created.id, route)
                 data = {"from": session_id, "to": created.id, "reason": reason, "usage": result["usage"],
                         "handoff_id": handoff_id}
-                self.bus.publish("session.handoff", data, session_id=session_id)
+                await self.bus.apublish("session.handoff", data, session_id=session_id)
                 for child_id in interrupts:
                     await self.interrupt(child_id, reason="not carried across handoff")
                 try:
@@ -3512,7 +3544,7 @@ class Runtime:
                     else:
                         self.continue_session(created.id)  # the new session starts working from the summary at once
                 except (Busy, Conflict, ValueError) as exc:
-                    self.bus.publish("session.handoff_failed", {"session_id": created.id, "reason": reason,
+                    await self.bus.apublish("session.handoff_failed", {"session_id": created.id, "reason": reason,
                                                                 "handoff_id": handoff_id,
                                                                 "error": f"the new session did not start: {exc}"},
                                      session_id=created.id)
@@ -3550,7 +3582,7 @@ class Runtime:
         stopped_at = time.time()
         self.handoffs.discard(controller.session_id)
         self.store.update_handoff(controller.id, "stopped", stopped_at=stopped_at, finished_at=stopped_at)
-        self.bus.publish("session.handoff_stopped", {
+        await self.bus.apublish("session.handoff_stopped", {
             "handoff_id": controller.id, "started_at": controller.started_at, "stopped_at": stopped_at,
         }, session_id=controller.session_id)
         await self._flush_deferred_reports(controller.session_id)
@@ -3566,7 +3598,7 @@ class Runtime:
         self.handoffs.discard(controller.session_id)
         self.store.update_handoff(controller.id, "failed", finished_at=time.time(), error=error,
                                   to_session_id=created.id if created is not None else None)
-        self.bus.publish("session.handoff_failed", {
+        await self.bus.apublish("session.handoff_failed", {
             "session_id": controller.session_id, "reason": controller.reason,
             "error": error, "handoff_id": controller.id,
         }, session_id=controller.session_id)
@@ -3608,7 +3640,7 @@ class Runtime:
         if controller is None:
             now = time.time()
             if not self.store.has_event("session.handoff_stopped", {"handoff_id": handoff_id}, session_id=session_id):
-                self.bus.publish("session.handoff_stopped", {
+                await self.bus.apublish("session.handoff_stopped", {
                     "handoff_id": handoff_id, "started_at": row["started_at"], "stopped_at": now,
                 }, session_id=session_id)
             self.store.update_handoff(handoff_id, "stopped", stopped_at=now, finished_at=now)
@@ -3618,7 +3650,7 @@ class Runtime:
             controller.stop_requested = True
             controller.status = "stopping"
             self.store.update_handoff(handoff_id, "stopping")
-            self.bus.publish("session.handoff_stopping", {"handoff_id": handoff_id}, session_id=session_id)
+            await self.bus.apublish("session.handoff_stopping", {"handoff_id": handoff_id}, session_id=session_id)
             task = controller.provider_task
             if task is not None and not task.done():
                 task.cancel()
@@ -3835,7 +3867,7 @@ class Runtime:
                                         tool_call_id=ctx.call_id if source else None)
         except Conflict as exc:
             raise ToolError(str(exc)) from exc
-        self.bus.publish("bash.started", job.json(), session_id=session.id)
+        await self.bus.apublish("bash.started", job.json(), session_id=session.id)
         return bash_tool.started(job)
 
     async def _job_finished(self, job: Job) -> None:
@@ -4631,7 +4663,7 @@ class Runtime:
                   **({"max_steps": max_steps} if max_steps != FORK_MAX_STEPS and not btw else {}),
                   **({"btw": True, "calls": 0, "cache_key": self._agent(parent, refresh=False).conversation_id}
                      if btw else {})}, inherit=inherited)
-        self.bus.publish("session.created", self.session_json(child), session_id=child.id)
+        await self.bus.apublish("session.created", self.session_json(child), session_id=child.id)
         for item in self.store.messages(child.id)[:len(inherited)]:
             self._publish_message(child.id, item)
         return child
@@ -5048,7 +5080,7 @@ class Runtime:
                     self.resume_waiting.pop(parent_id, None)
                 notice = f"[Notification: sub agent finished]\n{self._child_report(child_id)}"
                 meta = self._child_notice(child_id)
-                self.bus.publish("session.notified", {"from": child_id, "text": notice, "notice": meta},
+                await self.bus.apublish("session.notified", {"from": child_id, "text": notice, "notice": meta},
                                  session_id=parent_id)
                 stored = self.store.append_message(
                     parent_id, Message("user", (Text(notice),)), notices=(meta,))
