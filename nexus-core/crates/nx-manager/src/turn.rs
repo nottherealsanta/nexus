@@ -37,6 +37,8 @@ pub struct TurnState {
     pub progress_at: f64,
     pub delegation_id: Option<String>,
     pub counts: HashMap<String, u32>,
+    /// Tier 1 action Core runs itself.
+    pub local: Option<crate::menu::Binding>,
     pub voice_transcript: Option<String>,
 }
 

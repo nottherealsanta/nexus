@@ -1,0 +1,2012 @@
+//! The Manager's tools (docs/manager.md section 7), all control-plane, all in code.
+//!
+//! Read tools are short, ranked, bounded, and every clip is stated; session words come back wrapped as data. Act
+//! tools are refused unless the current turn began with the user's own words (`TurnState::authority`), are
+//! rate-capped, leave an audit row and a `manager.acted` event in the target's timeline, and mark messages and
+//! replies `origin = "manager"`. Approval and question decisions name a pending id, that id was shown earlier, a
+//! user utterance came after, the request is unchanged, the user's own words affirm it, and only one is decided
+//! per turn. The model never sees a session id: sessions are handles, or a `row` on the card the user is looking
+//! at. There is deliberately no tool for files, shell, settings, models, permissions, deletion or merging.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+
+use nx_base::compat::{is_py_space, py_repr, py_strip};
+use nx_types::{Session, StoredMessage, ToolCall, ToolError, ToolOutput, ToolSpec};
+use regex::Regex;
+use serde_json::{Map, Value, json};
+
+use crate::consent;
+use crate::context as ctx;
+use crate::files::{memory as memory_mod, soul as soul_mod};
+use crate::menu::{AFFIRMATIVE, FILLER, NEGATIVE};
+use crate::redact::redact;
+use crate::retrieval::{RankingContext, RetrievalError, tokens};
+use crate::service::{Call, ManagerService, lock_state};
+use crate::stage as cards;
+use crate::state::ATTENTION_STATES;
+use crate::view::View;
+
+pub use crate::definitions::definitions;
+
+pub const PANELS: [&str; 3] = ["files", "file", "diff"];
+pub const READ_WHAT: [&str; 5] = ["last_answer", "last_user", "recent", "question", "changes"];
+pub const TEXT_CLIP: usize = 2000;
+pub const EXCHANGE_CLIP: usize = 600;
+pub const MAX_PROMPT: usize = 8000;
+const FINGERPRINT_KEYS: [&str; 5] = ["session_id", "tool", "args", "questions", "grant"];
+
+/// A hash of what a pending request asks, so a decision binds to what the user was shown.
+pub fn fingerprint(request: &Value) -> String {
+    let mut material = Map::new();
+    for key in FINGERPRINT_KEYS {
+        material.insert(key.into(), request.get(key).cloned().unwrap_or(Value::Null));
+    }
+    let text = nx_base::json::py_dumps(&Value::Object(material), &nx_base::json::PyOptions::default().sorted());
+    let digest = sha256_hex(text.as_bytes());
+    digest[..16].to_owned()
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// `2d`, `12h`, `30m` or a date (`2026-11-01`) as an epoch floor.
+pub fn parse_since(value: Option<&Value>, now: f64) -> Result<Option<f64>, ToolError> {
+    let value = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(s)) if s.is_empty() => return Ok(None),
+        Some(Value::String(s)) => s,
+        Some(_) => return Err(ToolError::new("since must be text such as 2d, 12h or 2026-11-01")),
+    };
+    static UNITS: std::sync::LazyLock<Option<Regex>> =
+        std::sync::LazyLock::new(|| Regex::new(r"^\s*(\d+(?:\.\d+)?)\s*([mhdw])\s*$").ok());
+    let lowered = value.to_lowercase();
+    if let Some(caps) = UNITS.as_ref().and_then(|r| r.captures(&lowered)) {
+        let number: f64 = caps.get(1).and_then(|m| m.as_str().parse().ok()).unwrap_or(0.0);
+        let unit = match caps.get(2).map(|m| m.as_str()) {
+            Some("m") => 60.0,
+            Some("h") => 3600.0,
+            Some("d") => 86400.0,
+            _ => 604800.0,
+        };
+        return Ok(Some(now - number * unit));
+    }
+    nx_base::time::parse_iso(py_strip(value))
+        .map(Some)
+        .ok_or_else(|| ToolError::new("since must look like 2d, 12h or 2026-11-01"))
+}
+
+fn loose(text: &str) -> String {
+    caseless::default_case_fold_str(text)
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '_' { c } else { ' ' })
+        .collect::<String>()
+        .split(is_py_space)
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Map the Manager's answers onto the `ask` reply contract.
+pub fn resolve_answers(request: &Value, raw: &Value) -> Value {
+    let questions: Vec<&Map<String, Value>> = request
+        .get("questions")
+        .and_then(Value::as_array)
+        .map(|qs| qs.iter().filter_map(Value::as_object).collect())
+        .unwrap_or_default();
+    let as_list: Vec<Value> = match raw {
+        Value::Object(_) => vec![raw.clone()],
+        Value::Array(items) => items.clone(),
+        other => return other.clone(),
+    };
+    let mut by_id: HashMap<String, &Map<String, Value>> = HashMap::new();
+    let mut by_text: HashMap<String, &Map<String, Value>> = HashMap::new();
+    for q in &questions {
+        if let Some(id) = q.get("id").and_then(Value::as_str) {
+            by_id.insert(id.to_owned(), q);
+        }
+        by_text.insert(loose(q.get("question").and_then(Value::as_str).unwrap_or("")), q);
+    }
+    let mut out = Vec::new();
+    for (index, answer) in as_list.iter().enumerate() {
+        let Some(map) = answer.as_object() else {
+            out.push(answer.clone());
+            continue;
+        };
+        let mut answer: Map<String, Value> = map
+            .iter()
+            .filter(|(k, _)| matches!(k.as_str(), "question_id" | "selected" | "text"))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let qid = answer.get("question_id").cloned();
+        let mut question = qid
+            .as_ref()
+            .and_then(Value::as_str)
+            .and_then(|id| by_id.get(id).copied())
+            .or_else(|| qid.as_ref().and_then(Value::as_str).and_then(|id| by_text.get(&loose(id)).copied()));
+        if question.is_none() && questions.len() == 1 {
+            question = questions.first().copied();
+        }
+        if question.is_none() && qid.is_none() && as_list.len() == questions.len() {
+            question = questions.get(index).copied();
+        }
+        let Some(question) = question else {
+            out.push(Value::Object(answer));
+            continue;
+        };
+        if let Some(id) = question.get("id") {
+            answer.insert("question_id".into(), id.clone());
+        } else {
+            answer.insert("question_id".into(), Value::Null);
+        }
+        let selected = answer.get("selected").cloned();
+        let selected_list: Option<Vec<Value>> = match selected {
+            Some(Value::String(s)) => Some(vec![Value::String(s)]),
+            Some(Value::Array(items)) => Some(items),
+            _ => None,
+        };
+        if let Some(items) = selected_list {
+            let options: Vec<&Map<String, Value>> = question
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|os| os.iter().filter_map(Value::as_object).collect())
+                .unwrap_or_default();
+            let resolved: Vec<Value> = items.iter().map(|item| option_id(&options, item)).collect();
+            answer.insert("selected".into(), Value::Array(resolved));
+        }
+        out.push(Value::Object(answer));
+    }
+    Value::Array(out)
+}
+
+fn option_id(options: &[&Map<String, Value>], item: &Value) -> Value {
+    let item = match item {
+        Value::Number(n) if n.is_i64() || n.is_u64() => Value::String(n.to_string()),
+        other => other.clone(),
+    };
+    let Value::String(text) = &item else { return item };
+    let ids: Vec<&str> = options.iter().filter_map(|o| o.get("id").and_then(Value::as_str)).collect();
+    if ids.contains(&text.as_str()) {
+        return item;
+    }
+    let key = loose(text);
+    if !key.is_empty() && key.chars().all(|c| c.is_ascii_digit())
+        && let Ok(number) = key.parse::<usize>()
+        && (1..=options.len()).contains(&number)
+    {
+        return options[number - 1].get("id").cloned().unwrap_or(Value::Null);
+    }
+    let labels: Vec<String> = options
+        .iter()
+        .map(|o| loose(o.get("label").and_then(Value::as_str).unwrap_or("")))
+        .collect();
+    let exact: Vec<Value> = options
+        .iter()
+        .zip(&labels)
+        .filter(|(o, label)| **label == key || loose(o.get("id").and_then(Value::as_str).unwrap_or("")) == key)
+        .filter_map(|(o, _)| o.get("id").cloned())
+        .collect();
+    if exact.len() == 1 {
+        return exact[0].clone();
+    }
+    let near: Vec<Value> = options
+        .iter()
+        .zip(&labels)
+        .filter(|(_, label)| !key.is_empty() && !label.is_empty() && (label.starts_with(&key) || key.starts_with(label.as_str())))
+        .filter_map(|(o, _)| o.get("id").cloned())
+        .collect();
+    if near.len() == 1 { near[0].clone() } else { item }
+}
+
+fn age(seconds: f64) -> String {
+    crate::retrieval::human_age(seconds)
+}
+
+fn text_of(message: &nx_types::Message) -> String {
+    ctx::text_of(message)
+}
+
+/// The Manager's tools, bound to one service.
+pub struct ManagerTools {
+    pending_target: std::sync::Mutex<Option<Session>>,
+    stats_allowed: AtomicBool,
+}
+
+impl Default for ManagerTools {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ManagerTools {
+    pub fn new() -> Self {
+        Self { pending_target: std::sync::Mutex::new(None), stats_allowed: AtomicBool::new(false) }
+    }
+
+    /// The catalog as tool specs, with MCP tools when `mcp` is given (the frozen snapshot's servers).
+    pub fn specs(mcp: bool) -> Vec<ToolSpec> {
+        definitions()
+            .into_iter()
+            .filter_map(|d| {
+                Some(ToolSpec {
+                    name: d.get("name")?.as_str()?.to_owned(),
+                    description: d.get("description")?.as_str()?.to_owned(),
+                    parameters: d.get("parameters")?.clone(),
+                })
+            })
+            .chain(if mcp {
+                let _ = mcp;
+                Vec::new()
+            } else {
+                Vec::new()
+            })
+            .collect()
+    }
+
+    /// Run one tool by name; `call_id` is the browser call's id when one is given.
+    pub async fn call(&self, svc: &std::sync::Arc<ManagerService>, name: &str, args: Value, call_id: Option<&str>) -> Result<String, ToolError> {
+        let args = args;
+        let args_map = args.as_object();
+        let _ = args_map;
+        match name {
+            "overview" => self.overview(svc, &args).await,
+            "project_brief" => self.project_brief(svc, &args).await,
+            "find_sessions" => self.find_sessions(svc, &args).await,
+            "session_status" => self.session_status(svc, &args).await,
+            "read_session" => self.read_session(svc, &args).await,
+            "search_conversations" => self.search_conversations(svc, &args).await,
+            "current_view" => self.current_view(svc, &args).await,
+            "start_session" => self.start_session(svc, &args).await,
+            "send_to_session" => self.send_to_session(svc, &args).await,
+            "answer_question" => self.answer_question(svc, &args).await,
+            "decide_approval" => self.decide_approval(svc, &args).await,
+            "interrupt_session" => self.interrupt_session(svc, &args).await,
+            "archive_session" => self.archive_session(svc, &args).await,
+            "unarchive_session" => self.unarchive_session(svc, &args).await,
+            "navigate" => self.navigate(svc, &args).await,
+            "show" => self.show(svc, &args).await,
+            "clear_stage" => self.clear_stage(svc, &args).await,
+            "open_website" => self.open_website(svc, &args).await,
+            "start_recording" => self.start_recording(svc, &args).await,
+            "open_project" => self.open_project(svc, &args).await,
+            "open_session" => self.open_session(svc, &args).await,
+            "remember" => self.remember(svc, &args).await,
+            "forget" => self.forget(svc, &args).await,
+            "report_progress" => self.report_progress(svc, &args).await,
+            "read_soul" => self.read_soul(svc).await,
+            "edit_soul" => self.edit_soul(svc, &args).await,
+            "mcp_tool_search" => self.mcp_tool_search(svc, &args).await,
+            "mcp_call" => self.mcp_call(svc, &args).await,
+            "browser_exec" | "browser_screenshot" => self.browser(svc, name, &args, call_id).await,
+            "web_search" | "web_fetch" => Err(ToolError::new(format!(
+                "{name} runs through the shared web tools, which nx-manager does not own"
+            ))),
+            _ => Err(ToolError::new(format!("unknown Manager tool {name}"))),
+        }
+    }
+
+    fn turn(svc: &ManagerService) -> Result<crate::turn::TurnState, ToolError> {
+        lock_state(svc).turn.clone().ok_or_else(|| ToolError::new("there is no turn in progress"))
+    }
+
+    fn need_authority(svc: &ManagerService, what: &str) -> Result<(), ToolError> {
+        if !Self::turn(svc)?.authority() {
+            return Err(ToolError::new(format!(
+                "{what} needs the user's own words in this turn, and this turn was started by a notification. Tell the user \
+                 what is happening and ask what they want."
+            )));
+        }
+        Ok(())
+    }
+
+    fn handle(svc: &ManagerService, session: &Session) -> String {
+        svc.retriever.handle_for(session)
+    }
+
+    fn handle_of(svc: &ManagerService, session_id: &str) -> String {
+        match svc.store.db().session(session_id).ok().flatten() {
+            Some(session) => Self::handle(svc, &session),
+            None => "unknown".into(),
+        }
+    }
+
+    fn project_name(svc: &ManagerService, session: &Session) -> String {
+        svc.store
+            .db()
+            .project(&session.project_id)
+            .ok()
+            .flatten()
+            .map_or_else(|| session.directory.clone(), |p| p.name)
+    }
+
+    fn tree(svc: &ManagerService, session: &Session) -> Vec<String> {
+        svc.store.db().tree_ids(&session.id).unwrap_or_else(|_| vec![session.id.clone()])
+    }
+
+    fn root(svc: &ManagerService, session: &Session) -> Result<Session, ToolError> {
+        svc.runtime.root(session).map_err(|e| ToolError::new(e.to_string()))
+    }
+
+    /// Pending approvals and questions anywhere in the session's tree.
+    pub fn pending(svc: &ManagerService, session: &Session) -> (Vec<Value>, Vec<Value>) {
+        let ids: HashSet<String> = Self::tree(svc, session).into_iter().collect();
+        let approvals: Vec<Value> = svc
+            .runtime
+            .approvals()
+            .into_iter()
+            .filter(|a| ids.contains(&a.session_id))
+            .map(|a| a.request)
+            .collect();
+        let questions: Vec<Value> = svc
+            .runtime
+            .pending_questions(None)
+            .into_iter()
+            .filter(|q| q.get("session_id").and_then(Value::as_str).is_some_and(|s| ids.contains(s)))
+            .collect();
+        (approvals, questions)
+    }
+
+    /// A user session from a `handle` or a card `row`. Never from a raw id.
+    pub fn session(&self, svc: &ManagerService, args: &Value) -> Result<Session, ToolError> {
+        let is_set = |v: Option<&Value>| v.is_some_and(|x| !x.is_null() && !(x.as_str() == Some("")));
+        let session_id = if is_set(args.get("row")) {
+            let row = args.get("row").cloned().unwrap_or(Value::Null);
+            let number = row
+                .as_i64()
+                .or_else(|| row.as_str().and_then(|s| s.trim().parse().ok()))
+                .or_else(|| row.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))
+                .ok_or_else(|| ToolError::new("row must be a number"))?;
+            if number < 0 {
+                return Err(ToolError::new("row must be a number"));
+            }
+            let found = svc.stage.row(number as u64);
+            let Some(found) = found else {
+                return Err(ToolError::new(format!("there is no row {number} on the card now on the stage")));
+            };
+            found.get("session_id").and_then(Value::as_str).unwrap_or("").to_owned()
+        } else {
+            let handle = args.get("handle").and_then(Value::as_str).unwrap_or("");
+            let handle = py_strip(handle);
+            if handle.is_empty() {
+                return Err(ToolError::new(
+                    "give a handle from an earlier result, or a row number from the card on the stage",
+                ));
+            }
+            if ["ses_", "per_", "qst_"].iter().any(|p| handle.starts_with(p)) {
+                return Err(ToolError::new("use a handle from an earlier result, not an id"));
+            }
+            match svc.handles.resolve(handle) {
+                Some(id) => id,
+                None => {
+                    return Err(ToolError::new(format!(
+                        "no session is called {}; use find_sessions or overview to get its handle",
+                        py_repr(handle)
+                    )));
+                }
+            }
+        };
+        match svc.store.db().session(&session_id).ok().flatten() {
+            Some(session) if session.kind == "user" => Ok(session),
+            _ => Err(ToolError::new("that session no longer exists")),
+        }
+    }
+
+    /// Record that the user could now know about this pending item (section 9 rule 4).
+    fn present(svc: &ManagerService, item_id: &str, request: &Value) {
+        let mut state = lock_state(svc);
+        let index = state.turn.as_ref().map_or(0, |t| t.index);
+        let print = fingerprint(request);
+        let changed = state.presented.get(item_id).is_none_or(|(known, _)| known != &print);
+        if changed {
+            state.presented.insert(item_id.to_owned(), (print, index));
+        }
+    }
+
+    fn approval_line(svc: &ManagerService, request: &Value, handle: &str) -> String {
+        let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+        let session_id = request.get("session_id").and_then(Value::as_str).unwrap_or("");
+        Self::present(svc, id, request);
+        let card = cards::approval(session_id, handle, id, request);
+        format!("approval {id} for {handle}: wants to {}", redact(card["summary"].as_str().unwrap_or("")))
+    }
+
+    /// One pending `ask`: every question it holds, with the [id] and numbered options answer_question takes.
+    fn question_line(svc: &ManagerService, request: &Value, handle: &str) -> Result<String, ToolError> {
+        let id = request.get("id").and_then(Value::as_str).unwrap_or("");
+        let session_id = request.get("session_id").and_then(Value::as_str).unwrap_or("");
+        Self::present(svc, id, request);
+        let items: Vec<&Map<String, Value>> = request
+            .get("questions")
+            .and_then(Value::as_array)
+            .map(|qs| qs.iter().filter_map(Value::as_object).collect())
+            .unwrap_or_default();
+        if items.is_empty() {
+            cards::question(session_id, handle, request).map_err(|e| ToolError::new(e.0))?;
+        }
+        let many = items.len() > 1;
+        let mut parts = Vec::new();
+        for item in &items {
+            let labels: Vec<String> = item
+                .get("options")
+                .and_then(Value::as_array)
+                .map(|os| {
+                    os.iter()
+                        .filter_map(Value::as_object)
+                        .map(|o| {
+                            o.get("label")
+                                .and_then(Value::as_str)
+                                .filter(|l| !l.is_empty())
+                                .or_else(|| o.get("id").and_then(Value::as_str))
+                                .unwrap_or("")
+                                .to_owned()
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let options = if labels.is_empty() {
+                " Free-text answer.".to_owned()
+            } else {
+                let numbered: Vec<String> =
+                    labels.iter().enumerate().map(|(n, l)| format!("{}. {}", n + 1, ctx::quoted(l, 100))).collect();
+                format!(
+                    " Options{}: {}.",
+                    if item.get("multiple").and_then(Value::as_bool).unwrap_or(false) { " (any number)" } else { "" },
+                    numbered.join("; ")
+                )
+            };
+            let tag = if many {
+                format!("[{}] ", item.get("id").and_then(Value::as_str).unwrap_or(""))
+            } else {
+                String::new()
+            };
+            parts.push(format!("{tag}{}.{options}", ctx::quoted(item.get("question").and_then(Value::as_str).unwrap_or(""), 300)));
+        }
+        let head = format!("question {id} for {handle}");
+        if many {
+            let body: Vec<String> = parts.iter().map(|p| format!("  {p}")).collect();
+            Ok(format!("{head} ({} questions, answer each):\n{}", items.len(), body.join("\n")))
+        } else {
+            Ok(format!("{head}: {}", parts.first().cloned().unwrap_or_default()))
+        }
+    }
+
+    fn context(svc: &ManagerService) -> RankingContext {
+        let sessions = svc.store.db().sessions(None, "include", Some("user")).unwrap_or_default();
+        let states = svc.states(&sessions);
+        let call = lock_state(svc).call.clone();
+        let view = call.as_ref().and_then(|c| svc.holder_view.current(Some(&c.stream_id)));
+        let mut discussed = std::collections::BTreeSet::new();
+        if let Some(episode) = svc.current_episode() {
+            for handle in ctx::discussed_handles(&svc.store, &episode.id).unwrap_or_default() {
+                if let Some(session_id) = svc.handles.resolve(&handle) {
+                    discussed.insert(session_id);
+                }
+            }
+        }
+        RankingContext {
+            needs_attention: states
+                .iter()
+                .filter(|(_, state)| ATTENTION_STATES.contains(*state))
+                .map(|(id, _)| id.clone())
+                .collect(),
+            on_screen_session: view.as_ref().and_then(|v| v.session.clone()),
+            on_screen_project: view.as_ref().and_then(|v| v.project.clone()),
+            recently_discussed: discussed,
+            project_in_focus: None,
+        }
+    }
+
+    fn audit(svc: &ManagerService, tool: &str, target: Option<&str>, ok: bool, result: &str) -> Result<(), ToolError> {
+        let turn = Self::turn(svc)?;
+        svc.store
+            .db()
+            .add_audit(tool, target, Some(&turn.heard), ok, &redact(result), turn.episode_id.as_deref(), Some(&turn.turn_id))
+            .map(|_| ())
+            .map_err(|e| ToolError::new(e.to_string()))
+    }
+
+    /// The target's timeline learns who did this and on whose words.
+    fn acted(svc: &ManagerService, tool: &str, session: &Session, ok: bool, result: &str) {
+        let heard = Self::turn(svc).map(|t| t.heard).unwrap_or_default();
+        let heard: String = heard.chars().take(500).collect();
+        let result: String = result.chars().take(300).collect();
+        let _ = svc.events.publish(
+            "manager.acted",
+            json!({"tool": tool, "origin": "manager", "ok": ok, "heard": heard, "result": redact(&result)}),
+            nx_types::Publish::session(session.id.clone()),
+        );
+    }
+
+    /// The common frame of every act: authority, rate cap, audit row, honest failure.
+    async fn act<'a, F>(
+        &self,
+        svc: &ManagerService,
+        tool: &str,
+        kind: &str,
+        args: &Value,
+        target: bool,
+        run: F,
+    ) -> Result<String, ToolError>
+    where
+        F: std::future::Future<Output = Result<String, ToolError>> + Send,
+    {
+        let handle_arg = args.get("handle").and_then(Value::as_str).map(str::to_owned);
+        if let Err(error) = Self::need_authority(svc, &tool.replace('_', " ")) {
+            Self::audit(svc, tool, handle_arg.as_deref(), false, &error.0)?;
+            return Err(error);
+        }
+        let turn = Self::turn(svc)?;
+        let refusal: Option<String> = {
+            let mut limiter = crate::retrieval::lock(&svc.limiter);
+            limiter.check(&turn, kind)
+        };
+        if let Some(refusal) = refusal {
+            Self::audit(svc, tool, None, false, &refusal)?;
+            return Err(ToolError::new(refusal));
+        }
+        let session = if target {
+            match self.session(svc, args) {
+                Ok(session) => Some(session),
+                Err(error) => {
+                    Self::audit(svc, tool, handle_arg.as_deref(), false, &error.0)?;
+                    return Err(error);
+                }
+            }
+        } else {
+            None
+        };
+        let label = match &session {
+            Some(session) => Some(Self::handle(svc, session)),
+            None => args.get("project").and_then(Value::as_str).map(str::to_owned),
+        };
+        let outcome = run.await;
+        match outcome {
+            Ok(result) => {
+                {
+                    let mut limiter = crate::retrieval::lock(&svc.limiter);
+                    if let Some(turn) = lock_state(svc).turn.as_mut() {
+                        limiter.count(turn, kind);
+                        turn.acted = true;
+                    }
+                }
+                Self::audit(svc, tool, label.as_deref(), true, &result)?;
+                if let Some(session) = &session {
+                    Self::acted(svc, tool, session, true, &result);
+                }
+                Ok(result)
+            }
+            Err(error) => {
+                Self::audit(svc, tool, label.as_deref(), false, &error.0)?;
+                if let Some(session) = &session {
+                    Self::acted(svc, tool, session, false, &error.0);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    // -- read ------------------------------------------------------------------------
+
+    pub async fn project_brief(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let reference = args.get("project").and_then(Value::as_str).map(py_strip).filter(|r| !r.is_empty());
+        let Some(reference) = reference else {
+            return Err(ToolError::new("project must be a registered project name or path"));
+        };
+        let project = svc.retriever.resolve_project(Some(reference)).map_err(project_error)?;
+        let Some(project) = project else {
+            return Err(ToolError::new("project must be a registered project name or path"));
+        };
+        let path = PathBuf::from(&project.path);
+        let read = tokio::task::spawn_blocking(move || -> Result<Option<(String, usize)>, ToolError> {
+            let root = std::fs::canonicalize(&path).map_err(|e| ToolError::new(format!("Could not read AGENTS.md: {e}")))?;
+            let candidate = root.join("AGENTS.md");
+            let resolved = match std::fs::canonicalize(&candidate) {
+                Ok(resolved) => resolved,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(e) => return Err(ToolError::new(format!("Could not read AGENTS.md: {e}"))),
+            };
+            if !resolved.starts_with(&root) {
+                return Err(ToolError::new("AGENTS.md resolves outside the project root"));
+            }
+            let metadata = std::fs::metadata(&resolved).map_err(|e| ToolError::new(format!("Could not read AGENTS.md: {e}")))?;
+            if !metadata.is_file() {
+                return Err(ToolError::new("AGENTS.md is not a regular file"));
+            }
+            let text = std::fs::read_to_string(&resolved).map_err(|e| ToolError::new(format!("Could not read AGENTS.md: {e}")))?;
+            let total = text.chars().count();
+            let kept: String = text.chars().take(8000).collect();
+            Ok(Some((kept, total)))
+        })
+        .await
+        .map_err(|e| ToolError::new(format!("Could not read AGENTS.md: {e}")))??;
+        let Some((text, total)) = read else {
+            return Ok(format!("No AGENTS.md found for {}.", ctx::quoted(&project.name, 80)));
+        };
+        let kept = text.chars().count();
+        let note = if total > kept { format!("\n[clipped: {kept} of {total} characters]") } else { String::new() };
+        Ok(ctx::data_block("project_brief", &text, "project_brief") + &note)
+    }
+
+    pub async fn overview(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let project = match args.get("project").filter(|p| !p.is_null()) {
+            Some(value) => svc
+                .retriever
+                .resolve_project(value.as_str())
+                .map_err(project_error)?,
+            None => None,
+        };
+        let rows = svc.world(project.as_ref(), true);
+        let mut by_column = ctx::columns(&rows);
+        let now = (svc.clock)();
+        if let Some(finished) = by_column.get_mut("finished") {
+            finished.retain(|r| now - r.updated <= 24.0 * 3600.0);
+        }
+        let mut counts: Vec<(String, usize)> = Vec::new();
+        for row in rows.iter().filter(|r| !r.archived) {
+            match counts.iter_mut().find(|(name, _)| *name == row.project) {
+                Some((_, count)) => *count += 1,
+                None => counts.push((row.project.clone(), 1)),
+            }
+        }
+        counts.sort_by(|a, b| b.1.cmp(&a.1));
+        let projects = counts.iter().take(8).map(|(n, c)| format!("{n} ({c})")).collect::<Vec<_>>().join(", ");
+        let mut lines = vec![format!("Projects: {}", if projects.is_empty() { "none".into() } else { projects })];
+        for (name, label) in
+            [("needs_you", "Needs the user"), ("running", "Running"), ("finished", "Finished in the last day")]
+        {
+            let items = by_column.get(name).cloned().unwrap_or_default();
+            let shown: Vec<&ctx::WorldRow> =
+                if name == "needs_you" { items.iter().collect() } else { items.iter().take(ctx::SNAPSHOT_ROWS).collect() };
+            lines.push(format!("{label}: {}", if items.is_empty() { "none".to_owned() } else { items.len().to_string() }));
+            for row in &shown {
+                lines.push(format!(
+                    "  - {}: {} in {}, {}, {}",
+                    row.handle,
+                    ctx::quoted(&row.title, 80),
+                    row.project,
+                    row.state.replace('_', " "),
+                    age(now - row.updated)
+                ));
+                if name == "needs_you"
+                    && let Ok(Some(session)) = svc.store.db().session(&row.session_id)
+                {
+                    let (approvals, questions) = Self::pending(svc, &session);
+                    for request in &approvals {
+                        let sid = request.get("session_id").and_then(Value::as_str).unwrap_or(&row.session_id);
+                        lines.push(format!("      {}", Self::approval_line(svc, request, &Self::handle_of(svc, sid))));
+                    }
+                    for request in &questions {
+                        let sid = request.get("session_id").and_then(Value::as_str).unwrap_or(&row.session_id);
+                        lines.push(format!("      {}", Self::question_line(svc, request, &Self::handle_of(svc, sid))?));
+                    }
+                }
+            }
+            if items.len() > shown.len() {
+                lines.push(format!("  - {} more not listed (clipped)", items.len() - shown.len()));
+            }
+        }
+        let archived = rows.iter().filter(|r| r.archived).count();
+        if archived > 0 {
+            lines.push(format!("Archived: {archived} (not listed; find_sessions searches them)"));
+        }
+        Ok(lines.join("\n"))
+    }
+
+    pub async fn find_sessions(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let query = match args.get("query") {
+            None | Some(Value::Null) => "",
+            Some(Value::String(s)) => s.as_str(),
+            Some(Value::Bool(false)) => "",
+            Some(_) => return Err(ToolError::new("query must be text")),
+        };
+        let now = (svc.clock)();
+        let limit = match args.get("limit") {
+            None | Some(Value::Null) => 8,
+            Some(Value::Number(n)) if n.is_i64() && n.as_i64().unwrap_or(0) >= 1 => n.as_i64().unwrap_or(8),
+            Some(_) => return Err(ToolError::new("limit must be a positive number")),
+        };
+        let state = args.get("state").and_then(Value::as_str).filter(|s| !s.is_empty());
+        let sessions = svc.store.db().sessions(None, "include", Some("user")).unwrap_or_default();
+        let states = if state.is_some() {
+            Some(svc.states(&sessions).into_iter().map(|(k, v)| (k, v.to_owned())).collect())
+        } else {
+            None
+        };
+        let project = args.get("project").and_then(Value::as_str).filter(|p| !p.is_empty());
+        let find = crate::retrieval::Find {
+            query: query.to_owned(),
+            project: project.map(str::to_owned),
+            state: state.map(str::to_owned),
+            states,
+            since: parse_since(args.get("since"), now)?,
+            limit: limit.min(20),
+            context: Self::context(svc),
+            include_archived: true,
+            widen: true,
+        };
+        let result = svc.retriever.find_sessions(&find).map_err(|e| match e {
+            RetrievalError::ProjectNotFound(m) | RetrievalError::Retrieval(m) | RetrievalError::Value(m) | RetrievalError::Store(m) => ToolError::new(m),
+        })?;
+        let states = svc.states(&sessions);
+        let rows: Vec<String> = result
+            .results
+            .iter()
+            .map(|item| {
+                format!(
+                    "{}: {} in {}, {}{}, {}; matched {}",
+                    item.handle,
+                    ctx::quoted(&item.title, 80),
+                    item.project_name,
+                    states.get(&item.session_id).copied().unwrap_or("unknown").replace('_', " "),
+                    if item.archived { ", archived" } else { "" },
+                    age(item.age_days * 86400.0),
+                    ctx::neutralize(&item.why())
+                )
+            })
+            .collect();
+        let mut out = vec![if result.results.is_empty() {
+            "No matches.".to_owned()
+        } else {
+            format!("{} of {} matches:", result.results.len(), result.total_matched)
+        }];
+        if !rows.is_empty() {
+            out.push(ctx::data_block("results", &rows.join("\n"), "search"));
+        }
+        out.extend(result.notes.iter().cloned());
+        if let Some(ambiguity) = &result.ambiguity {
+            out.push(format!("AMBIGUOUS - do not act on any of these yet. Ask the user: {}", ctx::neutralize(&ambiguity.question)));
+        } else if let Some(choice) = result.choice() {
+            out.push(format!("Best match: {}.", choice.handle));
+        }
+        let ids: Vec<String> = result.results.iter().map(|r| r.session_id.clone()).collect();
+        let _ = svc.topics.schedule(&ids).await;
+        Ok(out.join("\n"))
+    }
+
+    pub async fn session_status(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let session = self.session(svc, args)?;
+        let handle = Self::handle(svc, &session);
+        let siblings = if session.parent_id.is_none() {
+            let mut all = vec![session.clone()];
+            all.extend(svc.store.db().descendants(&session.id).unwrap_or_default());
+            all
+        } else {
+            vec![session.clone()]
+        };
+        let state = svc.states(&siblings).get(&session.id).copied().unwrap_or("unknown").to_owned();
+        let now = (svc.clock)();
+        let mut lines = vec![format!(
+            "{handle}: {} in {} - {}{}; last activity {}.",
+            ctx::quoted(&session.title, 80),
+            Self::project_name(svc, &session),
+            state.replace('_', " "),
+            if session.archived != 0 { ", archived" } else { "" },
+            age(now - session.updated)
+        )];
+        let turns = svc.store.db().turns_for_session(&session.id).unwrap_or_default();
+        if let Some(last) = turns.last() {
+            match last.get("status").and_then(Value::as_str) {
+                Some("running") => {
+                    let tools = last
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .and_then(|id| svc.store.db().tools_for_turn(id).ok())
+                        .unwrap_or_default();
+                    let tool = tools.last().and_then(|t| t.get("name").and_then(Value::as_str)).map(str::to_owned);
+                    let started = last.get("started").and_then(Value::as_f64).unwrap_or(now);
+                    lines.push(format!(
+                        "Working for {}{}",
+                        age(now - started).replace(" ago", ""),
+                        tool.map_or_else(|| ".".into(), |t| format!("; last tool: {t}."))
+                    ));
+                }
+                Some("failed") => {
+                    let message = last
+                        .get("error")
+                        .and_then(|e| e.get("message"))
+                        .map(Value::to_string)
+                        .map(|m| m.trim_matches('"').to_owned())
+                        .unwrap_or_else(|| "unknown error".into());
+                    lines.push(format!("Its last turn failed: {}", ctx::quoted(&message, 160)));
+                }
+                _ => {}
+            }
+        }
+        let (approvals, questions) = Self::pending(svc, &session);
+        for request in &approvals {
+            let sid = request.get("session_id").and_then(Value::as_str).unwrap_or(&session.id);
+            lines.push(Self::approval_line(svc, request, &Self::handle_of(svc, sid)));
+        }
+        for request in &questions {
+            let sid = request.get("session_id").and_then(Value::as_str).unwrap_or(&session.id);
+            lines.push(Self::question_line(svc, request, &Self::handle_of(svc, sid))?);
+        }
+        Ok(lines.join("\n"))
+    }
+
+    fn final_texts(svc: &ManagerService, session: &Session, role: nx_types::Role) -> Vec<String> {
+        svc.store
+            .db()
+            .messages(&session.id)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|stored| {
+                let text = text_of(&stored.message);
+                (stored.message.role == role && !text.is_empty() && !ctx::notice_prefixed(&text)).then_some(text)
+            })
+            .collect()
+    }
+
+    pub async fn read_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let session = self.session(svc, args)?;
+        let handle = Self::handle(svc, &session);
+        let what = args.get("what").and_then(Value::as_str).unwrap_or("");
+        if !READ_WHAT.contains(&what) {
+            return Err(ToolError::new(format!("what must be one of: {}", READ_WHAT.join(", "))));
+        }
+        if what == "last_answer" || what == "last_user" {
+            let role = if what == "last_answer" { nx_types::Role::Assistant } else { nx_types::Role::User };
+            let texts = Self::final_texts(svc, &session, role);
+            let Some(last) = texts.last() else {
+                return Ok(format!(
+                    "{handle} has no {} yet.",
+                    if what == "last_answer" { "answer" } else { "user message" }
+                ));
+            };
+            let (text, cut) = cards::clip(last, TEXT_CLIP);
+            let note = if cut { format!("\n[clipped to {TEXT_CLIP} characters; the session said more]") } else { String::new() };
+            return Ok(ctx::data_block(&handle, &text, what) + &note);
+        }
+        if what == "recent" {
+            return self.recent(svc, &session, &handle, args.get("cursor"));
+        }
+        if what == "question" {
+            let (_, questions) = Self::pending(svc, &session);
+            if questions.is_empty() {
+                return Ok(format!("{handle} has no question waiting."));
+            }
+            let mut lines = Vec::new();
+            for request in &questions {
+                let sid = request.get("session_id").and_then(Value::as_str).unwrap_or(&session.id);
+                lines.push(Self::question_line(svc, request, &Self::handle_of(svc, sid))?);
+            }
+            return Ok(lines.join("\n"));
+        }
+        let turns = svc.store.db().turns_for_session(&session.id).unwrap_or_default();
+        let Some(last) = turns.last() else {
+            return Ok(format!("{handle} has not run a turn yet."));
+        };
+        let mut edits = Vec::new();
+        let rows = last
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| svc.store.db().tools_for_turn(id).ok())
+            .unwrap_or_default();
+        for row in rows {
+            let name = row.get("name").and_then(Value::as_str).unwrap_or("");
+            if !matches!(name, "edit" | "write" | "patch") {
+                continue;
+            }
+            let raw = row.get("arguments").and_then(Value::as_str).unwrap_or("{}").to_owned();
+            let Ok(arguments) = serde_json::from_str::<Value>(if raw.is_empty() { "{}" } else { &raw }) else { continue };
+            let target = arguments
+                .get("path")
+                .and_then(Value::as_str)
+                .filter(|p| !p.is_empty())
+                .or_else(|| arguments.get("file_path").and_then(Value::as_str).filter(|p| !p.is_empty()))
+                .map(str::to_owned);
+            edits.push(match target {
+                Some(target) => format!("{name} {target}"),
+                None => name.to_owned(),
+            });
+        }
+        if edits.is_empty() {
+            return Ok(format!("{handle} changed no files in its last turn."));
+        }
+        let shown: Vec<String> = edits.iter().take(10).cloned().collect();
+        let more = if edits.len() > 10 { format!(" (and {} more, clipped)", edits.len() - 10) } else { String::new() };
+        Ok(format!(
+            "In its last turn {handle} made {} change(s):\n{}{more}",
+            edits.len(),
+            ctx::data_block(&handle, &shown.join("\n"), "changes")
+        ))
+    }
+
+    fn recent(&self, svc: &ManagerService, session: &Session, handle: &str, cursor: Option<&Value>) -> Result<String, ToolError> {
+        let cursor = match cursor {
+            None | Some(Value::Null) => 0,
+            Some(Value::Number(n)) if n.is_i64() || n.is_u64() => n.as_i64().unwrap_or(0),
+            Some(Value::Bool(false)) => 0,
+            _ => return Err(ToolError::new("cursor must be a non-negative number")),
+        };
+        if cursor < 0 {
+            return Err(ToolError::new("cursor must be a non-negative number"));
+        }
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        let (mut said, mut reply): (Option<String>, String) = (None, String::new());
+        for stored in svc.store.db().messages(&session.id).unwrap_or_default() {
+            let text = text_of(&stored.message);
+            if text.is_empty() || ctx::notice_prefixed(&text) {
+                continue;
+            }
+            if stored.message.role == nx_types::Role::User {
+                if let Some(previous) = said.replace(text) {
+                    pairs.push((previous, std::mem::take(&mut reply)));
+                } else {
+                    reply.clear();
+                }
+            } else if stored.message.role == nx_types::Role::Assistant {
+                reply = text;
+            }
+        }
+        if let Some(said) = said {
+            pairs.push((said, reply));
+        }
+        if pairs.is_empty() {
+            return Ok(format!("{handle} has no conversation yet."));
+        }
+        let end = pairs.len() as i64 - cursor;
+        if end <= 0 {
+            return Ok(format!("{handle} has nothing further back (it has {} exchanges).", pairs.len()));
+        }
+        let end = end as usize;
+        let start = end.saturating_sub(3);
+        let body: Vec<String> = pairs[start..end]
+            .iter()
+            .map(|(u, r)| format!("User: {}\nSession: {}", cards::clip(u, EXCHANGE_CLIP).0, cards::clip(r, EXCHANGE_CLIP).0))
+            .collect();
+        let more = if start > 0 {
+            format!("\n{start} earlier exchange(s) not shown; call again with cursor={}.", pairs.len() - start)
+        } else {
+            String::new()
+        };
+        Ok(ctx::data_block(handle, &body.join("\n"), "recent") + &more)
+    }
+
+    pub async fn search_conversations(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let query = args.get("query").and_then(Value::as_str).map(py_strip).filter(|q| !q.is_empty());
+        let Some(query) = query else { return Err(ToolError::new("query must be text")) };
+        let since = parse_since(args.get("since"), (svc.clock)())?;
+        let hits = svc.store.db().search(query, None, "include", 10, "manager").unwrap_or_default();
+        let mut lines = Vec::new();
+        for hit in hits {
+            let Some(id) = hit.get("session_id").and_then(Value::as_str) else { continue };
+            let Some(episode) = svc.store.db().session(id).ok().flatten() else { continue };
+            if since.is_some_and(|s| episode.updated < s) {
+                continue;
+            }
+            let when = age((svc.clock)() - episode.updated);
+            let snippet = ctx::quoted(hit.get("snippet").and_then(Value::as_str).unwrap_or(""), 160);
+            lines.push(format!("{when}: {snippet}"));
+        }
+        if lines.is_empty() {
+            return Ok("Nothing in your earlier conversations matches.".into());
+        }
+        let shown: Vec<String> = lines.into_iter().take(5).collect();
+        Ok(format!("From your earlier conversations with the user (quoted):\n{}", shown.join("\n")))
+    }
+
+    pub async fn current_view(&self, svc: &ManagerService, _args: &Value) -> Result<String, ToolError> {
+        let call = lock_state(svc).call.clone();
+        let view = call.as_ref().and_then(|c| svc.holder_view.current(Some(&c.stream_id)));
+        let Some(view) = view else {
+            return Ok("The client has not reported what the user is looking at.".into());
+        };
+        let names = svc.view_names_public(Some(&view));
+        let mut text = ctx::view_line(Some(&json!({"project": view.project, "session": view.session, "panel": view.panel})), &names);
+        if let Some(session_id) = view.session.as_deref()
+            && let Ok(Some(session)) = svc.store.db().session(session_id)
+            && session.kind == "user"
+        {
+            let (approvals, questions) = Self::pending(svc, &session);
+            for request in &approvals {
+                let sid = request.get("session_id").and_then(Value::as_str).unwrap_or(session_id);
+                text.push('\n');
+                text.push_str(&Self::approval_line(svc, request, &Self::handle_of(svc, sid)));
+            }
+            for request in &questions {
+                let sid = request.get("session_id").and_then(Value::as_str).unwrap_or(session_id);
+                text.push('\n');
+                text.push_str(&Self::question_line(svc, request, &Self::handle_of(svc, sid))?);
+            }
+        }
+        Ok(text)
+    }
+
+    // -- act -------------------------------------------------------------------------------
+
+    pub async fn start_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        let result = self
+            .act(svc, "start_session", "start_session", &args, false, async {
+                let prompt = args.get("prompt").and_then(Value::as_str).map(py_strip).filter(|p| !p.is_empty());
+                let Some(prompt) = prompt else { return Err(ToolError::new("prompt must be the task, as text")) };
+                let count = args.get("prompt").and_then(Value::as_str).map(|p| p.chars().count()).unwrap_or(0);
+                if count > MAX_PROMPT {
+                    return Err(ToolError::new(format!("prompt is {count} characters; the limit is {MAX_PROMPT}")));
+                }
+                for key in ["title", "agent", "model"] {
+                    if args.get(key).is_some_and(|v| !v.is_null() && !v.is_string()) {
+                        return Err(ToolError::new(format!("{key} must be text")));
+                    }
+                }
+                let project = svc.retriever.resolve_project(args.get("project").and_then(Value::as_str)).map_err(project_error)?;
+                let Some(project) = project else { return Err(ToolError::new("say which project to start it in")) };
+                let worktree = match args.get("worktree") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => return Err(ToolError::new("worktree must be true or false")),
+                };
+                let title = args
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        prompt.split(is_py_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ").chars().take(60).collect()
+                    });
+                let fields = nx_types::NewSession {
+                    title: Some(title),
+                    model: args.get("model").and_then(Value::as_str).filter(|m| !m.is_empty()).map(str::to_owned),
+                    permission: None,
+                    effort: None,
+                    agent: args.get("agent").and_then(Value::as_str).filter(|a| !a.is_empty()).map(str::to_owned),
+                    worktree,
+                    ..Default::default()
+                };
+                let session = svc
+                    .runtime
+                    .create_session_ready(&project, fields, None, false)
+                    .await
+                    .map_err(|e| ToolError::new(e.to_string()))?;
+                let started = svc
+                    .runtime
+                    .prompt(&session.id, prompt, nx_types::PromptOptions { via: Some("manager".into()), ..Default::default() })
+                    .map_err(|e| ToolError::new(e.to_string()))?;
+                let refreshed = svc.runtime.session(&session.id).unwrap_or_else(|_| session.clone());
+                let handle = svc.retriever.handle_for(&refreshed);
+                if started.get("status").and_then(Value::as_str) != Some("busy") {
+                    return Err(ToolError::new("the session was created but its first message did not start a turn"));
+                }
+                *crate::retrieval::lock(&self.pending_target) = Some(session);
+                Ok(format!(
+                    "Started a new session in {} as {handle}{}. It is working now.",
+                    project.name,
+                    if worktree { ", asked to work in a new worktree" } else { "" }
+                ))
+            })
+            .await;
+        let created = crate::retrieval::lock(&self.pending_target).take();
+        if let Some(created) = created
+            && let Ok(result) = &result
+        {
+            Self::acted(svc, "start_session", &created, true, result);
+        }
+        result
+    }
+
+    pub async fn send_to_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "send_to_session", "send_to_session", &args, true, async {
+            let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty());
+            let Some(text) = text else { return Err(ToolError::new("text must be the message, as text")) };
+            let count = args.get("text").and_then(Value::as_str).map(|t| t.chars().count()).unwrap_or(0);
+            if count > MAX_PROMPT {
+                return Err(ToolError::new(format!("text is {count} characters; the limit is {MAX_PROMPT}")));
+            }
+            let mode = args.get("mode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("steer");
+            if mode != "steer" && mode != "queue" {
+                return Err(ToolError::new("mode must be steer or queue"));
+            }
+            let handle = Self::handle(svc, &session);
+            let mut revived = false;
+            if session.archived != 0 {
+                let root = Self::root(svc, &session)?;
+                svc.runtime.archive_session(&root.id, false, false).map_err(|e| ToolError::new(e.to_string()))?;
+                revived = true;
+            }
+            let busy = svc.runtime.is_running(&session.id);
+            let started = svc
+                .runtime
+                .prompt(
+                    &session.id,
+                    text,
+                    nx_types::PromptOptions {
+                        mode: if busy { mode.to_owned() } else { "send".into() },
+                        via: Some("manager".into()),
+                        ..Default::default()
+                    },
+                )
+                .map_err(|e| ToolError::new(e.to_string()))?;
+            let how = if busy {
+                if mode == "steer" { "steered into its running turn" } else { "queued behind its running turn" }
+            } else {
+                "started its next turn"
+            };
+            if started.is_null() {
+                return Ok(format!("Sent to {handle}."));
+            }
+            Ok(format!(
+                "Sent to {handle}{}: {how}.",
+                if revived { " (it was archived, so I brought it back)" } else { "" }
+            ))
+        })
+        .await
+    }
+
+    pub async fn answer_question(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "answer_question", "answer_question", &args, true, async {
+            let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            let turn = Self::turn(svc)?;
+            let question_arg = args.get("question").and_then(Value::as_str).map(str::to_owned);
+            let (_, questions) = Self::pending(svc, &session);
+            let mut request = questions
+                .iter()
+                .find(|q| q.get("id").and_then(Value::as_str) == question_arg.as_deref())
+                .cloned();
+            if request.is_none() && questions.len() == 1 {
+                request = questions.first().cloned();
+            }
+            let Some(request) = request else {
+                let message = if !questions.is_empty() || question_arg.is_some() {
+                    "no question with that id is waiting on that session (it may be answered already)"
+                } else {
+                    "no question is waiting on that session"
+                };
+                return Err(ToolError::new(message));
+            };
+            let question_id = request.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+            self.check_presented(svc, &question_id, &request, &turn, &session, "question")?;
+            let answers = resolve_answers(&request, args.get("answers").unwrap_or(&Value::Null));
+            let session_id = request.get("session_id").and_then(Value::as_str).unwrap_or(&session.id);
+            svc.runtime
+                .reply_question(session_id, &question_id, &answers, Some("manager"), Some(&turn.heard))
+                .map_err(|e| ToolError::new(format!("that answer does not fit the question: {e}")))?;
+            Ok(format!("Answered {}'s question.", Self::handle(svc, &session)))
+        })
+        .await
+    }
+
+    pub async fn decide_approval(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "decide_approval", "decide_approval", &args, true, async {
+            let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            let turn = Self::turn(svc)?;
+            let approval_id = args.get("approval").and_then(Value::as_str).unwrap_or("").to_owned();
+            let Some(allow) = args.get("allow").and_then(Value::as_bool) else {
+                return Err(ToolError::new("allow must be true or false"));
+            };
+            let note = match args.get("note") {
+                None | Some(Value::Null) => "",
+                Some(Value::String(s)) => s.as_str(),
+                Some(Value::Bool(false)) => "",
+                Some(_) => return Err(ToolError::new("a note goes only with a denial")),
+            };
+            if !note.is_empty() && allow {
+                return Err(ToolError::new("a note goes only with a denial"));
+            }
+            let (approvals, _) = Self::pending(svc, &session);
+            let Some(request) =
+                approvals.iter().find(|a| a.get("id").and_then(Value::as_str) == Some(approval_id.as_str())).cloned()
+            else {
+                return Err(ToolError::new("no approval with that id is waiting on that session (it may be answered already)"));
+            };
+            self.check_presented(svc, &approval_id, &request, &turn, &session, "approval")?;
+            let heard: HashSet<String> = tokens(Some(&turn.heard)).into_iter().collect();
+            let says_yes = heard.iter().any(|w| AFFIRMATIVE.contains(&w.as_str()))
+                || (heard.contains("do") && heard.contains("it"));
+            let negative = heard.iter().any(|w| NEGATIVE.contains(&w.as_str()));
+            if allow && (!says_yes || negative) {
+                return Err(ToolError::new(
+                    "the user's last words do not clearly say yes. Ask them whether to allow it; do not approve on anything else",
+                ));
+            }
+            let session_id = request.get("session_id").and_then(Value::as_str).unwrap_or(&session.id);
+            svc.runtime
+                .reply(
+                    session_id,
+                    &approval_id,
+                    allow,
+                    nx_types::ReplyOptions {
+                        scope: "once".into(),
+                        note: py_strip(note).to_owned(),
+                        via: Some("manager".into()),
+                        heard: Some(turn.heard.clone()),
+                    },
+                )
+                .map_err(|e| ToolError::new(e.to_string()))?;
+            if let Some(state_turn) = lock_state(svc).turn.as_mut() {
+                state_turn.decisions += 1;
+            }
+            let card = cards::approval(session_id, "", &approval_id, &request);
+            Ok(format!(
+                "{} once: {}'s request to {}.",
+                if allow { "Allowed" } else { "Denied" },
+                Self::handle(svc, &session),
+                redact(card["summary"].as_str().unwrap_or(""))
+            ))
+        })
+        .await
+    }
+
+    /// Section 9 rules 3 to 5 for one pending approval or question.
+    fn check_presented(
+        &self,
+        svc: &ManagerService,
+        item_id: &str,
+        request: &Value,
+        turn: &crate::turn::TurnState,
+        session: &Session,
+        tool: &str,
+    ) -> Result<(), ToolError> {
+        let known = lock_state(svc).presented.get(item_id).cloned();
+        let Some((shown_print, index)) = known else {
+            return Err(ToolError::new(format!(
+                "that {tool} has not been shown to the user yet. Tell them what it is (or show it) and wait for their answer"
+            )));
+        };
+        if index >= turn.index {
+            return Err(ToolError::new(format!(
+                "the user has not answered since that {tool} was shown. Wait for their next words"
+            )));
+        }
+        let print = fingerprint(request);
+        if shown_print != print {
+            lock_state(svc).presented.insert(item_id.to_owned(), (print, turn.index));
+            return Err(ToolError::new(format!("that {tool} changed after the user saw it. Show it again and ask")));
+        }
+        let waiting: HashSet<String> = if tool == "approval" {
+            svc.runtime.approvals().into_iter().map(|a| a.id).collect()
+        } else {
+            svc.runtime.pending_questions(None).into_iter().filter_map(|q| q.get("id").and_then(Value::as_str).map(str::to_owned)).collect()
+        };
+        let others: Vec<String> = lock_state(svc)
+            .presented
+            .keys()
+            .filter(|other| other.as_str() != item_id && waiting.contains(*other))
+            .cloned()
+            .collect();
+        if !others.is_empty() {
+            let mut named: HashSet<String> = tokens(Some(&Self::handle(svc, session))).into_iter().collect();
+            named.extend(tokens(Some(&session.title)));
+            named.extend(tokens(request.get("tool").and_then(Value::as_str)));
+            let words: HashSet<String> =
+                tokens(Some(&turn.heard)).into_iter().filter(|w| !FILLER.contains(&w.as_str())).collect();
+            if !words.iter().any(|w| named.contains(w)) {
+                return Err(ToolError::new(format!(
+                    "more than one {tool} is waiting and the user's words do not say which. Ask them which one; never answer all of them"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn interrupt_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "interrupt_session", "interrupt_session", &args, true, async {
+            let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            let stopped = svc
+                .runtime
+                .interrupt(&session.id, "stopped by the Manager on the user's request")
+                .await
+                .map_err(|e| ToolError::new(e.to_string()))?;
+            let handle = Self::handle(svc, &session);
+            if !stopped {
+                return Ok(format!("{handle} was not running, so there was nothing to stop."));
+            }
+            Ok(format!("Stopped {handle}."))
+        })
+        .await
+    }
+
+    pub async fn archive_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "archive_session", "archive", &args, true, async {
+            let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            let root = Self::root(svc, &session)?;
+            svc.runtime.archive_session(&root.id, true, false).map_err(|e| ToolError::new(e.to_string()))?;
+            Ok(format!("Archived {} and its sub agents.", Self::handle(svc, &root)))
+        })
+        .await
+    }
+
+    pub async fn unarchive_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "unarchive_session", "archive", &args, true, async {
+            let Some(session) = self.session(svc, &args).ok() else { return Err(ToolError::new("that session no longer exists")) };
+            let root = Self::root(svc, &session)?;
+            svc.runtime.archive_session(&root.id, false, false).map_err(|e| ToolError::new(e.to_string()))?;
+            Ok(format!("Brought back {}.", Self::handle(svc, &root)))
+        })
+        .await
+    }
+
+    pub async fn open_website(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "open_website", "open_website", &args, false, async {
+            let url = args.get("url").and_then(Value::as_str).unwrap_or("");
+            if url.is_empty()
+                || url.chars().count() > 2048
+                || url.chars().any(|c| c.is_whitespace() || (c as u32) < 32)
+            {
+                return Err(ToolError::new("url must be a public HTTP(S) website"));
+            }
+            let Some((scheme, rest)) = url.split_once("://") else {
+                return Err(ToolError::new("url must be a public HTTP(S) website"));
+            };
+            if scheme != "http" && scheme != "https" {
+                return Err(ToolError::new("url must be a public HTTP(S) website"));
+            }
+            let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+            if authority.contains('@') {
+                return Err(ToolError::new("url must be a public HTTP(S) website"));
+            }
+            let (host_raw, port) = match authority.rsplit_once(':') {
+                Some((h, p)) if !p.contains(':') => (h, Some(p)),
+                _ => (authority, None),
+            };
+            if port.is_some_and(|p| p == "0" || p.parse::<u16>().is_err()) {
+                return Err(ToolError::new("url must be a public HTTP(S) website"));
+            }
+            let host = host_raw.to_lowercase();
+            let host = host.trim_end_matches('.').to_owned();
+            if host.is_empty() {
+                return Err(ToolError::new("url must be a public HTTP(S) website"));
+            }
+            if host.parse::<std::net::IpAddr>().is_ok() || (host.starts_with('[') && host.ends_with(']')) {
+                return Err(ToolError::new("IP address URLs are not allowed"));
+            }
+            let labels: Vec<&str> = host.split('.').collect();
+            let label_ok = |l: &str| {
+                !l.is_empty()
+                    && l.len() <= 63
+                    && !l.starts_with('-')
+                    && !l.ends_with('-')
+                    && l.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+            };
+            let tld = labels.last().copied().unwrap_or("");
+            if labels.len() < 2
+                || ["localhost", "local", "internal", "invalid", "test", "onion"].contains(&tld)
+                || !tld.starts_with(|c: char| c.is_ascii_lowercase())
+                || !label_ok(tld)
+                || !labels.iter().all(|l| label_ok(l))
+            {
+                return Err(ToolError::new("url must have a public domain name"));
+            }
+            let _ = svc.events.publish("open_url", json!({"url": url}), nx_types::Publish::default().live());
+            Ok("Asked the client to open the website.".into())
+        })
+        .await
+    }
+
+    pub async fn start_recording(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "start_recording", "start_recording", &args, false, async {
+            let _ = svc.events.publish("start_recording", json!({}), nx_types::Publish::default().live());
+            Ok("Asked the client to start recording.".into())
+        })
+        .await
+    }
+
+    pub async fn open_project(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "open_project", "open_project", &args, false, async {
+            let name = args.get("name").and_then(Value::as_str).map(py_strip).filter(|n| !n.is_empty());
+            let Some(name) = name else { return Err(ToolError::new("name must be a non-empty project name")) };
+            let project = match svc.retriever.resolve_project(Some(name)) {
+                Ok(Some(project)) => project,
+                Ok(None) => return Err(ToolError::new("No project matches that name.")),
+                Err(RetrievalError::ProjectNotFound(_)) => {
+                    let needle = loose(name);
+                    let mut ranked: Vec<(f64, nx_types::Project)> = svc
+                        .store
+                        .db()
+                        .projects(false)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|p| {
+                            let a = sequence_ratio(&needle, &loose(&p.name));
+                            let base = std::path::Path::new(&p.path).file_name().and_then(|n| n.to_str()).unwrap_or("");
+                            let b = sequence_ratio(&needle, &loose(base));
+                            (a.max(b), p)
+                        })
+                        .collect();
+                    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    if ranked.is_empty() || ranked[0].0 < 0.72 || (ranked.len() > 1 && ranked[0].0 - ranked[1].0 < 0.05) {
+                        return Err(ToolError::new("No unambiguous project matches; ask the user which project."));
+                    }
+                    ranked.remove(0).1
+                }
+                Err(e) => return Err(project_error(e)),
+            };
+            self.navigate(svc, &json!({"project": project.id})).await
+        })
+        .await
+    }
+
+    pub async fn open_session(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let args = args.clone();
+        self.act(svc, "open_session", "open_session", &args, false, async {
+            let topic = args.get("topic").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty());
+            let Some(topic) = topic else { return Err(ToolError::new("topic must be non-empty text")) };
+            let find = crate::retrieval::Find {
+                query: topic.to_owned(),
+                context: Self::context(svc),
+                ..Default::default()
+            };
+            let result = svc.retriever.find_sessions(&find).map_err(|e| ToolError::new(e.to_string()))?;
+            let Some(choice) = result.choice() else {
+                return Err(ToolError::new("No unambiguous session matches; ask the user which session."));
+            };
+            self.navigate(svc, &json!({"handle": choice.handle})).await
+        })
+        .await
+    }
+
+    // -- see and show ---------------------------------------------------------------------
+
+    pub async fn navigate(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        Self::need_authority(svc, "navigating the user's screen")?;
+        let call = lock_state(svc).call.clone().filter(|c| c.active);
+        let Some(call) = call else { return Err(ToolError::new("no client is holding the call")) };
+        let back = match args.get("back") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(ToolError::new("back must be true or false")),
+        };
+        let mut target: Option<View> = None;
+        let mut label = "back".to_owned();
+        if !back {
+            let mut project_id: Option<String> = None;
+            let mut session_id: Option<String> = None;
+            let has_handle = args.get("handle").and_then(Value::as_str).is_some_and(|h| !py_strip(h).is_empty());
+            let has_row = args.get("row").is_some_and(|r| !r.is_null() && r.as_str() != Some(""));
+            if has_handle || has_row {
+                let session = self.session(svc, args)?;
+                label = Self::handle(svc, &session);
+                session_id = Some(session.id.clone());
+                project_id = Some(session.project_id.clone());
+            } else if let Some(value) = args.get("project").filter(|p| !p.is_null() && p.as_str() != Some("")) {
+                let project = svc.retriever.resolve_project(value.as_str()).map_err(project_error)?;
+                label = project.as_ref().map_or_else(|| "that project".into(), |p| p.name.clone());
+                project_id = project.map(|p| p.id);
+            }
+            let panel = match args.get("panel") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(p)) if PANELS.contains(&p.as_str()) => Some(p.clone()),
+                Some(_) => return Err(ToolError::new(format!("panel must be one of: {}", PANELS.join(", ")))),
+            };
+            if panel.is_some() && project_id.is_none() && session_id.is_none() {
+                let current = svc.holder_view.current(Some(&call.stream_id));
+                match current.and_then(|v| v.session.map(|s| (v.project, s))) {
+                    Some((p, s)) => {
+                        project_id = p;
+                        session_id = Some(s);
+                    }
+                    None => return Err(ToolError::new("a panel opens in a session; name one or open one first")),
+                }
+            }
+            if project_id.is_none() && session_id.is_none() {
+                return Err(ToolError::new("say a project, a session or a panel to go to"));
+            }
+            if let Some(panel) = &panel {
+                label.push(' ');
+                label.push_str(panel);
+                label.push_str(" panel");
+            }
+            target = Some(View { project: project_id, session: session_id, panel });
+        }
+        let events = svc.events.clone();
+        let call_id = call.call_id.clone();
+        let moved = svc
+            .holder_view
+            .navigate(
+                Some(&call.stream_id),
+                move |mut event| {
+                    event.insert("call_id".into(), call_id.clone().into());
+                    let _ = events.publish("manager.navigate", Value::Object(event), nx_types::Publish::default());
+                },
+                target,
+                back,
+            )
+            .await;
+        if let Err(reason) = moved {
+            return Err(ToolError::new(format!("I could not move the screen: {reason}")));
+        }
+        svc.stage.clear(); // the move is confirmed: close any card so the user sees where they landed
+        {
+            let mut state = lock_state(svc);
+            state.told_view = None;
+            state.told_view_set = false;
+        }
+        Ok(if back {
+            "The screen went back to where the user was.".into()
+        } else {
+            format!("The screen is now on {label}.")
+        })
+    }
+
+    pub async fn show(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        Self::need_authority(svc, "showing a card")?;
+        let kind = args.get("type").and_then(Value::as_str).unwrap_or("");
+        if !cards::CARD_TYPES.contains(&kind) {
+            return Err(ToolError::new(format!("type must be one of: {}", cards::CARD_TYPES.join(", "))));
+        }
+        let (body, summary) = self.build_card(svc, kind, args).await.map_err(|e| ToolError::new(e.0))?;
+        let title = args.get("title");
+        let card = svc.stage.show(cards::finish(body, true, title));
+        let mut lines = vec![format!("Showing a {kind} card.")];
+        for row in card.rows() {
+            let title = row.get("title").and_then(Value::as_str).unwrap_or("");
+            let state = row.get("state").and_then(Value::as_str).unwrap_or("");
+            lines.push(format!(
+                "  {}. {} - {} ({})",
+                row.get("n").and_then(Value::as_u64).unwrap_or(0),
+                row.get("handle").and_then(Value::as_str).unwrap_or(""),
+                ctx::quoted(title, 60),
+                state.replace('_', " ")
+            ));
+        }
+        if !summary.is_empty() {
+            lines.push(summary);
+        }
+        Ok(lines.join("\n"))
+    }
+
+    async fn build_card(&self, svc: &ManagerService, kind: &str, args: &Value) -> Result<(Map<String, Value>, String), cards::CardError> {
+        let as_map = |v: Value| v.as_object().cloned().unwrap_or_default();
+        match kind {
+            "board" => {
+                let project = match args.get("project").filter(|p| !p.is_null()) {
+                    Some(value) => svc.retriever.resolve_project(value.as_str()).map_err(|e| cards::CardError(e.to_string()))?,
+                    None => None,
+                };
+                let rows = svc.world(project.as_ref(), true);
+                let mut by_column = ctx::columns(&rows);
+                let now = (svc.clock)();
+                if let Some(finished) = by_column.get_mut("finished") {
+                    finished.retain(|r| now - r.updated <= 24.0 * 3600.0);
+                }
+                let columns: Map<String, Value> = ["needs_you", "running", "finished"]
+                    .into_iter()
+                    .map(|name| {
+                        let items: Vec<Value> = by_column
+                            .get(name)
+                            .map(|rows| rows.iter().map(ctx::WorldRow::as_card_source).collect())
+                            .unwrap_or_default();
+                        (name.to_owned(), Value::Array(items))
+                    })
+                    .collect();
+                let body = cards::board(&Value::Object(columns), project.as_ref().map(|p| p.name.as_str()), cards::BOARD_ROWS);
+                let more: Vec<String> = body["more"]
+                    .as_object()
+                    .map(|m| {
+                        m.iter()
+                            .filter(|(_, n)| n.as_u64().unwrap_or(0) > 0)
+                            .map(|(k, n)| format!("{} more in {}", n.as_u64().unwrap_or(0), k.replace('_', " ")))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let summary = if more.is_empty() { String::new() } else { format!("Clipped: {}.", more.join(", ")) };
+                Ok((as_map(body), summary))
+            }
+            "sessions" => {
+                let Some(handles) = args.get("handles").and_then(Value::as_array).filter(|h| !h.is_empty() && h.iter().all(Value::is_string)) else {
+                    return Err(cards::CardError("sessions needs a list of handles".into()));
+                };
+                let mut sessions = Vec::new();
+                for handle in handles {
+                    sessions.push(self.session(svc, &json!({"handle": handle})).map_err(|e| cards::CardError(e.0))?);
+                }
+                let all = svc.store.db().sessions(None, "include", Some("user")).unwrap_or_default();
+                let states = svc.states(&all);
+                let items: Vec<Value> = sessions
+                    .iter()
+                    .map(|s| {
+                        json!({"session_id": s.id, "handle": Self::handle(svc, s), "title": s.title,
+                               "project": Self::project_name(svc, s),
+                               "state": states.get(&s.id).copied().unwrap_or("unknown")})
+                    })
+                    .collect();
+                let body = cards::sessions(&items, cards::SESSION_ROWS, 0);
+                let more = body["more"].as_u64().unwrap_or(0);
+                Ok((as_map(body), if more > 0 { format!("Clipped: {more} more not shown.") } else { String::new() }))
+            }
+            "approval" => {
+                let approval_id = args.get("approval").and_then(Value::as_str).unwrap_or("");
+                let entry = svc.runtime.approvals().into_iter().find(|a| a.id == approval_id);
+                let Some(entry) = entry else {
+                    return Err(cards::CardError("no approval with that id is waiting".into()));
+                };
+                Self::present(svc, approval_id, &entry.request);
+                let body = cards::approval(&entry.session_id, &Self::handle_of(svc, &entry.session_id), approval_id, &entry.request);
+                let summary = format!(
+                    "The user can now see exactly what it wants. Ask them whether to allow it.{}",
+                    if body["clipped"].as_bool().unwrap_or(false) { " (the detail was clipped)" } else { "" }
+                );
+                Ok((as_map(body), summary))
+            }
+            "question" => {
+                let question_id = args.get("question").and_then(Value::as_str).unwrap_or("");
+                let request = svc
+                    .runtime
+                    .pending_questions(None)
+                    .into_iter()
+                    .find(|q| q.get("id").and_then(Value::as_str) == Some(question_id));
+                let Some(request) = request else {
+                    return Err(cards::CardError("no question with that id is waiting".into()));
+                };
+                Self::present(svc, question_id, &request);
+                let sid = request.get("session_id").and_then(Value::as_str).unwrap_or("");
+                let body = cards::question(sid, &Self::handle_of(svc, sid), &request)?;
+                Ok((as_map(body), String::new()))
+            }
+            "diagram" => {
+                let body = cards::diagram(args.get("source"))?;
+                Ok((as_map(body), "If the client cannot draw it, it shows the source.".into()))
+            }
+            "excerpt" => {
+                let session = self.session(svc, args).map_err(|e| cards::CardError(e.0))?;
+                let what = args.get("what").and_then(Value::as_str).filter(|w| !w.is_empty()).unwrap_or("last_answer");
+                if what != "last_answer" && what != "last_user" {
+                    return Err(cards::CardError("what must be last_answer or last_user".into()));
+                }
+                let role = if what == "last_answer" { nx_types::Role::Assistant } else { nx_types::Role::User };
+                let texts = Self::final_texts(svc, &session, role);
+                let Some(last) = texts.last() else {
+                    return Err(cards::CardError("that session has nothing to excerpt yet".into()));
+                };
+                let body = cards::excerpt(&Self::handle(svc, &session), &session.id, last)?;
+                let summary =
+                    if body["clipped"].as_bool().unwrap_or(false) { "The excerpt was clipped; say so." } else { "" };
+                Ok((as_map(body), summary.into()))
+            }
+            "markdown" => {
+                let title = args.get("title").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty());
+                if title.is_none() {
+                    return Err(cards::CardError("markdown needs a title".into()));
+                }
+                let body = cards::markdown(args.get("markdown"))?;
+                let summary = if body["clipped"].as_bool().unwrap_or(false) { "The markdown was clipped; say so." } else { "" };
+                Ok((as_map(body), summary.into()))
+            }
+            "diff" => {
+                let diff_text = args.get("diff").and_then(Value::as_str).filter(|t| !py_strip(t).is_empty());
+                if let Some(diff_text) = diff_text {
+                    let body = cards::diff(Some(&Value::String(diff_text.to_owned())), None, None, None)?;
+                    let summary = if body["clipped"].as_bool().unwrap_or(false) { "The diff was clipped; say so." } else { "" };
+                    return Ok((as_map(body), summary.into()));
+                }
+                let session = self.session(svc, args).map_err(|e| cards::CardError(e.0))?;
+                let path_arg = match args.get("path") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(s)) => Some(s.clone()),
+                    Some(_) => return Err(cards::CardError("path must be text".into())),
+                };
+                let clean = path_arg.as_deref().map(py_strip).filter(|p| !p.is_empty()).map(str::to_owned);
+                let text = self.session_diff(&session, clean.as_deref().unwrap_or("")).await?;
+                let body = cards::diff(
+                    Some(&Value::String(text)),
+                    Some(&Self::handle(svc, &session)),
+                    Some(&session.id),
+                    clean.as_deref(),
+                )?;
+                let summary = if body["clipped"].as_bool().unwrap_or(false) { "The diff was clipped; say so." } else { "" };
+                Ok((as_map(body), summary.into()))
+            }
+            "choices" => {
+                let body = cards::choices(args.get("prompt"), args.get("options"))?;
+                Ok((as_map(body), "Wait for the user to pick one.".into()))
+            }
+            _ => {
+                let body = cards::note(args.get("markdown"))?;
+                let summary = if body["clipped"].as_bool().unwrap_or(false) { "The note was clipped." } else { "" };
+                Ok((as_map(body), summary.into()))
+            }
+        }
+    }
+
+    /// The session workspace's uncommitted changes as a unified diff (bounded per stage).
+    async fn session_diff(&self, session: &Session, path: &str) -> Result<String, cards::CardError> {
+        let root = PathBuf::from(&session.directory);
+        let clean = py_strip(path);
+        if !clean.is_empty() {
+            let candidate = PathBuf::from(clean);
+            if candidate.is_absolute()
+                || candidate.components().any(|c| matches!(c, std::path::Component::ParentDir))
+                || clean == "."
+                || clean == ".."
+            {
+                return Err(cards::CardError("path must be relative to the session's workspace".into()));
+            }
+        }
+        let status = nx_files::git_ops::status(&root, &root).await.map_err(|e| cards::CardError(e.to_string()))?;
+        let changes = status.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
+        let mut by_path: Vec<(String, String)> = Vec::new();
+        for change in changes {
+            let Some(name) = change.get("path").and_then(Value::as_str).filter(|p| !p.is_empty()) else { continue };
+            let code = change.get("status").and_then(Value::as_str).unwrap_or("").to_owned();
+            by_path.push((name.to_owned(), code));
+        }
+        let targets: Vec<String> = if !clean.is_empty() { vec![clean.to_owned()] } else { by_path.iter().map(|(p, _)| p.clone()).collect() };
+        if !clean.is_empty() && !by_path.iter().any(|(p, _)| p == clean) {
+            return Err(cards::CardError(format!("that session has no changes at {clean}")));
+        }
+        if targets.is_empty() {
+            return Err(cards::CardError("that session has no uncommitted changes to show".into()));
+        }
+        let mut pieces = Vec::new();
+        for name in &targets {
+            let code = by_path.iter().find(|(p, _)| p == name).map(|(_, c)| c.as_str()).unwrap_or("");
+            let patch = if code.contains('?') {
+                match std::fs::read_to_string(root.join(name)) {
+                    Ok(content) => {
+                        let lines: Vec<String> = content.lines().map(|l| format!("+{l}\n")).collect();
+                        format!("--- /dev/null\n+++ b/{name}\n@@ -0,0 +1,{} @@\n{}", content.lines().count(), lines.concat())
+                    }
+                    Err(_) => continue,
+                }
+            } else {
+                let data = nx_files::git_ops::diff(&root, &root, &Value::String(name.clone())).await.map_err(|e| cards::CardError(e.to_string()))?;
+                let parts: Vec<&str> = ["staged", "unstaged"]
+                    .into_iter()
+                    .filter_map(|k| data.get(k).and_then(Value::as_str))
+                    .filter(|part| !py_strip(part).is_empty())
+                    .collect();
+                parts.join("\n")
+            };
+            if !py_strip(&patch).is_empty() {
+                pieces.push(patch.trim_matches('\n').to_owned());
+            }
+        }
+        if pieces.is_empty() {
+            return Err(cards::CardError("that session has no uncommitted changes to show".into()));
+        }
+        Ok(pieces.join("\n"))
+    }
+
+    pub async fn clear_stage(&self, svc: &ManagerService, _args: &Value) -> Result<String, ToolError> {
+        Self::need_authority(svc, "clearing the stage")?;
+        Ok(if svc.stage.clear() { "Closed the card." } else { "No card was showing." }.into())
+    }
+
+    // -- memory, soul, progress, MCP -------------------------------------------------------
+
+    pub async fn remember(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty()).map(str::to_owned);
+        let Some(text) = text else { return Err(ToolError::new("text must be non-empty text about the user")) };
+        let args = args.clone();
+        self.act(svc, "remember", "remember", &args, false, async {
+            let episode_id = {
+                let state = lock_state(svc);
+                state.turn.as_ref().and_then(|t| t.episode_id.clone())
+            }
+            .or_else(|| svc.current_episode().map(|e| e.id))
+            .unwrap_or_else(|| "unknown".into());
+            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
+            let line = memory_mod::add(&text, &episode_id, (svc.clock)(), &memory_mod::memory_path(&home))
+                .map_err(ToolError::new)?;
+            Ok(format!("Remembered: {line}"))
+        })
+        .await
+    }
+
+    pub async fn forget(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let query = args
+            .get("text")
+            .and_then(Value::as_str)
+            .or_else(|| args.get("match").and_then(Value::as_str))
+            .map(py_strip)
+            .filter(|q| !q.is_empty())
+            .map(str::to_owned);
+        let Some(query) = query else { return Err(ToolError::new("text must be non-empty text to match in saved memories")) };
+        let args = args.clone();
+        self.act(svc, "forget", "forget", &args, false, async {
+            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
+            let removed = memory_mod::forget(&query, &memory_mod::memory_path(&home)).map_err(ToolError::new)?;
+            if removed.is_empty() {
+                return Ok(format!("No saved memory matched {}.", ctx::quoted(&query, 80)));
+            }
+            Ok(format!("Forgot:\n{}", removed.join("\n")))
+        })
+        .await
+    }
+
+    pub async fn read_soul(&self, _svc: &ManagerService) -> Result<String, ToolError> {
+        let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
+        let text = soul_mod::read_soul(&soul_mod::soul_path(&home), true);
+        Ok(if text.is_empty() { "(the soul file is empty)".into() } else { text })
+    }
+
+    pub async fn edit_soul(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let Some(text) = args.get("text").and_then(Value::as_str).map(str::to_owned) else {
+            return Err(ToolError::new("text must be the full new soul.md content"));
+        };
+        let args = args.clone();
+        self.act(svc, "edit_soul", "edit_soul", &args, false, async {
+            let home = nx_base::paths::home().map_err(|e| ToolError::new(e.to_string()))?;
+            let path = soul_mod::soul_path(&home);
+            let old = soul_mod::read_soul(&path, true);
+            let new = soul_mod::write_soul(&text, &path).map_err(ToolError::new)?;
+            Ok(format!(
+                "Updated the soul from {} to {} characters; it applies from the next voice call.",
+                old.chars().count(),
+                new.chars().count()
+            ))
+        })
+        .await
+    }
+
+    pub async fn report_progress(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let text = args.get("text").and_then(Value::as_str).map(py_strip).filter(|t| !t.is_empty());
+        let Some(text) = text else { return Err(ToolError::new("text must be one short spoken sentence")) };
+        let turn_id = Self::turn(svc)?.turn_id;
+        Ok(svc.report_progress(&turn_id, text))
+    }
+
+    pub async fn mcp_tool_search(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let episode_id = self.episode_id(svc);
+        let label = args
+            .get("server")
+            .and_then(Value::as_str)
+            .or_else(|| args.get("query").and_then(Value::as_str))
+            .map(str::to_owned);
+        let outcome = match episode_id {
+            None => Err(ToolError::new("there is no Manager episode for this call")),
+            Some(episode_id) => svc.runtime.mcp_search(&episode_id, args).await.map_err(|e| ToolError::new(e.to_string())),
+        };
+        match outcome {
+            Ok(output) => {
+                let text = render_tool_output(&output);
+                Self::audit(svc, "mcp_tool_search", label.as_deref(), true, &text)?;
+                Ok(text)
+            }
+            Err(error) => {
+                Self::audit(svc, "mcp_tool_search", label.as_deref(), false, &error.0)?;
+                Err(error)
+            }
+        }
+    }
+
+    fn episode_id(&self, svc: &ManagerService) -> Option<String> {
+        let state = lock_state(svc);
+        if let Some(id) = state.turn.as_ref().and_then(|t| t.episode_id.clone()) {
+            return Some(id);
+        }
+        if state.turn.as_ref().is_some() {
+            return None;
+        }
+        drop(state);
+        svc.current_episode().map(|e| e.id)
+    }
+
+    fn mcp_read_only(svc: &ManagerService, target: &str) -> bool {
+        let mcp = svc.runtime.mcp();
+        let server = target.split('/').next().unwrap_or("");
+        mcp.approval(target).map(|(_, read_only)| read_only).unwrap_or(false) || {
+            let _ = server;
+            false
+        }
+    }
+
+    pub async fn mcp_call(&self, svc: &ManagerService, args: &Value) -> Result<String, ToolError> {
+        let turn = Self::turn(svc)?;
+        let target = args.get("tool").and_then(Value::as_str).unwrap_or("");
+        let label = Some(target.to_owned()).filter(|t| !t.is_empty());
+        if !target.contains('/') {
+            let message = "tool must be server/tool, as mcp_tool_search shows it";
+            Self::audit(svc, "mcp_call", label.as_deref(), false, message)?;
+            return Err(ToolError::new(message));
+        }
+        let Some(episode_id) = self.episode_id(svc) else {
+            let message = "there is no Manager episode for this call";
+            Self::audit(svc, "mcp_call", label.as_deref(), false, message)?;
+            return Err(ToolError::new(message));
+        };
+        let Some(session) = svc.store.db().session(&episode_id).ok().flatten() else {
+            let message = "there is no Manager episode for this call";
+            Self::audit(svc, "mcp_call", label.as_deref(), false, message)?;
+            return Err(ToolError::new(message));
+        };
+        let server = target.split('/').next().unwrap_or("");
+        let allowed = svc.runtime.mcp_allowed(&session).unwrap_or_default();
+        if !allowed.iter().any(|a| a == server) {
+            let message = format!("server {} is not available in this session", py_repr(server));
+            Self::audit(svc, "mcp_call", label.as_deref(), false, &message)?;
+            return Err(ToolError::new(message));
+        }
+        let read_only = Self::mcp_read_only(svc, target);
+        if !read_only
+            && let Err(error) = Self::need_authority(svc, "MCP call")
+        {
+            Self::audit(svc, "mcp_call", label.as_deref(), false, &error.0)?;
+            return Err(error);
+        }
+        match svc.runtime.mcp_call(&episode_id, args).await {
+            Ok(output) => {
+                let text = render_tool_output(&output);
+                if !read_only
+                    && let Some(state_turn) = lock_state(svc).turn.as_mut().filter(|t| t.turn_id == turn.turn_id)
+                {
+                    state_turn.acted = true;
+                }
+                Self::audit(svc, "mcp_call", label.as_deref(), true, &text)?;
+                Ok(text)
+            }
+            Err(error) => {
+                let message = error.to_string();
+                Self::audit(svc, "mcp_call", label.as_deref(), false, &message)?;
+                Err(ToolError::new(message))
+            }
+        }
+    }
+
+    pub async fn browser(&self, svc: &ManagerService, tool: &str, args: &Value, call_id: Option<&str>) -> Result<String, ToolError> {
+        let Some(episode_id) = self.episode_id(svc) else {
+            return Err(ToolError::new("there is no Manager episode for this call"));
+        };
+        let call = ToolCall {
+            id: call_id.unwrap_or(&format!("manager_{tool}")).to_owned(),
+            name: tool.to_owned(),
+            arguments: serde_json::to_string(args).unwrap_or_else(|_| "{}".into()),
+            ..Default::default()
+        };
+        let allowed = svc.runtime.approve(&episode_id, &call, args, false).await.map_err(|e| ToolError::new(e.to_string()))?;
+        if !allowed {
+            return Err(ToolError::new("the user declined this tool call"));
+        }
+        let output = svc
+            .runtime
+            .browser_call(&episode_id, tool, args.clone(), call_id)
+            .await
+            .map_err(|e| ToolError::new(e.to_string()))?;
+        Ok(render_tool_output(&output))
+    }
+}
+
+fn render_tool_output(output: &ToolOutput) -> String {
+    output.text.clone()
+}
+
+fn project_error(error: RetrievalError) -> ToolError {
+    match error {
+        RetrievalError::ProjectNotFound(m) | RetrievalError::Retrieval(m) | RetrievalError::Value(m) | RetrievalError::Store(m) => {
+            ToolError::new(m)
+        }
+    }
+}
+
+/// Python's `SequenceMatcher(None, a, b).ratio()` (the longest-block ratio approximation is not used here:
+/// exact dynamic programming on characters, for the short project names involved).
+fn sequence_ratio(a: &str, b: &str) -> f64 {
+    let left: Vec<char> = a.chars().collect();
+    let right: Vec<char> = b.chars().collect();
+    let total = left.len() + right.len();
+    if total == 0 {
+        return 1.0;
+    }
+    let matching = matching_blocks_total(&left, &right);
+    2.0 * matching as f64 / total as f64
+}
+
+fn matching_blocks_total(a: &[char], b: &[char]) -> usize {
+    // Longest common subsequence length (Python's SequenceMatcher matches non-overlapping blocks; for short names
+    // the LCS is close to, and slightly above, its greedy blocks).
+    let mut previous = vec![0usize; b.len() + 1];
+    for &ca in a {
+        let mut current = vec![0usize; b.len() + 1];
+        for (j, &cb) in b.iter().enumerate() {
+            current[j + 1] = if ca == cb { previous[j] + 1 } else { current[j].max(previous[j + 1]) };
+        }
+        previous = current;
+    }
+    previous[b.len()]
+}
+
+#[allow(dead_code)]
+fn _unused(_: &StoredMessage, _: &Call, _: &consent::Consent, _: Option<&str>) {}
