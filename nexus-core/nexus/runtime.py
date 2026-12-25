@@ -64,7 +64,7 @@ from pathlib import Path
 from typing import Any
 
 from . import agents as agent_files
-from . import artifacts, cargo_env, handoff_tail, oneshot, permissions, read_repeat, worktrees
+from . import artifacts, cargo_env, diskspace, handoff_tail, oneshot, permissions, read_repeat, worktrees
 from . import browser as browser_control
 from . import extensions as extension_files
 from . import firecrawl as firecrawl_service
@@ -447,6 +447,8 @@ class Runtime:
         self.escalations: dict[str, list[str]] = {}  # child id -> blocks it reported, until its parent's report carries them
         self.errors: dict[str, str] = {}  # session id -> how its last turn failed
         self.error_details: dict[str, dict[str, Any]] = {}  # session id -> that failure's full error (status, body)
+        self._disk_full_turns: set[str] = set()  # turns a full disk may have left unclosed
+        self._disk_full_prompts: dict[str, tuple[Message, str | None]] = {}  # accepted prompts not yet saved
         self._parents: dict[str, str | None] = {}  # session id -> parent id (never changes)
         self.removing_worktrees: set[Path] = set()
         self.closing_sessions: set[str] = set()
@@ -5130,6 +5132,8 @@ class Runtime:
         }
 
     def _check_turn_start(self, session: Session, *, handing_off: bool = False, allow_running: bool = False) -> None:
+        if diskspace.critical():
+            raise Conflict(diskspace.refusal_message(), code="disk_full")
         if session.id in self.handoffs and not handing_off:
             raise Conflict(f"session {session.id} is being handed off; a new session opens when the summary is ready")
         if ref := self._worker_ref(session):
@@ -5168,6 +5172,8 @@ class Runtime:
         session_id = session.id
         self.errors.pop(session_id, None)
         self.error_details.pop(session_id, None)
+        if diskspace.critical():
+            raise Conflict(diskspace.refusal_message(), code="disk_full")
         if origin != "continuation":
             self._clear_resume_state(session_id)
         data: dict[str, Any] = {"origin": origin}
@@ -5397,11 +5403,6 @@ class Runtime:
                 f"session {session_id} has unfinished durable turn {unfinished['id']}; restart the daemon so "
                 "startup recovery reconciles it before continuing"
             )
-        if not self.store.has_messages(session_id):
-            raise ValueError(
-                f"session {session_id} has no stored messages to continue; send a prompt first "
-                f"(POST /api/session/{session_id}/prompt or `nexus run --session {session_id} \"…\"`)"
-            )
         link: dict[str, Any] = {"predecessor": predecessor(self.store, session_id)}
         try:
             reconciliation: Reconciliation | None = reconcile(self.store, session_id)
@@ -5455,8 +5456,20 @@ class Runtime:
         if self._worker_ref(session):
             raise Conflict("External workers cannot continue without a user message; send a follow-up instead")
         self._check_turn_start(session)
+        self._flush_disk_full_prompt(session_id)
         unfinished = next((turn for turn in self.store.turns_for_session(session_id)
                            if turn["status"] == "running" or turn["recovery"] == "pending"), None)
+        if unfinished is not None and unfinished["id"] in self._disk_full_turns \
+                and unfinished["id"] not in self.turns:
+            # The disk-full failure could not close or settle the turn; with space free again, do it now.
+            error = {"kind": "disk_full", "message": diskspace.turn_message()}
+            self.store.finish_turn(unfinished["id"], "failed", error=error)
+            self.store.set_turn_recovery(unfinished["id"], "none")
+            self._disk_full_turns.discard(unfinished["id"])
+            with suppress(Exception):
+                self.publish_turn_summary_sync(session_id, unfinished["id"], recovery="none")
+            unfinished = next((turn for turn in self.store.turns_for_session(session_id)
+                               if turn["status"] == "running" or turn["recovery"] == "pending"), None)
         if unfinished is not None:
             raise Conflict(
                 f"session {session_id} has unfinished durable turn {unfinished['id']}; restart the daemon so "
@@ -5573,6 +5586,7 @@ class Runtime:
         completed = False
         interrupted = False
         crashed = False  # an unexpected exception; queued inputs are held, as for an interrupt
+        prompt_stored = False  # the turn's own user message (or delivered input) is in the store
         # Each event's writes and durable publishes run on the store's writer thread (plan 50 R1), in order. An
         # event's bookkeeping is one shielded task (`current`): an interrupt lands between events, as when it all
         # ran synchronously on the loop, and cleanup waits for it (`settle`) before its synchronous store calls.
@@ -5614,6 +5628,16 @@ class Runtime:
                 store.mark_attempt_started(attempt_id, commit=False)
             return request_id
 
+        def tolerant(label: str, func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+            """A cleanup write that may fail again while the disk is full; anything else still raises."""
+            try:
+                return func(*args, **kwargs)
+            except Exception as again:
+                if not diskspace.is_disk_full_error(again):
+                    raise
+                logging.getLogger(__name__).warning("turn %s: %s failed while the disk is full", turn_id, label)
+                return None
+
         async def image_capability(ref: str) -> bool:
             if start_diag_done:
                 return await self.image_input(ref)
@@ -5636,7 +5660,7 @@ class Runtime:
             async def handle(event: Any, *, checkpoint: bool = True) -> None:
                 nonlocal active_request, active_attempt, last_request, last_attempt, request_parts, clock, partial
                 nonlocal last_partial_save, first_byte_recorded, step, input_id, via
-                nonlocal attempt_output_tokens, attempt_reasoning_tokens, start_diag_done
+                nonlocal attempt_output_tokens, attempt_reasoning_tokens, start_diag_done, prompt_stored
                 speed_event: dict[str, Any] | None = None
                 if isinstance(event, (TextDelta, ReasoningDelta, ToolCallStarted, ToolArgsDelta)):
                     chars = len(getattr(event, "text", "")) + len(getattr(event, "delta", ""))
@@ -5672,6 +5696,7 @@ class Runtime:
                         items, stored = await w.run(deliver_inputs)
                         if phase_started is not None:
                             note_phase("prompt_persist", time.monotonic() - phase_started)
+                        prompt_stored = True
                         agent.messages[-1] = stored.message
                         for iid, item in zip(iids, items):
                             published = await self.bus.apublish(
@@ -5687,6 +5712,7 @@ class Runtime:
                                                         notices=event.notices)
                         if phase_started is not None:
                             note_phase("prompt_persist", time.monotonic() - phase_started)
+                        prompt_stored = True
                         via = None
                     await self._apublish_message(session_id, stored)
                 else:
@@ -5909,35 +5935,74 @@ class Runtime:
             self.store.finish_turn(turn_id, "failed", steps=step, error=error)
             closed = True
         except Exception as exc:
-            # A Nexus bug or a failing store (a full disk on 11-12). Log it, and close the turn's calls
-            # so the next prompt is not refused by the provider for tool calls without results. If
-            # these writes fail too, the fallback below and startup recovery still apply.
-            crashed = True
-            logging.getLogger(__name__).exception("turn %s of session %s failed unexpectedly", turn_id, session_id)
-            failure = f"{type(exc).__name__}: {exc}"[:300]
-            error = {"kind": "internal", "message": f"Nexus failed during this turn: {failure}"}
-            if active_request is not None:
-                self.store.interrupt_request(active_request, reason=error["message"], reasoning_seconds=clock.seconds())
-            if active_attempt is not None:
-                self.store.finish_attempt(active_attempt, "failed", error=error["message"])
-            self._close_dangling_calls(session_id, started, finished, turn_id, failure=failure)
-            self._fail(session_id, error)
-            self.store.finish_turn(turn_id, "failed", steps=step, error=error)
-            closed = True
+            if diskspace.is_disk_full_error(exc):
+                # A full disk is expected to be temporary: end the turn as `disk_full` with a plain message
+                # and keep the accepted prompt and every saved message, so Continue works once space is free.
+                crashed = True
+                logging.getLogger(__name__).warning("turn %s of session %s stopped: disk full (%s)",
+                                                    turn_id, session_id, exc)
+                error = {"kind": "disk_full", "message": diskspace.turn_message()}
+                if active_request is not None:
+                    tolerant("interrupt_request", self.store.interrupt_request, active_request,
+                             reason=error["message"], reasoning_seconds=clock.seconds())
+                if active_attempt is not None:
+                    tolerant("finish_attempt", self.store.finish_attempt, active_attempt, "failed",
+                             error=error["message"])
+                tolerant("closing calls", self._close_dangling_calls, session_id, started, finished, turn_id,
+                         failure="the disk was full")
+                if not prompt_stored and not isinstance(user_text, NoUserMessage):
+                    message = Message("user", (Text(user_text),)) if isinstance(user_text, str) else user_text
+                    self._disk_full_prompts[session_id] = (message, via)
+                    stored_message = tolerant("saving the accepted prompt", self.store.append_message, session_id,
+                                              message, origin=via)
+                    if stored_message is not None:
+                        self._disk_full_prompts.pop(session_id, None)
+                        tolerant("publishing the accepted prompt", self._publish_message, session_id, stored_message)
+                        prompt_stored = True
+                self.errors[session_id] = error["message"]
+                self.error_details[session_id] = error
+                self._disk_full_turns.add(turn_id)
+                try:
+                    self._fail(session_id, error)
+                except Exception as again:
+                    if not diskspace.is_disk_full_error(again):
+                        raise
+                    with suppress(Exception):
+                        self.bus.publish("session.error", error, session_id=session_id, durable=False)
+                    self.automations.run_failed(session_id, error)
+                if tolerant("finishing turn", self.store.finish_turn, turn_id, "failed", steps=step,
+                            error=error) is not None:
+                    closed = True
+            else:
+                # A Nexus bug or a failing store (a full disk on 11-12). Log it, and close the turn's calls
+                # so the next prompt is not refused by the provider for tool calls without results. If
+                # these writes fail too, the fallback below and startup recovery still apply.
+                crashed = True
+                logging.getLogger(__name__).exception("turn %s of session %s failed unexpectedly", turn_id, session_id)
+                failure = f"{type(exc).__name__}: {exc}"[:300]
+                error = {"kind": "internal", "message": f"Nexus failed during this turn: {failure}"}
+                if active_request is not None:
+                    self.store.interrupt_request(active_request, reason=error["message"], reasoning_seconds=clock.seconds())
+                if active_attempt is not None:
+                    self.store.finish_attempt(active_attempt, "failed", error=error["message"])
+                self._close_dangling_calls(session_id, started, finished, turn_id, failure=failure)
+                self._fail(session_id, error)
+                self.store.finish_turn(turn_id, "failed", steps=step, error=error)
+                closed = True
         finally:
             if partial is not None:
                 partial.reasoning_seconds = clock.peek()
-                self.store.save_partial(partial.request_id, partial.json())
+                tolerant("saving partial", self.store.save_partial, partial.request_id, partial.json())
             self.live_partials.pop(session_id, None)
             if not closed:  # an unexpected failure still closes the durable turn visibly
                 if active_request is not None:
-                    self.store.interrupt_request(active_request, reason="the turn ended without a recorded outcome",
-                                                 reasoning_seconds=clock.seconds())
+                    tolerant("interrupt_request", self.store.interrupt_request, active_request,
+                             reason="the turn ended without a recorded outcome", reasoning_seconds=clock.seconds())
                 if active_attempt is not None:
-                    self.store.finish_attempt(active_attempt, "failed", error="the turn ended without a recorded outcome")
-                self.store.finish_turn(
-                    turn_id, "interrupted", steps=step,
-                    error={"kind": "internal", "message": "the turn ended without a recorded outcome"})
+                    tolerant("finish_attempt", self.store.finish_attempt, active_attempt, "failed",
+                             error="the turn ended without a recorded outcome")
+                tolerant("finishing turn", self.store.finish_turn, turn_id, "interrupted", steps=step,
+                         error={"kind": "internal", "message": "the turn ended without a recorded outcome"})
             # Before idle, so a client has the closed turn when it sees the session idle.
             # A clean close's bookkeeping (`recovery` back to none) lands below; a crash
             # before it leaves the turn to startup recovery, which publishes again.
@@ -6008,7 +6073,10 @@ class Runtime:
                 self._move_to_continuation(session_id, leftover)
                 leftover = []
             queued = self.inputs.queued(session_id)
-            if queued and self.store.session(session_id) is not None:
+            if queued and self.store.session(session_id) is not None and diskspace.critical() and not completed:
+                self.inputs.hold(session_id, True)
+                self.bus.publish("input.held", {"session_id": session_id, "held": True}, session_id=session_id)
+            elif queued and self.store.session(session_id) is not None:
                 if leftover:
                     self.inboxes.setdefault(session_id, []).extend(leftover)
                 self._start_input(session_id, queued[0])
@@ -6048,9 +6116,13 @@ class Runtime:
                 parent = self.store.session(session.parent_id)
                 if parent and not self._session_busy(parent):
                     self.bus.publish("session.status", {"status": "idle"}, session_id=parent.id)
+            recovery_done = False
             if closed:
-                self.store.set_turn_recovery(turn_id, "none")
-            self.store.resolve_mutations_for_turn(turn_id, lifetime=self.mutation_lifetime)
+                recovery_done = tolerant("closing recovery", self.store.set_turn_recovery, turn_id, "none") is not None
+            if recovery_done:
+                self._disk_full_turns.discard(turn_id)
+            tolerant("resolving mutations", self.store.resolve_mutations_for_turn, turn_id,
+                     lifetime=self.mutation_lifetime)
             self.retention.note_terminal()
 
     @staticmethod
@@ -6086,6 +6158,18 @@ class Runtime:
         if session is None:
             return None
         return self.resolve_model(session, self.snapshot_for(session)["agent"])[0]
+
+    def _flush_disk_full_prompt(self, session_id: str) -> None:
+        pending = self._disk_full_prompts.pop(session_id, None)
+        if pending is None:
+            return
+        message, via = pending
+        try:
+            stored = self.store.append_message(session_id, message, origin=via)
+        except Exception:
+            self._disk_full_prompts[session_id] = pending
+            raise
+        self._publish_message(session_id, stored)
 
     def _fail(self, session_id: str, error: dict[str, Any]) -> None:
         self.errors[session_id] = error["message"]

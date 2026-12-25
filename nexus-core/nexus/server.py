@@ -175,7 +175,7 @@ from starlette.responses import HTMLResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket
 
-from . import agent_overrides, export, fs_api, git_ops, worktrees
+from . import agent_overrides, diskspace, export, fs_api, git_ops, worktrees
 from . import agents as agents_module
 from . import extensions as extensions_module
 from . import mcp as mcp_module
@@ -937,10 +937,12 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         disk = code_on_disk()
         head, floor, retention_status = await runtime.read(
             lambda: (runtime.store.log_head(), runtime.store.log_floor(), runtime.retention.metrics()))
+        folders = request.query_params.get("disk_folders", "").lower() in ("1", "true", "yes")
         return JSONResponse({
             "name": "nexus", "version": VERSION, "api_version": API_VERSION, "code": code_fingerprint,
             "code_disk": disk, "stale": disk != code_fingerprint,
             "pid": os.getpid(), "home": str(home()), "url": url,
+            "disk": await diskspace.status(include_folders=folders),
             "log": {"generation": generation, "head": head, "head_cursor": format_cursor(generation, head),
                     "floor": floor,
                     "floor_cursor": format_cursor(generation, floor)},
@@ -3794,6 +3796,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         usage_watcher = asyncio.create_task(usage_cache.run())
         perf_watcher = asyncio.create_task(perf.watch())
         catalog_warm = asyncio.create_task(catalog.warm())  # parse/download off the first turn; readiness not delayed
+        disk_watcher = asyncio.create_task(diskspace.monitor(runtime.bus.publish))
         push_watcher = asyncio.create_task(watch_push())
         wake_watcher = asyncio.create_task(wake.run())
         live_warm_watcher = asyncio.create_task(runtime.manager.live_warm_pool.run())
@@ -3820,6 +3823,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             usage_watcher.cancel()
             perf_watcher.cancel()
             catalog_warm.cancel()
+            disk_watcher.cancel()
             push_watcher.cancel()
             wake_watcher.cancel()
             live_warm_watcher.cancel()
@@ -3834,6 +3838,8 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
                 await wake_watcher
             await push.close()
             await pwa.shutdown()
+            with suppress(asyncio.CancelledError):
+                await disk_watcher
             with suppress(asyncio.CancelledError):
                 await watcher
             # `recorder.close()` closes the scheduler first, so no recorder inference can still be queued when

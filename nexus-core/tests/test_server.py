@@ -271,7 +271,10 @@ async def test_json_responses_are_gzipped_when_the_client_accepts_it(setup):
     assert plain.status_code == 200 and "content-encoding" not in plain.headers
     zipped = await client.get("/api/info", headers={"accept-encoding": "gzip"})
     assert zipped.status_code == 200 and zipped.headers["content-encoding"] == "gzip"
-    assert zipped.json() == plain.json()
+    plain_body, zipped_body = plain.json(), zipped.json()
+    assert "disk" in plain_body
+    plain_body.pop("disk"), zipped_body.pop("disk")  # free space and its reading time move between requests
+    assert zipped_body == plain_body
 
 
 async def test_projects_are_unique_by_path_and_own_sessions(setup):
@@ -356,16 +359,19 @@ async def test_unexpected_failure_closes_tool_calls_so_the_next_prompt_is_valid(
     session = (await client.post("/api/session", json={"directory": str(workspace)})).json()
     await client.post(f"/api/session/{session['id']}/prompt", json={"text": "go"})
     await _wait_idle(rt, session["id"])
-    assert "failed unexpectedly" in caplog.text and "No space left on device" in caplog.text
+    assert "stopped: disk full" in caplog.text and "No space left on device" in caplog.text
 
     messages = (await client.get(f"/api/session/{session['id']}/message")).json()
     assert [m["role"] for m in messages] == ["user", "assistant", "tool"]
     first, second = messages[2]["parts"]
     assert first["call_id"] == "c1" and "hi" in first["output"]  # the finished result is kept
     assert second["call_id"] == "c2" and second["is_error"] is True
-    assert second["output"].startswith("Nexus failed during this turn (OSError: [Errno 28] No space left on device)")
+    assert second["output"].startswith("Nexus failed during this turn (the disk was full)")
     turn = rt.store.turns_for_session(session["id"])[-1]
-    assert turn["status"] == "failed" and "No space left on device" in turn["error"]["message"]
+    assert turn["status"] == "failed" and turn["error"]["kind"] == "disk_full"
+    assert turn["error"]["message"].startswith("The disk is full") and "Continue" in turn["error"]["message"]
+    errors = [e["data"] for e in rt.store.events(session["id"]) if e["type"] == "session.error"]
+    assert errors[-1]["kind"] == "disk_full"
 
     await client.post(f"/api/session/{session['id']}/prompt", json={"text": "continue"})
     await _wait_idle(rt, session["id"])
