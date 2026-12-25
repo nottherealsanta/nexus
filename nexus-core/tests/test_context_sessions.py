@@ -462,7 +462,7 @@ async def test_auto_handoff_after_a_turn_that_fills_the_window(env, monkeypatch)
 
 
 async def test_handoff_session_is_never_seen_empty(env):
-    rt, client, provider, workspace = env
+    rt, client, _provider, workspace = env
     sid = await _session(client, workspace)
     await _turn(rt, client, sid)
     seen = []
