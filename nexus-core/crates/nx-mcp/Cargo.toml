@@ -9,7 +9,6 @@ publish.workspace = true
 nx-base.workspace = true
 nx-types.workspace = true
 nx-config.workspace = true
-nx-llm.workspace = true
 serde_json.workspace = true
 async-trait.workspace = true
 tokio.workspace = true
@@ -17,3 +16,16 @@ tokio-util.workspace = true
 tracing.workspace = true
 reqwest.workspace = true
 futures.workspace = true
+regex.workspace = true
+sha2.workspace = true
+libc.workspace = true
+base64.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+# Tool output schemas, as the Python MCP client validates them; no remote `$ref` resolution.
+jsonschema = { version = "0.33", default-features = false }
+
+[dev-dependencies]
+axum = { workspace = true, features = ["form", "json"] }
+reqwest.workspace = true
+tempfile.workspace = true
