@@ -230,6 +230,16 @@ uv run python tools/lsp_trial.py run --live             # the rest; finished ses
 uv run python tools/lsp_trial.py report --out ~/nexus-lsp-trial/live.jsonl
 ```
 
+**First live sessions (2026-12-25, user's request; not the trial).** Two new Sonnet 5.6 sessions on the real Core, LSP on,
+prompts from the harness in a checkout of the pinned commits, `lsp` not mentioned: `callers` 20 of 20 in 11.9 s and
+`type_trace` 16 of 16 in 16.4 s, both 4 steps, nothing missing or extra. Both called `lsp` unprompted and checked it with
+`grep`. This has no LSP-off arm, so it says nothing yet about savings. Seen on the way:
+
+- A directory as `path` raised "no such file" and cost one step; being fixed so it limits the search instead.
+- rust-analyzer used 2.3 GB for `nexus-tui`; ty used 0.2 GB. Idle servers stop after 10 minutes.
+- Before this, rust-analyzer could answer empty for good when a project file changed during its first load (7 of 120
+  starts); fixed the same day (`5be7fb79`), so the trial should run on that commit or later.
+
 ### 16.6 More languages
 
 TypeScript/JavaScript, then Go, C/C++ and Swift: a table entry, an install command and one real-server test each,
