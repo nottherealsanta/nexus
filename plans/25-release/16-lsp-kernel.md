@@ -1,6 +1,8 @@
 # 16 — Code lookups through language servers, from the kernel
 
-**Status:** In progress; 16.0–16.3 and the Core half of 16.4 (routes, doctor) done; the Settings rows are being built. The user approved implementation on 2026-12-23. The 16.5 harness is ready; the user runs the live trial later (2026-12-24), and LSP stays off by default until then.
+**Status:** Paused 2026-12-25; 16.0–16.4 done, wrong answers found in 16.5a, nearly all fixed on `25/lsp-fixes`. LSP stays off by
+default. The user approved implementation on 2026-12-23 and asked for a complete test on 2026-12-25; the 48-run comparison
+needs keys from the user.
 **After:** [15](15-ripgrep-setting.md) for the executable lookup and the Settings rows.
 
 User request (2026-12-22): agents get LSP **through the `code` kernel only**; the servers run in Nexus Core; one
@@ -194,7 +196,7 @@ permissions; denied files never appear; cancelling a cell cancels the request bu
 - The `code` description mentions `lsp` even while it is off by default (decision 2), so a model may try it and get
   `unavailable`.
 
-### 16.4 Settings and doctor
+### 16.4 Settings and doctor — done 2026-12-24
 
 Under Tools, in the TUI and Rune together: a **Language servers** switch, then one row per language with an on/off
 switch, its state (`Not installed`, `Ready to start`, `Indexing`, `Running · 640 MB`, `Failed: reason`), **Copy install
@@ -202,6 +204,10 @@ command** when missing, and **Stop** when running. `nexus doctor` lists the same
 rows come from Core, so a user's own language appears too.
 
 **Done when:** manifest check, both client suites, and paired screenshots of every state.
+
+Both clients were also driven against a real Core with ty and rust-analyzer: live state changes, Stop, each switch
+ending its processes, an older Core, and doctor showing the same rows. Turning a language off or LSP off stops its
+servers. A language has one row for all its projects. The phone's Settings has no Tools section, so it shows nothing.
 
 ### 16.5 Trial, then the default
 
@@ -225,6 +231,38 @@ uv run python tools/lsp_trial.py run --live --limit 4   # both models; prints us
 uv run python tools/lsp_trial.py run --live             # the rest; finished sessions are skipped
 uv run python tools/lsp_trial.py report --out ~/nexus-lsp-trial/live.jsonl
 ```
+
+**First live sessions (2026-12-25, user's request; not the trial).** Two new Sonnet 5.6 sessions on the real Core, LSP on,
+prompts from the harness in a checkout of the pinned commits, `lsp` not mentioned: `callers` 20 of 20 in 11.9 s and
+`type_trace` 16 of 16 in 16.4 s, both 4 steps, nothing missing or extra. Both called `lsp` unprompted and checked it with
+`grep`. This has no LSP-off arm, so it says nothing yet about savings. Seen on the way:
+
+- A directory as `path` raised "no such file" and cost one step. Fixed in `0a0d7dfb`: a directory limits the search,
+  and a missing path returns `not_found` instead of failing the cell.
+- rust-analyzer used 2.3 GB for `nexus-tui`; ty used 0.2 GB. Idle servers stop after 10 minutes.
+- Before this, rust-analyzer could answer empty for good when a project file changed during its first load (7 of 120
+  starts); fixed the same day (`5be7fb79`), so the trial should run on that commit or later.
+
+### 16.5a Complete functional test (2026-12-25)
+
+Every action, path form, symbol kind, freshness, concurrency, limit and permission case against real ty and rust-analyzer.
+**Verdict: do not turn on by default yet.** Rust answers were right; Python could be incomplete or old and still say `ok`.
+Passed: honest `indexing`, time limits, parallel sessions and worktrees, crash and restart, shutdown, permissions. Peak memory:
+ty 143 MB, rust-analyzer 2.3 GB (`nexus-tui`) and 2.9 GB (`nexus-rune`); first Rust lookup 5–12 s, later ones under 1.2 s.
+
+Fixes on `25/lsp-fixes` (`11bf957d`, not merged):
+
+- [x] New, renamed and deleted files reach the server (ty never saw new ones)
+- [x] Changes made outside Nexus's edit tools are found before a lookup (median 2.4 ms on `nexus-core`)
+- [x] Python references include import lines
+- [x] `implementations` on a call site keeps the definition
+- [x] Inherited members, `pkg.mod.CONSTANT`, `Class.method` queries, Rust fields and re-exports resolve
+- [~] Rust `diagnostics` answers `partial` and points to `cargo check`; its real-server test still fails 7 of 25 times
+- [x] A file of another language is refused without starting a server
+- [x] Every reference is counted; smaller output
+- [ ] Full suite after the last fix; `test_file_mutations` count budget failure not looked at
+- [ ] Rerun the matrix (`reports/lsp-full-test-2026-12-25/`, local): the concurrency scripts crashed, the large Rust project
+  and the TUI correctness run were not repeated
 
 ### 16.6 More languages
 

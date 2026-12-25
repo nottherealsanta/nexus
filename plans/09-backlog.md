@@ -243,6 +243,30 @@ Phone items apply only to the three mobile tabs.
   `turn.recovered`, `input.delivered`), `event_for_message` (recovery), and the one-time legacy lifecycle adoption. The
   done-test is not literally met; the recovery suites with terminal sessions' events emptied have not been re-run.
 
+## 9.19 TUI flowchart edges drawn through boxes (found 2026-12-25)
+
+- [ ] In a left-to-right flowchart, an edge that skips a column drops straight down from its source and passes through
+  any box below it, so it reads as leaving that box (`route_back_lr`, called from `layout_canvas`, in
+  `nexus-tui/src/mermaid.rs`). Route around boxes, or use the raster drawing when a lane would cross one. Older than
+  0.25. Example: `P[Tailnet proxy] --> G[Gated apps]` passing through `C[Cloudflare]`.
+
+## 9.20 Shared Rust build folder can run another worktree's program (reported 2026-12-25)
+
+- [ ] Two sub agents working in separate Rune worktrees reported that tests which launch the app ran a different worktree's
+  build through the shared `CARGO_BUILD_BUILD_DIR` (`nexus-core/nexus/cargo_env.py`), once giving a false full pass
+  (1593 passed; a private folder then showed 7 failures). Reproduce it, then give each worktree its own launched binary.
+  Until then, use a private build folder for any result that decides a merge.
+
+## 9.21 A full disk fails every running agent at once (found 2026-12-25)
+
+- [~] Core part done 2026-12-25 on `25/final`; clients open ([25/25](25-release/25-daily-use-improvements.md#2-full-disk)).
+  On 2026-12-05 15:59, 12-10 09:23 and 12-19 15:35 a write to `event_body_child` failed with SQLite "unable to open
+  database file" or "database or disk is full", and every running turn ended as an internal error (20 turns). A full disk
+  is the likely cause (two of the three episodes say so; free space was not logged). Core gives no warning before or
+  after. Wanted: check free space on the home's and the temporary folder's volume about once a minute; warn in the
+  clients below 10 GB, naming the largest Nexus-made build folders; when a write fails for lack of space, pause turns
+  with a plain message and let them continue, instead of failing them all as "internal".
+
 ## 9.18 Inspector hardening (old 14.1)
 
 - [ ] Add a background `job` Timing lane; jobs record turn/tool ids but live only in daemon memory.
