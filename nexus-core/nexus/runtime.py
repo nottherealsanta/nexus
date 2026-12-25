@@ -1980,8 +1980,11 @@ class Runtime:
         return out
 
     async def create_session_ready(self, project: Project, *, before_create: Callable[[], None] | None = None,
-                                   **fields: Any) -> Session:
-        """`create_session` after every enabled, switched-on MCP server is online (a failure does not block the session)."""
+                                   inline: bool = False, **fields: Any) -> Session:
+        """`create_session` after every enabled, switched-on MCP server is online (a failure does not block the session).
+
+        `inline` writes on the loop, for a caller that must add the first messages before anything else can run.
+        """
         worktree = fields.pop("worktree", False)
         if not isinstance(worktree, bool):
             raise TypeError("worktree must be true or false")
@@ -2001,6 +2004,8 @@ class Runtime:
             fields["connected_providers"] = set(await asyncio.to_thread(connected))
         if before_create is not None:
             before_create()
+        if inline:
+            return self.create_session(project, **fields)
         start_in_worktree = fields.get("start_in_worktree")
         store_fields, snapshot = self._plan_new_session(project, **fields)
 
@@ -3503,8 +3508,9 @@ class Runtime:
                     controller.status = "committing"
 
                 try:
+                    # inline, and no yield until its first messages are saved: nothing may see it empty or prompt it first.
                     created = await self.create_session_ready(
-                        project, before_create=before_create,
+                        project, before_create=before_create, inline=True,
                         title=session.title, model=session.model or None, permission=session.permission,
                         effort=session.effort, agent=session.agent,
                         disabled_tools=self._handoff_disabled(project, session),
