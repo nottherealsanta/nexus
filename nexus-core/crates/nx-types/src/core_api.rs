@@ -177,6 +177,12 @@ pub trait CoreApi: Send + Sync {
     /// `notify.update(...)`: pending sub agent reports.
     fn update_notify(&self, reports: BTreeMap<String, String>);
 
+    /// Session ids the attention store marks `finished`: a result no client has shown yet
+    /// (`attention.finished()`). `None` means the source is unavailable, never "nothing unread".
+    fn finished_unread(&self) -> Option<Vec<String>> {
+        None
+    }
+
     // MCP and browser.
     fn mcp(&self) -> Arc<dyn McpApi>;
     fn project_mcp(&self, project: &Project) -> Arc<dyn McpApi>;
