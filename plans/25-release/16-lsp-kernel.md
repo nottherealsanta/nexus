@@ -235,7 +235,8 @@ prompts from the harness in a checkout of the pinned commits, `lsp` not mentione
 `type_trace` 16 of 16 in 16.4 s, both 4 steps, nothing missing or extra. Both called `lsp` unprompted and checked it with
 `grep`. This has no LSP-off arm, so it says nothing yet about savings. Seen on the way:
 
-- A directory as `path` raised "no such file" and cost one step; being fixed so it limits the search instead.
+- A directory as `path` raised "no such file" and cost one step. Fixed in `0a0d7dfb`: a directory limits the search,
+  and a missing path returns `not_found` instead of failing the cell.
 - rust-analyzer used 2.3 GB for `nexus-tui`; ty used 0.2 GB. Idle servers stop after 10 minutes.
 - Before this, rust-analyzer could answer empty for good when a project file changed during its first load (7 of 120
   starts); fixed the same day (`5be7fb79`), so the trial should run on that commit or later.
