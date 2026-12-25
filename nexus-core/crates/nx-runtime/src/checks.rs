@@ -216,3 +216,153 @@ mod tests {
         assert_eq!(Checks::strip(&words), (vec!["cargo".into(), "test".into()], None, true));
     }
 }
+
+
+// Port of checks.py:343-524. Recognition and record persistence are supplied by the other checks helpers.
+const NOISE: &[&str] = &["--", "-q", "-qq", "-v", "-vv", "-s", "-x", "--quiet", "--verbose", "--no-header", "--nocapture", "--locked", "--frozen", "--offline", "--release", "--no-fail-fast", "--fail-fast", "--noEmit", "--check"];
+const NOISE_VALUE: &[&str] = &["--tb", "-j", "--jobs", "--color", "--config", "--message-format", "--durations", "--maxfail", "--timeout", "--target-dir", "--manifest-path"];
+const WIDEN: &[&str] = &["--all-targets", "--workspace", "--all", "--all-features", "--strict", "./..."];
+
+/// `(targets, widen, scope)` of a recognized command. Unknown flags count as narrowing.
+pub fn narrowing(kind: &str, name: &str, words: &[String]) -> (Vec<String>, Vec<String>, Option<String>) {
+    let tokens: Vec<&str> = name.split_whitespace().collect();
+    let tool = tokens.first().copied().unwrap_or("");
+    let last = tokens.last().copied().unwrap_or("");
+    let bases: Vec<&str> = words.iter().map(|word| word.rsplit('/').next().unwrap_or(word)).collect();
+    let at = [last, tool].iter().find_map(|token| bases.iter().position(|base| base == token)).unwrap_or(0);
+    let mut targets = Vec::new();
+    let mut widen = Vec::new();
+    let args = &words[at.saturating_add(1).min(words.len())..];
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        let flag = arg.split('=').next().unwrap_or(arg);
+        if NOISE_VALUE.contains(&flag) || (tool == "pytest" && matches!(flag, "-n" | "-p")) {
+            if !arg.contains('=') { i += 1; }
+        } else if matches!(arg, "-D" | "-F" | "--deny" | "--forbid" | "--features") {
+            widen.push(format!("{} {}", arg, args.get(i + 1).map(String::as_str).unwrap_or("")));
+            i += 1;
+        } else if WIDEN.contains(&arg) || flag == "--features" {
+            widen.push(arg.to_owned());
+        } else if tool == "tsc" && matches!(arg, "-p" | "--project") {
+            let value = args.get(i + 1).map(String::as_str).unwrap_or(".");
+            if value != "." { targets.push(format!("{} {}", arg, value)); }
+            i += 1;
+        } else if !NOISE.contains(&arg)
+            && !(arg == "." && matches!(tool, "ruff" | "eslint" | "pytest"))
+            && !(arg == "check" && matches!(tool, "ruff" | "ty"))
+            && !(arg == "run" && tool == "vitest") { targets.push(arg.to_owned()); }
+        i += 1;
+    }
+    targets.sort(); targets.dedup(); widen.sort(); widen.dedup();
+    let scope = if !targets.is_empty() { Some("part".to_owned()) }
+        else if kind == "custom" || matches!(tool, "make" | "just" | "npm" | "pnpm" | "yarn" | "bun" | "nexus" | "node")
+            || (tool == "go" && !widen.iter().any(|value| value == "./...")) { None }
+        else { Some("all".to_owned()) };
+    (targets, widen, scope)
+}
+
+/// Commands whose own failure is not a realistic reason for a nonzero status.
+pub fn harmless(words: &[String]) -> bool {
+    let Some(command) = words.first().map(String::as_str) else { return true; };
+    if ["cd", "export", "echo", "printf", "set", "true", "pwd", "unset", "sleep", "}", "{"].contains(&command) { return true; }
+    matches!(command, "source" | ".") && words.get(1).is_some_and(|word| word.ends_with("activate"))
+}
+
+/// Facts extracted from a shell command by `find`.
+#[derive(Clone, Debug, Default)]
+pub struct Found {
+    pub commands: Vec<Simple>,
+    pub checks: Vec<Check>,
+    pub odd: bool,
+    pub negated: bool,
+    pub missing_directory: bool,
+    pub others: std::collections::BTreeSet<usize>,
+}
+
+/// Why exit status zero does not prove that every check in the command succeeded.
+pub fn hidden_by(found: &Found) -> Option<String> {
+    if found.odd { return Some("shell control flow can hide the check's status".into()); }
+    if found.negated { return Some("the status is negated with `!`".into()); }
+    let first = found.checks.first()?.index;
+    if found.commands.iter().take(first).any(|command| command.op == "||") { return Some("an earlier `||` may have skipped the check".into()); }
+    let pipefail = found.commands.iter().take(first).any(|command| command.words.first().is_some_and(|word| word == "set") && command.words.iter().any(|word| word == "pipefail"));
+    let mut last_pipeline = found.commands.len().saturating_sub(1);
+    while last_pipeline > 0 && found.commands[last_pipeline - 1].op == "|" { last_pipeline -= 1; }
+    for check in &found.checks {
+        for index in check.index..found.commands.len().saturating_sub(1) {
+            let op = found.commands[index].op.as_str();
+            if matches!(op, ";" | "||" | "&") { return Some(format!("a later `{op}` can hide its status")); }
+            if op != "|" { continue; }
+            let reader = &found.commands[index + 1].words;
+            if reader.first().is_some_and(|word| word == "head") || reader.first().is_some_and(|word| ["grep", "rg", "sed"].contains(&word.as_str()) && reader.iter().skip(1).any(|word| word.starts_with('-') && (word.contains('q') || word.contains('m')) || word.ends_with("q"))) {
+                return Some("its output was cut off by the next command in the pipe".into());
+            }
+            if index < last_pipeline && !pipefail { return Some("it ran in an earlier pipeline whose status is not seen".into()); }
+        }
+        if found.commands.get(check.index).is_some_and(|command| command.op == "&") { return Some("it was started in the background".into()); }
+    }
+    None
+}
+
+/// Judge a recorded command using only its process facts and shape.
+pub fn judge(found: &Found, exit_code: Option<i32>, timed_out: bool, killed: bool, hidden: &str, pipestatus: &str) -> (String, Option<String>) {
+    if timed_out { return ("unclear".into(), Some("timed out".into())); }
+    if killed { return ("unclear".into(), Some("killed".into())); }
+    let Some(code) = exit_code else { return ("unclear".into(), Some("no exit code".into())); };
+    if code < 0 || code > 128 { return ("unclear".into(), Some("killed by a signal".into())); }
+    let codes: Vec<i32> = pipestatus.split_whitespace().filter_map(|value| value.parse().ok()).collect();
+    let commands = &found.commands;
+    let mut start = commands.len().saturating_sub(1);
+    while start > 0 && commands[start - 1].op == "|" { start -= 1; }
+    if !found.odd && !found.negated && !(code != 0 && found.missing_directory) && commands.len().saturating_sub(start) >= 2
+        && codes.len() == commands.len() - start && !commands[start..].iter().any(|command| command.depth != 0)
+        && !commands.iter().any(|command| matches!(command.op.as_str(), "||" | "&"))
+        && !(code != 0 && commands[..start].iter().any(|command| command.op == "|")) {
+        let last: Vec<&Check> = found.checks.iter().filter(|check| check.index >= start).collect();
+        let prior_ok = found.checks.iter().filter(|check| check.index < start).all(|check| commands[check.index..start].iter().all(|command| command.op == "&&"));
+        if !last.is_empty() && prior_ok {
+            let bad: Vec<(&Check, i32)> = last.iter().filter_map(|check| codes.get(check.index - start).copied().filter(|value| *value != 0).map(|value| (*check, value))).collect();
+            if bad.is_empty() { return ("passed".into(), None); }
+            let failure = bad[0].1;
+            if failure == 141 { return ("unclear".into(), Some("its output was cut off by the next command in the pipe".into())); }
+            if failure > 128 { return ("unclear".into(), Some("killed by a signal".into())); }
+            if [124, 126, 127].contains(&failure) { return ("unclear".into(), Some(format!("exit code {failure}: timed out or could not be run"))); }
+            if found.checks.len() > 1 { return ("failed".into(), Some(format!("one of {} failed", found.checks.iter().map(|check| check.name.as_str()).collect::<Vec<_>>().join(", ")))); }
+            return ("failed".into(), None);
+        }
+    }
+    if code == 0 {
+        let reason = hidden.strip_prefix(" · ").filter(|value| !value.is_empty()).map(str::to_owned).or_else(|| hidden_by(found));
+        return reason.map_or(("passed".into(), None), |reason| ("unclear".into(), Some(reason)));
+    }
+    if [124, 126, 127].contains(&code) { return ("unclear".into(), Some(format!("exit code {code}: timed out or could not be run"))); }
+    if found.missing_directory { return ("unclear".into(), Some("a `cd` target is missing, so the check may not have run".into())); }
+    if !found.others.is_empty() || found.odd || found.negated { return ("unclear".into(), Some(format!("exit code {code} may come from another command"))); }
+    if found.checks.len() > 1 { return ("failed".into(), Some(format!("one of {} failed", found.checks.iter().map(|check| check.name.as_str()).collect::<Vec<_>>().join(", ")))); }
+    ("failed".into(), None)
+}
+
+// Last complete Python function ported: judge.
+
+
+/// Find recognized checks. Recognition requires the ported command recognizer, which is not yet available.
+pub fn find(_command: &str, _directory: &str, _listed: Option<&std::collections::HashMap<String, String>>) -> Result<Found, nx_types::CoreError> {
+    Err(nx_types::CoreError::bad_request("check command recognition is unavailable"))
+}
+
+/// Read the project's configured check prefixes.
+pub fn project_checks(_project: &str) -> Result<std::collections::HashMap<String, String>, nx_types::CoreError> {
+    Err(nx_types::CoreError::bad_request("project check settings are unavailable"))
+}
+
+/// Capture the working-tree fingerprint used to distinguish pre-check code from current code.
+pub fn fingerprint(_directory: &str) -> Result<Option<Tree>, nx_types::CoreError> {
+    Err(nx_types::CoreError::bad_request("working-tree fingerprinting is unavailable"))
+}
+
+/// Working-tree fingerprint data. Untracked files are excluded from `tracked`.
+#[derive(Clone, Debug)]
+pub struct Tree { pub commit: Option<String>, pub dirty: bool, pub full: String, pub tracked: String }
+
+// Last complete Python function ported: judge.
