@@ -1123,13 +1123,13 @@ name = "nx-config"
 version = "0.26.0"
 dependencies = [
  "async-trait",
- "fancy-regex",
  "libc",
  "nx-base",
  "nx-types",
  "regex",
  "serde_json",
  "sha2",
+ "tempfile",
  "thiserror",
  "tokio",
  "tokio-util",
@@ -1186,14 +1186,15 @@ dependencies = [
 name = "nx-lsp"
 version = "0.26.0"
 dependencies = [
- "async-trait",
+ "libc",
  "nx-base",
- "nx-config",
- "nx-files",
  "nx-types",
+ "regex",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-util",
+ "toml_edit",
  "tracing",
 ]
 
