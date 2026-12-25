@@ -3009,9 +3009,9 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if request.method == "DELETE":
             held = runtime.inputs.held(sid)
             item = runtime.inputs.remove(sid, iid)
-            await runtime.bus.apublish("input.removed", item, session_id=sid)
+            runtime.bus.publish("input.removed", item, session_id=sid)
             if held and not runtime.inputs.held(sid):
-                await runtime.bus.apublish("input.held", {"session_id": sid, "held": False}, session_id=sid)
+                runtime.bus.publish("input.held", {"session_id": sid, "held": False}, session_id=sid)
             return JSONResponse(item)
         body = await _body(request)
         item = await runtime.read_session(sid, lambda: runtime.inputs.get(sid, iid))
@@ -3028,7 +3028,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if body.get("mode") == "interrupt":
             return JSONResponse(await runtime.interrupt_input(sid, iid, parts))
         item = runtime.inputs.update(sid, iid, mode=body.get("mode"), parts=parts)
-        await runtime.bus.apublish("input.updated", item, session_id=sid)
+        runtime.bus.publish("input.updated", item, session_id=sid)
         return JSONResponse(item)
 
     async def move_input(request: Request) -> Response:
@@ -3038,7 +3038,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         if not isinstance(body.get("before"), str):
             raise TypeError("before must be an input id")
         item = runtime.inputs.move(sid, p(request, "iid"), body["before"])
-        await runtime.bus.apublish("input.updated", item, session_id=sid)
+        runtime.bus.publish("input.updated", item, session_id=sid)
         return JSONResponse({"input": item, "inputs": await runtime.read_session(sid, lambda: runtime.inputs.list(sid))})
 
     async def next_input(request: Request) -> Response:
