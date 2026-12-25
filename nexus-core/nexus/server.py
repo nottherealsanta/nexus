@@ -95,6 +95,7 @@ and files. The recorder adds a lease capability for capture, not a second login.
 | GET | /api/session/{id}/message | saved messages, in order |
 | GET | /api/session/{id}/event | stored events: `?after=<event id>&limit=&type=a,b` (the durable log) |
 | GET | /api/session/{id}/turn | turn summaries (usage, model, timings, retries) and the spend ledger: `?after=` or `?before=<turn id>&limit=` |
+| GET | /api/session/{id}/checks | tests, linters and builds that ran for the newest turn of the session's tree, and whether each is stale |
 | GET | /api/session/{id}/children | direct children |
 | GET | /api/session/{id}/tree | the whole tree containing it, from its root, nested |
 | POST | /api/session/{id}/btw | answer a side question from the context so far; nothing is stored |
@@ -2879,6 +2880,10 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
             sid, after=query.get("after") or None, before=query.get("before") or None,
             limit=min(int(query.get("limit") or TURN_PAGE), TURN_PAGE_MAX)))
 
+    async def checks(request: Request) -> Response:
+        """Which checks ran for the newest turn of this session's tree, and whether they still apply."""
+        return JSONResponse(await runtime.checks.latest(p(request, "id")))
+
     async def snapshot(request: Request) -> Response:
         """A consistent view to rebuild client state, plus an event watermark.
 
@@ -3728,6 +3733,7 @@ def build_app(runtime: Runtime, *, token: str, url: str, voice_manager: VoiceMan
         Route("/api/session/{id}/event", route(stored_events)),
         Route("/api/session/{id}/diagnostics", route(diagnostics), methods=["GET", "POST"]),
         Route("/api/session/{id}/turn", route(turns)),
+        Route("/api/session/{id}/checks", route(checks)),
         Route("/api/session/{id}/open", route(open_session)),
         Route("/api/session/{id}/inspect", route(native_inspector)),
         Route("/api/session/{id}/inspect/head", route(native_inspector_head)),

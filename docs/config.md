@@ -330,6 +330,21 @@ immediate repeat. Settings shows it as a comma-separated line in both clients. E
 trimmed, empty entries dropped, and the list is capped at 10 phrases of 40 characters each; an
 empty list turns the acknowledgement off ([voice.md](voice.md#wake-word)).
 
+## Project `[checks]`
+
+<a id="project-checks"></a>
+`<project>/.nexus/config.toml` can name the project's own checks, for [turn checks](api.md#checks):
+
+```toml
+[checks]
+smoke = "./scripts/smoke.sh"
+e2e = "uv run python -m e2e"
+```
+
+A command whose words start with a prefix is recorded as a `custom` check of that name, ahead of the built-in
+recogniser. The entries are only compared with commands, never run. As with project MCP files, the file is trusted
+project configuration and is read without a prompt. Other keys in the file are not read.
+
 ## Language servers (`[lsp]`)
 
 Code lookups through language servers ([plan 16](../plans/25-release/16-lsp-kernel.md)) are **off by default**

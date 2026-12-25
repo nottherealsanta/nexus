@@ -548,6 +548,41 @@ a durable `turn.summary` event whose `data` is that turn's entry, before the
 `session.status` idle event. Startup recovery publishes one for each turn it
 closes. A client replaces its copy of that turn with it.
 
+### Checks
+
+Which tests, linters, type checks and builds really ran, how they ended, and on which code. A root session's turn
+entries (`GET …/turn`, `…/open` and the `turn.summary` event) carry `checks`; sub agent sessions' turns do not. It is
+metadata for the turn footer, like duration and cost: it is not in the timeline and never reaches the model.
+
+```json
+"checks": {
+  "status": "ran",
+  "checks": [{
+    "name": "cargo test", "kind": "test", "also": ["cargo clippy"],
+    "command": "cargo test && cargo clippy", "directory": "/path/to/repo",
+    "result": "failed", "reason": "one of cargo test, cargo clippy failed", "exit_code": 101,
+    "finished": 1793241748.01, "commit": "9f2c…", "dirty": true, "stale": false, "session_id": "ses_…"
+  }]
+}
+```
+
+- The list holds the checks started in the root's session tree from this turn's start until the next root turn starts,
+  the latest one per `name` and `directory`. A command with several checks is one entry, named after the first, with
+  the others in `also`. Running background checks are not listed until they finish.
+- `kind`: `test`, `lint`, `types`, `build` or `custom` ([project `[checks]`](config.md#project-checks)).
+- `result`: `passed` (exit 0 that can only mean success), `failed` (nonzero, and only a check could have caused it) or
+  `unclear`, with `reason`: a pipeline or a later `;`, `||` or `&` can hide the status, another command may have
+  failed, the run timed out or was killed, and so on. Output is never read to decide.
+- `commit`, `dirty`: the repository when the check ran; `null` when unknown.
+- `stale`: `true` when the working tree differs now from what the check saw, `null` when that cannot be told (no
+  repository, or describing it took over a second).
+- `status`: `ran`; `none` (no check seen although files changed); `not_needed` (no file changed); `unknown` (external
+  worker, not a repository, a sub agent in another directory, or a turn without records).
+
+`GET /api/session/{id}/checks` returns `{"session_id": <root>, "turn_id": <its newest turn or null>, "checks": …}` for
+the session's tree. While someone is subscribed, later changes (staleness, a background check finishing) to recently
+read sessions arrive within a few seconds as a live-only `session.checks` event with the same three fields.
+
 ### Open a session
 
 `GET /api/session/{id}/open` (since `api_version` 1.6) is the one request a client makes to show a session. It

@@ -418,6 +418,8 @@ class Runtime:
         self.live_partials: dict[str, LivePartial] = {}
         from .inputs import Inputs
         self.inputs = Inputs(store)
+        from .checks import Checks
+        self.checks = Checks(self)
         self.bus = bus
         self.turns: dict[str, asyncio.Task[None]] = {}
         self.warmers: dict[str, CacheWarmer] = {}  # session id -> its prompt-cache refresh scheduler
@@ -3831,6 +3833,8 @@ class Runtime:
             "select x.turn_id from turn_tool x join turn t on t.id = x.turn_id "
             "where x.session_id = ? and x.call_id = ? and t.status = 'running' "
             "order by x.started desc limit 1", (session.id, ctx.call_id)).fetchone() if ctx.call_id else None
+        await self.checks.ready(root.id)
+        pending = await self.checks.begin(session, root.id, command, ctx.workspace, ctx.call_id)
         try:
             job = await self.jobs.start(session_id=session.id, root=root.id, command=command,
                                         directory=ctx.workspace, timeout=timeout, on_finish=self._job_finished,
@@ -3839,9 +3843,14 @@ class Runtime:
         except Conflict as exc:
             raise ToolError(str(exc)) from exc
         self.bus.publish("bash.started", job.json(), session_id=session.id)
+        if pending:
+            self.checks.jobs[job.id] = pending
+            if job.finished is not None:
+                await self.checks.job_finished(job)
         return bash_tool.started(job)
 
     async def _job_finished(self, job: Job) -> None:
+        await self.checks.job_finished(job)
         data = job.json() | {"output": clip(job.output, 30_000)}
         await self.bus.apublish("bash.finished", data, session_id=job.session_id)
         self._deliver_job_notice(job)
@@ -4053,7 +4062,10 @@ class Runtime:
                 if "code" in names and ctx.store_output is None:
                     ctx = replace(ctx, store_output=lambda key, text: self.kernels.store_output(
                         session.id, key, text, caller=session.id))
-                return await bash_tool.run(args, ctx, archive=archive if "bash_output" in names else None)
+                await self.checks.ready(root.id)
+                return await bash_tool.run(
+                    args, ctx, archive=archive if "bash_output" in names else None,
+                    check=lambda command, cwd, call_id: self.checks.begin(session, root.id, command, cwd, call_id))
             if args.get("capture"):
                 raise ToolError("use capture=True on foreground bash or bash_output")
             return await self._start_job(session, root, args, ctx)
@@ -5182,6 +5194,8 @@ class Runtime:
         if continuation is not None:
             data["continuation"] = continuation
         turn = self.store.start_turn(session_id, data=data, mutation=mutation, input_id=input_id)  # durable before the task exists
+        if session.parent_id is None:
+            self.checks.turn_started(session, turn["id"])
         status: dict[str, Any] = {"status": "busy", "turn_id": turn["id"], "origin": origin}
         if continuation is not None:
             status["continuation"] = continuation
@@ -5510,6 +5524,7 @@ class Runtime:
         """`turn_summaries` with the query off the loop; the live partial is attached back on it."""
         page = await self.read_session(session_id, lambda: self.store.turn_summaries(session_id, **kwargs))
         self._overlay_live(session_id, page["turns"])
+        await self.checks.attach(session_id, page["turns"])
         return page
 
     def _overlay_live(self, session_id: str, turns: list[dict[str, Any]]) -> None:
@@ -5543,6 +5558,7 @@ class Runtime:
                     **self.store.open_bundle(session_id, limit=limit)}
         bundle = await self.read(view)
         self._overlay_live(session_id, bundle["turns"])
+        await self.checks.attach(session_id, bundle["turns"])
         return {**bundle, "approvals": self.pending_approvals(session_id), "questions": self.pending_questions(session_id)}
 
     async def older_history_async(self, session_id: str, *, before: int, limit: int) -> dict[str, Any]:
@@ -6150,6 +6166,11 @@ class Runtime:
         """
         summary = await self.store.r.run(lambda store: self._turn_summary(store, session_id, turn_id, recovery))
         if summary is not None:
+            try:
+                await self.checks.turn_finished(session_id, turn_id)
+                await self.checks.attach(session_id, [summary])
+            except Exception:
+                logging.getLogger(__name__).exception("could not add checks to a turn summary")
             await self.bus.apublish("turn.summary", summary, session_id=session_id)
 
     def _model_ref(self, session_id: str) -> str | None:
@@ -6751,6 +6772,7 @@ class Runtime:
         await self.retention.stop()
         await self.jobs.shutdown()
         await self.kernels.shutdown()
+        await self.checks.stop()
         lsp_close = [self._lsp_manager.close()] if self._lsp_manager is not None else []
         await asyncio.gather(self.mcp.close(), self.browser.close(), firecrawl_service.close(),
                              *lsp_close,
