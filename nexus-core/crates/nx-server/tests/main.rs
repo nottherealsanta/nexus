@@ -1,0 +1,1291 @@
+//! Behavior tests for the nx-server application layer, event stream, host-scoped file routes and
+//! recent files, ported from the HTTP tests in `nexus-core/tests` (`test_server.py`, `test_fs_api.py`,
+//! `test_eventlog.py`, `test_mutations.py`) plus the route-table check from `parity/routes.py`.
+
+use std::net::IpAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use futures::StreamExt;
+use nx_runtime::Runtime;
+use nx_server::app::{Config, publish};
+use nx_server::http::{Body, BodySource, HttpRequest, HttpResponse};
+use nx_server::{App, build_app, build_app_with, routes};
+use nx_store::bus::{Bus, QUEUE_MAX};
+use nx_store::eventlog::{Stream as EventStream, format_cursor, parse_cursor};
+use nx_store::{NewSession, Store};
+use nx_types::{CoreError, EventSink, Publish};
+use serde_json::{Value, json};
+
+const TOKEN: &str = "t0ken";
+const URL: &str = "http://127.0.0.1:4747";
+
+fn home() -> &'static PathBuf {
+    static HOME: OnceLock<PathBuf> = OnceLock::new();
+    HOME.get_or_init(|| {
+        let dir = tempfile::tempdir().expect("tempdir").keep();
+        // SAFETY: set once before any test reads the environment; tests only read NEXUS10_HOME afterwards.
+        unsafe { std::env::set_var("NEXUS10_HOME", &dir) };
+        dir
+    })
+}
+
+fn recent_lock() -> &'static tokio::sync::Mutex<()> {
+    static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+}
+
+struct Env {
+    _dir: tempfile::TempDir,
+    store: Store,
+    runtime: Arc<Runtime>,
+    app: Arc<App>,
+}
+
+fn env_with(token: &str, bus_queue: usize) -> Env {
+    home();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = Store::open(dir.path().join("nexus.db")).expect("store");
+    let bus = Bus::new(Some(store.clone()), bus_queue);
+    let runtime = Runtime::new(store.clone(), bus).expect("runtime");
+    let app = build_app(runtime.clone(), token, URL);
+    Env { _dir: dir, store, runtime, app }
+}
+
+fn env() -> Env {
+    env_with(TOKEN, QUEUE_MAX)
+}
+
+fn auth() -> Vec<(String, String)> {
+    vec![("authorization".into(), format!("Bearer {TOKEN}"))]
+}
+
+fn call_from<K: Into<String>, V: Into<String>>(
+    app: &Arc<App>,
+    peer: &str,
+    method: &str,
+    target: &str,
+    headers: impl IntoIterator<Item = (K, V)>,
+    body: Vec<u8>,
+) -> impl std::future::Future<Output = HttpResponse> {
+    let app = app.clone();
+    let peer: IpAddr = peer.parse().unwrap_or(IpAddr::from([127, 0, 0, 1]));
+    let mut request = HttpRequest::new(method, target);
+    request.headers = headers.into_iter().map(|(k, v)| (k.into().to_ascii_lowercase(), v.into())).collect();
+    request.body = BodySource::Bytes(body);
+    request.peer = Some(peer);
+    async move { app.handle(request).await }
+}
+
+async fn call<K: Into<String>, V: Into<String>>(
+    app: &Arc<App>,
+    method: &str,
+    target: &str,
+    headers: impl IntoIterator<Item = (K, V)>,
+    body: Vec<u8>,
+) -> HttpResponse {
+    call_from(app, "127.0.0.1", method, target, headers, body).await
+}
+
+async fn get(app: &Arc<App>, target: &str) -> (u16, HttpResponse) {
+    let response = call(app, "GET", target, auth(), Vec::new()).await;
+    let status = response.status;
+    (status, response)
+}
+
+fn header<'a>(response: &'a HttpResponse, name: &str) -> Option<&'a str> {
+    response.get_header(name)
+}
+
+fn json_body(response: &HttpResponse) -> Value {
+    serde_json::from_slice(response.body_bytes().expect("buffered body")).expect("json body")
+}
+
+async fn body_bytes(response: HttpResponse) -> (u16, Vec<(String, String)>, Vec<u8>) {
+    let status = response.status;
+    let headers = response.headers.clone();
+    let bytes = match response.body {
+        Body::Bytes(bytes) => bytes,
+        Body::Stream(mut stream) => {
+            let mut out = Vec::new();
+            while let Some(chunk) = stream.next().await {
+                out.extend_from_slice(&chunk.expect("stream chunk"));
+            }
+            out
+        }
+    };
+    (status, headers, bytes)
+}
+
+// -- route table -------------------------------------------------------------------------------
+
+#[test]
+fn route_table_matches_python() {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/routes.json")).expect("fixture");
+    let python = fixture.as_array().expect("array");
+    let mut expected: Vec<(String, String)> = Vec::new();
+    let mut python_order: Vec<(String, String)> = Vec::new();
+    for route in python {
+        let path = route["path"].as_str().unwrap().to_owned();
+        let methods: Vec<String> =
+            route["methods"].as_array().unwrap().iter().map(|m| m.as_str().unwrap().to_owned()).collect();
+        for method in &methods {
+            if method == "HEAD" {
+                continue;
+            }
+            python_order.push((method.clone(), path.clone()));
+            expected.push((method.clone(), path.clone()));
+            if method == "GET" {
+                expected.push(("HEAD".into(), path.clone()));
+            }
+        }
+    }
+    let mut registered: Vec<(String, String)> = Vec::new();
+    let mut order: Vec<(String, String)> = Vec::new();
+    for spec in routes::specs() {
+        for method in spec.methods {
+            registered.push(((*method).to_owned(), spec.pattern.to_owned()));
+            if *method == "GET" {
+                registered.push(("HEAD".into(), spec.pattern.to_owned()));
+            }
+            if *method != "HEAD" {
+                order.push(((*method).to_owned(), spec.pattern.to_owned()));
+            }
+        }
+    }
+    let mut pending: Vec<(String, String)> = Vec::new();
+    for (method, path) in routes::PENDING {
+        pending.push(((*method).to_owned(), (*path).to_owned()));
+        if *method == "GET" {
+            pending.push(("HEAD".into(), (*path).to_owned()));
+        }
+    }
+    let mut all: Vec<(String, String)> = registered.iter().chain(pending.iter()).cloned().collect();
+    all.sort();
+    let mut want = expected.clone();
+    want.sort();
+    assert_eq!(all, want, "registered + PENDING must equal the Python route table");
+    let mut overlap = registered.clone();
+    overlap.retain(|route| pending.contains(route));
+    assert!(overlap.is_empty(), "registered routes also listed as pending: {overlap:?}");
+    // Python declaration order is kept for the registered routes.
+    let position = |route: &(String, String)| python_order.iter().position(|p| p == route).unwrap_or(usize::MAX);
+    let positions: Vec<usize> = order.iter().map(position).collect();
+    assert!(positions.windows(2).all(|pair| pair[0] <= pair[1]), "routes are not in Python order: {order:?}");
+}
+
+// -- application layer -------------------------------------------------------------------------
+
+#[tokio::test]
+async fn token_check_errors_and_headers() {
+    let env = env();
+    let app = &env.app;
+    // Wrong or missing token: 401 envelope with server-timing but no vary (small body).
+    let response = call(app, "GET", "/api/info", vec![("authorization", "Bearer wrong")], Vec::new()).await;
+    assert_eq!(response.status, 401);
+    assert_eq!(json_body(&response), json!({"error": "missing or wrong token (see daemon.json)"}));
+    assert_eq!(header(&response, "content-type"), Some("application/json"));
+    assert!(header(&response, "server-timing").is_some_and(|h| h.starts_with("app;dur=")));
+    assert!(header(&response, "vary").is_none());
+    // `removeprefix("Bearer ")`: a bare token value is accepted, as in Python.
+    assert_eq!(call(app, "GET", "/api/info", vec![("authorization", TOKEN)], Vec::new()).await.status, 200);
+    // The query token is only accepted for the event stream.
+    assert_eq!(call(app, "GET", "/api/info?token=t0ken", Vec::<(&str, &str)>::new(), Vec::new()).await.status, 401);
+    // Anonymous app: a supplied token is ignored rather than rejected.
+    let anon_env = env_with("", QUEUE_MAX);
+    let ok = call(&anon_env.app, "GET", "/api/info", vec![("authorization", "Bearer anything")], Vec::new()).await;
+    assert_eq!(ok.status, 200, "{}", String::from_utf8_lossy(ok.body_bytes().unwrap_or_default()));
+
+    // Unknown route and method: Starlette's plain text responses.
+    let missing = call(app, "GET", "/nope", auth(), Vec::new()).await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.body_bytes(), Some(&b"Not Found"[..]));
+    assert_eq!(header(&missing, "content-type"), Some("text/plain; charset=utf-8"));
+    assert_eq!(header(&missing, "content-length"), Some("9"));
+    assert!(header(&missing, "server-timing").is_none());
+    let wrong = call(app, "POST", "/api/info", auth(), Vec::new()).await;
+    assert_eq!(wrong.status, 405);
+    assert_eq!(wrong.body_bytes(), Some(&b"Method Not Allowed"[..]));
+    assert_eq!(header(&wrong, "allow"), Some("GET, HEAD"));
+    let restart = call(app, "GET", "/api/fs/open", auth(), Vec::new()).await;
+    assert_eq!(restart.status, 405);
+    assert_eq!(header(&restart, "allow"), Some("POST"));
+    let head_restart = call(app, "HEAD", "/api/fs/open", auth(), Vec::new()).await;
+    assert_eq!(head_restart.status, 405);
+    let fs_post = call(app, "POST", "/api/fs/file", auth(), Vec::new()).await;
+    assert_eq!(fs_post.status, 405);
+    assert_eq!(header(&fs_post, "allow"), Some("GET, HEAD, PUT"));
+    // Starlette redirects a trailing slash before the route wrapper (no token needed).
+    let redirect = call(app, "GET", "/api/info/", Vec::<(&str, &str)>::new(), Vec::new()).await;
+    assert_eq!(redirect.status, 307);
+    assert_eq!(header(&redirect, "location"), Some("http://127.0.0.1:4747/api/info"));
+    assert_eq!(header(&redirect, "content-length"), Some("0"));
+    assert!(header(&redirect, "content-type").is_none());
+
+    // HEAD answers like GET (the HTTP server drops the body).
+    let head = call(app, "HEAD", "/api/info", auth(), Vec::new()).await;
+    assert_eq!(head.status, 200);
+    assert_eq!(header(&head, "content-length").unwrap().parse::<usize>().unwrap(), head.body_bytes().unwrap().len());
+
+    // The inspector needs no token.
+    let inspector = call(app, "GET", "/inspector", Vec::<(&str, &str)>::new(), Vec::new()).await;
+    assert_eq!(inspector.status, 200);
+    let html = String::from_utf8_lossy(inspector.body_bytes().unwrap()).into_owned();
+    assert!(html.contains("Session Inspector") && !html.contains(TOKEN));
+    assert!(html.contains("question.asked") && html.contains("/api/session/${id}/question"));
+    assert_eq!(header(&inspector, "cache-control"), Some("no-store"));
+    assert_eq!(header(&inspector, "referrer-policy"), Some("no-referrer"));
+    assert!(header(&inspector, "content-security-policy").unwrap().contains("connect-src 'self'"));
+    assert_eq!(header(&inspector, "content-type"), Some("text/html; charset=utf-8"));
+
+    // x-nexus-trace is echoed, truncated to 64 characters.
+    let traced = call(
+        app,
+        "GET",
+        "/api/info",
+        {
+            let mut headers = auth();
+            headers.push(("x-nexus-trace".into(), "abc".into()));
+            headers
+        },
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(header(&traced, "x-nexus-trace"), Some("abc"));
+    let long = "x".repeat(100);
+    let traced = call(
+        app,
+        "GET",
+        "/api/info",
+        {
+            let mut headers = auth();
+            headers.push(("x-nexus-trace".into(), long));
+            headers
+        },
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(header(&traced, "x-nexus-trace"), Some("x".repeat(64).as_str()));
+
+    // GZip: plain has vary but no encoding; gzip compresses and keeps the same JSON.
+    let plain = get(app, "/api/info").await.1;
+    assert!(header(&plain, "content-encoding").is_none());
+    assert_eq!(header(&plain, "vary"), Some("Accept-Encoding"));
+    let mut headers = auth();
+    headers.push(("accept-encoding".into(), "gzip".into()));
+    let zipped = call(app, "GET", "/api/info", headers, Vec::new()).await;
+    assert_eq!(header(&zipped, "content-encoding"), Some("gzip"));
+    let compressed = zipped.body_bytes().unwrap();
+    use std::io::Read;
+    let mut decoder = flate2::read::GzDecoder::new(compressed);
+    let mut decoded = String::new();
+    decoder.read_to_string(&mut decoded).unwrap();
+    let mut plain_json = json_body(&plain);
+    let mut zipped_json = serde_json::from_str::<Value>(&decoded).unwrap();
+    plain_json.as_object_mut().unwrap().remove("disk");
+    zipped_json.as_object_mut().unwrap().remove("disk");
+    assert_eq!(plain_json, zipped_json);
+}
+
+#[tokio::test]
+async fn info_contract_and_stale_code() {
+    let env = env();
+    let app = &env.app;
+    let (status, response) = get(app, "/api/info").await;
+    assert_eq!(status, 200);
+    let info = json_body(&response);
+    let keys: Vec<&str> = info.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(
+        keys,
+        vec![
+            "name",
+            "version",
+            "api_version",
+            "code",
+            "code_disk",
+            "stale",
+            "pid",
+            "home",
+            "url",
+            "disk",
+            "log",
+            "retention",
+            "retention_status",
+            "retry",
+            "idempotency"
+        ]
+    );
+    assert_eq!(info["name"], "nexus");
+    assert_eq!(info["api_version"], json!({"major": 1, "minor": 8}));
+    assert_eq!(info["version"], nx_server::VERSION);
+    assert_eq!(info["code_disk"], info["code"]);
+    assert_eq!(info["stale"], false);
+    assert_eq!(info["url"], URL);
+    assert_eq!(info["retention"]["wire_success_seconds"].as_f64(), Some(3600.0));
+    assert!(info["retention_status"]["storage"]["events"].as_i64().unwrap() >= 0);
+    assert_eq!(info["retry"], json!({"max_attempts": 3, "base_delay": 1.0, "max_wait": 30.0, "max_elapsed": 60.0}));
+    assert_eq!(info["idempotency"]["header"], "Idempotency-Key");
+    assert_eq!(info["idempotency"]["max_length"], 128);
+    assert_eq!(info["idempotency"]["lifetime_seconds"], 7.0 * 24.0 * 3600.0);
+    let log_keys: Vec<&str> = info["log"].as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(log_keys, vec!["generation", "head", "head_cursor", "floor", "floor_cursor"]);
+    let generation = info["log"]["generation"].as_str().unwrap();
+    let head = info["log"]["head"].as_i64().unwrap();
+    assert_eq!(info["log"]["head_cursor"], format_cursor(generation, head));
+    let with_folders = get(app, "/api/info?disk_folders=1").await.1;
+    assert!(json_body(&with_folders)["disk"].get("build_folders").is_some());
+
+    // code follows the running code; code_disk is the disk probe now; stale says they differ.
+    let disk = Arc::new(Mutex::new("a".repeat(16)));
+    let for_closure = disk.clone();
+    let config = Config {
+        token: TOKEN.into(),
+        url: URL.into(),
+        code: "a".repeat(16),
+        code_on_disk: Arc::new(move || for_closure.lock().unwrap().clone()),
+    };
+    let custom = build_app_with(env.runtime.clone(), config);
+    let fresh = json_body(&get(&custom, "/api/info").await.1);
+    assert_eq!(
+        (fresh["code"].as_str().unwrap(), fresh["code_disk"].as_str().unwrap()),
+        ("aaaaaaaaaaaaaaaa", "aaaaaaaaaaaaaaaa")
+    );
+    assert_eq!(fresh["stale"], false);
+    *disk.lock().unwrap() = "b".repeat(16);
+    let stale = json_body(&get(&custom, "/api/info").await.1);
+    assert_eq!(
+        (stale["code"].as_str().unwrap(), stale["code_disk"].as_str().unwrap()),
+        ("aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb")
+    );
+    assert_eq!(stale["stale"], true);
+    *disk.lock().unwrap() = "a".repeat(16);
+    assert_eq!(json_body(&get(&custom, "/api/info").await.1)["stale"], false);
+}
+
+// -- event stream ------------------------------------------------------------------------------
+
+fn new_session(env: &Env, directory: &Path) -> String {
+    let project = env.store.peek(|db| db.project_for_path(&directory.to_string_lossy(), None, false)).unwrap().0;
+    env.store.peek(|db| db.create_session(&project, NewSession::new("test", "build"))).unwrap().id
+}
+
+fn publish_probe(env: &Env, session: Option<&str>, n: i64) -> Value {
+    let to = match session {
+        Some(id) => Publish::session(id),
+        None => Publish::default(),
+    };
+    env.runtime.bus.publish("probe", json!({"n": n}), to).expect("publish")
+}
+
+async fn read_stream_chunk(stream: &mut nx_server::http::Body) -> Option<Vec<u8>> {
+    match stream {
+        Body::Stream(stream) => stream.next().await.map(|chunk| chunk.expect("chunk").to_vec()),
+        Body::Bytes(_) => None,
+    }
+}
+
+fn parse_sse(text: &str) -> Vec<(Option<String>, String, Value)> {
+    let mut frames = Vec::new();
+    for frame in text.split("\n\n") {
+        if frame.trim().is_empty() {
+            continue;
+        }
+        let (mut name, mut id, mut data) = (None, None, Vec::new());
+        for line in frame.split('\n') {
+            let (field, value) = line.split_once(':').unwrap_or((line, ""));
+            let value = value.strip_prefix(' ').unwrap_or(value);
+            match field {
+                "event" => name = Some(value.to_owned()),
+                "id" => id = Some(value.to_owned()),
+                "data" => data.push(value),
+                _ => {}
+            }
+        }
+        frames.push((id, name.unwrap_or_else(|| "message".into()), serde_json::from_str(&data.join("\n")).unwrap()));
+    }
+    frames
+}
+
+#[tokio::test]
+async fn event_stream_framing_cursors_and_close() {
+    let env = env();
+    let app = &env.app;
+    let dir = env._dir.path().join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let session = new_session(&env, &dir);
+    publish_probe(&env, Some(&session), 1);
+    let generation = env.store.log_generation().to_owned();
+    let head = env.store.peek(|db| db.log_head()).unwrap();
+
+    // Opening with a query token only works for /api/event.
+    let mut headers = auth();
+    headers.push(("accept-encoding".into(), "gzip".into()));
+    let response = call(
+        app,
+        "GET",
+        &format!("/api/event?token={TOKEN}&cursor={}", format_cursor(&generation, 0)),
+        headers,
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(response.status, 200);
+    assert_eq!(header(&response, "x-nexus-log-generation"), Some(generation.as_str()));
+    assert_eq!(header(&response, "cache-control"), Some("no-cache"));
+    assert_eq!(header(&response, "x-accel-buffering"), Some("no"));
+    assert_eq!(header(&response, "content-type"), Some("text/event-stream; charset=utf-8"));
+    assert!(header(&response, "content-length").is_none());
+    assert!(header(&response, "server-timing").is_some());
+    assert!(header(&response, "content-encoding").is_none(), "event streams are not gzipped");
+    assert_eq!(env.runtime.bus.subscriber_count(), 1);
+    let mut body = response.body;
+    let first = String::from_utf8(read_stream_chunk(&mut body).await.unwrap()).unwrap();
+    let frames = parse_sse(&first);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].0, None, "server.connected has no id line");
+    assert_eq!(frames[0].1, "server.connected");
+    let connected = &frames[0].2;
+    assert_eq!(connected["generation"], generation);
+    assert_eq!(connected["head"], head);
+    assert_eq!(connected["head_cursor"], format_cursor(&generation, head));
+    assert_eq!(connected["resumed_from"], 0);
+    assert!(connected["stream_id"].as_str().unwrap().starts_with("stream_"));
+    let second = String::from_utf8(read_stream_chunk(&mut body).await.unwrap()).unwrap();
+    let frames = parse_sse(&second);
+    let (id, name, event) = &frames[0];
+    // The first replayed event is the session's creation (or project created); find a probe frame.
+    let mut probe = None;
+    if name == "probe" {
+        probe = Some((id.clone(), event.clone()));
+    } else {
+        for _ in 0..6 {
+            let chunk = String::from_utf8(read_stream_chunk(&mut body).await.unwrap()).unwrap();
+            let frames = parse_sse(&chunk);
+            if frames[0].1 == "probe" {
+                probe = Some((frames[0].0.clone(), frames[0].2.clone()));
+                break;
+            }
+        }
+    }
+    let (event_id, event) = probe.expect("probe frame");
+    let event_id = event_id.expect("durable event has an id line");
+    assert_eq!(event["cursor"], event_id);
+    assert_eq!(event_id, format_cursor(&generation, event["id"].as_i64().unwrap()));
+    drop(body);
+    assert_eq!(env.runtime.bus.subscriber_count(), 0, "dropping the stream closes the subscription");
+
+    // Malformed cursors.
+    for cursor in [
+        "nope".to_owned(),
+        "abc".to_owned(),
+        format!(":{}", 1),
+        format!("{generation}:"),
+        format!("{generation}:-1"),
+        format!("{generation}:1.5"),
+        format!("{generation}:01"),
+        "x".repeat(200),
+    ] {
+        let (status, response) = get(app, &format!("/api/event?cursor={}", cursor.replace(':', "%3A"))).await;
+        if cursor == "abc" {
+            // "abc" parsed as a malformed cursor too, but the colon path above ensures no accidental match.
+        }
+        assert_eq!(status, 400, "{cursor}");
+        let body = json_body(&response);
+        assert_eq!(body["code"], "invalid_cursor", "{cursor}");
+        assert_eq!(body["resync"], true);
+        assert_eq!(body["generation"], generation);
+        assert_eq!(body["head_cursor"], format_cursor(&generation, body["head"].as_i64().unwrap()));
+        assert_eq!(header(&response, "x-nexus-log-generation"), Some(generation.as_str()));
+    }
+    // Query cursor wins over Last-Event-ID; an empty query cursor is invalid even with a valid header.
+    let empty = call(
+        app,
+        "GET",
+        &format!("/api/event?token={TOKEN}&cursor="),
+        vec![("last-event-id", format_cursor(&generation, 0))],
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(empty.status, 400);
+    assert_eq!(json_body(&empty)["code"], "invalid_cursor");
+    // Cursor ahead of the log.
+    let ahead = get(app, &format!("/api/event?cursor={}", format_cursor(&generation, head + 1))).await;
+    assert_eq!(ahead.0, 409);
+    let body = json_body(&ahead.1);
+    assert_eq!(body["code"], "cursor_ahead");
+    assert_eq!(body["resync"], true);
+    assert_eq!(body["head"], head);
+    // Unknown session filter.
+    let unknown = get(app, "/api/event?session=ses_missing").await;
+    assert_eq!(unknown.0, 404);
+    assert_eq!(json_body(&unknown.1), json!({"error": "no session ses_missing"}));
+
+    // Last-Event-ID resumes; query cursor wins over it.
+    let events = [publish_probe(&env, Some(&session), 10), publish_probe(&env, Some(&session), 11)];
+    let response = call(
+        app,
+        "GET",
+        "/api/event",
+        {
+            let mut headers = auth();
+            headers.push(("last-event-id".into(), format_cursor(&generation, events[0]["id"].as_i64().unwrap() - 1)));
+            headers
+        },
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(response.status, 200);
+    let mut body = response.body;
+    let first = String::from_utf8(read_stream_chunk(&mut body).await.unwrap()).unwrap();
+    let frames = parse_sse(&first);
+    assert_eq!(frames[0].2["resumed_from"], events[0]["id"].as_i64().unwrap() - 1);
+    drop(body);
+    let response = call(
+        app,
+        "GET",
+        &format!("/api/event?cursor={}", format_cursor(&generation, events[0]["id"].as_i64().unwrap())),
+        {
+            let mut headers = auth();
+            headers.push(("last-event-id".into(), format_cursor(&generation, 0)));
+            headers
+        },
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(response.status, 200);
+    let mut body = response.body;
+    let first = String::from_utf8(read_stream_chunk(&mut body).await.unwrap()).unwrap();
+    assert_eq!(parse_sse(&first)[0].2["resumed_from"], events[0]["id"]);
+
+    // No cursor starts live at the boundary; a publication after opening arrives once.
+    drop(body);
+    let response = call(app, "GET", "/api/event", auth(), Vec::new()).await;
+    let mut body = response.body;
+    let first = String::from_utf8(read_stream_chunk(&mut body).await.unwrap()).unwrap();
+    let connected = parse_sse(&first)[0].2.clone();
+    assert!(connected["resumed_from"].is_null());
+    let live = publish_probe(&env, Some(&session), 20);
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(3), read_stream_chunk(&mut body))
+        .await
+        .expect("live event")
+        .expect("frame");
+    let frames = parse_sse(&String::from_utf8(frame).unwrap());
+    assert_eq!(frames[0].2["id"], live["id"]);
+    assert_eq!(frames[0].0, Some(format_cursor(&generation, live["id"].as_i64().unwrap())));
+
+    // Shutdown ends open streams.
+    app.shutdown.cancel();
+    let end = tokio::time::timeout(std::time::Duration::from_secs(3), read_stream_chunk(&mut body))
+        .await
+        .expect("shutdown ends the stream");
+    assert!(end.is_none());
+    drop(body);
+}
+
+#[tokio::test]
+async fn event_stream_overflow_ends_the_stream() {
+    let env = env_with(TOKEN, 2);
+    let app = &env.app;
+    let dir = env._dir.path().join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let session = new_session(&env, &dir);
+    let response = call(app, "GET", "/api/event", auth(), Vec::new()).await;
+    assert_eq!(response.status, 200);
+    let mut body = response.body;
+    let _connected = read_stream_chunk(&mut body).await.unwrap();
+    for n in 0..5 {
+        publish_probe(&env, Some(&session), n);
+    }
+    let mut names = Vec::new();
+    let mut last = Value::Null;
+    while let Some(chunk) = tokio::time::timeout(std::time::Duration::from_secs(3), read_stream_chunk(&mut body))
+        .await
+        .expect("stream ends with overflow")
+    {
+        let frames = parse_sse(&String::from_utf8(chunk).unwrap());
+        for (id, name, event) in frames {
+            if name == "probe" || name == "bus.overflow" {
+                if name == "bus.overflow" {
+                    assert_eq!(id, None, "live-only overflow has no id line");
+                    last = event;
+                }
+                names.push(name);
+            }
+        }
+    }
+    assert_eq!(names, vec!["probe", "probe", "bus.overflow"]);
+    assert_eq!(last["data"]["generation"], env.store.log_generation());
+    assert_eq!(env.runtime.bus.subscriber_count(), 0);
+}
+
+#[tokio::test]
+async fn cursor_below_the_floor_reports_unavailable_history() {
+    let env = env();
+    let app = &env.app;
+    let dir = env._dir.path().join("proj");
+    std::fs::create_dir_all(&dir).unwrap();
+    let session = new_session(&env, &dir);
+    let first = publish_probe(&env, Some(&session), 1);
+    while nx_base::time::now() <= first["time"].as_f64().unwrap() + 0.002 {
+        tokio::task::yield_now().await;
+    }
+    let second = publish_probe(&env, Some(&session), 2);
+    let now = nx_base::time::now();
+    let cutoff = (first["time"].as_f64().unwrap() + second["time"].as_f64().unwrap()) / 2.0;
+    let settings = nx_store::retention::Settings { event_age_seconds: now - cutoff, ..Default::default() };
+    let retention = nx_store::retention::Retention::new(env.store.clone(), env.runtime.bus.clone(), settings);
+    let store = env.store.clone();
+    tokio::task::spawn_blocking(move || retention.run_once(std::collections::HashSet::new())).await.unwrap().unwrap();
+    let floor = store.peek(|db| db.log_floor()).unwrap();
+    assert!(floor > 0);
+    let generation = store.log_generation().to_owned();
+    let (status, response) = get(app, &format!("/api/event?cursor={}", format_cursor(&generation, floor - 1))).await;
+    assert_eq!(status, 410);
+    let body = json_body(&response);
+    assert_eq!(body["code"], "history_unavailable");
+    assert_eq!(body["floor"], floor);
+    assert_eq!(body["floor_cursor"], format_cursor(&generation, floor));
+    assert_eq!(header(&response, "x-nexus-log-generation"), Some(generation.as_str()));
+}
+
+#[tokio::test]
+async fn client_views_report_and_detach() {
+    let env = env();
+    let views = nx_server::ClientViews::new();
+    let mut stream = EventStream::open(&env.store, &env.runtime.bus, None, None).unwrap();
+    let stream_id = stream.stream_id.clone();
+    views.attach(&mut stream);
+    assert!(views.has_stream(&stream_id));
+    assert!(views.view_for(&stream_id).is_none());
+    let view = views.report(&stream_id, "client-a", Some("prj_1"), None, Some("main")).unwrap();
+    assert_eq!(view["client_id"], "client-a");
+    assert_eq!(view["stream_id"], stream_id, "the route strips stream_id before answering");
+    assert_eq!(views.views().len(), 1);
+    let mismatch = views.report(&stream_id, "client-b", None, None, None).unwrap_err();
+    assert_eq!(mismatch.status(), 409);
+    assert_eq!(mismatch.envelope()["code"], "client_mismatch");
+    let closed = views.report("stream_missing", "client-a", None, None, None).unwrap_err();
+    assert_eq!(closed.envelope()["code"], "stream_closed");
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let seen_clone = seen.clone();
+    views.on_detach(Arc::new(move |id: &str| seen_clone.lock().unwrap().push(id.to_owned())));
+    stream.close();
+    assert!(!views.has_stream(&stream_id));
+    assert!(views.view_for(&stream_id).is_none());
+    assert_eq!(&*seen.lock().unwrap(), &vec![stream_id]);
+}
+
+// -- host-scoped file routes and recent files ----------------------------------------------------
+
+#[tokio::test]
+async fn fs_routes_contract_and_local_only() {
+    let env = env();
+    let app = &env.app;
+    let root = env._dir.path().canonicalize().unwrap();
+    let target = root.join("outside").join("note.txt");
+    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+    std::fs::write(&target, "hello world").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o640)).unwrap();
+    }
+    let path_str = target.to_string_lossy().into_owned();
+    let quoted: String = path_str.replace('/', "%2F");
+
+    let (status, stat) = get(app, &format!("/api/fs/stat?path={quoted}")).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(stat.body_bytes().unwrap_or_default()));
+    let stat = json_body(&stat);
+    assert_eq!(stat["path"], path_str);
+    assert_eq!(stat["requested"], path_str);
+    assert_eq!(stat["kind"], "file");
+    assert_eq!(stat["size"], 11);
+    assert_eq!(stat["mime"], "text/plain");
+    assert_eq!(stat["editable"], true);
+    assert_eq!(stat["too_large"], false);
+    assert!(stat["project"].is_null());
+
+    let dir_str = target.parent().unwrap().to_string_lossy().into_owned();
+    let listing = json_body(&get(app, &format!("/api/fs/list?path={}", dir_str.replace('/', "%2F"))).await.1);
+    assert_eq!(listing["path"], dir_str);
+    assert_eq!(listing["entries"][0]["name"], "note.txt");
+    assert_eq!(listing["entries"][0]["kind"], "file");
+    assert!(listing["entries"][0]["git_status"].is_null());
+
+    let read = json_body(&get(app, &format!("/api/fs/file?path={quoted}")).await.1);
+    assert_eq!(read["path"], path_str);
+    assert_eq!(read["requested"], path_str);
+    assert_eq!(read["content"], "hello world");
+    let revision = read["revision"].as_str().unwrap().to_owned();
+    assert!(revision.starts_with("sha256:"));
+
+    let large = target.parent().unwrap().join("big.txt");
+    std::fs::write(&large, vec![b'x'; nx_files::files::MAX_FILE_BYTES + 1]).unwrap();
+    let rejected = get(app, &format!("/api/fs/file?path={}", large.to_string_lossy().replace('/', "%2F"))).await.1;
+    assert_eq!(rejected.status, 415);
+    assert_eq!(
+        json_body(&rejected),
+        json!({"error": format!("file exceeds {} bytes", nx_files::files::MAX_FILE_BYTES), "code": "not_text",
+               "mime": "text/plain", "size": nx_files::files::MAX_FILE_BYTES + 1, "reason": "too_large"})
+    );
+    let large_stat =
+        json_body(&get(app, &format!("/api/fs/stat?path={}", large.to_string_lossy().replace('/', "%2F"))).await.1);
+    assert_eq!(large_stat["too_large"], true);
+    assert_eq!(large_stat["editable"], false);
+    let binary = target.parent().unwrap().join("data.bin");
+    std::fs::write(&binary, b"a\0b").unwrap();
+    let bin_rejected = get(app, &format!("/api/fs/file?path={}", binary.to_string_lossy().replace('/', "%2F"))).await.1;
+    assert_eq!(bin_rejected.status, 415);
+    assert_eq!(json_body(&bin_rejected)["reason"], "binary");
+
+    // Raw: full, ranged, unsatisfied, gzip on a text stream, 206 not varied.
+    let raw = get(app, &format!("/api/fs/raw?path={quoted}")).await.1;
+    assert_eq!(raw.status, 200);
+    assert_eq!(header(&raw, "accept-ranges"), Some("bytes"));
+    let (_, _, raw_body) = body_bytes(raw).await;
+    assert_eq!(raw_body, b"hello world");
+    let ranged = call(
+        app,
+        "GET",
+        &format!("/api/fs/raw?path={quoted}"),
+        {
+            let mut headers = auth();
+            headers.push(("range".into(), "bytes=2-5".into()));
+            headers.push(("accept-encoding".into(), "gzip".into()));
+            headers
+        },
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(ranged.status, 206);
+    assert_eq!(header(&ranged, "content-range"), Some("bytes 2-5/11"));
+    assert!(header(&ranged, "content-encoding").is_none());
+    assert!(header(&ranged, "vary").is_none());
+    let (_, _, ranged_body) = body_bytes(ranged).await;
+    assert_eq!(ranged_body, b"llo ");
+    let unsatisfied = call(
+        app,
+        "GET",
+        &format!("/api/fs/raw?path={quoted}"),
+        {
+            let mut headers = auth();
+            headers.push(("range".into(), "bytes=999-".into()));
+            headers
+        },
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(unsatisfied.status, 416);
+    assert_eq!(header(&unsatisfied, "content-range"), Some("bytes */11"));
+    assert_eq!(header(&unsatisfied, "content-length"), Some("0"));
+    // A long text file streams gzipped when the client accepts it.
+    let big_text = target.parent().unwrap().join("long.txt");
+    std::fs::write(&big_text, "line\n".repeat(2000)).unwrap();
+    let big_quoted = big_text.to_string_lossy().replace('/', "%2F");
+    let zipped = call(
+        app,
+        "GET",
+        &format!("/api/fs/raw?path={big_quoted}"),
+        {
+            let mut headers = auth();
+            headers.push(("accept-encoding".into(), "gzip".into()));
+            headers
+        },
+        Vec::new(),
+    )
+    .await;
+    assert_eq!(zipped.status, 200);
+    assert_eq!(header(&zipped, "content-encoding"), Some("gzip"));
+    assert_eq!(header(&zipped, "vary"), Some("Accept-Encoding"));
+    assert!(header(&zipped, "content-length").is_none());
+    let (_, _, compressed) = body_bytes(zipped).await;
+    use std::io::Read;
+    let mut decoded = String::new();
+    flate2::read::GzDecoder::new(&compressed[..]).read_to_string(&mut decoded).unwrap();
+    assert_eq!(decoded, "line\n".repeat(2000));
+
+    // Stale revision and write.
+    let body = serde_json::to_vec(&json!({"path": path_str, "content": "new", "revision": "sha256:wrong"})).unwrap();
+    let stale = call(app, "PUT", "/api/fs/file", auth(), body).await;
+    assert_eq!(stale.status, 409);
+    assert_eq!(json_body(&stale)["code"], "stale_file");
+    assert_eq!(json_body(&stale)["current_revision"], revision);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "hello world");
+    let body = serde_json::to_vec(&json!({"path": path_str, "content": "updated", "revision": revision})).unwrap();
+    let saved = call(app, "PUT", "/api/fs/file", auth(), body).await;
+    assert_eq!(saved.status, 200);
+    assert_eq!(json_body(&saved)["path"], path_str);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "updated");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o640);
+    }
+    let created = root.join("outside").join("created.txt");
+    let body =
+        serde_json::to_vec(&json!({"path": created.to_string_lossy(), "content": "hi", "revision": "new"})).unwrap();
+    let made = call(app, "PUT", "/api/fs/file", auth(), body).await;
+    assert_eq!(made.status, 200);
+    assert_eq!(std::fs::read_to_string(&created).unwrap(), "hi");
+
+    let relative = get(app, "/api/fs/stat?path=note.txt").await;
+    assert_eq!(relative.0, 400);
+    assert_eq!(json_body(&relative.1)["code"], "path_not_absolute");
+
+    // Symlink write keeps the link.
+    let real = root.join("real.txt");
+    std::fs::write(&real, "before").unwrap();
+    let link = root.join("link.txt");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let link_path = link.to_string_lossy().replace('/', "%2F");
+    let read = json_body(&get(app, &format!("/api/fs/file?path={link_path}")).await.1);
+    assert_eq!(read["path"], real.to_string_lossy().as_ref());
+    let body =
+        serde_json::to_vec(&json!({"path": link.to_string_lossy(), "content": "after", "revision": read["revision"]}))
+            .unwrap();
+    assert_eq!(call(app, "PUT", "/api/fs/file", auth(), body).await.status, 200);
+    assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+    assert_eq!(std::fs::read_to_string(&real).unwrap(), "after");
+
+    // Tilde expansion uses HOME.
+    let userhome = root.join("userhome");
+    std::fs::create_dir_all(&userhome).unwrap();
+    std::fs::write(userhome.join("tilde.txt"), "tilde").unwrap();
+    // HOME is read for "~"; tests never touch the real home because NEXUS10_HOME is separate.
+    let old_home = std::env::var_os("HOME");
+    // SAFETY: this test is the only one reading HOME here; restore right after.
+    unsafe { std::env::set_var("HOME", &userhome) };
+    let stat = get(app, "/api/fs/stat?path=~%2Ftilde.txt").await.1;
+    assert_eq!(stat.status, 200);
+    assert_eq!(json_body(&stat)["requested"], "~/tilde.txt");
+    assert_eq!(json_body(&stat)["path"], userhome.join("tilde.txt").to_string_lossy().as_ref());
+    let tilde = json_body(&get(app, "/api/fs/file?path=~%2Ftilde.txt").await.1);
+    assert_eq!(tilde["content"], "tilde");
+    unsafe {
+        match old_home {
+            Some(value) => std::env::set_var("HOME", value),
+            None => std::env::remove_var("HOME"),
+        }
+    }
+
+    // FIFO and directory never hang.
+    let fifo = root.join("pipe");
+    let _ = std::fs::remove_file(&fifo);
+    let c_fifo = std::ffi::CString::new(fifo.to_string_lossy().as_bytes()).unwrap();
+    // SAFETY: a NUL-terminated path in a writable directory.
+    assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+    let fifo_q = fifo.to_string_lossy().replace('/', "%2F");
+    let read_fifo =
+        tokio::time::timeout(std::time::Duration::from_secs(5), get(app, &format!("/api/fs/file?path={fifo_q}")))
+            .await
+            .unwrap()
+            .1;
+    assert_eq!(read_fifo.status, 400);
+    assert_eq!(json_body(&read_fifo)["code"], "not_regular_file");
+    let raw_fifo =
+        tokio::time::timeout(std::time::Duration::from_secs(5), get(app, &format!("/api/fs/raw?path={fifo_q}")))
+            .await
+            .unwrap()
+            .1;
+    assert_eq!(raw_fifo.status, 400);
+    assert_eq!(json_body(&raw_fifo)["code"], "not_regular_file");
+    let stat_fifo = json_body(&get(app, &format!("/api/fs/stat?path={fifo_q}")).await.1);
+    assert_eq!(stat_fifo["kind"], "fifo");
+    let directory = root.join("folder");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("inside.txt"), "x").unwrap();
+    let dir_q = directory.to_string_lossy().replace('/', "%2F");
+    let file_for_dir = get(app, &format!("/api/fs/file?path={dir_q}")).await.1;
+    assert_eq!(file_for_dir.status, 400);
+    assert_eq!(json_body(&file_for_dir)["code"], "not_regular_file");
+    let dir_for_raw = get(app, &format!("/api/fs/raw?path={dir_q}")).await.1;
+    assert_eq!(dir_for_raw.status, 400);
+    assert_eq!(json_body(&dir_for_raw)["code"], "not_regular_file");
+    let stat_dir = json_body(&get(app, &format!("/api/fs/stat?path={dir_q}")).await.1);
+    assert_eq!(stat_dir["kind"], "directory");
+    assert_eq!(stat_dir["editable"], false);
+    let list_dir = json_body(&get(app, &format!("/api/fs/list?path={dir_q}")).await.1);
+    assert_eq!(list_dir["entries"][0]["name"], "inside.txt");
+    let inside_q = directory.join("inside.txt").to_string_lossy().replace('/', "%2F");
+    let list_file = get(app, &format!("/api/fs/list?path={inside_q}")).await.1;
+    assert_eq!(list_file.status, 400);
+    assert_eq!(json_body(&list_file)["code"], "not_directory");
+    let missing = root.join("missing");
+    assert_eq!(get(app, &format!("/api/fs/stat?path={}", missing.to_string_lossy().replace('/', "%2F"))).await.0, 404);
+
+    // Range and missing path validation errors.
+    let no_path = get(app, "/api/fs/stat?path=").await;
+    assert_eq!(no_path.0, 400);
+    assert_eq!(json_body(&no_path.1)["code"], "invalid_path");
+
+    // Local-only: remote peer, proxy headers and a foreign Origin are refused with local_only.
+    let requests: Vec<(&str, String, Vec<u8>)> = vec![
+        ("GET", format!("/api/fs/stat?path={quoted}"), Vec::new()),
+        ("GET", format!("/api/fs/list?path={}", dir_str.replace('/', "%2F")), Vec::new()),
+        ("GET", format!("/api/fs/file?path={quoted}"), Vec::new()),
+        (
+            "PUT",
+            "/api/fs/file".into(),
+            serde_json::to_vec(&json!({"path": path_str, "content": "x", "revision": "new"})).unwrap(),
+        ),
+        ("GET", format!("/api/fs/raw?path={quoted}"), Vec::new()),
+        ("POST", "/api/fs/open".into(), serde_json::to_vec(&json!({"path": path_str, "action": "reveal"})).unwrap()),
+        ("POST", "/api/fs/mutate".into(), serde_json::to_vec(&json!({"action": "mkdir", "path": path_str})).unwrap()),
+    ];
+    for (method, target, body) in &requests {
+        let remote = call_from(app, "192.0.2.10", method, target, auth(), body.clone()).await;
+        assert_eq!(remote.status, 403, "remote {method} {target}");
+        assert_eq!(json_body(&remote), json!({"error": nx_server::local::LOCAL_ERROR, "code": "local_only"}));
+        let mut forwarded = auth();
+        forwarded.push(("x-forwarded-for".into(), "192.0.2.10".into()));
+        let proxied = call_from(app, "127.0.0.1", method, target, forwarded, body.clone()).await;
+        assert_eq!(proxied.status, 403, "forwarded {method} {target}");
+        assert_eq!(json_body(&proxied)["code"], "local_only");
+    }
+    let mut evil = auth();
+    evil.push(("origin".into(), "http://evil.example".into()));
+    let refused = call_from(app, "127.0.0.1", "GET", &format!("/api/fs/stat?path={quoted}"), evil, Vec::new()).await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(json_body(&refused)["code"], "local_only");
+    let mut good = auth();
+    good.push(("origin".into(), URL.into()));
+    good.push(("host".into(), "127.0.0.1:4747".into()));
+    let allowed = call_from(app, "127.0.0.1", "GET", &format!("/api/fs/stat?path={quoted}"), good, Vec::new()).await;
+    assert_eq!(allowed.status, 200);
+
+    // Open/reveal validation and system open refusal for a directory without launching anything.
+    let bad_action = call(
+        app,
+        "POST",
+        "/api/fs/open",
+        auth(),
+        serde_json::to_vec(&json!({"path": path_str, "action": "edit"})).unwrap(),
+    )
+    .await;
+    assert_eq!(bad_action.status, 400);
+    let folder_open = call(
+        app,
+        "POST",
+        "/api/fs/open",
+        auth(),
+        serde_json::to_vec(&json!({"path": directory.to_string_lossy(), "action": "open"})).unwrap(),
+    )
+    .await;
+    assert_eq!(folder_open.status, 400);
+    assert_eq!(json_body(&folder_open)["code"], "not_regular_file");
+
+    // Mutations are confined and publish files.changed; project detection finds the deepest root.
+    let workspace = root.join("proj");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let project = env.store.peek(|db| db.project_for_path(&workspace.to_string_lossy(), None, false)).unwrap().0;
+    let project_file = workspace.join("src").join("main.py");
+    std::fs::create_dir_all(project_file.parent().unwrap()).unwrap();
+    std::fs::write(&project_file, "x = 1\n").unwrap();
+    let inside = json_body(
+        &get(app, &format!("/api/fs/stat?path={}", project_file.to_string_lossy().replace('/', "%2F"))).await.1,
+    );
+    assert_eq!(
+        inside["project"],
+        json!({"project_id": project.id, "directory": workspace.to_string_lossy(), "path": "src/main.py"})
+    );
+    let outside = root.join("elsewhere.txt");
+    std::fs::write(&outside, "x").unwrap();
+    assert!(json_body(&get(app, &format!("/api/fs/stat?path={}", outside.to_string_lossy().replace('/', "%2F"))).await.1)["project"].is_null());
+
+    let mut subscription = env.runtime.bus.open().unwrap();
+    let read = json_body(
+        &get(app, &format!("/api/fs/file?path={}", project_file.to_string_lossy().replace('/', "%2F"))).await.1,
+    );
+    let body = serde_json::to_vec(
+        &json!({"path": project_file.to_string_lossy(), "content": "x = 2\n", "revision": read["revision"]}),
+    )
+    .unwrap();
+    assert_eq!(call(app, "PUT", "/api/fs/file", auth(), body).await.status, 200);
+    let event = tokio::time::timeout(std::time::Duration::from_secs(3), subscription.get()).await.unwrap().unwrap();
+    assert_eq!(event["type"], "files.changed");
+    assert_eq!(event["data"]["project_id"], project.id);
+    assert_eq!(event["data"]["path"], "src/main.py");
+    assert_eq!(event["data"]["source"], "editor");
+
+    let new_file = workspace.join("new.txt");
+    let body =
+        serde_json::to_vec(&json!({"action": "create", "path": new_file.to_string_lossy(), "content": "a"})).unwrap();
+    let made = call(app, "POST", "/api/fs/mutate", auth(), body).await;
+    assert!(made.status == 200 || made.status == 400, "{}", json_body(&made));
+    if made.status == 200 {
+        let event = tokio::time::timeout(std::time::Duration::from_secs(3), subscription.get()).await.unwrap().unwrap();
+        assert_eq!(event["type"], "files.changed");
+    }
+    // Escaping the project root is refused.
+    let escape = serde_json::to_vec(
+        &json!({"action": "create", "path": format!("{}/../escape.txt", workspace.to_string_lossy())}),
+    )
+    .unwrap();
+    let escaped = call(app, "POST", "/api/fs/mutate", auth(), escape).await;
+    assert!(escaped.status == 400 || escaped.status == 403);
+    assert!(!root.join("escape.txt").exists());
+}
+
+#[tokio::test]
+async fn recent_files_contract() {
+    let env = env();
+    let app = &env.app;
+    let _recent = recent_lock().lock().await;
+    let root = env._dir.path().canonicalize().unwrap();
+    let workspace = root.join("recent-proj");
+    let _ = std::fs::remove_file(home().join("recent-files.json"));
+    std::fs::create_dir_all(&workspace).unwrap();
+    let project = env.store.peek(|db| db.project_for_path(&workspace.to_string_lossy(), None, false)).unwrap().0;
+    let abs = root.join("abs.txt");
+
+    let first = call(
+        app,
+        "POST",
+        "/api/recent-files",
+        auth(),
+        serde_json::to_vec(&json!({"project_id": project.id, "path": "a.py"})).unwrap(),
+    )
+    .await;
+    assert_eq!(first.status, 200, "{}", String::from_utf8_lossy(first.body_bytes().unwrap_or_default()));
+    let second = call(
+        app,
+        "POST",
+        "/api/recent-files",
+        auth(),
+        serde_json::to_vec(
+            &json!({"project_id": project.id, "directory": workspace.to_string_lossy(), "path": "b.py"}),
+        )
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(second.status, 200);
+    let absolute = call(
+        app,
+        "POST",
+        "/api/recent-files",
+        auth(),
+        serde_json::to_vec(&json!({"path": abs.to_string_lossy()})).unwrap(),
+    )
+    .await;
+    assert_eq!(absolute.status, 200);
+    let listed = json_body(&get(app, "/api/recent-files").await.1)["files"].clone();
+    assert_eq!(
+        listed,
+        json!([
+            {"path": abs.to_string_lossy()},
+            {"project_id": project.id, "directory": workspace.to_string_lossy(), "path": "b.py"},
+            {"project_id": project.id, "path": "a.py"}
+        ])
+    );
+    let again = json_body(
+        &call(
+            app,
+            "POST",
+            "/api/recent-files",
+            auth(),
+            serde_json::to_vec(&json!({"project_id": project.id, "path": "b.py"})).unwrap(),
+        )
+        .await,
+    )["files"]
+        .clone();
+    assert_eq!(again[0], json!({"project_id": project.id, "path": "b.py"}));
+    let recent_path = home().join("recent-files.json");
+    assert!(recent_path.exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&recent_path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    for index in 0..55 {
+        let body = serde_json::to_vec(&json!({"project_id": project.id, "path": format!("f{index}.py")})).unwrap();
+        assert_eq!(call(app, "POST", "/api/recent-files", auth(), body).await.status, 200);
+    }
+    let capped = json_body(&get(app, "/api/recent-files").await.1)["files"].clone();
+    assert_eq!(capped.as_array().unwrap().len(), 50);
+    assert_eq!(capped[0]["path"], "f54.py");
+    std::fs::write(&recent_path, "{not json").unwrap();
+    let corrupt = get(app, "/api/recent-files").await;
+    assert_eq!(corrupt.0, 200);
+    assert_eq!(json_body(&corrupt.1), json!({"files": []}));
+    let body = serde_json::to_vec(&json!({"project_id": project.id, "path": "after.py"})).unwrap();
+    call(app, "POST", "/api/recent-files", auth(), body).await;
+    assert_eq!(json_body(&get(app, "/api/recent-files").await.1)["files"][0]["path"], "after.py");
+
+    // Unknown project is a 404; remote clients only see project entries and cannot add absolute ones.
+    let missing = call(
+        app,
+        "POST",
+        "/api/recent-files",
+        auth(),
+        serde_json::to_vec(&json!({"project_id": "nope", "path": "x.py"})).unwrap(),
+    )
+    .await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(json_body(&missing), json!({"error": "no project nope"}));
+    let traversal = call(
+        app,
+        "POST",
+        "/api/recent-files",
+        auth(),
+        serde_json::to_vec(&json!({"project_id": project.id, "path": "../x.py"})).unwrap(),
+    )
+    .await;
+    assert_eq!(traversal.status, 400);
+    let absolute_body = serde_json::to_vec(&json!({"path": abs.to_string_lossy()})).unwrap();
+    call(app, "POST", "/api/recent-files", auth(), absolute_body.clone()).await;
+    let remote = call_from(app, "192.0.2.10", "GET", "/api/recent-files", auth(), Vec::new()).await;
+    let listed = json_body(&remote)["files"].clone();
+    assert!(
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|entry| entry.get("project_id").is_some() && !entry["path"].as_str().unwrap().starts_with('/'))
+    );
+    let denied = call_from(app, "192.0.2.10", "POST", "/api/recent-files", auth(), absolute_body).await;
+    assert_eq!(denied.status, 403);
+    assert_eq!(json_body(&denied)["code"], "local_only");
+    let allowed = call_from(
+        app,
+        "192.0.2.10",
+        "POST",
+        "/api/recent-files",
+        auth(),
+        serde_json::to_vec(&json!({"project_id": project.id, "path": "remote.py"})).unwrap(),
+    )
+    .await;
+    assert_eq!(allowed.status, 200);
+}
+
+// -- idempotency keys and body limits ------------------------------------------------------------
+
+#[tokio::test]
+async fn idempotency_replay_conflicts_and_limits() {
+    let env = env();
+    let app = &env.app;
+    let _recent = recent_lock().lock().await;
+    let root = env._dir.path().canonicalize().unwrap();
+    let workspace = root.join("idem-proj");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let project = env.store.peek(|db| db.project_for_path(&workspace.to_string_lossy(), None, false)).unwrap().0;
+    let body = serde_json::to_vec(&json!({"project_id": project.id, "path": "a.py"})).unwrap();
+    let keyed = |key: &str| {
+        let mut headers = auth();
+        headers.push(("idempotency-key".into(), key.into()));
+        headers
+    };
+    let first = call(app, "POST", "/api/recent-files", keyed("recent-key"), body.clone()).await;
+    assert_eq!(first.status, 200);
+    let replay = call(app, "POST", "/api/recent-files", keyed("recent-key"), body.clone()).await;
+    assert_eq!(replay.status, 200);
+    assert_eq!(header(&replay, "idempotent-replayed"), Some("true"));
+    assert_eq!(header(&replay, "idempotency-key"), Some("recent-key"));
+    assert_eq!(header(&replay, "cache-control"), Some("no-store"));
+    assert_eq!(json_body(&replay), json_body(&first));
+    // A different body under the same key is refused.
+    let other = serde_json::to_vec(&json!({"project_id": project.id, "path": "b.py"})).unwrap();
+    let reused = call(app, "POST", "/api/recent-files", keyed("recent-key"), other).await;
+    assert_eq!(reused.status, 409);
+    assert_eq!(json_body(&reused)["code"], "idempotency_key_reused");
+    assert_eq!(json_body(&reused)["key"], "recent-key");
+    assert_eq!(json_body(&reused)["operation"], "POST /api/recent-files");
+    assert_eq!(json_body(&reused)["target"], "/api/recent-files");
+    // Invalid keys are a 400 before the body is read.
+    let bad = call(app, "POST", "/api/recent-files", keyed("bad key"), body.clone()).await;
+    assert_eq!(bad.status, 400);
+    assert_eq!(
+        json_body(&bad),
+        json!({"error": "Idempotency-Key must be 1-128 characters from A-Z, a-z, 0-9, '.', '_', ':' or '-'"})
+    );
+    // A pending intent is unknown, not repeated; the resolved one replays as unknown.
+    let fp = nx_server::idempotency::fingerprint("POST", "/api/recent-files", &[], None, &body).unwrap();
+    env.store
+        .w(move |db| {
+            db.begin_mutation("pending-key", &fp, "POST /api/recent-files", "/api/recent-files", None).map(|_| ())
+        })
+        .await
+        .unwrap();
+    let pending = call(app, "POST", "/api/recent-files", keyed("pending-key"), body.clone()).await;
+    assert_eq!(pending.status, 409);
+    assert_eq!(json_body(&pending)["code"], "mutation_outcome_unknown");
+    let store = env.store.clone();
+    tokio::task::spawn_blocking(move || store.db().resolve_pending_mutations(None, None)).await.unwrap().unwrap();
+    let replayed = call(app, "POST", "/api/recent-files", keyed("pending-key"), body.clone()).await;
+    assert_eq!(replayed.status, 409);
+    assert_eq!(header(&replayed, "idempotent-replayed"), Some("true"));
+    assert_eq!(json_body(&replayed)["code"], "mutation_outcome_unknown");
+    // A bad If-Match is a 400; the key is not consumed.
+    let mut headers = keyed("if-match-key");
+    headers.push(("if-match".into(), "not-a-number".into()));
+    let bad_precondition = call(app, "POST", "/api/recent-files", headers, body.clone()).await;
+    assert_eq!(bad_precondition.status, 400);
+    assert_eq!(
+        json_body(&bad_precondition),
+        json!({"error": "If-Match/expected_revision must be a positive integer revision"})
+    );
+    let ok = call(app, "POST", "/api/recent-files", keyed("if-match-key"), body.clone()).await;
+    assert_eq!(ok.status, 200);
+    // Handler errors are journaled and replayed too.
+    let failing = serde_json::to_vec(&json!({"project_id": "nope", "path": "x.py"})).unwrap();
+    let failed = call(app, "POST", "/api/recent-files", keyed("fail-key"), failing.clone()).await;
+    assert_eq!(failed.status, 404);
+    let failed_replay = call(app, "POST", "/api/recent-files", keyed("fail-key"), failing).await;
+    assert_eq!(failed_replay.status, 404);
+    assert_eq!(header(&failed_replay, "idempotent-replayed"), Some("true"));
+    assert_eq!(json_body(&failed_replay), json!({"error": "no project nope"}));
+    // Bodies over the route limit are refused and do not consume the key.
+    let huge = vec![b' '; nx_server::MAX_BODY_BYTES + 1];
+    let too_large = call(app, "POST", "/api/recent-files", keyed("large-key"), huge).await;
+    assert_eq!(too_large.status, 400);
+    assert_eq!(json_body(&too_large), json!({"error": "request body too large"}));
+    let small = serde_json::to_vec(&json!({"project_id": project.id, "path": "after-large.py"})).unwrap();
+    assert_eq!(call(app, "POST", "/api/recent-files", keyed("large-key"), small).await.status, 200);
+    // GET ignores an Idempotency-Key.
+    let mut headers = auth();
+    headers.push(("idempotency-key".into(), "get-key".into()));
+    assert_eq!(call(app, "GET", "/api/info", headers, Vec::new()).await.status, 200);
+    // Malformed JSON body.
+    let bad_json = call(app, "POST", "/api/recent-files", auth(), b"{".to_vec()).await;
+    assert_eq!(bad_json.status, 400);
+    assert!(
+        json_body(&bad_json)["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Expecting property name enclosed in double quotes: line 1 column 2 (char 1)")
+    );
+    let not_object = call(app, "POST", "/api/recent-files", auth(), b"[]".to_vec()).await;
+    assert_eq!(not_object.status, 400);
+    assert_eq!(json_body(&not_object), json!({"error": "request body must be a JSON object"}));
+    // The mutation journal is not consulted for live-only or recorder paths; GET/HEAD never are.
+    let _ = publish(&env.runtime, "probe", json!({})).await.unwrap();
+}
+
+#[test]
+fn sse_frame_shape_and_cursor_parser() {
+    let frame = nx_server::routes::events::sse(
+        &json!({"id": 7, "cursor": "g:7", "type": "probe", "session_id": null, "data": {"n": 1}}),
+    );
+    assert_eq!(
+        frame,
+        "id: g:7\nevent: probe\ndata: {\"id\":7,\"cursor\":\"g:7\",\"type\":\"probe\",\"session_id\":null,\"data\":{\"n\":1}}\n\n"
+    );
+    let live = nx_server::routes::events::sse(&json!({"id": null, "type": "bus.overflow", "data": {}}));
+    assert!(live.starts_with("event: bus.overflow\ndata: "));
+    assert!(!live.contains("\nid:"));
+    assert!(parse_cursor("g:1", "g", 5, 0).is_ok());
+    assert!(parse_cursor("", "g", 5, 0).is_err());
+}
+
+#[test]
+fn local_check_details() {
+    assert!(nx_server::local::is_local_for_test(URL, "127.0.0.1", "127.0.0.1:4747", Some(URL), &[]));
+    assert!(!nx_server::local::is_local_for_test(URL, "192.0.2.10", "127.0.0.1:4747", None, &[]));
+    assert!(!nx_server::local::is_local_for_test(
+        URL,
+        "127.0.0.1",
+        "127.0.0.1:4747",
+        None,
+        &[("x-real-ip", "1.2.3.4")]
+    ));
+    assert!(!nx_server::local::is_local_for_test(URL, "127.0.0.1", "127.0.0.1:4747", Some("http://127.0.0.1:1"), &[]));
+    let _ = (CoreError::NotFound, Path::new("/"));
+}

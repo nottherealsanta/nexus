@@ -1,1 +1,67 @@
-//! The HTTP server and its APIs.
+//! The HTTP server and its APIs (`server.py`, `fs_api.py`, `terminal_api.py`, `recorder_api.py`,
+//! `wake.py`, `web.py`, `pwa_host.py`).
+
+pub mod app;
+pub mod client_views;
+pub mod http;
+pub mod idempotency;
+pub mod local;
+pub mod routes;
+pub mod source;
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::extract::{ConnectInfo, State};
+
+pub use app::{
+    API_VERSION_MAJOR, API_VERSION_MINOR, App, BoxFuture, Config, Ctx, Handler, MAX_BODY_BYTES, MAX_FILE_BODY_BYTES,
+    MAX_PROMPT_BYTES, MAX_RECORDER_JSON, MAX_WAV_BYTES, RouteSpec, VERSION, build_app, build_app_with,
+};
+pub use client_views::ClientViews;
+pub use http::{Body, HttpRequest, HttpResponse, Query};
+
+/// The axum service: every path goes to [`App::handle`] so routing order, 404/405/redirect, auth and
+/// the middleware are the Starlette router's.
+pub fn router(app: Arc<App>) -> axum::Router {
+    axum::Router::new().fallback(axum_handler).with_state(app)
+}
+
+async fn axum_handler(State(app): State<Arc<App>>, request: axum::extract::Request) -> axum::response::Response {
+    let (parts, body) = request.into_parts();
+    let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|ConnectInfo(address)| address.ip());
+    let method = parts.method.as_str().to_ascii_uppercase();
+    let path = http::percent_decode(parts.uri.path(), false);
+    let query_string = parts.uri.query().unwrap_or("").to_owned();
+    let headers = parts
+        .headers
+        .iter()
+        .map(|(name, value)| {
+            (name.as_str().to_ascii_lowercase(), value.as_bytes().iter().map(|byte| *byte as char).collect::<String>())
+        })
+        .collect();
+    let request = HttpRequest {
+        method: method.clone(),
+        path,
+        query_string,
+        headers,
+        body: http::BodySource::Incoming(body),
+        peer,
+    };
+    let response = app.handle(request).await;
+    if method == "HEAD" {
+        let mut response = response.into_axum();
+        *response.body_mut() = axum::body::Body::empty();
+        response
+    } else {
+        response.into_axum()
+    }
+}
+
+/// Serve `app` on `listener` until [`App::shutdown`] cancels its token.
+pub async fn serve(app: Arc<App>, listener: tokio::net::TcpListener) -> std::io::Result<()> {
+    let shutdown = app.shutdown.clone();
+    axum::serve(listener, router(app.clone()).into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(async move { shutdown.cancelled().await })
+        .await
+}
