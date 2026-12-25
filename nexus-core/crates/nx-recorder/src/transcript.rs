@@ -359,6 +359,11 @@ struct State {
     paged: i64,
     last: Option<TranscriptSegment>,
 }
+impl std::fmt::Debug for Transcript {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transcript").field("generation", &self.generation).finish_non_exhaustive()
+    }
+}
 pub struct Transcript {
     pub generation: u64,
     pub policy: JoinPolicy,
@@ -451,6 +456,11 @@ impl Transcript {
         let token = nx_base::ids::token_hex(16);
         s.tokens.insert(id, token.clone());
         Ok(token)
+    }
+    /// Replay only: restore the token of an accepted retranscription revision.
+    pub(crate) fn arm_retranscription(&self, id: u64, token: &str) -> Result<()> {
+        self.lock()?.tokens.insert(id, token.to_owned());
+        Ok(())
     }
     pub fn end_retranscription(&self, token: &str) -> Result<bool> {
         let mut s = self.lock()?;
