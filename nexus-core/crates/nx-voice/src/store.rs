@@ -113,12 +113,19 @@ pub fn expected_sizes() -> BTreeMap<String, u64> {
 pub fn expected_size() -> u64 {
     expected_sizes().get(MODEL_ID).copied().unwrap_or(0)
 }
+/// This machine's name as Python's `platform.machine()` reports it.
+fn host_machine() -> String {
+    match std::env::consts::ARCH {
+        "aarch64" if cfg!(target_os = "macos") => "arm64".into(),
+        other => other.into(),
+    }
+}
 pub fn default_stt_model(system: Option<&str>, machine: Option<&str>) -> &'static str {
     let sys = system
         .map(str::to_owned)
         .or_else(|| std::env::consts::OS.eq("macos").then(|| "Darwin".into()))
         .unwrap_or_default();
-    let mach = machine.map(str::to_ascii_lowercase).unwrap_or_else(|| std::env::consts::ARCH.to_ascii_lowercase());
+    let mach = machine.map(str::to_ascii_lowercase).unwrap_or_else(host_machine);
     if sys == "Darwin" && mach == "arm64" { COHERE_MODEL_ID } else { MODEL_ID }
 }
 pub fn unsupported_reason(repo: &str, system: Option<&str>, machine: Option<&str>) -> Option<String> {
@@ -129,7 +136,7 @@ pub fn unsupported_reason(repo: &str, system: Option<&str>, machine: Option<&str
         let sys = system
             .map(str::to_owned)
             .unwrap_or_else(|| if cfg!(target_os = "macos") { "Darwin".into() } else { String::new() });
-        let mach = machine.map(str::to_ascii_lowercase).unwrap_or_else(|| std::env::consts::ARCH.to_ascii_lowercase());
+        let mach = machine.map(str::to_ascii_lowercase).unwrap_or_else(host_machine);
         return (!(sys=="Darwin"&&mach=="arm64")).then(||format!("{COHERE_MODEL_ID} needs macOS on Apple silicon; use [voice] stt_model = \"{MODEL_ID}\" on this platform"));
     }
     if repo == BARK_MODEL_ID {

@@ -66,6 +66,14 @@ impl Engine for WorkerEngine {
     }
 }
 
+/// Whether the runtime packages for `repo` are installed. Blocking.
+pub type Available = dyn Fn(&str) -> bool + Send + Sync;
+pub type MakeEngine = dyn Fn(&str, ModelPaths) -> Arc<dyn Engine> + Send + Sync;
+/// Starts the download for a repository. Returns the error text on failure.
+pub type Download = dyn Fn(String) -> BoxFuture<'static, Result<(), String>> + Send + Sync;
+/// Recent dictation windows: (model, audio hash) and transcript.
+type DictationCache = VecDeque<((String, Vec<u8>), String)>;
+
 /// What the host supplies.
 #[derive(Clone)]
 pub struct Host {
