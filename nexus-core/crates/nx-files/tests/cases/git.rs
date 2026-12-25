@@ -91,6 +91,82 @@ async fn review_and_integrate_without_forcing() {
 }
 
 #[tokio::test]
+async fn every_subset_stages_and_unstages_back() {
+    let (_t, root) = repo("printf '1\\n2\\n3\\n4\\n' > 'é f'; git add -A; git commit -qm one");
+    std::fs::write(root.join("é f"), "1\nTWO\n3\n5\n").unwrap();
+    let path = json!("é f");
+    let diff = git_ops::diff(&root, &root, &path).await.unwrap();
+    let changed: Vec<usize> = diff["unstaged"]
+        .as_str()
+        .unwrap()
+        .split('\n')
+        .enumerate()
+        .skip_while(|(_, l)| !l.starts_with("@@"))
+        .filter(|(_, l)| l.starts_with(['+', '-']))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(changed.len(), 4);
+    let apply = async |area: &str, op: &str, id: &serde_json::Value, lines: &[usize]| {
+        let body = json!({"path": "é f", "area": area, "op": op, "diff_id": id, "lines": lines});
+        nx_files::git_patch::patch(&root, &root, &body).await
+    };
+    for mask in 1..16 {
+        let lines: Vec<usize> = (0..4).filter(|i| mask & (1 << i) != 0).map(|i| changed[i]).collect();
+        let before = git_ops::diff(&root, &root, &path).await.unwrap();
+        apply("unstaged", "stage", &before["unstaged_id"], &lines).await.unwrap();
+        let staged = git_ops::diff(&root, &root, &path).await.unwrap();
+        let text = staged["staged"].as_str().unwrap();
+        let all: Vec<usize> = text
+            .split('\n')
+            .enumerate()
+            .skip_while(|(_, l)| !l.starts_with("@@"))
+            .filter(|(_, l)| l.starts_with(['+', '-']))
+            .map(|(i, _)| i)
+            .collect();
+        apply("staged", "unstage", &staged["staged_id"], &all).await.unwrap();
+        sh(&root, "git diff --cached --quiet");
+    }
+    let fresh = git_ops::diff(&root, &root, &path).await.unwrap();
+    for bad in [json!([true]), json!([1.0]), json!([0])] {
+        let body = json!({"path": "é f", "area": "unstaged", "op": "stage", "diff_id": fresh["unstaged_id"],
+                          "lines": bad});
+        let error = nx_files::git_patch::patch(&root, &root, &body).await.unwrap_err();
+        assert_eq!(error.code, Some("invalid_lines"));
+    }
+    sh(&root, "git checkout -q .; chmod +x 'é f'; printf 'x' >> 'é f'; printf '\\000' > bin; git add -N bin");
+    for (name, code) in [("é f", "mode_change"), ("bin", "binary")] {
+        let diff = git_ops::diff(&root, &root, &json!(name)).await.unwrap();
+        let body = json!({"path": name, "area": "unstaged", "op": "stage", "diff_id": diff["unstaged_id"],
+                          "lines": [6]});
+        assert_eq!(nx_files::git_patch::patch(&root, &root, &body).await.unwrap_err().code, Some(code));
+    }
+}
+
+#[tokio::test]
+async fn the_built_in_scan_agrees_with_rg() {
+    use nx_files::content_search::{Options, search_with};
+    let (_t, root) = repo("mkdir -p d .h; echo 'Ünï needle needles' > d/a.txt; echo needle > .h/x; \
+                           echo needle > b.log; echo '*.log' > .gitignore; printf 'needle\\000' > bin; \
+                           printf '%0400dneedle\\n' 0 > long; ln -s d/a.txt link");
+    let Some(rg) = nx_base::executables::find("rg") else { return };
+    for options in [
+        Options::default(),
+        Options { word: true, case: true, ..Options::default() },
+        Options { include: Some("d/**".into()), ..Options::default() },
+        Options { exclude: Some("*.txt".into()), ..Options::default() },
+        Options { limit: Some(1), ..Options::default() },
+    ] {
+        let mut a = search_with(&root, "needle", &options, Some(rg.clone())).await.unwrap();
+        let b = search_with(&root, "needle", &options, None).await.unwrap();
+        assert_eq!((b["engine"].as_str(), a["engine"].as_str()), (Some("python"), Some("rg")));
+        a["engine"] = "python".into();
+        assert_eq!(a, b, "{options:?}");
+    }
+    let bad = Options { regex: true, ..Options::default() };
+    assert!(search_with(&root, "(", &bad, None).await.unwrap_err().message().starts_with("invalid regular"));
+}
+
+#[tokio::test]
 async fn remotes_actions_and_the_output_log() {
     let (_t, root) = repo(ONE);
     let base = root.parent().unwrap().to_path_buf();
