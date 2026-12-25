@@ -213,23 +213,47 @@ export function viewportCases({ env, core, width, phone }) {
     // The voice routes are mocked in the browser: no provider, no microphone service.
     const consent = { provider: "copilot", version: 1, required: false, accepted_at: 1, notice: "" };
     let call = null;
-    await app.page.route(/\/api\/manager(\?.*)?$/, (route) => route.fulfill({ json: {
-      enabled: true, session_id: "mgr", working: false, mode: "duplex", model: "scripted/m", consent, live_consent: consent, call } }));
-    await app.page.route(/\/api\/manager\/.+/, (route) => {
+    // Reads made before the start are answered after it, still naming no call: they must not take it away.
+    // (The first one is not held: it is what brings the button up.)
+    let started;
+    const startAnswered = new Promise((resolve) => (started = resolve));
+    let reads = 0;
+    let held = 0;
+    let late = 0;
+    await app.page.route(/\/api\/manager(\?.*)?$/, async (route) => {
+      const json = { enabled: true, session_id: "mgr", working: false, mode: "duplex", model: "scripted/m", consent, live_consent: consent, call };
+      const hold = ++reads > 1 && !call;
+      if (hold) {
+        held++;
+        await startAnswered;
+        await sleep(500);
+      }
+      await route.fulfill({ json });
+      if (hold) late++;
+    });
+    await app.page.route(/\/api\/manager\/.+/, async (route) => {
       const { pathname } = new URL(route.request().url());
       if (pathname.endsWith("/manager/start")) {
         call = { call_id: "call1", holder: route.request().postDataJSON().client_id, mode: "duplex", phase: "idle", error: null };
-      }
-      return route.fulfill({ json: { ...call, rows: [] } });
+      } else if (pathname.endsWith("/manager/stop")) call = null;
+      await route.fulfill({ json: { ...call, rows: [] } });
+      if (pathname.endsWith("/manager/start")) started();
     });
     await app.load();
     await app.click("Start Manager call");
+    await app.until(() => held > 0 && late === held, "the late status reads to be answered");
+    await sleep(500);
     const end = app.role("button", { name: "End Manager call", exact: true });
+    assert.ok(await end.count(), "the call did not stay: a status read sent before the start brought Start back");
     const box = await app.box(end, "the call to be running");
     await app.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await sleep(1500);
     await app.page.mouse.move(400, 400);
     await sleep(1500);
+    await app.click("End Manager call");
+    await app.box(app.role("button", { name: "Start Manager call", exact: true }), "Start to be offered again");
+    await sleep(1000);
+    assert.equal(await end.count(), 0, "the ended call came back");
     await app.newSession();
     await app.send(`${tag} during call`);
     await reply(app, `${tag} during call`);
