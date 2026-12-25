@@ -18,6 +18,8 @@ tracing.workspace = true
 reqwest.workspace = true
 sha2.workspace = true
 getrandom.workspace = true
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-webpki-roots"] }
+futures.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

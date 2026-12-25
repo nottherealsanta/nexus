@@ -9,7 +9,9 @@ at 16 kHz (1..960000). ``{"reset":true}`` resets detector state and replies
 has ``{"event":"speech_started","t":seconds}``; progress/paused events and
 turn-ended events additionally carry ``"samples":N`` and are followed by N
 little-endian float32 utterance samples. End events include ``p_complete`` and
-``reason``. A request can produce zero or more event frames. Invalid headers,
+``reason``. Startup emits ``{"ready":true}`` after both models load. Each request
+ends with exactly one ``{"done":true}`` line after its zero or more event frames
+(reset requests return their reset reply then the terminator). Invalid headers,
 lengths and truncated payloads reply ``{"error":"bad_request","message":...}``;
 model/runtime failures reply ``model_failed`` and terminate. EOF exits, and a
 parent-PID watchdog handles abrupt Rust-parent death. HF is offline.
@@ -128,19 +130,21 @@ def _serve():
         detector=Detector(_session(Path(a.vad_model)),_session(Path(a.smart_turn_model)))
     except BaseException as e:
         _reply(out,{'error':'model_failed','message':' '.join(str(e).split())[:300]}); return 1
+    _reply(out,{'ready':True})
     for line in sys.stdin.buffer:
         try: req=json.loads(line)
-        except (TypeError,ValueError): _reply(out,{'error':'bad_request','message':'invalid request header'}); continue
-        if not isinstance(req,dict): _reply(out,{'error':'bad_request','message':'invalid request header'}); continue
-        if req.get('reset') is True: detector.reset(); _reply(out,{'reset':True}); continue
+        except (TypeError,ValueError): _reply(out,{'error':'bad_request','message':'invalid request header'}); _reply(out,{'done':True}); continue
+        if not isinstance(req,dict): _reply(out,{'error':'bad_request','message':'invalid request header'}); _reply(out,{'done':True}); continue
+        if req.get('reset') is True: detector.reset(); _reply(out,{'reset':True}); _reply(out,{'done':True}); continue
         n=req.get('samples')
-        if not isinstance(n,int) or isinstance(n,bool) or not 0<n<=960000: _reply(out,{'error':'bad_request','message':'invalid sample count'}); continue
+        if not isinstance(n,int) or isinstance(n,bool) or not 0<n<=960000: _reply(out,{'error':'bad_request','message':'invalid sample count'}); _reply(out,{'done':True}); continue
         data=sys.stdin.buffer.read(n*4)
-        if len(data)!=n*4: _reply(out,{'error':'bad_request','message':'truncated sample payload'}); break
+        if len(data)!=n*4: _reply(out,{'error':'bad_request','message':'truncated sample payload'}); _reply(out,{'done':True}); break
         try:
             samples=np.frombuffer(data,dtype='<f4').astype(np.float32,copy=False)
             for event in detector.feed(samples):
                 audio=event.pop('audio',None); _reply(out,event,audio)
+            _reply(out,{'done':True})
         except BaseException as e: _reply(out,{'error':'model_failed','message':' '.join(str(e).split())[:300]}); return 1
     return 0
 if __name__=='__main__': raise SystemExit(_serve())

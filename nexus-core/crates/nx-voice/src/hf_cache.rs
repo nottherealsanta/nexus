@@ -1,5 +1,6 @@
 //! Read-only lookup in the standard Hugging Face hub cache.
 use std::path::{Path, PathBuf};
+use sha2::{Digest, Sha256};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Cached {
@@ -57,6 +58,28 @@ pub fn find(repo: &str, revision: &str, files: &[String]) -> Option<PathBuf> {
     }
     let path = snapshot(repo, revision)?;
     files.iter().all(|f| path.join(f).exists()).then_some(path)
+}
+/// Find a complete snapshot and verify each pinned file's size and SHA-256 digest.
+/// Call from a blocking thread; verification reads the full model files.
+pub fn find_verified(repo: &str, revision: &str, manifest: &[(String, u64, String)]) -> Result<Option<PathBuf>, String> {
+    let names: Vec<String> = manifest.iter().map(|(name, _, _)| name.clone()).collect();
+    let Some(directory) = find(repo, revision, &names) else { return Ok(None) };
+    for (name, size, digest) in manifest {
+        let rel = Path::new(name);
+        if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return Err("invalid voice manifest path".into());
+        }
+        let path = directory.join(rel);
+        let metadata = std::fs::metadata(&path).map_err(|_| format!("voice snapshot is missing {name}"))?;
+        if !metadata.is_file() || metadata.len() != *size {
+            return Err(format!("voice snapshot size mismatch for {name}"));
+        }
+        let bytes = std::fs::read(&path).map_err(|_| format!("cannot read voice snapshot file {name}"))?;
+        if format!("{:x}", Sha256::digest(bytes)) != *digest {
+            return Err(format!("voice snapshot hash mismatch for {name}"));
+        }
+    }
+    Ok(Some(directory))
 }
 pub fn size(repo: &str) -> u64 {
     std::fs::read_dir(repo_dir(repo).join("blobs"))

@@ -16,6 +16,18 @@ pub const PHOTON_VERSION: &str = "2.6.1";
 pub const KESTREL_VERSION: &str = "0.9.1";
 pub const MLX_AUDIO_VERSION: &str = "0.6.12";
 pub const MLX_VERSION: &str = "0.32.5";
+pub const SMART_TURN_REPO: &str = "pipecat-ai/smart-turn-v3";
+pub const SMART_TURN_REVISION: &str = "f766f81d3cfdf7737ac64aad813d91bbfd56bf93";
+pub const SMART_TURN_FILE: &str = "smart-turn-v3.2-gpu.onnx";
+pub const SILERO_VAD_REPO: &str = "onnx-community/silero-vad";
+pub const SILERO_VAD_REVISION: &str = "e71cae966052b992a7eca6b17738916ce0eca4ec";
+pub const SILERO_VAD_FILE: &str = "onnx/model.onnx";
+pub const BACKCHANNEL_REPO: &str = "pipecat-ai/backchannel-detector";
+pub const BACKCHANNEL_REVISION: &str = "4896f4774cdf1a9c5b581b0cd4a0c4000e8bb854";
+pub const BACKCHANNEL_FILE: &str = "backchannel-fp32.onnx";
+pub const SMART_TURN_MANIFEST: &[(&str, u64, &str)] = &[(SMART_TURN_FILE, 32_411_198, "ab8dc64b88713f90b571c15b714bd1330e6c883cad8763dacf65c9376dc539be")];
+pub const SILERO_VAD_MANIFEST: &[(&str, u64, &str)] = &[(SILERO_VAD_FILE, 2_243_022, "a4a068cd6cf1ea8355b84327595838ca748ec29a25bc91fc82e6c299ccdc5808")];
+pub const BACKCHANNEL_MANIFEST: &[(&str, u64, &str)] = &[(BACKCHANNEL_FILE, 3_869_783, "3e5d47740e5f75211cc78c5df701be9afe7b76c4115144212a18598766909240")];
 pub const MANIFEST: &[(&str, u64, &str)] = &[
     ("model.safetensors", 177_774_490, "78ec25733ee0d0c1586d1346fc86db9d0c2e436e3a8ab1d32a82d1bb8f848d21"),
     ("config.json", 12_988, "503c653b2e3bb788adbcb04f5abdee532d958686564081baeed133ff10143f6e"),
@@ -64,9 +76,30 @@ pub fn manifest_for(repo: &str) -> Result<Manifest, VoiceError> {
     let entries = match repo {
         MODEL_ID => MANIFEST,
         COHERE_MODEL_ID => COHERE_MANIFEST,
+        SMART_TURN_REPO => SMART_TURN_MANIFEST,
+        SILERO_VAD_REPO => SILERO_VAD_MANIFEST,
+        BACKCHANNEL_REPO => BACKCHANNEL_MANIFEST,
         _ => return Err(VoiceError::new("invalid_model", format!("no pinned voice manifest for {repo}"))),
     };
     Ok(entries.iter().map(|(n, s, h)| (n.to_string(), (*s, h.to_string()))).collect())
+}
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TurnModelPaths { pub vad: PathBuf, pub smart_turn: PathBuf }
+fn verified_model_file(repo: &str, revision: &str, entries: &[(&str, u64, &str)]) -> Result<PathBuf, VoiceError> {
+    let manifest: Vec<(String, u64, String)> = entries.iter().map(|(n, s, h)| ((*n).into(), *s, (*h).into())).collect();
+    let directory = hf_cache::find_verified(repo, revision, &manifest)
+        .map_err(|message| VoiceError::new("verification", message))?
+        .ok_or_else(|| VoiceError::new("not_cached", format!("voice model {repo} is not fully cached")))?;
+    Ok(directory.join(entries.first().map(|entry| entry.0).unwrap_or_default()))
+}
+pub fn verified_turn_models() -> Result<TurnModelPaths, VoiceError> {
+    Ok(TurnModelPaths {
+        vad: verified_model_file(SILERO_VAD_REPO, SILERO_VAD_REVISION, SILERO_VAD_MANIFEST)?,
+        smart_turn: verified_model_file(SMART_TURN_REPO, SMART_TURN_REVISION, SMART_TURN_MANIFEST)?,
+    })
+}
+pub fn verified_backchannel_model() -> Result<PathBuf, VoiceError> {
+    verified_model_file(BACKCHANNEL_REPO, BACKCHANNEL_REVISION, BACKCHANNEL_MANIFEST)
 }
 pub fn expected_sizes() -> BTreeMap<String, u64> {
     repos()

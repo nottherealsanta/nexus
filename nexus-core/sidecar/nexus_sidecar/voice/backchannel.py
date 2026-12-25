@@ -2,13 +2,14 @@
 
 Rust supplies the verified local ONNX path in ``NEXUS_BACKCHANNEL_MODEL`` or
 ``--model PATH``; this worker never performs cache lookup, verification or download.
-Startup emits ``{"ready":true}`` or ``{"error":"model_failed",...}``. Requests
+Startup emits ``{"ready":true}`` after model load or ``{"error":"model_failed",...}``. Requests
 are JSON header lines ``{"samples":N,"bot_state":[8 float values]}`` followed by
-N little-endian float32 mono samples at 16 kHz (1..960000). The reply is
+N little-endian float32 mono samples at 16 kHz (1..960000). The decision reply is
 ``{"backchannel":p,"floor":p,"vad":p,"is_backchannel":bool,"is_floor":bool}``;
-model state is retained between requests. ``{"reset":true}`` clears streaming
-state and returns ``{"reset":true}``. Invalid headers/lengths and truncated
-payloads receive ``bad_request``; inference errors receive ``model_failed``.
+model state is retained between requests. Every request ends with exactly one
+``{"done":true}`` line after its reply; reset returns its reset reply then the
+terminator. ``{"reset":true}`` clears streaming state. Invalid headers/lengths and
+truncated payloads receive ``bad_request``; inference errors receive ``model_failed``.
 EOF exits; the parent-PID watchdog handles an abruptly killed Rust owner. HF is
 offline.
 """
@@ -54,14 +55,14 @@ def _serve():
     _reply(out,{'ready':True})
     for line in sys.stdin.buffer:
         try: req=json.loads(line)
-        except (TypeError,ValueError): _reply(out,{'error':'bad_request','message':'invalid request header'}); continue
-        if not isinstance(req,dict): _reply(out,{'error':'bad_request','message':'invalid request header'}); continue
-        if req.get('reset') is True: model.reset(); _reply(out,{'reset':True}); continue
+        except (TypeError,ValueError): _reply(out,{'error':'bad_request','message':'invalid request header'}); _reply(out,{'done':True}); continue
+        if not isinstance(req,dict): _reply(out,{'error':'bad_request','message':'invalid request header'}); _reply(out,{'done':True}); continue
+        if req.get('reset') is True: model.reset(); _reply(out,{'reset':True}); _reply(out,{'done':True}); continue
         n=req.get('samples'); row=req.get('bot_state')
         if not isinstance(n,int) or isinstance(n,bool) or not 0<n<=960000 or not isinstance(row,list) or len(row)!=8:
-            _reply(out,{'error':'bad_request','message':'invalid sample count or bot_state'}); continue
+            _reply(out,{'error':'bad_request','message':'invalid sample count or bot_state'}); _reply(out,{'done':True}); continue
         data=sys.stdin.buffer.read(n*4)
-        if len(data)!=n*4: _reply(out,{'error':'bad_request','message':'truncated sample payload'}); break
+        if len(data)!=n*4: _reply(out,{'error':'bad_request','message':'truncated sample payload'}); _reply(out,{'done':True}); break
         try:
             decision=model.feed(np.frombuffer(data,dtype='<f4').astype(np.float32,copy=False),np.asarray(row,dtype=np.float32))
             if decision is None: _reply(out,{'backchannel':None,'floor':None,'vad':None,'is_backchannel':False,'is_floor':False})
@@ -69,6 +70,7 @@ def _serve():
                 back,floor=decision['backchannel'],decision['floor']
                 decision.update(is_backchannel=back>=THRESHOLD and back>floor,is_floor=floor>=THRESHOLD and floor>back)
                 _reply(out,decision)
+            _reply(out,{'done':True})
         except BaseException as e: _reply(out,{'error':'model_failed','message':' '.join(str(e).split())[:300]}); return 1
     return 0
 if __name__=='__main__': raise SystemExit(_serve())

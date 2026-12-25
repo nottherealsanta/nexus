@@ -2,8 +2,12 @@
 
 pub mod audio;
 pub mod download;
+pub mod engine;
 pub mod hf_cache;
+pub mod install;
 pub mod live;
 pub mod model;
+pub mod speech;
+pub mod status;
 pub mod store;
 pub mod voices;
