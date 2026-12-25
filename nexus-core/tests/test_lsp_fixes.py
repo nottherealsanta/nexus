@@ -16,6 +16,7 @@ from test_lsp_lookup import (  # noqa: F401 - fixtures
 from test_lsp_manager import _enable_real_rust
 
 from nexus import executables
+from nexus.lsp import lookup as lookup_module
 
 needs_ty = pytest.mark.skipif(executables.find("ty") is None, reason="ty is not installed")
 
@@ -118,6 +119,14 @@ async def test_fake_rust_diagnostics_are_partial(make, tmp_path):
     config.write_text(text + python.replace("servers.python", "servers.rust"))
     result = await ask(manager, root, action="diagnostics", path="m.rs")
     assert result["status"] == "partial" and "cargo check" in result["note"], result
+
+
+async def test_timeout_while_the_server_is_loading_is_indexing(make, monkeypatch):
+    monkeypatch.setattr(lookup_module, "TIME_LIMIT", 1.0)
+    manager, root = make(env={"FAKE_NEVER_READY": "1"}, ready="server_status",
+                         script={"textDocument/documentSymbol": {"hang": True}})
+    result = await ask(manager, root, action="symbols", path="a.py")
+    assert result["status"] == "indexing" and "timed out" in result["note"], result
 
 
 async def test_server_cancelled_is_retried(make):

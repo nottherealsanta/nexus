@@ -21,6 +21,7 @@ from .client import (
     JsonRpcError,
     LspClient,
     LspError,
+    LspTimeoutError,
     file_uri,
     offset_from_position,
     position_from_offset,
@@ -593,7 +594,7 @@ class _Lookup:
             except _Stop as stop:
                 failures.append(stop)
             except (LspError, OSError) as error:
-                failures.append(_Stop("unavailable", str(error)))
+                failures.append(_Stop(self.failure_status(error), str(error)))
         if failures:
             if not answered:
                 statuses = [failure.status for failure in failures]
@@ -632,9 +633,9 @@ class _Lookup:
                 if result.root:
                     self.rust_note(result.language or "", Path(result.root))
                 if self.values["action"] == "diagnostics":
-                    if result.language == "rust" and not (self.table.specs["rust"].initialization_options
-                                                          or {}).get("checkOnSave"):
-                        self.incomplete = "only rust-analyzer's own checks ran; run `cargo check` for compiler errors"
+                    if result.language == "rust":  # compiler errors are pushed, never part of the pulled report
+                        self.incomplete = ("only rust-analyzer's own checks are included; "
+                                           "run `cargo check` for compiler errors")
                     return await self.diagnostics(client, path)
                 if self.values["action"] == "symbols":
                     return await self.document_symbols(client, path)
@@ -645,7 +646,11 @@ class _Lookup:
             status = "unsupported" if error.code == -32601 else "unavailable"
             return self.finish(status, reason=str(error))
         except (LspError, OSError) as error:
-            return self.finish("unavailable", reason=str(error) or type(error).__name__)
+            return self.finish(self.failure_status(error), reason=str(error) or type(error).__name__)
+
+    def failure_status(self, error: Exception) -> str:
+        # A server that is still loading may simply not have answered yet.
+        return "indexing" if self.indexing and isinstance(error, LspTimeoutError) else "unavailable"
 
     async def argument_path(self) -> Path | None:
         """The file given as `path`, or None without one; a directory is kept in `self.directory`."""
