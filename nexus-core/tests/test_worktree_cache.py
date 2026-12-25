@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from nexus import worktrees
+from nexus.workspace import worktree_text
 
 
 def git(path, *args):
@@ -184,3 +185,24 @@ async def test_removal_uses_fresh_status_not_cache(repo):
     (target / "new-file").write_text("dirty\n")  # the cache still says clean
     with pytest.raises(worktrees.WorktreeError, match="dirty"):
         await worktrees.remove(repo, str(target))
+
+
+async def test_the_models_worktree_list_reads_fresh_and_the_client_route_uses_the_cache(repo, tmp_path):
+    from nexus.server import make_runtime
+    from nexus.store import Store
+
+    rt = make_runtime(Store(tmp_path / "nexus.db"))
+    try:
+        project = rt.open_project(str(repo))
+        session = rt.create_session(project, title=None, model="codex/gpt-6", permission=None)
+        await rt.list_worktrees(session.id)
+        target = repo.parent / "wt-one"
+        (target / "new-file").write_text("dirty\n")  # no event: the cache still says clean
+        assert entry(await rt.list_worktrees(session.id), target)["dirty"] is False
+        text = await rt._worktree_tool(session.id, {"action": "list"})
+        assert entry(await rt.list_worktrees(session.id), target)["dirty"] is False  # the client's cache
+        data = await worktrees.listing(repo, fresh=True)
+        assert entry(data, target)["dirty"] is True
+        assert text == worktree_text("list", data | {"session_directory": session.directory})
+    finally:
+        await rt.shutdown()

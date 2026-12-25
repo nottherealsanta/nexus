@@ -290,7 +290,7 @@ async def _entries(directory: str | Path) -> tuple[Path, list[Worktree]]:
 # refreshes it in the background. A worktree never read, invalidated (a watch event or one of Nexus's own Git
 # actions) or older than that is waited for at most STATUS_WAIT_S, then served as last known (or null). When a
 # refresh then finds a value a caller was not given, the caller's `notify` runs once. Nothing refreshes without
-# a listing. Deletion, integration and worktree offers call `_status` directly and never read this cache.
+# a listing. Deletion, integration, worktree offers and listings an agent reads (`fresh`) never read this cache.
 STATUS_MAX_AGE_S = 60.0
 STATUS_REFRESH_S = 2.0
 STATUS_WAIT_S = 0.3
@@ -423,9 +423,23 @@ async def _cached_statuses(paths: list[Path], notify: Notify | None) -> dict[str
     return out
 
 
-async def _worktrees(directory: str | Path, notify: Notify | None = None) -> tuple[Path, list[Worktree]]:
+async def _fresh_statuses(paths: list[Path]) -> dict[str, Status]:
+    """Every status read now, sharing no earlier read; only the concurrency limit is shared."""
+    semaphore = _reset_for_loop()
+
+    async def read(path: Path) -> Status:
+        async with semaphore:
+            return await _status(path)
+
+    results = await asyncio.gather(*(read(path) for path in paths))
+    return {_key(path): result for path, result in zip(paths, results, strict=True)}
+
+
+async def _worktrees(directory: str | Path, notify: Notify | None = None, *,
+                     fresh: bool = False) -> tuple[Path, list[Worktree]]:
     main, worktrees = await _entries(directory)
-    statuses = await _cached_statuses([item.path for item in worktrees if not item.bare], notify)
+    paths = [item.path for item in worktrees if not item.bare]
+    statuses = await (_fresh_statuses(paths) if fresh else _cached_statuses(paths, notify))
     for index, item in enumerate(worktrees):
         if not item.bare:
             dirty, changes = statuses.get(_key(item.path), (None, 0))
@@ -433,9 +447,9 @@ async def _worktrees(directory: str | Path, notify: Notify | None = None) -> tup
     return main, worktrees
 
 
-async def listing(directory: str | Path, notify: Notify | None = None) -> dict[str, Any]:
+async def listing(directory: str | Path, notify: Notify | None = None, *, fresh: bool = False) -> dict[str, Any]:
     """Every registered worktree with branch, head and working-tree state."""
-    main, worktrees = await _worktrees(directory, notify)
+    main, worktrees = await _worktrees(directory, notify, fresh=fresh)
     return {
         "repository": str(main),
         "main": str(main),
