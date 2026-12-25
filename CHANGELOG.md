@@ -4,6 +4,27 @@
 
 - Fix sub agents being launched twice when an agent started several in the same message as another tool call.
 - Show Claude's usage-limit resets in provider usage again: Claude hides them from the old CLI version Nexus reported.
+- Use several accounts per provider, each with its own sign-in, models and usage: add, rename and remove them in Rune or with `nexus login <provider> --new`; the TUI shows their labels (Rune and TUI).
+- Add a Source Control panel: stage files, hunks or lines, commit, sync, branches, stashes, history, blame and conflicts (Rune).
+- Open and edit files outside the workspace on the machine Core runs on, and open file links as tabs and outside folders in the system file manager (Rune).
+- Add Quick Open on `⌘P` for recent files, fuzzy workspace search and absolute paths; the command palette moves to `⌘⇧P` and Markdown preview to `⌘⇧V` (Rune).
+- Show Git, unsaved, tool-edit and compare changes in one diff viewer, inline or side by side, with word highlights (Rune).
+- Expand the editor with Find in Files, multiple cursors, line editing, Live and Rich Markdown modes and editor settings (Rune).
+- Create, rename, duplicate, move and trash files and folders in the Explorer (Rune).
+- Open images, video, audio and PDFs from any folder, with image zoom and pan (Rune).
+- Refresh the desktop and phone design, including the composer, waiting notice, code blocks and phone Settings (Rune).
+- Quote selected timeline text into the composer with a button or `⌘⇧.` (Rune).
+- Keep drafts and answers with their own session, stop dictation when leaving the composer, and say when a send or a decision fails (Rune).
+- Keep your place when changing timeline detail or loading older history, and remember the detail level (Rune).
+- Stop a compaction you started with Esc or Stop, and remove its stopped entry (Rune and TUI).
+- Let agents look up definitions and references through language servers from the `code` tool. Off by default; switch, status and install commands are in Settings › Tools and `nexus doctor` (Rune and TUI).
+- Show whether ripgrep was found, and how to install it, in Settings › Tools (Rune and TUI).
+- Remove the Manager's controls, calls, cards and wake word from the TUI. Manager settings and dictation stay (TUI).
+- Redraw less when other sessions stream or change (TUI).
+- Make file-name search fuzzy and ranked in every client.
+- Show how long the current sub agent run has taken, not the time since the last steer (Rune and TUI).
+- Send late shell notices and queued messages to the session that continues after a handoff.
+- Fix a session staying busy when interrupted a second time while its turn was ending.
 
 ## [0.24.0](https://github.com/nottherealsanta/nexus/compare/v0.22.1...v0.24.0) (2026-12-21)
 
