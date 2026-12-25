@@ -480,6 +480,24 @@ does not reconstruct past outcomes, which the snapshot does not include. It
 also removes records for deleted or archived sessions. Reports are best effort;
 terminal support has not been verified in a live terminal.
 
+## Trying the built apps (`nexus check-apps`)
+
+Builds the pinned Rune web app, the TUI and Core's environment, then drives them against a scratch Core (its own
+`NEXUS10_HOME`, free ports, a scripted model): web at 1440 and 600 in Chrome, the phone at 390 in WebKit, and the
+terminal client. One line per case; a failure exits nonzero. Screenshots and logs are in `reports/check-apps/<time>/`,
+with the screen's text beside each failed web case. It is not part of `nexus check`; a run takes about two minutes
+after the build. The code is in `scripts/check-apps/`.
+
+`--web`, `--phone` and `--tui` pick surfaces, `--browser chromium|webkit` overrides the engine, `--no-build` uses the
+last builds and `--keep` keeps the scratch folder. It uses `nexus-nsh`'s Playwright (`npm ci` there). The Rune web app
+needs WebAssembly JSPI, which that Playwright's WebKit (26.0) lacks, so the phone cases need a newer one:
+
+```sh
+npm install --prefix ~/.cache/check-apps playwright@1.66.1
+node ~/.cache/check-apps/node_modules/playwright/cli.js install webkit
+export NEXUS_CHECK_PLAYWRIGHT=~/.cache/check-apps/node_modules/playwright
+```
+
 ## Visual review of the TUI
 
 The Sessions sidebar's scope control shows its current project/all-projects
