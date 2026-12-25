@@ -94,6 +94,7 @@ the command palette).
 | 21 | [21-rune-framework.md](21-rune-framework.md) | Upgrade the Rune framework to the latest verified upstream `dev` revision; isolate migration effects before the redesign | 00 | Done 2026-12-23 at `2dbc911b` (772 of 940 commits): the newer `e03219e4` crashes in debug builds after a runtime rewrite of the same day. Take the rest after 0.25. Device checks remain for 09 |
 | 22 | [22-core-stalls-tui-cpu.md](22-core-stalls-tui-cpu.md) | Core: deletion, topic write and `read` off the event loop; TUI: fewer redraws after 14, CPU measured before and after | — (TUI part: 14) | Done 2026-12-23; follow-up 22.11 (second interrupt during turn cleanup) fixed 2026-12-24 |
 | 23 | [23-multiple-accounts.md](23-multiple-accounts.md) | Several accounts per provider: a second Claude account appears as "Claude 2" (Core, Rune; labels in the TUI) | 16.4 for client files | In progress 2026-12-24; required for 0.25, so 09 waits for it |
+| 24 | [24-phone-feel-speed-look.md](24-phone-feel-speed-look.md) | Phone: native feel, start-up speed and a less boxy look | 18, 19 | Started 2026-12-25; required for 0.25 (user), so 09 waits for it |
 
 ## Execution order
 
