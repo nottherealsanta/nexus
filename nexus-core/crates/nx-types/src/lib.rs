@@ -22,7 +22,7 @@ pub mod questions;
 mod records;
 pub mod snapshot;
 mod tool;
-mod transcribe;
+pub mod transcribe;
 mod types;
 
 pub use agent::{AgentDef, AgentSpec, RetryPolicy};

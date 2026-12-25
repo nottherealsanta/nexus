@@ -20,6 +20,8 @@ pub struct RecorderError {
     pub code: String,
     pub message: String,
     pub details: Box<Map<String, Value>>,
+    /// The HTTP status the service layer wants; store errors leave it unset.
+    pub status: Option<u16>,
 }
 
 pub type Result<T, E = RecorderError> = std::result::Result<T, E>;
@@ -31,7 +33,7 @@ impl RecorderError {
         if message.is_empty() {
             message.clone_from(&code);
         }
-        Self { kind, code, message, details: Box::default() }
+        Self { kind, code, message, details: Box::default(), status: None }
     }
     pub fn base(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Recorder, code, message)
@@ -50,6 +52,11 @@ impl RecorderError {
     }
     pub fn security(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Security, code, message)
+    }
+    pub fn service(code: impl Into<String>, message: impl Into<String>, status: u16) -> Self {
+        let mut error = Self::new(ErrorKind::Recorder, code, message);
+        error.status = Some(status);
+        error
     }
     pub fn with(mut self, key: &str, value: impl Into<Value>) -> Self {
         self.details.insert(key.to_owned(), value.into());
