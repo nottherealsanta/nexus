@@ -5,12 +5,14 @@
 pub mod events;
 pub mod fs;
 pub mod info;
+pub mod tools;
 
 use crate::app::RouteSpec;
 
 const GET: &[&str] = &["GET"];
 const POST: &[&str] = &["POST"];
 const GET_PUT: &[&str] = &["GET", "PUT"];
+const GET_DELETE: &[&str] = &["GET", "DELETE"];
 
 /// Routes not yet implemented because `nx-runtime`'s section has not landed (or the owning crate's
 /// API is still missing). Each one is a real Python route; `tests/routes.rs` proves `specs() + PENDING`
@@ -21,12 +23,6 @@ pub const PENDING: &[(&str, &str)] = &[
     ("GET", "/api/config"),
     ("PATCH", "/api/config"),
     ("GET", "/api/question"),
-    ("GET", "/api/bash"),
-    ("DELETE", "/api/bash/{id}"),
-    ("GET", "/api/bash/{id}"),
-    ("GET", "/api/kernel"),
-    ("DELETE", "/api/kernel/{id}"),
-    ("GET", "/api/kernel/{id}"),
     ("GET", "/api/provider"),
     ("DELETE", "/api/provider/{id}/login"),
     ("GET", "/api/provider/{id}/login"),
@@ -294,6 +290,10 @@ pub fn specs() -> Vec<RouteSpec> {
     vec![
         RouteSpec { methods: GET, pattern: "/inspector", wrapped: false, handler: info::inspector },
         RouteSpec { methods: GET, pattern: "/api/info", wrapped: true, handler: info::info },
+        RouteSpec { methods: GET, pattern: "/api/bash", wrapped: true, handler: tools::bash_jobs },
+        RouteSpec { methods: GET_DELETE, pattern: "/api/bash/{id}", wrapped: true, handler: tools::bash_job },
+        RouteSpec { methods: GET, pattern: "/api/kernel", wrapped: true, handler: tools::kernels },
+        RouteSpec { methods: GET_DELETE, pattern: "/api/kernel/{id}", wrapped: true, handler: tools::kernel },
         RouteSpec { methods: GET, pattern: "/api/event", wrapped: true, handler: events::events },
         RouteSpec { methods: GET, pattern: "/api/fs/stat", wrapped: true, handler: fs::fs_stat },
         RouteSpec { methods: GET, pattern: "/api/fs/list", wrapped: true, handler: fs::fs_list },

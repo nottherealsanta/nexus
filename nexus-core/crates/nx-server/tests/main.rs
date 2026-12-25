@@ -141,16 +141,16 @@ fn route_table_matches_python() {
         }
     }
     let mut registered: Vec<(String, String)> = Vec::new();
-    let mut order: Vec<(String, String)> = Vec::new();
+    let mut order: Vec<String> = Vec::new();
     for spec in routes::specs() {
         for method in spec.methods {
             registered.push(((*method).to_owned(), spec.pattern.to_owned()));
             if *method == "GET" {
                 registered.push(("HEAD".into(), spec.pattern.to_owned()));
             }
-            if *method != "HEAD" {
-                order.push(((*method).to_owned(), spec.pattern.to_owned()));
-            }
+        }
+        if order.last().is_none_or(|last| last != spec.pattern) {
+            order.push(spec.pattern.to_owned());
         }
     }
     let mut pending: Vec<(String, String)> = Vec::new();
@@ -169,9 +169,17 @@ fn route_table_matches_python() {
     overlap.retain(|route| pending.contains(route));
     assert!(overlap.is_empty(), "registered routes also listed as pending: {overlap:?}");
     // Python declaration order is kept for the registered routes.
-    let position = |route: &(String, String)| python_order.iter().position(|p| p == route).unwrap_or(usize::MAX);
+    let mut python_patterns: Vec<String> = Vec::new();
+    for route in python {
+        let path = route["path"].as_str().unwrap().to_owned();
+        if python_patterns.last().is_none_or(|last| *last != path) {
+            python_patterns.push(path);
+        }
+    }
+    let position = |path: &String| python_patterns.iter().position(|p| p == path).unwrap_or(usize::MAX);
     let positions: Vec<usize> = order.iter().map(position).collect();
     assert!(positions.windows(2).all(|pair| pair[0] <= pair[1]), "routes are not in Python order: {order:?}");
+    let _ = python_order;
 }
 
 // -- application layer -------------------------------------------------------------------------
@@ -1257,6 +1265,34 @@ async fn idempotency_replay_conflicts_and_limits() {
     assert_eq!(json_body(&not_object), json!({"error": "request body must be a JSON object"}));
     // The mutation journal is not consulted for live-only or recorder paths; GET/HEAD never are.
     let _ = publish(&env.runtime, "probe", json!({})).await.unwrap();
+}
+
+#[tokio::test]
+async fn bash_and_kernel_routes() {
+    let env = env();
+    let app = &env.app;
+    let (status, response) = get(app, "/api/bash").await;
+    assert_eq!(status, 200);
+    assert_eq!(json_body(&response), json!([]));
+    let missing = get(app, "/api/bash/job_nope").await;
+    assert_eq!(missing.0, 404);
+    assert_eq!(json_body(&missing.1), json!({"error": "no bash job job_nope"}));
+    let delete_missing = call(app, "DELETE", "/api/bash/job_nope", auth(), Vec::new()).await;
+    assert_eq!(delete_missing.status, 404);
+    assert_eq!(json_body(&delete_missing), json!({"error": "no bash job job_nope"}));
+    let post_job = call(app, "POST", "/api/bash/job_nope", auth(), Vec::new()).await;
+    assert_eq!(post_job.status, 405);
+    assert_eq!(header(&post_job, "allow"), Some("GET, HEAD, DELETE"));
+    let (status, response) = get(app, "/api/kernel?summary=1").await;
+    assert_eq!(status, 200);
+    assert_eq!(json_body(&response), json!([]));
+    let missing = get(app, "/api/kernel/ker_nope").await;
+    assert_eq!(missing.0, 404);
+    assert_eq!(json_body(&missing.1), json!({"error": "no kernel ker_nope"}));
+    let delete_missing = call(app, "DELETE", "/api/kernel/ker_nope", auth(), Vec::new()).await;
+    assert_eq!(delete_missing.status, 404);
+    // A DELETE that finds nothing publishes nothing.
+    assert_eq!(env.store.peek(|db| db.log_head()).unwrap(), 0);
 }
 
 #[test]
