@@ -915,6 +915,7 @@ class _Lookup:
         root = Path(self.current.root)
         files = await _files_containing(root, f".{name}", {".py", ".pyi"}, word=False)
         if files is None:
+            self.incomplete = f"the project could not be searched for other `.{name}` uses; check with grep"
             return
         targets = await self.resolved([target for target, _ in locations])
         found = {(target, span["start"]["line"]) for target, (_, span) in zip(targets, locations, strict=True)}
