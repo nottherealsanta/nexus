@@ -28,7 +28,7 @@ mod types;
 pub use agent::{AgentDef, AgentSpec, RetryPolicy};
 pub use core_api::*;
 pub use error::CoreError;
-pub use events::{EventSink, Publish};
+pub use events::{EventSink, Observer, Publish};
 pub use provider::{EventStream, Provider, redact_headers};
 pub use records::{Project, Session, StoredMessage};
 pub use tokio_util::sync::CancellationToken;
