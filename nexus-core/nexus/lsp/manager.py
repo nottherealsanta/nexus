@@ -145,6 +145,8 @@ class _Entry:
     quiescent: bool = False
     lock_failure: str | None = None
     progress_seen: bool = False
+    loaded: bool = False  # a server_status server has been ready once
+    held_changes: dict[str, int] = field(default_factory=dict)  # uri -> change type, until loaded
     progress_ended: bool = False
     progress_active: set[Any] = field(default_factory=set)
     sync_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -339,6 +341,7 @@ class LspManager:
                 entry.ready = True
                 entry.indexing = False
                 entry.reason = None
+                self._loaded(entry)
                 return _StartOutcome("ok")
             entry.ready = False
             entry.indexing = True
@@ -363,6 +366,19 @@ class LspManager:
         entry.reason = ("waiting for progress completion" if entry.progress_seen
                         else "waiting for progress to start")
         return _StartOutcome("indexing", entry.reason)
+
+    def _loaded(self, entry: _Entry) -> None:
+        """First readiness: send the watched-file changes held back during the initial load."""
+        entry.loaded = True
+        if entry.held_changes and entry.client is not None:
+            changes = [{"uri": uri, "type": kind} for uri, kind in entry.held_changes.items()]
+            entry.held_changes = {}
+            self._track_watch_task(self._notify_watched(entry.client, changes))
+
+    @staticmethod
+    async def _notify_watched(client: LspClient, changes: list[dict[str, Any]]) -> None:
+        with contextlib.suppress(LspError, OSError, TimeoutError):
+            await client.notify("workspace/didChangeWatchedFiles", {"changes": changes})
 
     async def _wait_ready(self, entry: _Entry, deadline: float, limit: float) -> _StartOutcome:
         loop = asyncio.get_running_loop()
@@ -593,9 +609,14 @@ class LspManager:
                         watched.append({"uri": uri, "type": 3})
                 else:
                     watched.append({"uri": uri, "type": 2 if path.is_file() else 3})
-            if watched:
-                with contextlib.suppress(LspError, OSError, TimeoutError):
-                    await client.notify("workspace/didChangeWatchedFiles", {"changes": watched})
+            if not watched:
+                continue
+            # rust-analyzer told of a Cargo.lock change during its first load can report quiescent with an
+            # empty crate graph for good.
+            if entry.spec.ready == "server_status" and not entry.loaded:
+                entry.held_changes.update((change["uri"], change["type"]) for change in watched)
+            else:
+                await self._notify_watched(client, watched)
 
     def _watch_published(self, kind: str, data: dict[str, Any]) -> None:
         if kind not in ("files.changed", "git.changed"):

@@ -525,6 +525,32 @@ async def test_sync_file_after_disk_change_and_direct_notify(tmp_path):
         await manager.close()
 
 
+async def test_watched_changes_wait_for_the_first_readiness(tmp_path):
+    """rust-analyzer can stay quiescent with an empty crate graph if told of a change during its first load."""
+    root = tmp_path / "proj"
+    path = make_project(root)
+    config = write_config(tmp_path, python_command=fake_command(), python_ready="server_status",
+                          python_env={"FAKE_STATUS_DELAY": "1.0"})
+    manager, _watches, _now = make_manager(config)
+    try:
+        result = await manager.acquire(path, wait=0.1)
+        assert result.status == "indexing" and result.client is not None, result.reason
+        client = result.client
+        result.release()
+        other = root / "other.py"
+        other.write_text("z = 1\n")
+        await manager.note_changed([other])
+        assert await client.request("test/watched") == []
+
+        ready = await manager.acquire(path, wait=10.0)
+        assert ready.status == "ok", ready.reason
+        watched = await wait_until(lambda: client.request("test/watched"))
+        assert watched == [{"uri": file_uri(other), "type": 2}]
+        ready.release()
+    finally:
+        await manager.close()
+
+
 async def test_git_checkout_through_watcher_updates_open_document(tmp_path):
     if shutil.which("git") is None:
         pytest.skip("git is not installed")
